@@ -1419,6 +1419,69 @@ All writes use Origin/CSRF protection, optional `Idempotency-Key`, transactional
 
 Assignment, undo, merge and dismissal advance the existing realtime cursors for every venue in the organization in the domain/audit transaction, covering org-wide readers connected through any venue and cross-venue customer references. Rollback and idempotent replay produce no extra cursor advance; other organizations are unaffected.
 
+## Báo cáo kinh doanh và Đối soát (Admin)
+
+Hai endpoint chỉ đọc, quyền `report.read`, nguồn là `bills` (0048) và
+`bill_payments` (0049). Chúng thay thế lý do hoãn cũ của hai màn `/admin/reports`
+và `/admin/reconciliation` ("đợt 2, chưa có dữ liệu tiền") — dữ liệu đã có từ
+migration 0048; thứ thiếu chỉ là mấy câu tổng hợp.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | `/reports/business?from=YYYY-MM-DD&to=YYYY-MM-DD` | `{range,totals,byDate,bySource}`. Khoảng ngày bao gồm hai đầu, tối đa 366 ngày; `from > to` hoặc ngày sai → 422. |
+| GET | `/reports/reconciliation?date=YYYY-MM-DD` | Đối soát một ngày kinh doanh: `{expectedVnd,collectedVnd,differenceVnd,byMethod,byCashier,openBills,…}`. |
+
+Ba luật đếm, áp dụng cho cả hai:
+
+1. **Doanh thu chỉ tính bill `PAID`.** `AWAITING_PAYMENT` là tiền chưa thu (trả
+   riêng ở `outstandingVnd`), `VOIDED` là bill bỏ, `SUPERSEDED` là bản cũ của
+   một bill đã chốt lại. Cộng bất kỳ cái nào trong ba cái đó vào doanh thu là
+   báo lãi khống.
+2. **Lượt ghé bỏ `end_reason = 'ENTRY_ERROR'`.** Lễ tân đã khai đó là lượt
+   không tồn tại.
+3. **Mọi tỷ lệ là `null` khi mẫu số bằng 0**, không phải `0`. "Chưa tính được"
+   và "bằng không" là hai câu trả lời khác nhau.
+
+`byDate` luôn có đủ mọi ngày trong khoảng, kể cả ngày doanh thu 0: một biểu đồ
+bỏ qua ngày trống làm hai ngày cách nhau một tuần trông như hai ngày liền nhau.
+
+`bySource.arrivalRate` lấy mẫu số là `booked - cancelled`. Khách tự hủy không
+nói lên chất lượng của nguồn đặt.
+
+**Đối soát so hai bảng, không suy ra từ nhau.** `expectedVnd` cộng
+`bills.total_vnd` của bill `PAID`; `collectedVnd` cộng `bill_payments.amount_vnd`
+của giao dịch `CAPTURED`. `differenceVnd = collected - expected` và phải bằng 0.
+Nếu tính "đã thu" bằng cách cộng lại chính những bill đã đánh dấu thu thì con số
+lệch luôn bằng 0 và endpoint này vô dụng — nó sẽ không bao giờ phát hiện được
+một bill bị đánh dấu thu mà không có đồng nào vào quầy. `openBills` liệt kê tối
+đa 50 bill còn treo, cũ nhất trước.
+
+## Danh bạ khách hàng (Admin · `/admin/customers`)
+
+Hai endpoint chỉ đọc cấp dữ liệu cho màn "Khách hàng" của Trang Quản trị. Trước
+đây màn này chỉ chạy ở mock mode; chế độ HTTP hiện thông báo "chưa kết nối".
+
+Quyền đọc là `customer.view_masked`. Hai route này khai báo **sau**
+`/customers/duplicates` trong cùng router, vì Express khớp theo thứ tự: nếu
+`/customers/:id` lên trước thì `duplicates` rơi vào nó và trả 422.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | `/customers?q=<tên hoặc 3 số cuối>` | Tối đa 60 hồ sơ `ACTIVE` của tổ chức, mới ghé trước. `q` rỗng trả danh sách gần nhất; ba chữ số khớp `phone_last3`; còn lại khớp `LOCATE` trên `name_search` (đã bỏ dấu, chữ thường). Mỗi dòng: `{id,displayName,phoneLast3,phoneMasked,visitCount,lastVisitAt}`. `q` dài quá 120 ký tự hoặc gửi nhiều lần → 422. |
+| GET | `/customers/:id` | Hồ sơ một khách, hoặc 404 `CUSTOMER_NOT_FOUND`. Gồm các trường của danh sách cộng `{version,notes,createdAt,visits30d,visits90d,averageParty,visitsByMonth,visits,bookings}`. `visitsByMonth` luôn đúng 6 tháng gần nhất, kể cả tháng bằng 0. `visits` và `bookings` là 25 bản ghi mới nhất. |
+
+Số liệu tổng hợp (`visitCount`, `visits30d`, `visits90d`, `averageParty`,
+`visitsByMonth`) tính theo tổ chức và **bỏ** lượt `end_reason = 'ENTRY_ERROR'`:
+lễ tân đã khai đó là lượt không tồn tại. Danh sách `visits` thì vẫn hiện lượt
+nhập sai, để Admin thấy vì sao số liệu khác sổ bàn, và chỉ gồm lượt ở venue của
+phiên đang đăng nhập vì bàn và booking là venue-scope. Hồ sơ `MERGED` /
+`ANONYMIZED` không nằm trong kết quả tìm kiếm.
+
+`bookings` trả ở dạng thô giống mọi endpoint booking khác (`tableCodes`), web
+map sang `tableIds` bằng danh mục bàn. Không response nào chứa số điện thoại đầy
+đủ: chỉ `phone_last3` và `*******<last3>`. `notes` hiện luôn là `null` — bảng
+`customers` chưa có cột ghi chú, nên trả `null` thay vì bịa dữ liệu.
+
 ## Waiter menu catalog (Module 2)
 
 Catalog chỉ đọc nằm ở `GET /api/v1/waiter/menu?visitId=<id>` và

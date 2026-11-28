@@ -3,6 +3,7 @@ import { UserRound } from "lucide-react"
 import { GuestAvatar } from "@/components/common"
 import type { CustomerSummary } from "@/domain/models"
 import { cn } from "@/lib/utils"
+import { api } from "@/services"
 import { ADMIN_BASE_PATH } from "../admin-pages"
 import { hasRealName } from "./customers-model"
 
@@ -38,7 +39,13 @@ export function CustomerAvatar({
   )
 }
 
+/**
+ * Nhãn DEMO chỉ đúng ở chế độ mock. Ở chế độ HTTP đây là khách thật, và dán
+ * "dữ liệu mô phỏng" lên hồ sơ thật là cách nhanh nhất để nhân viên bỏ qua một
+ * thông tin đúng.
+ */
 export function DemoBadge({ className }: { className?: string }) {
+  if (api.mode !== "mock") return null
   return (
     <span
       title="Đây là dữ liệu mô phỏng để xem giao diện, không phải khách thật."

@@ -16,6 +16,9 @@ import type {
   DuplicateCustomersResult,
   CustomerMergeResult,
   DuplicateDismissalResult,
+  CustomerSummary,
+  CustomerProfile,
+  VisitView,
 } from "@/domain/models"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { clock } from "../clock"
@@ -28,9 +31,12 @@ import {
   type AccountPermissionsView,
   type AccountsView,
   type AccountSummary,
+  type BusinessReportView,
+  type ReconciliationView,
   type GamApi,
   type UndoState,
 } from "../contracts"
+import type { HttpBooking } from "./booking-adapter"
 import { HttpBookingApi } from "./booking-api"
 import { createAndAssignDirectBooking } from "./direct-booking"
 import { openFloorStream } from "./floor-stream"
@@ -74,6 +80,15 @@ function capacityConfirmation(input: { capacityOverrideConfirmed?: boolean }): {
 function spareConfirmation(input: { spareOverrideConfirmed?: boolean }): { spareOverrideConfirmed?: boolean } {
   return input.spareOverrideConfirmed ? { spareOverrideConfirmed: true } : {}
 }
+/**
+ * Hồ sơ khách như backend trả về: giống `CustomerProfile` nhưng booking còn ở
+ * dạng thô, chưa qua `mapReservation`.
+ */
+type CustomerProfilePayload = Omit<CustomerProfile, "reservations" | "visits"> & {
+  visits: VisitView[]
+  bookings: HttpBooking[]
+}
+
 const rejectUnsupported = (capability: string) => async () => unsupported(capability)
 const catalogMaxAgeMs = 60_000
 
@@ -618,10 +633,26 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       client.post<CustomerMergeResult>("/customers/duplicates/merge", input, { idempotencyKey }),
     dismissDuplicateCustomers: ({ idempotencyKey, ...input }) =>
       client.post<DuplicateDismissalResult>("/customers/duplicates/dismiss", input, { idempotencyKey }),
+    getBusinessReport: ({ from, to }) =>
+      get<BusinessReportView>(`/reports/business?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    getDailyReconciliation: (businessDate) =>
+      get<ReconciliationView>(`/reports/reconciliation?date=${encodeURIComponent(businessDate)}`),
     getTableTurns: (params) => client.get<TableTurnsResult>(`/visits/turns?${tableTurnSearch(params)}`),
     getTableTurnSummary: (params) => client.get<TableTurnSummary>(`/visits/turns/summary?${tableTurnSearch(params)}`),
-    searchCustomers: rejectUnsupported("tìm khách hàng"),
-    getCustomer: rejectUnsupported("hồ sơ khách hàng"),
+    searchCustomers: (query) => get<CustomerSummary[]>(`/customers?q=${encodeURIComponent(query.trim())}`),
+    // Backend trả booking ở dạng thô (`tableCodes`) như mọi endpoint booking
+    // khác; danh mục bàn mới biết mã nào là bàn nào, nên map ở đây.
+    getCustomer: async (id) => {
+      const [payload, catalog] = await Promise.all([
+        get<CustomerProfilePayload>(`/customers/${id}`),
+        loadCatalog(),
+      ])
+      const { bookings, ...profile } = payload
+      return {
+        ...profile,
+        reservations: bookings.map((booking) => mapReservation(booking, catalog)),
+      }
+    },
     listOperations: rejectUnsupported("nhật ký thao tác"),
     listAllocations: rejectUnsupported("lịch sử sử dụng bàn"),
     getReport: rejectUnsupported("báo cáo"),

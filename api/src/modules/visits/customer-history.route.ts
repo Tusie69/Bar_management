@@ -3,15 +3,20 @@ import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { AppError } from '../../errors/app-error.js'
 import { idempotent, idempotencyTransaction } from '../../middleware/idempotency.js'
+import { getCustomerProfile, searchCustomers } from './customer-directory.repository.js'
 import {
   assignAnonymousVisit, dismissDuplicateCustomers, listAnonymousVisits, listDuplicateCustomers,
   mergeDuplicateCustomers, undoAnonymousAssignment, type DuplicateInput,
 } from './customer-history.repository.js'
 
 export const customerHistoryRouter: Router = Router()
-customerHistoryRouter.use(['/visits/anonymous', '/visits/:id/customer-assignment', '/customers/duplicates'], requireAuthentication)
+customerHistoryRouter.use(
+  ['/visits/anonymous', '/visits/:id/customer-assignment', '/customers', '/customers/duplicates'],
+  requireAuthentication,
+)
 const read = requirePermission('report.read')
 const write = requirePermission('customer.history.manage')
+const directory = requirePermission('customer.view_masked')
 const replay: RequestHandler = (request, response, next) => idempotent(`customer-history:${request.path}`)(request, response, next)
 function positive(value: unknown, field: string): number {
   const parsed = typeof value === 'number' || typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : NaN
@@ -71,4 +76,25 @@ customerHistoryRouter.post('/customers/duplicates/merge', requireCsrfProtection,
 })
 customerHistoryRouter.post('/customers/duplicates/dismiss', requireCsrfProtection, write, replay, async (request, response) => {
   response.json(await dismissDuplicateCustomers(requireAuthenticatedActor(request), pair(request.body), idempotencyTransaction(response)))
+})
+
+/**
+ * Danh bạ khách của `/admin/customers`.
+ *
+ * Hai route này phải khai báo SAU `/customers/duplicates`: Express khớp theo
+ * thứ tự, nên nếu `/customers/:id` lên trước thì `duplicates` sẽ rơi vào nó và
+ * trả 422 thay vì danh sách hồ sơ trùng.
+ */
+customerHistoryRouter.get('/customers', directory, async (request, response) => {
+  const query = request.query.q
+  if (query !== undefined && typeof query !== 'string') {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Từ khoá tìm kiếm không hợp lệ.')
+  }
+  if (typeof query === 'string' && query.length > 120) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Từ khoá tìm kiếm tối đa 120 ký tự.')
+  }
+  response.json(await searchCustomers(requireAuthenticatedActor(request), query ?? ''))
+})
+customerHistoryRouter.get('/customers/:id', directory, async (request, response) => {
+  response.json(await getCustomerProfile(requireAuthenticatedActor(request), positive(request.params.id, 'customerId')))
 })

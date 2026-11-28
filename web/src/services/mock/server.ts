@@ -1434,6 +1434,21 @@ export class MockGamApi implements GamApi, DemoControls {
     return allocationViews(this.db, bd, this.now, tableId)
   }
 
+  /**
+   * Báo cáo kinh doanh và Đối soát đọc `bills` / `bill_payments` thật. Máy chủ
+   * giả này không giữ tiền (tiền nằm ở `services/payment/mock-payment.ts`, và
+   * dựng lại một bản tổng hợp thứ hai ở đây là tạo ra một nguồn số liệu thứ
+   * hai để sai lệch). Hai màn Admin tự hiện trạng thái giải thích khi gặp lỗi
+   * này thay vì vẽ số liệu bịa.
+   */
+  async getBusinessReport(): Promise<never> {
+    throw new ApiError(501, "NOT_SUPPORTED_BY_BACKEND", "Chế độ mô phỏng không có dữ liệu hóa đơn để tổng hợp.")
+  }
+
+  async getDailyReconciliation(): Promise<never> {
+    throw new ApiError(501, "NOT_SUPPORTED_BY_BACKEND", "Chế độ mô phỏng không có dữ liệu thanh toán để đối soát.")
+  }
+
   async getReport(q: ReportQuery) {
     await this.latency("q")
     this.require("report.read")

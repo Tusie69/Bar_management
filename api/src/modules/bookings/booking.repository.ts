@@ -222,6 +222,35 @@ export async function searchBookings(
   return rows.map((row) => toBooking(row))
 }
 
+/**
+ * Lịch sử đặt bàn của một hồ sơ khách, dùng cho `/admin/customers/:id`.
+ *
+ * Không giới hạn theo `business_date` như `listBookings`: hồ sơ khách cần cả
+ * quá khứ. `limit` là hằng số trong SQL vì MySQL prepared statement không nhận
+ * tham số cho LIMIT trên mọi phiên bản đang chạy.
+ */
+export async function listBookingsByCustomer(
+  actor: AuthenticatedActor,
+  customerId: number,
+  limit = 25,
+): Promise<BookingView[]> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'limit phải từ 1 đến 100.')
+  }
+  const [rows] = await databasePool.execute<BookingRow[]>(
+    `${bookingSelect}
+     WHERE r.organization_id = ? AND r.venue_id = ? AND r.customer_id = ?
+     GROUP BY r.id, c.display_name, r.contact_name, r.phone_last3, c.phone_last3, r.party_size, r.expected_at,
+       r.business_date, r.customer_classification, r.guest_type, r.is_birthday,
+       r.is_boss_table, r.is_designated, r.social_platform, r.honorific, r.status, bs.name, bs.code, r.note, r.version,
+       v.upcoming_warning_minutes, v.late_warning_minutes, v.no_show_warning_minutes
+     ORDER BY r.expected_at DESC, r.id DESC
+     LIMIT ${limit}`,
+    [actor.organizationId, actor.venueId, customerId],
+  )
+  return rows.map((row) => toBooking(row))
+}
+
 export async function getBookingById(
   actor: AuthenticatedActor,
   id: number,

@@ -216,6 +216,99 @@ export interface AuditEntryView {
   detail: string
 }
 
+/* ---------------- Admin · Báo cáo kinh doanh và Đối soát ---------------- */
+
+/**
+ * Hai màn `/admin/reports` và `/admin/reconciliation` đọc từ `bills` và
+ * `bill_payments` thật, nên chúng chỉ có dữ liệu ở chế độ HTTP. Tiền luôn là
+ * SỐ NGUYÊN ĐỒNG; mọi tỷ lệ là `null` khi mẫu số bằng 0, không bao giờ là 0
+ * hay NaN — "chưa có dữ liệu" và "bằng không" là hai câu trả lời khác nhau.
+ */
+export interface BusinessReportTotals {
+  revenueVnd: number
+  subtotalVnd: number
+  vatVnd: number
+  paidBills: number
+  averageBillVnd: number | null
+  visits: number
+  guests: number
+  tableTurns: number
+  revenuePerGuestVnd: number | null
+  outstandingVnd: number
+  outstandingBills: number
+}
+
+export interface BusinessReportDay {
+  businessDate: string
+  revenueVnd: number
+  paidBills: number
+  visits: number
+  guests: number
+}
+
+export interface BusinessReportSource {
+  code: string
+  name: string
+  booked: number
+  checkedIn: number
+  noShow: number
+  cancelled: number
+  /** Đã tới / (booking - đã hủy). `null` khi không còn booking nào để tính. */
+  arrivalRate: number | null
+}
+
+export interface BusinessReportView {
+  range: { from: string; to: string }
+  totals: BusinessReportTotals
+  byDate: BusinessReportDay[]
+  bySource: BusinessReportSource[]
+}
+
+export type ReconciliationMethod = "CASH" | "BANK_TRANSFER"
+
+export interface ReconciliationMethodRow {
+  method: ReconciliationMethod
+  capturedCount: number
+  capturedVnd: number
+  tenderedVnd: number
+  changeVnd: number
+}
+
+export interface ReconciliationCashierRow {
+  userId: number
+  displayName: string
+  method: ReconciliationMethod
+  capturedCount: number
+  capturedVnd: number
+}
+
+export interface ReconciliationOpenBill {
+  billId: number
+  billCode: string
+  visitId: number
+  totalVnd: number
+  closedAt: Date
+}
+
+export interface ReconciliationView {
+  businessDate: string
+  expectedVnd: number
+  paidBills: number
+  collectedVnd: number
+  /** `collected - expected`. Khác 0 là có việc phải tìm trước khi đóng ca. */
+  differenceVnd: number
+  byMethod: ReconciliationMethodRow[]
+  byCashier: ReconciliationCashierRow[]
+  pendingCount: number
+  pendingVnd: number
+  failedCount: number
+  cancelledCount: number
+  voidedBills: number
+  voidedVnd: number
+  openBills: ReconciliationOpenBill[]
+  outstandingVnd: number
+}
+
 export interface AuditPageView {
   entries: AuditEntryView[]
   hasMore: boolean
@@ -489,6 +582,10 @@ export interface GamApi {
   setAdminAccessLevel(userId: number, version: number, accessLevel: "WRITE" | "READ_ONLY"): Promise<AccountSummary>
   resetAccountPassword(userId: number, version: number, newPassword?: string): Promise<AccountCredentialResult>
   /** TU-35: nhật ký thao tác — nhóm lọc, số ngày lưu, quyền xuất file. */
+  /** Admin · Báo cáo kinh doanh. Chỉ có ở chế độ HTTP: nguồn là bảng `bills`. */
+  getBusinessReport(range: { from: string; to: string }): Promise<BusinessReportView>
+  /** Admin · Đối soát một ngày kinh doanh. Chỉ có ở chế độ HTTP. */
+  getDailyReconciliation(businessDate: string): Promise<ReconciliationView>
   getAuditFilters(): Promise<AuditFiltersView>
   listAuditEntries(query: AuditQuery): Promise<AuditPageView>
   /** Trả về nội dung CSV; web tự tạo file tải xuống. */

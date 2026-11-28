@@ -4,11 +4,11 @@
  * `/admin/customers` là danh sách, `/admin/customers/:id` là hồ sơ. Tìm kiếm và
  * bộ lọc nằm trên URL (`?q=&f=`) nên quay lại từ hồ sơ vẫn giữ nguyên trạng thái.
  *
- * Dữ liệu đi qua `searchCustomers` / `getCustomer` có sẵn. Backend v1 chưa có hai
- * endpoint này, nên chế độ HTTP hiện thông báo thay vì số liệu giả; chế độ mock
- * hiện dữ liệu mô phỏng có nhãn DEMO.
+ * Dữ liệu đi qua `searchCustomers` / `getCustomer`. Cả hai chế độ đều có dữ
+ * liệu: HTTP gọi `GET /customers` và `GET /customers/:id`, mock sinh dữ liệu mô
+ * phỏng và được dán nhãn DEMO.
  */
-import { AlertTriangle, ChevronRight, PlugZap, Search, Users, X } from "lucide-react"
+import { AlertTriangle, ChevronRight, Search, Users, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Link, useLocation, useParams, useSearchParams } from "react-router"
 import { Button } from "@/components/ui/button"
@@ -19,7 +19,6 @@ import type { CustomerSummary } from "@/domain/models"
 import { useCustomers, useNow } from "@/hooks/use-data"
 import { maskedPhone } from "@/lib/text"
 import { cn } from "@/lib/utils"
-import { api } from "@/services"
 import { CUSTOMERS_PATH, CustomerAvatar, CustomerName, DemoBadge } from "./customer-parts"
 import CustomerProfilePage from "./customer-profile"
 import {
@@ -36,7 +35,6 @@ const PAGE_SIZE = 20
 
 export default function AdminCustomersPage() {
   const splat = useParams()["*"] ?? ""
-  if (api.mode === "http") return <NotConnected />
   if (!splat) return <CustomerList />
   const id = /^\d+$/.test(splat) ? Number(splat) : null
   return <CustomerProfilePage key={splat} id={id} />
@@ -416,24 +414,3 @@ function ListEmpty({ searching, onClear }: { searching: boolean; onClear: () => 
   )
 }
 
-function NotConnected() {
-  return (
-    <section data-adm-reveal className="adm-card grid max-w-2xl gap-4 p-6" aria-labelledby="customers-not-connected">
-      <span className="grid size-11 place-items-center rounded-xl border border-[var(--adm-action)]/20 bg-[var(--adm-tint-blue)]">
-        <PlugZap className="size-5 text-[var(--adm-action)]" aria-hidden />
-      </span>
-      <div className="grid gap-1.5">
-        <h2 id="customers-not-connected" className="adm-h2">
-          Chưa kết nối dữ liệu khách hàng
-        </h2>
-        <p className="adm-body text-[var(--adm-text-muted)]">
-          Giao diện danh sách và hồ sơ khách đã sẵn sàng, nhưng máy chủ chưa có API tìm khách và xem hồ sơ khách. Trang
-          sẽ hiện dữ liệu thật ngay khi hai API này được bật.
-        </p>
-      </div>
-      <p className="adm-supporting border-t border-[var(--adm-border-subtle)] pt-3">
-        Trong lúc chờ, lịch sử từng lượt khách vẫn xem được ở mục Sổ lượt.
-      </p>
-    </section>
-  )
-}

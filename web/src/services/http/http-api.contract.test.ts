@@ -112,6 +112,55 @@ beforeEach(() => {
               },
         )
       if (path === "/bookings/sources") return json({ sources: [{ code: "HOTLINE", name: "Hotline" }] })
+      if (path.startsWith("/customers?"))
+        return json([
+          {
+            id: 7,
+            displayName: "An",
+            phoneLast3: "123",
+            phoneMasked: "*******123",
+            visitCount: 2,
+            lastVisitAt: at.toISOString(),
+          },
+        ])
+      if (path === "/customers/7")
+        return json({
+          id: 7,
+          displayName: "An",
+          phoneLast3: "123",
+          phoneMasked: "*******123",
+          visitCount: 2,
+          lastVisitAt: at.toISOString(),
+          version: 1,
+          notes: null,
+          createdAt: at.toISOString(),
+          visits30d: 1,
+          visits90d: 2,
+          averageParty: 3.5,
+          visitsByMonth: [{ month: "2026-10", count: 2 }],
+          visits: [
+            {
+              id: 31,
+              version: 5,
+              origin: "WALK_IN",
+              customerId: 7,
+              displayName: "An",
+              phoneLast3: "123",
+              guestCount: 4,
+              startedAt: at.toISOString(),
+              endedAt: null,
+              endReason: null,
+              paidMarkedAt: null,
+              tableIds: [1],
+              groupId: null,
+              symbolNo: null,
+              reservationId: null,
+              businessDate: date,
+              note: null,
+            },
+          ],
+          bookings: [booking],
+        })
       if (path.startsWith("/tables?"))
         return json({
           businessDate: parsed.searchParams.get("date"),
@@ -873,11 +922,41 @@ describe("canonical contract writes", () => {
   })
 })
 
+describe("customer directory", () => {
+  it("searches customers over the masked endpoint", async () => {
+    const list = await api.searchCustomers("  An  ")
+    expect(calls.map((call) => call.path)).toEqual(["/customers?q=An"])
+    expect(list).toEqual([
+      {
+        id: 7,
+        displayName: "An",
+        phoneLast3: "123",
+        phoneMasked: "*******123",
+        visitCount: 2,
+        lastVisitAt: at,
+      },
+    ])
+  })
+
+  it("maps a profile's bookings through the table catalog", async () => {
+    const profile = await api.getCustomer(7)
+    expect(profile.averageParty).toBe(3.5)
+    expect(profile.createdAt).toEqual(at)
+    expect(profile.visits[0]).toMatchObject({ id: 31, startedAt: at, tableIds: [1] })
+    // Backend gửi `tableCodes`; hồ sơ phải nói bằng id bàn như mọi màn khác.
+    expect(profile.reservations[0]).toMatchObject({ id: 11, tableIds: [1], expectedAt: at })
+    expect("bookings" in profile).toBe(false)
+  })
+
+  it("surfaces a missing profile as 404", async () => {
+    failure = { path: "/customers/7", status: 404, code: "CUSTOMER_NOT_FOUND" }
+    await expect(api.getCustomer(7)).rejects.toMatchObject({ status: 404, code: "CUSTOMER_NOT_FOUND" })
+  })
+})
+
 describe("unsupported and transport failures", () => {
   const unavailable: { name: string; run: (api: GamApi) => Promise<unknown> }[] = [
     { name: "listVisits", run: (api) => api.listVisits(date) },
-    { name: "searchCustomers", run: (api) => api.searchCustomers("An") },
-    { name: "getCustomer", run: (api) => api.getCustomer(1) },
     { name: "updateCustomerNotes", run: (api) => api.updateCustomerNotes(1, 1, "x") },
     { name: "listOperations", run: (api) => api.listOperations(10) },
     { name: "listAllocations", run: (api) => api.listAllocations(date) },

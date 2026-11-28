@@ -60,16 +60,19 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     label: "Báo cáo",
     title: "Báo cáo kinh doanh",
     permission: "report.read",
-    status: "phase2",
-    note: "Doanh thu, bill trung bình, vòng quay bàn và chất lượng từng nguồn đặt.",
+    status: "integrated",
+    note: "Doanh thu đã thu, bill trung bình, lượt sử dụng bàn và chất lượng từng nguồn đặt.",
   },
   {
     path: "reconciliation",
     label: "Đối soát",
     title: "Đối soát cuối ngày",
     permission: "report.read",
-    status: "phase2",
-    note: "Đối chiếu tiền mặt, chuyển khoản, công nợ và duyệt giảm giá cuối ca.",
+    status: "integrated",
+    // Giảm giá chưa có trong hệ thống (chờ HU-43), nên nó không nằm trong mô
+    // tả này nữa. Phần dựng được là đối chiếu tiền mặt / chuyển khoản và bill
+    // còn treo.
+    note: "Đối chiếu tiền phải thu với tiền đã thu, theo hình thức và theo người thu.",
   },
   {
     path: "customers",
@@ -103,8 +106,11 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     // `venue.configure` hiện chỉ cấp cho OWNER, nên Admin không thấy mục này.
     // Đó là RBAC thật của backend, không phải thiếu sót của TU-39.
     permission: "venue.configure",
-    status: "phase2",
-    note: "Mốc giờ giữ bàn, khung nhận đặt, danh mục nguồn và mẫu text Zalo.",
+    status: "integrated",
+    // Phạm vi là đúng những gì `PUT /settings` nhận. Danh mục nguồn đặt và mẫu
+    // text Zalo chưa có endpoint, nên trang nói rõ là chưa cấu hình được thay
+    // vì dựng một biểu mẫu không lưu được.
+    note: "Ca vận hành, giờ nhanh đặt bàn và mốc cảnh báo khách đến muộn / không tới.",
   },
   {
     path: "audit",

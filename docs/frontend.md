@@ -239,10 +239,14 @@ cd web && pnpm typecheck && pnpm lint && pnpm test
    kinh doanh, không phải tình trạng bàn. Hiện trang chỉ chặn ở cửa `/admin`.
 2. **Cấu hình chỉ OWNER thấy** vì `venue.configure` trong ma trận RBAC chỉ cấp
    cho OWNER, trong khi Figma vẽ mục này cho cả Admin. Đây là lệch giữa thiết
-   kế và RBAC, không phải lỗi khung — cần quyết định ở phía quyền.
+   kế và RBAC, không phải lỗi khung — cần quyết định ở phía quyền. Trang đã có
+   nội dung thật (xem mục 10); mở cho Admin xem chỉ là bỏ `permission` của mục
+   này trong `ADMIN_PAGES`, nhưng đó là một quyết định về quyền, không phải một
+   sửa đổi kỹ thuật.
 3. **Sổ lượt** đang mượn `customer.view_masked` vì chưa có permission đọc lượt.
-4. **Báo cáo và Đối soát** dùng chung `report.read`; riêng Đối soát còn thiếu
-   toàn bộ dữ liệu tiền (chưa có bảng order/bill/payment trong database).
+4. **Báo cáo và Đối soát** dùng chung `report.read`. Cả hai đã có nội dung
+   thật (xem mục 11); chúng đọc `bills` và `bill_payments`, nên chỉ có số liệu
+   ở chế độ HTTP.
 
 ---
 
@@ -257,3 +261,51 @@ Các trạng thái hover, focus và press lấy thời lượng và easing từ
 `web/src/styles/tokens.css`. Khai rõ thuộc tính trong `transition` để
 viền focus xuất hiện ngay. Khe và panel của sidebar dùng cùng easing để
 chuyển động đồng bộ. Các ô trên sơ đồ giữ nguyên khi dữ liệu cập nhật.
+
+---
+
+## 10. Cấu hình vận hành (`/admin/settings`)
+
+Trang lấy dữ liệu từ `GET /settings` và lưu bằng `PUT /settings`, nên phạm vi
+của nó đúng bằng phạm vi của endpoint: ca vận hành, giờ nhanh đặt bàn, cửa sổ
+sắp đến và cảnh báo không tới. Không có gì khác lưu được, nên mục "Chưa cấu
+hình được ở đây" nói thẳng ba thứ còn thiếu (danh mục nguồn đặt, mẫu text Zalo,
+khu vực và bàn) thay vì dựng biểu mẫu chết.
+
+Luật kiểm nằm trong `features/admin/pages/settings-model.ts`, tách khỏi React
+để test không cần DOM. Mọi luật ở đó soi gương `parseSettingsUpdate` và
+`updateVenueSettings` của backend; client kiểm trước chỉ để lý do hiện cạnh ô
+nhập, server vẫn là nơi quyết định. Hai điểm dễ sai:
+
+- **`noShowMinutes` phải LỚN HƠN `late_warning_minutes` của quán**, không phải
+  lớn hơn 0. Con số đó lấy từ danh mục và hiện ngay dưới ô; chưa tải được danh
+  mục thì bỏ qua luật này và để server từ chối, chứ không đoán một con số.
+- **Cặp giờ ca chỉ gửi khi nó thật sự đổi.** Gửi kèm một ca không đổi sẽ chạm
+  guard "còn lượt khách đang ngồi" của backend và chặn luôn một thao tác chỉ
+  sửa mốc cảnh báo.
+
+---
+
+## 11. Báo cáo và Đối soát (`/admin/reports`, `/admin/reconciliation`)
+
+Hai màn đọc `GET /reports/business` và `GET /reports/reconciliation`. Chúng là
+màn TIỀN, nên ba quy ước trình bày dưới đây nằm trong
+`features/admin/pages/reports-model.ts` và có test canh, chứ không để mỗi màn
+tự quyết:
+
+- **Tỷ lệ chưa tính được hiện thành gạch ngang**, không phải `0%`. Một nguồn
+  đặt chưa có booking nào mà hiện "0% khách tới" là một lời buộc tội sai.
+- **Số lệch của đối soát mang dấu**, kể cả dấu cộng: "0" và "+0" đọc khác nhau
+  khi người ta đang dò xem thừa hay thiếu.
+- **"7 ngày" là bảy ca ĐÃ XONG**, không gồm ca hôm nay. Trộn một ca vừa mở vào
+  trung bình tuần làm mọi con số tụt xuống mỗi đầu buổi tối, và người đọc sẽ
+  tưởng quán đang ế.
+
+Chế độ mock KHÔNG có hai màn này: tiền của bản demo nằm ở
+`services/payment/mock-payment.ts`, và dựng lại một bản tổng hợp thứ hai trong
+máy chủ giả là tạo ra một nguồn số liệu thứ hai để sai lệch. Mock trả 501 và
+hai màn hiện một thẻ giải thích, không phải một thông báo lỗi.
+
+Trên màn Đối soát, **thu thừa cũng là bất thường**, không chỉ thu thiếu: nó
+thường là giao dịch gắn nhầm ngày kinh doanh. Không trạng thái nào khác 0 được
+hiện màu "ổn".

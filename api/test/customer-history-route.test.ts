@@ -4,13 +4,17 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { attachAuthentication } from '../src/auth/authenticated-actor.js'
 import { errorHandler } from '../src/middleware/error-handler.js'
 import { customerHistoryRouter } from '../src/modules/visits/customer-history.route.js'
-import { listAnonymousVisits } from '../src/modules/visits/customer-history.repository.js'
+import { listAnonymousVisits, listDuplicateCustomers } from '../src/modules/visits/customer-history.repository.js'
+import { getCustomerProfile, searchCustomers } from '../src/modules/visits/customer-directory.repository.js'
 import { hasPermission } from '../src/auth/auth.service.js'
 vi.mock('../src/auth/auth.service.js', () => ({ hasPermission: vi.fn() }))
 vi.mock('../src/auth/auth.middleware.js', async (original) => ({
   ...await original<typeof import('../src/auth/auth.middleware.js')>(),
   requireAuthentication: (_req: unknown, _res: unknown, next: () => void) => next(),
   requireCsrfProtection: (_req: unknown, _res: unknown, next: () => void) => next(),
+}))
+vi.mock('../src/modules/visits/customer-directory.repository.js', () => ({
+  searchCustomers: vi.fn(), getCustomerProfile: vi.fn(),
 }))
 vi.mock('../src/modules/visits/customer-history.repository.js', () => ({
   listAnonymousVisits: vi.fn(), assignAnonymousVisit: vi.fn(), undoAnonymousAssignment: vi.fn(),
@@ -42,3 +46,32 @@ it.each(['/visits/1/customer-assignment', '/visits/1/customer-assignment/undo', 
     vi.mocked(hasPermission).mockResolvedValue(false)
     await request(app).post(path).send({}).expect(403)
   })
+
+it('searches the customer directory and trims nothing the repository needs', async () => {
+  vi.mocked(searchCustomers).mockResolvedValue([])
+  await request(app).get('/customers?q=An').expect(200)
+  expect(searchCustomers).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 1 }), 'An')
+  await request(app).get('/customers').expect(200)
+  expect(searchCustomers).toHaveBeenLastCalledWith(expect.anything(), '')
+})
+it.each([`q=${'a'.repeat(121)}`, 'q=one&q=two'])('rejects a malformed search term %s with 422', async (query) => {
+  await request(app).get(`/customers?${query}`).expect(422)
+  expect(searchCustomers).not.toHaveBeenCalled()
+})
+it('keeps /customers/duplicates ahead of /customers/:id', async () => {
+  vi.mocked(listDuplicateCustomers).mockResolvedValue({ pairs: [], page: 1, pageSize: 20, total: 0, canMerge: true } as never)
+  await request(app).get('/customers/duplicates').expect(200)
+  expect(getCustomerProfile).not.toHaveBeenCalled()
+  expect(listDuplicateCustomers).toHaveBeenCalled()
+})
+it.each(['0', '-1', 'abc'])('rejects customer id %s with 422', async (id) => {
+  await request(app).get(`/customers/${id}`).expect(422)
+  expect(getCustomerProfile).not.toHaveBeenCalled()
+})
+it('refuses the directory without customer.view_masked', async () => {
+  vi.mocked(hasPermission).mockResolvedValue(false)
+  await request(app).get('/customers?q=An').expect(403)
+  await request(app).get('/customers/7').expect(403)
+  expect(searchCustomers).not.toHaveBeenCalled()
+  expect(getCustomerProfile).not.toHaveBeenCalled()
+})

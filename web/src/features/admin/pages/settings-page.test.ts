@@ -1,0 +1,131 @@
+import { createElement, type ReactElement } from "react"
+import { renderToString } from "react-dom/server"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { VenueSettingsView } from "@/domain/models"
+
+const VIEW: VenueSettingsView = {
+  quickTimes: ["21:00", "21:30", "22:00", "22:30"],
+  upcomingMinutes: 10,
+  noShowMinutes: 30,
+  businessDayStartLocal: "17:00:00",
+  businessDayCutoffLocal: "05:00:00",
+}
+
+const mockState = vi.hoisted(() => ({
+  readOnly: false,
+  canConfigure: true,
+  settingsResult: {
+    data: undefined as unknown,
+    isPending: false,
+    isError: false,
+    error: null as unknown,
+    refetch: vi.fn(),
+  },
+  catalogResult: { data: undefined as unknown },
+}))
+
+vi.hoisted(() => {
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined })
+})
+
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}))
+vi.mock("@/hooks/use-data", () => ({
+  qk: { settings: ["settings"], catalog: ["catalog"] },
+  useVenueSettings: () => mockState.settingsResult,
+  useCatalog: () => mockState.catalogResult,
+}))
+vi.mock("@/hooks/use-action", () => ({ reportError: vi.fn() }))
+vi.mock("@/services", () => ({ api: { mode: "http", updateVenueSettings: vi.fn() } }))
+vi.mock("../use-admin-session", () => ({
+  useAdminSession: () => ({
+    can: (permission: string) => (permission === "venue.configure" ? mockState.canConfigure : true),
+    readOnly: mockState.readOnly,
+  }),
+}))
+
+import AdminSettingsPage from "./settings-page"
+
+const html = (element: ReactElement = createElement(AdminSettingsPage)) => renderToString(element)
+
+beforeEach(() => {
+  mockState.readOnly = false
+  mockState.canConfigure = true
+  mockState.settingsResult = { data: VIEW, isPending: false, isError: false, error: null, refetch: vi.fn() }
+  mockState.catalogResult = { data: { venue: { lateWarningMinutes: 15 } } }
+})
+
+describe("trạng thái tải", () => {
+  it("đang tải thì hiện khung chờ, không hiện biểu mẫu", () => {
+    mockState.settingsResult = { ...mockState.settingsResult, data: undefined, isPending: true }
+    const output = html()
+    expect(output).toContain("Đang tải cấu hình vận hành")
+    expect(output).not.toContain("Lưu cấu hình")
+  })
+
+  it("lỗi đọc cấu hình thì nói lý do và cho thử lại", () => {
+    mockState.settingsResult = {
+      ...mockState.settingsResult,
+      data: undefined,
+      isError: true,
+      error: new Error("Máy chủ từ chối."),
+    }
+    const output = html()
+    expect(output).toContain("Không đọc được cấu hình quán")
+    expect(output).toContain("Máy chủ từ chối.")
+    expect(output).toContain("Thử lại")
+  })
+})
+
+describe("biểu mẫu", () => {
+  it("đổ đúng giá trị đang lưu, giờ ca rút về HH:mm", () => {
+    const output = html()
+    expect(output).toContain('value="21:00, 21:30, 22:00, 22:30"')
+    expect(output).toContain('value="17:00"')
+    expect(output).toContain('value="05:00"')
+    // SSR chèn một comment giữa số và chữ, nên khớp theo regex thay vì chuỗi liền.
+    expect(output).toMatch(/>4<!-- --> mốc giờ\./)
+  })
+
+  it("nói rõ giới hạn dưới thật của mốc không tới thay vì để người dùng đoán", () => {
+    expect(html()).toContain("Phải lớn hơn mốc đến muộn (15 phút)")
+  })
+
+  it("chưa tải được danh mục thì không bịa ra một con số", () => {
+    mockState.catalogResult = { data: undefined }
+    const output = html()
+    expect(output).not.toContain("(15 phút)")
+    expect(output).toContain("Phải lớn hơn mốc đến muộn của quán")
+  })
+
+  it("mở màn chưa có gì đổi nên nút Lưu bị tắt", () => {
+    const output = html()
+    expect(output).toContain("Đã khớp với máy chủ.")
+    expect(output).toContain("Lưu cấu hình")
+  })
+
+  it("liệt kê đúng những mục chưa có endpoint để lưu", () => {
+    const output = html()
+    expect(output).toContain("Danh mục nguồn đặt bàn")
+    expect(output).toContain("Mẫu text Zalo")
+  })
+})
+
+describe("quyền", () => {
+  it("thiếu venue.configure thì chỉ xem, không có nút lưu", () => {
+    mockState.canConfigure = false
+    const output = html()
+    expect(output).toContain("Chỉ tài khoản có quyền venue.configure")
+    expect(output).not.toContain("Lưu cấu hình")
+    expect(output).toContain("disabled")
+  })
+
+  it("Admin Read-Only xem được nhưng được nói rõ là không lưu được", () => {
+    mockState.readOnly = true
+    const output = html()
+    expect(output).toContain("cấp chỉ xem")
+    expect(output).not.toContain("Lưu cấu hình")
+  })
+})

@@ -1,0 +1,267 @@
+/**
+ * Admin · 02 Báo cáo kinh doanh (`/admin/reports`).
+ *
+ * Nguồn là `GET /reports/business`, tức bảng `bills` thật. Lý do hoãn màn này
+ * trước đây ("đợt 2, chưa có dữ liệu tiền") đã hết hiệu lực từ migration 0048.
+ *
+ * Doanh thu ở đây CHỈ gồm bill đã thu. Tiền của bill đã chốt mà chưa thu nằm ở
+ * ô "Chưa thu" riêng, không cộng vào doanh thu — gộp hai thứ đó là cách một
+ * báo cáo nói quán lãi trong khi tiền còn nằm ở bàn khách.
+ */
+import { ChartColumn, PlugZap, RotateCcw, TriangleAlert } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
+import { useMemo, useState } from "react"
+import { BarChart } from "@/components/bar-chart"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { useBusinessDate } from "@/hooks/use-data"
+import { fmtBusinessDate, fmtDayMonth } from "@/lib/time"
+import { api } from "@/services"
+import { isNotSupported, type BusinessReportView } from "@/services/contracts"
+import { formatCompactVnd } from "@/services/payment"
+import { count, money, moneyOrDash, percent, rangeOf, REPORT_RANGES, type ReportRangeKey } from "./reports-model"
+
+export default function AdminReportsPage() {
+  const today = useBusinessDate()
+  const [rangeKey, setRangeKey] = useState<ReportRangeKey>("7")
+  const range = useMemo(() => rangeOf(rangeKey, today), [rangeKey, today])
+
+  const report = useQuery({
+    queryKey: ["admin", "business-report", range.from, range.to],
+    queryFn: () => api.getBusinessReport(range),
+    retry: false,
+  })
+
+  return (
+    <div className="grid min-w-0 gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="grid gap-0.5">
+          <h2 className="adm-h2">
+            {range.from === range.to
+              ? fmtBusinessDate(range.from)
+              : `${fmtDayMonth(range.from)} → ${fmtDayMonth(range.to)}`}
+          </h2>
+          <p className="adm-supporting">Tính theo ngày kinh doanh, không theo ngày dương lịch.</p>
+        </div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Khoảng thời gian">
+          {REPORT_RANGES.map((option) => {
+            const selected = option.key === rangeKey
+            return (
+              <Button
+                key={option.key}
+                type="button"
+                variant="outline"
+                aria-pressed={selected}
+                onClick={() => setRangeKey(option.key)}
+                className={
+                  selected
+                    ? "border-[var(--adm-action)] bg-[var(--adm-tint-blue)] text-[var(--adm-action-active)] hover:bg-[var(--adm-tint-blue-hover)]"
+                    : "bg-[var(--adm-surface)]"
+                }
+              >
+                {option.label}
+              </Button>
+            )
+          })}
+        </div>
+      </header>
+
+      {report.isPending ? (
+        <ReportSkeleton />
+      ) : report.isError ? (
+        <ReportProblem error={report.error} onRetry={() => void report.refetch()} />
+      ) : (
+        <ReportBody report={report.data} />
+      )}
+    </div>
+  )
+}
+
+function ReportBody({ report }: { report: BusinessReportView }) {
+  const { totals, byDate, bySource } = report
+  const multiDay = byDate.length > 1
+
+  return (
+    <>
+      <dl
+        data-adm-reveal
+        className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[var(--adm-border)] bg-[var(--adm-border)] md:grid-cols-4"
+      >
+        <Kpi label="Doanh thu đã thu" value={money(totals.revenueVnd)} sub={`${count(totals.paidBills)} bill`} />
+        <Kpi label="Bill trung bình" value={moneyOrDash(totals.averageBillVnd)} sub="trên mỗi bill đã thu" />
+        <Kpi label="Chi tiêu / khách" value={moneyOrDash(totals.revenuePerGuestVnd)} sub={`${count(totals.guests)} khách`} />
+        <Kpi
+          label="Chưa thu"
+          value={money(totals.outstandingVnd)}
+          sub={`${count(totals.outstandingBills)} bill đã chốt`}
+          alert={totals.outstandingBills > 0}
+        />
+        <Kpi label="Lượt ghé" value={count(totals.visits)} sub="đoàn khách đã ngồi" />
+        <Kpi label="Tổng khách" value={count(totals.guests)} sub="số khách thực tế" />
+        <Kpi label="Lượt sử dụng bàn" value={count(totals.tableTurns)} sub="cặp (lượt ghé, bàn)" />
+        <Kpi label="Thuế VAT" value={money(totals.vatVnd)} sub={`chưa thuế ${money(totals.subtotalVnd)}`} />
+      </dl>
+
+      <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-report-chart">
+        <div className="grid gap-1">
+          <h3 id="adm-report-chart" className="adm-h3 flex items-center gap-2">
+            <ChartColumn className="size-4 text-[var(--adm-text-muted)]" aria-hidden />
+            Doanh thu theo ngày
+          </h3>
+          <p className="adm-supporting">Ngày không có bill nào đã thu vẫn hiện một cột 0.</p>
+        </div>
+        {totals.revenueVnd === 0 ? (
+          <p className="adm-body text-[var(--adm-text-muted)]">Chưa có bill nào được thu trong khoảng này.</p>
+        ) : (
+          <BarChart
+            ariaLabel="Doanh thu đã thu theo ngày kinh doanh"
+            series={["Doanh thu"]}
+            data={byDate.map((point) => ({
+              key: point.businessDate,
+              label: fmtDayMonth(point.businessDate),
+              values: [point.revenueVnd],
+            }))}
+            labelEvery={byDate.length > 14 ? 3 : 1}
+            height={160}
+            unit="đ"
+          />
+        )}
+        {multiDay ? (
+          <p className="adm-caption">
+            Cao nhất {formatCompactVnd(Math.max(...byDate.map((point) => point.revenueVnd)))} · thấp nhất{" "}
+            {formatCompactVnd(Math.min(...byDate.map((point) => point.revenueVnd)))}
+          </p>
+        ) : null}
+      </section>
+
+      <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-report-sources">
+        <div className="grid gap-1">
+          <h3 id="adm-report-sources" className="adm-h3">
+            Chất lượng từng nguồn đặt
+          </h3>
+          <p className="adm-supporting">
+            Tỷ lệ tới tính trên số booking chưa hủy. Khách tự hủy không nói lên chất lượng của nguồn, nên nó nằm ngoài
+            mẫu số.
+          </p>
+        </div>
+        {bySource.length === 0 ? (
+          <p className="adm-body text-[var(--adm-text-muted)]">Chưa có booking nào trong khoảng này.</p>
+        ) : (
+          <div className="min-w-0 overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Nguồn</TableHead>
+                  <TableHead className="text-right">Booking</TableHead>
+                  <TableHead className="text-right">Đã tới</TableHead>
+                  <TableHead className="text-right">Không tới</TableHead>
+                  <TableHead className="text-right">Đã hủy</TableHead>
+                  <TableHead className="text-right">Tỷ lệ tới</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {bySource.map((row) => (
+                  <TableRow key={row.code}>
+                    <TableCell className="font-medium">{row.name}</TableCell>
+                    <TableCell className="text-right tabular-nums">{count(row.booked)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{count(row.checkedIn)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{count(row.noShow)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{count(row.cancelled)}</TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums">{percent(row.arrivalRate)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </section>
+
+      <p className="adm-supporting">
+        Doanh thu chỉ gồm bill ở trạng thái đã thu. Bill bị bỏ và bản cũ của bill đã chốt lại không được cộng vào.
+      </p>
+    </>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+export function Kpi({
+  label,
+  value,
+  sub,
+  alert,
+}: {
+  label: string
+  value: string
+  sub?: string
+  alert?: boolean
+}) {
+  return (
+    <div className="grid content-start gap-1 bg-[var(--adm-surface)] px-4 py-3.5">
+      <dt className="adm-kpi-label">{label}</dt>
+      <dd className="grid gap-0.5">
+        <span
+          className={`adm-kpi-value tabular-nums ${alert ? "text-[var(--admin-state-soon-ink)]" : ""} ${
+            value.length > 10 ? "max-sm:text-[clamp(1rem,4.6vw,1.5rem)]!" : ""
+          }`}
+        >
+          {value}
+        </span>
+        {sub ? <span className="adm-caption">{sub}</span> : null}
+      </dd>
+    </div>
+  )
+}
+
+/**
+ * Lỗi 501 không phải một sự cố: nó là câu trả lời đúng của chế độ mô phỏng,
+ * nơi không có bảng hóa đơn nào. Hiện nó như một sự cố sẽ khiến người xem
+ * prototype tưởng hệ thống hỏng.
+ */
+export function ReportProblem({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  if (isNotSupported(error)) {
+    return (
+      <section data-adm-reveal className="adm-card grid max-w-2xl gap-4 p-5" aria-labelledby="adm-report-unsupported">
+        <span className="grid size-11 place-items-center rounded-xl border border-[var(--adm-action)]/20 bg-[var(--adm-tint-blue)]">
+          <PlugZap className="size-5 text-[var(--adm-action)]" aria-hidden />
+        </span>
+        <div className="grid gap-1.5">
+          <h3 id="adm-report-unsupported" className="adm-h2">
+            Chế độ mô phỏng không có dữ liệu hóa đơn
+          </h3>
+          <p className="adm-body text-[var(--adm-text-muted)]">
+            Báo cáo và đối soát đọc thẳng từ bảng hóa đơn và giao dịch thanh toán của máy chủ. Bản demo trong trình
+            duyệt không giữ tiền, nên màn này chỉ có số liệu khi chạy với API thật.
+          </p>
+        </div>
+      </section>
+    )
+  }
+  return (
+    <section data-adm-reveal className="adm-card grid max-w-xl gap-3 p-5" aria-labelledby="adm-report-error">
+      <TriangleAlert className="size-8 text-[var(--adm-state-late)]" aria-hidden />
+      <h3 id="adm-report-error" className="adm-h2">
+        Không đọc được số liệu
+      </h3>
+      <p className="adm-body text-[var(--adm-text-muted)]">
+        {error instanceof Error ? error.message : "Máy chủ không trả về báo cáo."}
+      </p>
+      <div>
+        <Button type="button" variant="outline" onClick={onRetry}>
+          <RotateCcw className="size-4" aria-hidden /> Thử lại
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+function ReportSkeleton() {
+  return (
+    <div className="grid gap-4" role="status" aria-label="Đang tải báo cáo kinh doanh">
+      <Skeleton className="h-36" />
+      <Skeleton className="h-56" />
+      <Skeleton className="h-48" />
+    </div>
+  )
+}
