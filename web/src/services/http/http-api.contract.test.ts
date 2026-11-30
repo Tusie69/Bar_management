@@ -418,6 +418,18 @@ describe("canonical contract reads", () => {
       expect.objectContaining({ method: "GET", credentials: "include" }),
     )
   })
+  it("TU-50 bỏ hẳn tham số date khi để server quyết ngày kinh doanh", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response("Danh sách bàn đặt 21Gam T7, 28/11\n", {
+        headers: { "content-type": "text/plain; charset=utf-8", "x-business-date": "2026-11-28" },
+      }),
+    )
+    expect(await api.exportDailyBookingText()).toBe("Danh sách bàn đặt 21Gam T7, 28/11\n")
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "http://api.test/api/v1/bookings/export",
+      expect.objectContaining({ method: "GET", credentials: "include" }),
+    )
+  })
   it.each(["bookings", "tables", "waitlist"])("rejects a mismatched %s business date", async (resource) => {
     const original = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (input, init) => {

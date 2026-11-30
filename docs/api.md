@@ -670,12 +670,12 @@ Chrome.
 
 | Method | Path                                         | Permission                                              | Request / response                                                                                                                                                      |
 | ------ | -------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/bookings?date=YYYY-MM-DD`                  | `customer.view_masked`                                  | `{businessDate,bookings:BookingView[]}`                                                                                                                                 |
+| GET    | `/bookings[?date=YYYY-MM-DD]`                | `customer.view_masked`                                  | `{businessDate,bookings:BookingView[]}`; thiếu `date` = ngày kinh doanh server tự xác định (TU-50)                                                                      |
 | GET    | `/bookings/sources`                          | `customer.view_masked`                                  | `{sources:[{code,name}]}`; active organization sources                                                                                                                  |
 | GET    | `/bookings/search?date=YYYY-MM-DD&last3=123` | `customer.view_masked`                                  | Fast reception search: exact last 3 digits, scoped to session venue/date; returns masked booking/waitlist matches, real assigned `tableIds`, and a deduplicated summary |
 | GET    | `/bookings/search?date=YYYY-MM-DD&name=...`  | `customer.view_masked`                                  | Optional accent-insensitive reception name search; same masked response                                                                                                 |
 | GET    | `/bookings/search?date=YYYY-MM-DD&q=...`     | `customer.view_masked`                                  | Backward-compatible booking search response `{businessDate,query,bookings}`; up to 100 results                                                                          |
-| GET    | `/bookings/export?date=YYYY-MM-DD`           | `customer.view_masked`                                  | UTF-8 `text/plain` Zalo summary and booking statistics, no phone fields                                                                                                 |
+| GET    | `/bookings/export[?date=YYYY-MM-DD]`         | `customer.view_masked`                                  | UTF-8 `text/plain` Zalo summary and booking statistics, no phone fields; thiếu `date` = ngày kinh doanh server tự xác định (TU-50), trả kèm header `X-Business-Date`     |
 | GET    | `/bookings/:id`                              | `customer.view_masked`                                  | `{booking:BookingView}`                                                                                                                                                 |
 | POST   | `/bookings`                                  | `reservation.create`                                    | Body `BookingInput`; 201 `{booking}`                                                                                                                                    |
 | POST   | `/bookings/direct`                           | `reservation.create` + `table.assign`                   | Body `BookingInput` plus `tableIds`; 201 `{booking}` with assigned table codes                                                                                          |
@@ -795,13 +795,35 @@ Payload tạo/sửa booking nhận `classification`: `RETURNING`, `NEW` hoặc `
 giá trị hiện tại. Response list/detail luôn trả một trong ba giá trị; database `NULL` cũ được ánh xạ thành
 `UNCLASSIFIED`. Classification thuộc booking, không thuộc customer profile.
 
-### `GET /bookings/export?date=YYYY-MM-DD`
+### `GET /bookings/export[?date=YYYY-MM-DD]`
 
 Yêu cầu session hợp lệ và quyền `customer.view_masked`. Response là `text/plain; charset=utf-8`, lấy booking,
-allocation, bàn `OUT_OF_SERVICE` và bộ đếm waitlist trong cùng một MySQL transaction read snapshot. Query và formatter
-không đọc/xuất số điện thoại, `phoneLast3`, ciphertext, HMAC hay customer ID. Thống kê trước/sau cộng `party_size`
-theo `expected_at` với cutoff 21:30 giờ Việt Nam; đúng 21:30 thuộc nhóm trước (`<=` thuộc nhóm trước, chỉ `>` mới thuộc nhóm sau) và dòng text là `Khách vào trước/bằng 21:30`; O/N đếm booking theo classification và báo
-riêng số `UNCLASSIFIED`. Endpoint chỉ trả text; không gửi sang Zalo.
+allocation, trạng thái cụm ghép đang hiệu lực và bộ đếm waitlist trong cùng một MySQL transaction read snapshot.
+Query và formatter không đọc/xuất số điện thoại, `phoneLast3`, ciphertext, HMAC hay customer ID. O/N đếm booking
+theo classification và báo riêng số `UNCLASSIFIED`. Endpoint chỉ trả text; không gửi sang Zalo.
+
+**TU-50 — ngày kinh doanh.** `date` là tuỳ chọn. Thiếu `date` nghĩa là "ca đang chạy": server lấy giờ của chính nó
+và quy đổi bằng `getBusinessDate(now, shift)` theo `venues.business_day_cutoff_local`, rồi dùng đúng ngày đó cho cả
+truy vấn booking và tiêu đề — nên tiêu đề không thể lệch dữ liệu, và đồng hồ hay ngày đang chọn trên máy Lễ tân
+không còn quyết định nội dung text. Có `date` thì giữ nguyên nghĩa cũ (đọc đúng ngày được truyền lên); `date` sai
+định dạng vẫn trả `INVALID_BUSINESS_DATE` chứ không âm thầm rơi về ngày hiện tại. Response luôn mang header
+`X-Business-Date` nói rõ text thuộc ngày kinh doanh nào. Hàm dùng chung là
+`getBusinessDate` trong `api/src/modules/bookings/business-date.ts` (tên cũ `businessDateAt` là alias của chính nó);
+`resolveRequestBusinessDate` trong cùng file là chỗ duy nhất áp quy ước "thiếu date = ca đang chạy", và `GET /bookings`,
+`GET /tables`, `GET /tables/service`, `GET /waitlist`, `GET /reception/guest-counts` dùng lại nó.
+
+**TU-51 — nội dung text.** `Bàn Out`, `Bàn Huỷ`, `Khách vào trước 21:30` và `Khách vào sau 21:30` là ô trống để Lễ
+tân tự điền; formatter không in số nào ở bốn mục đó, kể cả số 0, và query không còn đọc bàn `OUT_OF_SERVICE`.
+`Tổng bàn đặt` / `Tổng khách đặt` vẫn tự tính và vẫn đếm theo booking. Thứ tự Khu A là `A0 → A10 → A1 → A2 → …`
+(mã ngoài danh sách xếp sau và theo số). Nhãn khách đổi thành `Bàn khách từng đặt bàn O` / `Bàn khách chưa từng đặt
+bàn N`, và chú giải 🔥 thành `Khách từng đặt bàn`; cách xác định RETURNING/NEW không đổi.
+
+Dấu `+` chỉ nối những bàn thuộc cùng một **cụm ghép đang hoạt động**: cụm `origin = 'LAYOUT'` chưa bị tách
+(`table_groups.dissolved_at IS NULL`) và còn thành viên hiệu lực (`table_group_members.left_at IS NULL`) — đúng nguồn
+mà sơ đồ bàn của Lễ tân đọc, theo quyết định C1 ngày 08/11/2026. Cụm `CLAIM` cố ý KHÔNG được dùng: nó được sinh ra
+chỉ vì một booking giữ nhiều hơn một bàn. Vì vậy hai bàn cùng một booking mà chưa ghép, và hai bàn đã Tách bàn, đều
+hiện thành dòng riêng, dù lịch sử ghép vẫn còn trong `table_group_members`. Hai nửa sofa `B11`/`B12` → `B1` và các ô
+ghế quầy `1+2` vẫn là vị trí vật lý của mẫu, không phải ghép bàn.
 
 ### Phone protection
 

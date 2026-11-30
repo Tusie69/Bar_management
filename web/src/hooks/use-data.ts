@@ -155,10 +155,14 @@ export function useReservations(bd: BusinessDate, search = "") {
   })
 }
 
-export function useBookingExport(bd: BusinessDate, enabled: boolean) {
+/**
+ * TU-50: `serverDate` cho ca đang chạy — không gửi `date` lên, để backend tự xác định ngày
+ * kinh doanh. Đồng hồ hay ngày đang chọn trên máy không còn quyết định nội dung text.
+ */
+export function useBookingExport(bd: BusinessDate, enabled: boolean, serverDate = false) {
   return useQuery({
     queryKey: qk.bookingExport(bd),
-    queryFn: () => api.exportDailyBookingText(bd),
+    queryFn: () => api.exportDailyBookingText(serverDate ? undefined : bd),
     enabled: enabled && Boolean(bd),
     retry: false,
     refetchInterval: enabled ? 15_000 : false,

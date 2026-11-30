@@ -568,7 +568,11 @@ export interface GamApi {
   getShiftOverview(): Promise<ShiftOverview>
   listReservations(q: ReservationQuery): Promise<ReservationView[]>
   searchReception(businessDate: BusinessDate, query: { last3?: string; name?: string }): Promise<ReceptionSearchResult>
-  exportDailyBookingText(businessDate: BusinessDate): Promise<string>
+  /**
+   * TU-50: bỏ trống `businessDate` nghĩa là "ca đang chạy" — server tự quyết ngày kinh doanh,
+   * nên tiêu đề và danh sách booking trong text không bao giờ lệch nhau.
+   */
+  exportDailyBookingText(businessDate?: BusinessDate): Promise<string>
   listVisits(businessDate: BusinessDate): Promise<VisitView[]>
   getTableTurns(params: TableTurnsParams): Promise<TableTurnsResult>
   getTableTurnSummary(params: TableTurnQuery): Promise<TableTurnSummary>
@@ -704,7 +708,7 @@ export const REST_ENDPOINTS = {
   waiterFloorState: "GET /tables/service?date=YYYY-MM-DD",
   reservations: "GET /bookings?date=YYYY-MM-DD",
   receptionSearch: "GET /bookings/search?date=YYYY-MM-DD&last3=123",
-  exportDailyBookingText: "GET /bookings/export?date=YYYY-MM-DD",
+  exportDailyBookingText: "GET /bookings/export (date tuỳ chọn; thiếu date = ngày kinh doanh của server)",
   createReservation: "POST /bookings",
   createDirectReservation: "POST /bookings/direct",
   updateReservation: "PUT /bookings/:id",

@@ -10,6 +10,7 @@ import { getAuthentication, requireAuthenticatedActor } from '../../auth/authent
 import { hasPermission, inspectSession } from '../../auth/auth.service.js'
 import { AppError } from '../../errors/app-error.js'
 import { afterIdempotencyCommit, idempotent, idempotencyTransaction } from '../../middleware/idempotency.js'
+import { resolveRequestBusinessDate } from '../bookings/business-date.js'
 import { getFloorProjection } from './floor-projection.repository.js'
 import { seatedVisitIds, toWaiterFloorProjection } from './waiter-floor-projection.js'
 import { readWaiterVisitActivity } from './waiter-visit-phase.repository.js'
@@ -47,8 +48,9 @@ function parseBody(value: unknown): Record<string, unknown> {
 }
 
 tableRouter.get('/', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
-  const businessDate = parseBusinessDate(request.query.date)
   const actor = requireAuthenticatedActor(request)
+  // TU-50: thiếu `date` là sơ đồ mặc định của ca đang chạy, do server quyết ngày kinh doanh.
+  const businessDate = await resolveRequestBusinessDate(request.query.date, actor)
   response.json(await getFloorProjection(actor, businessDate))
 })
 
@@ -86,8 +88,8 @@ tableRouter.get(
   requireAuthentication,
   requirePermission('order.read'),
   async (request, response) => {
-    const businessDate = parseBusinessDate(request.query.date)
     const actor = requireAuthenticatedActor(request)
+    const businessDate = await resolveRequestBusinessDate(request.query.date, actor)
     const projection = await getFloorProjection(actor, businessDate)
     // Số đơn và số phiếu chỉ cần cho những Phiên ĐANG hiện trên sơ đồ, nên
     // câu hỏi thứ hai đi theo kết quả của câu thứ nhất. Sơ đồ không có bàn nào

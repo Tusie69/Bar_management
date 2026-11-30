@@ -7,7 +7,7 @@ import { AppError } from '../../errors/app-error.js'
 import { idempotent, idempotencyTransaction } from '../../middleware/idempotency.js'
 import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
 import { applicationNow } from '../../time/application-clock.js'
-import { validateCalendarDate } from '../bookings/business-date.js'
+import { resolveRequestBusinessDate, validateCalendarDate } from '../bookings/business-date.js'
 import { mountContactCallRoutes } from '../contacts/contact-call.route.js'
 import {
   createWaitlistEntry,
@@ -44,8 +44,9 @@ function partySize(value: unknown): number {
 }
 
 waitlistRouter.get('/', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
-  const businessDate = validateCalendarDate(request.query.date)
-  response.json({ businessDate, entries: await listWaitlist(requireAuthenticatedActor(request), businessDate) })
+  const actor = requireAuthenticatedActor(request)
+  const businessDate = await resolveRequestBusinessDate(request.query.date, actor)
+  response.json({ businessDate, entries: await listWaitlist(actor, businessDate) })
 })
 
 waitlistRouter.post('/', requireAuthentication, requireCsrfProtection, requirePermission('waitlist.create'), idempotent('waitlist.create'), async (request, response) => {

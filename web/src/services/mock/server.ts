@@ -1339,14 +1339,23 @@ export class MockGamApi implements GamApi, DemoControls {
     }
   }
 
-  async exportDailyBookingText(bd: BusinessDate): Promise<string> {
+  /** TU-50: thiếu ngày thì mock đứng thay server và tự quy đổi ngày kinh doanh. */
+  async exportDailyBookingText(requested?: BusinessDate): Promise<string> {
     this.require("customer.view_masked")
+    const bd = requested ?? businessDateOf(this.now)
     const reservations = await this.listReservations({ businessDate: bd })
     const cat = catalog(this.db)
+    // TU-51: cụm ghép ĐANG hoạt động của một bàn là cụm layout chưa bị tách, giống hệt nguồn
+    // mà sơ đồ bàn đọc. Cụm đã tách (`dissolvedAt`) là lịch sử và không sinh ra dấu `+`.
+    const activeGroupId = (tableId: number) =>
+      [...this.db.groups.values()].find(
+        (group) => group.dissolvedAt === null && (group.layoutTableIds ?? []).includes(tableId),
+      )?.id ?? null
     const tableInfo = (table: (typeof cat.tables)[number]) => ({
       code: table.code,
       zoneCode: table.zoneCode,
       zoneName: cat.zones.find((zone) => zone.id === table.zoneId)?.name ?? table.zoneCode,
+      groupId: activeGroupId(table.id),
     })
     return formatDailyBookingText({
       businessDate: bd,
@@ -1373,8 +1382,6 @@ export class MockGamApi implements GamApi, DemoControls {
       waitlistCount: [...this.db.waitlist.values()].filter(
         (entry) => entry.businessDate === bd && ["WAITING", "CONTACTING", "OFFERED"].includes(entry.status),
       ).length,
-      outTables: cat.tables.filter((table) => table.status === "OUT_OF_SERVICE").map(tableInfo),
-      arrivalCutoff: { hour: 21, minute: 30, basis: "EXPECTED_AT", atCutoff: "BEFORE" },
     })
   }
 

@@ -28,7 +28,11 @@ import {
   type BookingClassification,
 } from './booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from './booking-export.js'
-import { assertCurrentBusinessDate, validateCalendarDate } from './business-date.js'
+import {
+  assertCurrentBusinessDate,
+  resolveRequestBusinessDate,
+  validateCalendarDate,
+} from './business-date.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import { assertPhoneDisclosureAllowed, phoneDisclosureLimiter } from './phone-rate-limit.js'
 import { resolveBookingMetadata, type GuestType } from './booking-metadata.js'
@@ -141,8 +145,9 @@ function bookingBody(value: unknown, mode: 'create' | 'update') {
 }
 
 bookingRouter.get('/', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
-  const date = businessDate(request.query.date)
-  response.json({ businessDate: date, bookings: await listBookings(requireAuthenticatedActor(request), date) })
+  const actor = requireAuthenticatedActor(request)
+  const date = await resolveRequestBusinessDate(request.query.date, actor)
+  response.json({ businessDate: date, bookings: await listBookings(actor, date) })
 })
 
 bookingRouter.get('/sources', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
@@ -186,11 +191,14 @@ bookingRouter.get('/search', requireAuthentication, requirePermission('customer.
 })
 
 bookingRouter.get('/export', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
-  const date = businessDate(request.query.date)
-  const text = formatDailyBookingText(await getDailyBookingTextInput(requireAuthenticatedActor(request), date))
+  const actor = requireAuthenticatedActor(request)
+  const date = await resolveRequestBusinessDate(request.query.date, actor)
+  const text = formatDailyBookingText(await getDailyBookingTextInput(actor, date))
   response
     .status(200)
     .type('text/plain; charset=utf-8')
+    // Lễ tân cần biết text vừa chép là của ngày kinh doanh nào, nhất là khi không truyền `date`.
+    .set('X-Business-Date', date)
     .set('Content-Disposition', `attachment; filename="21gam-bookings-${date}.txt"`)
     .send(text)
 })

@@ -1,0 +1,285 @@
+/**
+ * TU-51 — nội dung và định dạng text xuất cho Lễ tân.
+ *
+ * Bốn yêu cầu được khoá ở đây:
+ *   §4.1 thứ tự Khu A theo sơ đồ thực tế: A0 → A10 → A1 → A2 → …, kể cả mã nhiều chữ số.
+ *   §4.3 dấu `+` chỉ dành cho cụm ghép ĐANG hoạt động. Cùng booking không phải là ghép, và
+ *        lịch sử ghép không được làm bàn đã tách dính lại với nhau.
+ *   §4.2 / §4.4 Bàn Out, Bàn Huỷ và hai mốc 21:30 để trống.
+ *   §4.5 / §4.6 nhãn khách đổi tên, còn Tổng bàn đặt / Tổng khách đặt vẫn tự tính đúng.
+ *
+ * `groupId` ở đây là trạng thái ghép đang hiệu lực mà read model cung cấp — xem câu SQL trong
+ * `booking-export.ts`: nó chỉ lấy cụm LAYOUT còn thành viên hiệu lực và cụm CLAIM chưa dissolve
+ * của đúng ngày nghiệp vụ, nên dữ liệu lịch sử tới đây đã là `null`. Trường hợp "lịch sử không
+ * còn hiệu lực" được kiểm thêm trên database thật trong `tu51-export-merge.mysql.test.ts`.
+ */
+import { describe, expect, it } from 'vitest'
+
+import {
+  formatDailyBookingText,
+  type BookingExportMetadata,
+  type DailyBookingTextInput,
+  type DailyBookingTextItem,
+  type ExportTable,
+} from '../src/modules/bookings/booking-export.js'
+
+const metadata: BookingExportMetadata = {
+  bossTable: false,
+  returningCustomer: null,
+  designated: false,
+  birthday: false,
+  round: null,
+}
+
+function zoneOf(code: string): string {
+  return code.toUpperCase().startsWith('BAR') ? 'BAR' : (code[0]?.toUpperCase() ?? 'A')
+}
+
+/** `'A5'` là bàn không ghép, `'A5#7'` là bàn đang thuộc cụm ghép số 7. */
+function table(spec: string): ExportTable {
+  const [code, group] = spec.split('#')
+  return {
+    code: code!,
+    zoneCode: zoneOf(code!),
+    zoneName: `Khu ${zoneOf(code!)}`,
+    groupId: group === undefined ? null : Number(group),
+  }
+}
+
+function booking(id: number, specs: string[], options: Partial<DailyBookingTextItem> = {}): DailyBookingTextItem {
+  return {
+    id,
+    guestName: `Khách ${id}`,
+    partySize: 2,
+    expectedAt: new Date('2026-11-28T13:00:00.000Z'),
+    checkedInAt: null,
+    status: 'BOOKED',
+    sourceCode: 'HOTLINE',
+    socialPlatform: null,
+    honorific: null,
+    tables: specs.map(table),
+    metadata,
+    ...options,
+  }
+}
+
+function input(bookings: DailyBookingTextItem[], options: Partial<DailyBookingTextInput> = {}): DailyBookingTextInput {
+  return { businessDate: '2026-11-28', bookings, waitlistCount: 0, ...options }
+}
+
+/** Các dòng bàn có dữ liệu booking, theo đúng thứ tự xuất hiện trong text. */
+function filledRows(text: string): string[] {
+  return text.split('\n').filter((line) => /^-\S.*: \S/.test(line))
+}
+
+/** Nhãn bàn của những dòng có dữ liệu, ví dụ `['A5+A6', 'B3']`. */
+function tableLabels(text: string): string[] {
+  return filledRows(text).map((line) => line.slice(1, line.indexOf(':')).replace(' (sofa)', ''))
+}
+
+describe('TU-51 §4.1 thứ tự bàn Khu A', () => {
+  it('xuất A0 trước A10, A10 trước A1 rồi mới A2, A3…', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, ['A3']), booking(2, ['A1']), booking(3, ['A10']),
+      booking(4, ['A0']), booking(5, ['A2']),
+    ]))
+    expect(tableLabels(text)).toEqual(['A0', 'A10', 'A1', 'A2', 'A3'])
+  })
+
+  it('giữ nguyên thứ tự này dù dữ liệu vào theo chiều nào', () => {
+    const codes = ['A0', 'A10', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6']
+    const forward = formatDailyBookingText(input(codes.map((code, index) => booking(index + 1, [code]))))
+    const backward = formatDailyBookingText(input([...codes].reverse().map((code, index) => booking(index + 1, [code]))))
+    expect(tableLabels(forward)).toEqual(codes)
+    expect(tableLabels(backward)).toEqual(codes)
+  })
+
+  it('mã nhiều chữ số ngoài danh sách xếp sau danh sách và theo số, không gom vào chỗ A1', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, ['A11']), booking(2, ['A1']), booking(3, ['A7']),
+      booking(4, ['A10']), booking(5, ['A12']), booking(6, ['A0']),
+    ]))
+    expect(tableLabels(text)).toEqual(['A0', 'A10', 'A1', 'A7', 'A11', 'A12'])
+  })
+
+  it('không đổi thứ tự các khu khác', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, ['B3']), booking(2, ['B11', 'B12']), booking(3, ['C5']),
+      booking(4, ['C4']), booking(5, ['BAR03']), booking(6, ['BAR01']),
+    ]))
+    // Ghế quầy in theo ô cố định của mẫu (1+2, 3+4); đây là thứ tự sẵn có và không đổi.
+    expect(tableLabels(text)).toEqual(['B1', 'B3', 'C4', 'C5', '1+2', '3+4'])
+  })
+})
+
+describe('TU-51 §4.3 dấu + chỉ dành cho cụm ghép đang hoạt động', () => {
+  it('hai bàn đang ghép in thành một dòng A5+A6', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A5#7', 'A6#7'])]))
+    expect(tableLabels(text)).toEqual(['A5+A6'])
+    expect(filledRows(text)).toHaveLength(1)
+  })
+
+  it('nhiều bàn đang ghép in thành một dòng duy nhất', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A4#9', 'A5#9', 'A6#9'])]))
+    expect(tableLabels(text)).toEqual(['A4+A5+A6'])
+  })
+
+  it('hai bàn chưa từng ghép của cùng một booking phải thành hai dòng riêng', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A5', 'A6'])]))
+    expect(tableLabels(text)).toEqual(['A5', 'A6'])
+    expect(text).not.toContain('A5+A6')
+  })
+
+  it('hai bàn từng ghép nhưng đã tách phải thành hai dòng riêng', () => {
+    // Sau khi Tách bàn, read model không còn thấy cụm nào đang hoạt động cho hai bàn này.
+    const merged = formatDailyBookingText(input([booking(1, ['A5#7', 'A6#7'])]))
+    const afterSplit = formatDailyBookingText(input([booking(1, ['A5', 'A6'])]))
+    expect(tableLabels(merged)).toEqual(['A5+A6'])
+    expect(tableLabels(afterSplit)).toEqual(['A5', 'A6'])
+    expect(afterSplit).not.toContain('A5+A6')
+  })
+
+  it('nhiều cụm ghép độc lập không bị trộn vào nhau', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, ['A1#11', 'A2#11']),
+      booking(2, ['A5#12', 'A6#12']),
+      booking(3, ['B3#13', 'B4#13']),
+    ]))
+    expect(tableLabels(text)).toEqual(['A1+A2', 'A5+A6', 'B3+B4'])
+  })
+
+  it('một booking vừa có cụm ghép vừa có bàn đơn: cụm một dòng, bàn đơn dòng riêng', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A1#11', 'A2#11', 'A5'])]))
+    // Cụm ghép không vừa ô cố định nào nên in ở các dòng cuối khu, sau các ô cố định.
+    expect(tableLabels(text)).toEqual(['A5', 'A1+A2'])
+    expect(filledRows(text).every((line) => line.includes('Khách 1'))).toBe(true)
+  })
+
+  it('hai cụm ghép khác nhau trong cùng một booking vẫn là hai dòng', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A1#11', 'A2#11', 'A5#12', 'A6#12'])]))
+    expect(tableLabels(text)).toEqual(['A1+A2', 'A5+A6'])
+  })
+
+  it('cụm ghép liên khu đi vào mục LIÊN KHU, bàn rời của cùng booking về khu của nó', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A5#7', 'B3#7', 'C4'])]))
+    expect(text).toContain('LIÊN KHU')
+    expect(tableLabels(text)).toEqual(['C4', 'A5+B3'])
+  })
+
+  it('hai nửa sofa B11/B12 vẫn in là B1 vì đó là một vị trí vật lý, không phải ghép', () => {
+    const text = formatDailyBookingText(input([booking(1, ['B11', 'B12'])]))
+    expect(tableLabels(text)).toEqual(['B1'])
+  })
+
+  it('ghế quầy trong cùng một ô vẫn in theo ô cố định của mẫu', () => {
+    const text = formatDailyBookingText(input([booking(1, ['BAR09', 'BAR10'])]))
+    expect(text).toContain('-9+10: Khách 1')
+  })
+
+  it('booking chưa gán bàn không sinh ra dấu + nào', () => {
+    const text = formatDailyBookingText(input([booking(1, [])]))
+    expect(text).toContain('CHƯA GÁN BÀN')
+    expect(tableLabels(text)).toEqual(['Chưa gán'])
+  })
+})
+
+describe('TU-51 §4.2 §4.4 các mục để trống', () => {
+  it('Bàn Out và Bàn Huỷ để trống dù có booking đã huỷ', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, ['A1']),
+      booking(2, ['A2'], { status: 'CANCELLED' }),
+      booking(3, ['A3'], { status: 'CANCELLED' }),
+    ]))
+    expect(text).toContain('_____\nBàn Out:\n\nBàn Huỷ:')
+    expect(text).not.toMatch(/Bàn (Out|Huỷ): ?\d/)
+  })
+
+  it('hai mốc 21:30 để trống, không in cả số 0', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, ['A1'], { expectedAt: new Date('2026-11-28T13:00:00.000Z') }),
+      booking(2, ['A2'], { expectedAt: new Date('2026-11-28T16:00:00.000Z') }),
+    ]))
+    expect(text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
+    expect(text).not.toMatch(/21:30: ?\d/)
+  })
+})
+
+describe('TU-51 §4.5 §4.6 nhãn khách và các số tự tính', () => {
+  it('đổi nhãn khách quen / khách mới theo nghiệp vụ mới', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, ['A1'], { metadata: { ...metadata, returningCustomer: true } }),
+      booking(2, ['A2'], { metadata: { ...metadata, returningCustomer: false } }),
+    ]))
+    expect(text).toContain('Bàn khách từng đặt bàn O: 1')
+    expect(text).toContain('Bàn khách chưa từng đặt bàn N: 1')
+    expect(text).toContain('🔥Khách từng đặt bàn')
+    expect(text).not.toContain('Bàn khách quen O')
+    expect(text).not.toContain('Bàn khách mới N')
+  })
+
+  it('khách chưa có lịch sử booking (UNCLASSIFIED) không vào cả O lẫn N', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A1'])]))
+    expect(text).toContain('Bàn khách từng đặt bàn O: 0')
+    expect(text).toContain('Bàn khách chưa từng đặt bàn N: 0')
+  })
+
+  it('Tổng bàn đặt đếm theo booking: cụm ghép không làm số bàn đặt tăng lên', () => {
+    const merged = formatDailyBookingText(input([booking(1, ['A5#7', 'A6#7'], { partySize: 8 })]))
+    const split = formatDailyBookingText(input([booking(1, ['A5', 'A6'], { partySize: 8 })]))
+    expect(merged).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/8')
+    // Hai dòng bàn, nhưng vẫn là một bàn đặt và tám khách.
+    expect(tableLabels(split)).toHaveLength(2)
+    expect(split).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/8')
+  })
+
+  it('bỏ qua booking huỷ và no-show khi tính tổng, đếm khách đã đến theo CHECKED_IN', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, ['A1'], { partySize: 4, status: 'CHECKED_IN' }),
+      booking(2, ['A2'], { partySize: 3 }),
+      booking(3, ['A3'], { partySize: 9, status: 'CANCELLED' }),
+      booking(4, ['A4'], { partySize: 5, status: 'NO_SHOW' }),
+    ]))
+    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 2/7')
+    expect(text).toContain('Tổng khách đã đến: 4')
+  })
+})
+
+describe('TU-51 §5 kiểm tra đầu ra text', () => {
+  it('không có booking: vẫn đủ tiêu đề, các khu, mục trống và tổng bằng 0', () => {
+    const text = formatDailyBookingText(input([]))
+    expect(text.split('\n')[0]).toBe('Danh sách bàn đặt 21Gam T7, 28/11')
+    for (const zone of ['KHU A', 'KHU B', 'KHU C', 'QUẦY BAR']) expect(text).toContain(zone)
+    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
+    expect(text).toContain('Bàn Out:\n')
+    expect(filledRows(text)).toEqual([])
+    expect(text.endsWith('\n')).toBe(true)
+  })
+
+  it('tiêu đề dùng đúng thứ của ngày kinh doanh, kể cả khi xuất sau nửa đêm', () => {
+    // 28/11/2026 là thứ Bảy; ca đêm đó kéo sang 29/11 nhưng tiêu đề phải vẫn là T7, 28/11.
+    expect(formatDailyBookingText(input([], { businessDate: '2026-11-28' }))).toContain('21Gam T7, 28/11')
+    expect(formatDailyBookingText(input([], { businessDate: '2026-11-29' }))).toContain('21Gam CN, 29/11')
+  })
+
+  it('xuống dòng rõ ràng: không có dòng trắng kép và mỗi mục trên một dòng', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A1#11', 'A2#11'])]))
+    expect(text).not.toMatch(/\n{3}/)
+    expect(text.split('\n').filter((line) => line.startsWith('Khách vào'))).toEqual([
+      'Khách vào trước 21:30:',
+      'Khách vào sau 21:30:',
+    ])
+  })
+
+  it('nhiều booking, cụm ghép và bàn đơn xen kẽ vẫn ra đúng thứ tự và đúng tổng', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, ['A10'], { partySize: 2 }),
+      booking(2, ['A1#11', 'A2#11'], { partySize: 6 }),
+      booking(3, ['A0'], { partySize: 3 }),
+      booking(4, ['A5', 'A6'], { partySize: 4 }),
+      booking(5, ['B3#13', 'B4#13'], { partySize: 5 }),
+    ], { waitlistCount: 2 }))
+    expect(tableLabels(text)).toEqual(['A0', 'A10', 'A5', 'A6', 'A1+A2', 'B3+B4'])
+    expect(text).toContain('-BC (Bàn Chờ +2):')
+    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 5/20')
+  })
+})

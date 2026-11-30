@@ -1553,16 +1553,22 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
     expect(exported.headers['content-disposition']).toContain('21gam-bookings-2030-10-24.txt')
     expect(exported.text).toContain('Danh sách bàn đặt 21Gam T5, 24/10')
     expect(exported.text).toContain('Nguyễn Minh Search')
-    expect(exported.text).toContain('-T1+T2: Nguyễn Minh Search 4p 21h00 (hotline) 🔥')
+    // TU-51: T1 và T2 chỉ cùng một booking, không thuộc cụm ghép nào đang hoạt động, nên
+    // chúng là hai dòng riêng — dấu `+` dành riêng cho cụm ghép thật trên sơ đồ.
+    expect(exported.text).toContain('-T1: Nguyễn Minh Search 4p 21h00 (hotline) 🔥')
+    expect(exported.text).toContain('-T2: Nguyễn Minh Search 4p 21h00 (hotline) 🔥')
+    expect(exported.text).not.toContain('-T1+T2:')
     expect(exported.text).toContain('-BC (Bàn Chờ +2):')
-    expect(exported.text).toContain('Bàn Out: 1')
-    expect(exported.text).toContain('Bàn Huỷ: 1')
+    // TU-51: bốn mục này là ô trống cho Lễ tân tự điền, kể cả khi có bàn OUT và booking huỷ.
+    expect(exported.text).toContain('Bàn Out:\n')
+    expect(exported.text).toContain('Bàn Huỷ:\n')
+    expect(exported.text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
+    expect(exported.text).not.toMatch(/9h30|21:30: ?\d/)
+    // Tổng vẫn đếm theo booking: booking hai bàn thành hai dòng nhưng vẫn là một bàn đặt.
     expect(exported.text).toContain('Tổng bàn đặt/ Tổng khách đặt: 3/10')
-    // BE-04: 'New at cutoff' at exactly 21:30 now counts before the cutoff.
-    expect(exported.text).toContain('Lượng khách vào trước/sau 9h30: 8/2')
-    expect(exported.text).toContain('Bàn khách quen O: 1')
-    expect(exported.text).toContain('Bàn khách mới N: 1')
-    expect(exported.text.match(/Nguyễn Minh Search/g)).toHaveLength(1)
+    expect(exported.text).toContain('Bàn khách từng đặt bàn O: 1')
+    expect(exported.text).toContain('Bàn khách chưa từng đặt bàn N: 1')
+    expect(exported.text.match(/Nguyễn Minh Search/g)).toHaveLength(2)
     expect(atCutoff.classification).toBe('NEW')
     expect(afterMidnight.businessDate).toBe('2030-10-24')
     expect(exported.text).not.toContain('phone')

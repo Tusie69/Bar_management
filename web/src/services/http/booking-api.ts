@@ -67,8 +67,10 @@ export class HttpBookingApi {
     return response
   }
 
-  exportDailyText(businessDate: BusinessDate): Promise<string> {
-    return this.client.get<string>(`/bookings/export?date=${encodeURIComponent(businessDate)}`)
+  /** TU-50: không truyền ngày thì server dùng ngày kinh doanh của chính nó. */
+  exportDailyText(businessDate?: BusinessDate): Promise<string> {
+    const query = businessDate ? `?date=${encodeURIComponent(businessDate)}` : ""
+    return this.client.get<string>(`/bookings/export${query}`)
   }
 
   async detail(id: number): Promise<HttpBooking> {

@@ -26,6 +26,7 @@
     "e2e:waiter-order-board": "node e2e/waiter-order-board.mjs",
     "e2e:preparation": "node e2e/preparation-queue.mjs",
     "e2e:preparation-routes": "node e2e/preparation-queue-routes.mjs",
+    "e2e:tu50": "node e2e/tu50-tu51-export.mjs",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
   },
   "dependencies": {

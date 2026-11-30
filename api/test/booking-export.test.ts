@@ -31,7 +31,8 @@ function booking(
     sourceCode: 'HOTLINE',
     socialPlatform: null,
     honorific: null,
-    tables: tableCodes.map((code) => ({ code, zoneCode, zoneName: `Khu ${zoneCode}` })),
+    // TU-51: không có cụm ghép đang hoạt động, nên mỗi bàn là một dòng riêng.
+    tables: tableCodes.map((code) => ({ code, zoneCode, zoneName: `Khu ${zoneCode}`, groupId: null })),
     metadata,
     ...options,
   }
@@ -42,8 +43,6 @@ function input(bookings: DailyBookingTextItem[], options: Partial<DailyBookingTe
     businessDate: '2026-10-31',
     bookings,
     waitlistCount: 0,
-    outTables: [],
-    arrivalCutoff: { hour: 21, minute: 30, basis: 'EXPECTED_AT', atCutoff: 'BEFORE' },
     ...options,
   }
 }
@@ -67,8 +66,10 @@ describe('daily Zalo booking text formatter', () => {
     expect(text.indexOf('KHU A')).toBeLessThan(text.indexOf('KHU B'))
     expect(text.indexOf('KHU B')).toBeLessThan(text.indexOf('KHU C'))
     expect(text.indexOf('KHU C')).toBeLessThan(text.indexOf('QUẦY BAR'))
-    expect(text.indexOf('-A2 (sofa):')).toBeLessThan(text.indexOf('-A10:'))
-    expect(text.indexOf('-A10:')).toBeLessThan(text.indexOf('-A7:'))
+    // TU-51: A0 trước A10, A10 trước A1/A2; mã ngoài danh sách (A7) xếp sau cùng.
+    expect(text.indexOf('-A0:')).toBeLessThan(text.indexOf('-A10:'))
+    expect(text.indexOf('-A10:')).toBeLessThan(text.indexOf('-A2 (sofa):'))
+    expect(text.indexOf('-A2 (sofa):')).toBeLessThan(text.indexOf('-A7:'))
     expect(text.indexOf('-B1 (sofa):')).toBeLessThan(text.indexOf('-B2 (sofa):'))
     expect(text.indexOf('1+2:')).toBeLessThan(text.indexOf('20+21:'))
   })
@@ -84,12 +85,11 @@ describe('daily Zalo booking text formatter', () => {
       checkedInAt: new Date('2026-10-31T13:15:00.000Z'),
     })
     const cancelled = booking(2, ['B3'], { partySize: 9, status: 'CANCELLED' })
-    const text = formatDailyBookingText(input([checkedIn, cancelled], {
-      outTables: [{ code: 'C4', zoneCode: 'C', zoneName: 'Khu C' }],
-    }))
+    const text = formatDailyBookingText(input([checkedIn, cancelled]))
     expect(text).toContain('-A1 (sofa): Khách 1 4p 20h00 (hotline) ✅')
-    expect(text).toContain('Bàn Out: 1')
-    expect(text).toContain('Bàn Huỷ: 1')
+    // TU-51: hai mục này là ô trống cho Lễ tân tự điền, không còn đếm tự động.
+    expect(text).toContain('Bàn Out:\n')
+    expect(text).toContain('Bàn Huỷ:\n')
     expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/4')
     expect(text).toContain('Tổng khách đã đến: 4')
   })
@@ -122,38 +122,8 @@ describe('daily Zalo booking text formatter', () => {
 
   it('reports verified zero values and keeps unclassified bookings out of O/N', () => {
     const text = formatDailyBookingText(input([booking(1, ['A1'])]))
-    expect(text).toContain('Lượng khách vào trước/sau 9h30: 2/0')
-    expect(text).toContain('Bàn khách quen O: 0')
-    expect(text).toContain('Bàn khách mới N: 0')
-  })
-
-  it('classifies every confirmed 21:30 expected_at boundary including post-midnight bookings', () => {
-    const text = formatDailyBookingText(input([
-      booking(1, ['A1'], { partySize: 1, expectedAt: new Date('2026-10-31T13:00:00.000Z') }),
-      booking(2, ['A2'], { partySize: 2, expectedAt: new Date('2026-10-31T14:29:00.000Z') }),
-      booking(3, ['A3'], { partySize: 3, expectedAt: new Date('2026-10-31T14:30:00.000Z') }),
-      booking(4, ['A4'], { partySize: 4, expectedAt: new Date('2026-10-31T14:31:00.000Z') }),
-      booking(5, ['A5'], { partySize: 5, expectedAt: new Date('2026-10-31T16:59:00.000Z') }),
-      booking(6, ['A6'], { partySize: 6, expectedAt: new Date('2026-10-31T17:30:00.000Z') }),
-    ]))
-    // BE-04: the 21:30 booking of 3 now counts before the cutoff, not after.
-    expect(text).toContain('Lượng khách vào trước/sau 9h30: 6/15')
-  })
-
-  it('uses expected_at even when check-in happens on the other side of the cutoff', () => {
-    const text = formatDailyBookingText(input([
-      booking(1, ['A1'], {
-        partySize: 2,
-        expectedAt: new Date('2026-10-31T14:20:00.000Z'),
-        checkedInAt: new Date('2026-10-31T15:00:00.000Z'),
-      }),
-      booking(2, ['A2'], {
-        partySize: 7,
-        expectedAt: new Date('2026-10-31T14:40:00.000Z'),
-        checkedInAt: new Date('2026-10-31T14:00:00.000Z'),
-      }),
-    ]))
-    expect(text).toContain('Lượng khách vào trước/sau 9h30: 2/7')
+    expect(text).toContain('Bàn khách từng đặt bàn O: 0')
+    expect(text).toContain('Bàn khách chưa từng đặt bàn N: 0')
   })
 
   it('counts each multi-table booking once and aggregates manual O/N only', () => {
@@ -163,13 +133,13 @@ describe('daily Zalo booking text formatter', () => {
       booking(3, ['C4'], { metadata }),
     ]))
     expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 3/6')
-    expect(text).toContain('Bàn khách quen O: 1')
-    expect(text).toContain('Bàn khách mới N: 1')
+    expect(text).toContain('Bàn khách từng đặt bàn O: 1')
+    expect(text).toContain('Bàn khách chưa từng đặt bàn N: 1')
   })
 
   it('does not drop bookings from a catalog zone outside the confirmed fixed list', () => {
     const otherZone = booking(1, ['T1'], {
-      tables: [{ code: 'T1', zoneCode: 'MAIN', zoneName: 'Sảnh chính' }],
+      tables: [{ code: 'T1', zoneCode: 'MAIN', zoneName: 'Sảnh chính', groupId: null }],
     })
     const text = formatDailyBookingText(input([otherZone]))
     expect(text).toContain('KHU Sảnh chính')
@@ -189,13 +159,13 @@ describe('daily Zalo booking text formatter', () => {
     ], { businessDate: '2026-11-01' }))
 
     expect(text).toContain('Danh sách bàn đặt 21Gam CN, 1/11\n\nKHU A')
-    expect(text).toContain('-BC (Bàn Chờ +0):\n\n-A1 (sofa):')
+    expect(text).toContain('-BC (Bàn Chờ +0):\n\n-A0:')
     expect(text).toContain('-A6 (sofa): Mr abc 4p 21h20 (hotline) ✅')
     expect(text).toContain('QUẦY BAR\n\n-1+2:')
     expect(text).toContain('-9+10: vũ 3p 21h15 (FB)')
-    expect(text).toContain('_____\nBàn Out: 0\n\nBàn Huỷ: 0')
+    expect(text).toContain('_____\nBàn Out:\n\nBàn Huỷ:')
     expect(text.match(/Danh sách bàn đặt 21Gam CN, 1\/11/g)).toHaveLength(2)
-    expect(text).toContain('Lượng khách vào trước/sau 9h30: 7/0')
-    expect(text).toContain('⭐️Bàn sếp\n🔥Khách quen\n📌Chỉ định\n🎂Sinh nhật\n✅bàn đã tới')
+    expect(text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
+    expect(text).toContain('⭐️Bàn sếp\n🔥Khách từng đặt bàn\n📌Chỉ định\n🎂Sinh nhật\n✅bàn đã tới')
   })
 })

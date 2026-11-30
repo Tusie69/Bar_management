@@ -4,7 +4,7 @@ import { requireAuthentication, requireCsrfProtection, requirePermission } from 
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
 import { publishFloorChange } from '../tables/floor-change-stream.js'
-import { validateCalendarDate } from '../bookings/business-date.js'
+import { resolveRequestBusinessDate, validateCalendarDate } from '../bookings/business-date.js'
 import {
   getReceptionGuestCount,
   updateReceptionGuestCount,
@@ -57,9 +57,10 @@ receptionRouter.get(
   requireAuthentication,
   requirePermission('customer.view_masked'),
   async (request, response) => {
-    const date = businessDate(request.query.date)
+    const actor = requireAuthenticatedActor(request)
+    const date = await resolveRequestBusinessDate(request.query.date, actor)
     response.set('Cache-Control', 'no-store').json({
-      guestCount: await getReceptionGuestCount(requireAuthenticatedActor(request), date),
+      guestCount: await getReceptionGuestCount(actor, date),
     })
   },
 )

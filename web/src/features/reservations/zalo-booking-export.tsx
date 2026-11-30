@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
-import { useBookingExport } from "@/hooks/use-data"
+import { useBookingExport, useBusinessDate } from "@/hooks/use-data"
 import type { BusinessDate } from "@/lib/time"
 import { writeBookingExportToClipboard } from "./booking-clipboard"
 
@@ -35,7 +35,10 @@ export function ZaloBookingExport({
   enabled?: boolean
   children: (action: ZaloBookingExportAction) => ReactNode
 }) {
-  const exportText = useBookingExport(businessDate, enabled)
+  // TU-50: đang xem đúng ca hiện tại thì để server quyết ngày kinh doanh; chỉ khi Lễ tân chủ
+  // động chọn một ngày khác mới gửi ngày đó lên.
+  const currentBusinessDate = useBusinessDate()
+  const exportText = useBookingExport(businessDate, enabled, businessDate === currentBusinessDate)
   const [fallbackText, setFallbackText] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
