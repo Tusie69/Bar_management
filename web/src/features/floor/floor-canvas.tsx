@@ -43,13 +43,9 @@ import { STATE_META } from "@/components/status-meta"
 import { useUi } from "@/state/ui"
 import {
   AVAIL_SUB_FONT_SIZE,
-  BAR_CODE_SOLO_FONT_SIZE,
-  BAR_CODE_WITH_SUB_FONT_SIZE,
-  BAR_SUB_BOOKED_FONT_SIZE,
-  BAR_SUB_SEATED_FONT_SIZE,
+  AVAIL_TIME_FONT_SIZE,
   CELL_EMPTY_CODE_FONT_SIZE,
-  CELL_PRIMARY_FONT_SIZE,
-  CELL_SUB_FONT_SIZE,
+  CELL_INNER_PADDING,
   CLUSTER_CODE_STROKE,
   CLUSTER_OUTLINE_STROKE,
   computeClusterDecorations,
@@ -58,9 +54,7 @@ import {
   findGroupRepresentativeId,
   findNearestTableInHitArea,
   fitSvgTextToWidth,
-  formatCellGuestName,
   formatGroupCode,
-  formatTableCellLabel,
   getTableCornerGeometry,
   GUEST_BADGE_HEIGHT,
   GUEST_BADGE_STROKE,
@@ -69,7 +63,9 @@ import {
   isPhoneLikeGuestName,
   MIN_TABLE_HIT_PX,
   resolveBadgeTextColor,
+  resolveBarSeatLabelLayout,
   resolveCellCornerIcons,
+  resolveRegularCellLabelLayout,
   resolveTableCellTextColor,
   supportedFlags,
   tableCanActivate,
@@ -1568,12 +1564,8 @@ const LiveGlyph = memo(function LiveGlyph({
   const maskPhoneNames = readOnly
   const suppressGuestName = hideGuestNames || (maskPhoneNames && isPhoneLikeGuestName(claim?.displayName))
 
-  const tableTitle =
-    !suppressGuestName && claim && t.kind !== "BAR_SEAT"
-      ? formatTableCellLabel(t.code, claim.displayName, claim.honorific, t.w)
-      : t.code
   let cellSubText = ""
-  let showTimeIcon = false
+  let preferTimeIcon = false
 
   if (cellTone) {
     // Ô bàn của Phục vụ nói trạng thái lượt khách, không nói giờ vào. Giờ vào
@@ -1584,7 +1576,7 @@ const LiveGlyph = memo(function LiveGlyph({
     if (suppressGuestName) {
       cellSubText = claim?.startsAt ? fmtTime(claim.startsAt) : STATE_META.seated.short
     } else {
-      // The primary label already contains "mã bàn - tên ngắn".
+      // Guest name is rendered via resolveRegularCellLabelLayout (1-line or multi-line).
       cellSubText = ""
     }
   } else if (isBookedState) {
@@ -1595,7 +1587,7 @@ const LiveGlyph = memo(function LiveGlyph({
       cellSubText = "quá hạn"
     } else if (bookedTime) {
       cellSubText = bookedTime
-      showTimeIcon = t.w >= 54
+      preferTimeIcon = t.w >= 54
     } else {
       cellSubText = STATE_META[state].short
     }
@@ -1639,7 +1631,7 @@ const LiveGlyph = memo(function LiveGlyph({
       "thanh toán": "bill",
       "đã về": "về",
     }
-    const barSubText = hasRoom
+    const barRawSubText = hasRoom
       ? cellTone
         ? (BAR_PHASE_SHORT[cellTone.short] ?? cellTone.short)
         : seated
@@ -1647,14 +1639,21 @@ const LiveGlyph = memo(function LiveGlyph({
             ? claim?.startsAt
               ? fmtTime(claim.startsAt)
               : ""
-            : formatCellGuestName(claim?.displayName, 4, true)
+            : (claim?.displayName ?? "")
           : isBookedState
             ? (bookedTime ?? cellSubText)
             : ""
       : ""
-    const barCodeFontSize = barSubText ? BAR_CODE_WITH_SUB_FONT_SIZE : BAR_CODE_SOLO_FONT_SIZE
-    const barSubFontSize = isBookedState ? BAR_SUB_BOOKED_FONT_SIZE : BAR_SUB_SEATED_FONT_SIZE
-    const barSubFit = barSubText ? fitSvgTextToWidth(barSubText, barSubFontSize, 15.2, -0.2) : {}
+    const barLayout = resolveBarSeatLabelLayout({
+      rawSubText: barRawSubText,
+      isBooked: isBookedState && !cellTone && !seated,
+      isSeated: seated,
+      suppressGuestName,
+      hasToneLabel: Boolean(cellTone),
+      hasPaidDot: Boolean(claim?.paid),
+      r,
+      strokeWidth,
+    })
     return (
       <g
         transform={`translate(${t.x} ${t.y})`}
@@ -1730,11 +1729,12 @@ const LiveGlyph = memo(function LiveGlyph({
         />
         <text
           data-cell-label="primary"
-          y={barSubText ? -1.6 : 3.4}
+          y={barLayout.codeY}
           textAnchor="middle"
-          fontSize={barCodeFontSize}
+          fontSize={barLayout.codeFontSize}
           fontWeight={700}
           fontFamily="var(--font-sans)"
+          letterSpacing={barLayout.subText ? -0.3 : undefined}
           fill={textColor}
           stroke={state === "oos" ? "var(--floor)" : undefined}
           strokeWidth={state === "oos" ? 2.2 : undefined}
@@ -1743,20 +1743,22 @@ const LiveGlyph = memo(function LiveGlyph({
         >
           {t.seqNo}
         </text>
-        {barSubText ? (
+        {barLayout.subText ? (
           <text
             data-cell-label="sub"
-            y={6.0}
+            x={barLayout.subX || undefined}
+            y={barLayout.subY}
             textAnchor="middle"
-            fontSize={barSubFontSize}
-            fontWeight={700}
+            fontSize={barLayout.subFontSize}
+            fontWeight={barLayout.subFontWeight}
             fontFamily="var(--font-sans)"
-            letterSpacing={-0.2}
+            letterSpacing={barLayout.subLetterSpacing}
+            style={isBookedState && !cellTone && !seated ? { fontVariantNumeric: "proportional-nums" } : undefined}
             fill={textColor}
             opacity={1}
-            {...barSubFit}
+            {...barLayout.subFit}
           >
-            {barSubText}
+            {barLayout.subText}
           </text>
         ) : null}
         {/* No count / turn badge and no corner icons on a bar seat. A seat is a 20-unit
@@ -1770,51 +1772,23 @@ const LiveGlyph = memo(function LiveGlyph({
   const hw = t.w / 2
   const hh = t.h / 2
   const cornerGeo = getTableCornerGeometry(t.w, t.h, clusterPad)
-  const primaryFontSize = claim ? CELL_PRIMARY_FONT_SIZE : CELL_EMPTY_CODE_FONT_SIZE
-  const primaryY = cellSubText ? -2.7 : 4.4
-  const primaryCapTop = primaryY - primaryFontSize * 0.72
-  const topBadgeBottom = Math.max(
-    cornerGeo.guestBadge.y + cornerGeo.guestBadge.height / 2 + cornerGeo.guestBadge.strokeWidth / 2,
-    cornerGeo.turnBadge.y + cornerGeo.turnBadge.r + cornerGeo.turnBadge.strokeWidth / 2,
-  )
-  const hasTopLeftBadge = showCountBadgeOnCell && Boolean(claim?.partySize)
-  const hasTopRightBadge = isTurnAnchor && typeof turnCount === "number" && turnCount >= 2
   const hasStaleMark = Boolean(fs?.staleFromPreviousDay)
-  let primaryLeftLimit = -hw + 2.2
-  let primaryRightLimit = hw - 2.2
-  if (primaryCapTop < topBadgeBottom + 0.4) {
-    if (hasTopLeftBadge && claim?.partySize) {
-      primaryLeftLimit = Math.max(
-        primaryLeftLimit,
-        cornerGeo.guestBadge.centerXFor(claim.partySize) +
-          cornerGeo.guestBadge.widthFor(claim.partySize) / 2 +
-          cornerGeo.guestBadge.strokeWidth / 2 +
-          0.8,
-      )
-    }
-    if (hasStaleMark) {
-      primaryLeftLimit = Math.max(
-        primaryLeftLimit,
-        cornerGeo.staleMark.xFor(showCountBadgeOnCell ? claim?.partySize : null) + cornerGeo.staleMark.r + 0.8,
-      )
-    }
-    if (hasTopRightBadge && turnCount) {
-      primaryRightLimit = Math.min(
-        primaryRightLimit,
-        cornerGeo.turnBadge.centerXFor(turnCount) -
-          cornerGeo.turnBadge.widthFor(turnCount) / 2 -
-          cornerGeo.turnBadge.strokeWidth / 2 -
-          0.8,
-      )
-    }
-  }
-  const primaryCenterX = Number(((primaryLeftLimit + primaryRightLimit) / 2).toFixed(2))
-  const primaryMaxWidth = Math.max(16, primaryRightLimit - primaryLeftLimit)
-  const primaryFit = fitSvgTextToWidth(tableTitle, primaryFontSize, primaryMaxWidth, -0.4)
-  const subFontSize = CELL_SUB_FONT_SIZE
-  const subY = hh <= 16 ? 7.5 : 8.3
-  const subMaxWidth = showTimeIcon ? Math.max(16, t.w - 14) : Math.max(16, t.w - 4.4)
-  const subFit = cellSubText ? fitSvgTextToWidth(cellSubText, subFontSize, subMaxWidth, -0.3) : {}
+  const cellLayout = resolveRegularCellLabelLayout({
+    table: { code: t.code, w: t.w, h: t.h },
+    strokeWidth,
+    clusterPad,
+    claim: !cellTone && hasActiveClaim ? claim : null,
+    subText: cellSubText,
+    preferTimeIcon,
+    suppressGuestName,
+    showCountBadge: showCountBadgeOnCell,
+    turnCount,
+    isTurnAnchor,
+    hasStaleMark,
+    isAnchor,
+    hasActiveClaim,
+    cornerIcons,
+  })
   const oosHaloProps =
     state === "oos"
       ? {
@@ -1923,25 +1897,46 @@ const LiveGlyph = memo(function LiveGlyph({
         strokeWidth={strokeWidth}
         strokeDasharray={dashed ? "3.5 2.5" : undefined}
       />
+      {cellLayout.codeLine ? (
+        <text
+          data-cell-label="code"
+          x={cellLayout.codeLine.x || undefined}
+          y={cellLayout.codeLine.y}
+          textAnchor="middle"
+          fontSize={cellLayout.codeLine.fontSize}
+          fontWeight={cellLayout.codeLine.fontWeight}
+          fontFamily="var(--font-sans)"
+          letterSpacing={cellLayout.codeLine.letterSpacing}
+          fill={textColor}
+          {...oosHaloProps}
+          {...cellLayout.codeLine.fit}
+        >
+          {cellLayout.codeLine.text}
+        </text>
+      ) : null}
       <text
         data-cell-label="primary"
-        x={primaryCenterX || undefined}
-        y={primaryY}
+        x={cellLayout.primaryLine.x || undefined}
+        y={cellLayout.primaryLine.y}
         textAnchor="middle"
-        fontSize={primaryFontSize}
-        fontWeight={700}
+        fontSize={cellLayout.primaryLine.fontSize}
+        fontWeight={cellLayout.primaryLine.fontWeight}
         fontFamily="var(--font-sans)"
-        letterSpacing={-0.4}
+        letterSpacing={cellLayout.primaryLine.letterSpacing}
         fill={textColor}
         {...oosHaloProps}
-        {...primaryFit}
+        {...cellLayout.primaryLine.fit}
       >
-        {tableTitle}
+        {cellLayout.primaryLine.text}
       </text>
-      {cellSubText ? (
+      {cellLayout.subLine ? (
         <g>
-          {showTimeIcon ? (
-            <g transform={`translate(-16.5 ${Number((subY - 3.3).toFixed(2))})`} aria-hidden pointerEvents="none">
+          {cellLayout.subLine.showTimeIcon ? (
+            <g
+              transform={`translate(${cellLayout.subLine.iconX} ${cellLayout.subLine.iconY})`}
+              aria-hidden
+              pointerEvents="none"
+            >
               <rect
                 x={-2.4}
                 y={-2.2}
@@ -1958,19 +1953,19 @@ const LiveGlyph = memo(function LiveGlyph({
           ) : null}
           <text
             data-cell-label="sub"
-            x={showTimeIcon ? 3.5 : 0}
-            y={subY}
+            x={cellLayout.subLine.x || undefined}
+            y={cellLayout.subLine.y}
             textAnchor="middle"
-            fontSize={subFontSize}
-            fontWeight={700}
+            fontSize={cellLayout.subLine.fontSize}
+            fontWeight={cellLayout.subLine.fontWeight}
             fontFamily="var(--font-sans)"
-            letterSpacing={-0.3}
+            letterSpacing={cellLayout.subLine.letterSpacing}
             fill={textColor}
             opacity={1}
             {...oosHaloProps}
-            {...subFit}
+            {...cellLayout.subLine.fit}
           >
-            {cellSubText}
+            {cellLayout.subLine.text}
           </text>
         </g>
       ) : null}
@@ -2066,7 +2061,7 @@ function StaleMark({ x, y, r = 5 }: { x: number; y: number; r?: number }) {
         textAnchor="middle"
         fontSize={Number((7 * scale).toFixed(2))}
         fontWeight={700}
-        fill="var(--background)"
+        fill="var(--destructive-foreground)"
       >
         !
       </text>
@@ -2212,6 +2207,10 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
           fontWeight={700}
           fontFamily="var(--font-sans)"
           fill={textColor}
+          stroke={status === "oos" ? "var(--floor)" : undefined}
+          strokeWidth={status === "oos" ? 2.2 : undefined}
+          strokeLinejoin={status === "oos" ? "round" : undefined}
+          paintOrder={status === "oos" ? "stroke" : undefined}
         >
           {t.seqNo}
         </text>
@@ -2220,6 +2219,17 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
   }
   const hw = t.w / 2
   const hh = t.h / 2
+  const isReservedTime = status === "reserved" && Boolean(avail?.claimStartsAt)
+  const availSafeWidth = Math.max(12, t.w - strokeWidth - CELL_INNER_PADDING * 2 - 3.6)
+  const availCodeFontSize = isReservedTime ? (hh <= 16 ? 9.8 : 10.5) : CELL_EMPTY_CODE_FONT_SIZE
+  const availCodeY = sub ? (isReservedTime ? (hh <= 16 ? -2.2 : -2.6) : -2.6) : 4
+  const availSubFontSize = isReservedTime
+    ? AVAIL_TIME_FONT_SIZE
+    : t.w <= 48 && sub.length >= 7
+      ? 9.6
+      : AVAIL_SUB_FONT_SIZE
+  const availSubLetterSpacing = isReservedTime ? -0.35 : -0.35
+  const availSubY = isReservedTime ? (hh <= 16 ? 9.8 : 10.2) : hh <= 16 ? 8.3 : 8.8
   return (
     <g
       transform={`translate(${t.x} ${t.y})`}
@@ -2305,9 +2315,9 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
       />
       <text
         data-cell-label="primary"
-        y={sub ? -2.2 : 4}
+        y={availCodeY}
         textAnchor="middle"
-        fontSize={CELL_EMPTY_CODE_FONT_SIZE}
+        fontSize={availCodeFontSize}
         fontWeight={700}
         fontFamily="var(--font-sans)"
         letterSpacing={-0.4}
@@ -2316,25 +2326,26 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
         strokeWidth={status === "oos" ? 2.2 : undefined}
         strokeLinejoin={status === "oos" ? "round" : undefined}
         paintOrder={status === "oos" ? "stroke" : undefined}
+        {...fitSvgTextToWidth(t.code, availCodeFontSize, availSafeWidth, -0.4, 700)}
       >
         {t.code}
       </text>
       {sub ? (
         <text
           data-cell-label="sub"
-          y={8.8}
+          y={availSubY}
           textAnchor="middle"
-          fontSize={AVAIL_SUB_FONT_SIZE}
+          fontSize={availSubFontSize}
           fontWeight={700}
           fontFamily="var(--font-sans)"
-          letterSpacing={-0.3}
+          letterSpacing={availSubLetterSpacing}
           fill={textColor}
           opacity={1}
           stroke={status === "oos" ? "var(--floor)" : undefined}
           strokeWidth={status === "oos" ? 2.2 : undefined}
           strokeLinejoin={status === "oos" ? "round" : undefined}
           paintOrder={status === "oos" ? "stroke" : undefined}
-          {...fitSvgTextToWidth(sub, AVAIL_SUB_FONT_SIZE, t.w - 4.4, -0.3)}
+          {...fitSvgTextToWidth(sub, availSubFontSize, availSafeWidth, availSubLetterSpacing, 700)}
         >
           {sub}
         </text>
