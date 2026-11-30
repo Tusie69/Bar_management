@@ -1,0 +1,81 @@
+/**
+ * NA-52: hai endpoint tra cứu khách của Lễ tân.
+ *
+ * `GET /api/v1/le-tan/khach-hang?q=&page=`      -> tìm kiếm, phân trang
+ * `GET /api/v1/le-tan/khach-hang/:id/lich-su`   -> toàn bộ lịch sử đặt/đến
+ *
+ * Ba chốt chặn, cả ba ở backend:
+ *
+ * 1. `requireAuthentication` — phải có phiên hợp lệ.
+ * 2. `requireLookupPortal` — phiên phải mở ở cổng Lễ tân (`/letan`) hoặc cổng
+ *    Quản trị (`/admin`, tức SuperAdmin và Admin). Thu ngân, Phục vụ, CSKH,
+ *    Pha chế đăng nhập ở cổng khác nên bị chặn ngay cả khi ai đó cấp nhầm
+ *    permission cho vai của họ.
+ * 3. `requirePermission('customer.directory.lookup')` — mã quyền riêng của
+ *    NA-52, migration 0051 chỉ cấp cho OWNER, ADMIN và RECEPTIONIST.
+ *
+ * Không có chốt nào ở giao diện: NA-53 ẩn hay hiện nút gì cũng không đổi được
+ * kết quả của ba middleware này.
+ */
+import { Router, type RequestHandler } from 'express'
+
+import { requireAuthentication, requirePermission } from '../../auth/auth.middleware.js'
+import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
+import { AppError } from '../../errors/app-error.js'
+import {
+  getCustomerLookupHistory, lookupCustomers,
+} from './receptionist-customer-lookup.repository.js'
+
+/** Cổng được phép tra cứu: Lễ tân, và Quản trị (SuperAdmin + Admin). */
+const LOOKUP_PORTALS = new Set(['receptionist', 'admin'])
+
+/**
+ * Chặn theo cổng đăng nhập, độc lập với permission.
+ *
+ * Cổng nằm trong `auth_sessions.portal` do server ghi lúc đăng nhập, không do
+ * client gửi, nên nó không thể bị giả. Đây là lớp phòng vệ thứ hai: nếu một
+ * migration tương lai cấp `customer.directory.lookup` cho thêm một vai, vai đó
+ * vẫn phải đăng nhập ở một trong hai cổng này mới gọi được.
+ */
+export const requireLookupPortal: RequestHandler = (request, _response, next) => {
+  const actor = requireAuthenticatedActor(request)
+  if (!actor.portal || !LOOKUP_PORTALS.has(actor.portal)) {
+    throw new AppError(403, 'PERMISSION_DENIED', 'Chức năng tra cứu khách chỉ dùng được ở cổng Lễ tân hoặc Quản trị.')
+  }
+  next()
+}
+
+/** `page` là số nguyên dương, mặc định 1, trần 500 trang để offset không trôi. */
+export function parsePage(value: unknown): number {
+  if (value === undefined || value === '') return 1
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    throw new AppError(422, 'VALIDATION_FAILED', 'page phải là số nguyên dương.')
+  }
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 500) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'page phải là số nguyên dương không quá 500.')
+  }
+  return parsed
+}
+
+function customerId(value: unknown): number {
+  const parsed = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : NaN
+  if (!Number.isSafeInteger(parsed)) throw new AppError(422, 'VALIDATION_FAILED', 'customerId phải là số nguyên dương.')
+  return parsed
+}
+
+export const receptionistCustomerLookupRouter: Router = Router()
+
+const guards = [requireAuthentication, requireLookupPortal, requirePermission('customer.directory.lookup')] as const
+
+receptionistCustomerLookupRouter.get('/khach-hang', ...guards, async (request, response) => {
+  const query = request.query.q
+  if (query !== undefined && typeof query !== 'string') {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Từ khoá tra cứu không hợp lệ.')
+  }
+  response.json(await lookupCustomers(requireAuthenticatedActor(request), query ?? '', parsePage(request.query.page)))
+})
+
+receptionistCustomerLookupRouter.get('/khach-hang/:id/lich-su', ...guards, async (request, response) => {
+  response.json(await getCustomerLookupHistory(requireAuthenticatedActor(request), customerId(request.params.id)))
+})

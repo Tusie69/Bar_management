@@ -1504,6 +1504,72 @@ map sang `tableIds` bằng danh mục bàn. Không response nào chứa số đi
 đủ: chỉ `phone_last3` và `*******<last3>`. `notes` hiện luôn là `null` — bảng
 `customers` chưa có cột ghi chú, nên trả `null` thay vì bịa dữ liệu.
 
+## Tra cứu khách hàng của Lễ tân (NA-52 · `/letan`)
+
+Hai endpoint chỉ đọc trích một phần chức năng Khách hàng của Admin sang cho Lễ
+tân: tra thông tin và lịch sử đặt bàn / đến quán của khách ở **mọi ngày trước
+đó**, không giới hạn ngày kinh doanh hiện tại. Giao diện là việc của NA-53;
+NA-52 chỉ có backend.
+
+Khác danh bạ Admin ở trên theo ba điểm: trả **số điện thoại đầy đủ**, không có
+tham số ngày, và response bị giới hạn bằng allowlist.
+
+### Ba chốt phân quyền, cả ba ở backend
+
+1. `requireAuthentication` — phải có phiên hợp lệ (không có → 401).
+2. Cổng đăng nhập phải là `receptionist` (`/letan`) hoặc `admin` (SuperAdmin và
+   Admin). Cổng nằm trong `auth_sessions.portal` do server ghi lúc đăng nhập.
+3. Permission `customer.directory.lookup` — mã riêng của NA-52, migration
+   `0051_receptionist_customer_lookup.sql` chỉ cấp cho `OWNER`, `ADMIN`,
+   `RECEPTIONIST`. Admin Read-Only vẫn giữ (quyền thuần đọc).
+
+Thu ngân, Phục vụ, CSKH và Pha chế nhận **403 `PERMISSION_DENIED`**. Lễ tân cố ý
+**không** được cấp `customer.phone.reveal`: mã đó mở số ở booking `phone:reveal`,
+đơn chờ và lượt ghé, và theo BD-07 / R-25 chỉ OWNER / ADMIN giữ. Sơ đồ bàn và các
+màn khác không đổi — vẫn `customer.view_masked`, vẫn chỉ 3 số cuối.
+
+### Bảng endpoint
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | `/api/v1/le-tan/khach-hang?q=<tên hoặc số>&page=<trang>` | Trả `{page,pageSize,total,hasMore,items[]}`, `pageSize` cố định 20. Mỗi `item`: `{id,name,phoneNumber,visitCount,lastReservationAt,lastVisitAt}`. `q` bắt buộc: 3 chữ số → `phone_last3`; 10 số bắt đầu bằng `0` → HMAC của số đầy đủ; còn lại → `LIKE` trên `name_search` (bỏ dấu, chữ thường, khớp giữa tên). `q` rỗng, `q` dạng số dở dang, tên dưới 2 ký tự, `q` quá 120 ký tự, `page` không phải số nguyên 1..500 → 422. |
+| GET | `/api/v1/le-tan/khach-hang/:id/lich-su` | Trả `{customer,history[]}`, hoặc 404 `CUSTOMER_NOT_FOUND`. `customer` cùng hình dạng với `item` ở trên. Mỗi dòng `history`: `{kind,id,businessDate,occurredAt,tables[]}` với `kind` là `RESERVATION` hoặc `VISIT` và `tables[]` gồm `{id,code}`. Tối đa 200 dòng mỗi loại, mới nhất trước. |
+
+### Lượt ĐẶT và lượt ĐẾN là hai nguồn dữ liệu khác nhau
+
+`kind: 'RESERVATION'` đọc từ `reservations` (`expected_at`, bàn từ hold);
+`kind: 'VISIT'` đọc từ `visits` (`started_at`, bàn từ `table_allocations` kind
+`USAGE`, kể cả allocation đã trả lại vì đây là lịch sử chứ không phải trạng thái
+hiện tại). Một booking **chưa check-in không bao giờ** sinh ra dòng `VISIT`.
+`businessDate` luôn đọc từ cột `business_date` đã lưu, không tính lại từ giờ.
+`visitCount` và `lastVisitAt` **bỏ** lượt `end_reason = 'ENTRY_ERROR'`.
+
+Số lượt đếm theo tổ chức (câu hỏi của Lễ tân là "khách này đã tới bao nhiêu
+lần"); lịch sử chi tiết lọc theo venue của phiên vì bàn là venue-scope. Hồ sơ
+`MERGED` / `ANONYMIZED` nằm ngoài cả hai endpoint.
+
+### Allowlist response
+
+Response chỉ được chứa ba nhóm: **tên khách**, **SĐT đầy đủ**, **lịch sử ngày
+giờ đặt / đến kèm bàn**. Không phân hạng khách, không doanh thu, không ghi chú
+CRM, không số liệu phân tích, không cả `version` hay `phoneMasked`.
+`na52-letan-customer-lookup.mysql.test.ts` so sánh **tập khoá** của mọi object
+trong response với bốn hằng allowlist, nên một trường thêm vào sau này sẽ làm
+test đỏ ngay cả khi tên trường chưa ai nghĩ ra.
+
+### Audit log, fail closed
+
+Mỗi lần một response chứa SĐT đầy đủ của một khách, backend ghi **đúng một**
+dòng `operation_log`: `action = 'CUSTOMER_PHONE_REVEAL'`,
+`entity_type = 'customer'`, `entity_id` = khách được xem (`customer_id`),
+`actor_user_id` = người xem (`account_id`), `occurred_at` = `created_at`,
+`reason_code = 'CUSTOMER_LOOKUP'`. Không bảng mới: ba cột yêu cầu đã có.
+
+Ghi diễn ra **trong cùng transaction và trước khi số được giải mã**. Nếu ghi
+audit thất bại thì cả request rollback và endpoint trả lỗi — không bao giờ trả
+số mà thiếu nhật ký. Một khách không có số (`phone_ciphertext IS NULL`) không
+sinh dòng audit nào, vì không có gì được tiết lộ.
+
 ## Waiter menu catalog (Module 2)
 
 Catalog chỉ đọc nằm ở `GET /api/v1/waiter/menu?visitId=<id>` và

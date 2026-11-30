@@ -1,0 +1,418 @@
+/**
+ * NA-52: tra cứu khách hàng cho Lễ tân (`/api/v1/le-tan/khach-hang`).
+ *
+ * Khác với danh bạ Admin ở `customer-directory.repository.ts` theo ba điểm,
+ * và ba điểm đó là toàn bộ lý do file này tồn tại thay vì thêm cờ vào file kia:
+ *
+ * 1. Trả SỐ ĐIỆN THOẠI ĐẦY ĐỦ. Danh bạ Admin cố ý không bao giờ trả số thật.
+ *    Vì vậy mỗi lần trả số ở đây đều ghi `operation_log` TRƯỚC khi response ra
+ *    khỏi hàm, trong cùng một transaction: không ghi được audit thì không trả
+ *    số (fail closed), đúng tinh thần `revealBookingPhone` của TU-35.
+ * 2. Không giới hạn ngày kinh doanh. Lễ tân tra MỌI ngày trước đó, nên không
+ *    có tham số `businessDate` và không lọc theo ngày hiện tại. Ngày kinh doanh
+ *    của một lượt luôn đọc từ cột `business_date` đã lưu, không tính lại.
+ * 3. Response bị giới hạn bằng ALLOWLIST ba nhóm: tên khách, SĐT đầy đủ, lịch
+ *    sử ngày giờ đặt/đến kèm bàn. Không phân hạng khách, không doanh thu,
+ *    không ghi chú CRM, không số liệu phân tích. Các kiểu trả về dưới đây là
+ *    bản hợp đồng đó; thêm một trường vào chúng là nới phạm vi dữ liệu.
+ *
+ * Lượt ĐẶT và lượt ĐẾN là hai nguồn dữ liệu riêng: `reservations` cho lượt đặt,
+ * `visits` cho lượt thực sự đến. Một booking chưa check-in KHÔNG được coi là đã
+ * đến, nên hàm này không suy ra lượt đến từ booking.
+ */
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
+
+import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
+import { env } from '../../config/env.js'
+import { databasePool } from '../../database/pool.js'
+import { AppError } from '../../errors/app-error.js'
+import { normalizeSearchText } from '../../lib/search-text.js'
+import { redactPhoneNumbersInNote } from '../../security/note-privacy.js'
+import { protectPhoneNumber, revealPhoneNumber, type PhoneKeyRing } from '../bookings/phone-security.js'
+
+/** Số dòng mỗi trang. Lễ tân tra trên máy quầy nên trang nhỏ, cố định. */
+export const LOOKUP_PAGE_SIZE = 20
+/** Trần số lượt trong lịch sử một khách, để một khách quen không kéo nghìn dòng. */
+const HISTORY_LIMIT = 200
+/** Tổng số khách tối đa được đếm, giữ `COUNT(*)` khỏi quét vô hạn. */
+const MAX_COUNTED = 500
+
+/** Bàn của một lượt. Chỉ mã bàn — không trạng thái, không sơ đồ. */
+export interface LookupTableView {
+  id: number
+  code: string
+}
+
+/** Một dòng lịch sử: đặt bàn hoặc đến quán, không bao giờ cả hai. */
+export interface LookupHistoryEntry {
+  /** `RESERVATION` = lượt đặt. `VISIT` = lượt thực sự đến quán (đã check-in). */
+  kind: 'RESERVATION' | 'VISIT'
+  /** Id của `reservations` hoặc `visits` tuỳ `kind`. */
+  id: number
+  /** Đọc từ cột `business_date` đã lưu, không tính lại từ giờ. */
+  businessDate: string
+  /** Giờ hẹn với lượt đặt, giờ bắt đầu ngồi với lượt đến. ISO-8601 UTC. */
+  occurredAt: string
+  tables: LookupTableView[]
+}
+
+export interface LookupCustomerView {
+  id: number
+  name: string
+  /** SĐT đầy đủ dạng E.164. Mỗi lần trường này có giá trị là một dòng audit. */
+  phoneNumber: string | null
+  /** Số lượt ĐẾN quán (không tính lượt khai là nhập sai). */
+  visitCount: number
+  /** Giờ hẹn của lượt ĐẶT gần nhất, `null` nếu khách chưa từng đặt. */
+  lastReservationAt: string | null
+  /** Giờ bắt đầu của lượt ĐẾN gần nhất, `null` nếu khách chưa từng đến. */
+  lastVisitAt: string | null
+}
+
+export interface LookupSearchResult {
+  page: number
+  pageSize: number
+  /** Trần `MAX_COUNTED`; `hasMore` nói còn trang sau hay không. */
+  total: number
+  hasMore: boolean
+  items: LookupCustomerView[]
+}
+
+export interface LookupHistoryResult {
+  customer: LookupCustomerView
+  history: LookupHistoryEntry[]
+}
+
+function phoneKeyRing(): PhoneKeyRing {
+  const encryptionKeyId = env.phone.activeEncryptionKeyId
+  const hmacKeyId = env.phone.activeHmacKeyId
+  if (encryptionKeyId === undefined || hmacKeyId === undefined) {
+    throw new AppError(503, 'PHONE_KEYS_UNAVAILABLE', 'Chức năng số điện thoại chưa được cấu hình.')
+  }
+  return {
+    activeEncryptionKeyId: encryptionKeyId,
+    encryptionKeys: env.phone.encryptionKeys,
+    activeHmacKeyId: hmacKeyId,
+    hmacKeys: env.phone.hmacKeys,
+  }
+}
+
+function isoDateTime(value: Date | string): string {
+  return (value instanceof Date ? value : new Date(`${value}Z`)).toISOString()
+}
+
+function dateOnly(value: Date | string): string {
+  return value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10)
+}
+
+/**
+ * Tên do Lễ tân nhập tay nên có thể lẫn số điện thoại của người khác; đi qua
+ * cùng bộ lọc với mọi module khác.
+ */
+function customerName(value: string | null): string {
+  return redactPhoneNumbersInNote(value) ?? 'Khách ẩn danh'
+}
+
+/**
+ * Lượt khai là nhập sai không phải một lượt đến: Lễ tân đã nói nó không tồn tại.
+ */
+const countableVisit = `(v.end_reason IS NULL OR v.end_reason <> 'ENTRY_ERROR')`
+
+interface LookupRow extends RowDataPacket {
+  id: number
+  display_name: string | null
+  phone_ciphertext: Buffer | null
+  phone_key_id: number | null
+  visit_count: number | null
+  last_reservation_at: Date | string | null
+  last_visit_at: Date | string | null
+}
+
+/**
+ * Cột của một dòng kết quả. Hai câu truy vấn (tìm kiếm và chi tiết) dùng chung
+ * để danh sách và hồ sơ không bao giờ lệch nhau về cách đếm.
+ *
+ * Số lượt đếm theo TỔ CHỨC chứ không theo venue: hồ sơ khách là org-scope, và
+ * câu hỏi của Lễ tân là "khách này đã tới bao nhiêu lần", không phải "ở chi
+ * nhánh nào". Lịch sử chi tiết lại gắn với bàn của một venue, nên phần đó lọc
+ * theo venue của phiên đang đăng nhập.
+ */
+const lookupSelect = `SELECT c.id, c.display_name, c.phone_ciphertext, c.phone_key_id,
+    (SELECT COUNT(*) FROM visits AS v
+      WHERE v.organization_id = c.organization_id AND v.customer_id = c.id AND ${countableVisit}) AS visit_count,
+    (SELECT MAX(r.expected_at) FROM reservations AS r
+      WHERE r.organization_id = c.organization_id AND r.customer_id = c.id) AS last_reservation_at,
+    (SELECT MAX(v.started_at) FROM visits AS v
+      WHERE v.organization_id = c.organization_id AND v.customer_id = c.id AND ${countableVisit}) AS last_visit_at
+  FROM customers AS c`
+
+/**
+ * Hồ sơ đã gộp (`MERGED`) hoặc đã ẩn danh (`ANONYMIZED`) không nằm trong tra
+ * cứu: một hồ sơ gộp trỏ sang hồ sơ khác, một hồ sơ ẩn danh đã bị xoá số theo
+ * yêu cầu của khách.
+ */
+const activeCustomer = `c.organization_id = ? AND c.status = 'ACTIVE'`
+
+/** Ba đường tra cứu, loại trừ nhau, suy ra từ chính từ khoá. */
+type LookupCriteria =
+  | { kind: 'phone'; hmac: Buffer }
+  | { kind: 'last3'; last3: string }
+  | { kind: 'name'; pattern: string }
+
+/**
+ * Từ khoá -> đường tra cứu.
+ *
+ * Số đầy đủ đi qua HMAC của chính key ring đang hoạt động, đúng cách
+ * `createWalkIn` tìm khách sẵn có — không bao giờ dò `phone_ciphertext`, vì
+ * AES-GCM có nonce ngẫu nhiên nên hai lần mã hoá cùng một số cho hai ciphertext
+ * khác nhau và mọi phép so sánh trên nó đều sai.
+ */
+export function parseLookupQuery(query: string): LookupCriteria {
+  const trimmed = query.trim()
+  if (trimmed === '') throw new AppError(422, 'VALIDATION_FAILED', 'Cần nhập tên hoặc số điện thoại để tra cứu.')
+  if (trimmed.length > 120) throw new AppError(422, 'VALIDATION_FAILED', 'Từ khoá tra cứu tối đa 120 ký tự.')
+  const digits = trimmed.replace(/[\s().-]/g, '')
+  if (/^\d{3}$/.test(digits)) return { kind: 'last3', last3: digits }
+  if (/^0\d{9}$/.test(digits)) {
+    // `protectPhoneNumber` tự chuẩn hoá sang E.164; truyền số đã chuẩn hoá
+    // vào nó sẽ hỏng vì dấu `+` không qua được bước kiểm đầu vào.
+    return { kind: 'phone', hmac: protectPhoneNumber(digits, phoneKeyRing()).hmac }
+  }
+  if (/^\d+$/.test(digits)) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Số điện thoại phải là 3 số cuối hoặc đủ 10 số bắt đầu bằng 0.')
+  }
+  const normalized = normalizeSearchText(trimmed)
+  if (normalized.length < 2) throw new AppError(422, 'VALIDATION_FAILED', 'Từ khoá tra cứu theo tên cần ít nhất 2 ký tự.')
+  return { kind: 'name', pattern: `%${normalized}%` }
+}
+
+function criteriaSql(criteria: LookupCriteria): { sql: string; parameters: (string | Buffer)[] } {
+  if (criteria.kind === 'phone') return { sql: 'c.phone_hmac = ?', parameters: [criteria.hmac] }
+  if (criteria.kind === 'last3') return { sql: 'c.phone_last3 = ?', parameters: [criteria.last3] }
+  return { sql: `COALESCE(c.name_search, '') LIKE ?`, parameters: [criteria.pattern] }
+}
+
+/**
+ * Ghi audit CHO MỖI KHÁCH có số thật trong response, trong transaction đang mở.
+ *
+ * Một dòng cho một cặp (người xem, khách được xem) của một request: `account_id`
+ * là `actor_user_id`, `customer_id` là `entity_id`, `created_at` là `occurred_at`
+ * — ba cột `operation_log` đã có, nên NA-52 không cần bảng mới. Hàm chạy TRƯỚC
+ * khi số được giải mã và trước `commit`, nên một lỗi ghi sẽ rollback cả request
+ * và endpoint trả lỗi thay vì trả số.
+ */
+async function recordPhoneDisclosure(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  customerIds: readonly number[],
+): Promise<void> {
+  if (!customerIds.length) return
+  const values = customerIds.map(() => `(?, ?, 'USER', ?, ?, ?, 'CUSTOMER_PHONE_REVEAL', 'customer', ?, ?, 'CUSTOMER_LOOKUP', 0)`)
+  const parameters = customerIds.flatMap((customerId) => [
+    actor.organizationId,
+    actor.venueId,
+    actor.userId,
+    actor.membershipId,
+    actor.authSessionId ?? null,
+    customerId,
+    JSON.stringify([{ type: 'phone_access', surface: 'RECEPTIONIST_CUSTOMER_LOOKUP', customerId }]),
+  ])
+  await connection.execute(
+    `INSERT INTO operation_log
+      (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
+       action, entity_type, entity_id, changes, reason_code, is_undoable)
+     VALUES ${values.join(', ')}`,
+    parameters,
+  )
+}
+
+/** Dòng kết quả -> view, với số thật đã được audit xong. */
+function toCustomerView(row: LookupRow, keys: PhoneKeyRing): LookupCustomerView {
+  return {
+    id: Number(row.id),
+    name: customerName(row.display_name),
+    phoneNumber: row.phone_ciphertext && row.phone_key_id !== null
+      ? revealPhoneNumber(row.phone_ciphertext, Number(row.phone_key_id), keys)
+      : null,
+    visitCount: Number(row.visit_count ?? 0),
+    lastReservationAt: row.last_reservation_at === null ? null : isoDateTime(row.last_reservation_at),
+    lastVisitAt: row.last_visit_at === null ? null : isoDateTime(row.last_visit_at),
+  }
+}
+
+/** Khách nào trong trang có số thật -> phải audit. */
+function disclosedCustomerIds(rows: readonly LookupRow[]): number[] {
+  return rows.filter((row) => row.phone_ciphertext && row.phone_key_id !== null).map((row) => Number(row.id))
+}
+
+/**
+ * API 1: tìm khách theo tên không dấu, theo 3 số cuối, hoặc theo số đầy đủ.
+ *
+ * Không có tham số ngày: kết quả gồm khách của MỌI ngày. Phân trang theo
+ * `page`, mỗi trang `LOOKUP_PAGE_SIZE` dòng.
+ */
+export async function lookupCustomers(
+  actor: AuthenticatedActor,
+  query: string,
+  page = 1,
+): Promise<LookupSearchResult> {
+  const criteria = parseLookupQuery(query)
+  const filter = criteriaSql(criteria)
+  const offset = (page - 1) * LOOKUP_PAGE_SIZE
+  const keys = phoneKeyRing()
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [countRows] = await connection.execute<(RowDataPacket & { total: number })[]>(
+      `SELECT COUNT(*) AS total FROM (
+         SELECT c.id FROM customers AS c
+         WHERE ${activeCustomer} AND ${filter.sql}
+         LIMIT ${MAX_COUNTED}
+       ) AS counted`,
+      [actor.organizationId, ...filter.parameters],
+    )
+    const [rows] = await connection.execute<LookupRow[]>(
+      `${lookupSelect}
+       WHERE ${activeCustomer} AND ${filter.sql}
+       ORDER BY last_visit_at IS NULL, last_visit_at DESC, c.id DESC
+       LIMIT ${LOOKUP_PAGE_SIZE} OFFSET ${offset}`,
+      [actor.organizationId, ...filter.parameters],
+    )
+    // Audit TRƯỚC khi giải mã và trước commit: nếu INSERT lỗi thì cả request
+    // rollback và không một số nào ra khỏi hàm này.
+    await recordPhoneDisclosure(connection, actor, disclosedCustomerIds(rows))
+    await connection.commit()
+    const total = Number(countRows[0]?.total ?? 0)
+    return {
+      page,
+      pageSize: LOOKUP_PAGE_SIZE,
+      total,
+      hasMore: offset + rows.length < total,
+      items: rows.map((row) => toCustomerView(row, keys)),
+    }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+interface ReservationHistoryRow extends RowDataPacket {
+  id: number
+  business_date: Date | string
+  expected_at: Date | string
+  table_codes: string | null
+  table_ids: string | null
+}
+
+interface VisitHistoryRow extends RowDataPacket {
+  id: number
+  business_date: Date | string
+  started_at: Date | string
+  table_codes: string | null
+  table_ids: string | null
+}
+
+/**
+ * `GROUP_CONCAT` hai cột song song, ghép lại theo vị trí.
+ *
+ * Cả hai dùng cùng `ORDER BY a.table_id`, nên phần tử thứ i của hai chuỗi
+ * thuộc cùng một bàn. Dòng nào lệch độ dài thì bỏ, thà thiếu một bàn còn hơn
+ * gán sai mã bàn cho một lượt.
+ */
+function toTables(ids: string | null, codes: string | null): LookupTableView[] {
+  if (!ids || !codes) return []
+  const idParts = ids.split(',')
+  const codeParts = codes.split(',')
+  if (idParts.length !== codeParts.length) return []
+  const tables: LookupTableView[] = []
+  for (const [index, rawId] of idParts.entries()) {
+    const id = Number(rawId)
+    const code = codeParts[index]
+    if (Number.isSafeInteger(id) && id > 0 && code) tables.push({ id, code })
+  }
+  return tables
+}
+
+/**
+ * API 2: toàn bộ lịch sử đặt bàn và đến quán của một khách, mọi ngày.
+ *
+ * Hai truy vấn riêng vì đây là hai sự kiện nghiệp vụ khác nhau, trộn bằng SQL
+ * sẽ phải dùng UNION với cột rỗng và mở đường cho đúng cái lỗi task cấm: suy ra
+ * "đã đến" từ một booking chưa check-in. Bàn của lượt đặt lấy từ hold, bàn của
+ * lượt đến lấy từ allocation `USAGE` — kể cả allocation đã trả lại, vì đây là
+ * lịch sử chứ không phải trạng thái hiện tại.
+ */
+export async function getCustomerLookupHistory(
+  actor: AuthenticatedActor,
+  customerId: number,
+): Promise<LookupHistoryResult> {
+  const keys = phoneKeyRing()
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [rows] = await connection.execute<LookupRow[]>(
+      `${lookupSelect} WHERE ${activeCustomer} AND c.id = ?`,
+      [actor.organizationId, customerId],
+    )
+    const row = rows[0]
+    if (!row) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách.')
+
+    const [reservationRows] = await connection.execute<ReservationHistoryRow[]>(
+      `SELECT r.id, r.business_date, r.expected_at,
+         GROUP_CONCAT(DISTINCT a.table_id ORDER BY a.table_id) AS table_ids,
+         GROUP_CONCAT(t.code ORDER BY a.table_id) AS table_codes
+       FROM reservations AS r
+       LEFT JOIN table_holds AS h ON h.venue_id = r.venue_id AND h.reservation_id = r.id
+       LEFT JOIN table_allocations AS a ON a.venue_id = r.venue_id
+         AND (a.hold_id = h.id OR (r.visit_id IS NOT NULL AND a.visit_id = r.visit_id))
+       LEFT JOIN dining_tables AS t ON t.venue_id = a.venue_id AND t.id = a.table_id
+       WHERE r.organization_id = ? AND r.venue_id = ? AND r.customer_id = ?
+       GROUP BY r.id, r.business_date, r.expected_at
+       ORDER BY r.expected_at DESC, r.id DESC
+       LIMIT ${HISTORY_LIMIT}`,
+      [actor.organizationId, actor.venueId, customerId],
+    )
+    const [visitRows] = await connection.execute<VisitHistoryRow[]>(
+      `SELECT v.id, v.business_date, v.started_at,
+         GROUP_CONCAT(DISTINCT a.table_id ORDER BY a.table_id) AS table_ids,
+         GROUP_CONCAT(t.code ORDER BY a.table_id) AS table_codes
+       FROM visits AS v
+       LEFT JOIN table_allocations AS a ON a.venue_id = v.venue_id AND a.visit_id = v.id AND a.kind = 'USAGE'
+       LEFT JOIN dining_tables AS t ON t.venue_id = a.venue_id AND t.id = a.table_id
+       WHERE v.organization_id = ? AND v.venue_id = ? AND v.customer_id = ? AND ${countableVisit}
+       GROUP BY v.id, v.business_date, v.started_at
+       ORDER BY v.started_at DESC, v.id DESC
+       LIMIT ${HISTORY_LIMIT}`,
+      [actor.organizationId, actor.venueId, customerId],
+    )
+
+    await recordPhoneDisclosure(connection, actor, disclosedCustomerIds(rows))
+    await connection.commit()
+
+    const history: LookupHistoryEntry[] = [
+      ...reservationRows.map((entry) => ({
+        kind: 'RESERVATION' as const,
+        id: Number(entry.id),
+        businessDate: dateOnly(entry.business_date),
+        occurredAt: isoDateTime(entry.expected_at),
+        tables: toTables(entry.table_ids, entry.table_codes),
+      })),
+      ...visitRows.map((entry) => ({
+        kind: 'VISIT' as const,
+        id: Number(entry.id),
+        businessDate: dateOnly(entry.business_date),
+        occurredAt: isoDateTime(entry.started_at),
+        tables: toTables(entry.table_ids, entry.table_codes),
+      })),
+    ].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt) || right.id - left.id)
+
+    return { customer: toCustomerView(row, keys), history }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
