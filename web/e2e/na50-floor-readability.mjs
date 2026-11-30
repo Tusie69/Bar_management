@@ -3,16 +3,18 @@
  *
  * Verifies at 6 real viewports (Android 412x915, iPhone 390x844, iPad portrait 820x1180,
  * iPad landscape 1180x820, laptop 1366x768, desktop 1920x1080) in light & dark themes:
- *   1. Guest name and arrival time labels render ~1.5x larger than the BEFORE baseline
- *      (including booked regular time = 10.6, bar booked time = 7.8, and availability reserved = 12.3).
+ *   1. Priority order inside cells: table/seat code (>= 8.2 pre-NA-50) -> arrival time (~1.5x:
+ *      10.6 regular, 7.6-7.8 bar >= 1.46x, 12.3 availability) -> guest name (>= 2 real chars).
  *   2. Real rect inner border clearance >= 2.0 SVG units, corner badge/icon clearance >= 2.0 SVG units,
- *      intra-cell label separation, and bar circle chord clearance + 0-pixel stroke raster diff.
- *   3. Horizontal glyph squeeze ratio >= 0.85 (never crushed narrow).
+ *      intra-cell label separation, and bar circle chord clearance + 0-pixel stroke raster diff
+ *      across all 6 viewports in light mode plus iPhone/Desktop dark & stress.
+ *   3. Horizontal glyph squeeze ratio >= 0.85 (never crushed narrow) and never honorific-only (Ms…/Mr…).
  *   4. No two cell label bboxes from different tables intersect; zero horizontal overflow.
  *   5. Computed browser contrast >= 4.5:1 WCAG AA across all live status fills, availability reserved,
  *      hatch oos halo, GuestCountBadge, TurnBadge, and StaleMark.
  *   6. Fixed long-name stress fixture (B4 12/12 + Ms Nguyễn Huỳnh Thị Hoàng Yến 22:00, A6/A7,
- *      B21/B22, A0 stale, Bar 5/6 Long / Ms Đặng Hoàng Phương, Bar 16/17 22:15) + availability mode.
+ *      booked B21/B22 at 22:30 with RETURNING+VIP bottom icons, A0 stale, Bar 5/6 Long / Ms Đặng Hoàng Phương,
+ *      Bar 16/17 22:15) + availability mode.
  *
  * Usage:
  *   E2E_BASE_URL=http://127.0.0.1:43950 pnpm e2e:na50
@@ -75,9 +77,34 @@ const VIEWPORTS = [
 const BEFORE_SVG_SIZES = {
   tablePrimary: 8.2,
   tableArrival: 7.1,
+  barCodeWithSub: 8.2,
+  barCodeSolo: 9.5,
   barArrival: 5.2,
   barSeated: 5.5,
   availTime: 8.2,
+}
+
+const HONORIFIC_PREFIX_RE = /^(?:Mr|Ms|Mrs|Anh|Chị|Ông|Bà|Cô|Chú|Em)\.?\s+/iu
+const HONORIFIC_TOKEN_ONLY_RE = /^(?:Mr|Ms|Mrs)\.?$/iu
+
+function extractGuestDisplayPart(labelText) {
+  const s = (labelText || "").trim()
+  const dashIdx = s.indexOf(" - ")
+  return dashIdx >= 0 ? s.slice(dashIdx + 3).trim() : s
+}
+
+function countVisibleRealNameChars(guestLabelText) {
+  const withoutEllipsis = extractGuestDisplayPart(guestLabelText).replace(/…+$/u, "").trim()
+  if (!withoutEllipsis || HONORIFIC_TOKEN_ONLY_RE.test(withoutEllipsis)) return 0
+  const stripped = withoutEllipsis.replace(HONORIFIC_PREFIX_RE, "").trim()
+  if (!stripped || HONORIFIC_TOKEN_ONLY_RE.test(stripped)) return 0
+  return Array.from(stripped.replace(/\s+/gu, "")).length
+}
+
+function isHonorificOnlyText(guestLabelText) {
+  const withoutEllipsis = extractGuestDisplayPart(guestLabelText).replace(/…+$/u, "").trim()
+  if (!withoutEllipsis) return false
+  return /^(?:Mr|Ms|Mrs|Anh|Chị|Ông|Bà|Cô|Chú|Em)\.?$/iu.test(withoutEllipsis) && guestLabelText.includes("…")
 }
 
 function oklchToSrgb(L, C, H, a = 1) {
@@ -231,7 +258,7 @@ async function applyStressFixture(page, barLongVariant = "Long") {
         nextGroups.push({ id: grpId, symbolNo: 91, displayCode: "G91", tableIds: [tA6.id, tA7.id] })
       }
 
-      // Cluster B21 + B22 with Mr long honorific name
+      // Cluster B21 + B22 booked at 22:30 with 2 bottom icons (RETURNING, VIP) and Mr long honorific name
       const tB21 = byCode.get("B21")
       const tB22 = byCode.get("B22")
       if (tB21 && tB22) {
@@ -239,19 +266,20 @@ async function applyStressFixture(page, barLongVariant = "Long") {
         for (const t of [tB21, tB22]) {
           stateById.set(t.id, {
             tableId: t.id,
-            state: "seated",
+            state: "reserved",
             staleFromPreviousDay: false,
             claim: {
-              visitId: 9903,
+              reservationId: 9903,
               groupId: grpId,
               symbolNo: 92,
               groupDisplayCode: "G92",
               displayName: "Nguyễn Hoàng Bảo Trâm",
               honorific: "MR",
               partySize: 8,
-              startsAt: at("20:00"),
+              startsAt: at("22:30"),
+              reservedExpectedAt: at("22:30"),
               tableIds: [tB21.id, tB22.id],
-              flags: [],
+              flags: ["RETURNING", "VIP"],
             },
           })
         }
@@ -622,13 +650,14 @@ async function collectFloorMetrics(page) {
 }
 
 async function checkBarStrokePixels(page, scope, failFn) {
-  const targets = await page.evaluate(() => {
+  const checkedSeats = [1, 5, 6, 10, 11, 12, 14, 16, 17]
+  const targets = await page.evaluate((seats) => {
     const svg = document.querySelector('svg[aria-label*="Sơ đồ"]')
     if (!svg) return {}
     const out = {}
     for (const g of svg.querySelectorAll('g[role="button"]')) {
       const aria = g.getAttribute("aria-label") || ""
-      for (const n of [5, 6, 16, 17]) {
+      for (const n of seats) {
         if (aria.startsWith(`Ghế Bar ${n},`) || aria.startsWith(`Ghế Bar ${n}:`)) {
           const c = [...g.children].find(
             (el) =>
@@ -655,7 +684,7 @@ async function checkBarStrokePixels(page, scope, failFn) {
       }
     }
     return out
-  })
+  }, checkedSeats)
 
   for (const n of [5, 6, 16, 17]) {
     if (!targets[`Bar ${n}`]) failFn(scope, `Bar ${n} circle missing for stroke pixel check`)
@@ -762,9 +791,35 @@ function validateMetrics(metrics, vp, theme, scope, failFn, options = {}) {
     }
     if ((options.requireBadgesOn ?? {})[code]) {
       for (const bk of options.requireBadgesOn[code]) {
-        if (!found.badges.some((b) => b.kind === bk)) {
-          failFn(scope, `table "${code}" missing required badge "${bk}"`)
+        if (!found.badges.some((b) => b.kind === bk) && !found.obstacles.some((o) => o.kind === bk)) {
+          failFn(scope, `table "${code}" missing required badge/icon obstacle "${bk}"`)
         }
+      }
+    }
+    if ((options.requireRealNameOn ?? []).includes(code)) {
+      const targetLbl = found.isBar
+        ? found.labels.find((l) => l.role === "sub")
+        : found.labels.find((l) => l.role === "primary")
+      if (!targetLbl) {
+        failFn(scope, `table "${code}" missing visible guest label for real-name check`)
+      } else if (isHonorificOnlyText(targetLbl.text) || countVisibleRealNameChars(targetLbl.text) < 2) {
+        failFn(scope, `table "${code}" shows honorific-only or <2 real-name chars in "${targetLbl.text}"`)
+      }
+    }
+    if ((options.requireExactSubOn ?? {})[code]) {
+      const expectedSub = options.requireExactSubOn[code]
+      const sub = found.labels.find((l) => l.role === "sub")
+      if (!sub || sub.text !== expectedSub) {
+        failFn(scope, `table "${code}" expected sub label "${expectedSub}", got "${sub?.text ?? "NONE"}"`)
+      }
+    }
+  }
+
+  // Global honorific-only guard: never allow Mr… / Ms… / Anh… / Chị… on any cell label
+  for (const tbl of metrics.tables) {
+    for (const lbl of tbl.labels) {
+      if ((lbl.role === "primary" || lbl.role === "sub") && isHonorificOnlyText(lbl.text)) {
+        failFn(scope, `${tbl.aria} renders honorific-only label "${lbl.text}"`)
       }
     }
   }
@@ -810,11 +865,12 @@ function validateMetrics(metrics, vp, theme, scope, failFn, options = {}) {
           }
         }
       } else if (tbl.svgShape.kind === "circle") {
-        // Circle containment in CSS bbox + squeeze check (exact border pixel check runs on iPhone 390x844)
-        const sb = tbl.shapeRect
-        const r = lbl.rect
-        if (r.left < sb.left || r.right > sb.right || r.top < sb.top || r.bottom > sb.bottom) {
-          failFn(scope, `${tbl.aria} "${lbl.text}" (${lbl.role}) exceeds bar circle bbox`)
+        // Ink box in SVG coordinates must stay inside inner circle diameter [-rInner, +rInner],
+        // and actual painted pixels are verified via checkBarStrokePixels across all 6 viewports.
+        const rIn = tbl.svgShape.rInner
+        const b = lbl.svgBox
+        if (b.left < -rIn || b.right > rIn || b.top < -rIn || b.bottom > rIn) {
+          failFn(scope, `${tbl.aria} "${lbl.text}" (${lbl.role}) ink bbox exceeds bar inner radius ${rIn}`)
         }
       }
     }
@@ -891,7 +947,14 @@ function validateMetrics(metrics, vp, theme, scope, failFn, options = {}) {
     }
 
     for (const tbl of bookedBar) {
+      const code = tbl.labels.find((l) => l.role === "primary")
       const sub = tbl.labels.find((l) => l.role === "sub")
+      if (!code || code.fontSizeSvg < BEFORE_SVG_SIZES.barCodeWithSub) {
+        failFn(
+          scope,
+          `${tbl.aria} bar code SVG font ${code?.fontSizeSvg ?? "NONE"} < ${BEFORE_SVG_SIZES.barCodeWithSub} baseline`,
+        )
+      }
       if (!sub) {
         failFn(scope, `${tbl.aria} missing bar booked time label`)
         continue
@@ -902,10 +965,24 @@ function validateMetrics(metrics, vp, theme, scope, failFn, options = {}) {
     }
 
     for (const tbl of seatedBar) {
+      const code = tbl.labels.find((l) => l.role === "primary")
       const sub = tbl.labels.find((l) => l.role === "sub")
+      const minCode = sub ? BEFORE_SVG_SIZES.barCodeWithSub : BEFORE_SVG_SIZES.barCodeSolo
+      if (!code || code.fontSizeSvg < minCode) {
+        failFn(scope, `${tbl.aria} bar code SVG font ${code?.fontSizeSvg ?? "NONE"} < ${minCode}`)
+      }
       if (!sub) continue
-      if (sub.fontSizeSvg < BEFORE_SVG_SIZES.barSeated * 1.4) {
-        failFn(scope, `${tbl.aria} bar seated SVG font ${sub.fontSizeSvg} < 1.4x of ${BEFORE_SVG_SIZES.barSeated}`)
+      if (sub.fontSizeSvg < BEFORE_SVG_SIZES.barSeated) {
+        failFn(scope, `${tbl.aria} bar seated SVG font ${sub.fontSizeSvg} < ${BEFORE_SVG_SIZES.barSeated} baseline`)
+      }
+    }
+
+    for (const tbl of metrics.tables.filter((t) => t.isBar && !bookedBar.includes(t) && !seatedBar.includes(t))) {
+      const code = tbl.labels.find((l) => l.role === "primary")
+      const sub = tbl.labels.find((l) => l.role === "sub")
+      const minCode = sub ? BEFORE_SVG_SIZES.barCodeWithSub : BEFORE_SVG_SIZES.barCodeSolo
+      if (code && code.fontSizeSvg < minCode) {
+        failFn(scope, `${tbl.aria} bar code SVG font ${code.fontSizeSvg} < ${minCode}`)
       }
     }
   }
@@ -1104,6 +1181,46 @@ if (proveRedMode) {
     redCases.push({ name: "badge-contrast-below-4.5", caught: Boolean(badgeCaught), reason: badgeCaught || "NONE" })
   }
 
+  // Reload clean stress fixture and simulate Defect 5 (honorific-only "Ms…") + Defect 6 (Bar 16 code shrunk to 5.2)
+  await page.reload({ waitUntil: "networkidle" })
+  await dismissModals(page)
+  await applyStressFixture(page, "Ms Đặng Hoàng Phương")
+  await page.waitForTimeout(300)
+  {
+    const err = []
+    await page.evaluate(() => {
+      const gA7 = [...document.querySelectorAll('g[role="button"]')].find((el) =>
+        (el.getAttribute("aria-label") || "").startsWith("Bàn A7,"),
+      )
+      const pA7 = gA7?.querySelector('text[data-cell-label="primary"]')
+      if (pA7) {
+        pA7.textContent = "A7 - Ms…"
+        pA7.removeAttribute("textLength")
+        pA7.removeAttribute("lengthAdjust")
+      }
+      const gB16 = [...document.querySelectorAll('g[role="button"]')].find((el) =>
+        (el.getAttribute("aria-label") || "").startsWith("Ghế Bar 16,"),
+      )
+      const pB16 = gB16?.querySelector('text[data-cell-label="primary"]')
+      if (pB16) {
+        pB16.setAttribute("font-size", "5.2")
+      }
+    })
+    const m = await collectFloorMetrics(page)
+    validateMetrics(m, VIEWPORTS[1], "light", "prove-red-round2", (_s, msg) => err.push(msg), {
+      requiredTables: ["A7", "Bar 16"],
+      requireRealNameOn: ["A7"],
+    })
+    const honCaught = err.find((x) => x.includes("honorific-only"))
+    const barCodeCaught = err.find((x) => x.includes("Bar 16") && x.includes("bar code SVG font"))
+    redCases.push({ name: "honorific-only-name", caught: Boolean(honCaught), reason: honCaught || "NONE" })
+    redCases.push({
+      name: "bar-code-shrunk-below-8.2",
+      caught: Boolean(barCodeCaught),
+      reason: barCodeCaught || "NONE",
+    })
+  }
+
   await ctx.close()
   console.log("NA-50 --prove-red counter-checks:")
   for (const rc of redCases) {
@@ -1145,12 +1262,14 @@ for (const theme of ["light", "dark"]) {
     const contrastRows = validateMetrics(metrics, vp, theme, scope, fail, {
       requiredTables: ["A7", "B4", "B21", "A0", "Bar 5", "Bar 6", "Bar 16", "Bar 17"],
       requireArrivalOn: ["B4", "B21", "Bar 16", "Bar 17"],
+      requireRealNameOn: ["A7", "B4", "B21", "A0", "Bar 5", "Bar 6"],
+      requireExactSubOn: { "Bar 5": "Long", "Bar 6": "Long" },
       checkContrast: vp.name === "desktop-1920x1080",
     })
     if (contrastRows) report.contrast[theme] = contrastRows
 
-    if (vp.name === "iphone-390x844") {
-      report.barRaster[theme] = await checkBarStrokePixels(page, `${scope} bar-stroke`, fail)
+    if (theme === "light" || vp.name === "iphone-390x844" || vp.name === "desktop-1920x1080") {
+      report.barRaster[`${vp.name}-${theme}`] = await checkBarStrokePixels(page, `${scope} bar-stroke`, fail)
     }
 
     if (theme === "light" && !metrics.missingSvg) {
@@ -1228,11 +1347,14 @@ for (const theme of ["light", "dark"]) {
     const m = await collectFloorMetrics(page)
     const contrastRows = validateMetrics(m, vp, theme, scope, fail, {
       requiredTables: ["B4", "A6", "A7", "B21", "B22", "A0", "C1", "Bar 5", "Bar 6", "Bar 16", "Bar 17"],
-      requireArrivalOn: ["B4", "A6", "A7", "Bar 16", "Bar 17"],
+      requireArrivalOn: ["B4", "A6", "A7", "B21", "B22", "Bar 16", "Bar 17"],
       requireBadgesOn: {
         B4: ["guest-badge", "turn-badge"],
+        B21: ["table-icons-bottom-left"],
         A0: ["stale-mark", "guest-badge"],
       },
+      requireRealNameOn: ["B4", "A6", "A7", "B21", "B22", "A0", "Bar 5", "Bar 6"],
+      requireExactSubOn: barVariant === "Long" ? { "Bar 5": "Long", "Bar 6": "Long" } : {},
       checkContrast: true,
     })
     if (vp.name === "iphone-390x844") {

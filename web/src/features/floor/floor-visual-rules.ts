@@ -51,6 +51,7 @@ function charAdvanceEm(ch: string): number {
   if ("frt".includes(ch)) return 0.39
   if ("MWm".includes(ch)) return 0.86
   if ("ĐOQƠƯw".includes(ch)) return 0.74
+  if (ch === "đ") return 0.63
   if (ch >= "0" && ch <= "9") return 0.58
   if ((ch >= "A" && ch <= "Z") || (ch.toUpperCase() !== ch.toLowerCase() && ch === ch.toUpperCase())) {
     return 0.66
@@ -65,7 +66,7 @@ function charAdvanceEm(ch: string): number {
 export const CELL_PRIMARY_FONT_SIZE = 12.3
 export const CELL_EMPTY_CODE_FONT_SIZE = 11
 export const CELL_SUB_FONT_SIZE = 10.6
-export const BAR_CODE_WITH_SUB_FONT_SIZE = 5.2
+export const BAR_CODE_WITH_SUB_FONT_SIZE = 8.2
 export const BAR_CODE_SOLO_FONT_SIZE = 9.5
 export const BAR_SUB_BOOKED_FONT_SIZE = 7.8
 export const BAR_SUB_SEATED_FONT_SIZE = 7.8
@@ -109,7 +110,8 @@ export function fitSvgTextToWidth(
   return { textLength: Number(clamped.toFixed(2)), lengthAdjust: "spacingAndGlyphs" }
 }
 
-const HONORIFIC_RE = /^(Mr|Ms)\s+/u
+const HONORIFIC_PREFIX_RE = /^(?:Mr|Ms|Mrs|Anh|Chị|Ông|Bà|Cô|Chú|Em)\.?\s+/iu
+const HONORIFIC_TOKEN_RE = /^(?:Mr|Ms|Mrs|Anh|Chị|Ông|Bà|Cô|Chú|Em)\.?$/iu
 const WALKIN_RE = /^(khách walk-in|walk-in|khách vãng lai|khách lẻ|khách)$/iu
 
 /** Normalizes raw display name + optional honorific without losing guest identity. */
@@ -120,17 +122,76 @@ export function normalizeGuestDisplay(
   full: string
   rawName: string
   honorificPrefix: string
+  honorificWord: string
   isWalkIn: boolean
 } {
-  const rawName = (displayName ?? "").trim().replace(/\s+/gu, " ")
-  if (!rawName || WALKIN_RE.test(rawName)) {
-    return { full: "Khách lẻ", rawName: "Khách lẻ", honorificPrefix: "", isWalkIn: true }
+  const rawInput = (displayName ?? "").trim().replace(/\s+/gu, " ")
+  if (!rawInput || WALKIN_RE.test(rawInput)) {
+    return { full: "Khách lẻ", rawName: "Khách lẻ", honorificPrefix: "", honorificWord: "", isWalkIn: true }
   }
-  const full = formatHonorificName(rawName, honorific).trim().replace(/\s+/gu, " ")
-  const m = full.match(HONORIFIC_RE)
-  const honorificPrefix = m ? `${m[1]} ` : ""
+  const full = formatHonorificName(rawInput, honorific).trim().replace(/\s+/gu, " ")
+  const m = full.match(HONORIFIC_PREFIX_RE)
+  const honorificPrefix = m ? m[0] : ""
+  const honorificWord = honorificPrefix.trim().replace(/\.$/u, "").toLowerCase()
   const bareName = m ? full.slice(honorificPrefix.length).trim() : full
-  return { full, rawName: bareName, honorificPrefix, isWalkIn: false }
+  return {
+    full,
+    rawName: bareName || full,
+    honorificPrefix,
+    honorificWord,
+    isWalkIn: false,
+  }
+}
+
+/**
+ * Counts visible identifying characters of the real guest name in a rendered label
+ * (after stripping any leading honorific word so "Ms…" / "Mr…" / "Anh…" count as 0).
+ */
+export function countVisibleRealNameChars(visibleGuestText: string, honorificWord?: string): number {
+  const withoutEllipsis = visibleGuestText.replace(/…$/u, "").trim()
+  if (!withoutEllipsis) return 0
+  if (honorificWord) {
+    const firstSpace = withoutEllipsis.indexOf(" ")
+    if (firstSpace < 0) {
+      const token = withoutEllipsis.replace(/\.$/u, "").toLowerCase()
+      if (HONORIFIC_TOKEN_RE.test(token) || honorificWord.startsWith(token) || token === honorificWord) {
+        return 0
+      }
+    } else {
+      const lead = withoutEllipsis.slice(0, firstSpace).replace(/\.$/u, "").toLowerCase()
+      if (lead === honorificWord || HONORIFIC_TOKEN_RE.test(lead)) {
+        return Array.from(withoutEllipsis.slice(firstSpace + 1).replace(/\s+/gu, "")).length
+      }
+    }
+  }
+  return Array.from(withoutEllipsis.replace(/\s+/gu, "")).length
+}
+
+function fitGuestNameCandidate(
+  guest: ReturnType<typeof normalizeGuestDisplay>,
+  fontSize: number,
+  maxNoSqueezeNat: number,
+  maxSqueezedNat: number,
+  letterSpacing: number,
+  fontWeight: number,
+): string | null {
+  const totalRealChars = Array.from(guest.rawName.replace(/\s+/gu, "")).length
+  const minRealRequired = guest.isWalkIn ? 2 : Math.min(2, totalRealChars)
+
+  for (const budget of [maxNoSqueezeNat, maxSqueezedNat]) {
+    if (budget <= 0) continue
+    // 1. Try keeping honorific if >= 2 real-name characters also remain visible
+    const withHon = truncateSvgTextToWidth(guest.full, fontSize, budget, letterSpacing, fontWeight)
+    if (withHon === guest.full || countVisibleRealNameChars(withHon, guest.honorificWord) >= minRealRequired) {
+      return withHon
+    }
+    // 2. Drop honorific from ON-MAP label so real identifying name chars remain readable
+    const withoutHon = truncateSvgTextToWidth(guest.rawName, fontSize, budget, letterSpacing, fontWeight)
+    if (withoutHon === guest.rawName || countVisibleRealNameChars(withoutHon, "") >= minRealRequired) {
+      return withoutHon
+    }
+  }
+  return null
 }
 
 /** Truncates `text` cleanly with ellipsis so estimated natural width stays `<= maxNaturalWidth`. */
@@ -171,19 +232,15 @@ export function formatTableCellLabel(
 ): string {
   const guest = normalizeGuestDisplay(displayName, honorific)
   const prefix = `${tableCode} - `
-  const maxNatural = Math.max(20, (cellWidth - 6) / MIN_TEXT_SQUEEZE_RATIO)
-  const remaining = maxNatural - estimateSvgTextWidth(prefix, CELL_PRIMARY_FONT_SIZE, -0.4, 700)
-  const withHonorific = truncateSvgTextToWidth(guest.full, CELL_PRIMARY_FONT_SIZE, remaining, -0.4, 700)
-  if (!guest.isWalkIn && guest.honorificPrefix) {
-    const barePart = withHonorific.startsWith(guest.honorificPrefix)
-      ? withHonorific.slice(guest.honorificPrefix.length).replace(/…$/u, "").trim()
-      : ""
-    if (Array.from(barePart).length < 2) {
-      const noHonorific = truncateSvgTextToWidth(guest.rawName, CELL_PRIMARY_FONT_SIZE, remaining, -0.4, 700)
-      return `${prefix}${noHonorific}`
-    }
-  }
-  return `${prefix}${withHonorific}`
+  const noSqueezeRem = Math.max(12, cellWidth - 6 - estimateSvgTextWidth(prefix, CELL_PRIMARY_FONT_SIZE, -0.4, 700))
+  const maxSqueezeRem = Math.max(
+    14,
+    (cellWidth - 6) / MIN_TEXT_SQUEEZE_RATIO - estimateSvgTextWidth(prefix, CELL_PRIMARY_FONT_SIZE, -0.4, 700),
+  )
+  const picked =
+    fitGuestNameCandidate(guest, CELL_PRIMARY_FONT_SIZE, noSqueezeRem, maxSqueezeRem, -0.4, 700) ??
+    truncateSvgTextToWidth(guest.rawName, CELL_PRIMARY_FONT_SIZE, maxSqueezeRem, -0.4, 700)
+  return `${prefix}${picked}`
 }
 
 /** Computes usable chord width at height `y` inside a circle of radius `r`, stroke `strokeWidth`, and inner clearance `innerPad`. */
@@ -201,7 +258,9 @@ export function barCircleChordWidth(
 
 export interface BarSeatLabelLayout {
   codeFontSize: number
+  codeX: number
   codeY: number
+  codeFit: { textLength?: number; lengthAdjust?: "spacingAndGlyphs" }
   subText: string
   subX: number
   subFontSize: number
@@ -212,13 +271,16 @@ export interface BarSeatLabelLayout {
   subFit: { textLength?: number; lengthAdjust?: "spacingAndGlyphs" }
 }
 
-const DESCENDER_RE = /[gjpqy,…]/u
+const DESCENDER_RE = /[gjpqy]/u
 
 /**
- * Resolves circle-chord-safe typography and baseline positions for `BAR_SEAT` cells so all ink
- * stays >= `0.75` SVG units inside the inner circle border stroke.
+ * Resolves circle-chord-safe typography and baseline positions for `BAR_SEAT` cells so:
+ * - Seat code stays >= pre-NA-50 size (8.2 with sub-line, 9.5 solo).
+ * - All ink stays >= `0.75` SVG units inside the inner circle border stroke (`>= 0.85` squeeze).
+ * - Seated guest name tries full trailing name first, then >= 2 real-name chars, or omits cleanly if it cannot fit.
  */
 export function resolveBarSeatLabelLayout(params: {
+  seatCode?: string
   rawSubText: string
   isBooked: boolean
   isSeated: boolean
@@ -228,47 +290,89 @@ export function resolveBarSeatLabelLayout(params: {
   r: number
   strokeWidth: number
 }): BarSeatLabelLayout {
-  const { rawSubText, isBooked, isSeated, suppressGuestName, hasToneLabel, hasPaidDot, r, strokeWidth } = params
-  if (!rawSubText) {
-    return {
-      codeFontSize: BAR_CODE_SOLO_FONT_SIZE,
-      codeY: 3.4,
-      subText: "",
-      subX: 0,
-      subFontSize: BAR_SUB_SEATED_FONT_SIZE,
-      subFontWeight: 600,
-      subLetterSpacing: -0.35,
-      subY: 3.6,
-      subMaxWidth: 0,
-      subFit: {},
-    }
-  }
+  const {
+    seatCode = "16",
+    rawSubText,
+    isBooked,
+    isSeated,
+    suppressGuestName,
+    hasToneLabel,
+    hasPaidDot,
+    r,
+    strokeWidth,
+  } = params
+  const soloLayout = (): BarSeatLabelLayout => ({
+    codeFontSize: BAR_CODE_SOLO_FONT_SIZE,
+    codeX: 0,
+    codeY: 3.4,
+    codeFit: {},
+    subText: "",
+    subX: 0,
+    subFontSize: BAR_SUB_SEATED_FONT_SIZE,
+    subFontWeight: 600,
+    subLetterSpacing: -0.35,
+    subY: 3.6,
+    subMaxWidth: 0,
+    subFit: {},
+  })
+  if (!rawSubText) return soloLayout()
 
+  const isTwoDigit = seatCode.trim().length >= 2
   const codeFontSize = BAR_CODE_WITH_SUB_FONT_SIZE
-  const codeY = -3.0
+  const codeLs = isTwoDigit ? -0.45 : -0.3
+  const codeY = isTwoDigit ? -1.3 : -1.4
+  const codeX = isTwoDigit ? -0.25 : 0
+  const codeInkTop = codeY - codeFontSize * 0.72
+  const codeChord = Math.max(4, Number((barCircleChordWidth(r, strokeWidth, codeInkTop) - 0.1).toFixed(2)))
+  const natCodeEst = estimateSvgTextWidth(seatCode, codeFontSize, codeLs, 700)
+  // Guard >= 0.85 squeeze across Chromium hinting variations on 2-digit bar numbers (e.g., "10"/"16" natW up to ~9.93);
+  // 1-digit codes ("5"/"6") never exceed chord width at natural scale (1.0).
+  const codeMinTl = Number((natCodeEst * 0.91).toFixed(2))
+  const codeFit =
+    !isTwoDigit || natCodeEst <= codeChord
+      ? {}
+      : {
+          textLength: Number(Math.max(codeChord, codeMinTl).toFixed(2)),
+          lengthAdjust: "spacingAndGlyphs" as const,
+        }
 
   if (isBooked) {
-    const subFontSize = BAR_SUB_BOOKED_FONT_SIZE
-    const subFontWeight = 600
-    const subLetterSpacing = -0.7
-    const subY = 2.9
-    const inkTop = subY - subFontSize * 0.73
-    const chord = Math.min(barCircleChordWidth(r, strokeWidth, inkTop), barCircleChordWidth(r, strokeWidth, subY))
-    const subMaxWidth = Math.max(8, Number((chord - 0.65).toFixed(2)))
-    // Proportional-nums digits render ~6% narrower than tabular digits; only fit if slightly above chord.
-    const estProportional = estimateSvgTextWidth(rawSubText, subFontSize, subLetterSpacing, subFontWeight) * 0.94
+    const subY = isTwoDigit ? 4.65 : 4.7
+    // Use 7.8 when chord permits (>= 0.85 squeeze), or per-seat fallback 7.6 (1.46x over 5.2 baseline) on tight grouped 2-digit circles.
+    const subFontWeight = 400
+    const subLetterSpacing = -0.85
+    const pickBookedSize = () => {
+      for (const fs of [BAR_SUB_BOOKED_FONT_SIZE, 7.6]) {
+        const inkTop = subY - fs * 0.72
+        const chord = Math.min(barCircleChordWidth(r, strokeWidth, inkTop), barCircleChordWidth(r, strokeWidth, subY))
+        const maxW = Math.max(8, Number((chord - 0.5).toFixed(2)))
+        const natEst = estimateSvgTextWidth(rawSubText, fs, subLetterSpacing, subFontWeight) * 0.96
+        if (maxW / Math.max(0.1, natEst) >= MIN_TEXT_SQUEEZE_RATIO) {
+          return { fs, maxW, natEst }
+        }
+      }
+      const fs = 7.6
+      const inkTop = subY - fs * 0.72
+      const chord = Math.min(barCircleChordWidth(r, strokeWidth, inkTop), barCircleChordWidth(r, strokeWidth, subY))
+      const maxW = Math.max(8, Number((chord - 0.5).toFixed(2)))
+      const natEst = estimateSvgTextWidth(rawSubText, fs, subLetterSpacing, subFontWeight) * 0.96
+      return { fs, maxW, natEst }
+    }
+    const { fs: subFontSize, maxW: subMaxWidth, natEst } = pickBookedSize()
     const subFit =
-      estProportional <= subMaxWidth
+      natEst <= subMaxWidth
         ? {}
         : {
-            textLength: Number(Math.max(subMaxWidth, estProportional * MIN_TEXT_SQUEEZE_RATIO).toFixed(2)),
+            textLength: Number(Math.max(subMaxWidth, natEst * MIN_TEXT_SQUEEZE_RATIO).toFixed(2)),
             lengthAdjust: "spacingAndGlyphs" as const,
           }
     return {
       codeFontSize,
+      codeX,
       codeY,
+      codeFit,
       subText: rawSubText,
-      subX: -0.55,
+      subX: -0.65,
       subFontSize,
       subFontWeight,
       subLetterSpacing,
@@ -278,65 +382,132 @@ export function resolveBarSeatLabelLayout(params: {
     }
   }
 
-  const subFontSize = BAR_SUB_SEATED_FONT_SIZE
+  // Seated guest name, waiter tone short label, or suppressed booked time on seated bar seat
   const subFontWeight = 600
   const subLetterSpacing = -0.45
-  const subY = 3.2
-  const inkTop = subY - subFontSize * 0.76
-  const chordAtTop = barCircleChordWidth(r, strokeWidth, inkTop)
-  const chordNoDesc = Math.min(chordAtTop, barCircleChordWidth(r, strokeWidth, subY))
-  const chordWithDesc = Math.min(chordAtTop, barCircleChordWidth(r, strokeWidth, subY + subFontSize * 0.24))
+  const minInkTop = codeY + 0.35
 
-  let paidShiftX = Number((subLetterSpacing / 2).toFixed(2))
-  let paidSpanWidth = Number.POSITIVE_INFINITY
-  if (hasPaidDot) {
-    const rSafe = Math.max(1, r - strokeWidth / 2 - BAR_CIRCLE_INNER_PADDING)
-    const maxRightX = r * 0.72 - 5.2
-    const leftEdge = -Math.sqrt(Math.max(0, rSafe * rSafe - (subY + subFontSize * 0.2) ** 2))
-    paidSpanWidth = Math.max(6, maxRightX - leftEdge - 0.8)
-    paidShiftX = Number(((leftEdge + maxRightX) / 2).toFixed(2))
-  }
-
-  let subText = rawSubText
+  let baseWord = rawSubText.trim().replace(/\s+/gu, " ")
   if (isSeated && !suppressGuestName && !hasToneLabel) {
-    const trimmed = rawSubText.trim().replace(/\s+/gu, " ")
-    if (!trimmed || WALKIN_RE.test(trimmed)) {
-      subText = "Lẻ"
+    if (!baseWord || WALKIN_RE.test(baseWord)) {
+      baseWord = "Lẻ"
     } else {
-      const parts = trimmed.split(" ")
-      subText = parts.at(-1) ?? trimmed
+      const guest = normalizeGuestDisplay(baseWord)
+      const words = guest.rawName.split(" ").filter(Boolean)
+      baseWord = words.at(-1) ?? guest.rawName
     }
   }
 
-  const pickChordFor = (candidate: string) => {
-    const baseChord = (DESCENDER_RE.test(candidate) ? chordWithDesc : chordNoDesc) - 1.2
-    return Math.min(paidSpanWidth, baseChord)
+  const paidClearBounds = (yBot: number): { maxSpan: number; shiftX: number } => {
+    const rSafe = Math.max(1, r - strokeWidth / 2 - BAR_CIRCLE_INNER_PADDING)
+    if (!hasPaidDot) {
+      return { maxSpan: Number.POSITIVE_INFINITY, shiftX: -0.2 }
+    }
+    const maxRight = r * 0.72 - 5.2
+    const leftEdge = -Math.sqrt(Math.max(0, rSafe * rSafe - yBot * yBot))
+    return {
+      maxSpan: Math.max(4, maxRight - leftEdge - 0.6),
+      shiftX: Number(((leftEdge + maxRight) / 2).toFixed(2)),
+    }
   }
 
-  let allowedChord = Math.max(6, pickChordFor(subText))
-  if (
-    isSeated &&
-    !suppressGuestName &&
-    !hasToneLabel &&
-    estimateSvgTextWidth(subText, subFontSize, subLetterSpacing, subFontWeight) > allowedChord / MIN_TEXT_SQUEEZE_RATIO
-  ) {
-    const maxNat = Math.max(6, Math.min(paidSpanWidth, chordWithDesc - 1.2))
-    subText = truncateSvgTextToWidth(subText, subFontSize, maxNat, subLetterSpacing, subFontWeight)
-    allowedChord = Math.max(6, pickChordFor(subText))
+  const evalCandidate = (
+    text: string,
+    fs: number,
+  ): {
+    ok: boolean
+    subY: number
+    subX: number
+    chord: number
+    fit: { textLength?: number; lengthAdjust?: "spacingAndGlyphs" }
+  } => {
+    const hasDesc = DESCENDER_RE.test(text)
+    const asc = fs * 0.74
+    const desc = hasDesc ? fs * 0.24 : 0
+    const subY = Number(Math.max(minInkTop + asc, isTwoDigit ? 4.8 : 4.2).toFixed(2))
+    const topY = subY - asc
+    const botY = subY + desc
+    const topChord = barCircleChordWidth(r, strokeWidth, topY)
+    const botChord = barCircleChordWidth(r, strokeWidth, botY)
+    const paid = paidClearBounds(botY)
+    const avail = Math.min(topChord, botChord, paid.maxSpan) - 0.8
+    if (avail < 5) return { ok: false, subY, subX: paid.shiftX, chord: avail, fit: {} }
+    const natEst = estimateSvgTextWidth(text, fs, subLetterSpacing, subFontWeight)
+    const ratio = avail / Math.max(0.1, natEst)
+    if (ratio < MIN_TEXT_SQUEEZE_RATIO + 0.03) {
+      return { ok: false, subY, subX: paid.shiftX, chord: avail, fit: {} }
+    }
+    const fit = natEst <= avail ? {} : fitSvgTextToWidth(text, fs, avail, subLetterSpacing, subFontWeight)
+    return { ok: true, subY, subX: paid.shiftX, chord: Number(avail.toFixed(2)), fit }
   }
 
-  const subMaxWidth = Math.max(6, Number(allowedChord.toFixed(2)))
+  // Try full word first across readable sizes (>= 5.5 pre-NA-50 baseline)
+  for (const fs of [BAR_SUB_SEATED_FONT_SIZE, 7.0, 6.2, 5.5]) {
+    const res = evalCandidate(baseWord, fs)
+    if (res.ok) {
+      return {
+        codeFontSize,
+        codeX,
+        codeY,
+        codeFit,
+        subText: baseWord,
+        subX: res.subX,
+        subFontSize: fs,
+        subFontWeight,
+        subLetterSpacing,
+        subY: res.subY,
+        subMaxWidth: res.chord,
+        subFit: res.fit,
+      }
+    }
+  }
+
+  // Otherwise try ellipsized truncation with >= 2 real-name chars
+  if (isSeated && !suppressGuestName && !hasToneLabel) {
+    const minReal = Math.min(2, Array.from(baseWord).length)
+    for (const fs of [BAR_SUB_SEATED_FONT_SIZE, 7.0, 6.6]) {
+      const chars = Array.from(baseWord)
+      for (let keep = chars.length - 1; keep >= minReal; keep--) {
+        const stem = chars.slice(0, keep).join("").trimEnd()
+        if (Array.from(stem).length < minReal) break
+        const cand = `${stem}…`
+        const res = evalCandidate(cand, fs)
+        if (res.ok) {
+          return {
+            codeFontSize,
+            codeX,
+            codeY,
+            codeFit,
+            subText: cand,
+            subX: res.subX,
+            subFontSize: fs,
+            subFontWeight,
+            subLetterSpacing,
+            subY: res.subY,
+            subMaxWidth: res.chord,
+            subFit: res.fit,
+          }
+        }
+      }
+    }
+    // Could not fit >= 2 real chars inside safe circle chord: omit name per priority rule
+    return soloLayout()
+  }
+
+  const fallback = evalCandidate(baseWord, 5.6)
   return {
     codeFontSize,
+    codeX,
     codeY,
-    subText,
-    subX: paidShiftX,
-    subFontSize,
+    codeFit,
+    subText: baseWord,
+    subX: fallback.subX,
+    subFontSize: 5.6,
     subFontWeight,
     subLetterSpacing,
-    subY,
-    subMaxWidth,
-    subFit: fitSvgTextToWidth(subText, subFontSize, subMaxWidth, subLetterSpacing, subFontWeight),
+    subY: fallback.subY,
+    subMaxWidth: Math.max(6, fallback.chord),
+    subFit: fallback.fit,
   }
 }
 
@@ -611,34 +782,10 @@ export function resolveRegularCellLabelLayout(params: {
   })()
 
   if (remainingSingle > 0 && !hasSubCollisionOnBottom) {
-    // Prefer truncating without squeezing so ellipsis labels sit inside pFitWidthSingle at scale 1.00
     const noSqueezeRem = Math.max(0, pFitWidthSingle - prefixW)
-    const noSqueezeGuest =
-      noSqueezeRem > 0 ? truncateSvgTextToWidth(guest.full, primaryFs, noSqueezeRem, -0.4, 700) : ""
-    const bareNoSq = noSqueezeGuest.startsWith(guest.honorificPrefix)
-      ? noSqueezeGuest.slice(guest.honorificPrefix.length).replace(/…$/u, "").trim()
-      : noSqueezeGuest.replace(/…$/u, "").trim()
-    const natBudget =
-      Array.from(bareNoSq).length >= 2 || noSqueezeGuest === guest.full
-        ? noSqueezeRem
-        : Math.max(noSqueezeRem, remainingSingle)
-    const truncatedGuest = truncateSvgTextToWidth(guest.full, primaryFs, natBudget, -0.4, 700)
-    const bareBody = truncatedGuest.startsWith(guest.honorificPrefix)
-      ? truncatedGuest.slice(guest.honorificPrefix.length).replace(/…$/u, "").trim()
-      : truncatedGuest.replace(/…$/u, "").trim()
-    const altNoHon =
-      !guest.isWalkIn && guest.honorificPrefix && Array.from(bareBody).length < 2
-        ? truncateSvgTextToWidth(guest.rawName, primaryFs, natBudget, -0.4, 700)
-        : truncatedGuest
-    const fullGuestNoEllipsis = altNoHon === guest.full || altNoHon === guest.rawName
-    const altBody = altNoHon.replace(/…$/u, "").trim()
-    const minDistinguishing = guest.isWalkIn ? 2 : Math.min(2, Array.from(guest.rawName).length)
-
-    if (
-      (fullGuestNoEllipsis || Array.from(altBody).length >= minDistinguishing) &&
-      estimateSvgTextWidth(`${prefix}${altNoHon}`, primaryFs, -0.4, 700) <= maxNatSingle
-    ) {
-      const singleText = `${prefix}${altNoHon}`
+    const pickedSingle = fitGuestNameCandidate(guest, primaryFs, noSqueezeRem, remainingSingle, -0.4, 700)
+    if (pickedSingle) {
+      const singleText = `${prefix}${pickedSingle}`
       const subY = Math.min(safeBottom - subDescPad, hh <= 16 ? 11.8 : 11.4)
       return {
         mode: "single",
@@ -662,7 +809,7 @@ export function resolveRegularCellLabelLayout(params: {
   const codeSpan = spanForYRange(codeY - codeFsBase * 0.75, codeY)
   const codeFitW = Math.max(8, Number((codeSpan.width - 0.8).toFixed(2)))
   let codeFs = codeFsBase
-  while (codeFs > 7.6 && estimateSvgTextWidth(table.code, codeFs, -0.4, 700) * MIN_TEXT_SQUEEZE_RATIO > codeFitW) {
+  while (codeFs > 8.2 && estimateSvgTextWidth(table.code, codeFs, -0.4, 700) * MIN_TEXT_SQUEEZE_RATIO > codeFitW) {
     codeFs = Number((codeFs - 0.4).toFixed(1))
   }
   const codeLine: RegularCellLineSpec = {
@@ -678,30 +825,11 @@ export function resolveRegularCellLabelLayout(params: {
 
   const pickGuestText = (fs: number, spanW: number): { text: string; fitW: number } => {
     const fitW = Math.max(8, Number((spanW - BBOX_OVERHANG_SLACK).toFixed(2)))
-    // Truncate to natural width fitW (1.0x) whenever >= 2 distinguishing chars survive so Roboto never hits <0.85 squeeze
-    const preferNoSqueeze = truncateSvgTextToWidth(guest.full, fs, fitW, -0.4, 700)
-    const barePrefer = preferNoSqueeze.startsWith(guest.honorificPrefix)
-      ? preferNoSqueeze.slice(guest.honorificPrefix.length).replace(/…$/u, "").trim()
-      : preferNoSqueeze.replace(/…$/u, "").trim()
-    if (Array.from(barePrefer).length >= Math.min(2, Array.from(guest.rawName).length)) {
-      return { text: preferNoSqueeze, fitW }
-    }
     const maxNat = fitW / MIN_TEXT_SQUEEZE_RATIO
-    const fullTry = truncateSvgTextToWidth(guest.full, fs, maxNat, -0.4, 700)
-    if (!guest.isWalkIn && guest.honorificPrefix) {
-      const bare = fullTry.startsWith(guest.honorificPrefix)
-        ? fullTry.slice(guest.honorificPrefix.length).replace(/…$/u, "").trim()
-        : ""
-      if (Array.from(bare).length < Math.min(2, Array.from(guest.rawName).length)) {
-        const noHon = truncateSvgTextToWidth(guest.rawName, fs, fitW, -0.4, 700)
-        const noHonBare = noHon.replace(/…$/u, "").trim()
-        if (Array.from(noHonBare).length >= Math.min(2, Array.from(guest.rawName).length)) {
-          return { text: noHon, fitW }
-        }
-        return { text: truncateSvgTextToWidth(guest.rawName, fs, maxNat, -0.4, 700), fitW }
-      }
-    }
-    return { text: fullTry, fitW }
+    const text =
+      fitGuestNameCandidate(guest, fs, fitW, maxNat, -0.4, 700) ??
+      truncateSvgTextToWidth(guest.rawName, fs, maxNat, -0.4, 700)
+    return { text, fitW }
   }
 
   if (!subText) {
@@ -728,14 +856,14 @@ export function resolveRegularCellLabelLayout(params: {
   }
 
   const bottomTimeY = Number(
-    Math.min(subDescPad > 0 ? safeBottom - 3.0 : safeBottom, hh <= 16 ? 12.2 : 12.9).toFixed(2),
+    Math.min(subDescPad > 0 ? safeBottom - 2.6 : safeBottom, hh <= 16 ? 12.2 : 12.9).toFixed(2),
   )
   const bottomTimeSpan = spanForYRange(bottomTimeY - CELL_SUB_FONT_SIZE * 0.74, bottomTimeY + subDescPad)
   const neededTimeMinW = estimateSvgTextWidth(subText, CELL_SUB_FONT_SIZE, -0.3, 700) * MIN_TEXT_SQUEEZE_RATIO
 
   if (bottomTimeSpan.width - BBOX_OVERHANG_SLACK >= neededTimeMinW) {
-    const guestFs = subDescPad > 0 ? 7.8 : hh <= 16 ? 8.4 : 9.0
-    const guestY = subDescPad > 0 ? 0.0 : hh <= 16 ? 2.1 : 2.5
+    const guestFs = subDescPad > 0 ? 8.4 : hh <= 16 ? 8.4 : 9.0
+    const guestY = subDescPad > 0 ? 0.5 : hh <= 16 ? 2.1 : 2.5
     const codeAdjLine =
       subDescPad > 0
         ? {

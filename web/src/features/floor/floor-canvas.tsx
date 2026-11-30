@@ -1645,6 +1645,7 @@ const LiveGlyph = memo(function LiveGlyph({
             : ""
       : ""
     const barLayout = resolveBarSeatLabelLayout({
+      seatCode: String(t.seqNo ?? t.code ?? ""),
       rawSubText: barRawSubText,
       isBooked: isBookedState && !cellTone && !seated,
       isSeated: seated,
@@ -1729,17 +1730,19 @@ const LiveGlyph = memo(function LiveGlyph({
         />
         <text
           data-cell-label="primary"
+          x={barLayout.codeX || undefined}
           y={barLayout.codeY}
           textAnchor="middle"
           fontSize={barLayout.codeFontSize}
           fontWeight={700}
           fontFamily="var(--font-sans)"
-          letterSpacing={barLayout.subText ? -0.3 : undefined}
+          letterSpacing={barLayout.subText ? (String(t.seqNo ?? "").length >= 2 ? -0.45 : -0.3) : undefined}
           fill={textColor}
           stroke={state === "oos" ? "var(--floor)" : undefined}
           strokeWidth={state === "oos" ? 2.2 : undefined}
           strokeLinejoin={state === "oos" ? "round" : undefined}
           paintOrder={state === "oos" ? "stroke" : undefined}
+          {...barLayout.codeFit}
         >
           {t.seqNo}
         </text>

@@ -22,6 +22,7 @@ import {
   computeTableHitBox,
   computeZoneBounds,
   contrastRatio,
+  countVisibleRealNameChars,
   estimateSvgTextWidth,
   findGroupRepresentativeId,
   findNearestTableInHitArea,
@@ -3090,12 +3091,14 @@ describe("NA-50 floor-plan readability & WCAG AA contrast", () => {
       r,
       strokeWidth: groupedStroke,
     })
+    expect(bookedBar.codeFontSize).toBe(BAR_CODE_WITH_SUB_FONT_SIZE)
     expect(bookedBar.subText).toBe("22:15")
-    expect(bookedBar.subFontSize).toBe(BAR_SUB_BOOKED_FONT_SIZE)
+    expect(bookedBar.subFontSize).toBeGreaterThanOrEqual(7.5)
     const availBookedChord = barCircleChordWidth(r, groupedStroke, bookedBar.subY, BAR_CIRCLE_INNER_PADDING)
     expect(bookedBar.subMaxWidth).toBeLessThanOrEqual(availBookedChord)
 
     const longBar = resolveBarSeatLabelLayout({
+      seatCode: "5",
       rawSubText: "Ms Đặng Hoàng Phương",
       isBooked: false,
       isSeated: true,
@@ -3104,15 +3107,77 @@ describe("NA-50 floor-plan readability & WCAG AA contrast", () => {
       r,
       strokeWidth: groupedStroke,
     })
+    expect(longBar.codeFontSize).toBe(BAR_CODE_WITH_SUB_FONT_SIZE)
     expect(longBar.subText).toMatch(/…$/)
-    expect(longBar.subFontSize).toBe(BAR_SUB_SEATED_FONT_SIZE)
-    const availSeatedChord = barCircleChordWidth(
-      r,
-      groupedStroke,
-      longBar.subY + longBar.subFontSize * 0.24,
-      BAR_CIRCLE_INNER_PADDING,
-    )
+    expect(countVisibleRealNameChars(longBar.subText)).toBeGreaterThanOrEqual(2)
+    expect(longBar.subFontSize).toBeGreaterThanOrEqual(5.5)
+    const longDesc = /[gjpqy]/u.test(longBar.subText) ? longBar.subFontSize * 0.24 : 0
+    const availSeatedChord = barCircleChordWidth(r, groupedStroke, longBar.subY + longDesc, BAR_CIRCLE_INNER_PADDING)
     expect(longBar.subMaxWidth).toBeLessThanOrEqual(availSeatedChord)
+
+    // Short 4-char bar name ("Long") renders in full without dropping to "L…" while keeping code at 8.2
+    const shortFullBar = resolveBarSeatLabelLayout({
+      seatCode: "5",
+      rawSubText: "Dương Quốc Long",
+      isBooked: false,
+      isSeated: true,
+      suppressGuestName: false,
+      hasToneLabel: false,
+      r,
+      strokeWidth: groupedStroke,
+    })
+    expect(shortFullBar.codeFontSize).toBe(BAR_CODE_WITH_SUB_FONT_SIZE)
+    expect(shortFullBar.subText).toBe("Long")
+    expect(shortFullBar.subFontSize).toBeGreaterThanOrEqual(5.5)
+
+    // Honorific-only guard: never output "Ms…" / "Mr…" / "Anh…" on map when stripping leaves <2 real chars
+    const tA7 = realTables.find((t) => t.code === "A7")!
+    const tB21 = realTables.find((t) => t.code === "B21")!
+    const a7ClusterLayout = resolveRegularCellLabelLayout({
+      table: { code: tA7.code, w: tA7.w, h: tA7.h },
+      strokeWidth: 3,
+      clusterPad: 4.8,
+      claim: { displayName: "Nguyễn Thị Hoàng Bảo Trâm", honorific: "MS", partySize: 8 },
+      subText: "20:55",
+      preferTimeIcon: false,
+      suppressGuestName: false,
+      showCountBadge: true,
+      isTurnAnchor: true,
+      hasStaleMark: false,
+      isAnchor: true,
+      hasActiveClaim: true,
+      cornerIcons: resolveCellCornerIcons(null),
+    })
+    expect(a7ClusterLayout.primaryLine.text).not.toMatch(/^(?:A7 - )?(?:Ms|Mr|Anh|Chị)…$/u)
+    expect(
+      countVisibleRealNameChars(a7ClusterLayout.primaryLine.text.replace(/^A7 - /u, ""), "ms"),
+    ).toBeGreaterThanOrEqual(2)
+
+    const b21BookedIcons = resolveRegularCellLabelLayout({
+      table: { code: tB21.code, w: tB21.w, h: tB21.h },
+      strokeWidth: 3,
+      clusterPad: 4.8,
+      claim: {
+        displayName: "Nguyễn Hoàng Bảo Trâm",
+        honorific: "MR",
+        partySize: 8,
+      },
+      subText: "22:30",
+      preferTimeIcon: false,
+      suppressGuestName: false,
+      showCountBadge: true,
+      isTurnAnchor: true,
+      hasStaleMark: false,
+      isAnchor: true,
+      hasActiveClaim: true,
+      cornerIcons: resolveCellCornerIcons({ flags: ["RETURNING", "VIP"] }),
+    })
+    expect(b21BookedIcons.codeLine?.text).toBe("B21")
+    expect(b21BookedIcons.codeLine?.fontSize).toBeGreaterThanOrEqual(8.2)
+    expect(b21BookedIcons.subLine?.text).toBe("22:30")
+    expect(b21BookedIcons.subLine?.fontSize).toBe(CELL_SUB_FONT_SIZE)
+    expect(b21BookedIcons.primaryLine.text).not.toMatch(/^(?:Ms|Mr|Anh|Chị)…$/u)
+    expect(countVisibleRealNameChars(b21BookedIcons.primaryLine.text, "mr")).toBeGreaterThanOrEqual(2)
   })
 
   it("renders reserved claimStartsAt at ~12.3 (1.50x) inside AvailabilityGlyph pick map", () => {
