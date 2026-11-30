@@ -93,6 +93,196 @@ export function formatTableCellLabel(
   return `${prefix}${chars.slice(0, minKeep).join("").trimEnd()}…`
 }
 
+/**
+ * NA-50 floor cell label scale in SVG plan units (~1.5x over the 8.2 / 7.1 / 5.2 / 5.5 baseline).
+ * Scales proportionally with the viewport camera fit k on every device.
+ */
+export const CELL_PRIMARY_FONT_SIZE = 12.3
+export const CELL_EMPTY_CODE_FONT_SIZE = 11
+export const CELL_SUB_FONT_SIZE = 10.6
+export const BAR_CODE_WITH_SUB_FONT_SIZE = 8.2
+export const BAR_CODE_SOLO_FONT_SIZE = 9.5
+export const BAR_SUB_BOOKED_FONT_SIZE = 7.8
+export const BAR_SUB_SEATED_FONT_SIZE = 8.2
+export const AVAIL_SUB_FONT_SIZE = 10.6
+
+/**
+ * Estimates rendered SVG text width in plan units for Roboto bold/semibold labels
+ * with slight negative letter spacing, calibrated against Chromium getBBox metrics.
+ */
+export function estimateSvgTextWidth(text: string, fontSize: number, letterSpacing = -0.4): number {
+  const chars = Array.from(text)
+  if (chars.length === 0) return 0
+  const baseWidth = estimateCellLabelWidth(text) * (fontSize / 8.2)
+  // Baseline estimator already includes ~-0.4 tracking at 8.2; adjust gently for looser tracking.
+  const trackingDelta = (letterSpacing + 0.4) * Math.max(0, chars.length - 1)
+  return Math.max(0, baseWidth + trackingDelta)
+}
+
+/**
+ * Computes optional SVG textLength attributes when a label would otherwise exceed
+ * the inner width of its table shape, preserving font-size height while preventing overflow.
+ */
+export function fitSvgTextToWidth(
+  text: string,
+  fontSize: number,
+  maxWidth: number,
+  letterSpacing = -0.4,
+): { textLength?: number; lengthAdjust?: "spacingAndGlyphs" } {
+  const safeMax = Math.max(8, Number(maxWidth.toFixed(2)))
+  const est = estimateSvgTextWidth(text, fontSize, letterSpacing)
+  if (est <= safeMax) return {}
+  return { textLength: safeMax, lengthAdjust: "spacingAndGlyphs" }
+}
+
+/** Parses a 6-digit hex color (e.g. "#1b3a0e") into sRGB channels [0..255]. */
+export function parseHexColor(hex: string): { r: number; g: number; b: number } {
+  const clean = hex.trim().replace(/^#/, "")
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+    throw new Error(`Invalid hex color: ${hex}`)
+  }
+  return {
+    r: Number.parseInt(clean.slice(0, 2), 16),
+    g: Number.parseInt(clean.slice(2, 4), 16),
+    b: Number.parseInt(clean.slice(4, 6), 16),
+  }
+}
+
+/** WCAG 2.1 relative luminance in [0..1] for an sRGB color. */
+export function relativeLuminance(color: string | { r: number; g: number; b: number }): number {
+  const { r, g, b } = typeof color === "string" ? parseHexColor(color) : color
+  const linearize = (channel: number) => {
+    const s = channel / 255
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+}
+
+/** WCAG 2.1 contrast ratio in [1..21] between two opaque sRGB colors. */
+export function contrastRatio(fg: string, bg: string): number {
+  const l1 = relativeLuminance(fg)
+  const l2 = relativeLuminance(bg)
+  const lighter = Math.max(l1, l2)
+  const darker = Math.min(l1, l2)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+/** Checks WCAG 2.1 AA contrast threshold (4.5:1 normal text, 3.0:1 large/bold). */
+export function meetsWcagAA(fg: string, bg: string, options?: { largeText?: boolean }): boolean {
+  const minRatio = options?.largeText ? 3.0 : 4.5
+  return contrastRatio(fg, bg) >= minRatio
+}
+
+/** Picks the highest-contrast text color candidate against `bgHex`. */
+export function pickAccessibleTextColor(bgHex: string, candidates: readonly string[] = ["#081604", "#ffffff"]): string {
+  let best = candidates[0] ?? "#081604"
+  let bestRatio = -1
+  for (const candidate of candidates) {
+    const ratio = contrastRatio(candidate, bgHex)
+    if (ratio > bestRatio) {
+      bestRatio = ratio
+      best = candidate
+    }
+  }
+  return best
+}
+
+/**
+ * Resolved light & dark fill-to-text pairs matching index.css + mobile.css tokens.
+ * Status fill colors remain unchanged; text inks are verified >= 4.5:1 WCAG AA.
+ */
+export const STATUS_CELL_PALETTE = {
+  light: {
+    free: { fill: "#ffffff", text: "#1d1a15" },
+    spare: { fill: "#e8e6df", text: "#1d1a15" },
+    oos: { fill: "#f6f5f1", text: "#1d1a15" },
+    reserved: { fill: "#d8ecfc", text: "#1e40af" },
+    hold: { fill: "#d8ecfc", text: "#1e40af" },
+    upcoming: { fill: "#fbeec2", text: "#854d0e" },
+    late: { fill: "#fee2e2", text: "#991b1b" },
+    late_confirmed: { fill: "#fee2e2", text: "#991b1b" },
+    noshow: { fill: "#fee2e2", text: "#991b1b" },
+    hold_overdue: { fill: "#fee2e2", text: "#991b1b" },
+    seated: { fill: "#d6f0c2", text: "#1b3a0e" },
+    seated_dark_green: { fill: "#559624", text: "#081604" },
+  },
+  dark: {
+    free: { fill: "#292724", text: "#eae8e0" },
+    spare: { fill: "#2b2b2c", text: "#eae8e0" },
+    oos: { fill: "#1b1917", text: "#eae8e0" },
+    reserved: { fill: "#2b353c", text: "#93c5fd" },
+    hold: { fill: "#2b353c", text: "#93c5fd" },
+    upcoming: { fill: "#443a24", text: "#fcd34d" },
+    late: { fill: "#462826", text: "#ffbfb8" },
+    late_confirmed: { fill: "#462826", text: "#ffbfb8" },
+    noshow: { fill: "#462826", text: "#ffbfb8" },
+    hold_overdue: { fill: "#432a26", text: "#fca5a5" },
+    seated: { fill: "#58a57b", text: "#0a140e" },
+    seated_root: { fill: "#61af85", text: "#0f1913" },
+  },
+} as const
+
+export const STATUS_BADGE_PALETTE = {
+  light: {
+    reserved: { fill: "#378add", text: "#071426" },
+    hold: { fill: "#378add", text: "#071426" },
+    upcoming: { fill: "#d9a406", text: "#1a1200" },
+    seated: { fill: "#559624", text: "#081604" },
+    late: { fill: "#dc2626", text: "#ffffff" },
+    late_confirmed: { fill: "#dc2626", text: "#ffffff" },
+    noshow: { fill: "#dc2626", text: "#ffffff" },
+    hold_overdue: { fill: "#dc2626", text: "#ffffff" },
+  },
+  dark: {
+    reserved: { fill: "#7bb0ec", text: "#071426" },
+    hold: { fill: "#7bb0ec", text: "#071426" },
+    upcoming: { fill: "#ebc346", text: "#1a1200" },
+    seated: { fill: "#6fc094", text: "#081604" },
+    late: { fill: "#c7584d", text: "#120b0a" },
+    late_confirmed: { fill: "#c7584d", text: "#120b0a" },
+    noshow: { fill: "#c7584d", text: "#120b0a" },
+    hold_overdue: { fill: "#e77265", text: "#120b0a" },
+  },
+} as const
+
+/**
+ * Resolves WCAG AA-compliant SVG text fill color for a table cell without changing
+ * the underlying status fill token or logic.
+ */
+export function resolveTableCellTextColor(
+  state: TableLiveState,
+  options?: { cellTone?: { tint: string; ink: string } },
+): string {
+  if (options?.cellTone) return options.cellTone.ink
+  if (state === "seated") return "var(--on-seated)"
+  if (state === "free" || state === "spare" || state === "oos") return "var(--foreground)"
+  return STATE_META[state].ink
+}
+
+/**
+ * Resolves WCAG AA-compliant text color for GuestCountBadge pills on status colors
+ * (notably dark-green seated, amber upcoming, and blue reserved fills in light & dark themes).
+ */
+export function resolveBadgeTextColor(
+  state: TableLiveState,
+  options?: { cellTone?: { color: string; ink?: string } },
+): string {
+  if (options?.cellTone) {
+    const color = options.cellTone.color.trim()
+    if (/^#[0-9a-fA-F]{6}$/.test(color)) {
+      return pickAccessibleTextColor(color, ["#081604", "#ffffff"])
+    }
+    return "#ffffff"
+  }
+  if (state === "seated") return "#081604"
+  if (state === "upcoming") return "#1a1200"
+  if (state === "reserved" || state === "hold") return "#071426"
+  if (state === "late" || state === "late_confirmed" || state === "noshow" || state === "hold_overdue") {
+    return "var(--destructive-foreground)"
+  }
+  return "#ffffff"
+}
+
 export interface CellCornerIcons {
   /**
    * Empty since the approved mockup gave the top right corner to the turn

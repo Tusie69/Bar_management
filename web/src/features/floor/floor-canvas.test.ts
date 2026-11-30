@@ -7,21 +7,34 @@ import { STATE_META } from "@/components/status-meta"
 import { BarGuestList } from "./bar-guest-list"
 import { FloorCanvas, ReadOnlyFloorMap } from "./floor-canvas"
 import {
+  AVAIL_SUB_FONT_SIZE,
+  BAR_SUB_BOOKED_FONT_SIZE,
+  BAR_SUB_SEATED_FONT_SIZE,
   calculateStatusCounts,
+  CELL_PRIMARY_FONT_SIZE,
+  CELL_SUB_FONT_SIZE,
   computeClusterDecorations,
   computeTableHitBox,
   computeZoneBounds,
+  contrastRatio,
   findGroupRepresentativeId,
   findNearestTableInHitArea,
+  fitSvgTextToWidth,
   formatCellGuestName,
   formatGroupCode,
+  meetsWcagAA,
   oneOutlinePerCluster,
   formatTableCellLabel,
   getTableCornerGeometry,
   getTableCornerObstacleBoxes,
   groupCode,
   groupDisplayName,
+  pickAccessibleTextColor,
+  resolveBadgeTextColor,
   resolveCellCornerIcons,
+  resolveTableCellTextColor,
+  STATUS_BADGE_PALETTE,
+  STATUS_CELL_PALETTE,
   supportedFlags,
   tableCanActivate,
   GUEST_ICON_PRIORITY,
@@ -1227,7 +1240,7 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       expect(formatCellGuestName("Nguyễn Hoàng Bảo Trâm", 4, true)).toBe("Trâm")
     })
 
-    it("applies separate MR/MS honorific metadata before end-ellipsis truncation at fixed 8.2 font size and keeps full name in aria-label", () => {
+    it("applies separate MR/MS honorific metadata before end-ellipsis truncation at 12.3 font size and keeps full name in aria-label", () => {
       const tA7 = realTables.find((t) => t.code === "A7")!
       const tB7 = realTables.find((t) => t.code === "B7")!
       const tB5 = realTables.find((t) => t.code === "B5")!
@@ -1319,7 +1332,7 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       expect(html).toContain("Bàn B7, Sắp tới, Mr Tùng Nguyễn Hoàng Bảo Trâm, 4 khách")
       expect(html).toContain("Bàn B5, Đã tới, Ms Lan, 2 khách")
       expect(html).toContain("Bàn B6, Đã tới, Khoa, 2 khách")
-      expect(html).toContain('font-size="8.2"')
+      expect(html).toContain('font-size="12.3"')
       expect(html).not.toContain('font-size="7.3"')
     })
 
@@ -2880,5 +2893,120 @@ describe("UI-11 small table and bar seat hit areas", () => {
     expect(findNearestTableInHitArea(realTables, 140, a10.y, minHitSvg)?.id).toBe(a10.id)
     // Tap far from any table returns null
     expect(findNearestTableInHitArea(realTables, 340, 680, minHitSvg)).toBeNull()
+  })
+})
+
+describe("NA-50 floor-plan readability & WCAG AA contrast", () => {
+  it("increases guest name and arrival time SVG plan-unit font sizes by ~1.5x over baseline", () => {
+    expect(CELL_PRIMARY_FONT_SIZE).toBeCloseTo(8.2 * 1.5, 1)
+    expect(CELL_SUB_FONT_SIZE).toBeCloseTo(7.1 * 1.5, 0)
+    expect(BAR_SUB_BOOKED_FONT_SIZE).toBeCloseTo(5.2 * 1.5, 1)
+    expect(BAR_SUB_SEATED_FONT_SIZE).toBeCloseTo(5.5 * 1.5, 0)
+    expect(AVAIL_SUB_FONT_SIZE).toBeGreaterThanOrEqual(10.5)
+  })
+
+  it("fits long labels inside the table shape with textLength without hiding the table code", () => {
+    const tA7 = realTables.find((t) => t.code === "A7")!
+    const tB21 = realTables.find((t) => t.code === "B21")!
+    const states = new Map<number, FloorTableState>([
+      [
+        tA7.id,
+        {
+          tableId: tA7.id,
+          state: "reserved",
+          claim: {
+            reservationId: 901,
+            displayName: "Nguyễn Hoàng Bảo Trâm",
+            partySize: 4,
+            startsAt: new Date("2026-11-09T12:00:00Z"), // 19:00 ICT
+            tableIds: [tA7.id],
+          },
+        } as any,
+      ],
+      [
+        tB21.id,
+        {
+          tableId: tB21.id,
+          state: "seated",
+          claim: {
+            visitId: 902,
+            displayName: "Lê Minh Quân",
+            partySize: 4,
+            startsAt: new Date("2026-11-09T12:00:00Z"),
+            tableIds: [tB21.id],
+          },
+        } as any,
+      ],
+    ])
+    const html = renderCanvas({ tables: [tA7, tB21], mode: "live", states, selectedIds: [] })
+    expect(html).toContain('font-size="12.3"')
+    expect(html).toContain('font-size="10.6"')
+    expect(html).toContain(">19:00<")
+    expect(html).toContain("A7 - ")
+    expect(html).toContain("B21 - ")
+    expect(html).toContain('lengthAdjust="spacingAndGlyphs"')
+    expect(fitSvgTextToWidth("B5", 11, 42)).toEqual({})
+    expect(fitSvgTextToWidth("A7 - Nguyễn…", 12.3, 41).textLength).toBe(41)
+  })
+
+  it("ensures every status fill that carries cell or badge text meets WCAG AA (>= 4.5:1) in light and dark themes", () => {
+    for (const [theme, entries] of Object.entries(STATUS_CELL_PALETTE)) {
+      for (const [status, pair] of Object.entries(entries)) {
+        const cr = contrastRatio(pair.text, pair.fill)
+        expect(cr, `${theme} cell ${status} (${pair.text} on ${pair.fill})`).toBeGreaterThanOrEqual(4.5)
+        expect(meetsWcagAA(pair.text, pair.fill)).toBe(true)
+      }
+    }
+    for (const [theme, entries] of Object.entries(STATUS_BADGE_PALETTE)) {
+      for (const [status, pair] of Object.entries(entries)) {
+        const cr = contrastRatio(pair.text, pair.fill)
+        expect(cr, `${theme} badge ${status} (${pair.text} on ${pair.fill})`).toBeGreaterThanOrEqual(4.5)
+        expect(meetsWcagAA(pair.text, pair.fill)).toBe(true)
+      }
+    }
+    // Dark-green fill (#559624) must pick dark ink (>= 4.5:1), never white (3.71:1)
+    expect(contrastRatio("#ffffff", "#559624")).toBeLessThan(4.5)
+    expect(pickAccessibleTextColor("#559624")).toBe("#081604")
+    expect(contrastRatio(pickAccessibleTextColor("#559624"), "#559624")).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it("renders WCAG AA text colors on dark-green seated, upcoming, reserved, and hatched oos cells", () => {
+    const tA3 = realTables.find((t) => t.code === "A3")!
+    const tA5 = realTables.find((t) => t.code === "A5")!
+    const tC1 = realTables.find((t) => t.code === "C1")!
+    const states = new Map<number, FloorTableState>([
+      [
+        tA3.id,
+        {
+          tableId: tA3.id,
+          state: "seated",
+          claim: { visitId: 910, displayName: "Anh Nam", partySize: 4, tableIds: [tA3.id] },
+        } as any,
+      ],
+      [
+        tA5.id,
+        {
+          tableId: tA5.id,
+          state: "upcoming",
+          claim: {
+            reservationId: 911,
+            displayName: "Chị Lan",
+            partySize: 3,
+            startsAt: new Date("2026-11-09T12:00:00Z"),
+            tableIds: [tA5.id],
+          },
+        } as any,
+      ],
+      [tC1.id, { tableId: tC1.id, state: "oos", claim: null } as any],
+    ])
+    const html = renderCanvas({ tables: [tA3, tA5, tC1], mode: "live", states, selectedIds: [] })
+    expect(resolveTableCellTextColor("seated")).toBe("var(--on-seated)")
+    expect(resolveBadgeTextColor("seated")).toBe("#081604")
+    expect(resolveBadgeTextColor("upcoming")).toBe("#1a1200")
+    expect(resolveBadgeTextColor("reserved")).toBe("#071426")
+    expect(html).toContain('fill="var(--on-seated)"')
+    expect(html).toContain('fill="#081604"')
+    expect(html).toContain('fill="#1a1200"')
+    expect(html).toContain('paint-order="stroke"')
   })
 })

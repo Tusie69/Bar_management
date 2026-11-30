@@ -42,6 +42,14 @@ import { cn } from "@/lib/utils"
 import { STATE_META } from "@/components/status-meta"
 import { useUi } from "@/state/ui"
 import {
+  AVAIL_SUB_FONT_SIZE,
+  BAR_CODE_SOLO_FONT_SIZE,
+  BAR_CODE_WITH_SUB_FONT_SIZE,
+  BAR_SUB_BOOKED_FONT_SIZE,
+  BAR_SUB_SEATED_FONT_SIZE,
+  CELL_EMPTY_CODE_FONT_SIZE,
+  CELL_PRIMARY_FONT_SIZE,
+  CELL_SUB_FONT_SIZE,
   CLUSTER_CODE_STROKE,
   CLUSTER_OUTLINE_STROKE,
   computeClusterDecorations,
@@ -49,6 +57,7 @@ import {
   computeZoneBounds,
   findGroupRepresentativeId,
   findNearestTableInHitArea,
+  fitSvgTextToWidth,
   formatCellGuestName,
   formatGroupCode,
   formatTableCellLabel,
@@ -59,7 +68,9 @@ import {
   guestBadgeWidth,
   isPhoneLikeGuestName,
   MIN_TABLE_HIT_PX,
+  resolveBadgeTextColor,
   resolveCellCornerIcons,
+  resolveTableCellTextColor,
   supportedFlags,
   tableCanActivate,
   type GuestFlag,
@@ -1421,6 +1432,7 @@ function GuestCountBadge({
   x,
   y,
   color,
+  textColor = "#ffffff",
   width,
   height = GUEST_BADGE_HEIGHT,
 }: {
@@ -1428,6 +1440,7 @@ function GuestCountBadge({
   x: number
   y: number
   color: string
+  textColor?: string
   width?: number
   height?: number
 }) {
@@ -1459,7 +1472,7 @@ function GuestCountBadge({
         textAnchor="middle"
         fontSize={Number((7.6 * scale).toFixed(2))}
         fontWeight={800}
-        fill="#ffffff"
+        fill={textColor}
         fontFamily="var(--font-sans)"
         letterSpacing={-0.3}
         className="tabular-nums select-none"
@@ -1518,13 +1531,8 @@ const LiveGlyph = memo(function LiveGlyph({
           : state === "free"
             ? "var(--surface-1)"
             : meta.tint
-  const textColor = cellTone
-    ? cellTone.ink
-    : seated
-      ? "var(--on-seated)"
-      : state === "free" || state === "spare" || state === "oos"
-        ? "var(--foreground)"
-        : meta.ink
+  const textColor = resolveTableCellTextColor(state, { cellTone })
+  const badgeTextColor = resolveBadgeTextColor(state, { cellTone })
   const claim = fs?.claim
   const isGroup =
     !!group ||
@@ -1587,7 +1595,7 @@ const LiveGlyph = memo(function LiveGlyph({
       cellSubText = "quá hạn"
     } else if (bookedTime) {
       cellSubText = bookedTime
-      showTimeIcon = t.w >= 44
+      showTimeIcon = t.w >= 54
     } else {
       cellSubText = STATE_META[state].short
     }
@@ -1644,6 +1652,9 @@ const LiveGlyph = memo(function LiveGlyph({
             ? (bookedTime ?? cellSubText)
             : ""
       : ""
+    const barCodeFontSize = barSubText ? BAR_CODE_WITH_SUB_FONT_SIZE : BAR_CODE_SOLO_FONT_SIZE
+    const barSubFontSize = isBookedState ? BAR_SUB_BOOKED_FONT_SIZE : BAR_SUB_SEATED_FONT_SIZE
+    const barSubFit = barSubText ? fitSvgTextToWidth(barSubText, barSubFontSize, 15.2, -0.2) : {}
     return (
       <g
         transform={`translate(${t.x} ${t.y})`}
@@ -1718,24 +1729,32 @@ const LiveGlyph = memo(function LiveGlyph({
           strokeDasharray={dashed ? "2.5 2" : undefined}
         />
         <text
-          y={barSubText ? -1.2 : 3.4}
+          data-cell-label="primary"
+          y={barSubText ? -1.6 : 3.4}
           textAnchor="middle"
-          fontSize={barSubText ? 8.2 : 9.5}
+          fontSize={barCodeFontSize}
           fontWeight={700}
           fontFamily="var(--font-sans)"
           fill={textColor}
+          stroke={state === "oos" ? "var(--floor)" : undefined}
+          strokeWidth={state === "oos" ? 2.2 : undefined}
+          strokeLinejoin={state === "oos" ? "round" : undefined}
+          paintOrder={state === "oos" ? "stroke" : undefined}
         >
           {t.seqNo}
         </text>
         {barSubText ? (
           <text
-            y={6.2}
+            data-cell-label="sub"
+            y={6.0}
             textAnchor="middle"
-            fontSize={isBookedState ? 5.2 : 5.5}
-            fontWeight={600}
+            fontSize={barSubFontSize}
+            fontWeight={700}
             fontFamily="var(--font-sans)"
             letterSpacing={-0.2}
             fill={textColor}
+            opacity={1}
+            {...barSubFit}
           >
             {barSubText}
           </text>
@@ -1751,6 +1770,60 @@ const LiveGlyph = memo(function LiveGlyph({
   const hw = t.w / 2
   const hh = t.h / 2
   const cornerGeo = getTableCornerGeometry(t.w, t.h, clusterPad)
+  const primaryFontSize = claim ? CELL_PRIMARY_FONT_SIZE : CELL_EMPTY_CODE_FONT_SIZE
+  const primaryY = cellSubText ? -2.7 : 4.4
+  const primaryCapTop = primaryY - primaryFontSize * 0.72
+  const topBadgeBottom = Math.max(
+    cornerGeo.guestBadge.y + cornerGeo.guestBadge.height / 2 + cornerGeo.guestBadge.strokeWidth / 2,
+    cornerGeo.turnBadge.y + cornerGeo.turnBadge.r + cornerGeo.turnBadge.strokeWidth / 2,
+  )
+  const hasTopLeftBadge = showCountBadgeOnCell && Boolean(claim?.partySize)
+  const hasTopRightBadge = isTurnAnchor && typeof turnCount === "number" && turnCount >= 2
+  const hasStaleMark = Boolean(fs?.staleFromPreviousDay)
+  let primaryLeftLimit = -hw + 2.2
+  let primaryRightLimit = hw - 2.2
+  if (primaryCapTop < topBadgeBottom + 0.4) {
+    if (hasTopLeftBadge && claim?.partySize) {
+      primaryLeftLimit = Math.max(
+        primaryLeftLimit,
+        cornerGeo.guestBadge.centerXFor(claim.partySize) +
+          cornerGeo.guestBadge.widthFor(claim.partySize) / 2 +
+          cornerGeo.guestBadge.strokeWidth / 2 +
+          0.8,
+      )
+    }
+    if (hasStaleMark) {
+      primaryLeftLimit = Math.max(
+        primaryLeftLimit,
+        cornerGeo.staleMark.xFor(showCountBadgeOnCell ? claim?.partySize : null) + cornerGeo.staleMark.r + 0.8,
+      )
+    }
+    if (hasTopRightBadge && turnCount) {
+      primaryRightLimit = Math.min(
+        primaryRightLimit,
+        cornerGeo.turnBadge.centerXFor(turnCount) -
+          cornerGeo.turnBadge.widthFor(turnCount) / 2 -
+          cornerGeo.turnBadge.strokeWidth / 2 -
+          0.8,
+      )
+    }
+  }
+  const primaryCenterX = Number(((primaryLeftLimit + primaryRightLimit) / 2).toFixed(2))
+  const primaryMaxWidth = Math.max(16, primaryRightLimit - primaryLeftLimit)
+  const primaryFit = fitSvgTextToWidth(tableTitle, primaryFontSize, primaryMaxWidth, -0.4)
+  const subFontSize = CELL_SUB_FONT_SIZE
+  const subY = hh <= 16 ? 7.5 : 8.3
+  const subMaxWidth = showTimeIcon ? Math.max(16, t.w - 14) : Math.max(16, t.w - 4.4)
+  const subFit = cellSubText ? fitSvgTextToWidth(cellSubText, subFontSize, subMaxWidth, -0.3) : {}
+  const oosHaloProps =
+    state === "oos"
+      ? {
+          stroke: "var(--floor)",
+          strokeWidth: 2.2,
+          strokeLinejoin: "round" as const,
+          paintOrder: "stroke" as const,
+        }
+      : {}
   return (
     <g
       transform={`translate(${t.x} ${t.y})`}
@@ -1851,20 +1924,24 @@ const LiveGlyph = memo(function LiveGlyph({
         strokeDasharray={dashed ? "3.5 2.5" : undefined}
       />
       <text
-        y={cellSubText ? -0.9 : 4}
+        data-cell-label="primary"
+        x={primaryCenterX || undefined}
+        y={primaryY}
         textAnchor="middle"
-        fontSize={claim ? 8.2 : 11}
+        fontSize={primaryFontSize}
         fontWeight={700}
         fontFamily="var(--font-sans)"
         letterSpacing={-0.4}
         fill={textColor}
+        {...oosHaloProps}
+        {...primaryFit}
       >
         {tableTitle}
       </text>
       {cellSubText ? (
         <g>
           {showTimeIcon ? (
-            <g transform="translate(-11.5 3.9)" aria-hidden pointerEvents="none">
+            <g transform={`translate(-16.5 ${Number((subY - 3.3).toFixed(2))})`} aria-hidden pointerEvents="none">
               <rect
                 x={-2.4}
                 y={-2.2}
@@ -1873,22 +1950,25 @@ const LiveGlyph = memo(function LiveGlyph({
                 rx={0.9}
                 fill="none"
                 stroke={textColor}
-                strokeWidth={0.75}
-                opacity={0.85}
+                strokeWidth={0.85}
+                opacity={1}
               />
-              <line x1={-2.4} y1={-0.7} x2={2.4} y2={-0.7} stroke={textColor} strokeWidth={0.7} opacity={0.85} />
+              <line x1={-2.4} y1={-0.7} x2={2.4} y2={-0.7} stroke={textColor} strokeWidth={0.8} opacity={1} />
             </g>
           ) : null}
           <text
-            x={showTimeIcon ? 2.5 : 0}
-            y={6.3}
+            data-cell-label="sub"
+            x={showTimeIcon ? 3.5 : 0}
+            y={subY}
             textAnchor="middle"
-            fontSize={7.1}
-            fontWeight={600}
+            fontSize={subFontSize}
+            fontWeight={700}
             fontFamily="var(--font-sans)"
             letterSpacing={-0.3}
             fill={textColor}
-            opacity={state === "free" || isSpare ? 0.72 : 0.96}
+            opacity={1}
+            {...oosHaloProps}
+            {...subFit}
           >
             {cellSubText}
           </text>
@@ -1902,6 +1982,7 @@ const LiveGlyph = memo(function LiveGlyph({
           x={cornerGeo.guestBadge.centerXFor(claim.partySize)}
           y={cornerGeo.guestBadge.y}
           color={cellTone ? cellTone.color : meta.color}
+          textColor={badgeTextColor}
           width={cornerGeo.guestBadge.widthFor(claim.partySize)}
           height={cornerGeo.guestBadge.height}
         />
@@ -2124,6 +2205,7 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
           strokeDasharray={status === "spare" ? "2.5 2" : undefined}
         />
         <text
+          data-cell-label="primary"
           y={3.4}
           textAnchor="middle"
           fontSize={9.5}
@@ -2222,26 +2304,37 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
         strokeDasharray={status === "spare" ? "3.5 2.5" : undefined}
       />
       <text
-        y={sub ? -1.5 : 4}
+        data-cell-label="primary"
+        y={sub ? -2.2 : 4}
         textAnchor="middle"
-        fontSize={11}
+        fontSize={CELL_EMPTY_CODE_FONT_SIZE}
         fontWeight={700}
         fontFamily="var(--font-sans)"
         letterSpacing={-0.4}
         fill={textColor}
+        stroke={status === "oos" ? "var(--floor)" : undefined}
+        strokeWidth={status === "oos" ? 2.2 : undefined}
+        strokeLinejoin={status === "oos" ? "round" : undefined}
+        paintOrder={status === "oos" ? "stroke" : undefined}
       >
         {t.code}
       </text>
       {sub ? (
         <text
-          y={9.4}
+          data-cell-label="sub"
+          y={8.8}
           textAnchor="middle"
-          fontSize={8.2}
-          fontWeight={600}
+          fontSize={AVAIL_SUB_FONT_SIZE}
+          fontWeight={700}
           fontFamily="var(--font-sans)"
           letterSpacing={-0.3}
           fill={textColor}
-          opacity={0.9}
+          opacity={1}
+          stroke={status === "oos" ? "var(--floor)" : undefined}
+          strokeWidth={status === "oos" ? 2.2 : undefined}
+          strokeLinejoin={status === "oos" ? "round" : undefined}
+          paintOrder={status === "oos" ? "stroke" : undefined}
+          {...fitSvgTextToWidth(sub, AVAIL_SUB_FONT_SIZE, t.w - 4.4, -0.3)}
         >
           {sub}
         </text>
