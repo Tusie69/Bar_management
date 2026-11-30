@@ -9,6 +9,15 @@ export interface BookingExportMetadata {
   round: 1 | 2 | null
 }
 
+/** Một bàn vật lý đã gán cho booking, kèm trạng thái ghép đang hiệu lực của nó. */
+export interface ExportTable {
+  code: string
+  zoneCode: string
+  zoneName: string
+  /** TU-51: id cụm ghép đang hoạt động của bàn này, `null` khi bàn không ghép. */
+  groupId: number | null
+}
+
 export interface DailyBookingTextItem {
   id: number
   guestName: string
@@ -19,7 +28,7 @@ export interface DailyBookingTextItem {
   sourceCode: string
   socialPlatform: string | null
   honorific: "MR" | "MS" | null
-  tables: Array<{ code: string; zoneCode: string; zoneName: string }>
+  tables: ExportTable[]
   metadata: BookingExportMetadata
 }
 
@@ -27,18 +36,12 @@ export interface DailyBookingTextInput {
   businessDate: string
   bookings: DailyBookingTextItem[]
   waitlistCount: number
-  outTables: Array<{ code: string; zoneCode: string; zoneName: string }>
-  arrivalCutoff: {
-    hour: 21
-    minute: 30
-    basis: "EXPECTED_AT"
-    atCutoff: "BEFORE"
-  }
 }
 
 const ZONE_ORDER = ["A", "B", "C", "BAR"] as const
 const FIXED_TABLE_ORDER: Record<(typeof ZONE_ORDER)[number], string[]> = {
-  A: ["A1", "A2", "A3", "A4", "A5", "A6", "A0", "A10"],
+  // TU-51: thứ tự Khu A theo sơ đồ thực tế — A0 trước A10, A10 trước A1.
+  A: ["A0", "A10", "A1", "A2", "A3", "A4", "A5", "A6"],
   B: ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8"],
   C: ["C1", "C2", "C4", "C5"],
   BAR: ["1+2", "3+4", "5+6", "7+8", "9+10", "11+12", "13+14", "15+16", "17+18", "19", "20+21"],
@@ -96,23 +99,122 @@ function barLabel(codes: string[]): string {
   return codes.join("+")
 }
 
-function tableLabel(item: DailyBookingTextItem): string {
-  const codes = item.tables.map((table) => table.code.toUpperCase())
-  const set = new Set(codes)
-  if (set.size === 2 && set.has("B11") && set.has("B12")) return "B1"
-  if (set.size === 2 && set.has("B21") && set.has("B22")) return "B2"
-  if (item.tables.length && item.tables.every((table) => table.zoneCode === "BAR")) return barLabel(codes)
-  return codes.join("+") || "Chưa gán"
+/** TU-51: một "ô" trên mẫu text — những bàn luôn in chung vì chúng là MỘT vị trí vật lý. */
+interface TableUnit {
+  key: string
+  label: string
+  zones: string[]
+  groupIds: number[]
 }
 
-function zoneKey(item: DailyBookingTextItem): string {
-  const zones = [...new Set(item.tables.map((table) => table.zoneCode.toUpperCase()))]
-  if (!zones.length) return "UNASSIGNED"
-  return zones.length === 1 ? zones[0]! : "MULTI_ZONE"
+function barSlotOf(code: string): string | null {
+  const seat = barSeatNumber(code)
+  if (seat === null) return null
+  return FIXED_TABLE_ORDER.BAR.find((slot) => slot.split("+").map(Number).includes(seat)) ?? null
+}
+
+function slotKey(table: ExportTable): string {
+  const code = table.code.toUpperCase()
+  if (table.zoneCode.toUpperCase() === "BAR") {
+    const slot = barSlotOf(code)
+    if (slot) return `BAR:${slot}`
+  }
+  if (code === "B11" || code === "B12") return "B:B1"
+  if (code === "B21" || code === "B22") return "B:B2"
+  return `T:${code}`
+}
+
+function unitLabel(key: string, codes: string[]): string {
+  if (key === "B:B1") return "B1"
+  if (key === "B:B2") return "B2"
+  if (key.startsWith("BAR:")) return barLabel(codes)
+  return codes[0] ?? ""
+}
+
+function unitsOf(tables: ExportTable[]): TableUnit[] {
+  const buckets = new Map<string, ExportTable[]>()
+  for (const table of tables) {
+    const key = slotKey(table)
+    const bucket = buckets.get(key)
+    if (!bucket) buckets.set(key, [table])
+    else if (!bucket.some((member) => member.code.toUpperCase() === table.code.toUpperCase())) bucket.push(table)
+  }
+  return [...buckets].map(([key, members]) => ({
+    key,
+    label: unitLabel(
+      key,
+      members.map((member) => member.code.toUpperCase()),
+    ),
+    zones: [...new Set(members.map((member) => member.zoneCode.toUpperCase()))],
+    groupIds: [...new Set(members.map((member) => member.groupId).filter((id): id is number => id !== null))],
+  }))
+}
+
+interface TableCluster {
+  label: string
+  zone: string
+  barSlot: string | null
+}
+
+function unitRank(unit: TableUnit): number {
+  const zone = unit.zones[0] ?? ""
+  return ZONE_ORDER.indexOf(zone as (typeof ZONE_ORDER)[number]) * 1000 + tableRank(zone, unit.label)
+}
+
+function clusterOf(units: TableUnit[]): TableCluster {
+  const sorted = [...units].sort(
+    (left, right) => unitRank(left) - unitRank(right) || left.label.localeCompare(right.label, "vi", { numeric: true }),
+  )
+  const zones = [...new Set(sorted.flatMap((unit) => unit.zones))]
+  const barUnit = sorted.length === 1 && sorted[0]!.key.startsWith("BAR:") ? sorted[0]! : null
+  return {
+    label: sorted.map((unit) => unit.label).join("+"),
+    zone: zones.length === 1 ? zones[0]! : "MULTI_ZONE",
+    barSlot: barUnit ? barUnit.key.slice("BAR:".length) : null,
+  }
+}
+
+/**
+ * TU-51: các cụm bàn của MỘT booking, theo trạng thái ghép đang hiệu lực. Cùng booking không
+ * đủ để nối bằng `+`; bàn không ghép và bàn đã tách thành dòng riêng.
+ */
+function clustersOf(item: DailyBookingTextItem): TableCluster[] {
+  const units = unitsOf(item.tables)
+  if (!units.length) return [{ label: "Chưa gán", zone: "UNASSIGNED", barSlot: null }]
+  const groups: Array<{ groupId: number | null; units: TableUnit[] }> = []
+  for (const unit of units) {
+    const groupId = unit.groupIds[0] ?? null
+    const existing = groupId === null ? undefined : groups.find((group) => group.groupId === groupId)
+    if (existing) existing.units.push(unit)
+    else groups.push({ groupId, units: [unit] })
+  }
+  return groups.map((group) => clusterOf(group.units))
+}
+
+interface ZoneEntry {
+  item: DailyBookingTextItem
+  cluster: TableCluster
+}
+
+function entriesOf(bookings: DailyBookingTextItem[]): ZoneEntry[] {
+  return bookings.flatMap((item) => clustersOf(item).map((cluster) => ({ item, cluster })))
+}
+
+/** TU-51: mã bàn Khu A không sắp được bằng so sánh chuỗi, nên dùng danh sách đã duyệt. */
+function zoneATableRank(label: string): number {
+  const order = FIXED_TABLE_ORDER.A
+  const exact = order.indexOf(label)
+  if (exact >= 0) return exact
+  const first = label.split("+")[0] ?? label
+  const firstExact = order.indexOf(first)
+  if (firstExact >= 0) return firstExact
+  const numeric = /^A(\d+)$/.exec(first)
+  return numeric ? order.length + Number(numeric[1]) : order.length + 1_000
 }
 
 function tableRank(zone: string, label: string): number {
   if (!ZONE_ORDER.includes(zone as (typeof ZONE_ORDER)[number])) return Number.MAX_SAFE_INTEGER
+  if (zone === "A") return zoneATableRank(label)
   const order = FIXED_TABLE_ORDER[zone as (typeof ZONE_ORDER)[number]]
   const exact = order.indexOf(label)
   if (exact >= 0) return exact
@@ -160,81 +262,63 @@ function slotLabel(zone: (typeof ZONE_ORDER)[number], slot: string): string {
   return (zone === "A" && /^A[1-6]$/.test(slot)) || (zone === "B" && /^(B1|B2)$/.test(slot)) ? `${slot} (sofa)` : slot
 }
 
-function outputSlot(item: DailyBookingTextItem, zone: (typeof ZONE_ORDER)[number]): string {
-  const label = tableLabel(item)
-  if (zone !== "BAR") return label
-  const seats = item.tables.map((table) => barSeatNumber(table.code)).filter((seat): seat is number => seat !== null)
-  return (
-    FIXED_TABLE_ORDER.BAR.find((slot) => {
-      const slotSeats = slot.split("+").map(Number)
-      return seats.length > 0 && seats.every((seat) => slotSeats.includes(seat))
-    }) ?? label
-  )
+function outputSlot(entry: ZoneEntry, zone: (typeof ZONE_ORDER)[number]): string {
+  if (zone !== "BAR") return entry.cluster.label
+  return entry.cluster.barSlot ?? entry.cluster.label
 }
 
-function ordered(items: DailyBookingTextItem[], zone: string): DailyBookingTextItem[] {
-  return [...items].sort((left, right) => {
-    const leftLabel = tableLabel(left)
-    const rightLabel = tableLabel(right)
-    const leftZone = zone || zoneKey(left)
-    const rightZone = zone || zoneKey(right)
+function ordered(entries: ZoneEntry[], zone: string): ZoneEntry[] {
+  return [...entries].sort((left, right) => {
+    const leftLabel = left.cluster.label
+    const rightLabel = right.cluster.label
+    const leftZone = zone || left.cluster.zone
+    const rightZone = zone || right.cluster.zone
     const leftZoneRank = ZONE_ORDER.indexOf(leftZone as (typeof ZONE_ORDER)[number])
     const rightZoneRank = ZONE_ORDER.indexOf(rightZone as (typeof ZONE_ORDER)[number])
     return (
       (leftZoneRank < 0 ? ZONE_ORDER.length : leftZoneRank) - (rightZoneRank < 0 ? ZONE_ORDER.length : rightZoneRank) ||
       tableRank(leftZone, leftLabel) - tableRank(rightZone, rightLabel) ||
       leftLabel.localeCompare(rightLabel, "vi", { numeric: true }) ||
-      left.expectedAt.getTime() - right.expectedAt.getTime() ||
-      left.id - right.id
+      left.item.expectedAt.getTime() - right.item.expectedAt.getTime() ||
+      left.item.id - right.item.id
     )
   })
 }
 
-function arrivalCounts(
-  input: DailyBookingTextInput,
-  active: DailyBookingTextItem[],
-): { before: string; after: string } {
-  const hour = String(input.arrivalCutoff.hour).padStart(2, "0")
-  const minute = String(input.arrivalCutoff.minute).padStart(2, "0")
-  const cutoff = new Date(`${input.businessDate}T${hour}:${minute}:00+07:00`).getTime()
-  let before = 0
-  let after = 0
-  for (const item of active) {
-    // S2 #3: exactly 21:30 belongs with before, so the bound is inclusive.
-    if (item.expectedAt.getTime() <= cutoff) before += item.partySize
-    else after += item.partySize
-  }
-  return { before: String(before), after: String(after) }
-}
-
-/** Pure, deterministic and privacy-allowlisted formatter for US-07. */
+/**
+ * Pure, deterministic and privacy-allowlisted formatter for US-07.
+ *
+ * TU-51 — `Bàn Out`, `Bàn Huỷ` và hai mốc 21:30 cố ý để trống cho Lễ tân tự điền. `Tổng bàn
+ * đặt` / `Tổng khách đặt` vẫn tự tính và đếm theo BOOKING, nên cách hiển thị cụm ghép không
+ * đổi được hai số đó.
+ */
 export function formatDailyBookingText(input: DailyBookingTextInput): string {
   const active = input.bookings.filter((item) => item.status === "BOOKED" || item.status === "CHECKED_IN")
-  const cancelled = input.bookings.filter((item) => item.status === "CANCELLED")
   const title = dateTitle(input.businessDate)
   const sections: string[] = [title]
+  const entries = entriesOf(active)
 
   for (const zone of ZONE_ORDER) {
-    const zoneItems = active.filter((item) => zoneKey(item) === zone)
-    const used = new Set<number>()
+    const zoneEntries = ordered(
+      entries.filter((entry) => entry.cluster.zone === zone),
+      zone,
+    )
+    const used = new Set<ZoneEntry>()
     const rows: string[] = []
     if (zone === "A") rows.push(`-BC (Bàn Chờ +${input.waitlistCount}):`)
     for (const slot of FIXED_TABLE_ORDER[zone]) {
-      const matches = ordered(zoneItems, zone).filter((item) => outputSlot(item, zone) === slot)
-      matches.forEach((item) => used.add(item.id))
-      const details = matches.map(bookingDetails).join(" / ")
+      const matches = zoneEntries.filter((entry) => outputSlot(entry, zone) === slot)
+      matches.forEach((entry) => used.add(entry))
+      const details = matches.map((entry) => bookingDetails(entry.item)).join(" / ")
       rows.push(`-${slotLabel(zone, slot)}:${details ? ` ${details}` : ""}`)
     }
-    for (const item of ordered(
-      zoneItems.filter((candidate) => !used.has(candidate.id)),
-      zone,
-    )) {
-      rows.push(`-${tableLabel(item)}: ${bookingDetails(item)}`)
+    for (const entry of zoneEntries.filter((candidate) => !used.has(candidate))) {
+      rows.push(`-${entry.cluster.label}: ${bookingDetails(entry.item)}`)
     }
     sections.push([ZONE_LABEL[zone], ...rows].join("\n\n"))
   }
 
-  const additionalZones = [...new Set(active.map(zoneKey))]
+  const additionalZones = [...new Set(entries.map((entry) => entry.cluster.zone))]
     .filter(
       (zone) =>
         !ZONE_ORDER.includes(zone as (typeof ZONE_ORDER)[number]) && zone !== "UNASSIGNED" && zone !== "MULTI_ZONE",
@@ -243,48 +327,52 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   for (const zone of additionalZones) {
     const zoneName = active.flatMap((item) => item.tables).find((table) => table.zoneCode === zone)?.zoneName
     const rows = ordered(
-      active.filter((item) => zoneKey(item) === zone),
+      entries.filter((entry) => entry.cluster.zone === zone),
       zone,
-    ).map((item) => `-${tableLabel(item)}: ${bookingDetails(item)}`)
+    ).map((entry) => `-${entry.cluster.label}: ${bookingDetails(entry.item)}`)
     sections.push([`KHU ${safeText(zoneName ?? zone)}`, ...rows].join("\n\n"))
   }
 
-  const unassigned = active.filter((item) => zoneKey(item) === "UNASSIGNED")
-  const multiZone = active.filter((item) => zoneKey(item) === "MULTI_ZONE")
-  if (unassigned.length)
+  const unassigned = entries.filter((entry) => entry.cluster.zone === "UNASSIGNED")
+  const multiZone = entries.filter((entry) => entry.cluster.zone === "MULTI_ZONE")
+  if (unassigned.length) {
     sections.push(
       [
         "CHƯA GÁN BÀN",
-        ...ordered(unassigned, "UNASSIGNED").map((item) => `-${tableLabel(item)}: ${bookingDetails(item)}`),
+        ...ordered(unassigned, "UNASSIGNED").map((entry) => `-${entry.cluster.label}: ${bookingDetails(entry.item)}`),
       ].join("\n\n"),
     )
-  if (multiZone.length)
+  }
+  if (multiZone.length) {
     sections.push(
       [
         "LIÊN KHU",
-        ...ordered(multiZone, "MULTI_ZONE").map((item) => `-${tableLabel(item)}: ${bookingDetails(item)}`),
+        ...ordered(multiZone, "MULTI_ZONE").map((entry) => `-${entry.cluster.label}: ${bookingDetails(entry.item)}`),
       ].join("\n\n"),
     )
+  }
 
-  const arrivals = arrivalCounts(input, active)
   const returning = active.filter((item) => item.metadata.returningCustomer === true).length
   const newCustomers = active.filter((item) => item.metadata.returningCustomer === false).length
   const statistics = [
-    `Lượng khách vào trước/sau 9h30: ${arrivals.before}/${arrivals.after}`,
+    "Khách vào trước 21:30:",
+    "Khách vào sau 21:30:",
     `Tổng bàn đặt/ Tổng khách đặt: ${active.length}/${active.reduce((total, item) => total + item.partySize, 0)}`,
-    `Bàn khách quen O: ${returning}`,
-    `Bàn khách mới N: ${newCustomers}`,
-    `Tổng khách đã đến: ${active.filter((item) => item.status === "CHECKED_IN").reduce((total, item) => total + item.partySize, 0)}`,
+    `Bàn khách từng đặt bàn O: ${returning}`,
+    `Bàn khách chưa từng đặt bàn N: ${newCustomers}`,
+    `Tổng khách đã đến: ${active
+      .filter((item) => item.status === "CHECKED_IN")
+      .reduce((total, item) => total + item.partySize, 0)}`,
   ].join("\n")
   const legend = [
     "⭐️Bàn sếp",
-    "🔥Khách quen",
+    "🔥Khách từng đặt bàn",
     "📌Chỉ định",
     "🎂Sinh nhật",
     "✅bàn đã tới",
     "1️⃣ bàn đặt lượt 1",
     "2️⃣ bàn đặt lượt 2",
   ].join("\n")
-  sections.push(`_____\nBàn Out: ${input.outTables.length}\n\nBàn Huỷ: ${cancelled.length}`, title, statistics, legend)
+  sections.push("_____\nBàn Out:\n\nBàn Huỷ:", title, statistics, legend)
   return `${sections.join("\n\n")}\n`
 }

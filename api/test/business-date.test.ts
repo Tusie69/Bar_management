@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   assertBusinessDateNotPast,
+  getBusinessDate,
   assertCheckInBusinessDate,
   assertCurrentBusinessDate,
   businessDateAt,
@@ -274,5 +275,60 @@ describe('TU-38 shift helpers', () => {
   it('builds a cutoff-only shift for the paths that already hold the venue row', () => {
     expect(shiftFromCutoff('03:00:00')).toMatchObject({ cutoffLocal: '03:00:00', cutoffHour: 3 })
     expect(businessDateAt(new Date('2026-10-24T21:00:00.000Z'), shiftFromCutoff('03:00:00'))).toBe('2026-10-25')
+  })
+})
+
+
+/**
+ * TU-50 — các mốc bắt buộc của ngày kinh doanh. Mọi thời điểm được viết tường minh với offset
+ * +07:00 và `getBusinessDate` tự quy đổi về `Asia/Ho_Chi_Minh`, nên kết quả không phụ thuộc
+ * timezone của máy đang chạy test (bộ này đã chạy xanh với TZ=America/New_York và TZ=UTC).
+ */
+describe('TU-50 getBusinessDate', () => {
+  it.each([
+    ['2026-11-28T17:00:00+07:00', '2026-11-28', 'mở ca 17:00 thuộc chính ngày đó'],
+    ['2026-11-28T23:59:00+07:00', '2026-11-28', '23:59 vẫn là ngày kinh doanh 28/11'],
+    ['2026-11-29T00:01:00+07:00', '2026-11-28', 'qua nửa đêm vẫn thuộc ca 28/11'],
+    ['2026-11-29T04:59:00+07:00', '2026-11-28', 'sát mốc cắt vẫn thuộc ca 28/11'],
+    ['2026-11-29T05:00:00+07:00', '2026-11-29', 'đúng mốc cắt sang ngày kinh doanh mới'],
+    ['2026-11-29T17:30:00+07:00', '2026-11-29', '17:30 thuộc ngày kinh doanh hiện tại'],
+  ])('%s → %s (%s)', (instant, expected) => {
+    expect(getBusinessDate(new Date(instant))).toBe(expected)
+  })
+
+  it.each([
+    ['2026-12-01T00:30:00+07:00', '2026-11-30', 'chuyển tháng'],
+    ['2026-12-01T05:00:00+07:00', '2026-12-01', 'chuyển tháng, sau mốc cắt'],
+    ['2027-01-01T02:00:00+07:00', '2026-12-31', 'chuyển năm'],
+    ['2027-01-01T05:00:00+07:00', '2027-01-01', 'chuyển năm, sau mốc cắt'],
+    ['2026-03-01T01:00:00+07:00', '2026-02-28', 'chuyển tháng 2 (năm không nhuận)'],
+    ['2028-03-01T01:00:00+07:00', '2028-02-29', 'chuyển tháng 2 (năm nhuận)'],
+  ])('%s → %s (%s)', (instant, expected) => {
+    expect(getBusinessDate(new Date(instant))).toBe(expected)
+  })
+
+  it.each([
+    ['2026-11-29T04:59:59.999+07:00', '2026-11-28'],
+    ['2026-11-29T05:00:00.000+07:00', '2026-11-29'],
+    ['2026-11-29T05:00:00.001+07:00', '2026-11-29'],
+  ])('mốc cắt 05:00 là biên đóng dưới: %s → %s', (instant, expected) => {
+    expect(getBusinessDate(new Date(instant))).toBe(expected)
+  })
+
+  it('đọc đúng giờ Việt Nam từ một thời điểm viết bằng UTC', () => {
+    // 2026-11-28T21:30:00Z = 2026-11-29 04:30 giờ Việt Nam → vẫn là ca 28/11.
+    expect(getBusinessDate(new Date('2026-11-28T21:30:00.000Z'))).toBe('2026-11-28')
+    // 2026-11-28T22:00:00Z = 2026-11-29 05:00 giờ Việt Nam → đã sang ca 29/11.
+    expect(getBusinessDate(new Date('2026-11-28T22:00:00.000Z'))).toBe('2026-11-29')
+  })
+
+  it('đi theo mốc cắt của địa điểm chứ không cố định 05:00', () => {
+    const fourAm = new Date('2026-11-29T04:30:00+07:00')
+    expect(getBusinessDate(fourAm, shiftFromCutoff('04:00:00'))).toBe('2026-11-29')
+    expect(getBusinessDate(fourAm, shiftFromCutoff('06:00:00'))).toBe('2026-11-28')
+  })
+
+  it('businessDateAt là cùng một hàm, không phải bản sao logic', () => {
+    expect(businessDateAt).toBe(getBusinessDate)
   })
 })

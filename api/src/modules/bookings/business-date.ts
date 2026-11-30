@@ -1,5 +1,5 @@
 import { AppError } from '../../errors/app-error.js'
-import { DEFAULT_VENUE_SHIFT, shiftLabel, type VenueShift } from '../venues/venue-shift.js'
+import { DEFAULT_VENUE_SHIFT, getVenueShift, shiftLabel, type VenueShift } from '../venues/venue-shift.js'
 import { applicationNow } from '../../time/application-clock.js'
 
 export const bookingTimeZone = 'Asia/Ho_Chi_Minh'
@@ -73,14 +73,46 @@ export function validateCalendarDate(value: unknown): string {
 }
 
 /**
- * Ngày nghiệp vụ tại thời điểm `now`, không ném lỗi ngoài ca: trước mốc cắt thuộc ngày hôm
- * trước, từ mốc cắt trở đi là ngày lịch hiện tại (kể cả khoảng chờ giữa mốc cắt và giờ mở ca).
+ * TU-50 — HÀM NGÀY KINH DOANH DÙNG CHUNG. Mọi nơi cần biết "hôm nay là ngày kinh doanh nào"
+ * phải gọi đúng hàm này, không được tự tính lại.
+ *
+ * Quy ước: ca chạy từ `shift.startHour` ngày X đến `shift.cutoffHour` ngày X+1 (mặc định
+ * 17:00 → 05:00). Giờ địa phương `Asia/Ho_Chi_Minh` nhỏ hơn mốc cắt thuộc ngày kinh doanh hôm
+ * trước; từ mốc cắt trở đi thuộc ngày lịch hiện tại (kể cả khoảng chờ giữa mốc cắt và giờ mở
+ * ca). Không ném lỗi khi ngoài ca — nơi nào cần chặn thì dùng `currentBusinessDate`.
+ *
+ * Giờ địa phương luôn được lấy qua `Intl` với timeZone tường minh, nên kết quả không phụ thuộc
+ * timezone của máy chủ và không lệch ngày do quy đổi UTC.
+ *
+ * @param now thời điểm cần quy đổi; mặc định là đồng hồ nghiệp vụ của ứng dụng. Truyền tay để test.
+ * @returns ngày kinh doanh dạng `YYYY-MM-DD`.
  */
-export function businessDateAt(now = applicationNow(), shift: Shift = defaultShift): string {
+export function getBusinessDate(now = applicationNow(), shift: Shift = defaultShift): string {
   const local = localPartsAt(now)
   return local.hour < shift.cutoffHour
     ? previousCalendarDate(local.year, local.month, local.day)
     : formatCalendarDate(local.year, local.month, local.day)
+}
+
+/** Tên cũ của {@link getBusinessDate}; giữ lại để các module đã gọi không phải sửa. */
+export const businessDateAt = getBusinessDate
+
+/**
+ * TU-50 — ngày kinh doanh cho một request đọc theo ngày.
+ *
+ * Thiếu `date` (hoặc `date` rỗng) nghĩa là "ca đang chạy": server tự lấy giờ của mình và quy
+ * đổi qua `getBusinessDate` theo mốc cắt của chính địa điểm, nên tiêu đề và dữ liệu luôn cùng
+ * một ngày và không phụ thuộc đồng hồ hay trạng thái màn hình của thiết bị. Có `date` thì giữ
+ * đúng nghĩa cũ: đọc đúng ngày được truyền lên.
+ */
+export async function resolveRequestBusinessDate(
+  value: unknown,
+  actor: { organizationId: number; venueId: number },
+): Promise<string> {
+  if (value === undefined || value === '') {
+    return getBusinessDate(applicationNow(), await getVenueShift(actor))
+  }
+  return validateCalendarDate(value)
 }
 
 export function currentBusinessDate(now = applicationNow(), shift: Shift = defaultShift): string {
@@ -92,7 +124,7 @@ export function currentBusinessDate(now = applicationNow(), shift: Shift = defau
       `Walk-in chỉ được nhận trong ca ${shiftLabel(shift)}.`,
     )
   }
-  return businessDateAt(now, shift)
+  return getBusinessDate(now, shift)
 }
 
 /**
@@ -102,7 +134,7 @@ export function currentBusinessDate(now = applicationNow(), shift: Shift = defau
  */
 export function assertBusinessDateNotPast(value: string, now = applicationNow(), shift: Shift = defaultShift): string {
   const supplied = validateCalendarDate(value)
-  if (supplied < businessDateAt(now, shift)) {
+  if (supplied < getBusinessDate(now, shift)) {
     throw new AppError(409, 'BUSINESS_DATE_IN_PAST', 'Không thể đặt bàn cho ngày đã qua.')
   }
   return supplied

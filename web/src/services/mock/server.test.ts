@@ -572,8 +572,9 @@ describe("MockGamApi", () => {
     expect(row.classification).toBe("NEW")
     const exported = await api.exportDailyBookingText(bd)
     expect(exported).toContain("Export guest")
-    expect(exported).toContain("Lượng khách vào trước/sau 9h30:")
-    expect(exported).toContain("Bàn khách mới N: 1")
+    // TU-51: hai mốc 21:30 để trống, nhãn khách mới thành "chưa từng đặt bàn".
+    expect(exported).toContain("Khách vào trước 21:30:\nKhách vào sau 21:30:")
+    expect(exported).toContain("Bàn khách chưa từng đặt bàn N: 1")
     expect(exported).not.toContain("0901234567")
   })
 

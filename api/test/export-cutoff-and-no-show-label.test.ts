@@ -40,7 +40,7 @@ function booking(id: number, expectedAt: string, partySize: number, status: Dail
     sourceCode: 'HOTLINE',
     socialPlatform: null,
     honorific: null,
-    tables: [{ code: `A${id}`, zoneCode: 'A', zoneName: 'Khu A' }],
+    tables: [{ code: `A${id}`, zoneCode: 'A', zoneName: 'Khu A', groupId: null }],
     metadata,
   }
 }
@@ -50,45 +50,41 @@ function input(bookings: DailyBookingTextItem[]): DailyBookingTextInput {
     businessDate: '2026-10-31',
     bookings,
     waitlistCount: 0,
-    outTables: [],
-    arrivalCutoff: { hour: 21, minute: 30, basis: 'EXPECTED_AT', atCutoff: 'BEFORE' },
   }
 }
 
-function counts(text: string): { before: string | undefined; after: string | undefined } {
-  const match = /Lượng khách vào trước\/sau 9h30: (\d+)\/(\d+)/.exec(text)
-  return {
-    before: match?.[1],
-    after: match?.[2],
-  }
-}
-
-describe('BE-04 arrival cutoff boundary', () => {
-  // 21:30 local is 14:30 UTC on this business date.
-  it('counts the instant before, at and after the cutoff on the approved side', () => {
+/**
+ * TU-51 thay thế BE-04: mốc 21:30 không còn được đếm tự động.
+ *
+ * BE-04 đã chốt biên 21:30 thuộc nhóm "trước" và bộ test này giữ nguyên bằng chứng cho quyết
+ * định đó. TU-51 bỏ hẳn phần đếm: Lễ tân tự điền hai số khi chốt ca, nên cái phải khoá lại bây
+ * giờ là "không có số nào được in ra", kể cả số 0 — một con số sai tự tin còn tệ hơn ô trống.
+ */
+describe('TU-51 arrival lines are left blank', () => {
+  it('in đúng hai nhãn rỗng, không kèm bất kỳ con số nào', () => {
     const text = formatDailyBookingText(input([
       booking(1, '2026-10-31T14:29:59.999Z', 1),
       booking(2, '2026-10-31T14:30:00.000Z', 2),
       booking(3, '2026-10-31T14:30:00.001Z', 4),
     ]))
-    // Exactly 21:30 belongs with before, so before = 1 + 2 and after = 4.
-    expect(counts(text)).toEqual({ before: '3', after: '4' })
+    expect(text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
+    expect(text).not.toMatch(/Khách vào (trước|sau) 21:30: ?\d/)
+    expect(text).not.toContain('9h30')
   })
 
-  it('prints the approved combined before/after label', () => {
-    const text = formatDailyBookingText(input([booking(1, '2026-10-31T14:30:00.000Z', 2)]))
-    expect(text).toContain('Lượng khách vào trước/sau 9h30: 2/0')
+  it('không còn số 0 khi không có booking nào', () => {
+    const text = formatDailyBookingText(input([]))
+    expect(text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
+    expect(text).not.toMatch(/21:30: ?0/)
   })
 
-  it('keeps the total guest count split across the two buckets', () => {
+  it('tổng khách đặt vẫn tự tính đúng dù hai mục kia để trống', () => {
     const text = formatDailyBookingText(input([
       booking(1, '2026-10-31T13:00:00.000Z', 3),
       booking(2, '2026-10-31T14:30:00.000Z', 5),
       booking(3, '2026-10-31T17:30:00.000Z', 7),
     ]))
-    const { before, after } = counts(text)
-    expect(Number(before) + Number(after)).toBe(15)
-    expect(before).toBe('8')
+    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 3/15')
   })
 })
 
@@ -96,6 +92,7 @@ describe('BE-05 no-show handling in the compact export', () => {
   it('does not count a no-show as an active or cancelled booking', () => {
     const text = formatDailyBookingText(input([booking(1, '2026-10-31T13:00:00.000Z', 2, 'NO_SHOW')]))
     expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
-    expect(text).toContain('Bàn Huỷ: 0')
+    // TU-51: ô trống, nên một booking NO_SHOW cũng không thể làm nó thành một con số.
+    expect(text).toContain('Bàn Huỷ:\n')
   })
 })
