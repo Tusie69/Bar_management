@@ -34,17 +34,24 @@ import { fmtBusinessDate, fmtDayMonth, fmtTime, venueDateString } from "@/lib/ti
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
 import { useSession } from "@/state/session"
+import CustomerLookupPage from "./customer-lookup-page"
 
+/**
+ * NA-53: ở chế độ HTTP màn "Khách" là màn TRA CỨU của Lễ tân (NA-52) — tên,
+ * SĐT đầy đủ, lịch sử đặt/đến ở mọi ngày.
+ *
+ * Hồ sơ khách đầy đủ bên dưới (biểu đồ 6 tháng, số liệu 30/90 ngày, ghi chú
+ * phục vụ) chỉ chạy ở chế độ mô phỏng: backend NA-52 cố ý KHÔNG trả những dữ
+ * liệu đó cho Lễ tân, và vẽ chúng từ nguồn khác sẽ là bịa số. Bản HTTP của hồ
+ * sơ đầy đủ nằm ở Trang Quản trị (`/admin/customers`).
+ */
 export default function GuestsPage() {
-  if (api.mode === "http") {
-    return (
-      <div className="flex h-full min-h-0 items-center justify-center p-6">
-        <EmptyState icon={<Users />} title="Chưa hỗ trợ hồ sơ khách hàng">
-          Hệ thống backend v1 chưa hỗ trợ tìm kiếm và quản lý hồ sơ khách hàng.
-        </EmptyState>
-      </div>
-    )
-  }
+  const role = useSession((state) => state.user.role)
+  // Lễ tân luôn thấy màn tra cứu NA-52, kể cả ở chế độ mô phỏng: đó là màn của
+  // vai này, và nếu chỉ bật nó ở chế độ HTTP thì bản demo sẽ cho Lễ tân xem một
+  // màn khác hẳn màn họ dùng thật. Ở chế độ HTTP các vai khác cũng vào màn này,
+  // vì hồ sơ đầy đủ bên dưới không có API tương ứng ngoài Trang Quản trị.
+  if (role === "RECEPTIONIST" || api.mode === "http") return <CustomerLookupPage />
   return <GuestsContent />
 }
 

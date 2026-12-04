@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { RoleCode } from "@/domain/enums"
 import { FLOOR_H, FLOOR_W, WALL_BOUNDS } from "@/domain/venue-layout"
-import { shouldUseMobileShell } from "./shell-mode"
+import { receptionistCanOpen, shouldUseMobileShell } from "./shell-mode"
 
 describe("shouldUseMobileShell (NA-38 role-based layout selection)", () => {
   it("always selects the MobileApp reception shell for RECEPTIONIST regardless of viewport width", () => {
@@ -71,6 +71,23 @@ describe("shouldUseMobileShell (NA-38 role-based layout selection)", () => {
         const rightStackClearOfB21 = rightStackBottom <= b21Top || rightStackLeft >= b21Right
         expect(rightStackClearOfB21, `${vp.label} right controls clear of B21`).toBe(true)
       }
+    }
+  })
+})
+
+describe("receptionistCanOpen (NA-53 — Lễ tân vào được màn tra cứu khách)", () => {
+  it("cho Lễ tân mở /guests, nơi đặt màn tra cứu khách của chính vai này", () => {
+    // Trước NA-53 mọi URL khác /floor và /cancel-payment đều bị đẩy về /floor,
+    // nên vai duy nhất được cấp `customer.directory.lookup` lại là vai duy nhất
+    // không mở được màn dùng quyền đó.
+    expect(receptionistCanOpen("/guests")).toBe(true)
+  })
+
+  it("giữ nguyên /floor và /cancel-payment, và vẫn chặn màn của vai khác", () => {
+    expect(receptionistCanOpen("/floor")).toBe(true)
+    expect(receptionistCanOpen("/cancel-payment")).toBe(true)
+    for (const path of ["/reports", "/settings", "/payment", "/admin", "/waitlist"]) {
+      expect([path, receptionistCanOpen(path)]).toEqual([path, false])
     }
   })
 })

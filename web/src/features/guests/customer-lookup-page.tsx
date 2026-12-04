@@ -1,0 +1,476 @@
+/**
+ * NA-53 — màn Tra cứu khách của Lễ tân, giao diện cho hai endpoint NA-52.
+ *
+ * Ba điều màn này cố ý KHÔNG làm, và cả ba đều là quyết định nghiệp vụ chứ
+ * không phải việc chưa kịp làm:
+ *
+ * 1. Không hiện phân hạng khách, doanh thu, ghi chú CRM hay số liệu phân tích.
+ *    Backend NA-52 không trả chúng. Màn hồ sơ khách đầy đủ của Quản trị
+ *    (`guests-page.tsx`) mới là nơi có những thứ đó.
+ * 2. Không tự nạp lại. Mỗi lần nạp mà kết quả có SĐT đầy đủ là một dòng nhật
+ *    ký "ai đã xem số của ai" ở server. Một màn tự làm mới mỗi 30 giây sẽ biến
+ *    nhật ký đó thành nhiễu và vô hiệu hoá chính cơ chế bảo vệ. Xem
+ *    `useCustomerLookup`.
+ * 3. Không tra khi chưa có từ khoá. Backend trả 422 cho query rỗng — cố ý, để
+ *    không có đường xuất toàn bộ danh bạ — nên màn này hiện hướng dẫn thay vì
+ *    gọi API.
+ *
+ * SĐT hiện ở đây là SỐ ĐẦY ĐỦ. Đó là điểm của NA-52, nhưng nó cũng là lý do
+ * màn có một dòng nhắc ngay dưới ô tìm kiếm: người dùng cần biết rằng mỗi lần
+ * tra cứu đều được ghi lại.
+ */
+import {
+  ArrowLeft,
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  History,
+  Phone,
+  Repeat2,
+  Search,
+  ShieldAlert,
+  Users,
+  X,
+} from "lucide-react"
+import { useEffect, useState } from "react"
+import { EmptyState, GuestAvatar, SectionTitle, TableCodes } from "@/components/common"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
+import { PERMISSION_LABEL } from "@/domain/access"
+import type { LookupCustomer, LookupHistoryEntry } from "@/domain/models"
+import { formatNationalPhone } from "@/domain/phone-shape"
+import { useCustomerLookup, useCustomerLookupHistory } from "@/hooks/use-data"
+import { useMediaQuery } from "@/hooks/use-media"
+import { fmtBusinessDate, fmtDayMonth, fmtTime, venueDateString } from "@/lib/time"
+import { cn } from "@/lib/utils"
+import { ApiError } from "@/services/contracts"
+import { useCan } from "@/state/session"
+
+/** Giữ bằng `LOOKUP_PAGE_SIZE` của backend. Chỉ dùng cho khung chờ. */
+const PAGE_SIZE = 20
+
+/**
+ * Hoãn 350 ms trước khi gọi.
+ *
+ * Mọi màn tìm kiếm khác trong app gọi theo từng ký tự vì nó rẻ. Ở đây không
+ * rẻ: mỗi lần gọi ghi một dòng nhật ký cho mỗi khách có số trong kết quả, nên
+ * gõ "tung" mà không hoãn sẽ sinh bốn lần ghi cho cùng một người xem.
+ */
+function useDebounced(value: string, delayMs = 350): string {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const id = setTimeout(() => setSettled(value), delayMs)
+    return () => clearTimeout(id)
+  }, [value, delayMs])
+  return settled
+}
+
+/**
+ * Lỗi tra cứu, nói đúng việc người dùng phải làm.
+ *
+ * 422 là lỗi từ khoá, không phải lỗi hệ thống, nên hiện nguyên văn thông báo
+ * của server (server mới biết 3 số cuối khác 10 số ở đâu). 403 là ranh giới
+ * phân quyền và phải nói rõ, nếu không người dùng sẽ gõ lại mãi.
+ */
+function lookupErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) return "Tài khoản không có quyền tra cứu khách."
+    if (error.status === 404) return "Không tìm thấy khách."
+    if (error.status === 422) return error.message
+    return error.message
+  }
+  return "Không gọi được máy chủ. Kiểm tra kết nối rồi thử lại."
+}
+
+/**
+ * `initialQuery` chỉ để dựng màn với một từ khoá có sẵn (test, và sau này là
+ * link sâu từ màn khác). Mặc định rỗng: màn không tự tra khi chưa ai gõ gì.
+ */
+export default function CustomerLookupPage({ initialQuery = "" }: { initialQuery?: string }) {
+  const allowed = useCan("customer.directory.lookup")
+  if (!allowed) {
+    return (
+      <div className="flex h-full min-h-0 items-center justify-center p-6">
+        <EmptyState icon={<ShieldAlert />} title="Tài khoản không được tra cứu khách">
+          Chức năng này chỉ dành cho Lễ tân và Quản trị. Cần quyền:{" "}
+          {PERMISSION_LABEL["customer.directory.lookup"]}.
+        </EmptyState>
+      </div>
+    )
+  }
+  return <LookupContent initialQuery={initialQuery} />
+}
+
+function LookupContent({ initialQuery }: { initialQuery: string }) {
+  const [typed, setTyped] = useState(initialQuery)
+  const [page, setPage] = useState(1)
+  const [picked, setPicked] = useState<number | null>(null)
+  const query = useDebounced(typed)
+  const wide = useMediaQuery("(min-width: 1024px)")
+  const list = useCustomerLookup(query, page)
+
+  // Đổi từ khoá thì về trang 1 và bỏ khách đang chọn: giữ lại sẽ hiện lịch sử
+  // của một người không còn trong danh sách bên cạnh. Chỉnh trong lúc render
+  // thay vì trong một effect, nên không có một lần vẽ trung gian với trang cũ.
+  const [appliedQuery, setAppliedQuery] = useState(query)
+  if (appliedQuery !== query) {
+    setAppliedQuery(query)
+    setPage(1)
+    setPicked(null)
+  }
+
+  const items = list.data?.items ?? []
+  const selected = picked ?? (wide ? (items[0]?.id ?? null) : null)
+  const showList = wide || selected === null
+  const showDetail = wide || selected !== null
+
+  return (
+    <div className="flex h-full min-h-0">
+      {showList ? (
+        <aside
+          className="flex w-full min-w-0 flex-col border-r lg:w-[400px] lg:shrink-0"
+          aria-label="Kết quả tra cứu khách"
+        >
+          <div className="grid gap-2 border-b p-4">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle"
+                aria-hidden
+              />
+              <Input
+                value={typed}
+                onChange={(event) => setTyped(event.target.value)}
+                placeholder="Tên, 3 số cuối, hoặc cả 10 số"
+                className="h-11 pr-10 pl-9"
+                aria-label="Tra cứu khách theo tên hoặc số điện thoại"
+                autoComplete="off"
+              />
+              {typed ? (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="absolute top-1/2 right-1 -translate-y-1/2"
+                  aria-label="Xoá từ khoá"
+                  onClick={() => setTyped("")}
+                >
+                  <X />
+                </Button>
+              ) : null}
+            </div>
+            <p className="flex items-start gap-1.5 text-xs text-subtle">
+              <ShieldAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+              <span>Hiện số điện thoại đầy đủ. Mỗi lần tra cứu đều được ghi vào nhật ký.</span>
+            </p>
+          </div>
+
+          <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto">
+            <ResultList
+              query={query}
+              typed={typed}
+              list={list}
+              items={items}
+              selected={selected}
+              onPick={setPicked}
+            />
+          </div>
+
+          {list.data && list.data.total > 0 ? (
+            <Pager page={list.data.page} total={list.data.total} hasMore={list.data.hasMore} onPage={setPage} />
+          ) : null}
+        </aside>
+      ) : null}
+
+      {showDetail ? (
+        <section className="min-w-0 flex-1 scrollbar-thin overflow-y-auto" aria-label="Lịch sử khách">
+          {selected === null ? (
+            <EmptyState title="Chọn một khách để xem lịch sử" icon={<History />} />
+          ) : (
+            <CustomerHistory id={selected} onBack={wide ? undefined : () => setPicked(null)} />
+          )}
+        </section>
+      ) : null}
+    </div>
+  )
+}
+
+function ResultList({
+  query,
+  typed,
+  list,
+  items,
+  selected,
+  onPick,
+}: {
+  query: string
+  typed: string
+  list: ReturnType<typeof useCustomerLookup>
+  items: LookupCustomer[]
+  selected: number | null
+  onPick: (id: number) => void
+}) {
+  if (query === "") {
+    return (
+      <EmptyState icon={<Search />} title="Nhập từ khoá để tra cứu">
+        Tên không cần dấu, hoặc 3 số cuối, hoặc cả 10 số điện thoại. Tra được khách của mọi ngày trước đó.
+      </EmptyState>
+    )
+  }
+  // Từ khoá đã gõ nhưng chưa tới lượt gọi: giữ danh sách cũ, chỉ hiện khung chờ
+  // khi thật sự chưa có gì.
+  if (list.isLoading || (typed !== query && list.isFetching && items.length === 0)) {
+    return (
+      <div className="grid gap-2 p-4">
+        {Array.from({ length: 5 }, (_, index) => (
+          <Skeleton key={index} className="h-16" />
+        ))}
+      </div>
+    )
+  }
+  if (list.error) {
+    return (
+      <EmptyState icon={<ShieldAlert />} title="Không tra cứu được">
+        {lookupErrorMessage(list.error)}
+      </EmptyState>
+    )
+  }
+  if (items.length === 0) {
+    return (
+      <EmptyState icon={<Users />} title="Không tìm thấy khách">
+        Thử 3 số cuối, hoặc viết tên không dấu.
+      </EmptyState>
+    )
+  }
+  return (
+    <ul className="divide-y divide-border/70" aria-busy={list.isFetching}>
+      {items.map((customer) => (
+        <li key={customer.id}>
+          <button
+            type="button"
+            onClick={() => onPick(customer.id)}
+            aria-current={selected === customer.id}
+            className={cn(
+              "relative flex min-h-[72px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-2/70",
+              selected === customer.id &&
+                "bg-primary-tint before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r-full before:bg-primary",
+            )}
+          >
+            <GuestAvatar name={customer.name} seed={customer.id} size={38} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium">{customer.name}</span>
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                <FullPhone value={customer.phoneNumber} />
+                {customer.lastVisitAt ? (
+                  <span className="tnum inline-flex items-center gap-1 text-subtle">
+                    <Clock3 className="size-3" aria-hidden />
+                    {fmtDayMonth(venueDateString(customer.lastVisitAt))}
+                  </span>
+                ) : null}
+              </span>
+            </span>
+            <span
+              className="tnum inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted-foreground"
+              aria-label={`${customer.visitCount} lượt đến`}
+            >
+              <Repeat2 className="size-3" aria-hidden />
+              <span className="font-medium text-foreground">{customer.visitCount}</span> lượt
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * Số đầy đủ, viết thành dạng dễ đọc tại quầy.
+ *
+ * Server trả E.164 (`+84901234678`). Lễ tân đọc số cho khách theo dạng nội địa
+ * `0901 234 678`, nên hiển thị dạng đó, nhưng `aria-label` và thuộc tính href
+ * giữ nguyên số gốc để đọc máy và bấm gọi không bị sai.
+ */
+function FullPhone({ value }: { value: string | null }) {
+  if (!value) {
+    return <span className="inline-flex items-center gap-1 text-subtle">Chưa có số</span>
+  }
+  return (
+    <a
+      href={`tel:${value}`}
+      onClick={(event) => event.stopPropagation()}
+      className="tnum inline-flex items-center gap-1 font-medium text-foreground hover:underline"
+      aria-label={`Số điện thoại ${value}`}
+    >
+      <Phone className="size-3 text-subtle" aria-hidden />
+      {formatNationalPhone(value)}
+    </a>
+  )
+}
+
+function Pager({
+  page,
+  total,
+  hasMore,
+  onPage,
+}: {
+  page: number
+  total: number
+  hasMore: boolean
+  onPage: (page: number) => void
+}) {
+  const from = (page - 1) * PAGE_SIZE + 1
+  const to = Math.min(page * PAGE_SIZE, total)
+  return (
+    <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5">
+      <p className="tnum text-xs text-muted-foreground">
+        {from}–{to} trên {total}
+        {total >= 500 ? "+" : ""}
+      </p>
+      <div className="flex gap-1">
+        <Button
+          variant="outline"
+          size="icon-sm"
+          disabled={page <= 1}
+          aria-label="Trang trước"
+          onClick={() => onPage(page - 1)}
+        >
+          <ChevronLeft />
+        </Button>
+        <Button
+          variant="outline"
+          size="icon-sm"
+          disabled={!hasMore}
+          aria-label="Trang sau"
+          onClick={() => onPage(page + 1)}
+        >
+          <ChevronRight />
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function CustomerHistory({ id, onBack }: { id: number; onBack?: () => void }) {
+  const detail = useCustomerLookupHistory(id)
+  if (detail.error) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <EmptyState icon={<ShieldAlert />} title="Không mở được lịch sử khách">
+          {lookupErrorMessage(detail.error)}
+        </EmptyState>
+      </div>
+    )
+  }
+  if (!detail.data) {
+    return (
+      <div className="grid gap-3 p-6">
+        <Skeleton className="h-12 w-72" />
+        <Skeleton className="h-40" />
+      </div>
+    )
+  }
+  const { customer, history } = detail.data
+  const reservations = history.filter((entry) => entry.kind === "RESERVATION").length
+  const visits = history.filter((entry) => entry.kind === "VISIT").length
+  return (
+    <div className="mx-auto grid max-w-3xl gap-6 p-4 md:p-6">
+      {onBack ? (
+        <Button variant="ghost" size="sm" className="-ml-2 w-fit" onClick={onBack}>
+          <ArrowLeft /> Kết quả tra cứu
+        </Button>
+      ) : null}
+
+      <header className="flex flex-wrap items-center gap-4">
+        <GuestAvatar name={customer.name} seed={customer.id} size={56} />
+        <div className="grid min-w-0 gap-1.5">
+          <h2 className="truncate text-2xl leading-tight font-bold">{customer.name}</h2>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+            <FullPhone value={customer.phoneNumber} />
+            <span className="tnum inline-flex items-center gap-1.5">
+              <Repeat2 className="size-3.5 text-subtle" aria-hidden /> {customer.visitCount} lượt đến
+            </span>
+            <span className="text-subtle">#{customer.id}</span>
+          </div>
+        </div>
+      </header>
+
+      <section className="grid gap-2.5">
+        <SectionTitle
+          aside={
+            <span className="tnum text-xs text-subtle">
+              {reservations} đặt · {visits} đến
+            </span>
+          }
+        >
+          Lịch sử đặt bàn và đến quán
+        </SectionTitle>
+        <p className="text-xs text-subtle">
+          Mọi ngày trước đó, mới nhất trước. Lượt đặt và lượt đến là hai dòng riêng — một lượt đặt chưa nhận
+          bàn không được tính là đã đến.
+        </p>
+        {history.length === 0 ? (
+          <p className="flex items-center gap-2 rounded-xl border border-dashed p-4 text-sm text-subtle">
+            <History className="size-4" aria-hidden /> Khách chưa có lượt đặt hay lượt đến nào
+          </p>
+        ) : (
+          <ul className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border bg-surface-1 shadow-xs">
+            {history.map((entry) => (
+              <HistoryRow key={`${entry.kind}:${entry.id}`} entry={entry} />
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function HistoryRow({ entry }: { entry: LookupHistoryEntry }) {
+  const booking = entry.kind === "RESERVATION"
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+      <DateBlock businessDate={entry.businessDate} />
+      <span className="min-w-0 flex-1">
+        <span className="tnum block text-sm">
+          {booking ? "Hẹn " : "Vào "}
+          {fmtTime(entry.occurredAt)}
+        </span>
+        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {entry.tables.length > 0 ? (
+            <TableCodes codes={entry.tables.map((table) => table.code)} className="[&>span]:text-xs" />
+          ) : (
+            <span className="text-subtle">Chưa ghi bàn</span>
+          )}
+        </span>
+      </span>
+      <KindChip booking={booking} />
+    </li>
+  )
+}
+
+/**
+ * Hai loại dòng phải phân biệt được chỉ bằng một cái nhìn, và không chỉ bằng
+ * màu: chữ "Đặt bàn" / "Đến quán" nằm ngay trong chip.
+ */
+function KindChip({ booking }: { booking: boolean }) {
+  const Icon = booking ? CalendarClock : Users
+  return (
+    <span
+      className="tone inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium"
+      style={{ ["--h" as string]: booking ? 265 : 150 }}
+    >
+      <Icon className="size-3.5" aria-hidden />
+      {booking ? "Đặt bàn" : "Đến quán"}
+    </span>
+  )
+}
+
+/** "22/10" trên thứ viết ngắn, để quét theo ngày mà không cần một bảng. */
+function DateBlock({ businessDate }: { businessDate: string }) {
+  const weekday = fmtBusinessDate(businessDate, "short").split(",")[0]
+  return (
+    <span className="grid w-11 shrink-0 text-center leading-tight">
+      <span className="tnum text-sm font-semibold">{fmtDayMonth(businessDate)}</span>
+      <span className="text-[11px] text-subtle">{weekday}</span>
+    </span>
+  )
+}

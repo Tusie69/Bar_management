@@ -31,6 +31,10 @@ export type Permission =
   | "hold.release"
   | "customer.view_masked"
   | "customer.phone.reveal"
+  // NA-52: tra cứu khách của Lễ tân (tên + SĐT đầy đủ + lịch sử đặt/đến, mọi
+  // ngày). CỐ Ý tách khỏi "customer.phone.reveal": mã đó mở số ở booking
+  // phone:reveal, đơn chờ và lượt ghé, nên Lễ tân không được nhận nó.
+  | "customer.directory.lookup"
   | "booking.phone.call"
   | "booking.phone.reveal"
   | "customer.anonymize"
@@ -98,6 +102,7 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "hold.release": [...M, R],
   "customer.view_masked": [...M, R, CC, C],
   "customer.phone.reveal": M,
+  "customer.directory.lookup": [...M, R],
   "booking.phone.call": [...M, R],
   "booking.phone.reveal": M,
   "customer.anonymize": [O],
@@ -150,6 +155,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "hold.release": "Nhả giữ bàn",
   "customer.view_masked": "Xem khách (SĐT che)",
   "customer.phone.reveal": "Xem SĐT đầy đủ",
+  "customer.directory.lookup": "Tra cứu khách (SĐT đầy đủ + lịch sử)",
   "booking.phone.call": "Gọi khách qua trình gọi điện",
   "booking.phone.reveal": "Xem SĐT đầy đủ của booking",
   "customer.anonymize": "Ẩn danh khách",
@@ -220,6 +226,7 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
     items: [
       "customer.view_masked",
       "customer.phone.reveal",
+      "customer.directory.lookup",
       "booking.phone.call",
       "booking.phone.reveal",
       "customer.anonymize",

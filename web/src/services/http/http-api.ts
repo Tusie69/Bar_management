@@ -18,6 +18,8 @@ import type {
   DuplicateDismissalResult,
   CustomerSummary,
   CustomerProfile,
+  LookupCustomersResult,
+  LookupHistoryResult,
   VisitView,
 } from "@/domain/models"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
@@ -653,6 +655,24 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         reservations: bookings.map((booking) => mapReservation(booking, catalog)),
       }
     },
+    /**
+     * NA-52: tra cứu khách của Lễ tân.
+     *
+     * `q` đi thẳng tới server, không chuẩn hoá ở đây: server mới biết đâu là 3
+     * số cuối, đâu là số đầy đủ (phải băm HMAC), đâu là tên. Đoán ở client sẽ
+     * cho ra một bộ luật thứ hai để lệch với bộ luật thật.
+     *
+     * Mỗi lần gọi mà kết quả có số thật thì server ghi nhật ký. Vì vậy màn này
+     * KHÔNG được gọi lại chỉ để làm mới giao diện: đừng đặt `refetchInterval`
+     * hay `refetchOnWindowFocus` cho hai hook đọc hai hàm này.
+     */
+    lookupCustomers: (query, page = 1) =>
+      client.get<LookupCustomersResult>(
+        `/le-tan/khach-hang?q=${encodeURIComponent(query.trim())}&page=${page}`,
+        { reviver: revive },
+      ),
+    getCustomerLookupHistory: (id) =>
+      client.get<LookupHistoryResult>(`/le-tan/khach-hang/${id}/lich-su`, { reviver: revive }),
     listOperations: rejectUnsupported("nhật ký thao tác"),
     listAllocations: rejectUnsupported("lịch sử sử dụng bàn"),
     getReport: rejectUnsupported("báo cáo"),

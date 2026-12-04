@@ -1,0 +1,287 @@
+/**
+ * NA-53 — màn Tra cứu khách của Lễ tân.
+ *
+ * Bốn điều test này giữ, và cả bốn là ranh giới nghiệp vụ chứ không phải chi
+ * tiết trình bày:
+ *
+ * 1. Không có quyền thì không thấy màn.
+ * 2. Từ khoá rỗng KHÔNG gọi API (backend trả 422 và mỗi lần gọi là một dòng
+ *    nhật ký, nên gọi vô ích là có hại chứ không chỉ là chậm).
+ * 3. Lượt ĐẶT và lượt ĐẾN phải phân biệt được trên màn, bằng chữ chứ không chỉ
+ *    bằng màu.
+ * 4. Màn chỉ vẽ những gì NA-52 trả: không có chỗ nào hiện phân hạng khách,
+ *    doanh thu hay ghi chú.
+ */
+import { createElement, type ReactElement } from "react"
+import { renderToString } from "react-dom/server"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { LookupCustomer, LookupCustomersResult, LookupHistoryResult } from "@/domain/models"
+import { ApiError } from "@/services/contracts"
+
+const mockState = vi.hoisted(() => ({
+  allowed: true,
+  wide: false,
+  lookupCalls: [] as { query: string; page: number }[],
+  historyCalls: [] as (number | null)[],
+  list: {
+    data: undefined as LookupCustomersResult | undefined,
+    error: null as unknown,
+    isLoading: false,
+    isFetching: false,
+  },
+  history: {
+    data: undefined as LookupHistoryResult | undefined,
+    error: null as unknown,
+  },
+}))
+
+vi.mock("@/state/session", () => ({
+  useCan: () => mockState.allowed,
+}))
+
+vi.mock("@/hooks/use-media", () => ({
+  useMediaQuery: () => mockState.wide,
+}))
+
+vi.mock("@/hooks/use-data", () => ({
+  useCustomerLookup: (query: string, page: number) => {
+    mockState.lookupCalls.push({ query, page })
+    return mockState.list
+  },
+  useCustomerLookupHistory: (id: number | null) => {
+    mockState.historyCalls.push(id)
+    return mockState.history
+  },
+}))
+
+import CustomerLookupPage from "./customer-lookup-page"
+
+/**
+ * Dựng màn ra HTML. `query` là từ khoá có sẵn: cần nó vì renderToString không
+ * gõ được vào ô tìm kiếm, mà màn cố ý không tra khi từ khoá rỗng.
+ *
+ * React SSR chèn `<!-- -->` giữa các đoạn text nối nhau, nên bỏ chúng đi để
+ * điều test nói về câu người dùng đọc, không về cách React cắt chuỗi.
+ */
+function render(query = ""): string {
+  const html = renderToString(createElement(CustomerLookupPage, { initialQuery: query }) as ReactElement)
+  return html.replaceAll("<!-- -->", "")
+}
+
+const tung: LookupCustomer = {
+  id: 22,
+  name: "Anh Tùng",
+  phoneNumber: "+84901234678",
+  visitCount: 2,
+  lastReservationAt: new Date("2026-11-28T13:30:00.000Z"),
+  lastVisitAt: new Date("2026-11-25T13:30:00.000Z"),
+}
+
+const page1: LookupCustomersResult = { page: 1, pageSize: 20, total: 1, hasMore: false, items: [tung] }
+
+beforeEach(() => {
+  mockState.allowed = true
+  mockState.wide = false
+  mockState.lookupCalls = []
+  mockState.historyCalls = []
+  mockState.list = { data: undefined, error: null, isLoading: false, isFetching: false }
+  mockState.history = { data: undefined, error: null }
+})
+
+describe("quyền truy cập", () => {
+  it("chặn tài khoản không có customer.directory.lookup và nói rõ lý do", () => {
+    mockState.allowed = false
+    const html = render()
+    expect(html).toContain("Tài khoản không được tra cứu khách")
+    expect(html).toContain("Lễ tân và Quản trị")
+    // Không gọi API khi đã bị chặn: màn không được dựng.
+    expect(mockState.lookupCalls).toHaveLength(0)
+  })
+})
+
+describe("từ khoá rỗng", () => {
+  it("hiện hướng dẫn và không bao giờ gửi một query rỗng tới server", () => {
+    const html = render()
+    expect(html).toContain("Nhập từ khoá để tra cứu")
+    expect(html).toContain("mọi ngày trước đó")
+    // Hook vẫn được gọi (nó là hook), nhưng luôn với query rỗng — và chính hook
+    // tự tắt `enabled` cho trường hợp đó. Điều test giữ ở đây là màn không tự
+    // thay một từ khoá mặc định nào vào.
+    expect(mockState.lookupCalls.every((call) => call.query === "")).toBe(true)
+    expect(mockState.lookupCalls.every((call) => call.page === 1)).toBe(true)
+  })
+
+  it("nhắc rằng số hiện đầy đủ và mỗi lần tra cứu đều được ghi nhật ký", () => {
+    const html = render()
+    expect(html).toContain("Hiện số điện thoại đầy đủ")
+    expect(html).toContain("ghi vào nhật ký")
+  })
+})
+
+describe("kết quả tra cứu", () => {
+  it("hiện tên, số đầy đủ dạng nội địa và số lượt đến", () => {
+    mockState.list = { data: page1, error: null, isLoading: false, isFetching: false }
+    const html = render("tung")
+    expect(html).toContain("Anh Tùng")
+    // E.164 ở API, dạng nội địa trên màn — Lễ tân đọc số cho khách theo dạng này.
+    expect(html).toContain("0901 234 678")
+    expect(html).toContain("tel:+84901234678")
+    expect(html).toContain("2</span> lượt")
+  })
+
+  it("nói rõ khi khách chưa có số, thay vì để trống một dòng", () => {
+    mockState.list = {
+      data: { ...page1, items: [{ ...tung, phoneNumber: null }] },
+      error: null,
+      isLoading: false,
+      isFetching: false,
+    }
+    expect(render("tung")).toContain("Chưa có số")
+  })
+
+  it("hiện trạng thái rỗng riêng khi không khớp ai", () => {
+    mockState.list = {
+      data: { page: 1, pageSize: 20, total: 0, hasMore: false, items: [] },
+      error: null,
+      isLoading: false,
+      isFetching: false,
+    }
+    const html = render("zzz")
+    expect(html).toContain("Không tìm thấy khách")
+    // Không có thanh phân trang khi không có dòng nào.
+    expect(html).not.toContain("Trang sau")
+  })
+
+  it("hiện phân trang với khoảng dòng và mở nút Trang sau khi còn trang", () => {
+    mockState.list = {
+      data: { page: 2, pageSize: 20, total: 45, hasMore: true, items: [tung] },
+      error: null,
+      isLoading: false,
+      isFetching: false,
+    }
+    const html = render("tung")
+    expect(html).toContain("21–40 trên 45")
+    expect(html).toContain("Trang sau")
+    expect(html).toContain("Trang trước")
+  })
+
+  it("dịch 403 và 422 thành câu người dùng làm được việc gì đó với nó", () => {
+    mockState.list = {
+      data: undefined,
+      error: new ApiError(403, "PERMISSION_DENIED", "Tài khoản không có quyền thực hiện thao tác này."),
+      isLoading: false,
+      isFetching: false,
+    }
+    expect(render("tung")).toContain("không có quyền tra cứu khách")
+
+    mockState.list = {
+      data: undefined,
+      error: new ApiError(422, "VALIDATION_FAILED", "Số điện thoại phải là 3 số cuối hoặc đủ 10 số bắt đầu bằng 0."),
+      isLoading: false,
+      isFetching: false,
+    }
+    // 422 là lỗi từ khoá: giữ nguyên văn của server, vì server mới biết luật.
+    expect(render("090")).toContain("3 số cuối hoặc đủ 10 số")
+  })
+})
+
+describe("lịch sử một khách", () => {
+  beforeEach(() => {
+    mockState.wide = true
+    mockState.list = { data: page1, error: null, isLoading: false, isFetching: false }
+  })
+
+  it("phân biệt lượt ĐẶT và lượt ĐẾN bằng chữ, kèm bàn và ngày kinh doanh đã lưu", () => {
+    mockState.history = {
+      data: {
+        customer: tung,
+        history: [
+          {
+            kind: "RESERVATION",
+            id: 1033,
+            businessDate: "2026-11-28",
+            occurredAt: new Date("2026-11-28T13:30:00.000Z"),
+            tables: [],
+          },
+          {
+            kind: "VISIT",
+            id: 1050,
+            businessDate: "2026-11-25",
+            occurredAt: new Date("2026-11-25T13:30:00.000Z"),
+            tables: [{ id: 2, code: "A6" }],
+          },
+        ],
+      },
+      error: null,
+    }
+    const html = render("tung")
+    expect(html).toContain("Đặt bàn")
+    expect(html).toContain("Đến quán")
+    expect(html).toContain("1 đặt · 1 đến")
+    expect(html).toContain("28/11")
+    expect(html).toContain("25/11")
+    expect(html).toContain("A6")
+    // Lượt đặt chưa nhận bàn: nói là chưa ghi bàn, không bịa một bàn nào.
+    expect(html).toContain("Chưa ghi bàn")
+    // Và nói rõ nghiệp vụ, vì đây là chỗ dễ hiểu sai nhất của màn.
+    expect(html).toContain("chưa nhận bàn không được tính là đã đến")
+  })
+
+  it("mở lịch sử của khách đầu danh sách trên màn rộng, không bắt bấm thêm", () => {
+    mockState.history = { data: { customer: tung, history: [] }, error: null }
+    const html = render("tung")
+    expect(mockState.historyCalls).toContain(22)
+    expect(html).toContain("Khách chưa có lượt đặt hay lượt đến nào")
+  })
+
+  it("không gọi lịch sử khi chưa chọn ai trên màn hẹp", () => {
+    mockState.wide = false
+    render("tung")
+    expect(mockState.historyCalls.every((id) => id === null)).toBe(true)
+  })
+
+  it("báo lỗi lịch sử riêng, không làm trống cả màn", () => {
+    mockState.history = { data: undefined, error: new ApiError(404, "CUSTOMER_NOT_FOUND", "Không tìm thấy khách.") }
+    const html = render("tung")
+    expect(html).toContain("Không mở được lịch sử khách")
+    expect(html).toContain("Không tìm thấy khách")
+    // Danh sách bên cạnh vẫn còn.
+    expect(html).toContain("Anh Tùng")
+  })
+})
+
+describe("phạm vi dữ liệu", () => {
+  it("không có chỗ nào hiện phân hạng khách, doanh thu hay ghi chú", () => {
+    mockState.wide = true
+    mockState.list = { data: page1, error: null, isLoading: false, isFetching: false }
+    mockState.history = {
+      data: {
+        customer: tung,
+        history: [
+          {
+            kind: "VISIT",
+            id: 1050,
+            businessDate: "2026-11-25",
+            occurredAt: new Date("2026-11-25T13:30:00.000Z"),
+            tables: [{ id: 2, code: "A6" }],
+          },
+        ],
+      },
+      error: null,
+    }
+    const html = render("tung").toLowerCase()
+    for (const forbidden of [
+      "phân hạng",
+      "khách vip",
+      "doanh thu",
+      "chi tiêu",
+      "ghi chú",
+      "crm",
+      "sinh nhật",
+      "bàn boss",
+      "trung bình",
+    ]) {
+      expect([forbidden, html.includes(forbidden)]).toEqual([forbidden, false])
+    }
+  })
+})
