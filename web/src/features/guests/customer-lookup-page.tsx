@@ -34,6 +34,7 @@ import {
   X,
 } from "lucide-react"
 import { useEffect, useState } from "react"
+import { useNavigate } from "react-router"
 import { EmptyState, GuestAvatar, SectionTitle, TableCodes } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -134,6 +135,10 @@ function LookupContent({ initialQuery }: { initialQuery: string }) {
           aria-label="Kết quả tra cứu khách"
         >
           <div className="grid gap-2 border-b p-4">
+            {/* Màn này mở từ menu 3 gạch của Lễ tân, nơi không có thanh điều
+                hướng nào khác: thiếu nút này thì chỉ còn nút Back của trình
+                duyệt để về sơ đồ bàn. */}
+            <BackToFloor />
             <div className="relative">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle"
@@ -192,6 +197,20 @@ function LookupContent({ initialQuery }: { initialQuery: string }) {
         </section>
       ) : null}
     </div>
+  )
+}
+
+function BackToFloor() {
+  const navigate = useNavigate()
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="-ml-2 h-9 w-fit gap-1.5 px-2 text-muted-foreground"
+      onClick={() => navigate("/floor")}
+    >
+      <ArrowLeft className="size-4" aria-hidden /> Sơ đồ bàn
+    </Button>
   )
 }
 

@@ -21,6 +21,7 @@ import { ApiError } from "@/services/contracts"
 const mockState = vi.hoisted(() => ({
   allowed: true,
   wide: false,
+  navigate: (_to: string) => {},
   lookupCalls: [] as { query: string; page: number }[],
   historyCalls: [] as (number | null)[],
   list: {
@@ -37,6 +38,11 @@ const mockState = vi.hoisted(() => ({
 
 vi.mock("@/state/session", () => ({
   useCan: () => mockState.allowed,
+}))
+
+// Màn có nút "Sơ đồ bàn"; renderToString không có Router bao ngoài.
+vi.mock("react-router", () => ({
+  useNavigate: () => mockState.navigate,
 }))
 
 vi.mock("@/hooks/use-media", () => ({
@@ -82,6 +88,7 @@ const page1: LookupCustomersResult = { page: 1, pageSize: 20, total: 1, hasMore:
 beforeEach(() => {
   mockState.allowed = true
   mockState.wide = false
+  mockState.navigate = () => {}
   mockState.lookupCalls = []
   mockState.historyCalls = []
   mockState.list = { data: undefined, error: null, isLoading: false, isFetching: false }
@@ -109,6 +116,14 @@ describe("từ khoá rỗng", () => {
     // thay một từ khoá mặc định nào vào.
     expect(mockState.lookupCalls.every((call) => call.query === "")).toBe(true)
     expect(mockState.lookupCalls.every((call) => call.page === 1)).toBe(true)
+  })
+
+  it("có nút quay lại sơ đồ bàn, vì màn mở từ menu 3 gạch không có thanh điều hướng", () => {
+    const went: string[] = []
+    mockState.navigate = (to: string) => went.push(to)
+    expect(render()).toContain("Sơ đồ bàn")
+    // Nút chỉ điều hướng khi bấm, không tự chạy lúc dựng màn.
+    expect(went).toEqual([])
   })
 
   it("nhắc rằng số hiện đầy đủ và mỗi lần tra cứu đều được ghi nhật ký", () => {
