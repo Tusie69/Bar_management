@@ -30,6 +30,8 @@ import type {
   ChangeEvent,
   CustomerProfile,
   CustomerSummary,
+  LookupCustomersResult,
+  LookupHistoryResult,
   FloorState,
   MutationResult,
   ReceptionGuestCount,
@@ -579,6 +581,20 @@ export interface GamApi {
   listWaitlist(businessDate: BusinessDate): Promise<WaitlistEntryView[]>
   searchCustomers(query: string): Promise<CustomerSummary[]>
   getCustomer(id: number): Promise<CustomerProfile>
+  /**
+   * NA-52: tra cứu khách cho Lễ tân — tên, SĐT ĐẦY ĐỦ, lịch sử đặt/đến ở MỌI
+   * ngày. Khác `searchCustomers` ở ba điểm: có số thật, không giới hạn ngày, và
+   * server ghi một dòng nhật ký cho mỗi khách có số thật trong kết quả.
+   *
+   * `query` là bắt buộc — 3 số cuối, đủ 10 số bắt đầu bằng 0, hoặc tên từ 2 ký
+   * tự. Gửi rỗng nhận 422: không có đường xuất toàn bộ danh bạ.
+   *
+   * Chỉ dùng được ở cổng Lễ tân và cổng Quản trị, với quyền
+   * `customer.directory.lookup`. Các vai khác nhận 403 từ backend.
+   */
+  lookupCustomers(query: string, page?: number): Promise<LookupCustomersResult>
+  /** NA-52: toàn bộ lịch sử đặt bàn và đến quán của một khách, mọi ngày. */
+  getCustomerLookupHistory(id: number): Promise<LookupHistoryResult>
   listOperations(limit: number): Promise<OperationView[]>
   listAccounts(): Promise<AccountsView>
   createAccount(input: CreateAccountInput): Promise<AccountCredentialResult>
@@ -735,6 +751,8 @@ export const REST_ENDPOINTS = {
   seatWaitlist: "POST /waitlist/:id/seat",
   cancelWaitlist: "POST /waitlist/:id/cancel",
   revealPhone: "POST /bookings/:id/phone:reveal",
+  letanCustomerLookup: "GET /le-tan/khach-hang?q=<tên hoặc số>&page=1",
+  letanCustomerHistory: "GET /le-tan/khach-hang/:id/lich-su",
   undoState: "GET /operations/undo-state",
   undo: "POST /operations/undo",
   redo: "POST /operations/redo",

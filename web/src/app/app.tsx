@@ -13,7 +13,7 @@ import { useRealtimeSync } from "@/hooks/use-data"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { DevClock } from "@/components/dev-clock"
 import { AppShell } from "./shell"
-import { shouldUseMobileShell } from "./shell-mode"
+import { receptionistCanOpen, shouldUseMobileShell } from "./shell-mode"
 import { useSession } from "@/state/session"
 import { WAITER_HOME_PATH } from "@/features/waiter/waiter-access"
 import { isPaymentAvailable } from "@/services/payment"
@@ -65,7 +65,7 @@ function Root() {
   if (role === "BAR" && portal === "waiter") return <Navigate to={WAITER_HOME_PATH} replace />
   if (role === "BAR" || role === "KITCHEN") return <Navigate to="/chebien" replace />
   if (role === "CASHIER") return page(<CashierShell />)
-  if (role === "RECEPTIONIST" && location.pathname !== "/floor" && location.pathname !== "/cancel-payment")
+  if (role === "RECEPTIONIST" && !receptionistCanOpen(location.pathname))
     return <Navigate to="/floor" replace />
   return shouldUseMobileShell(role, mobile) ? page(<MobileApp />) : <AppShell />
 }

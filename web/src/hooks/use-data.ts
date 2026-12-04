@@ -34,6 +34,8 @@ export const qk = {
   waitlist: (bd: string) => ["waitlist", bd] as const,
   customers: (q: string) => ["customers", q] as const,
   customer: (id: number) => ["customer", id] as const,
+  customerLookup: (q: string, page: number) => ["customer-lookup", q, page] as const,
+  customerLookupHistory: (id: number) => ["customer-lookup-history", id] as const,
   operations: (limit: number) => ["operations", limit] as const,
   allocations: (bd: string, tableId: number | null) => ["allocations", bd, tableId] as const,
   report: (q: ReportQuery) => ["report", q.from, q.to, q.zone] as const,
@@ -203,6 +205,43 @@ export function useCustomer(id: number | null) {
     queryKey: qk.customer(id ?? 0),
     queryFn: () => api.getCustomer(id!),
     enabled: id !== null,
+  })
+}
+
+/**
+ * NA-52: tra cứu khách của Lễ tân.
+ *
+ * Mỗi lần gọi mà kết quả có SĐT đầy đủ thì backend ghi một dòng nhật ký cho
+ * mỗi khách. Vì vậy hook này cố ý KHÔNG tự gọi lại: không `refetchInterval`,
+ * không `refetchOnWindowFocus`, `staleTime` dài. Mỗi lần nạp lại là một dòng
+ * nhật ký nữa cho cùng một khách, và nhật ký đó là bằng chứng ai đã xem số của
+ * ai — làm nó nhiễu là làm hỏng chính cơ chế bảo vệ.
+ *
+ * `enabled` tắt khi chưa có từ khoá: query rỗng bị backend trả 422, nên gọi
+ * lúc đó chỉ sinh ra một lỗi đỏ trên màn hình trống.
+ */
+export function useCustomerLookup(query: string, page: number) {
+  const q = query.trim()
+  return useQuery({
+    queryKey: qk.customerLookup(q, page),
+    queryFn: () => api.lookupCustomers(q, page),
+    enabled: q.length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** NA-52: lịch sử đặt/đến của một khách. Cùng lý do không tự gọi lại. */
+export function useCustomerLookupHistory(id: number | null) {
+  return useQuery({
+    queryKey: qk.customerLookupHistory(id ?? 0),
+    queryFn: () => api.getCustomerLookupHistory(id!),
+    enabled: id !== null,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 5 * 60_000,
   })
 }
 

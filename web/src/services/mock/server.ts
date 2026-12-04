@@ -33,6 +33,8 @@ import type {
   CallTarget,
   ChangeEvent,
   CustomerSummary,
+  LookupCustomersResult,
+  LookupHistoryResult,
   MutationResult,
   PhoneReveal,
   ReceptionGuestCount,
@@ -88,6 +90,8 @@ import {
   catalog,
   customerProfile,
   customerSummary,
+  lookupCustomer,
+  lookupHistory,
   describeAllocation,
   floorState,
   groupSymbolNo,
@@ -1422,6 +1426,54 @@ export class MockGamApi implements GamApi, DemoControls {
     const c = this.db.customers.get(id)
     if (!c) throw new ApiError(404, "NOT_FOUND", "Không tìm thấy khách.")
     return customerProfile(this.db, c, this.now)
+  }
+
+  /**
+   * NA-52: tra cứu khách của Lễ tân, mọi ngày, kèm SĐT đầy đủ.
+   *
+   * `query` bắt buộc và phải giống luật của backend, nếu không bản demo sẽ
+   * nhận một bộ dữ liệu mà bản thật từ chối: 3 số cuối, đủ 10 số bắt đầu bằng
+   * 0, hoặc tên từ 2 ký tự. Trang cố định 20 dòng.
+   */
+  async lookupCustomers(query: string, page = 1): Promise<LookupCustomersResult> {
+    await this.latency("q")
+    this.require("customer.directory.lookup")
+    const q = query.trim()
+    if (!q) throw new ApiError(422, "VALIDATION_FAILED", "Cần nhập tên hoặc số điện thoại để tra cứu.")
+    const digits = q.replace(/[\s().-]/g, "")
+    const byLast3 = /^\d{3}$/.test(digits)
+    const byFullPhone = /^0\d{9}$/.test(digits)
+    if (/^\d+$/.test(digits) && !byLast3 && !byFullPhone) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Số điện thoại phải là 3 số cuối hoặc đủ 10 số bắt đầu bằng 0.")
+    }
+    const folded = foldVietnamese(q)
+    if (!byLast3 && !byFullPhone && folded.length < 2) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Từ khoá tra cứu theo tên cần ít nhất 2 ký tự.")
+    }
+    const e164 = byFullPhone ? `+84${digits.slice(1)}` : null
+    const matched = [...this.db.customers.values()]
+      .filter((c) => c.status === "ACTIVE")
+      .filter((c) =>
+        byLast3
+          ? c.phoneLast3 === digits
+          : byFullPhone
+            ? c.phoneE164 === e164
+            : !!c.nameSearch?.includes(folded),
+      )
+      .map((c) => lookupCustomer(this.db, c))
+      .sort((a, b) => (b.lastVisitAt?.getTime() ?? 0) - (a.lastVisitAt?.getTime() ?? 0) || b.id - a.id)
+    const pageSize = 20
+    const offset = (page - 1) * pageSize
+    const items = matched.slice(offset, offset + pageSize)
+    return { page, pageSize, total: matched.length, hasMore: offset + items.length < matched.length, items }
+  }
+
+  async getCustomerLookupHistory(id: number): Promise<LookupHistoryResult> {
+    await this.latency("q")
+    this.require("customer.directory.lookup")
+    const c = this.db.customers.get(id)
+    if (!c || c.status !== "ACTIVE") throw new ApiError(404, "CUSTOMER_NOT_FOUND", "Không tìm thấy khách.")
+    return { customer: lookupCustomer(this.db, c), history: lookupHistory(this.db, id) }
   }
 
   async listOperations(limit: number) {

@@ -619,6 +619,63 @@ export interface CustomerSummary {
   lastVisitAt: Date | null
 }
 
+/* ---------------- NA-52/NA-53: tra cứu khách của Lễ tân ---------------- */
+
+/**
+ * Một khách trong màn tra cứu của Lễ tân.
+ *
+ * Đây là hợp đồng dữ liệu của NA-52 và nó CỐ Ý hẹp: tên, SĐT đầy đủ, số lượt
+ * đến, và mốc đặt/đến gần nhất. Backend không trả phân hạng khách, doanh thu,
+ * ghi chú CRM hay bất kỳ số liệu phân tích nào, và màn này không được suy diễn
+ * ra chúng. Thêm một trường ở đây là nới phạm vi dữ liệu Lễ tân thấy được.
+ */
+export interface LookupCustomer {
+  id: number
+  name: string
+  /** SĐT đầy đủ dạng E.164, ví dụ `+84901234678`. `null` khi khách chưa có số. */
+  phoneNumber: string | null
+  /** Số lượt ĐẾN quán, không tính lượt khai là nhập sai. */
+  visitCount: number
+  lastReservationAt: Date | null
+  lastVisitAt: Date | null
+}
+
+/** Bàn của một lượt trong lịch sử. Chỉ mã bàn, không trạng thái, không sơ đồ. */
+export interface LookupTable {
+  id: number
+  code: string
+}
+
+/**
+ * Một dòng lịch sử: lượt ĐẶT hoặc lượt ĐẾN, không bao giờ cả hai.
+ *
+ * `RESERVATION` là một booking (giờ hẹn); `VISIT` là một lượt khách thực sự
+ * tới và ngồi bàn. Một booking chưa check-in KHÔNG sinh dòng `VISIT` — đó là
+ * điểm chính của màn này, nên đừng gộp hai loại khi hiển thị.
+ */
+export interface LookupHistoryEntry {
+  kind: "RESERVATION" | "VISIT"
+  id: number
+  /** Ngày kinh doanh đã lưu ở server, không tính lại từ giờ. */
+  businessDate: BusinessDate
+  /** Giờ hẹn với lượt đặt, giờ bắt đầu ngồi với lượt đến. */
+  occurredAt: Date
+  tables: LookupTable[]
+}
+
+export interface LookupCustomersResult {
+  page: number
+  pageSize: number
+  total: number
+  hasMore: boolean
+  items: LookupCustomer[]
+}
+
+export interface LookupHistoryResult {
+  customer: LookupCustomer
+  history: LookupHistoryEntry[]
+}
+
 export interface CustomerProfile extends CustomerSummary {
   version: number
   notes: string | null

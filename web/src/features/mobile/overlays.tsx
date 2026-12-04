@@ -7,6 +7,7 @@ import {
   FileX2,
   ListPlus,
   LogOut,
+  Search,
   UserPlus,
   X,
   type LucideIcon,
@@ -244,11 +245,16 @@ export function AccountSheet({
   const [loggingOut, setLoggingOut] = useState(false)
   const isReceptionist = user.role === "RECEPTIONIST"
   const focus = useRestoreTriggerFocus(open)
-  const more = NAV.filter((n) => ["/payment", "/guests", "/reports", "/settings"].includes(n.to)).filter(
-    (n) =>
-      n.available !== false &&
-      (!n.permission || (api.mode === "http" ? permissions.includes(n.permission) : roleCan(user.role, n.permission))),
+  const allows = (permission: Permission): boolean =>
+    api.mode === "http" ? permissions.includes(permission) : roleCan(user.role, permission)
+  // NA-53: `/guests` có mục riêng bên dưới (tên và mô tả nói đúng việc nó làm,
+  // và nó phụ thuộc một quyền), nên bỏ khỏi danh sách "mở trang đầy đủ" chung.
+  const more = NAV.filter((n) => ["/payment", "/reports", "/settings"].includes(n.to)).filter(
+    (n) => n.available !== false && (!n.permission || allows(n.permission)),
   )
+  // Chỉ hiện khi tài khoản tra cứu được. Không có quyền mà vẫn hiện thì bấm vào
+  // chỉ gặp một màn báo "không được tra cứu khách" — một nút dẫn tới ngõ cụt.
+  const canLookup = allows("customer.directory.lookup")
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent
@@ -367,7 +373,7 @@ export function AccountSheet({
               </Button>
             </div>
           ) : null}
-          {more.length || (isReceptionist && isPaymentAvailable) ? (
+          {more.length || canLookup || (isReceptionist && isPaymentAvailable) ? (
             <div className="flex flex-col gap-1.5">
               <span className="eyebrow px-0.5 pt-1">Trang khác</span>
               <div className="flex flex-col gap-2">
@@ -379,6 +385,17 @@ export function AccountSheet({
                     onClick={() => {
                       onClose()
                       navigate("/cancel-payment")
+                    }}
+                  />
+                ) : null}
+                {canLookup ? (
+                  <SheetItem
+                    icon={Search}
+                    label="Tra cứu khách"
+                    sub="Tên, 3 số cuối hoặc cả 10 số · lịch sử đặt và đến của mọi ngày trước"
+                    onClick={() => {
+                      onClose()
+                      navigate("/guests")
                     }}
                   />
                 ) : null}

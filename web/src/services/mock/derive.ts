@@ -18,6 +18,8 @@ import type {
   ContactAttemptView,
   CustomerProfile,
   CustomerSummary,
+  LookupCustomer,
+  LookupHistoryEntry,
   FloorState,
   FloorTableState,
   OperationView,
@@ -860,6 +862,72 @@ export function searchMatches(db: MockDb, q: string) {
       digits ? customerOf(db, r.customerId)?.phoneLast3 === query : !!(r.contactNameSearch ?? "").includes(folded),
     digits,
   }
+}
+
+/* ---------------- NA-52: tra cứu khách của Lễ tân ---------------- */
+
+/**
+ * Một khách trong màn tra cứu, kèm SĐT ĐẦY ĐỦ.
+ *
+ * `phoneE164` chỉ tồn tại ở phía máy chủ giả (xem `MockCustomer`), đúng như
+ * `phone_ciphertext` ở database thật: hàm này là một trong hai chỗ duy nhất
+ * được phép đưa nó ra ngoài, chỗ kia là `phone:reveal`.
+ */
+export function lookupCustomer(db: MockDb, c: MockCustomer): LookupCustomer {
+  const visits = [...db.visits.values()].filter((v) => v.customerId === c.id && v.endReason !== "ENTRY_ERROR")
+  const reservations = [...db.reservations.values()].filter((r) => r.customerId === c.id)
+  const lastVisit = visits.reduce<Date | null>((acc, v) => (!acc || v.startedAt > acc ? v.startedAt : acc), null)
+  const lastReservation = reservations.reduce<Date | null>(
+    (acc, r) => (!acc || r.expectedAt > acc ? r.expectedAt : acc),
+    null,
+  )
+  return {
+    id: c.id,
+    name: c.displayName ?? "Khách ẩn danh",
+    phoneNumber: c.phoneE164,
+    visitCount: visits.length,
+    lastReservationAt: lastReservation,
+    lastVisitAt: lastVisit,
+  }
+}
+
+/**
+ * Lịch sử đặt bàn và đến quán của một khách, mọi ngày, mới nhất trước.
+ *
+ * Hai nguồn riêng biệt, đúng như backend: `reservations` cho lượt ĐẶT,
+ * `visits` cho lượt ĐẾN. Một booking chưa check-in không sinh dòng `VISIT` —
+ * nếu gộp hai loại ở đây thì bản demo sẽ dạy người dùng một nghiệp vụ sai.
+ */
+export function lookupHistory(db: MockDb, customerId: number): LookupHistoryEntry[] {
+  const tables = (ids: number[]): LookupHistoryEntry["tables"] =>
+    ids
+      .map((id) => db.tables.get(id))
+      .filter((t): t is NonNullable<typeof t> => !!t)
+      .map((t) => ({ id: t.id, code: t.code }))
+  const entries: LookupHistoryEntry[] = [
+    ...[...db.reservations.values()]
+      .filter((r) => r.customerId === customerId)
+      .map((r) => {
+        const hold = activeReservationHold(db, r.id)
+        return {
+          kind: "RESERVATION" as const,
+          id: r.id,
+          businessDate: r.businessDate as BusinessDate,
+          occurredAt: r.expectedAt,
+          tables: tables(hold ? holdTableIds(db, hold.id) : r.visitId ? visitTableIds(db, r.visitId) : []),
+        }
+      }),
+    ...[...db.visits.values()]
+      .filter((v) => v.customerId === customerId && v.endReason !== "ENTRY_ERROR")
+      .map((v) => ({
+        kind: "VISIT" as const,
+        id: v.id,
+        businessDate: v.businessDate as BusinessDate,
+        occurredAt: v.startedAt,
+        tables: tables(visitTableIds(db, v.id)),
+      })),
+  ]
+  return entries.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || b.id - a.id)
 }
 
 /* ---------------- operations ---------------- */
