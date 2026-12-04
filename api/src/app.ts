@@ -17,6 +17,7 @@ import { settingsRouter, venueSettingsRouter } from './modules/venues/venue-sett
 import { healthRouter } from './routes/health.route.js'
 import { receptionRouter } from './modules/reception/guest-count.route.js'
 import { customerHistoryRouter } from './modules/visits/customer-history.route.js'
+import { receptionistCustomerLookupRouter } from './modules/visits/receptionist-customer-lookup.route.js'
 import { waiterMenuRouter } from './modules/menu/menu.route.js'
 import { waiterOrderRouter } from './modules/orders/order.route.js'
 import { orderCancellationRouter } from './modules/orders/order-cancellation.route.js'
@@ -48,6 +49,9 @@ app.use('/api/v1/waitlist', waitlistRouter)
 app.use('/api/v1/settings', settingsRouter)
 app.use('/api/v1/venues', venueSettingsRouter)
 app.use('/api/v1/reception', receptionRouter)
+// NA-52: tra cứu khách của Lễ tân. Đường dẫn tiếng Việt khớp cổng /letan của
+// web; phân quyền nằm trong router, không ở đường dẫn.
+app.use('/api/v1/le-tan', receptionistCustomerLookupRouter)
 app.use('/api/v1/waiter', waiterMenuRouter)
 app.use('/api/v1/waiter', waiterOrderRouter)
 app.use('/api/v1/orders', orderCancellationRouter)

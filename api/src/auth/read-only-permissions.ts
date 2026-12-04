@@ -13,6 +13,8 @@
 export const READ_ONLY_ADMIN_PERMISSIONS: readonly string[] = [
   'customer.view_masked',
   'customer.phone.reveal',
+  // NA-52: tra cứu khách là thuần đọc, nên Admin Read-Only vẫn giữ.
+  'customer.directory.lookup',
   'booking.phone.reveal',
   'audit.read',
   'report.read',
