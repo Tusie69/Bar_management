@@ -24,6 +24,7 @@ const GUEST_PHONE_LAST3 = '789'
 function claim(overrides: Partial<FloorClaimProjection> = {}): FloorClaimProjection {
   return {
     kind: 'VISIT',
+    sessionNo: 1,
     reservationId: 4242,
     visitId: 9001,
     waitlistEntryId: null,
@@ -89,6 +90,20 @@ function table(overrides: Partial<FloorTableProjection> = {}): FloorTableProject
     arrivalTime: null,
     minutesLate: 0,
     claim: tableClaim,
+    sessions: tableClaim === null
+      ? []
+      : [{
+          sessionNo: tableClaim.sessionNo,
+          kind: tableClaim.kind,
+          displayState: 'IN_USE',
+          arrivalPhase: null,
+          guestName: tableClaim.guestName,
+          partySize: tableClaim.partySize,
+          arrivalTime: tableClaim.startsAt,
+          reservationId: tableClaim.reservationId,
+          visitId: tableClaim.visitId,
+          holdId: tableClaim.holdId,
+        }],
     groupId: null,
     groupDisplayCode: null,
     groupMemberTableIds: [],

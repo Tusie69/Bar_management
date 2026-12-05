@@ -20,6 +20,7 @@ import {
   type DailyBookingTextInput,
   type DailyBookingTextItem,
 } from '../src/modules/bookings/booking-export.js'
+import { venueLayout } from './support/export-layout.js'
 
 const metadata: BookingExportMetadata = {
   bossTable: false,
@@ -40,7 +41,7 @@ function booking(id: number, expectedAt: string, partySize: number, status: Dail
     sourceCode: 'HOTLINE',
     socialPlatform: null,
     honorific: null,
-    tables: [{ code: `A${id}`, zoneCode: 'A', zoneName: 'Khu A', groupId: null }],
+    tableCodes: [`A${id}`],
     metadata,
   }
 }
@@ -48,6 +49,8 @@ function booking(id: number, expectedAt: string, partySize: number, status: Dail
 function input(bookings: DailyBookingTextItem[]): DailyBookingTextInput {
   return {
     businessDate: '2026-10-31',
+    layout: venueLayout(),
+    walkIns: [],
     bookings,
     waitlistCount: 0,
   }

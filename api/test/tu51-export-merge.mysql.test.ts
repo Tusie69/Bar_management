@@ -21,7 +21,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { AuthenticatedActor } from '../src/auth/authenticated-actor.js'
 import { databasePool } from '../src/database/pool.js'
-import { closeBooking, createAndAssignBooking, mergeBookingTables } from '../src/modules/bookings/booking.repository.js'
+import {
+  checkInBooking,
+  closeBooking,
+  createAndAssignBooking,
+  createWalkIn,
+  mergeBookingTables,
+} from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
 import { createLayoutGroup, dissolveLayoutGroup } from '../src/modules/tables/table-layout-group.repository.js'
 import { splitTableGroup } from '../src/modules/tables/table-split.repository.js'
@@ -147,6 +153,59 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
     expect(tableLabels(text)).toEqual(['B3+B4+B5'])
     // Ghép bàn không được làm sai tổng: vẫn một bàn đặt, mười khách.
     expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/10')
+  })
+
+  /**
+   * Feedback 04/12/2026 (a Hưng), triệu chứng 1: "nhóm bàn ở khu B và khu C sau khi đặt bàn
+   * và chuyển sang đang sử dụng thì không hiển thị trên form".
+   *
+   * Dòng bàn giờ sinh từ sơ đồ nên trạng thái booking không thể làm mất dòng nữa — nhưng đây
+   * đúng là chỗ đã hỏng một lần, nên khoá lại trên database thật.
+   */
+  it('cụm ghép vẫn in nguyên khi khách đã check-in và bàn chuyển sang đang sử dụng', async () => {
+    await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    const held = await bookingOn([b3, b4], 'Khach vao ban')
+
+    expect(tableLabels(await exportText())).toEqual(['B3+B4'])
+
+    const checkedIn = await checkInBooking(deviceActor, held.id, held.version, now)
+    expect(checkedIn.status).toBe('CHECKED_IN')
+
+    const text = await exportText()
+    expect(tableLabels(text)).toEqual(['B3+B4'])
+    expect(text).toContain('Khach vao ban')
+    expect(text).toContain('✅')
+  })
+
+  /**
+   * Feedback 04/12/2026: "ngày chưa có booking nào thì form vẫn phải thể hiện quan hệ ghép bàn".
+   */
+  it('ngày chưa có booking nào vẫn in quan hệ ghép của sơ đồ', async () => {
+    await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+
+    const text = await exportText()
+    expect(text).toContain('-B3+B4:')
+    expect(text).not.toContain('-B3:')
+    expect(text).not.toContain('-B4:')
+    // Không có khách thì không có dòng nào mang dữ liệu, nhưng sơ đồ vẫn hiện nguyên.
+    expect(tableLabels(text)).toEqual([])
+  })
+
+  /** Feedback 04/12/2026: khách walk-in đang ngồi mà không có booking vẫn phải có dòng. */
+  it('khách walk-in không có booking vẫn có dòng, và không vào tổng bàn đặt', async () => {
+    await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    await createWalkIn(deviceActor, {
+      guestName: 'Khach vang lai',
+      partySize: 5,
+      businessDate,
+      tableIds: [b3],
+    })
+
+    const text = await exportText()
+    expect(tableLabels(text)).toEqual(['B3+B4'])
+    expect(text).toContain('Khach vang lai 5p')
+    expect(text).toContain('(walk-in)')
+    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
   })
 
   it('cụm CLAIM của booking nhiều bàn KHÔNG sinh ra dấu +', async () => {

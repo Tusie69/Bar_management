@@ -66,7 +66,9 @@ mysqlDescribe('daily export birthday icon', () => {
       isBirthday: true, classification: 'RETURNING',
     }), now)
     const icons = iconsFor(await exportText(), 'Khach quen sinh nhat')
-    expect(icons).toContain('🔥')
+    // Feedback 04/12/2026: khách từng đặt bàn là chữ `O`, không còn emoji 🔥.
+    expect(icons).toContain('O')
+    expect(icons).not.toContain('🔥')
     expect(icons).toContain('🎂')
   })
 

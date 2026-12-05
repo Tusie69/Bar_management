@@ -20,8 +20,8 @@ import {
   type BookingExportMetadata,
   type DailyBookingTextInput,
   type DailyBookingTextItem,
-  type ExportTable,
 } from '../src/modules/bookings/booking-export.js'
+import { barSeatPairs, extraTable, venueLayout } from './support/export-layout.js'
 
 const metadata: BookingExportMetadata = {
   bossTable: false,
@@ -31,23 +31,34 @@ const metadata: BookingExportMetadata = {
   round: null,
 }
 
-function zoneOf(code: string): string {
-  return code.toUpperCase().startsWith('BAR') ? 'BAR' : (code[0]?.toUpperCase() ?? 'A')
+/** Mã bàn của một spec: `'A5'` và `'A5#7'` đều là bàn A5. */
+function codeOf(spec: string): string {
+  return spec.split('#')[0]!
 }
 
-/** `'A5'` là bàn không ghép, `'A5#7'` là bàn đang thuộc cụm ghép số 7. */
-function table(spec: string): ExportTable {
-  const [code, group] = spec.split('#')
-  return {
-    code: code!,
-    zoneCode: zoneOf(code!),
-    zoneName: `Khu ${zoneOf(code!)}`,
-    groupId: group === undefined ? null : Number(group),
+/**
+ * Cụm ghép mà các spec mô tả: `'A5#7'` là bàn A5 đang thuộc cụm số 7.
+ *
+ * Từ feedback 04/12/2026, cụm ghép thuộc **sơ đồ** chứ không thuộc booking, nên spec đi vào
+ * `layout` thay vì vào `tables` của booking.
+ */
+function groupsOf(specs: string[]): Record<string, number> {
+  const groups: Record<string, number> = {}
+  for (const spec of specs) {
+    const [code, group] = spec.split('#')
+    if (group !== undefined) groups[code!.toUpperCase()] = Number(group)
   }
+  return groups
 }
+
+/**
+ * Cụm ghép mà từng booking mô tả qua spec của nó, để `input()` dựng đúng sơ đồ mà câu test muốn
+ * mà không phải viết lại toàn bộ lời gọi.
+ */
+const specGroups = new WeakMap<DailyBookingTextItem, Record<string, number>>()
 
 function booking(id: number, specs: string[], options: Partial<DailyBookingTextItem> = {}): DailyBookingTextItem {
-  return {
+  const item: DailyBookingTextItem = {
     id,
     guestName: `Khách ${id}`,
     partySize: 2,
@@ -57,14 +68,32 @@ function booking(id: number, specs: string[], options: Partial<DailyBookingTextI
     sourceCode: 'HOTLINE',
     socialPlatform: null,
     honorific: null,
-    tables: specs.map(table),
+    tableCodes: specs.map(codeOf),
     metadata,
     ...options,
   }
+  specGroups.set(item, groupsOf(specs))
+  return item
 }
 
-function input(bookings: DailyBookingTextItem[], options: Partial<DailyBookingTextInput> = {}): DailyBookingTextInput {
-  return { businessDate: '2026-11-28', bookings, waitlistCount: 0, ...options }
+/**
+ * Sơ đồ mặc định là sơ đồ thật, cộng các cụm ghép mà `specs` của booking mô tả.
+ * Truyền `layout` tường minh khi test cần một sơ đồ khác.
+ */
+function input(
+  bookings: DailyBookingTextItem[],
+  options: Partial<DailyBookingTextInput> & { groups?: Record<string, number> } = {},
+): DailyBookingTextInput {
+  const { groups, ...rest } = options
+  const fromSpecs = Object.assign({}, ...bookings.map((item) => specGroups.get(item) ?? {})) as Record<string, number>
+  return {
+    businessDate: '2026-11-28',
+    layout: venueLayout({ ...barSeatPairs(), ...fromSpecs, ...groups }),
+    walkIns: [],
+    bookings,
+    waitlistCount: 0,
+    ...rest,
+  }
 }
 
 /** Các dòng bàn có dữ liệu booking, theo đúng thứ tự xuất hiện trong text. */
@@ -98,7 +127,7 @@ describe('TU-51 §4.1 thứ tự bàn Khu A', () => {
     const text = formatDailyBookingText(input([
       booking(1, ['A11']), booking(2, ['A1']), booking(3, ['A7']),
       booking(4, ['A10']), booking(5, ['A12']), booking(6, ['A0']),
-    ]))
+    ], { layout: [...venueLayout(barSeatPairs()), extraTable('A11', 'A'), extraTable('A12', 'A')] }))
     expect(tableLabels(text)).toEqual(['A0', 'A10', 'A1', 'A7', 'A11', 'A12'])
   })
 
@@ -150,8 +179,9 @@ describe('TU-51 §4.3 dấu + chỉ dành cho cụm ghép đang hoạt động',
 
   it('một booking vừa có cụm ghép vừa có bàn đơn: cụm một dòng, bàn đơn dòng riêng', () => {
     const text = formatDailyBookingText(input([booking(1, ['A1#11', 'A2#11', 'A5'])]))
-    // Cụm ghép không vừa ô cố định nào nên in ở các dòng cuối khu, sau các ô cố định.
-    expect(tableLabels(text)).toEqual(['A5', 'A1+A2'])
+    // Feedback 04/12/2026: cụm ghép in ĐÚNG VỊ TRÍ của bàn đầu cụm, không còn bị dồn xuống cuối
+    // khu. Dồn xuống cuối chính là lý do a Hưng thấy "cụm ghép khu B, C bị mất" khi soi theo mẫu.
+    expect(tableLabels(text)).toEqual(['A1+A2', 'A5'])
     expect(filledRows(text).every((line) => line.includes('Khách 1'))).toBe(true)
   })
 
@@ -212,7 +242,10 @@ describe('TU-51 §4.5 §4.6 nhãn khách và các số tự tính', () => {
     ]))
     expect(text).toContain('Bàn khách từng đặt bàn O: 1')
     expect(text).toContain('Bàn khách chưa từng đặt bàn N: 1')
-    expect(text).toContain('🔥Khách từng đặt bàn')
+    // Feedback 04/12/2026: trên dòng bàn và trong chú giải, ký hiệu là chữ `O` / `N`, không còn emoji.
+    expect(text).toContain('O Khách từng đặt bàn')
+    expect(text).toContain('N Khách chưa từng đặt')
+    expect(text).not.toContain('🔥')
     expect(text).not.toContain('Bàn khách quen O')
     expect(text).not.toContain('Bàn khách mới N')
   })
@@ -232,7 +265,7 @@ describe('TU-51 §4.5 §4.6 nhãn khách và các số tự tính', () => {
     expect(split).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/8')
   })
 
-  it('bỏ qua booking huỷ và no-show khi tính tổng, đếm khách đã đến theo CHECKED_IN', () => {
+  it('bỏ qua booking huỷ và no-show khi tính tổng, và không đếm khách đã đến', () => {
     const text = formatDailyBookingText(input([
       booking(1, ['A1'], { partySize: 4, status: 'CHECKED_IN' }),
       booking(2, ['A2'], { partySize: 3 }),
@@ -240,7 +273,9 @@ describe('TU-51 §4.5 §4.6 nhãn khách và các số tự tính', () => {
       booking(4, ['A4'], { partySize: 5, status: 'NO_SHOW' }),
     ]))
     expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 2/7')
-    expect(text).toContain('Tổng khách đã đến: 4')
+    // Feedback 04/12/2026: `Tổng khách đã đến` là ô trống — Lễ tân tự đếm khách trong quán.
+    expect(text).toContain('Tổng khách đã đến:\n\n')
+    expect(text).not.toMatch(/Tổng khách đã đến: *\d/)
   })
 })
 
@@ -278,7 +313,8 @@ describe('TU-51 §5 kiểm tra đầu ra text', () => {
       booking(4, ['A5', 'A6'], { partySize: 4 }),
       booking(5, ['B3#13', 'B4#13'], { partySize: 5 }),
     ], { waitlistCount: 2 }))
-    expect(tableLabels(text)).toEqual(['A0', 'A10', 'A5', 'A6', 'A1+A2', 'B3+B4'])
+    // Cụm A1+A2 nằm ở chỗ A1 trong mẫu, trước A5 và A6 — không còn ở cuối khu A.
+    expect(tableLabels(text)).toEqual(['A0', 'A10', 'A1+A2', 'A5', 'A6', 'B3+B4'])
     expect(text).toContain('-BC (Bàn Chờ +2):')
     expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 5/20')
   })

@@ -41,6 +41,7 @@ import type {
   ReceptionGuestCountValues,
   ReportQuery,
   ReservationView,
+  SessionNo,
   SessionUser,
   TableTurnQuery,
   TableTurnsParams,
@@ -727,6 +728,8 @@ export class MockGamApi implements GamApi, DemoControls {
       partySize?: number
       ignore?: (a: MockAllocation) => boolean
       overrideReason?: string
+      /** Phiên đang đặt. Thiếu nghĩa là "lệnh không theo phiên": mọi chỗ giữ đều chặn. */
+      sessionNo?: SessionNo
     },
   ) {
     if (tableIds.length === 0) this.fail("Chọn ít nhất một bàn.")
@@ -744,6 +747,9 @@ export class MockGamApi implements GamApi, DemoControls {
       const blocking = blockingAllocations(this.db, id, o.bd, o.bd === businessDateOf(this.now))
         .filter((a) => !o.ignore?.(a))
         .filter((a) => blocksAt(this.db, a, o.at))
+        // Feedback 04/12/2026: chỗ giữ của PHIÊN KHÁC không chặn phiên đang đặt. Khi lệnh không
+        // nói phiên nào (chuyển bàn, xếp khách chờ…) thì giữ nguyên luật cũ: mọi chỗ giữ đều chặn.
+        .filter((a) => o.sessionNo === undefined || (a.sessionNo ?? 1) === o.sessionNo)
       if (blocking.length > 0) {
         const by = this.actorText(this.lastTouch("allocations", blocking[0].id))
         const policy =
@@ -783,6 +789,8 @@ export class MockGamApi implements GamApi, DemoControls {
       startsAt: Date
       bd: BusinessDate
       holdStart?: Date
+      /** Phiên 1/2/3 của bàn (feedback 04/12/2026). Thiếu thì là phiên 1. */
+      sessionNo?: SessionNo
     },
   ) {
     const v = this.venue
@@ -801,6 +809,7 @@ export class MockGamApi implements GamApi, DemoControls {
       startsAt: p.startsAt,
       plannedUntil,
       businessDate: p.bd,
+      sessionNo: p.sessionNo ?? 1,
       releasedAt: null,
       releasedByUserId: null,
       releaseReason: null,
@@ -928,6 +937,8 @@ export class MockGamApi implements GamApi, DemoControls {
         startsAt: this.now,
         bd: r.businessDate,
         holdStart: r.expectedAt,
+        // Phiên đi theo booking, không theo bàn.
+        sessionNo: r.sessionNo ?? 1,
       }),
     )
     return hold
@@ -1265,9 +1276,9 @@ export class MockGamApi implements GamApi, DemoControls {
     return catalog(this.db)
   }
 
-  async getAvailability(at: Date, partySize: number) {
+  async getAvailability(at: Date, partySize: number, sessionNo: SessionNo = 1) {
     await this.latency("q")
-    return availability(this.db, this.now, at, partySize)
+    return availability(this.db, this.now, at, partySize, sessionNo)
   }
 
   async getShiftOverview() {
@@ -1355,14 +1366,37 @@ export class MockGamApi implements GamApi, DemoControls {
       [...this.db.groups.values()].find(
         (group) => group.dissolvedAt === null && (group.layoutTableIds ?? []).includes(tableId),
       )?.id ?? null
-    const tableInfo = (table: (typeof cat.tables)[number]) => ({
+    const codeOf = (tableId: number) => this.db.tables.get(tableId)?.code ?? null
+    // Feedback 04/12/2026: mọi dòng trong text sinh từ sơ đồ bàn, nên mock gửi cả sơ đồ lên
+    // formatter — kể cả ngày chưa có booking nào.
+    const layout = cat.tables.map((table) => ({
       code: table.code,
       zoneCode: table.zoneCode,
       zoneName: cat.zones.find((zone) => zone.id === table.zoneId)?.name ?? table.zoneCode,
+      barSeat: table.kind === "BAR_SEAT" ? table.seqNo : null,
       groupId: activeGroupId(table.id),
-    })
+    }))
+    // Khách walk-in = visit đang mở mà không reservation nào trỏ tới.
+    const bookedVisitIds = new Set(
+      [...this.db.reservations.values()].map((row) => row.visitId).filter((id): id is number => id !== null),
+    )
+    const walkIns = [...this.db.visits.values()]
+      .filter((visit) => visit.endedAt === null && !bookedVisitIds.has(visit.id))
+      .filter((visit) => visit.businessDate === bd || visit.businessDate < bd)
+      .map((visit) => ({
+        id: visit.id,
+        guestName: visit.contactName ?? "Khách Walk-in",
+        partySize: visit.guestCount,
+        startedAt: visit.startedAt,
+        tableCodes: visitTableIds(this.db, visit.id)
+          .map(codeOf)
+          .filter((code): code is string => code !== null),
+      }))
+      .filter((item) => item.tableCodes.length > 0)
     return formatDailyBookingText({
       businessDate: bd,
+      layout,
+      walkIns,
       bookings: reservations.map((row) => ({
         id: row.id,
         guestName: row.displayName,
@@ -1373,13 +1407,13 @@ export class MockGamApi implements GamApi, DemoControls {
         sourceCode: row.sourceCode,
         socialPlatform: row.socialPlatform ?? null,
         honorific: row.honorific ?? null,
-        tables: cat.tables.filter((table) => row.tableIds.includes(table.id)).map(tableInfo),
-        // Round has no persisted field yet; the other flags come from the reservation.
+        tableCodes: cat.tables.filter((table) => row.tableIds.includes(table.id)).map((table) => table.code),
         metadata: {
           bossTable: row.iconKeys?.includes("star") ?? false,
           designated: row.iconKeys?.includes("pin") ?? false,
           birthday: row.isBirthday,
-          round: null,
+          // Phiên 1 không in ký hiệu, nên chỉ phiên 2/3 mới thành `round`.
+          round: row.sessionNo === 2 ? 2 : row.sessionNo === 3 ? 3 : null,
           returningCustomer: row.classification === "RETURNING" ? true : row.classification === "NEW" ? false : null,
         },
       })),
@@ -1454,11 +1488,7 @@ export class MockGamApi implements GamApi, DemoControls {
     const matched = [...this.db.customers.values()]
       .filter((c) => c.status === "ACTIVE")
       .filter((c) =>
-        byLast3
-          ? c.phoneLast3 === digits
-          : byFullPhone
-            ? c.phoneE164 === e164
-            : !!c.nameSearch?.includes(folded),
+        byLast3 ? c.phoneLast3 === digits : byFullPhone ? c.phoneE164 === e164 : !!c.nameSearch?.includes(folded),
       )
       .map((c) => lookupCustomer(this.db, c))
       .sort((a, b) => (b.lastVisitAt?.getTime() ?? 0) - (a.lastVisitAt?.getTime() ?? 0) || b.id - a.id)
@@ -1559,6 +1589,7 @@ export class MockGamApi implements GamApi, DemoControls {
             partySize: input.partySize,
             expectedAt: input.expectedAt,
             businessDate: bd,
+            sessionNo: input.sessionNo ?? 1,
             customerClassification: input.classification ?? "UNCLASSIFIED",
             guestType:
               input.guestType ??
@@ -1589,6 +1620,7 @@ export class MockGamApi implements GamApi, DemoControls {
               bd,
               at: input.expectedAt,
               partySize: input.partySize,
+              sessionNo: input.sessionNo ?? 1,
               overrideReason: input.overrideReason,
             })
             this.createHoldForReservation(tx, r, tableIds)
@@ -1690,6 +1722,7 @@ export class MockGamApi implements GamApi, DemoControls {
           partySize: r.partySize,
           ignore: (a) => !!hold && a.holdId === hold.id,
           overrideReason,
+          sessionNo: r.sessionNo ?? 1,
         })
         if (hold) {
           const old = activeAllocations(this.db).filter((a) => a.holdId === hold.id)
@@ -1709,6 +1742,7 @@ export class MockGamApi implements GamApi, DemoControls {
               startsAt: this.now,
               bd: r.businessDate,
               holdStart: r.expectedAt,
+              sessionNo: r.sessionNo ?? 1,
             }),
           )
         } else {
@@ -1978,6 +2012,8 @@ export class MockGamApi implements GamApi, DemoControls {
           at: this.now,
           ignore: (a) => !!hold && a.holdId === hold.id,
           overrideReason: input.overrideReason,
+          // Check-in phiên này không bị chỗ giữ của phiên khác trên cùng bàn chặn.
+          sessionNo: r.sessionNo ?? 1,
         })
         const v = tx.insert("visits", {
           organizationId: ORG_ID,
@@ -1998,7 +2034,7 @@ export class MockGamApi implements GamApi, DemoControls {
           createdByUserId: this.session.id,
           createdAt: this.now,
         })
-        this.convertHold(tx, hold, v.id, target, sameTables, bd)
+        this.convertHold(tx, hold, v.id, target, sameTables, bd, r.sessionNo ?? 1)
         const row = tx.edit("reservations", r.id)
         row.status = "CHECKED_IN"
         row.visitId = v.id
@@ -2018,6 +2054,8 @@ export class MockGamApi implements GamApi, DemoControls {
     target: number[],
     sameTables: boolean,
     bd: BusinessDate,
+    /** Phiên của khách đang ngồi xuống; khách vãng lai luôn phiên 1. */
+    sessionNo: SessionNo = 1,
   ) {
     let groupId: number | null = null
     if (hold) {
@@ -2036,7 +2074,7 @@ export class MockGamApi implements GamApi, DemoControls {
     }
     if (!groupId && target.length > 1) groupId = this.layoutGroupFor(target) ?? this.newGroup(tx, bd)
     target.forEach((tableId) =>
-      this.newAllocation(tx, { tableId, kind: "USAGE", visitId, groupId, startsAt: this.now, bd }),
+      this.newAllocation(tx, { tableId, kind: "USAGE", visitId, groupId, startsAt: this.now, bd, sessionNo }),
     )
   }
 
@@ -2390,7 +2428,12 @@ export class MockGamApi implements GamApi, DemoControls {
     return this.commit(
       { action: "TABLES_COMBINED", entityType: entity.col === "visits" ? "visit" : "reservation", undoable: true },
       (tx) => {
-        this.assertClaimable(input.addTableIds, { bd, at, overrideReason: input.overrideReason })
+        this.assertClaimable(input.addTableIds, {
+          bd,
+          at,
+          overrideReason: input.overrideReason,
+          sessionNo: allocs[0].sessionNo ?? 1,
+        })
         let groupId = allocs.find((a) => a.groupId)?.groupId ?? null
         if (!groupId) {
           groupId = this.newGroup(tx, bd)
@@ -2405,6 +2448,7 @@ export class MockGamApi implements GamApi, DemoControls {
               startsAt: this.now,
               bd,
               holdStart: at,
+              sessionNo: a.sessionNo ?? 1,
             })
           })
         }
@@ -2418,6 +2462,7 @@ export class MockGamApi implements GamApi, DemoControls {
             startsAt: this.now,
             bd,
             holdStart: at,
+            sessionNo: allocs[0].sessionNo ?? 1,
           }),
         )
         // KHÔNG cập nhật `layoutTableIds`: máy chủ thật cũng không chèn vào

@@ -1,7 +1,14 @@
 import { STATE_META } from "@/components/status-meta"
 import { formatHonorificName } from "@/domain/booking-identity"
 import { groupCodeFromSymbol, normalizeGroupCode } from "@/domain/group-code"
-import type { FloorGroup, FloorTableState, TableLiveState, TableView } from "@/domain/models"
+import type {
+  FloorGroup,
+  FloorTableState,
+  SessionNo,
+  TableLiveState,
+  TableSessionView,
+  TableView,
+} from "@/domain/models"
 import { FIXTURES, FLOOR_H, FLOOR_W, WAITLIST_MARKER, WALL_BOUNDS, ZONES, type ZoneCode } from "@/domain/venue-layout"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, isPhoneLikeGuestName } from "./bar-guest-rows"
 export { isPhoneLikeGuestName }
@@ -61,6 +68,21 @@ function estimateCellLabelWidth(text: string): number {
   let width = 0
   for (const ch of text) width += estimateCellCharWidth(ch)
   return width
+}
+
+/**
+ * Feedback 04/12/2026 (a Hưng): ô bàn hiện thêm ba số cuối SĐT để Lễ tân phân biệt nhanh hai
+ * khách trùng tên. Dấu `•` nói đây là số đã che, cùng quy ước với `maskedPhone` ở các bảng khác,
+ * nhưng ngắn hơn vì ô bàn chỉ rộng 40–56px.
+ *
+ * Đuôi số đi ở **dòng phụ** của ô, cạnh giờ đến. Thêm nó vào dòng tên thì không đủ chỗ: ngay
+ * một tên ngắn như "Mr Tùng" cũng bị cắt còn "Mr…", tức mất đúng thứ Lễ tân cần đọc.
+ *
+ * Chỉ nhận đúng ba chữ số; mọi giá trị khác trả về chuỗi rỗng, nên sơ đồ không bao giờ in
+ * một phần số điện thoại thật hay rác dữ liệu.
+ */
+export function formatCellPhoneLast3(last3?: string | null): string {
+  return typeof last3 === "string" && /^\d{3}$/.test(last3) ? `•${last3}` : ""
 }
 
 /**
@@ -1368,4 +1390,67 @@ export function findNearestTableInHitArea(
     }
   }
   return best?.table ?? null
+}
+
+/**
+ * Feedback 04/12/2026 (a Hưng), phiên 1/2/3: ô bàn chỉ in được MỘT phiên, nên khi
+ * Lễ tân đang xem phiên này mà một phiên khác sắp tới thì ô phải tự nói ra —
+ * **nửa nền vàng** (màu "Sắp tới"), không thay đổi gì phần chữ của phiên đang hiện.
+ *
+ * "Sắp tới" lấy luôn `state === "upcoming"` của từng phiên, tức ngưỡng
+ * `upcoming_warning_minutes` của quán do máy chủ tính; ô bàn không tự đặt ngưỡng
+ * riêng, nên nền vàng của phiên khác và màu vàng của chính ô luôn cùng một mốc giờ.
+ *
+ * Trả về số phiên đến sớm nhất trong các phiên khác đang "sắp tới"; không có thì `null`.
+ */
+export function upcomingOtherSession(
+  sessions: readonly TableSessionView[] | null | undefined,
+  shownSessionNo?: SessionNo | null,
+): SessionNo | null {
+  const others = (sessions ?? []).filter((s) => s.sessionNo !== shownSessionNo && s.state === "upcoming")
+  if (others.length === 0) return null
+  const sorted = [...others].sort((l, r) => l.arrivalAt.getTime() - r.arrivalAt.getTime() || l.sessionNo - r.sessionNo)
+  return sorted[0].sessionNo
+}
+
+export const SESSION_NUMBERS: readonly SessionNo[] = [1, 2, 3]
+
+export interface SessionChoice {
+  sessionNo: SessionNo
+  /** Trạng thái phiên này trên các bàn đang chọn; `null` khi chưa ai giữ. */
+  state: TableLiveState | null
+  /** Nhãn đọc được cho Lễ tân: "Trống", "Đã đặt", "Tới muộn"… */
+  label: string
+  /** Không chọn được vì một bàn đang chọn đã có khách ở đúng phiên này. */
+  disabled: boolean
+}
+
+/**
+ * Ba nút phiên 1/2/3 trong form đặt bàn (feedback 04/12/2026).
+ *
+ * Một bàn nhận được NHIỀU phiên, nhưng mỗi phiên chỉ một khách: ràng buộc
+ * `uq_alloc_one_open_claim (venue, business_date, table, session_no)` ở máy chủ.
+ * Nên nút bị tắt khi một bàn đang chọn đã có người ở đúng phiên đó, và nhãn nói
+ * ra trạng thái của họ ("Đã đặt", "Tới muộn", "Đã tới") để Lễ tân không phải
+ * bấm thử rồi nhận lỗi 409.
+ *
+ * Chưa chọn bàn nào thì cả ba phiên đều chọn được: lúc ấy chưa có gì để chặn.
+ * Nhiều bàn thì lấy trạng thái của bàn đầu tiên có người ở phiên ấy — ghép bàn
+ * mà một bàn đã kín phiên là cả cụm không đặt được phiên đó.
+ */
+export function sessionChoices(
+  sessionsByTable: readonly (readonly TableSessionView[] | null | undefined)[],
+): SessionChoice[] {
+  return SESSION_NUMBERS.map((sessionNo) => {
+    const taken = sessionsByTable
+      .flatMap((sessions) => sessions ?? [])
+      .find((session) => session.sessionNo === sessionNo)
+    const state = taken?.state ?? null
+    return {
+      sessionNo,
+      state,
+      label: state ? STATE_META[state].label : "Trống",
+      disabled: state !== null,
+    }
+  })
 }

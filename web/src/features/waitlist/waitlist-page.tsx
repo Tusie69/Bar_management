@@ -83,7 +83,7 @@ import { cn } from "@/lib/utils"
 import { api, isApiError } from "@/services"
 import { useCan, useSession } from "@/state/session"
 import { useUi } from "@/state/ui"
-import { assignWaitlistTables } from "./assign-waitlist"
+import { assignWaitlistTables, defaultSeatMode, type WaitlistSeatMode } from "./assign-waitlist"
 import { useHeldOrderActions } from "../mobile/actions"
 import { ExtendHoldDialog, GuestCountDialog } from "../floor/floor-dialogs"
 import { useFloorModel, type FloorModel } from "../floor/use-floor-model"
@@ -93,6 +93,31 @@ const CANCEL_REASONS = (Object.keys(CLOSE_REASON_LABEL) as ReservationCloseReaso
   value: v,
   label: CLOSE_REASON_LABEL[v],
 }))
+
+/**
+ * Feedback 04/12/2026: hai lựa chọn khi xếp khách từ bàn chờ vào sơ đồ.
+ *
+ * Thứ tự có ý: Walk-in đứng trước vì đó là việc thường ngày, và cũng là hành vi cũ.
+ */
+const WAITLIST_SEAT_CHOICES: Array<{
+  mode: WaitlistSeatMode
+  label: string
+  pickTitle: string
+  confirmLabel: string
+}> = [
+  { mode: "walk-in", label: "Mở Walk-in", pickTitle: "Mở Walk-in cho", confirmLabel: "Xác nhận mở bàn" },
+  { mode: "booking", label: "Đặt bàn", pickTitle: "Đặt bàn cho", confirmLabel: "Xác nhận đặt bàn" },
+]
+
+/**
+ * Khách đặt trước — và mọi mục chờ ở adapter `mock` — vẫn một nút chuyển bàn như trước.
+ *
+ * Adapter `mock` không đi qua `seatWaitlist` nên không phân biệt được hai nhánh; bày hai nút làm
+ * cùng một việc thì sai hơn là bày một.
+ */
+const WAITLIST_TRANSFER_ONLY: typeof WAITLIST_SEAT_CHOICES = [
+  { mode: "booking", label: "Chuyển bàn", pickTitle: "Chuyển vào bàn cho", confirmLabel: "Xác nhận chuyển bàn" },
+]
 
 const ACTIVE = ["WAITING", "CONTACTING", "OFFERED", "HOLD_ACTIVE"]
 
@@ -677,34 +702,45 @@ function EntryCard({
                 <PhoneCall /> {e.status === "CONTACTING" ? "Đang có người liên hệ" : "Nhận liên hệ"}
               </GuardedButton>
             )}
-            {onLeaveToFloor && e.status === "WAITING" ? (
-              <GuardedButton
-                permission={api.mode === "http" ? "table.assign" : "waitlist.claim"}
-                disabled={pending || (api.mode === "http" && e.kind === "WALK_IN" && !canOpenWalkIn)}
-                onClick={() => {
-                  const expected = e.kind === "ADVANCE_RESERVATION" ? e.reservationExpectedAt : null
-                  onLeaveToFloor()
-                  startPick({
-                    intent: expected ? "assign" : "seat-waitlist",
-                    title: `Chuyển ${e.displayName} vào bàn`,
-                    hint: `Chạm bàn trống cho ${e.partySize || 1} khách rồi xác nhận.`,
-                    multi: true,
-                    confirmLabel: e.kind === "WALK_IN" ? "Xác nhận mở bàn" : "Xác nhận chuyển bàn",
-                    ...(expected
-                      ? {
-                          targetDate: e.businessDate,
-                          targetTime: fmtTime(expected),
-                          targetExpectedAt: expected,
-                          targetParty: e.partySize || 1,
-                        }
-                      : {}),
-                    onConfirm: async (ids) => !!(await run((o) => assignWaitlistTables(e, ids, o))),
-                  })
-                }}
-              >
-                <Armchair /> Chuyển bàn
-              </GuardedButton>
-            ) : null}
+            {onLeaveToFloor && e.status === "WAITING"
+              ? /**
+                 * Feedback 04/12/2026 (a Hưng): từ bàn chờ, Lễ tân chọn **Mở Walk-in** hay **Đặt bàn**.
+                 * Khách gọi trước ca được xếp tạm bàn chờ, khi xếp lịch thì phải tính là đặt trước.
+                 * Mục chờ đặt trước vốn đã là booking nên vẫn chỉ có một nút như cũ.
+                 */
+                (e.kind === "WALK_IN" && api.mode === "http" ? WAITLIST_SEAT_CHOICES : WAITLIST_TRANSFER_ONLY).map((choice) => (
+                  <GuardedButton
+                    key={choice.mode}
+                    permission={api.mode === "http" ? "table.assign" : "waitlist.claim"}
+                    variant={choice.mode === "booking" && e.kind === "WALK_IN" ? "outline" : undefined}
+                    disabled={
+                      pending || (api.mode === "http" && choice.mode === "walk-in" && e.kind === "WALK_IN" && !canOpenWalkIn)
+                    }
+                    onClick={() => {
+                      const expected = e.kind === "ADVANCE_RESERVATION" ? e.reservationExpectedAt : null
+                      onLeaveToFloor()
+                      startPick({
+                        intent: expected || choice.mode === "booking" ? "assign" : "seat-waitlist",
+                        title: `${choice.pickTitle} ${e.displayName}`,
+                        hint: `Chạm bàn trống cho ${e.partySize || 1} khách rồi xác nhận.`,
+                        multi: true,
+                        confirmLabel: choice.confirmLabel,
+                        ...(expected
+                          ? {
+                              targetDate: e.businessDate,
+                              targetTime: fmtTime(expected),
+                              targetExpectedAt: expected,
+                              targetParty: e.partySize || 1,
+                            }
+                          : {}),
+                        onConfirm: async (ids) => !!(await run((o) => assignWaitlistTables(e, ids, o, choice.mode))),
+                      })
+                    }}
+                  >
+                    <Armchair /> {choice.label}
+                  </GuardedButton>
+                ))
+              : null}
             <GuardedButton
               permission="table.assign"
               variant={api.mode === "http" && !onLeaveToFloor ? "default" : "outline"}
@@ -1230,7 +1266,13 @@ function SeatBody({ entry: e, model, presetTable, close }: EntryDialogProps & { 
   const [tables, setTables] = useState<number[]>(presetTable ? [presetTable] : [])
   const storedParty = e.partySize || 1
   const canOpenWalkIn = useCan("visit.walkin")
-  const arrived = api.mode === "http" && e.kind === "WALK_IN"
+  /**
+   * Feedback 04/12/2026 (a Hưng): mục chờ Walk-in được chọn **Mở Walk-in** hay **Đặt bàn**.
+   * Mặc định giữ nguyên hành vi cũ; mục chờ đặt trước không có lựa chọn này.
+   */
+  const canChooseMode = api.mode === "http" && e.kind === "WALK_IN"
+  const [mode, setMode] = useState<WaitlistSeatMode>(defaultSeatMode(e))
+  const arrived = canChooseMode && mode === "walk-in"
   return (
     <>
       <DialogHeader>
@@ -1244,6 +1286,30 @@ function SeatBody({ entry: e, model, presetTable, close }: EntryDialogProps & { 
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-4">
+        {canChooseMode ? (
+          <div className="grid gap-1.5 py-1">
+            <Label>Xếp khách thành</Label>
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Kiểu xếp khách từ bàn chờ">
+              {WAITLIST_SEAT_CHOICES.map((choice) => (
+                <Button
+                  key={choice.mode}
+                  type="button"
+                  variant={mode === choice.mode ? "default" : "outline"}
+                  aria-pressed={mode === choice.mode}
+                  disabled={choice.mode === "walk-in" && !canOpenWalkIn}
+                  onClick={() => setMode(choice.mode)}
+                >
+                  {choice.label}
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {mode === "walk-in"
+                ? "Khách đang ở quán: mở lượt khách ngay."
+                : "Tính là khách đặt trước: hệ thống tạo booking và giữ bàn, giờ hẹn lấy theo lúc xếp nên sửa lại trong booking nếu cần."}
+            </p>
+          </div>
+        ) : null}
         <div className="grid gap-1.5 py-1">
           <Label>Số khách</Label>
           <div className="flex items-center justify-between rounded-xl border bg-surface-2 px-3.5 py-2.5 text-sm">
@@ -1273,7 +1339,7 @@ function SeatBody({ entry: e, model, presetTable, close }: EntryDialogProps & { 
             if (r) close()
           }}
         >
-          {arrived ? "Xác nhận mở bàn" : "Xác nhận giữ bàn"}
+          {arrived ? "Xác nhận mở bàn" : canChooseMode ? "Xác nhận đặt bàn" : "Xác nhận giữ bàn"}
         </Button>
       </DialogFooter>
     </>

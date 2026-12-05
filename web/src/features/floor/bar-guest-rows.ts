@@ -23,6 +23,13 @@ export interface BarGuestRow {
   seatedTime: string | null
   partySize: number
   guestName: string
+  /**
+   * Feedback 04/12/2026 (a Hưng): ba số cuối SĐT, để Lễ tân phân biệt hai khách trùng tên.
+   *
+   * `null` khi không có số, và cũng `null` khi tên khách bị che — đi theo đúng điều kiện của
+   * `guestName`, nên view read-only của Admin không thấy đuôi số ở dòng đã che tên.
+   */
+  phoneLast3: string | null
   state: TableLiveState
   icons: BarGuestRowIcons
 }
@@ -374,6 +381,10 @@ export function buildBarGuestRows(
         ? ""
         : formatBarGuestName(item.claim.displayName)
     const icons = extractBarGuestIcons(item.claim)
+    // Feedback 04/12/2026: đuôi số chỉ đi cùng tên khách, và chỉ trên màn của Lễ tân. `maskPhoneNames`
+    // là projection read-only của Admin, nơi đã chốt chỉ xem tên (ADM-02/ADM-05).
+    const phoneLast3 =
+      guestName && !maskPhoneNames && /^\d{3}$/.test(item.claim.phoneLast3 ?? "") ? item.claim.phoneLast3 : null
 
     rows.push({
       bookingKey: item.bookingKey,
@@ -383,6 +394,7 @@ export function buildBarGuestRows(
       seatedTime,
       partySize,
       guestName,
+      phoneLast3,
       state: item.state,
       icons,
     })

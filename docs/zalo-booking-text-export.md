@@ -18,14 +18,61 @@ gọi Clipboard API và chỉ báo thành công sau khi trình duyệt hoàn t�
 - TU-51: `Bàn Out` và `Bàn Huỷ` là **ô trống** cho Lễ tân tự điền. Formatter không in số nào ở hai mục đó, kể cả 0,
   và query không còn đọc bàn `OUT_OF_SERVICE`.
 - Booking active là `BOOKED` hoặc `CHECKED_IN`. Tổng booking/khách đặt loại booking hủy và no-show.
-- `Tổng khách đã đến` là tổng `party_size` của booking `CHECKED_IN`.
+- Feedback 04/12/2026 (a Hưng): `Tổng khách đã đến` cũng thành **ô trống**. Formatter không cộng `party_size` của booking
+  `CHECKED_IN` nữa vì Lễ tân tự đếm khách trong quán; ba ô tự điền hiện tại là hai mốc 21:30 và ô này.
 - TU-51: `Khách vào trước 21:30` và `Khách vào sau 21:30` cũng là **ô trống**. Không còn cộng `party_size` theo
   `expected_at`; mốc 21:30 chỉ còn là nhãn.
 - O/N đếm theo booking, không theo allocation: `RETURNING` vào O, `NEW` vào N, còn `UNCLASSIFIED` được báo riêng.
   Booking nhiều bàn chỉ được đếm một lần, và một booking có nhiều cụm bàn cũng chỉ là một bàn đặt.
-- TU-51: nhãn đổi thành `Bàn khách từng đặt bàn O` và `Bàn khách chưa từng đặt bàn N`; chú giải 🔥 thành
-  `Khách từng đặt bàn`. Cách xác định RETURNING/NEW không đổi — vẫn do Lễ tân chọn trên form.
-- Formatter dùng allowlist. Không truy vấn hoặc xuất SĐT, ba số cuối, ciphertext, HMAC, ghi chú hay customer ID.
+- TU-51: nhãn đổi thành `Bàn khách từng đặt bàn O` và `Bàn khách chưa từng đặt bàn N`. Cách xác định
+  RETURNING/NEW không đổi — vẫn do Lễ tân chọn trên form.
+- Feedback 04/12/2026: trên từng dòng bàn, ký hiệu khách là **chữ** chứ không còn emoji: `O` cho khách đã từng
+  đặt bàn (`RETURNING`), `N` cho khách chưa từng (`NEW`). `UNCLASSIFIED` vẫn không in gì. Chú giải thành
+  `O Khách từng đặt bàn` và `N Khách chưa từng đặt`; emoji 🔥 bỏ hẳn.
+
+## Text đi từ sơ đồ bàn (feedback 04/12/2026)
+
+Yêu cầu của a Hưng: "Lễ tân tách bàn, ghép bàn, đặt bàn hay mở walk-in rồi bấm Xuất text thì
+text phải ra đúng như sơ đồ". Trước đây text đi **từ booking**: query bắt đầu ở `reservations`
+rồi suy ra dòng bàn từ allocation của booking. Vì vậy form không bao giờ đồng bộ được với sơ đồ.
+
+Giờ text đi **từ sơ đồ**:
+
+- **Nguồn dòng** là `dining_tables` của venue, join `zones`, cộng cụm `LAYOUT` chưa tách. Không
+  lọc theo ngày, không lọc theo booking. Mỗi cụm đang hiệu lực là một dòng nối bằng `+`; bàn
+  không ghép là một dòng riêng.
+- **Thứ tự trong khu** theo vị trí của bàn đầu cụm. Cụm `A1+A2` in ở chỗ `A1` trong mẫu, không
+  còn bị dồn xuống cuối khu — chính chỗ dồn này làm a Hưng thấy "nhóm bàn khu B, C bị mất".
+- **Booking và lượt khách được gắn lên dòng**, không sinh ra dòng. Nhiều khách trên một dòng thì
+  ngăn bằng ` / `, xếp trái sang phải theo giờ đến.
+- **Ghế quầy** theo cụm ghép thật như mọi khu khác. `1+2`, `3+4`… không còn là danh sách cứng
+  trong formatter mà là trạng thái ghép trên sơ đồ; Lễ tân ghép `2+3` thì text in `2+3`.
+- **Khách walk-in** (visit mở, không có reservation) cũng có dòng, in `(walk-in) ✅`. Walk-in
+  không phải booking nên không vào `Tổng bàn đặt / Tổng khách đặt`.
+- **Ngày hoàn toàn trống** vẫn in đủ sơ đồ và đủ quan hệ ghép, chỉ là mọi dòng đều là ô trống.
+
+Bốn triệu chứng cũ được khoá bằng test: `api/test/export-from-floor-layout.test.ts` cho
+formatter, `api/test/tu51-export-merge.mysql.test.ts` cho database thật.
+
+Mock của web (`web/src/services/mock/booking-export.ts`) là bản port của cùng formatter, và mock
+`server.ts` gửi lên cả sơ đồ lẫn danh sách walk-in. Bản xuất thật qua HTTP vẫn luôn do server sinh;
+mock chỉ phục vụ dev và test.
+
+Hai nửa sofa `B11`/`B12` vẫn in là `B1` (và `B21`/`B22` là `B2`) vì đó là **một vị trí vật lý**,
+không phải ghép bàn — chúng không tách rời nhau được nên không phụ thuộc cụm nào.
+
+## Phiên 1/2/3 trên một dòng bàn (feedback 04/12/2026)
+
+Một bàn nhận tối đa ba phiên khách trong một tối. Trong text, các phiên của cùng một dòng bàn nằm
+**trên chính dòng đó**, ngăn bằng ` / `, xếp trái sang phải **theo giờ khách báo sẽ đến** — số phiên
+không quyết định thứ tự, vì 1/2/3 chỉ là nhãn: nhả phiên 1 thì phiên 2 vẫn là phiên 2.
+
+Phiên 2 in `2️⃣`, phiên 3 in `3️⃣`, **phiên 1 không in ký hiệu nào**: hầu hết các dòng chỉ có một
+phiên, nếu in `1️⃣` khắp nơi thì ký hiệu mất hết tác dụng báo hiệu.
+
+Nguồn là `reservations.session_no` (migration `0052_booking_sessions.sql`). Database bảo đảm hai
+việc: hai booking **cùng số phiên** trên cùng bàn/ngày bị chặn (`uq_alloc_one_open_claim` gồm cả
+`session_no`), và một bàn chỉ **một phiên đang sử dụng** (`uq_alloc_one_active_usage`).
 
 ## Bàn ghép trong text (TU-51)
 
@@ -49,8 +96,8 @@ từ nó đúng là "suy luận các bàn ghép chỉ vì chúng cùng booking".
 `table_group_members` là bảng append-only: Tách bàn chỉ đặt `left_at`, không xoá dòng. Lịch sử ghép vì vậy vẫn nằm
 trong database nhưng không bao giờ sinh ra dấu `+` — có test integration trên MySQL thật cho đúng điểm này.
 
-Hai nửa sofa `B11`/`B12` vẫn in là `B1` (và `B21`/`B22` là `B2`), các ghế quầy trong cùng một ô vẫn in theo ô cố
-định `1+2`, `3+4`… Đó là **vị trí vật lý** của mẫu text, không phải ghép bàn, nên chúng không phụ thuộc cụm nào.
+Từ feedback 04/12/2026, ghế quầy KHÔNG còn in theo ô cố định `1+2`, `3+4`… nữa: chúng theo đúng cụm ghép trên sơ
+đồ như mọi khu khác. Hai nửa sofa `B11`/`B12` thì vẫn in là `B1` (và `B21`/`B22` là `B2`) — xem mục trên.
 
 Cụm ghép không làm sai `Tổng bàn đặt`: số đó đếm booking, không đếm bàn vật lý và không đếm cụm. Một booking ngồi
 hai bàn vẫn là một bàn đặt dù hiển thị thành một dòng ghép hay hai dòng rời.
@@ -60,11 +107,12 @@ hai bàn vẫn là một bàn đặt dù hiển thị thành một dòng ghép h
 | Emoji | Ý nghĩa | Nguồn hiện tại |
 | --- | --- | --- |
 | ⭐️ | Bàn sếp | Formatter hỗ trợ; backend chưa có metadata chính thức nên production không tự gắn |
-| 🔥 | Khách quen | `reservations.customer_classification = RETURNING` do lễ tân chọn thủ công |
+| `O` | Khách từng đặt bàn | `reservations.customer_classification = RETURNING` do lễ tân chọn thủ công |
+| `N` | Khách chưa từng đặt bàn | `reservations.customer_classification = NEW` do lễ tân chọn thủ công |
 | 📌 | Chỉ định | Formatter hỗ trợ; backend chưa có metadata chính thức nên production không tự gắn |
 | 🎂 | Sinh nhật | Formatter hỗ trợ; backend chưa có metadata chính thức nên production không tự gắn |
 | ✅ | Đã tới | `reservations.status = CHECKED_IN` |
-| 1️⃣ / 2️⃣ | Lượt 1 / 2 | Formatter hỗ trợ; backend chưa có metadata chính thức nên production không tự gắn |
+| 2️⃣ / 3️⃣ | Bàn đặt phiên 2 / phiên 3 | `reservations.session_no` (migration 0052). Phiên 1 **không in gì**, để ngày thường nhìn y như cũ |
 
 Không suy diễn emoji từ tên khách, ghi chú, số lần booking hoặc nhân viên tạo.
 

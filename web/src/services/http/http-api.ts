@@ -310,9 +310,9 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       (await get<{ guestCount: ReceptionGuestCount }>(`/reception/guest-counts?date=${date}`)).guestCount,
     updateReceptionGuestCount: async (input) =>
       (await put<{ guestCount: ReceptionGuestCount }>("/reception/guest-counts", input)).guestCount,
-    getAvailability: async (at, party) => {
+    getAvailability: async (at, party, sessionNo) => {
       const data = await snapshot(at)
-      return deriveAvailability(at, party, data.floor, data.bookings, data.catalog)
+      return deriveAvailability(at, party, data.floor, data.bookings, data.catalog, sessionNo ?? 1)
     },
     getShiftOverview: async () => {
       const now = clock.now()
@@ -342,6 +342,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         ...(input.honorific ? { honorific: input.honorific } : {}),
         note: input.note,
         ...(input.phone === undefined ? {} : { phoneNumber: input.phone }),
+        ...(input.sessionNo === undefined ? {} : { sessionNo: input.sessionNo }),
       }
       const capacity = capacityConfirmation(input)
       const created = input.tableIds?.length

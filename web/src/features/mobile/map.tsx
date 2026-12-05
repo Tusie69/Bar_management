@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import type { ReservationView, TableLiveState, TableView } from "@/domain/models"
+import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import type { ZoneCode } from "@/domain/venue-layout"
 import { useAvailability } from "@/hooks/use-data"
 import {
@@ -962,6 +962,7 @@ export function TableSheet({
             ) : null}
           </div>
         ) : null}
+        <OtherSessions sessions={fs?.sessions} shownSessionNo={c?.sessionNo} />
         {info ? <span className="text-[13px] leading-relaxed text-pretty text-[var(--text-muted)]">{info}</span> : null}
         <LayoutActions model={m.model} tableId={activeId} />
         {actions.length || t ? (
@@ -1014,5 +1015,37 @@ export function TableSheet({
         />
       ) : null}
     </>
+  )
+}
+
+/**
+ * Các phiên KHÁC của bàn (feedback 04/12/2026) — bản cho điện thoại, giống hệt khối
+ * cùng tên trong `table-detail.tsx`. Ô bàn và phần thao tác chỉ nói về MỘT phiên
+ * (phiên đang sử dụng, hoặc phiên đến sớm nhất), nên nếu không liệt kê ra đây thì
+ * khách của phiên còn lại biến mất khỏi màn hình bàn.
+ *
+ * Chỉ ĐỌC: mỗi phiên là một booking riêng, check-in hay huỷ vẫn làm ở sổ booking.
+ */
+function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionView[]; shownSessionNo?: SessionNo }) {
+  const others = (sessions ?? []).filter((session) => session.sessionNo !== shownSessionNo)
+  if (others.length === 0) return null
+  return (
+    <section className="flex flex-col gap-1.5" aria-label="Phiên khác của bàn">
+      <span className="text-[13px] font-medium text-tx-2">Phiên khác trong tối nay</span>
+      {[...others]
+        .sort((left, right) => left.sessionNo - right.sessionNo)
+        .map((session) => (
+          <div
+            key={session.sessionNo}
+            className="flex items-center gap-2 rounded-xl border border-border/75 bg-surface-2/80 px-3 py-2 text-[13px]"
+          >
+            <span className="tnum shrink-0 rounded-md border px-1.5 font-semibold">{session.sessionNo}</span>
+            <span className="min-w-0 flex-1 truncate font-medium text-tx-strong">{session.displayName}</span>
+            <span className="tnum shrink-0 text-[var(--text-muted)]">
+              {session.partySize} khách · {fmtTime(session.arrivalAt)}
+            </span>
+          </div>
+        ))}
+    </section>
   )
 }

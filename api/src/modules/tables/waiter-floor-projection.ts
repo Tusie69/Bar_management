@@ -105,6 +105,11 @@ export interface WaiterFloorTable {
   groupDisplayCode: string | null
   groupMemberTableIds: number[]
   claim: WaiterFloorClaim | null
+  /**
+   * Feedback 04/12/2026: phiên 1/2/3 là lịch đặt bàn, nên sơ đồ Phục vụ không mang phiên nào —
+   * LUÔN rỗng. Trường vẫn ở lại vì adapter dùng chung của web đọc nó, đúng như `flags`.
+   */
+  sessions: never[]
   /* Hai trường dưới giữ hình dạng hợp đồng chung mà adapter của web đọc, với
    * giá trị trung tính. `arrivalPhase` và `arrivalTime` là lịch đặt bàn —
    * chúng KHÔNG còn mang dữ liệu thật ở đây. */
@@ -208,6 +213,7 @@ export function toWaiterFloorProjection(
         groupDisplayCode: table.groupDisplayCode,
         groupMemberTableIds: [...table.groupMemberTableIds],
         claim,
+        sessions: [],
         arrivalPhase: null,
         arrivalTime: null,
         minutesLate: 0,
@@ -280,6 +286,7 @@ export const WAITER_FORBIDDEN_KEYS: readonly string[] = [
  * — một trường lặng lẽ quay lại mang giá trị thật sẽ làm test đỏ.
  */
 export const WAITER_NEUTRAL_KEYS: readonly { key: string; value: unknown }[] = [
+  { key: 'sessions', value: [] },
   { key: 'arrivalPhase', value: null },
   { key: 'arrivalTime', value: null },
   { key: 'minutesLate', value: 0 },

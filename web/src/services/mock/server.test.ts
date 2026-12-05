@@ -918,6 +918,8 @@ describe("MockGamApi", () => {
             state: "free",
             staleFromPreviousDay: false,
             claim: null,
+            // Feedback 04/12/2026: bàn trống thì không có phiên nào.
+            sessions: [],
             claimOwner: null,
             seatedTurnCount: 0,
           })),

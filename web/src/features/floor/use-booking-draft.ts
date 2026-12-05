@@ -19,7 +19,10 @@ export function useBookingDraft(model: FloorModel) {
   const date = bookingDraft?.date
   const time = bookingDraft?.time
   const at = useMemo(() => (date && time ? atBusinessTime(date, time) : null), [date, time])
-  const availability = useAvailability(at, draft?.party ?? 2)
+  // Phiên 1/2/3: availability đi theo phiên của bản nháp, nên bàn đã đặt phiên 1
+  // vẫn hiện trống khi Lễ tân đang đặt phiên 2. Máy chủ chặn trùng theo cùng
+  // (bàn, ngày, phiên), không theo bàn nữa.
+  const availability = useAvailability(at, draft?.party ?? 2, bookingDraft?.sessionNo ?? 1)
   const snapshot = availability.isPlaceholderData || availability.isError ? undefined : availability.data
   const availabilityMap = useMemo(() => new Map((snapshot?.tables ?? []).map((t) => [t.tableId, t])), [snapshot])
   // keepPreviousData would otherwise show the old date's answer as if it were this one.

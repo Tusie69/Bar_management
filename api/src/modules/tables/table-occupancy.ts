@@ -48,7 +48,26 @@ export interface OccupancyConflict extends RowDataPacket {
   table_id: number
   kind: 'HOLD' | 'USAGE'
   business_date: Date | string
+  session_no: number
 }
+
+/**
+ * Feedback 04/12/2026 (a Hưng) — phiên 1/2/3 trên cùng một bàn.
+ *
+ * Số phiên của lệnh đang chạy. `undefined` nghĩa là "lệnh không theo phiên": mọi chỗ giữ
+ * đều chặn, đúng như hành vi trước khi có phiên — các đường chuyển bàn, tách bàn, xếp khách
+ * chờ vẫn dùng nghĩa đó, nên thêm phiên không nới lỏng chúng một cách im lặng.
+ *
+ * Có số phiên thì luật là:
+ *   - `intent: 'USAGE'` (cho khách vào bàn ngay): MỌI allocation USAGE chưa nhả đều chặn, bất
+ *     kể phiên nào — "một bàn chỉ một phiên đang sử dụng", và `uq_alloc_one_active_usage`
+ *     cũng không cho phép khác đi;
+ *   - chỗ giữ HOLD chỉ chặn khi CÙNG số phiên, nên Lễ tân đặt được phiên 2 trên bàn đã có
+ *     phiên 1 — đúng yêu cầu;
+ *   - `intent: 'HOLD'` (chỉ lên kế hoạch cho một ngày): một USAGE chỉ chặn khi cùng số phiên,
+ *     vì khách đang ngồi ở phiên 1 không cản việc đặt trước phiên 2.
+ */
+export type SessionNo = 1 | 2 | 3
 
 /**
  * Locks and returns the allocations that block `tableIds` on `businessDate`.
@@ -67,6 +86,7 @@ export async function lockOccupancyConflicts(
   businessDate: string,
   excludeAllocationIds: number[] = [],
   now: Date = applicationNow(),
+  sessionNo?: SessionNo,
 ): Promise<OccupancyConflict[]> {
   if (!tableIds.length) return []
   // TU-38: mốc cắt ca đọc từ venue (có cache), không phải hằng số 05:00.
@@ -77,23 +97,26 @@ export async function lockOccupancyConflicts(
     : ''
   // Seating now: any unreleased USAGE blocks. Planning a day: only a USAGE this
   // date would actually carry, which is how the floor projection reads it.
+  // Chỉ lệnh có số phiên mới được lọc theo phiên; không có thì giữ nguyên nghĩa cũ.
+  const sameSession = sessionNo === undefined ? '' : ' AND a.session_no = ?'
+  const sessionValue = sessionNo === undefined ? [] : [sessionNo]
   const usageClause = intent === 'USAGE'
     ? "a.kind = 'USAGE'"
-    : "(a.kind = 'USAGE' AND a.business_date <= ? AND (? <= ? OR a.business_date = ?))"
+    : `(a.kind = 'USAGE' AND a.business_date <= ? AND (? <= ? OR a.business_date = ?)${sameSession})`
   const usageValues = intent === 'USAGE'
     ? []
-    : [businessDate, businessDate, currentBusinessDate, businessDate]
+    : [businessDate, businessDate, currentBusinessDate, businessDate, ...sessionValue]
   const [rows] = await connection.execute<OccupancyConflict[]>(
-    `SELECT a.id, a.table_id, a.kind, a.business_date
+    `SELECT a.id, a.table_id, a.kind, a.business_date, a.session_no
      FROM table_allocations AS a
      WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
        AND a.table_id IN (${tablePlaceholders})
-       AND (${usageClause} OR (a.kind = 'HOLD' AND a.business_date = ?))${exclusion}
+       AND (${usageClause} OR (a.kind = 'HOLD' AND a.business_date = ?${sameSession}))${exclusion}
      ORDER BY a.table_id, a.id
      FOR UPDATE`,
     [
       actor.organizationId, actor.venueId, ...tableIds,
-      ...usageValues, businessDate,
+      ...usageValues, businessDate, ...sessionValue,
       ...excludeAllocationIds,
     ],
   )

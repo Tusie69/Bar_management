@@ -27,7 +27,7 @@ import {
   type SocialPlatform,
 } from './booking-flags.js'
 import { protectPhoneNumber, revealPhoneNumber, type PhoneKeyRing, type ProtectedPhone } from './phone-security.js'
-import { lockOccupancyConflicts } from '../tables/table-occupancy.js'
+import { lockOccupancyConflicts, type SessionNo } from '../tables/table-occupancy.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
 import { resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
 import {
@@ -68,6 +68,8 @@ export interface BookingView {
   autoNoShowDue: boolean
   lateConfirmedAt: string | null
   canCall: boolean
+  /** Feedback 04/12/2026: phiên 1/2/3 của bàn. Dữ liệu cũ đọc ra 1. */
+  sessionNo: SessionNo
 }
 
 export interface BookingSourceView {
@@ -115,6 +117,7 @@ interface BookingRow extends RowDataPacket {
   late_warning_minutes: number
   no_show_warning_minutes: number
   late_confirmed_at: Date | string | null
+  session_no: number
 }
 
 function isoDateTime(value: Date | string): string {
@@ -161,6 +164,7 @@ function toBooking(row: BookingRow, now = applicationNow()): BookingView {
     version: row.version,
     lateConfirmedAt: row.late_confirmed_at === null ? null : isoDateTime(row.late_confirmed_at),
     canCall: canCallBooking({ hasPhone: row.phone_last3 !== null }),
+    sessionNo: (Number(row.session_no) || 1) as SessionNo,
     ...timing,
   }
 }
@@ -171,7 +175,7 @@ const bookingSelect = `SELECT
   COALESCE(r.phone_last3, c.phone_last3) AS phone_last3, r.party_size, r.expected_at, r.business_date,
   r.customer_classification, r.guest_type, r.is_birthday, r.status,
   r.is_boss_table, r.is_designated, r.social_platform, r.honorific,
-  bs.name AS source_name, bs.code AS source_code, r.note, r.version, r.late_confirmed_at,
+  bs.name AS source_name, bs.code AS source_code, r.note, r.version, r.late_confirmed_at, r.session_no,
   v.upcoming_warning_minutes, v.late_warning_minutes, v.no_show_warning_minutes,
   GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.id SEPARATOR ',') AS table_codes
 FROM reservations AS r
@@ -286,6 +290,13 @@ export interface CreateBookingInput {
   honorific?: Honorific | null
   /** Ignored unless sourceCode is SOCIAL. */
   socialPlatform?: SocialPlatform | null
+  /**
+   * Feedback 04/12/2026: phiên 1/2/3 của bàn trong ngày. Thiếu thì là phiên 1.
+   *
+   * Số này là NHÃN, không phải thứ tự đến: phiên 2 được phép đến trước phiên 1, và nhả phiên 1
+   * không làm phiên 2 đổi số.
+   */
+  sessionNo?: SessionNo
 }
 
 export interface CreateAndAssignBookingInput extends CreateBookingInput {
@@ -419,8 +430,8 @@ export async function createBooking(
          phone_ciphertext, phone_key_id, phone_hmac, phone_hmac_key_id, phone_last3,
          source_id, party_size, expected_at, business_date, customer_classification,
          guest_type, is_birthday, is_boss_table, is_designated, social_platform, honorific,
-         note, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         note, session_no, created_by_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
@@ -440,6 +451,7 @@ export async function createBooking(
         resolveSocialPlatform(input.sourceCode, input.socialPlatform),
         input.honorific ?? null,
         input.note ?? null,
+        input.sessionNo ?? 1,
         actor.userId,
       ],
     )
@@ -487,8 +499,10 @@ export async function createAndAssignBooking(
       tables: tables.map((table) => ({ code: table.code, capacity: Number(table.capacity) })),
       confirmed: input.capacityOverrideConfirmed,
     })
+    const sessionNo: SessionNo = input.sessionNo ?? 1
+    // Chỉ chỗ giữ CÙNG số phiên mới chặn: đó là điều cho phép đặt phiên 2 trên bàn đã có phiên 1.
     const conflicts = await lockOccupancyConflicts(
-      connection, actor, 'HOLD', tableIds, schedule.businessDate, [], now,
+      connection, actor, 'HOLD', tableIds, schedule.businessDate, [], now, sessionNo,
     )
     if (conflicts.length) {
       throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một hoặc nhiều bàn đã được giữ hoặc đang sử dụng.')
@@ -503,8 +517,8 @@ export async function createAndAssignBooking(
          phone_ciphertext, phone_key_id, phone_hmac, phone_hmac_key_id, phone_last3,
          source_id, party_size, expected_at, business_date, customer_classification,
          guest_type, is_birthday, is_boss_table, is_designated, social_platform, honorific,
-         note, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         note, session_no, created_by_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
@@ -524,6 +538,7 @@ export async function createAndAssignBooking(
         resolveSocialPlatform(input.sourceCode, input.socialPlatform),
         input.honorific ?? null,
         input.note ?? null,
+        input.sessionNo ?? 1,
         actor.userId,
       ],
     )
@@ -542,8 +557,9 @@ export async function createAndAssignBooking(
     for (const tableId of tableIds) {
       const [allocation] = await connection.execute<ResultSetHeader>(
         `INSERT INTO table_allocations
-          (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date, created_by_user_id)
-         VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?)`,
+          (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date,
+           session_no, created_by_user_id)
+         VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?, ?)`,
         [
           actor.organizationId,
           actor.venueId,
@@ -552,6 +568,7 @@ export async function createAndAssignBooking(
           group?.id ?? null,
           schedule.mysqlExpectedAt,
           schedule.businessDate,
+          sessionNo,
           actor.userId,
         ],
       )
@@ -609,6 +626,7 @@ interface LockedReservation extends RowDataPacket {
   source_id: number
   note: string | null
   phone_hmac: Buffer | null
+  session_no: number
 }
 
 async function lockReservation(
@@ -620,7 +638,8 @@ async function lockReservation(
   const [rows] = await connection.execute<LockedReservation[]>(
     `SELECT id, organization_id, venue_id, status, version, expected_at, business_date,
        customer_classification, guest_type, is_birthday, is_boss_table, is_designated,
-       social_platform, honorific, customer_id, contact_name, party_size, source_id, note, phone_hmac
+       social_platform, honorific, customer_id, contact_name, party_size, source_id, note, phone_hmac,
+       session_no
      FROM reservations
      WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
     [actor.organizationId, actor.venueId, id],
@@ -1290,8 +1309,10 @@ export async function assignBookingTables(
     }
     await releaseActiveHold(connection, actor, id, previousAllocations.length ? 'MOVED' : 'HOLD_RELEASED')
     await dissolveUnusedGroups(connection, actor, previousAllocations.map((allocation) => allocation.group_id))
+    // Phiên của booking đi theo booking, Lễ tân không chọn lại khi gán bàn.
+    const sessionNo = Number(reservation.session_no) as SessionNo
     const conflicts = await lockOccupancyConflicts(
-      connection, actor, 'HOLD', uniqueTableIds, dateOnly(reservation.business_date),
+      connection, actor, 'HOLD', uniqueTableIds, dateOnly(reservation.business_date), [], undefined, sessionNo,
     )
     if (conflicts.length)
       throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một hoặc nhiều bàn đã được giữ hoặc đang sử dụng.')
@@ -1310,8 +1331,9 @@ export async function assignBookingTables(
     for (const tableId of requestedTableIds) {
       const [allocationResult] = await connection.execute<ResultSetHeader>(
         `INSERT INTO table_allocations
-          (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date, created_by_user_id)
-         VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?)`,
+          (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date,
+           session_no, created_by_user_id)
+         VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?, ?)`,
         [
           actor.organizationId,
           actor.venueId,
@@ -1320,6 +1342,7 @@ export async function assignBookingTables(
           group?.id ?? null,
           reservation.expected_at,
           dateOnly(reservation.business_date),
+          sessionNo,
           actor.userId,
         ],
       )
@@ -1434,10 +1457,12 @@ export async function mergeBookingTables(
     for (const tableId of additions) {
       await connection.execute(
         `INSERT INTO table_allocations
-          (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date, created_by_user_id)
-         VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?)`,
+          (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date,
+           session_no, created_by_user_id)
+         VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?, ?)`,
         [actor.organizationId, actor.venueId, tableId, allocations[0]!.hold_id, group.id,
-          reservation.expected_at, dateOnly(reservation.business_date), actor.userId],
+          reservation.expected_at, dateOnly(reservation.business_date),
+          Number(reservation.session_no), actor.userId],
       )
     }
     await connection.execute(
@@ -1591,8 +1616,8 @@ export async function checkInBooking(
     if (reservation.status !== 'BOOKED')
       throw new AppError(409, 'BOOKING_NOT_CHECKIN', 'Chỉ đặt bàn đang chờ mới được check-in.')
     assertCheckInBusinessDate(dateOnly(reservation.business_date), now, await getVenueShift(actor, connection))
-    const [allocationRows] = await connection.execute<(RowDataPacket & { table_id: number; hold_id: number; group_id: number | null })[]>(
-      `SELECT a.table_id, a.hold_id, a.group_id FROM table_allocations AS a
+    const [allocationRows] = await connection.execute<(RowDataPacket & { table_id: number; hold_id: number; group_id: number | null; session_no: number })[]>(
+      `SELECT a.table_id, a.hold_id, a.group_id, a.session_no FROM table_allocations AS a
        JOIN table_holds AS h ON h.venue_id = a.venue_id AND h.id = a.hold_id
        WHERE h.venue_id = ? AND h.reservation_id = ? AND h.status = 'ACTIVE' AND a.released_at IS NULL FOR UPDATE`,
       [actor.venueId, id],
@@ -1644,8 +1669,9 @@ export async function checkInBooking(
     for (const allocation of allocationRows) {
       await connection.execute(
         `INSERT INTO table_allocations
-          (organization_id, venue_id, table_id, kind, visit_id, group_id, starts_at, business_date, created_by_user_id)
-         VALUES (?, ?, ?, 'USAGE', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+          (organization_id, venue_id, table_id, kind, visit_id, group_id, starts_at, business_date,
+           session_no, created_by_user_id)
+         VALUES (?, ?, ?, 'USAGE', ?, ?, UTC_TIMESTAMP(3), ?, ?, ?)`,
         [
           actor.organizationId,
           actor.venueId,
@@ -1653,6 +1679,8 @@ export async function checkInBooking(
           visitResult.insertId,
           allocation.group_id,
           dateOnly(reservation.business_date),
+          // Phiên đi theo chỗ giữ vừa đổi thành lượt sử dụng, không đánh số lại.
+          Number(allocation.session_no),
           actor.userId,
         ],
       )

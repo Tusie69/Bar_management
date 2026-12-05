@@ -43,6 +43,7 @@ import type {
   ReportResult,
   ReceptionSearchResult,
   ReservationView,
+  SessionNo,
   SessionUser,
   ShiftOverview,
   BookingCallHistoryEntry,
@@ -132,6 +133,13 @@ export interface CreateReservationInput {
   honorific?: "MR" | "MS" | null
   /** FX-04: mã chống trùng của lần mở form; gửi lại cùng mã thì máy chủ trả lại kết quả cũ. */
   idempotencyKey?: string
+  /**
+   * Feedback 04/12/2026: phiên 1/2/3 của bàn. Thiếu thì là phiên 1.
+   *
+   * Chỉ chọn được khi TẠO booking: đổi phiên của booking đã có phải dời cả chỗ giữ bàn nên nó
+   * là thao tác riêng, máy chủ từ chối `sessionNo` trong lệnh sửa.
+   */
+  sessionNo?: SessionNo
 }
 
 export interface UpdateReservationInput {
@@ -566,7 +574,8 @@ export interface GamApi {
   updateReceptionGuestCount(
     input: ReceptionGuestCountValues & { businessDate: BusinessDate; version: number },
   ): Promise<ReceptionGuestCount>
-  getAvailability(at: Date, partySize: number): Promise<AvailabilityResult>
+  /** `sessionNo` (feedback 04/12/2026): tính chỗ trống CHO PHIÊN đó, nên bàn đã có phiên khác vẫn chọn được. */
+  getAvailability(at: Date, partySize: number, sessionNo?: SessionNo): Promise<AvailabilityResult>
   getShiftOverview(): Promise<ShiftOverview>
   listReservations(q: ReservationQuery): Promise<ReservationView[]>
   searchReception(businessDate: BusinessDate, query: { last3?: string; name?: string }): Promise<ReceptionSearchResult>

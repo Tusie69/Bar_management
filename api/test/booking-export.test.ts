@@ -6,6 +6,7 @@ import {
   type DailyBookingTextInput,
   type DailyBookingTextItem,
 } from '../src/modules/bookings/booking-export.js'
+import { barSeatPairs, extraTable, venueLayout } from './support/export-layout.js'
 
 const metadata: BookingExportMetadata = {
   bossTable: false,
@@ -20,7 +21,6 @@ function booking(
   tableCodes: string[],
   options: Partial<DailyBookingTextItem> = {},
 ): DailyBookingTextItem {
-  const zoneCode = tableCodes[0]?.startsWith('BAR') ? 'BAR' : (tableCodes[0]?.[0] ?? 'A')
   return {
     id,
     guestName: `Khách ${id}`,
@@ -31,16 +31,21 @@ function booking(
     sourceCode: 'HOTLINE',
     socialPlatform: null,
     honorific: null,
-    // TU-51: không có cụm ghép đang hoạt động, nên mỗi bàn là một dòng riêng.
-    tables: tableCodes.map((code) => ({ code, zoneCode, zoneName: `Khu ${zoneCode}`, groupId: null })),
+    tableCodes,
     metadata,
     ...options,
   }
 }
 
+/**
+ * Feedback 04/12/2026: dòng trong text sinh từ sơ đồ, nên mọi test đều phải cấp `layout`.
+ * Mặc định lấy sơ đồ thật với các cặp ghế quầy như mẫu Lễ tân đang dùng.
+ */
 function input(bookings: DailyBookingTextItem[], options: Partial<DailyBookingTextInput> = {}): DailyBookingTextInput {
   return {
     businessDate: '2026-10-31',
+    layout: venueLayout(barSeatPairs()),
+    walkIns: [],
     bookings,
     waitlistCount: 0,
     ...options,
@@ -91,7 +96,9 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain('Bàn Out:\n')
     expect(text).toContain('Bàn Huỷ:\n')
     expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/4')
-    expect(text).toContain('Tổng khách đã đến: 4')
+    // Feedback 04/12/2026: `Tổng khách đã đến` là ô trống, không đếm khách ở bàn đang sử dụng nữa.
+    expect(text).toContain('Tổng khách đã đến:\n\n')
+    expect(text).not.toMatch(/Tổng khách đã đến: *\d/)
   })
 
   it('prints only explicit icon metadata and never infers it from names', () => {
@@ -100,9 +107,21 @@ describe('daily Zalo booking text formatter', () => {
     })
     const suspiciousName = booking(2, ['A2'], { guestName: 'Boss khách quen sinh nhật vòng 1' })
     const text = formatDailyBookingText(input([explicit, suspiciousName]))
-    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) ⭐️ 🔥 📌 🎂 2️⃣')
+    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) ⭐️ O 📌 🎂 2️⃣')
     expect(text).toContain('-A2 (sofa): Boss khách quen sinh nhật vòng 1 2p 20h00 (hotline)\n')
     expect(text).not.toContain('(hotline) 1️⃣')
+  })
+
+  it('prints O for a returning guest, N for a new one and nothing when unclassified', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, ['A1'], { metadata: { ...metadata, returningCustomer: true } }),
+      booking(2, ['A2'], { metadata: { ...metadata, returningCustomer: false } }),
+      booking(3, ['A3'], { metadata }),
+    ]))
+    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) O\n')
+    expect(text).toContain('-A2 (sofa): Khách 2 2p 20h00 (hotline) N\n')
+    expect(text).toContain('-A3 (sofa): Khách 3 2p 20h00 (hotline)\n')
+    expect(text).not.toContain('🔥')
   })
 
   it('K5 uses an explicit privacy allowlist and redacts phone-like guest text', () => {
@@ -139,9 +158,13 @@ describe('daily Zalo booking text formatter', () => {
 
   it('does not drop bookings from a catalog zone outside the confirmed fixed list', () => {
     const otherZone = booking(1, ['T1'], {
-      tables: [{ code: 'T1', zoneCode: 'MAIN', zoneName: 'Sảnh chính', groupId: null }],
+      tableCodes: ['T1'],
     })
-    const text = formatDailyBookingText(input([otherZone]))
+    // Feedback 04/12/2026: dòng trong text sinh từ sơ đồ, nên khu ngoài A/B/C/Bar phải có mặt
+    // trong `layout` mới in ra được mục riêng của nó.
+    const text = formatDailyBookingText(input([otherZone], {
+      layout: [...venueLayout(barSeatPairs()), extraTable('T1', 'MAIN', { zoneName: 'Sảnh chính' })],
+    }))
     expect(text).toContain('KHU Sảnh chính')
     expect(text).toContain('T1:')
   })
@@ -166,6 +189,6 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain('_____\nBàn Out:\n\nBàn Huỷ:')
     expect(text.match(/Danh sách bàn đặt 21Gam CN, 1\/11/g)).toHaveLength(2)
     expect(text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
-    expect(text).toContain('⭐️Bàn sếp\n🔥Khách từng đặt bàn\n📌Chỉ định\n🎂Sinh nhật\n✅bàn đã tới')
+    expect(text).toContain('⭐️Bàn sếp\nO Khách từng đặt bàn\nN Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n✅bàn đã tới')
   })
 })

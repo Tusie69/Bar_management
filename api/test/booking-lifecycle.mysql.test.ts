@@ -1555,8 +1555,9 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
     expect(exported.text).toContain('Nguyễn Minh Search')
     // TU-51: T1 và T2 chỉ cùng một booking, không thuộc cụm ghép nào đang hoạt động, nên
     // chúng là hai dòng riêng — dấu `+` dành riêng cho cụm ghép thật trên sơ đồ.
-    expect(exported.text).toContain('-T1: Nguyễn Minh Search 4p 21h00 (hotline) 🔥')
-    expect(exported.text).toContain('-T2: Nguyễn Minh Search 4p 21h00 (hotline) 🔥')
+    // Feedback 04/12/2026: ký hiệu khách từng đặt bàn là chữ `O`, không còn emoji 🔥.
+    expect(exported.text).toContain('-T1: Nguyễn Minh Search 4p 21h00 (hotline) O')
+    expect(exported.text).toContain('-T2: Nguyễn Minh Search 4p 21h00 (hotline) O')
     expect(exported.text).not.toContain('-T1+T2:')
     expect(exported.text).toContain('-BC (Bàn Chờ +2):')
     // TU-51: bốn mục này là ô trống cho Lễ tân tự điền, kể cả khi có bàn OUT và booking huỷ.

@@ -4,6 +4,7 @@
  */
 import { create } from "zustand"
 import { defaultBookingSlot, isBookingSlot } from "@/domain/booking-rules"
+import type { SessionNo } from "@/domain/models"
 import type { ZoneCode } from "@/domain/venue-layout"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { clock } from "@/services"
@@ -70,6 +71,11 @@ export interface QuickDraft {
   time: string
   party: number
   tableIds: number[]
+  /**
+   * Phiên 1/2/3 của bàn (feedback 04/12/2026). Chỉ bản đặt bàn dùng tới; khách
+   * vãng lai luôn vào phiên 1, nên bỏ trống đồng nghĩa phiên 1.
+   */
+  sessionNo?: SessionNo
   toWaitlist?: boolean
   /** "Đổi bàn": the next table tapped replaces the selection instead of joining it. */
   replacing?: boolean
