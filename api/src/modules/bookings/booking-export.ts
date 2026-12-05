@@ -70,9 +70,8 @@ export interface BookingExportMetadata {
   /**
    * Phiên 1/2/3 của bàn (feedback 04/12/2026 — trước đây gọi là "lượt").
    *
-   * `null` nghĩa là KHÔNG in ký hiệu phiên. Query cố ý để `null` cho phiên 1: phiên 1 là mặc
-   * định, in `1️⃣` lên mọi dòng chỉ làm text dày thêm mà không nói gì mới. Ký hiệu chỉ xuất
-   * hiện khi bàn thật sự có phiên 2 hoặc 3.
+   * a Hưng chốt 05/12/2026: in ký hiệu cho CẢ phiên 1 (1️⃣), đúng như chú giải "1️⃣ bàn đặt
+   * phiên 1". `null` chỉ còn cho dữ liệu không mang số phiên.
    */
   round: 1 | 2 | 3 | null
 }
@@ -582,8 +581,8 @@ function normalizeBookings(rows: ExportRow[]): DailyBookingTextItem[] {
             : row.customer_classification === 'NEW' ? false : null,
           designated: Number(row.is_designated) !== 0,
           birthday: Number(row.is_birthday) !== 0,
-          // Phiên 1 không in ký hiệu; chỉ phiên 2 và 3 có.
-          round: Number(row.session_no) === 2 ? 2 : Number(row.session_no) === 3 ? 3 : null,
+          // a Hưng chốt 05/12/2026: phiên 1 cũng in 1️⃣ (trước đây bỏ qua).
+          round: Number(row.session_no) === 1 ? 1 : Number(row.session_no) === 2 ? 2 : Number(row.session_no) === 3 ? 3 : null,
         },
       }
       items.set(item.id, item)

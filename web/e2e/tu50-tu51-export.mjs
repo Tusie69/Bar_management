@@ -325,7 +325,7 @@ try {
     assert.ok(!/21:30: ?\d/.test(copied.text), "hai mốc 21:30 không được kèm số")
     assert.ok(copied.text.includes("Bàn khách từng đặt bàn O: 0"))
     assert.ok(copied.text.includes("Bàn khách chưa từng đặt bàn N: 0"))
-    assert.ok(copied.text.includes("🔥Khách từng đặt bàn"))
+    assert.ok(copied.text.includes("Ⓞ Khách từng đặt bàn"))
     assert.ok(!copied.text.includes("Khách quen"), "nhãn cũ không được còn")
     assert.ok(copied.text.includes("Tổng bàn đặt/ Tổng khách đặt: 3/13"), "tổng phải tự tính theo booking")
     return { requestUrl: copied.requestUrl, businessDateHeader: copied.businessDateHeader }

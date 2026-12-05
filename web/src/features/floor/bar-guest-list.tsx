@@ -279,8 +279,8 @@ export function BarGuestList({
               const activeIcons: { key: string; emoji: string; label: string }[] = []
               if (row.icons.cake) activeIcons.push({ key: "cake", emoji: "🎂", label: "Sinh nhật" })
               if (row.icons.vip) activeIcons.push({ key: "vip", emoji: "⭐", label: "VIP" })
-              if (row.icons.returning) activeIcons.push({ key: "returning", emoji: "🔥", label: "Đã từng đặt bàn" })
-              if (row.icons.newGuest) activeIcons.push({ key: "newGuest", emoji: "🆕", label: "Chưa từng đặt bàn" })
+              if (row.icons.returning) activeIcons.push({ key: "returning", emoji: "Ⓞ", label: "Đã từng đặt bàn" })
+              if (row.icons.newGuest) activeIcons.push({ key: "newGuest", emoji: "Ⓝ", label: "Chưa từng đặt bàn" })
               if (row.icons.pin) activeIcons.push({ key: "pin", emoji: "📌", label: "Chỉ định" })
 
               // Display at most 2 icons + (+N) marker; full list in accessible label
@@ -330,11 +330,24 @@ export function BarGuestList({
                     ) : null}
                     {activeIcons.length > 0 ? (
                       <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-xs leading-none">
-                        {visibleIcons.map((icon) => (
-                          <span key={icon.key} title={icon.label} aria-label={icon.label}>
-                            {icon.emoji}
-                          </span>
-                        ))}
+                        {visibleIcons.map((icon) =>
+                          icon.key === "returning" || icon.key === "newGuest" ? (
+                            // 05/12/2026: Ⓞ/Ⓝ vẽ như huy hiệu trên ô bàn — chữ đậm trong vòng tròn.
+                            <span
+                              key={icon.key}
+                              title={icon.label}
+                              aria-label={icon.label}
+                              data-icon={icon.key}
+                              className="inline-flex size-[15px] items-center justify-center rounded-full border-[1.5px] border-foreground bg-background text-[9px] leading-none font-extrabold text-foreground"
+                            >
+                              {icon.key === "returning" ? "O" : "N"}
+                            </span>
+                          ) : (
+                            <span key={icon.key} title={icon.label} aria-label={icon.label}>
+                              {icon.emoji}
+                            </span>
+                          ),
+                        )}
                         {overflowCount > 0 ? (
                           <span
                             title={overflowLabels}

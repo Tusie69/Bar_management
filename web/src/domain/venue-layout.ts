@@ -117,8 +117,9 @@ const B = (code: string, x: number, y: number, isSpare = false): TableSpec => ({
   zone: "B",
   x,
   y,
-  w: 46,
-  h: 34,
+  // 05/12/2026 (a Hưng): phóng to ~20% (46 x 34 -> 55 x 41), migration 0055.
+  w: 55,
+  h: 41,
   capacity: 4,
   isSpare,
   seating: "none",
@@ -129,8 +130,9 @@ const C = (code: string, x: number, y: number): TableSpec => ({
   zone: "C",
   x,
   y,
-  w: 40,
-  h: 32,
+  // 05/12/2026 (a Hưng): phóng to ~20% (40 x 32 -> 48 x 38), migration 0055.
+  w: 48,
+  h: 38,
   capacity: 4,
   isSpare: false,
   seating: "none",
@@ -149,22 +151,22 @@ export const TABLES: TableSpec[] = [
   { code: "A10", zone: "A", x: 111, y: 627, w: 54, h: 34, capacity: 4, isSpare: true, seating: "none" },
 
   // Khu B: left cluster (B7, B8, B6, B5) and right cluster (B3, B4, B21, B22, B11, B12)
-  B("B7", 63, 147),
-  B("B8", 39, 187, true),
-  B("B6", 89, 187),
-  B("B5", 63, 227),
-  B("B3", 163, 147),
-  B("B4", 163, 203),
-  B("B21", 257, 147),
-  B("B22", 257, 189),
-  B("B11", 257, 231),
-  B("B12", 257, 273),
+  B("B7", 66, 144),
+  B("B8", 37, 191, true),
+  B("B6", 96, 191),
+  B("B5", 66, 238),
+  B("B3", 163, 144),
+  B("B4", 163, 200),
+  B("B21", 257, 127),
+  B("B22", 257, 174),
+  B("B11", 257, 223),
+  B("B12", 257, 270),
 
   // Khu C (C4, C5 normal per HU-32)
-  C("C4", 176, 26),
-  C("C5", 176, 64),
-  C("C1", 220, 26),
-  C("C2", 264, 26),
+  C("C4", 168, 27),
+  C("C5", 168, 71),
+  C("C1", 220, 27),
+  C("C2", 272, 27),
 ]
 
 /**
@@ -209,7 +211,7 @@ export const ZONES: ZoneSpec[] = [
   {
     code: "C",
     name: "Khu C",
-    rects: [[156, 10, 128, 70]],
+    rects: [[144, 8, 152, 82]],
     label: { x: 200, y: 95 },
     // Khu C nhận đặt bàn từ migration 0019; HTTP vẫn dùng cờ do server trả về.
     isBookable: true,
@@ -218,7 +220,7 @@ export const ZONES: ZoneSpec[] = [
   {
     code: "B",
     name: "Khu B",
-    rects: [[16, 130, 264, 160]],
+    rects: [[9, 106, 276, 185]],
     label: { x: 196, y: 263 },
     isBookable: true,
     isWaitingArea: false,

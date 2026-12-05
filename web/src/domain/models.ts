@@ -262,6 +262,11 @@ export interface TableSessionView {
   visitId: number | null
   /** Phiên bản của chỗ giữ, để check-in phiên khác ngay tại ô bàn (chốt 05/12/2026). */
   version: number
+  /**
+   * Chỗ giữ đầy đủ của phiên (feedback 05/12/2026): bấm số phiên thì cửa sổ bàn hiện phiên này
+   * với đủ thao tác. Thiếu ở nguồn cũ — khi đó cửa sổ bàn chỉ mở booking của phiên.
+   */
+  claim?: ClaimView
 }
 
 export interface ClaimView {

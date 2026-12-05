@@ -30,14 +30,20 @@ export interface TableIconMeta {
   key: "star" | "fire" | "pin" | "cake" | "new"
   glyph: string
   label: string
+  /**
+   * 05/12/2026 (a Hưng): Ⓞ/Ⓝ thống nhất với bản Xuất text. Trong huy hiệu tròn ở góc ô, chữ O/N
+   * được vẽ đậm ngay trong vòng tròn của huy hiệu (viền đậm), nên nhìn ra Ⓞ/Ⓝ mà không bị hai vòng
+   * tròn lồng nhau như khi đặt ký tự Ⓞ vào trong một vòng tròn nữa.
+   */
+  badgeLetter?: string
 }
 
 const TABLE_ICON_DEFS: Record<"star" | "fire" | "pin" | "cake" | "new", TableIconMeta> = {
   star: { key: "star", glyph: "⭐", label: "Bàn sếp" },
-  fire: { key: "fire", glyph: "🔥", label: "Đã từng đặt bàn" },
+  fire: { key: "fire", glyph: "Ⓞ", label: "Đã từng đặt bàn", badgeLetter: "O" },
   pin: { key: "pin", glyph: "📌", label: "Chỉ định" },
   cake: { key: "cake", glyph: "🎂", label: "Sinh nhật" },
-  new: { key: "new", glyph: "🆕", label: "Chưa từng đặt bàn" },
+  new: { key: "new", glyph: "Ⓝ", label: "Chưa từng đặt bàn", badgeLetter: "N" },
 }
 
 export interface TableIconsProps {
@@ -121,12 +127,15 @@ export function TableIcons({
         {activeItems.map((item) => (
           <span
             key={item.key}
-            className="inline-flex size-3.5 items-center justify-center rounded-full border border-border bg-background text-[8.5px] leading-none shadow-2xs"
+            className={cn(
+              "inline-flex size-3.5 items-center justify-center rounded-full border bg-background text-[8.5px] leading-none shadow-2xs",
+              item.badgeLetter ? "border-foreground font-extrabold text-foreground" : "border-border",
+            )}
             title={item.label}
             aria-label={item.label}
             data-icon={item.key}
           >
-            {item.glyph}
+            {item.badgeLetter ?? item.glyph}
           </span>
         ))}
       </div>
@@ -156,17 +165,30 @@ export function TableIcons({
             <circle
               r={radius}
               fill="var(--background, #ffffff)"
-              stroke="var(--border-strong, #b4b2a9)"
-              strokeWidth={TABLE_ICON_STROKE}
+              stroke={item.badgeLetter ? "var(--foreground, #1f1f1f)" : "var(--border-strong, #b4b2a9)"}
+              strokeWidth={item.badgeLetter ? TABLE_ICON_STROKE * 1.6 : TABLE_ICON_STROKE}
             />
-            <text
-              y={radius * 0.48}
-              textAnchor="middle"
-              fontSize={radius * 1.36}
-              fontFamily="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif"
-            >
-              {item.glyph}
-            </text>
+            {item.badgeLetter ? (
+              <text
+                y={radius * 0.42}
+                textAnchor="middle"
+                fontSize={radius * 1.22}
+                fontWeight={800}
+                fontFamily="var(--font-sans)"
+                fill="var(--foreground, #1f1f1f)"
+              >
+                {item.badgeLetter}
+              </text>
+            ) : (
+              <text
+                y={radius * 0.48}
+                textAnchor="middle"
+                fontSize={radius * 1.36}
+                fontFamily="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif"
+              >
+                {item.glyph}
+              </text>
+            )}
           </g>
         )
       })}

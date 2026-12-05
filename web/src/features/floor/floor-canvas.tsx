@@ -73,6 +73,7 @@ import {
   otherReservedSessionView,
   type GuestFlag,
 } from "./floor-visual-rules"
+import { resolveReceptionCellLayout } from "./reception-cell-layout"
 import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
@@ -1580,29 +1581,19 @@ const LiveGlyph = memo(function LiveGlyph({
     // nào đang chờ đồ.
     cellSubText = cellTone.short
   } else if (seated) {
-    if (suppressGuestName) {
-      cellSubText = claim?.startsAt ? fmtTime(claim.startsAt) : STATE_META.seated.short
-    } else {
-      // Guest name is rendered via resolveRegularCellLabelLayout (1-line or multi-line).
-      cellSubText = ""
-    }
+    // 05/12/2026 (a Hưng): ô đang có khách cũng ghi giờ vào + 3 số cuối SĐT, như ô đã đặt.
+    cellSubText = claim?.startsAt ? fmtTime(claim.startsAt) : ""
+    preferTimeIcon = Boolean(claim?.startsAt)
   } else if (isBookedState) {
-    // J1 Section 2: Booked, not checked in shows code plus booked time (e.g. 22:30)
-    if (state === "hold" && !claim?.reservationId && !claim?.reservedExpectedAt) {
-      cellSubText = "giữ"
-    } else if (state === "hold_overdue" && !claim?.reservationId && !claim?.reservedExpectedAt) {
-      cellSubText = "quá hạn"
-    } else if (bookedTime) {
+    // J1 Section 2: ô đã đặt ghi giờ hẹn (vd 22:30). Feedback 05/12/2026 (a Hưng): tuyệt đối
+    // không ghi tên trạng thái ("giữ", "quá hạn", "sắp tới"...) — màu ô đã nói điều đó.
+    if (bookedTime) {
       cellSubText = bookedTime
-      preferTimeIcon = t.w >= 54
-    } else {
-      cellSubText = STATE_META[state].short
+      preferTimeIcon = true
     }
-  } else if (isSpare) {
-    cellSubText = t.kind !== "BAR_SEAT" && t.w >= 36 && t.h >= 30 ? "sơ cua" : ""
-  } else if (state === "oos") {
-    cellSubText = "ngưng"
   }
+  // Bàn trống / sơ cua / ngưng phục vụ: chỉ mã bàn. Sơ cua và ngưng phục vụ đọc từ viền đứt và
+  // nền gạch chéo, không ghi chữ trạng thái (feedback 05/12/2026).
 
   /**
    * Feedback 04/12/2026 (a Hưng): ô bàn hiện thêm ba số cuối SĐT ở dòng phụ, cạnh giờ đến — Lễ tân
@@ -1811,7 +1802,8 @@ const LiveGlyph = memo(function LiveGlyph({
   const hh = t.h / 2
   const cornerGeo = getTableCornerGeometry(t.w, t.h, clusterPad)
   const hasStaleMark = Boolean(fs?.staleFromPreviousDay)
-  const cellLayout = resolveRegularCellLabelLayout({
+  const cellLayout = cellTone
+    ? resolveRegularCellLabelLayout({
     table: { code: t.code, w: t.w, h: t.h },
     strokeWidth,
     clusterPad,
@@ -1827,6 +1819,14 @@ const LiveGlyph = memo(function LiveGlyph({
     hasActiveClaim,
     cornerIcons,
   })
+    : resolveReceptionCellLayout({
+        table: { code: t.code, w: t.w, h: t.h },
+        strokeWidth,
+        claim: hasActiveClaim ? claim : null,
+        subText: cellSubText,
+        timeIcon: preferTimeIcon,
+        suppressGuestName,
+      })
   const oosHaloProps =
     state === "oos"
       ? {

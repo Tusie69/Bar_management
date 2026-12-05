@@ -113,7 +113,7 @@ function StatusLegendContent({
             <span className="absolute -top-1.5 -right-1.5 grid size-4 place-items-center rounded-full border border-white/90 bg-black text-[8px] font-bold text-white">
               2
             </span>
-            <span className="absolute -bottom-2 -left-2 text-[11px]">🔥</span>
+            <span className="absolute -bottom-2 -left-2 text-[11px] font-bold">Ⓞ</span>
             <span className="absolute -right-2 -bottom-2 text-[11px]">📌</span>
           </div>
           <ul className="grid flex-1 gap-1 text-xs leading-snug text-muted-foreground">
@@ -141,13 +141,13 @@ function StatusLegendContent({
         <div className="grid grid-cols-2 gap-2 text-muted-foreground">
           <div className="flex items-center gap-1.5">
             <span className="text-base" aria-hidden>
-              🔥
+              Ⓞ
             </span>
             <span>Đã từng đặt bàn</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="text-base" aria-hidden>
-              🆕
+              Ⓝ
             </span>
             <span>Chưa từng đặt bàn</span>
           </div>
@@ -177,6 +177,27 @@ function StatusLegendContent({
             <span>Chỉ định</span>
           </div>
         </div>
+      </div>
+
+      {/* Sessions 1/2/3 (05/12/2026) */}
+      <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
+        <div className="mb-1.5 font-semibold text-foreground">Phiên 1 / 2 / 3 của bàn</div>
+        <div className="mb-1.5 flex items-center gap-1" aria-hidden>
+          <span className="grid size-6 place-items-center rounded-full border-2 border-[var(--st-seated)] bg-[var(--st-seated-tint)] text-[11px] font-bold">
+            1
+          </span>
+          <span className="grid size-6 place-items-center rounded-full border-2 border-[var(--st-upcoming)] bg-[var(--st-upcoming-tint)] text-[11px] font-bold">
+            2
+          </span>
+          <span className="grid size-6 place-items-center rounded-full border-2 border-border bg-background text-[11px] font-bold text-muted-foreground">
+            3
+          </span>
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Một bàn nhận tối đa 3 lượt đặt trong ngày. Số 1/2/3 chỉ để phân biệt, không phải thứ tự vào. Ô tròn cạnh dấu ✕
+          trên cửa sổ bàn có màu theo trạng thái của phiên đó; bấm vào để xem phiên đó, hoặc đặt bàn nếu phiên còn
+          trống. Trong bản Xuất text, phiên ghi là 1️⃣ 2️⃣ 3️⃣.
+        </p>
       </div>
 
       {/* Merge group */}

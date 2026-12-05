@@ -3,7 +3,7 @@
  *
  * Component RIÊNG, không phải một `variant` thứ tư của `StatusLegend`. Chú
  * giải của Lễ tân nói về đặt bàn: đã đặt, sắp tới, tới muộn, và một khối "một
- * ô bàn mang gì" với giờ hẹn, icon 🔥 khách quen, 📌 bàn chỉ định. Phục vụ
+ * ô bàn mang gì" với giờ hẹn, icon Ⓞ khách từng đặt bàn, 📌 bàn chỉ định. Phục vụ
  * không được thấy một chữ nào trong đó, và cách chắc chắn nhất để họ không
  * thấy là những dòng ấy không tồn tại trong cây component này.
  *
