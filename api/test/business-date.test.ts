@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -5,6 +7,7 @@ import {
   getBusinessDate,
   assertCheckInBusinessDate,
   assertCurrentBusinessDate,
+  bookingMinuteStep,
   businessDateAt,
   currentBusinessDate,
   validateBookingSchedule,
@@ -51,12 +54,43 @@ describe('booking business date validation', () => {
     ['23:30', '2026-10-24'],
     ['00:30', '2026-10-25'],
     ['01:00', '2026-10-25'],
+    // 06/12/2026: bước 5 phút, kể cả sau nửa đêm (lỗi "không đặt được từ 0h").
+    ['19:05', '2026-10-24'],
+    ['21:10', '2026-10-24'],
+    ['22:35', '2026-10-24'],
+    ['23:55', '2026-10-24'],
+    ['00:00', '2026-10-25'],
+    ['00:05', '2026-10-25'],
+    ['00:50', '2026-10-25'],
+    ['00:55', '2026-10-25'],
   ])('accepts booking boundary %s', (time, calendarDate) => {
     expect(validateBookingSchedule(`${calendarDate}T${time}:00+07:00`, '2026-10-24', beforeBooking).businessDate)
       .toBe('2026-10-24')
   })
 
-  it.each(['20:17:00', '20:15:01', '20:15:00.001'])('rejects off-grid time %s', (time) => {
+  it('accepts every 5-minute stop from 19:00 to 01:00 and nothing outside it', () => {
+    const accepted: string[] = []
+    for (let m = 0; m < 24 * 60; m += 1) {
+      const hh = String(Math.floor(m / 60)).padStart(2, '0')
+      const mm = String(m % 60).padStart(2, '0')
+      const calendarDate = m < 5 * 60 ? '2026-10-25' : '2026-10-24'
+      try {
+        validateBookingSchedule(`${calendarDate}T${hh}:${mm}:00+07:00`, '2026-10-24', beforeBooking)
+        accepted.push(`${hh}:${mm}`)
+      } catch {
+        // off-step, outside the window or on another business date
+      }
+    }
+    expect(accepted).toHaveLength(73)
+    expect(accepted[0]).toBe('00:00')
+    expect(accepted).toContain('19:00')
+    expect(accepted).toContain('01:00')
+    expect(accepted).not.toContain('01:05')
+    expect(accepted).not.toContain('18:55')
+    expect(accepted.every((t) => Number(t.slice(3)) % 5 === 0)).toBe(true)
+  })
+
+  it.each(['20:17:00', '20:03:00', '00:52:00', '20:15:01', '20:15:00.001'])('rejects off-grid time %s', (time) => {
     expect(() => validateBookingSchedule(`2026-10-24T${time}+07:00`, '2026-10-24', beforeBooking))
       .toThrowError(expect.objectContaining({ code: 'EXPECTED_AT_OFF_SLOT' }))
   })
@@ -330,5 +364,13 @@ describe('TU-50 getBusinessDate', () => {
 
   it('businessDateAt là cùng một hàm, không phải bản sao logic', () => {
     expect(businessDateAt).toBe(getBusinessDate)
+  })
+})
+
+describe('booking minute step parity with the web wheel', () => {
+  it('matches BOOKING_MINUTE_STEP in web/src/domain/booking-rules.ts', () => {
+    // Bug 05/12/2026 "đặt 0h hay trượt": bánh xe web bước 5, máy chủ bước 15. Hai số phải luôn bằng nhau.
+    const web = readFileSync(new URL('../../web/src/domain/booking-rules.ts', import.meta.url), 'utf8')
+    expect(Number(/export const BOOKING_MINUTE_STEP = (\d+)/.exec(web)?.[1])).toBe(bookingMinuteStep)
   })
 })

@@ -48,19 +48,18 @@ describe("Tu contract mock preview", () => {
     },
   )
 
-  // a Luân 05/12/2026: bánh xe về bước 15, mock bám theo máy chủ thật (mốc 00/15/30/45).
-  it.each(["20:00", "20:15", "20:30", "00:15", "01:00"])("accepts the 15-minute slot %s", async (time) => {
+  it.each(["20:00", "20:05", "20:10", "00:05", "01:00"])("accepts the 5-minute slot %s", async (time) => {
     await expect(api.createReservation(booking(atBusinessTime(addDays(bd, 1), time)))).resolves.toHaveProperty(
       "reservationId",
     )
   })
-  it.each(["20:03", "20:05", "20:10"])("rejects %s on create and update without changing the booking", async (off) => {
-    const invalid = atBusinessTime(addDays(bd, 1), off)
+  it("rejects 20:03 on create and update without changing the booking", async () => {
+    const invalid = atBusinessTime(addDays(bd, 1), "20:03")
     await expect(api.createReservation(booking(invalid))).rejects.toMatchObject({
       status: 400,
       code: "EXPECTED_AT_OFF_SLOT",
     })
-    const created = await api.createReservation(booking(atBusinessTime(addDays(bd, 1), "20:15")))
+    const created = await api.createReservation(booking(atBusinessTime(addDays(bd, 1), "20:05")))
     const before = (await api.listReservations({ businessDate: addDays(bd, 1) })).find(
       (r) => r.id === created.reservationId,
     )!
@@ -72,7 +71,7 @@ describe("Tu contract mock preview", () => {
     )
   })
   it("creates, assigns, moves and checks in 12 guests without capacity rejection", async () => {
-    const created = await api.createReservation(booking(atBusinessTime(bd, "23:15"), ids(["C4"])))
+    const created = await api.createReservation(booking(atBusinessTime(bd, "23:05"), ids(["C4"])))
     let row = (await api.listReservations({ businessDate: bd })).find((r) => r.id === created.reservationId)!
     await api.assignTables(row.id, row.version, ids(["C5"]))
     row = (await api.listReservations({ businessDate: bd })).find((r) => r.id === row.id)!
@@ -84,16 +83,16 @@ describe("Tu contract mock preview", () => {
     await api.moveClaim({ claim: { visitId: claim.visitId!, version: claim.version }, tableIds: ids(["C2"]) })
     await expect(api.seatWalkIn({ tableIds: ids(["BAR18"]), guestCount: 12 })).resolves.toHaveProperty("visitId")
     expect(
-      (await api.getAvailability(atBusinessTime(addDays(bd, 1), "23:15"), 12)).tables.find(
+      (await api.getAvailability(atBusinessTime(addDays(bd, 1), "23:05"), 12)).tables.find(
         (t) => t.tableId === ids(["C4"])[0],
       )?.status,
     ).toBe("available")
   })
   it.each([0, -1, 1.5, NaN, Infinity])("keeps invalid guest count %s rejected on every guest write", async (count) => {
     const invalid = { code: "VALIDATION_FAILED" }
-    await expect(api.createReservation(booking(atBusinessTime(bd, "23:15"), [], count))).rejects.toMatchObject(invalid)
+    await expect(api.createReservation(booking(atBusinessTime(bd, "23:05"), [], count))).rejects.toMatchObject(invalid)
     await expect(api.seatWalkIn({ tableIds: ids(["C1"]), guestCount: count })).rejects.toMatchObject(invalid)
-    const created = await api.createReservation(booking(atBusinessTime(bd, "23:15"), ids(["C4"])))
+    const created = await api.createReservation(booking(atBusinessTime(bd, "23:05"), ids(["C4"])))
     const row = (await api.listReservations({ businessDate: bd })).find((r) => r.id === created.reservationId)!
     await expect(api.updateReservation({ id: row.id, version: row.version, partySize: count })).rejects.toMatchObject(
       invalid,
@@ -140,9 +139,9 @@ describe("Tu contract mock preview", () => {
       await api.createTableGroup({ tableIds: members })
       const group = (await api.getFloorState(clock.now())).groups.find((g) => g.tableIds.includes(members[0]))!
       if (operation === "booking") {
-        await api.createReservation(booking(atBusinessTime(bd, "23:15"), [members[0]]))
+        await api.createReservation(booking(atBusinessTime(bd, "23:05"), [members[0]]))
       } else if (operation === "assignment" || operation === "check-in") {
-        const created = await api.createReservation(booking(atBusinessTime(bd, "23:15")))
+        const created = await api.createReservation(booking(atBusinessTime(bd, "23:05")))
         const row = (await api.listReservations({ businessDate: bd })).find((r) => r.id === created.reservationId)!
         if (operation === "assignment") await api.assignTables(row.id, row.version, [members[0]])
         else await api.checkIn({ reservationId: row.id, version: row.version, guestCount: 12, tableIds: [members[0]] })
@@ -205,12 +204,12 @@ describe("Tu contract mock preview", () => {
     })
   })
   it("returns the mixed-state and multiple-claim codes with affected tables", async () => {
-    await api.createReservation(booking(atBusinessTime(bd, "23:15"), ids(["C1"])))
+    await api.createReservation(booking(atBusinessTime(bd, "23:05"), ids(["C1"])))
     await expect(api.createTableGroup({ tableIds: ids(["C1", "C2"]) })).rejects.toMatchObject({
       code: "TABLE_GROUP_MIXED_STATE",
       details: { conflictingTableIds: ids(["C1", "C2"]) },
     })
-    await api.createReservation(booking(atBusinessTime(bd, "23:15"), ids(["C2"])))
+    await api.createReservation(booking(atBusinessTime(bd, "23:05"), ids(["C2"])))
     await expect(api.createTableGroup({ tableIds: ids(["C1", "C2"]) })).rejects.toMatchObject({
       code: "TABLE_GROUP_MULTIPLE_CLAIMS",
       details: { conflictingTableIds: ids(["C1", "C2"]) },
@@ -239,7 +238,7 @@ describe("Tu contract mock preview", () => {
     await api.createTableGroup({ tableIds })
     const gid = (await api.getFloorState(clock.now())).groups.find((g) => g.tableIds.includes(tableIds[0]))!.id
     for (let turn = 1; turn <= 2; turn++) {
-      const created = await api.createReservation(booking(atBusinessTime(bd, "23:15"), tableIds))
+      const created = await api.createReservation(booking(atBusinessTime(bd, "23:05"), tableIds))
       expect((await api.getFloorState(clock.now())).groups.find((g) => g.id === gid)?.seatedTurnCount).toBe(turn - 1)
       const row = (await api.listReservations({ businessDate: bd })).find((r) => r.id === created.reservationId)!
       await api.checkIn({ reservationId: row.id, version: row.version, guestCount: 12 })

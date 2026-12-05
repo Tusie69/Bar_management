@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { businessDateOf, fromVenueLocal } from "@/lib/time"
 
 import {
+  BOOKING_MINUTE_STEP,
   BOOKING_SLOTS,
   isShiftBoundary,
   normalizeShiftBoundary,
@@ -116,27 +117,24 @@ describe("booking check-in business date", () => {
 })
 
 describe("booking slots", () => {
-  it("has exactly 25 slots, 19:00 → 01:00, every 15 minutes, in business order", () => {
-    expect(BOOKING_SLOTS).toHaveLength(25)
+  it("has exactly 73 slots, 19:00 → 01:00, every 5 minutes, in business order", () => {
+    expect(BOOKING_SLOTS).toHaveLength(73)
     expect(BOOKING_SLOTS[0]).toBe("19:00")
-    expect(BOOKING_SLOTS[1]).toBe("19:15")
-    expect(BOOKING_SLOTS[2]).toBe("19:30")
+    expect(BOOKING_SLOTS[1]).toBe("19:05")
+    expect(BOOKING_SLOTS[2]).toBe("19:10")
     expect(BOOKING_SLOTS[BOOKING_SLOTS.length - 1]).toBe("01:00")
-    expect(BOOKING_SLOTS).toContain("22:30")
-    // a Luân 05/12/2026: mốc 5 phút không còn, vì máy chủ thật chưa bao giờ nhận.
-    expect(BOOKING_SLOTS).not.toContain("20:05")
-    expect(BOOKING_SLOTS).not.toContain("22:35")
+    expect(BOOKING_SLOTS).toContain("20:05")
+    expect(BOOKING_SLOTS).toContain("22:35")
     expect(BOOKING_SLOTS).not.toContain("20:03")
     const mins = BOOKING_SLOTS.map(businessMinute)
-    mins.slice(1).forEach((m, i) => expect(m - mins[i]).toBe(15))
+    mins.slice(1).forEach((m, i) => expect(m - mins[i]).toBe(5))
   })
   it("TC-07/08/12 valid; TC-09/13/14 invalid", () => {
     expect(validateBookingTime(BD, "19:00", NOON)).toBeNull()
-    expect(validateBookingTime(BD, "19:15", NOON)).toBeNull()
+    expect(validateBookingTime(BD, "19:05", NOON)).toBeNull()
     expect(validateBookingTime(BD, "19:30", NOON)).toBeNull()
     expect(validateBookingTime(BD, "01:00", NOON)).toBeNull()
-    expect(validateBookingTime(BD, "19:05", NOON)).not.toBeNull()
-    expect(isBookingSlot("19:05")).toBe(false)
+    expect(isBookingSlot("19:05")).toBe(true)
     expect(isBookingSlot("19:15")).toBe(true)
     expect(isBookingSlot("20:03")).toBe(false)
     expect(validateBookingTime(BD, "20:03", NOON)).not.toBeNull()
@@ -187,17 +185,14 @@ describe("booking slots", () => {
   })
   it.each([
     ["2026-10-31T05:00:00.000Z", 0],
-    ["2026-10-31T12:15:00.000Z", 1],
-    ["2026-10-31T14:15:00.000Z", 9],
-    ["2026-10-31T16:45:00.000Z", 19],
-    ["2026-10-31T17:30:00.000Z", 22],
-  ])("disables exactly the 15-minute slots before %s", (instant, disabled) => {
+    ["2026-10-31T12:15:00.000Z", 3],
+    ["2026-10-31T14:15:00.000Z", 27],
+    ["2026-10-31T16:45:00.000Z", 57],
+    ["2026-10-31T17:30:00.000Z", 66],
+  ])("disables exactly the 5-minute slots before %s", (instant, disabled) => {
     const now = new Date(instant)
-    expect(
-      bookingSlots("2026-10-31", now)
-        .filter((slot) => slot.disabled)
-        .map((slot) => slot.time),
-    ).toEqual(BOOKING_SLOTS.slice(0, disabled))
+    expect(bookingSlots("2026-10-31", now).filter((slot) => slot.disabled).map((slot) => slot.time))
+      .toEqual(BOOKING_SLOTS.slice(0, disabled))
     expect(bookingSlots("2026-11-01", now).some((slot) => slot.disabled)).toBe(false)
   })
   it("keeps all slots enabled for a future business date", () => {
@@ -213,8 +208,22 @@ describe("booking slots", () => {
     expect(bookingSlots(BD, now).find((slot) => slot.time === "21:30")?.disabled).toBe(true)
     expect(validateBookingTime(BD, "21:30", now)).not.toBeNull()
     const groups = bookingSlotGroups(BD, now)
-    expect(groups[0].slots).toHaveLength(20)
-    expect(groups[1].slots.map((slot) => slot.time)).toEqual(["00:00", "00:15", "00:30", "00:45", "01:00"])
+    expect(groups[0].slots).toHaveLength(60)
+    expect(groups[1].slots.map((slot) => slot.time)).toEqual([
+      "00:00",
+      "00:05",
+      "00:10",
+      "00:15",
+      "00:20",
+      "00:25",
+      "00:30",
+      "00:35",
+      "00:40",
+      "00:45",
+      "00:50",
+      "00:55",
+      "01:00",
+    ])
     expect(groups[1].slots.every((slot) => slot.calendarDate === "2026-10-28" && !slot.disabled)).toBe(true)
   })
   it("returns identical availability for equivalent instants written with different timezone offsets", () => {
@@ -225,37 +234,33 @@ describe("booking slots", () => {
   })
 })
 
-/**
- * a Luân 05/12/2026 thay quyết định bánh xe 5 phút của a Nam: máy chủ thật chỉ nhận mốc 15
- * (`validateBookingSchedule` ném EXPECTED_AT_OFF_SLOT khi `minute % 15 !== 0`), nên 8 trong 12 lựa
- * chọn của bánh xe cũ luôn hỏng khi nối API thật. Muốn quay lại bước 5 thì sửa máy chủ TRƯỚC.
- */
-describe("15-minute wheel (a Luân chốt 05/12/2026, thay quyết định 5 phút của a Nam)", () => {
-  it("offers 4 fifteen-minute values", () => {
-    expect(BOOKING_MINUTES).toEqual(["00", "15", "30", "45"])
-    expect(BOOKING_MINUTES).not.toContain("35")
-    expect(BOOKING_MINUTES).not.toContain("05")
+describe("5-minute wheel (Nam decision; máy chủ nhận bước 5 từ 06/12/2026)", () => {
+  it("offers the 5-minute step the API accepts (api business-date.test.ts checks the two stay equal)", () => {
+    expect(BOOKING_MINUTE_STEP).toBe(5)
+  })
+
+  it("offers 12 five-minute values", () => {
+    expect(BOOKING_MINUTES).toEqual(["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"])
+    expect(BOOKING_MINUTES).toContain("35")
+    expect(BOOKING_MINUTES).toContain("05")
     expect(BOOKING_MINUTES).not.toContain("03")
   })
-  it("accepts the 15-minute stops inside 19:00-01:00", () => {
-    for (const time of ["19:00", "20:15", "22:30", "22:45", "23:45", "00:30", "01:00"])
+  it("accepts 20:05, 22:30, 22:35 and 5-minute stops inside 19:00-01:00", () => {
+    for (const time of ["19:00", "20:05", "22:30", "22:35", "23:45", "00:30", "00:55", "01:00"])
       expect(isBookingTime(time)).toBe(true)
-    expect(validateBookingTime(BD, "22:45", NOON)).toBeNull()
-    expect(validateBookingTime(BD, "20:15", NOON)).toBeNull()
+    expect(validateBookingTime(BD, "22:35", NOON)).toBeNull()
+    expect(validateBookingTime(BD, "20:05", NOON)).toBeNull()
   })
   it("rejects off-step and out-of-window values", () => {
-    for (const time of ["20:03", "22:17", "18:55", "01:05", "05:00", "", null]) expect(isBookingTime(time)).toBe(false)
-    // Mốc 5 phút nay cũng bị từ chối ngay trên web, không để máy chủ đá về nữa.
-    for (const time of ["20:05", "22:35", "00:55"]) expect(isBookingTime(time)).toBe(false)
+    for (const time of ["20:03", "22:17", "18:55", "01:05", "05:00", "", null])
+      expect(isBookingTime(time)).toBe(false)
     expect(validateBookingTime(BD, "20:03", NOON)).not.toBeNull()
-    expect(validateBookingTime(BD, "20:05", NOON)).not.toBeNull()
+    expect(validateBookingTime(BD, "22:17", NOON)).not.toBeNull()
     expect(validateBookingTime(BD, "01:05", NOON)).not.toBeNull()
   })
   it("keeps quick times from settings, without inventing any", () => {
     expect(usableQuickTimes(undefined)).toEqual([])
-    // Giờ nhanh lưu ở cài đặt quán mà rơi vào mốc 5 phút (20:10) nay bị loại, vì máy chủ sẽ từ chối.
-    expect(usableQuickTimes(["20:10", "18:00", "21:03", "00:30"])).toEqual(["00:30"])
-    expect(usableQuickTimes(["20:15", "18:00", "00:30"])).toEqual(["20:15", "00:30"])
+    expect(usableQuickTimes(["20:10", "18:00", "21:03", "00:30"])).toEqual(["20:10", "00:30"])
   })
   it("maps 23:30 and 00:30 to the same business date", () => {
     expect(bookingInstant(BD, "23:30").toISOString()).toBe(new Date(`${BD}T23:30:00+07:00`).toISOString())

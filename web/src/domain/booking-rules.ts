@@ -33,20 +33,14 @@ import {
 
 export const GUEST_QUICK = [1, 2, 3, 4, 5, 6] as const
 /**
- * a Luân 05/12/2026 — bước 15, KHÔNG phải 5.
+ * Bước 5 phút (06/12/2026, a Tú nhờ a Hưng; khớp tài liệu nguồn S2/S3/S4 và quyết định bánh xe của a Nam).
  *
- * Bánh xe từng cho chọn bước 5 phút trong khi máy chủ thật chỉ nhận mốc 15 (`validateBookingSchedule`
- * ném EXPECTED_AT_OFF_SLOT khi `minute % 15 !== 0`). Tức 8 trong 12 lựa chọn — 05, 10, 20, 25, 35,
- * 40, 50, 55 — luôn hỏng, ở mọi giờ. Máy chủ giả lập lại nhận bước 5 nên chạy dev không bao giờ
- * thấy, chỉ lòi ra khi nối API thật.
- *
- * Triệu chứng a Luân gặp: đặt giờ 00 hay trượt, mà sau 1h sáng thì luôn được — vì giờ 01 bị ép về
- * đúng 01:00 (xem `booking-pickers`), mà :00 thì luôn là mốc hợp lệ.
- *
- * Đổi lên 15 thì bánh xe không bao giờ đưa ra giờ máy chủ sẽ từ chối nữa. Muốn quay lại bước 5 thì
- * phải sửa máy chủ TRƯỚC, không phải sửa chỗ này.
+ * Lịch sử: bánh xe từng bước 5 trong khi máy chủ chỉ nhận mốc 15, nên 05/10/20/25/35/40/50/55 bị
+ * EXPECTED_AT_OFF_SLOT ("đặt 0h hay trượt, sau 1h lại được"). LT-0512k (05/12) tạm hạ bánh xe về 15;
+ * nay máy chủ đã nhận bước 5 (`bookingMinuteStep` trong api/src/modules/bookings/business-date.ts)
+ * nên bánh xe về lại 5. Hai số này PHẢI bằng nhau — đổi một bên thì đổi cả bên kia.
  */
-export const BOOKING_MINUTE_STEP = 15
+export const BOOKING_MINUTE_STEP = 5
 export const BOOKING_SLOT_STEP_MIN = BOOKING_MINUTE_STEP
 export const BOOKING_FIRST_SLOT = "19:00"
 export const BOOKING_LAST_SLOT = "01:00"
@@ -130,7 +124,7 @@ export function shiftServesBookingWindow(startLocal: string, cutoffLocal: string
   return windowStart <= span && windowEnd <= span && windowStart <= windowEnd
 }
 
-/** Any wheel value: inside 19:00–01:00 and on the 15-minute step. */
+/** Any wheel value: inside 19:00–01:00 and on the 5-minute step. */
 export function isBookingTime(hhmm: string | null | undefined): hhmm is string {
   return !!hhmm && isWithinBookingReceptionWindow(hhmm) && toMin(hhmm) % BOOKING_MINUTE_STEP === 0
 }
