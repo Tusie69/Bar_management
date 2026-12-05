@@ -2,12 +2,12 @@
  * Phiên 1/2/3 trên sơ đồ bàn (feedback 04/12/2026, a Hưng).
  *
  * Hai luật thuần ở đây là tất cả những gì ô bàn và form đặt bàn cần biết về phiên:
- * ô chỉ in một phiên nên phải tự báo phiên khác sắp tới, và ba nút phiên trong form
+ * ô chỉ in một phiên nên phải tự báo phiên khác đã có booking, và ba nút phiên trong form
  * phải tắt đúng phiên đã kín để Lễ tân không bấm thử rồi nhận lỗi 409.
  */
 import { describe, expect, it } from "vitest"
 import type { SessionNo, TableLiveState, TableSessionView } from "@/domain/models"
-import { sessionCheckInBlock, sessionChoices, upcomingOtherSession } from "./floor-visual-rules"
+import { sessionCheckInBlock, sessionChoices, otherReservedSession } from "./floor-visual-rules"
 
 function session(sessionNo: SessionNo, state: TableLiveState, arrival: string): TableSessionView {
   return {
@@ -23,33 +23,33 @@ function session(sessionNo: SessionNo, state: TableLiveState, arrival: string): 
   }
 }
 
-describe("upcomingOtherSession", () => {
+describe("otherReservedSession", () => {
   it("không có phiên nào thì ô bàn không đổi nền", () => {
-    expect(upcomingOtherSession(undefined, 1)).toBeNull()
-    expect(upcomingOtherSession([], 1)).toBeNull()
+    expect(otherReservedSession(undefined, 1)).toBeNull()
+    expect(otherReservedSession([], 1)).toBeNull()
   })
 
   it("bỏ qua chính phiên đang hiện trên ô", () => {
-    expect(upcomingOtherSession([session(2, "upcoming", "2026-12-04T13:00:00Z")], 2)).toBeNull()
+    expect(otherReservedSession([session(2, "upcoming", "2026-12-04T13:00:00Z")], 2)).toBeNull()
   })
 
   it("báo phiên khác đang sắp tới", () => {
     const sessions = [session(1, "seated", "2026-12-04T12:00:00Z"), session(2, "upcoming", "2026-12-04T14:00:00Z")]
-    expect(upcomingOtherSession(sessions, 1)).toBe(2)
+    expect(otherReservedSession(sessions, 1)).toBe(2)
   })
 
-  it("chỉ phiên 'sắp tới' mới làm vàng nửa ô, không phải phiên mới đặt", () => {
+  it("booking phiên khác vẫn được đánh dấu trên ô khi còn xa giờ đến", () => {
     const sessions = [session(1, "seated", "2026-12-04T12:00:00Z"), session(2, "reserved", "2026-12-04T18:00:00Z")]
-    expect(upcomingOtherSession(sessions, 1)).toBeNull()
+    expect(otherReservedSession(sessions, 1)).toBe(2)
   })
 
-  it("nhiều phiên sắp tới thì lấy phiên đến sớm nhất", () => {
+  it("nhiều phiên đã đặt thì lấy phiên đến sớm nhất", () => {
     const sessions = [
       session(1, "seated", "2026-12-04T12:00:00Z"),
       session(3, "upcoming", "2026-12-04T13:30:00Z"),
       session(2, "upcoming", "2026-12-04T14:00:00Z"),
     ]
-    expect(upcomingOtherSession(sessions, 1)).toBe(3)
+    expect(otherReservedSession(sessions, 1)).toBe(3)
   })
 })
 

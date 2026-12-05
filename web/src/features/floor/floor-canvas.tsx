@@ -63,7 +63,7 @@ import {
   resolveCellCornerIcons,
   supportedFlags,
   tableCanActivate,
-  upcomingOtherSession,
+  otherReservedSession,
   type GuestFlag,
 } from "./floor-visual-rules"
 import { TableIcons } from "./table-icons"
@@ -1528,9 +1528,8 @@ const LiveGlyph = memo(function LiveGlyph({
         ? "var(--foreground)"
         : meta.ink
   const claim = fs?.claim
-  // Phiên 1/2/3 (feedback 04/12/2026): ô chỉ in được một phiên, nên phiên khác
-  // sắp tới được báo bằng nửa nền vàng. Xem `upcomingOtherSession`.
-  const soonSessionNo = upcomingOtherSession(fs?.sessions, claim?.sessionNo)
+  // Ô chỉ in phiên đại diện; các phiên khác có booking được báo bằng nửa nền đặt bàn.
+  const otherSessionNo = otherReservedSession(fs?.sessions, claim?.sessionNo)
   const isGroup =
     !!group ||
     (!!claim && ((claim.tableIds && claim.tableIds.length > 1) || !!claim.symbolNo || !!claim.groupDisplayCode))
@@ -1740,13 +1739,12 @@ const LiveGlyph = memo(function LiveGlyph({
           strokeWidth={strokeWidth}
           strokeDasharray={dashed ? "2.5 2" : undefined}
         />
-        {soonSessionNo ? (
-          // Nửa dưới hình tròn, vẽ bằng path nên không cần clipPath riêng cho
-          // từng ghế; nét viền của ghế vẫn do <circle> ở trên giữ.
+        {otherSessionNo ? (
+          // Nửa dưới hình tròn báo phiên khác đã có booking; nét viền ghế giữ nguyên.
           <path
             d={`M ${-r} 0 A ${r} ${r} 0 0 0 ${r} 0 Z`}
-            fill={STATE_META.upcoming.tint}
-            data-session-soon={soonSessionNo}
+            fill={STATE_META.reserved.tint}
+            data-session-reserved={otherSessionNo}
             pointerEvents="none"
           />
         ) : null}
@@ -1883,13 +1881,12 @@ const LiveGlyph = memo(function LiveGlyph({
         strokeWidth={strokeWidth}
         strokeDasharray={dashed ? "3.5 2.5" : undefined}
       />
-      {soonSessionNo ? (
-        // Nửa dưới ô, cùng bán kính góc 4.5 với <rect> ở trên nên màu vàng không
-        // tràn ra ngoài góc tròn. Chữ của phiên đang hiện vẫn vẽ sau, nên đọc được.
+      {otherSessionNo ? (
+        // Nửa dưới ô báo phiên khác đã có booking; chữ phiên đang hiện vẫn đọc được.
         <path
           d={`M ${-hw} 0 H ${hw} V ${hh - 4.5} A 4.5 4.5 0 0 1 ${hw - 4.5} ${hh} H ${-hw + 4.5} A 4.5 4.5 0 0 1 ${-hw} ${hh - 4.5} Z`}
-          fill={STATE_META.upcoming.tint}
-          data-session-soon={soonSessionNo}
+          fill={STATE_META.reserved.tint}
+          data-session-reserved={otherSessionNo}
           pointerEvents="none"
         />
       ) : null}

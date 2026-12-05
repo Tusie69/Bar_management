@@ -1393,21 +1393,18 @@ export function findNearestTableInHitArea(
 }
 
 /**
- * Feedback 04/12/2026 (a Hưng), phiên 1/2/3: ô bàn chỉ in được MỘT phiên, nên khi
- * Lễ tân đang xem phiên này mà một phiên khác sắp tới thì ô phải tự nói ra —
- * **nửa nền vàng** (màu "Sắp tới"), không thay đổi gì phần chữ của phiên đang hiện.
+ * Phiên 1/2/3: ô bàn chỉ in được MỘT phiên, nên khi Lễ tân đang xem phiên này
+ * mà bàn còn có booking ở phiên khác thì ô phải tự báo bằng **nửa nền xanh đặt bàn**.
+ * Áp dụng cả booking còn xa giờ đến (state `reserved`), để không bị ẩn khỏi sơ đồ.
  *
- * "Sắp tới" lấy luôn `state === "upcoming"` của từng phiên, tức ngưỡng
- * `upcoming_warning_minutes` của quán do máy chủ tính; ô bàn không tự đặt ngưỡng
- * riêng, nên nền vàng của phiên khác và màu vàng của chính ô luôn cùng một mốc giờ.
- *
- * Trả về số phiên đến sớm nhất trong các phiên khác đang "sắp tới"; không có thì `null`.
+ * Trả về số phiên đến sớm nhất trong các phiên khác đang được giữ; không có thì `null`.
  */
-export function upcomingOtherSession(
+export function otherReservedSession(
   sessions: readonly TableSessionView[] | null | undefined,
   shownSessionNo?: SessionNo | null,
 ): SessionNo | null {
-  const others = (sessions ?? []).filter((s) => s.sessionNo !== shownSessionNo && s.state === "upcoming")
+  const reservedStates: readonly TableLiveState[] = ["reserved", "upcoming", "late", "late_confirmed", "noshow", "hold", "hold_overdue"]
+  const others = (sessions ?? []).filter((s) => s.sessionNo !== shownSessionNo && reservedStates.includes(s.state))
   if (others.length === 0) return null
   const sorted = [...others].sort((l, r) => l.arrivalAt.getTime() - r.arrivalAt.getTime() || l.sessionNo - r.sessionNo)
   return sorted[0].sessionNo

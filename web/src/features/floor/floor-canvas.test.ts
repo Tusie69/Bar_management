@@ -1495,7 +1495,7 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       expect(html).toContain(`transform="translate(${geo.guestBadge.centerXFor(4)} ${geo.guestBadge.y})"`)
       expect(html).toContain(">4<")
 
-      // Bottom-left fire icon (and not 🆕), using enlarged radius
+      // Bottom-left returning icon (and not new guest), using enlarged radius
       expect(html).toContain("🔥")
       expect(html).not.toContain("🆕")
       expect(html).toContain(`transform="translate(${geo.bottomLeftIcons.x} ${geo.bottomLeftIcons.y})"`)

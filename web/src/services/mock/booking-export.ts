@@ -263,8 +263,8 @@ function icons(item: DailyBookingTextItem): string {
     item.metadata.bossTable ? "⭐️" : "",
     // Feedback 04/12/2026 (a Hưng): ký hiệu chữ thay emoji — khách đã từng đặt bàn là `O`, chưa từng là `N`.
     // `UNCLASSIFIED` (null) cố ý không in gì: Lễ tân chưa chọn thì không đoán hộ.
-    item.metadata.returningCustomer === true ? "O" : "",
-    item.metadata.returningCustomer === false ? "N" : "",
+    item.metadata.returningCustomer === true ? "Ⓞ" : "",
+    item.metadata.returningCustomer === false ? "Ⓝ" : "",
     item.metadata.designated ? "📌" : "",
     item.metadata.birthday ? "🎂" : "",
     item.status === "CHECKED_IN" ? "✅" : "",
@@ -418,8 +418,8 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   ].join("\n")
   const legend = [
     "⭐️Bàn sếp",
-    "O Khách từng đặt bàn",
-    "N Khách chưa từng đặt",
+    "Ⓞ Khách từng đặt bàn",
+    "Ⓝ Khách chưa từng đặt",
     "📌Chỉ định",
     "🎂Sinh nhật",
     "✅bàn đã tới",
