@@ -148,7 +148,7 @@ tableRouter.patch(
   '/:id/configuration',
   requireAuthentication,
   requireCsrfProtection,
-  requireAnyPermission('venue.configure', 'table.spare.configure'),
+  requireAnyPermission('venue.configure', 'table.spare.configure', 'table.service_status'),
   async (request, response) => {
     const tableId = Number(request.params.id)
     if (!Number.isSafeInteger(tableId) || tableId <= 0)
@@ -167,7 +167,13 @@ tableRouter.patch(
     if (body.reason.trim().length > 500)
       throw new AppError(400, 'REASON_TOO_LONG', 'Lý do không được vượt quá 500 ký tự.')
     const actor = requireAuthenticatedActor(request)
-    if (body.status !== undefined && !(await hasPermission(actor, 'venue.configure'))) {
+    // Chốt 05/12/2026: Lễ tân mở lại phục vụ được, qua `table.service_status` (migration 0053).
+    // `venue.configure` vẫn chấp nhận để Chủ quán không mất quyền đang có.
+    if (
+      body.status !== undefined &&
+      !(await hasPermission(actor, 'table.service_status')) &&
+      !(await hasPermission(actor, 'venue.configure'))
+    ) {
       throw new AppError(403, 'PERMISSION_DENIED', 'Bạn không có quyền thay đổi trạng thái phục vụ của bàn.')
     }
     if (body.isSpare !== undefined && !(await hasPermission(actor, 'table.spare.configure'))) {

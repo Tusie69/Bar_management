@@ -14,6 +14,7 @@ export type Permission =
   | "table.assign"
   | "table.assign_override"
   | "table.spare.configure"
+  | "table.service_status"
   | "visit.checkin"
   | "visit.walkin"
   | "visit.move"
@@ -80,6 +81,9 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "table.assign": [...M, R],
   "table.assign_override": M,
   "table.spare.configure": [...M, R],
+  // Chốt 05/12/2026: Lễ tân mở lại phục vụ một bàn được, nhưng vẫn KHÔNG có
+  // `venue.configure` (cấu hình cả quán). Xem migration 0053.
+  "table.service_status": [...M, R],
   "visit.checkin": [...M, R],
   "visit.walkin": [...M, R],
   // Module Phục vụ 1 (migration 0032): Phục vụ dọn chỗ cho khách ĐANG NGỒI.
@@ -138,6 +142,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "table.assign": "Phân bàn",
   "table.assign_override": "Phân bàn vượt quy tắc (sơ cua, quá sức chứa)",
   "table.spare.configure": "Đặt hoặc bỏ bàn sơ cua",
+  "table.service_status": "Ngưng phục vụ hoặc mở lại phục vụ một bàn",
   "visit.checkin": "Check-in",
   "visit.walkin": "Nhận Walk-in",
   "visit.move": "Đổi bàn",
@@ -194,6 +199,7 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "table.assign",
       "table.assign_override",
       "table.spare.configure",
+      "table.service_status",
     ],
   },
   {

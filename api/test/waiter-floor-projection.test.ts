@@ -103,6 +103,7 @@ function table(overrides: Partial<FloorTableProjection> = {}): FloorTableProject
           reservationId: tableClaim.reservationId,
           visitId: tableClaim.visitId,
           holdId: tableClaim.holdId,
+          version: tableClaim.version,
         }],
     groupId: null,
     groupDisplayCode: null,

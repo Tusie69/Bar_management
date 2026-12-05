@@ -46,7 +46,7 @@ import {
 import { ConfirmAction } from "@/components/dialogs"
 import { StateChip } from "@/components/status"
 import { STATE_META } from "@/components/status-meta"
-import { groupCode, groupDisplayName } from "./floor-visual-rules"
+import { groupCode, groupDisplayName, sessionCheckInBlock } from "./floor-visual-rules"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -91,6 +91,7 @@ import { CallCustomerControl } from "../bookings/call-customer"
 import { CallHistory } from "../bookings/call-history"
 import type { FloorModel } from "./use-floor-model"
 import { useHeldOrderActions } from "../mobile/actions"
+import { TABLE_ACTIVE_REASONS, TABLE_OOS_REASONS } from "./table-service-reasons"
 
 const HOLD_REASONS = (
   ["CUSTOMER_NO_SHOW", "CUSTOMER_CANCELLED", "STAFF_REASSIGNED", "ENTRY_ERROR", "OTHER"] as HoldReleaseReason[]
@@ -99,18 +100,6 @@ const HOLD_REASONS = (
   label: HOLD_RELEASE_LABEL[value],
 }))
 
-const TABLE_OOS_REASONS = [
-  { value: "Bàn hỏng / bảo trì", label: "Bàn hỏng / bảo trì" },
-  { value: "Sự cố khu vực / vệ sinh", label: "Sự cố khu vực / vệ sinh" },
-  { value: "OTHER", label: "Khác" },
-]
-
-const TABLE_ACTIVE_REASONS = [
-  { value: "Đã khắc phục xong sự cố", label: "Đã khắc phục xong sự cố" },
-  { value: "Bảo trì hoàn tất", label: "Bảo trì hoàn tất" },
-  { value: "OTHER", label: "Lý do khác" },
-]
-
 export function TableDetail({ tableId, model, onBack }: { tableId: number; model: FloorModel; onBack: () => void }) {
   const t = model.byId.get(tableId)
   const fs = model.states.get(tableId)
@@ -118,7 +107,10 @@ export function TableDetail({ tableId, model, onBack }: { tableId: number; model
   const bd = model.floor?.businessDate ?? ""
   const history = useTableHistory(tableId, bd)
   const waitlist = useWaitlist(bd)
-  const isOwner = useCan("venue.configure")
+  // Chốt 05/12/2026: bàn ngưng phục vụ là việc của sàn, không phải cấu hình quán, nên Lễ tân
+  // cũng mở lại được. Quyền riêng `table.service_status` (migration 0053), không phải
+  // `venue.configure` — Lễ tân vẫn không đụng tới cấu hình quán.
+  const canSetService = useCan("table.service_status")
   const receptionist = useSession((s) => s.user.role === "RECEPTIONIST")
   const { run } = useAction()
   const [oosOpen, setOosOpen] = useState(false)
@@ -147,7 +139,7 @@ export function TableDetail({ tableId, model, onBack }: { tableId: number; model
         <Button variant="ghost" size="sm" onClick={onBack} className="-ml-1 text-muted-foreground">
           <ArrowLeft /> Ca tối nay
         </Button>
-        {isOwner ? (
+        {canSetService ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" aria-label="Tùy chọn bàn">
@@ -251,7 +243,7 @@ export function TableDetail({ tableId, model, onBack }: { tableId: number; model
             />
           ) : null}
           {state === "oos" ? (
-            <Note icon={Ban}>Ngưng phục vụ. {isOwner ? "Mở lại ở menu ⋯." : "Chủ quán mở lại được."}</Note>
+            <Note icon={Ban}>Ngưng phục vụ. {canSetService ? "Mở lại ở menu ⋯." : "Chủ quán mở lại được."}</Note>
           ) : null}
 
           <section className="grid gap-2.5">
@@ -1247,9 +1239,9 @@ function suggestFor(entries: WaitlistEntryView[], tableId: number, zone: string,
  * chỉ nói về một phiên — phiên đang sử dụng, hoặc phiên đến sớm nhất — nên nếu
  * không liệt kê ra đây thì khách của phiên còn lại biến mất khỏi màn hình bàn.
  *
- * Chỉ ĐỌC: check-in, huỷ, sửa của từng phiên vẫn làm ở sổ booking, vì mỗi phiên
- * là một booking riêng. Ở đây Lễ tân thấy có ai, mấy khách, mấy giờ là đủ để trả
- * lời khách đang đứng trước mặt.
+ * Chốt 05/12/2026 (a Hưng): check-in phiên khác làm được NGAY ở đây — khách phiên 2 đến thì
+ * Lễ tân đang mở đúng ô bàn đó, không có lý gì phải sang sổ booking tìm lại. Huỷ và sửa vẫn ở
+ * sổ booking, vì mỗi phiên là một booking riêng.
  */
 function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionView[]; shownSessionNo?: SessionNo }) {
   const others = (sessions ?? []).filter((session) => session.sessionNo !== shownSessionNo)
@@ -1271,10 +1263,58 @@ function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionVi
                 {session.partySize} khách · {fmtTime(session.arrivalAt)}
               </span>
             </span>
-            <StateChip state={session.state} />
+            <span className="flex shrink-0 items-center gap-1.5">
+              <StateChip state={session.state} />
+              <SessionCheckInButton session={session} sessions={sessions} />
+            </span>
           </div>
         ))}
-      <p className="text-xs text-tx-2">Mỗi phiên là một booking riêng: check-in hoặc huỷ ở sổ booking.</p>
+      <p className="text-xs text-tx-2">Mỗi phiên là một booking riêng: huỷ hoặc sửa ở sổ booking.</p>
     </section>
+  )
+}
+
+/** Check-in một phiên khác ngay tại ô bàn (chốt 05/12/2026). */
+function SessionCheckInButton({ session, sessions }: { session: TableSessionView; sessions?: TableSessionView[] }) {
+  const { run, pending } = useAction()
+  const [open, setOpen] = useState(false)
+  if (session.kind !== "reservation" || session.reservationId === null) return null
+  const block = sessionCheckInBlock(session, sessions)
+  return (
+    <>
+      <GuardedButton
+        permission="visit.checkin"
+        size="sm"
+        variant="outline"
+        disabledReason={pending ? "Đang ghi nhận..." : block}
+        aria-label={`Check-in phiên ${session.sessionNo}`}
+        onClick={() => setOpen(true)}
+      >
+        <LogIn /> Check-in
+      </GuardedButton>
+      <GuestCountDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`Check-in ${session.displayName}`}
+        description={
+          <>
+            Phiên {session.sessionNo} · booking {fmtTime(session.arrivalAt)} · {session.partySize} khách
+          </>
+        }
+        initial={session.partySize}
+        readOnly
+        confirmLabel="Check-in"
+        onConfirm={async () => {
+          const result = await run(() =>
+            api.checkIn({
+              reservationId: session.reservationId!,
+              version: session.version,
+              guestCount: session.partySize,
+            }),
+          )
+          if (result) setOpen(false)
+        }}
+      />
+    </>
   )
 }

@@ -260,6 +260,8 @@ export interface TableSessionView {
   arrivalAt: Date
   reservationId: number | null
   visitId: number | null
+  /** Phiên bản của chỗ giữ, để check-in phiên khác ngay tại ô bàn (chốt 05/12/2026). */
+  version: number
 }
 
 export interface ClaimView {

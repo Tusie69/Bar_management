@@ -47,6 +47,8 @@ Giờ text đi **từ sơ đồ**:
   ngăn bằng ` / `, xếp trái sang phải theo giờ đến.
 - **Ghế quầy** theo cụm ghép thật như mọi khu khác. `1+2`, `3+4`… không còn là danh sách cứng
   trong formatter mà là trạng thái ghép trên sơ đồ; Lễ tân ghép `2+3` thì text in `2+3`.
+  Chốt 05/12/2026 (a Hưng) đúng là luật này: "danh sách các dòng là danh sách động dựa trên trạng
+  thái của sơ đồ, không hard-code" — nên **không** ghép sẵn 10 cặp ghế quầy bằng migration.
 - **Khách walk-in** (visit mở, không có reservation) cũng có dòng, in `(walk-in) ✅`. Walk-in
   không phải booking nên không vào `Tổng bàn đặt / Tổng khách đặt`.
 - **Ngày hoàn toàn trống** vẫn in đủ sơ đồ và đủ quan hệ ghép, chỉ là mọi dòng đều là ô trống.

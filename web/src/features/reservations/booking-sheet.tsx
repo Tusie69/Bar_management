@@ -18,6 +18,7 @@ import {
   BookingTimePicker,
   GuestPicker,
   IconPicker,
+  SessionPicker,
   SourcePicker,
   HonorificPicker,
   honorificSupported,
@@ -39,6 +40,8 @@ import {
   validateBookingTime,
 } from "@/domain/booking-rules"
 import { type BookingClassification, type BookingSourceCode } from "@/domain/enums"
+import type { SessionNo } from "@/domain/models"
+import { sessionChoices } from "@/features/floor/floor-visual-rules"
 import { useAction } from "@/hooks/use-action"
 import { useAvailability, useBusinessShift, useNow, useVenueSettings } from "@/hooks/use-data"
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
@@ -126,6 +129,9 @@ function BookingBody() {
   const party = guestCount(guest) ?? guest.party
   const [tables, setTables] = useState<number[]>(prefill.tableIds ?? [])
   const [later, setLater] = useState(false)
+  // Phiên 1/2/3 (chốt 05/12/2026): availability trả lời theo phiên, nên phiên phải nằm ngay
+  // cạnh ngày/giờ/số khách — chọn phiên là đổi luôn sơ đồ khả dụng ở bước chọn bàn.
+  const [sessionNo, setSessionNo] = useState<SessionNo>(prefill.sessionNo ?? 1)
 
   const form = useForm<GuestForm>({
     resolver: zodResolver(guestSchema),
@@ -147,7 +153,8 @@ function BookingBody() {
   const timeError = validateBookingTime(date, time, now, undefined, quickTimes)
   const at = useMemo(() => bookingInstant(date, time), [date, time])
   const nextDayNote = isAfterMidnight(time) ? ` (sáng ${fmtDayMonth(bookingCalendarDate(date, time))})` : ""
-  const availability = useAvailability(step >= 1 ? at : null, party)
+  const availability = useAvailability(step >= 1 ? at : null, party, sessionNo)
+  const sessionOptions = sessionChoices(tables.map((id) => model.states.get(id)?.sessions))
   const availMap = useMemo(
     () => new Map((availability.data?.tables ?? []).map((t) => [t.tableId, t])),
     [availability.data],
@@ -261,6 +268,7 @@ function BookingBody() {
         honorific: honorificSupported && v.honorific ? v.honorific : undefined,
         note: v.note || undefined,
         tableIds: later ? [] : tables,
+        sessionNo: later ? 1 : sessionNo,
         overrideReason: o,
         idempotencyKey,
       }),
@@ -359,6 +367,7 @@ function BookingBody() {
               , {fmtBusinessDate(date)} cho <b className="text-foreground">{party} khách</b>. Chính sách giữ bàn:{" "}
               {availability.data?.policy ?? "..."} <PendingTag />
             </p>
+            <SessionPicker value={sessionNo} onChange={setSessionNo} choices={sessionOptions} />
             <div className="h-[340px] overflow-hidden rounded-xl border border-border bg-surface-1 shadow-xs">
               {model.catalog ? (
                 <FloorCanvas

@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { ConfirmAction } from "@/components/dialogs"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import type { ZoneCode } from "@/domain/venue-layout"
 import { useAvailability } from "@/hooks/use-data"
@@ -35,7 +36,8 @@ import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
 import { CallCustomerControl } from "../bookings/call-customer"
 import { CallHistory } from "../bookings/call-history"
-import { groupCode, groupDisplayName } from "../floor/floor-visual-rules"
+import { groupCode, groupDisplayName, sessionCheckInBlock } from "../floor/floor-visual-rules"
+import { formatServiceReason, TABLE_ACTIVE_REASONS } from "../floor/table-service-reasons"
 import { ReceptionDatePicker, ReceptionSearchField, ReceptionSearchResults } from "../floor/reception-controls"
 import { ZaloBookingExport } from "../reservations/zalo-booking-export"
 import { QuickForm } from "../floor/quick-form"
@@ -697,6 +699,7 @@ export function TableSheet({
   const isOpen = Boolean(id && !superseded && m.model.byId.has(id))
   const { present, markExited } = usePresenceController({ open: isOpen })
   const [cachedId, setCachedId] = useState<number | null>(id)
+  const [reopenOpen, setReopenOpen] = useState(false)
   if (id && m.model.byId.has(id) && id !== cachedId) {
     setCachedId(id)
   }
@@ -846,7 +849,13 @@ export function TableSheet({
       ? [{ label: "Mở bàn vượt quy tắc", wide: true, go: () => m.openForm({ mode: "walkin", tableIds: members }) }]
       : []
   } else if (st === "oos") {
-    info = "Bàn đang ngưng phục vụ."
+    // Chốt 05/12/2026: Lễ tân mở lại phục vụ được ngay ở đây, không phải nhờ Chủ quán.
+    info = m.can("table.service_status")
+      ? "Bàn đang ngưng phục vụ. Mở lại thì bàn thành bàn thường, nhận khách và bật/tắt sơ cua như mọi bàn khác."
+      : "Bàn đang ngưng phục vụ. Cần Chủ quán hoặc Lễ tân mở lại."
+    actions = m.can("table.service_status")
+      ? [{ label: "Mở lại phục vụ", primary: true, wide: true, go: () => setReopenOpen(true) }]
+      : []
   } else {
     info = zone?.isWaitingArea ? `${zone.name} là khu chờ, không nhận đặt trước.` : "Bàn đang trống lúc này."
     actions = [
@@ -1014,6 +1023,21 @@ export function TableSheet({
           onExitComplete={markExited}
         />
       ) : null}
+      <ConfirmAction
+        open={reopenOpen}
+        onOpenChange={setReopenOpen}
+        title={`Mở lại phục vụ ${t.kind === "BAR_SEAT" ? `Ghế Bar ${t.seqNo}` : t.code}?`}
+        description="Bàn trở lại bình thường: nhận khách, đặt bàn và bật/tắt sơ cua như mọi bàn khác. Thao tác được ghi vào nhật ký."
+        confirmLabel="Mở lại phục vụ"
+        destructive={false}
+        reasons={TABLE_ACTIVE_REASONS}
+        requireNoteFor="OTHER"
+        onConfirm={async (reason, note) => {
+          const formatted = formatServiceReason(reason, note)
+          if (!formatted) return
+          await a.reopenService(t, formatted)
+        }}
+      />
     </>
   )
 }
@@ -1024,9 +1048,10 @@ export function TableSheet({
  * (phiên đang sử dụng, hoặc phiên đến sớm nhất), nên nếu không liệt kê ra đây thì
  * khách của phiên còn lại biến mất khỏi màn hình bàn.
  *
- * Chỉ ĐỌC: mỗi phiên là một booking riêng, check-in hay huỷ vẫn làm ở sổ booking.
+ * Chốt 05/12/2026 (a Hưng): check-in phiên khác bấm được ngay tại đây; huỷ và sửa vẫn ở sổ booking.
  */
 function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionView[]; shownSessionNo?: SessionNo }) {
+  const a = useMobileActions()
   const others = (sessions ?? []).filter((session) => session.sessionNo !== shownSessionNo)
   if (others.length === 0) return null
   return (
@@ -1044,6 +1069,17 @@ function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionVi
             <span className="tnum shrink-0 text-[var(--text-muted)]">
               {session.partySize} khách · {fmtTime(session.arrivalAt)}
             </span>
+            {sessionCheckInBlock(session, sessions) === null ? (
+              <button
+                type="button"
+                onClick={() => a.checkInSession(session)}
+                disabled={a.pending}
+                aria-label={`Check-in phiên ${session.sessionNo}`}
+                className="gm-press shrink-0 rounded-lg border border-border bg-surface-1 px-2.5 py-1 text-[12.5px] font-semibold text-tx-strong disabled:pointer-events-none disabled:opacity-45"
+              >
+                Check-in
+              </button>
+            ) : null}
           </div>
         ))}
     </section>

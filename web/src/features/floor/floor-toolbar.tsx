@@ -255,7 +255,7 @@ export function FloorToolbar({ onOpenList }: { onOpenList?: () => void }) {
           onClick={() =>
             ui.openBooking(
               !(ui.bookingOpen || ui.walkInOpen) && ui.floorMode === "availability"
-                ? { date: ui.availDate, time: ui.availTime, party: ui.availParty }
+                ? { date: ui.availDate, time: ui.availTime, party: ui.availParty, sessionNo: ui.availSession }
                 : {},
             )
           }

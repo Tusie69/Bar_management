@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { SessionNo, TableLiveState, TableSessionView } from "@/domain/models"
-import { sessionChoices, upcomingOtherSession } from "./floor-visual-rules"
+import { sessionCheckInBlock, sessionChoices, upcomingOtherSession } from "./floor-visual-rules"
 
 function session(sessionNo: SessionNo, state: TableLiveState, arrival: string): TableSessionView {
   return {
@@ -19,6 +19,7 @@ function session(sessionNo: SessionNo, state: TableLiveState, arrival: string): 
     arrivalAt: new Date(arrival),
     reservationId: sessionNo,
     visitId: null,
+    version: 1,
   }
 }
 
@@ -70,5 +71,27 @@ describe("sessionChoices", () => {
     const choices = sessionChoices([[], [session(2, "seated", "2026-12-04T12:00:00Z")]])
     expect(choices[1]).toMatchObject({ disabled: true, label: "Đã tới" })
     expect(choices[0].disabled).toBe(false)
+  })
+})
+
+describe("sessionCheckInBlock", () => {
+  it("phiên booking chưa tới thì check-in được ngay ở ô bàn", () => {
+    const sessions = [session(1, "reserved", "2026-12-04T13:00:00Z")]
+    expect(sessionCheckInBlock(sessions[0], sessions)).toBeNull()
+  })
+
+  it("bàn đã có một phiên đang sử dụng thì phiên khác chưa check-in được", () => {
+    const sessions = [session(1, "seated", "2026-12-04T12:00:00Z"), session(2, "upcoming", "2026-12-04T14:00:00Z")]
+    expect(sessionCheckInBlock(sessions[1], sessions)).toContain("phiên 1")
+  })
+
+  it("phiên đang ngồi là lượt ghé, không còn gì để check-in", () => {
+    const sessions = [session(1, "seated", "2026-12-04T12:00:00Z")]
+    expect(sessionCheckInBlock(sessions[0], sessions)).toContain("booking")
+  })
+
+  it("chỗ giữ của khách chờ không phải booking nên không check-in ở đây", () => {
+    const hold: TableSessionView = { ...session(2, "upcoming", "2026-12-04T14:00:00Z"), kind: "waitlist_hold" }
+    expect(sessionCheckInBlock(hold, [hold])).toContain("booking")
   })
 })
