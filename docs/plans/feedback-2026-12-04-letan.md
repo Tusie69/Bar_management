@@ -392,7 +392,12 @@ Availability ở cả ba chỗ hỏi theo phiên đang chọn, nên bàn chỉ c
 - **6.3 đổi phiên của booking đã tạo**: vẫn `SESSION_READ_ONLY`, chưa có lệnh "Đổi phiên". Chưa thấy
   a Hưng nói cần.
 - **6.7 quầy bar trên iPhone 16 / Zalo**: vẫn cần a Hưng mở máy thật xác nhận.
-- **Migration 0053 chưa chạy** và bộ test tích hợp MySQL (kể cả hai ca walk-in theo phiên và ca trùng
-  giờ hẹn) **chưa chạy được** trên máy em: Docker Desktop không bật, MySQL 127.0.0.1:3306 từ chối kết
-  nối. Code đã có test, chỉ còn thiếu một lần chạy thật.
+- **Đã chạy thật 05/12 (cập nhật)**: migration 0053 áp lên database tích hợp
+  `gam21_platform_it_test` và toàn bộ test MySQL xanh — 1399 test, kể cả hai ca walk-in theo phiên
+  và ca trùng giờ hẹn. Bốn test cũ viết theo luật "chỗ giữ chặn walk-in" đã sửa theo chốt mới:
+  `occupancy-policy` (thêm ca chỉ báo bận khi hết cả ba phiên), `assignment` WALK-18,
+  `ba005` RACE-04, `allocation-concurrency`. Phép kiểm "chồng chỗ" của BA-005 nay nhóm theo
+  `session_no`, đúng khoá `uq_alloc_one_open_claim` từ migration 0052.
+- **Database dev (`.env` thường) vẫn còn 0052 và 0053 chưa chạy** — cần chạy `pnpm db:migrate`
+  trước khi dùng bản dev, và chạy migration trên production khi deploy.
 - Chuyển bàn / tách bàn / xếp khách chờ vẫn không theo phiên (giữ luật cũ, chặt hơn).
