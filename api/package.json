@@ -17,6 +17,7 @@
     "menu:verify": "tsx scripts/verify-menu-catalog.ts",
     "dev:accounts": "tsx src/modules/dev/dev-accounts.cli.ts",
     "build": "tsc -p tsconfig.build.json",
+    "build:staged": "tsc -p tsconfig.build.json --outDir dist.next",
     "start": "node dist/server.js",
     "lint": "eslint src test",
     "test": "vitest run",

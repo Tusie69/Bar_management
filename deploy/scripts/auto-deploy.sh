@@ -23,6 +23,11 @@
 #      health check hỏng SAU migration, script chỉ lùi CODE chứ không đụng
 #      database: schema mới vẫn tương thích ngược với code cũ, còn khôi phục
 #      database sẽ xoá mất những booking vừa ghi trong lúc đó.
+#   4. Không bước nào ghi vào bản đang phục vụ khách cho tới khi bản mới đã
+#      chứng minh là chạy được. api build ra dist.next rồi đổi tên; web build
+#      ra .dist-next rồi publish-web.sh hợp nhất và đổi index.html bằng một
+#      lệnh rename duy nhất, sau khi api mới trả health 200. Hoàn tác vì vậy
+#      cũng không phải build lại gì.
 set -uo pipefail
 
 REPO=/srv/21gam
@@ -85,12 +90,25 @@ else
   as_app git log --oneline "$current..$target" | sed 's/^/    /'
 fi
 
+# Hoàn tác KHÔNG build lại. Bản build cũ của api còn nguyên ở dist.prev, còn
+# index.html cũ của web nằm trong dist/.releases cùng với asset mà nó trỏ tới
+# — trả về chỗ cũ mất một giây. Build lại mất vài phút, và đó là vài phút
+# trang trắng ngay giữa lúc đang chữa cháy.
 rollback() {
   log "hoàn tác về ${current:0:7}"
   as_app git reset -q --hard "$current"
   as_app pnpm install --frozen-lockfile >/dev/null 2>&1
-  (cd "$REPO/api" && as_app pnpm build >/dev/null 2>&1)
-  (cd "$REPO/web" && as_app pnpm build >/dev/null 2>&1)
+  # Chỉ trả về khi đã kịp đổi thư mục. Hỏng ở cổng kiểm thử thì api/dist vẫn
+  # đang là bản cũ, không có gì phải làm.
+  if [ -d "$REPO/api/dist.prev" ]; then
+    as_app rm -rf "$REPO/api/dist.broken"
+    as_app mv "$REPO/api/dist" "$REPO/api/dist.broken"
+    as_app mv "$REPO/api/dist.prev" "$REPO/api/dist" || log "CẢNH BÁO: không trả được api/dist cũ về chỗ"
+  fi
+  if [ -f "$REPO/web/dist/.releases/prev-index.html" ]; then
+    as_app "$REPO/deploy/scripts/publish-web.sh" rollback "$REPO" | sed 's/^/    /'
+  fi
+  as_app rm -rf "$REPO/web/.dist-next" "$REPO/api/dist.next"
   systemctl restart "$SERVICE"
   log "đã quay lại bản cũ"
 }
@@ -99,11 +117,18 @@ as_app git merge -q --ff-only "origin/$BRANCH" || die "không fast-forward đư�
 as_app pnpm install --frozen-lockfile >/dev/null || { rollback; die "pnpm install hỏng"; }
 
 # --- Cổng kiểm thử: chạy trước khi đụng vào database ---
+#
+# build:staged ghi ra api/dist.next và web/.dist-next, KHÔNG ghi vào bản đang
+# chạy. Trước đây bước này gọi `pnpm build`, mà vite xoá trắng web/dist trước
+# khi ghi — chính là thư mục nginx đang phục vụ. Hậu quả: một commit bị test
+# chặn vẫn kịp xoá sạch frontend, và quán chỉ còn trang trắng cho tới khi
+# rollback build xong. Dựng ở thư mục tạm thì build hỏng không ai nhìn thấy.
+as_app rm -rf "$REPO/api/dist.next" "$REPO/api/dist.prev" "$REPO/web/.dist-next"
 for part in api web; do
-  for step in typecheck lint build; do
-    if ! (cd "$REPO/$part" && as_app pnpm "$step" >/tmp/21gam-deploy-$part-$step.log 2>&1); then
+  for step in typecheck lint build:staged; do
+    if ! (cd "$REPO/$part" && as_app pnpm "$step" >"/tmp/21gam-deploy-$part-${step%%:*}.log" 2>&1); then
       log "$part pnpm $step hỏng:"
-      tail -15 "/tmp/21gam-deploy-$part-$step.log" | sed 's/^/    /'
+      tail -15 "/tmp/21gam-deploy-$part-${step%%:*}.log" | sed 's/^/    /'
       rollback
       die "cổng kiểm thử chặn bản này"
     fi
@@ -146,6 +171,13 @@ as_app "$REPO/deploy/scripts/backup-mysql.sh" | sed 's/^/    /' || die "sao lưu
   die "migration hỏng giữa chừng. Bản sao lưu vừa chụp nằm trong /srv/21gam/backups; phục hồi bằng deploy/scripts/restore-mysql.sh"
 }
 
+# Đổi thư mục build của api thay vì ghi đè lên dist đang chạy. `tsc` không dọn
+# outDir, nên ghi đè để lại file .js của những source đã xoá nằm lại mãi — và
+# một import cũ sót lại vẫn nạp được chúng. Rename không giết process đang
+# chạy: Linux giữ inode đã mở cho tới khi process đóng.
+as_app mv "$REPO/api/dist" "$REPO/api/dist.prev" || { rollback; die "không đổi được api/dist"; }
+as_app mv "$REPO/api/dist.next" "$REPO/api/dist" || { rollback; die "không đưa được bản build mới của api vào chỗ"; }
+
 systemctl restart "$SERVICE"
 
 healthy=0
@@ -163,5 +195,13 @@ if [ "$healthy" != "1" ]; then
   rollback
   die "bản mới không chạy được, đã quay lại ${current:0:7}"
 fi
+
+# Frontend lên SAU KHI api mới đã trả health 200. Đảo thứ tự lại là có một
+# khoảng bản web mới gọi API chưa tồn tại. Cả lần triển khai này chỉ có duy
+# nhất một bước khách nhìn thấy: một lần đổi index.html, nguyên tử.
+as_app "$REPO/deploy/scripts/publish-web.sh" publish "$REPO" | sed 's/^/    /' || {
+  rollback; die "không đưa được bản web mới vào chỗ"
+}
+as_app rm -rf "$REPO/api/dist.prev"
 
 log "xong: ${target:0:7} đang chạy, health 200"

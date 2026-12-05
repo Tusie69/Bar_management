@@ -12,6 +12,10 @@
 #   - Vẫn giữ build (tsc nằm trong build) và health check: bản Dev hỏng thì
 #     lùi code, để buổi demo không gặp màn hình trắng.
 #
+# Giống Production ở một điểm không được phép khác: build ra thư mục tạm rồi
+# mới đổi vào chỗ (xem publish-web.sh). Bản Dev là nơi cơ chế đó được chạy
+# thật mỗi ngày, nên nếu nó sai thì phải lộ ra ở đây, không phải ở Production.
+#
 #   Chạy tay ngay:     sudo systemctl start 21gam-deploy-dev.service
 #   Build lại tại chỗ: sudo DEPLOY_REBUILD=1 /srv/21gam-dev/deploy/scripts/auto-deploy-dev.sh
 #   Xem log:           journalctl -u 21gam-deploy-dev -n 50
@@ -58,12 +62,21 @@ else
   as_app git log --oneline "$current..$target" | sed 's/^/    /'
 fi
 
+# Không build lại: bản cũ của api nằm ở dist.prev, index.html cũ của web nằm
+# trong dist/.releases. Xem phần giải thích dài hơn trong auto-deploy.sh.
 rollback() {
   log "hoàn tác Dev về ${current:0:7}"
   as_app git reset -q --hard "$current"
   as_app pnpm install --frozen-lockfile >/dev/null 2>&1
-  (cd "$REPO/api" && as_app pnpm build >/dev/null 2>&1)
-  (cd "$REPO/web" && as_app pnpm build >/dev/null 2>&1)
+  if [ -d "$REPO/api/dist.prev" ]; then
+    as_app rm -rf "$REPO/api/dist.broken"
+    as_app mv "$REPO/api/dist" "$REPO/api/dist.broken"
+    as_app mv "$REPO/api/dist.prev" "$REPO/api/dist" || log "CẢNH BÁO: không trả được api/dist cũ về chỗ"
+  fi
+  if [ -f "$REPO/web/dist/.releases/prev-index.html" ]; then
+    as_app "$REPO/deploy/scripts/publish-web.sh" rollback "$REPO" | sed 's/^/    /'
+  fi
+  as_app rm -rf "$REPO/web/.dist-next" "$REPO/api/dist.next"
   systemctl restart "$SERVICE"
   log "Dev đã quay lại bản cũ"
 }
@@ -71,9 +84,10 @@ rollback() {
 as_app git merge -q --ff-only "origin/$BRANCH" || die "không fast-forward được, cần xử lý tay"
 as_app pnpm install --frozen-lockfile >/dev/null || { rollback; die "pnpm install hỏng"; }
 
+as_app rm -rf "$REPO/api/dist.next" "$REPO/api/dist.prev" "$REPO/web/.dist-next"
 for part in api web; do
-  if ! (cd "$REPO/$part" && as_app pnpm build >/tmp/21gam-deploy-dev-$part.log 2>&1); then
-    log "$part pnpm build hỏng:"
+  if ! (cd "$REPO/$part" && as_app pnpm build:staged >/tmp/21gam-deploy-dev-$part.log 2>&1); then
+    log "$part pnpm build:staged hỏng:"
     tail -15 "/tmp/21gam-deploy-dev-$part.log" | sed 's/^/    /'
     rollback
     die "bản này không build được"
@@ -86,6 +100,9 @@ done
   log "migration Dev hỏng:"; tail -15 /tmp/21gam-deploy-dev-migrate.log | sed 's/^/    /'
   die "migration Dev hỏng. Xoá sạch database Dev theo docs/dev-environment.md mục 8"
 }
+
+as_app mv "$REPO/api/dist" "$REPO/api/dist.prev" || { rollback; die "không đổi được api/dist"; }
+as_app mv "$REPO/api/dist.next" "$REPO/api/dist" || { rollback; die "không đưa được bản build mới của api vào chỗ"; }
 
 systemctl restart "$SERVICE"
 
@@ -103,5 +120,10 @@ if [ "$healthy" != "1" ]; then
   rollback
   die "bản mới không chạy được trên Dev, đã quay lại ${current:0:7}"
 fi
+
+as_app "$REPO/deploy/scripts/publish-web.sh" publish "$REPO" | sed 's/^/    /' || {
+  rollback; die "không đưa được bản web mới vào chỗ"
+}
+as_app rm -rf "$REPO/api/dist.prev"
 
 log "xong: Dev đang chạy ${target:0:7}"

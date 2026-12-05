@@ -1,6 +1,17 @@
 node_modules/
 .pnpm-store/
 dist/
+
+# Thu muc trung gian cua deploy: api build ra dist.next roi doi ten thanh dist,
+# web build ra .dist-next roi publish-web.sh hop nhat vao dist. dist.prev va
+# dist.broken la ban cu giu lai de hoan tac. Pattern `dist/` o tren chi bat
+# dung thu muc ten `dist`, nen phai liet ke rieng. Khong ignore thi mot lan
+# build hong de lai file la trong cay, va lan deploy sau tu choi chay vi
+# `git status --porcelain` khong sach.
+dist.next/
+dist.prev/
+dist.broken/
+.dist-next/
 coverage/
 .env
 .env.*

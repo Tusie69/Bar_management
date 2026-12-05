@@ -231,7 +231,9 @@ sudo -u gam21 nano .env.production     # đổi APP_DOMAIN
 sudo -u gam21 pnpm build
 ```
 
-Bundle ra `/srv/21gam/web/dist`, đúng `root` mà nginx trỏ tới.
+Bundle ra `/srv/21gam/web/dist`, đúng `root` mà nginx trỏ tới. Lần đầu dựng máy
+thì `pnpm build` là đúng: chưa có khách nào để làm gián đoạn. Từ lần cập nhật
+thứ hai trở đi dùng `build:staged` + `publish-web.sh`, lý do ở mục 9.1.
 
 ### Khóa số điện thoại
 
@@ -719,12 +721,18 @@ Khi có bản mới:
 1. **Cửa sổ giờ.** Từ 17:00 đến 05:00 là giờ mở cửa, script ghi log "đang hoãn"
    rồi thoát. Sáng hôm sau mới đẩy. Đổi bằng `DEPLOY_QUIET_FROM` /
    `DEPLOY_QUIET_UNTIL`, bỏ qua một lần bằng `DEPLOY_FORCE=1`.
-2. **Cổng kiểm thử trước khi đụng database**: `typecheck`, `lint`, `build` và
-   `test` cho cả api lẫn web. Hỏng ở bước nào thì lùi code về commit cũ,
-   build lại, và database chưa hề bị đụng tới.
+2. **Cổng kiểm thử trước khi đụng database**: `typecheck`, `lint`,
+   `build:staged` và `test` cho cả api lẫn web. Bản build ra thư mục tạm
+   (`api/dist.next`, `web/.dist-next`), không ghi vào bản đang phục vụ khách.
+   Hỏng ở bước nào thì lùi code về commit cũ, và cả database lẫn frontend
+   đang chạy đều chưa hề bị đụng tới.
 3. **Sao lưu**, rồi mới `db:migrate`.
-4. Khởi động lại API, **health check** trong 30 giây.
+4. Đổi `api/dist` sang `api/dist.prev` và đưa `dist.next` vào chỗ, khởi động
+   lại API, **health check** trong 30 giây.
 5. Health check hỏng thì **chỉ lùi code**, không đụng database.
+6. API mới đã trả health 200 thì mới tới frontend: `publish-web.sh` hợp nhất
+   `web/.dist-next` vào `web/dist` rồi đổi `index.html` bằng một lệnh
+   `rename()` duy nhất.
 
 ### Vì sao sắp xếp như vậy
 
@@ -738,6 +746,8 @@ mất những booking lễ tân vừa ghi trong mấy phút đó. Vì thế:
   migration hỏng giữa chừng thì bản sao lưu chỉ cách đó vài giây.
 * Health check hỏng sau migration thì chỉ lùi code: schema mới vẫn tương thích
   ngược với code cũ vì nó chỉ thêm chứ không bỏ.
+* Không bước nào ghi vào bản đang phục vụ khách cho tới khi bản mới đã chứng
+  minh là chạy được, và hoàn tác vì vậy không phải build lại gì (xem mục 9.1).
 
 Nếu migration hỏng, script **dừng hẳn** và không tự phục hồi database — đó là
 quyết định của con người, không phải của script. Bản sao lưu vừa chụp nằm
@@ -760,6 +770,57 @@ sudo DEPLOY_FORCE=1 /srv/21gam/deploy/scripts/auto-deploy.sh
 `flock` chặn hai lần chạy chồng nhau, nên gọi tay trong lúc timer đang chạy là
 vô hại.
 
+### 9.1 Vì sao web không build thẳng vào `web/dist`
+
+nginx trỏ `root` thẳng vào `/srv/21gam/web/dist`, còn `vite build` **xoá trắng
+thư mục đích** trước khi ghi. Build tại chỗ nghĩa là trong suốt thời gian build
+(30–60 giây):
+
+* khách mở trang mới nhận 404 vì `index.html` chưa được ghi lại;
+* khách đang mở sẵn tab cũ bấm sang một route lazy-load thì chunk cũ đã bị xoá
+  còn chunk mới mang tên hash khác — trình duyệt báo *Failed to fetch
+  dynamically imported module*. Đây chính là lỗi hay bị gọi là "nhảy bản".
+
+Nên `build:staged` dựng ra `web/.dist-next` (ngoài tầm nginx), rồi
+`publish-web.sh` làm ba việc theo đúng thứ tự này:
+
+1. **copy thêm** asset mới vào `dist/assets`, không xoá gì — tên có hash nên
+   trùng tên là trùng nội dung;
+2. ghi sổ asset của bản này vào `dist/.releases/`;
+3. đổi `index.html` bằng `rename()`, **sau khi** mọi chunk nó trỏ tới đã có mặt.
+
+Thứ tự 1 rồi 3 là điểm cốt tử: đảo lại là tự tạo ra đúng cái lỗi đang muốn
+tránh. Asset của **5 bản gần nhất** được giữ lại (`WEB_KEEP_RELEASES`), nên tab
+mở lâu vẫn tải được chunk của bản cũ, mà thư mục cũng không phình ra vô hạn.
+
+Phụ phẩm có ích: `dist/.releases/prev-index.html` giữ `index.html` của bản
+trước, nên hoàn tác chỉ là một lệnh `rename()` nữa — không build lại gì:
+
+```bash
+sudo -u gam21 /srv/21gam/deploy/scripts/publish-web.sh rollback /srv/21gam
+```
+
+### 9.2 Cache: không có gì phải xoá
+
+Dự án **không cần** bước gọi API xoá cache trong CI/CD, và sẽ không cần kể cả
+khi thêm CDN. Toàn bộ nằm ở header do nginx gửi:
+
+| Đường dẫn | Cache-Control | Vì sao |
+| --- | --- | --- |
+| `/index.html` (và mọi route SPA) | `no-cache` | Luôn hỏi lại server, nên luôn trỏ tới đúng chunk vừa deploy. Đây mới là thứ chặn lỗi "nhảy bản". |
+| `/assets/*` | `public, max-age=31536000, immutable` | Tên có hash: nội dung đổi thì tên đổi, nên không bao giờ cần revalidate. |
+| `favicon.svg`, `21gam-logo.png` | `public, max-age=3600, must-revalidate` | Trong `web/public`, **không có hash** trong tên nên không được cache vĩnh viễn. |
+
+`no-cache` không phải "không được lưu": trình duyệt vẫn giữ bản cũ nhưng bắt
+buộc hỏi lại server trước khi dùng.
+
+Khi sửa các `location` này, nhớ **bẫy của nginx**: chỉ cần một `add_header`
+trong `location` là toàn bộ `add_header` khai ở mức `server` bị mất cho những
+phản hồi khớp `location` đó, kể cả khi chúng có `always`. Vì thế 4 header bảo
+mật (5 ở bản Dev, thêm `X-Robots-Tag`) được lặp lại trong từng `location` có
+`add_header` riêng. Bỏ sót một chỗ thì chính trang HTML — thứ mọi khách tải
+đầu tiên — lại là thứ duy nhất không được bảo vệ.
+
 ## 10. Cập nhật tay
 
 ```bash
@@ -767,9 +828,16 @@ cd /srv/21gam
 sudo -u gam21 /srv/21gam/deploy/scripts/backup-mysql.sh
 sudo -u gam21 git pull --ff-only origin develop
 sudo -u gam21 pnpm install --frozen-lockfile
-cd api && sudo -u gam21 pnpm build && sudo -u gam21 pnpm db:migrate
-cd ../web && sudo -u gam21 pnpm build
+cd api && sudo -u gam21 pnpm build:staged && sudo -u gam21 pnpm db:migrate
+cd ../web && sudo -u gam21 pnpm build:staged
+sudo -u gam21 rm -rf /srv/21gam/api/dist.prev
+sudo -u gam21 mv /srv/21gam/api/dist /srv/21gam/api/dist.prev
+sudo -u gam21 mv /srv/21gam/api/dist.next /srv/21gam/api/dist
 sudo systemctl restart 21gam-api
+# Chỉ đưa frontend lên sau khi API mới đã trả health 200.
+curl -s -o /dev/null -w '%{http_code}
+' http://127.0.0.1:3000/api/v1/health
+sudo -u gam21 /srv/21gam/deploy/scripts/publish-web.sh publish /srv/21gam
 ```
 
 Web là file tĩnh nên không cần restart nginx. Trình duyệt đang mở sẽ lấy bundle

@@ -1,0 +1,14 @@
+# File chay tren VPS Ubuntu PHAI la LF, bat ke ai checkout tren he nao.
+#
+# May dev la Windows va co core.autocrlf=true, nen checkout binh thuong tra ve
+# CRLF. Mot script bash CRLF thi tren Linux chet ngay dong dau:
+#   set: pipefail: invalid option name
+#   $'\r': command not found
+# Con nginx thi nuot CRLF nhung bao loi o cho khac, kho lan hon.
+#
+# `eol=lf` ep ca checkout lan commit ve LF cho dung nhung file nay, nen khong
+# the co chuyen mot lan sua tren Windows lam sap deploy.
+*.sh      text eol=lf
+*.mjs     text eol=lf
+deploy/nginx/*.example  text eol=lf
+deploy/systemd/*        text eol=lf

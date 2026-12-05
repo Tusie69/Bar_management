@@ -90,10 +90,39 @@ server {
         proxy_read_timeout 30s;
     }
 
-    # Asset có hash trong tên: cache dài hạn.
+    # BẪY CỦA NGINX, đọc trước khi sửa bất cứ location nào dưới đây:
+    # chỉ cần MỘT add_header trong location là toàn bộ add_header khai ở mức
+    # server BỊ MẤT cho những phản hồi khớp location đó — kể cả khi chúng có
+    # `always`. Nên 4 header bảo mật phải được lặp lại trong từng location có
+    # add_header riêng. Thiếu một chỗ thì chính trang HTML, thứ mọi khách tải
+    # đầu tiên, lại là thứ duy nhất không được bảo vệ.
+
+    # Asset có hash trong tên: cache vĩnh viễn, không bao giờ cần revalidate.
+    #
+    # Dùng `expires off` + một add_header duy nhất, thay vì `expires 1y` kèm
+    # add_header: `expires` tự sinh một header Cache-Control nữa, và client
+    # nhận hai header Cache-Control cho cùng một phản hồi.
     location /assets/ {
-        expires 1y;
-        add_header Cache-Control "public, immutable";
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options DENY always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        expires off;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # File trong web/public: KHÔNG có hash trong tên nên không thể cache vĩnh
+    # viễn — đổi logo xong khách vẫn thấy logo cũ. Không khai gì thì nginx
+    # cũng không gửi Cache-Control, và trình duyệt tự đoán thời gian cache,
+    # thường là nhiều ngày. Nói rõ ra: giữ 1 giờ rồi hỏi lại.
+    location ~* ^/(favicon\.svg|21gam-logo\.png)$ {
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options DENY always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        expires off;
+        add_header Cache-Control "public, max-age=3600, must-revalidate" always;
         try_files $uri =404;
     }
 
@@ -102,7 +131,21 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
+    # try_files ở trên tạo một internal redirect sang /index.html, nên nginx
+    # chạy lại bước chọn location và rơi đúng vào đây. Nhờ vậy mọi route của
+    # SPA đều nhận no-cache, không riêng gì khách gõ thẳng /index.html.
+    #
+    # no-cache KHÔNG phải "không được lưu": trình duyệt vẫn giữ bản cũ nhưng
+    # bắt buộc hỏi lại server trước khi dùng. Đây mới là thứ chặn lỗi "nhảy
+    # bản": index.html luôn tươi, nên nó luôn trỏ tới đúng chunk vừa deploy.
+    # Và vì no-cache áp cho HTML, dự án KHÔNG cần bước gọi API xoá cache nào
+    # trong CI/CD cả.
     location = /index.html {
-        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options DENY always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        expires off;
+        add_header Cache-Control "no-cache" always;
     }
 }
