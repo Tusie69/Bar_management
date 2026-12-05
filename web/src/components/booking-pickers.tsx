@@ -9,6 +9,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { SOURCE_LABEL, type BookingSourceCode } from "@/domain/enums"
 import {
   BOOKING_HOURS,
+  BOOKING_MINUTE_STEP,
   BOOKING_MINUTES,
   GUEST_QUICK,
   bookingCalendarDate,
@@ -305,7 +306,9 @@ export function BookingTimePicker({
         <span id={`${id}-label`} className="text-xs text-tx-2">
           Giờ khách dự kiến đến
         </span>
-        <span className="tnum text-xs text-tx-2">{compact ? "19:00 - 01:00" : "19:00 đến 01:00 · phút cách 5"}</span>
+        <span className="tnum text-xs text-tx-2">
+          {compact ? "19:00 - 01:00" : `19:00 đến 01:00 · phút cách ${BOOKING_MINUTE_STEP}`}
+        </span>
       </div>
       {legacyValue ? (
         <p className="rounded-sm border border-st-late/40 bg-st-late-tint px-3 py-2 text-xs text-st-late-ink">

@@ -719,8 +719,10 @@ describe("booking-edit-model restore paths and clean-state (PR17-I01, PR17-I02)"
     expect(restoredVal.errors.time).toBeNull()
     expect(restoredVal.canSave).toBe(false)
 
-    // 2. Other past times (e.g. 21:00, 21:10) remain blocked
-    for (const otherPast of ["21:00", "21:10"]) {
+    // 2. Other past times (e.g. 21:00, 21:15) remain blocked.
+    // a Luân 05/12/2026: dùng mốc 15 phút, vì 21:10 nay là giờ lệch mốc nên báo lỗi khác, không
+    // còn kiểm được đúng cái cần kiểm ở đây là "giờ đã qua".
+    for (const otherPast of ["21:00", "21:15"]) {
       const badDraft = { ...initial, time: otherPast }
       const badVal = validateBookingEditDraft(r, badDraft, diffBookingEditDraft(r, badDraft), ctx)
       expect(badVal.errors.time).toContain("đã qua")

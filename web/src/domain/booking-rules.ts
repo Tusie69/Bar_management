@@ -32,7 +32,21 @@ import {
 } from "@/lib/time"
 
 export const GUEST_QUICK = [1, 2, 3, 4, 5, 6] as const
-export const BOOKING_MINUTE_STEP = 5
+/**
+ * a Luân 05/12/2026 — bước 15, KHÔNG phải 5.
+ *
+ * Bánh xe từng cho chọn bước 5 phút trong khi máy chủ thật chỉ nhận mốc 15 (`validateBookingSchedule`
+ * ném EXPECTED_AT_OFF_SLOT khi `minute % 15 !== 0`). Tức 8 trong 12 lựa chọn — 05, 10, 20, 25, 35,
+ * 40, 50, 55 — luôn hỏng, ở mọi giờ. Máy chủ giả lập lại nhận bước 5 nên chạy dev không bao giờ
+ * thấy, chỉ lòi ra khi nối API thật.
+ *
+ * Triệu chứng a Luân gặp: đặt giờ 00 hay trượt, mà sau 1h sáng thì luôn được — vì giờ 01 bị ép về
+ * đúng 01:00 (xem `booking-pickers`), mà :00 thì luôn là mốc hợp lệ.
+ *
+ * Đổi lên 15 thì bánh xe không bao giờ đưa ra giờ máy chủ sẽ từ chối nữa. Muốn quay lại bước 5 thì
+ * phải sửa máy chủ TRƯỚC, không phải sửa chỗ này.
+ */
+export const BOOKING_MINUTE_STEP = 15
 export const BOOKING_SLOT_STEP_MIN = BOOKING_MINUTE_STEP
 export const BOOKING_FIRST_SLOT = "19:00"
 export const BOOKING_LAST_SLOT = "01:00"
