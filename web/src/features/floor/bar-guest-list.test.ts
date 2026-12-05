@@ -3,6 +3,7 @@ import { renderToString } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import type { FloorTableState, TableLiveState, TableView } from "@/domain/models"
 import { BarGuestList } from "./bar-guest-list"
+import { barGuestListPixelScale } from "./phone-plan-fit"
 import {
   BAR_GUEST_LIST_GAP_PX,
   barTopSeatRowBottom,
@@ -75,8 +76,9 @@ describe("BarGuestList presentational component", () => {
     // innerPixelWidth = Math.round(panel width * 0.62)
     // innerPixelHeight = Math.round(284 * 0.62) = 176px
     // transform = scale(1 / 0.62) = scale(1.6129...)
-    expect(html).toContain(`width:${Math.round(DEFAULT_BAR_GUEST_LIST_BOUNDS.width * 0.62)}px`)
-    expect(html).toContain(`height:${Math.round(DEFAULT_BAR_GUEST_LIST_BOUNDS.height * 0.62)}px`)
+    const px = barGuestListPixelScale(0.62)
+    expect(html).toContain(`width:${Math.round(DEFAULT_BAR_GUEST_LIST_BOUNDS.width * px)}px`)
+    expect(html).toContain(`height:${Math.round(DEFAULT_BAR_GUEST_LIST_BOUNDS.height * px)}px`)
     expect(html).toContain("transform:scale(")
     expect(html).toContain("transform-origin:top left")
   })
@@ -307,8 +309,9 @@ describe("BarGuestList presentational component", () => {
     )
 
     // Inner pixel width scales to real screen pixels
-    expect(html).toContain(`width:${Math.round(DEFAULT_BAR_GUEST_LIST_BOUNDS.width * scale)}px`)
-    expect(html).toContain(`transform:scale(${1 / scale})`)
+    const px = barGuestListPixelScale(scale)
+    expect(html).toContain(`width:${Math.round(DEFAULT_BAR_GUEST_LIST_BOUNDS.width * px)}px`)
+    expect(html).toContain(`transform:scale(${1 / px})`)
 
     // Bar2-4, 12 guests, 4 icons are properly rendered
     expect(html).toContain("Bar2-4")

@@ -289,6 +289,10 @@
   min-height: 36px;
   min-width: 36px;
 }
+[data-gm] .gm-compact-bar button[aria-label*="Bàn chờ"] {
+  min-height: 36px !important;
+  min-width: 36px !important;
+}
 
 /* Only the Bàn chờ marker may escape its SVG touch box; keep WebKit Bar list clipping intact. */
 foreignObject[data-mobile-waitlist-marker] {

@@ -13,6 +13,7 @@
  * - Configurable empty state ("title-only" or "hidden").
  */
 
+import { barGuestListPixelScale } from "./phone-plan-fit"
 import { Users } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react"
 import { STATE_META } from "@/components/status-meta"
@@ -185,7 +186,10 @@ export function BarGuestList({
 
   // Counter-scaling: inside an SVG <foreignObject>, an element scaled by (1 / mapScale)
   // renders at 1:1 screen pixels because the outer SVG scales it by mapScale.
-  const scale = Math.max(0.1, mapScale || 1)
+  // a Hưng 05/12/2026: máy thấp thì sơ đồ nhỏ lại (khớp theo chiều dọc); danh sách co theo cùng tỷ lệ
+  // như các nút nổi (tối đa 100%, tối thiểu 75%) thay vì giữ nguyên cỡ chữ rồi bẻ dòng, tràn khung.
+  // Mốc 100%: k = 357 / 370 (sơ đồ rộng 357px trên iPhone 393px).
+  const scale = barGuestListPixelScale(mapScale)
   const isSvg = as === "svg"
 
   // Chiều cao vừa đủ số dòng, tính bằng pixel màn hình thật rồi mới đổi về đơn

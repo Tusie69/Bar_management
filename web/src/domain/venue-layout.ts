@@ -229,7 +229,7 @@ export const ZONES: ZoneSpec[] = [
     code: "A",
     name: "Khu A",
     rects: [[16, 302, 122, 342]],
-    label: { x: 16, y: 661 },
+    label: { x: 16, y: 656 }, // 05/12/2026: nhích lên để không sát cặp nút hoàn tác nổi ở góc dưới trái
     isBookable: true,
     isWaitingArea: false,
   },

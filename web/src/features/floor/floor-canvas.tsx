@@ -4,6 +4,7 @@
  * pinch), fit-to-screen, zoom-to-zone, keyboard focus per table.
  */
 import { List } from "lucide-react"
+import { PHONE_EDGE_PX, phonePlanFit } from "./phone-plan-fit"
 import {
   memo,
   useCallback,
@@ -175,15 +176,7 @@ interface View {
    * Absent on a camera the user panned or zoomed themselves.
    */
   contained?: boolean
-  /**
-   * Điện thoại (05/12/2026, a Luân): sơ đồ khớp theo chiều NGANG, sát mép 2–3 mm. Màn hình thấp
-   * hơn sơ đồ thì sơ đồ cao hơn khung và vuốt dọc được; đây là chiều cao cần cho cả sơ đồ.
-   */
-  scrollHeight?: number
 }
-
-/** Khoảng cách mép màn hình điện thoại → viền sơ đồ: 12 px ≈ 2 mm (cộng 2 đơn vị lề của sơ đồ ≈ 2,3 mm). */
-const PHONE_EDGE_PX = 12
 
 /**
  * Ring around a table the receptionist has picked - for a merge, a move, an
@@ -482,23 +475,16 @@ export function FloorCanvas(props: FloorCanvasProps) {
 
     if (isPhone) {
       if (isAll) {
-        // 05/12/2026 (a Luân): sơ đồ phải lớn hết bề ngang, không chừa khoảng chết hai bên —
-        // khớp theo chiều NGANG, sát mép 2–3 mm. Một hệ số k duy nhất cho cả sơ đồ, nên tỷ lệ và
-        // khoảng cách giữa các bàn giữ nguyên trên mọi máy. Máy đủ cao: sơ đồ nằm gọn, căn giữa
-        // dọc như trước. Máy thấp hơn: sơ đồ cao hơn khung và Lễ tân vuốt dọc (không kéo ngang,
-        // không chụm phóng to — camera vẫn khoá).
-        const padH = PHONE_EDGE_PX
-        const padV = PHONE_EDGE_PX
-        const k = (size.w - padH * 2) / b.w
-        const planH = b.h * k
-        const fits = planH <= size.h - padV * 2
-        return {
-          k,
-          x: (size.w - b.w * k) / 2 - b.x * k,
-          y: fits ? (size.h - planH) / 2 - b.y * k : padV - b.y * k,
-          contained: fits,
-          ...(fits ? {} : { scrollHeight: Math.ceil(planH + padV * 2) }),
-        }
+        // a Hưng chốt 05/12/2026 — sơ đồ luôn vừa trọn màn hình, không bao giờ phải vuốt, một hệ số k
+        // cho cả sơ đồ (tỷ lệ và khoảng cách giữa các bàn giữ nguyên):
+        // - Máy CAO (dư chiều dọc): viền trái/phải cách mép 3 mm, chữ "Lối vào" cách đáy 3 mm,
+        //   phần dư dồn lên trên.
+        // - Máy THẤP (thiếu chiều dọc): viền trên cách mép trên 3 mm, "Lối vào" cách đáy 3 mm,
+        //   sơ đồ căn giữa theo chiều ngang (trái/phải được đặc cách, hở hơn 3 mm).
+        const entrance = FIXTURES.find((f) => f.kind === "entrance")
+        const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : b.y + b.h
+        const fit = phonePlanFit(size.w, size.h, planBottom)
+        return { k: fit.k, x: fit.x, y: fit.y, contained: true }
       }
 
       // Zone zoom on phone
@@ -892,12 +878,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   // When the plan is fitted to the viewport the SVG must not grow past it:
   // any extra height brings the vertical scrollbar straight back.
   const neededHeight = isAllZone ? Math.ceil(FLOOR_H * view.k + (isPhone ? 4 : CANVAS_BOTTOM_GAP)) : size.h
-  const phoneScroll = planLocked && !isReadOnly && view.scrollHeight !== undefined
-  const svgHeight = phoneScroll
-    ? view.scrollHeight!
-    : planLocked || view.contained
-      ? size.h
-      : Math.max(size.h, neededHeight)
+  const svgHeight = planLocked || view.contained ? size.h : Math.max(size.h, neededHeight)
 
   return (
     <div
@@ -907,9 +888,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
         "relative h-full w-full overflow-x-hidden bg-floor select-none",
         isReadOnly
           ? "touch-pan-y overflow-y-hidden"
-          : phoneScroll
-            ? "touch-pan-y overflow-y-auto overscroll-contain"
-            : cn("touch-none-pan", planLocked ? "overflow-y-hidden" : "overflow-y-auto"),
+          : cn("touch-none-pan", planLocked ? "overflow-y-hidden" : "overflow-y-auto"),
         className,
       )}
       onPointerDownCapture={isReadOnly ? undefined : onPointerDownCapture}
