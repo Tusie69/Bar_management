@@ -50,25 +50,39 @@ export function formatCellGuestName(displayName?: string | null, maxChars = 9, i
     .trimEnd()}…`
 }
 
-function estimateCellCharWidth(ch: string): number {
-  if (ch === "…") return 7.4
-  if ("iíìỉĩịlI1trfj.,:;'\"- ".includes(ch)) return 2.5
-  if ("MWQĐƠƯmw".includes(ch)) return 6.0
-  if (
-    (ch >= "A" && ch <= "Z") ||
-    (ch >= "0" && ch <= "9") ||
-    (ch.toUpperCase() !== ch.toLowerCase() && ch === ch.toUpperCase())
-  ) {
-    return 4.9
+function charAdvanceEm(ch: string): number {
+  if (ch === "…") return 0.96
+  if (ch === " ") return 0.25
+  if ("Iijlíìỉĩị".includes(ch)) return 0.29
+  if (".,:;'\"-!".includes(ch)) return 0.33
+  if ("frt".includes(ch)) return 0.39
+  if ("MWm".includes(ch)) return 0.86
+  if ("ĐOQƠƯw".includes(ch)) return 0.74
+  if (ch === "đ") return 0.63
+  if (ch >= "0" && ch <= "9") return 0.58
+  if ((ch >= "A" && ch <= "Z") || (ch.toUpperCase() !== ch.toLowerCase() && ch === ch.toUpperCase())) {
+    return 0.66
   }
-  return 4.0
+  return 0.58
 }
 
-function estimateCellLabelWidth(text: string): number {
-  let width = 0
-  for (const ch of text) width += estimateCellCharWidth(ch)
-  return width
-}
+/**
+ * NA-50 floor cell label scale in SVG plan units (~1.5x over the 8.2 / 7.1 / 5.2 / 5.5 baseline).
+ * Scales proportionally with the viewport camera fit k on every device.
+ */
+export const CELL_PRIMARY_FONT_SIZE = 12.3
+export const CELL_EMPTY_CODE_FONT_SIZE = 11
+export const CELL_SUB_FONT_SIZE = 10.6
+export const BAR_CODE_WITH_SUB_FONT_SIZE = 8.2
+export const BAR_CODE_SOLO_FONT_SIZE = 9.5
+export const BAR_SUB_BOOKED_FONT_SIZE = 7.8
+export const BAR_SUB_SEATED_FONT_SIZE = 7.8
+export const AVAIL_SUB_FONT_SIZE = 10.6
+export const AVAIL_TIME_FONT_SIZE = 12.3
+export const MIN_TEXT_SQUEEZE_RATIO = 0.85
+export const CELL_INNER_PADDING = 2.0
+export const BAR_CIRCLE_INNER_PADDING = 0.75
+const BBOX_OVERHANG_SLACK = 2.6
 
 /**
  * Feedback 04/12/2026 (a Hưng): ô bàn hiện thêm ba số cuối SĐT để Lễ tân phân biệt nhanh hai
@@ -85,10 +99,153 @@ export function formatCellPhoneLast3(last3?: string | null): string {
   return typeof last3 === "string" && /^\d{3}$/.test(last3) ? `•${last3}` : ""
 }
 
+
 /**
- * Formats the single-line ordinary table label ("<code> - <guest>") at the
- * fixed 8.2 SVG unit font size, applying honorific metadata before end-ellipsis
- * truncation so the prefix and honorific stay intact and the text fits inside `cellWidth`.
+ * Estimates rendered SVG text width in plan units for Roboto bold/semibold labels
+ * with tracking, calibrated against Chromium getBBox metrics.
+ */
+export function estimateSvgTextWidth(text: string, fontSize: number, letterSpacing = -0.4, fontWeight = 700): number {
+  const chars = Array.from(text)
+  if (chars.length === 0) return 0
+  let sumEm = 0
+  for (const ch of chars) sumEm += charAdvanceEm(ch)
+  const weightScale = fontWeight >= 700 ? 1.03 : fontWeight >= 600 ? 0.97 : 0.92
+  const trackingTotal = letterSpacing * Math.max(0, chars.length - 1)
+  return Math.max(0, sumEm * fontSize * weightScale + trackingTotal)
+}
+
+/**
+ * Computes optional SVG `textLength` attributes when a label exceeds `maxWidth`.
+ * Clamps horizontal glyph scaling to >= `minScale` (default 0.85).
+ */
+export function fitSvgTextToWidth(
+  text: string,
+  fontSize: number,
+  maxWidth: number,
+  letterSpacing = -0.4,
+  fontWeight = 700,
+  minScale = MIN_TEXT_SQUEEZE_RATIO,
+): { textLength?: number; lengthAdjust?: "spacingAndGlyphs" } {
+  const safeMax = Math.max(4, Number(maxWidth.toFixed(2)))
+  const est = estimateSvgTextWidth(text, fontSize, letterSpacing, fontWeight)
+  if (est <= safeMax) return {}
+  const clamped = Math.max(safeMax, est * minScale)
+  return { textLength: Number(clamped.toFixed(2)), lengthAdjust: "spacingAndGlyphs" }
+}
+
+const HONORIFIC_PREFIX_RE = /^(?:Mr|Ms|Mrs|Anh|Chị|Ông|Bà|Cô|Chú|Em)\.?\s+/iu
+const HONORIFIC_TOKEN_RE = /^(?:Mr|Ms|Mrs|Anh|Chị|Ông|Bà|Cô|Chú|Em)\.?$/iu
+const WALKIN_RE = /^(khách walk-in|walk-in|khách vãng lai|khách lẻ|khách)$/iu
+
+/** Normalizes raw display name + optional honorific without losing guest identity. */
+export function normalizeGuestDisplay(
+  displayName?: string | null,
+  honorific?: "MR" | "MS" | null,
+): {
+  full: string
+  rawName: string
+  honorificPrefix: string
+  honorificWord: string
+  isWalkIn: boolean
+} {
+  const rawInput = (displayName ?? "").trim().replace(/\s+/gu, " ")
+  if (!rawInput || WALKIN_RE.test(rawInput)) {
+    return { full: "Khách lẻ", rawName: "Khách lẻ", honorificPrefix: "", honorificWord: "", isWalkIn: true }
+  }
+  const full = formatHonorificName(rawInput, honorific).trim().replace(/\s+/gu, " ")
+  const m = full.match(HONORIFIC_PREFIX_RE)
+  const honorificPrefix = m ? m[0] : ""
+  const honorificWord = honorificPrefix.trim().replace(/\.$/u, "").toLowerCase()
+  const bareName = m ? full.slice(honorificPrefix.length).trim() : full
+  return {
+    full,
+    rawName: bareName || full,
+    honorificPrefix,
+    honorificWord,
+    isWalkIn: false,
+  }
+}
+
+/**
+ * Counts visible identifying characters of the real guest name in a rendered label
+ * (after stripping any leading honorific word so "Ms…" / "Mr…" / "Anh…" count as 0).
+ */
+export function countVisibleRealNameChars(visibleGuestText: string, honorificWord?: string): number {
+  const withoutEllipsis = visibleGuestText.replace(/…$/u, "").trim()
+  if (!withoutEllipsis) return 0
+  if (honorificWord) {
+    const firstSpace = withoutEllipsis.indexOf(" ")
+    if (firstSpace < 0) {
+      const token = withoutEllipsis.replace(/\.$/u, "").toLowerCase()
+      if (HONORIFIC_TOKEN_RE.test(token) || honorificWord.startsWith(token) || token === honorificWord) {
+        return 0
+      }
+    } else {
+      const lead = withoutEllipsis.slice(0, firstSpace).replace(/\.$/u, "").toLowerCase()
+      if (lead === honorificWord || HONORIFIC_TOKEN_RE.test(lead)) {
+        return Array.from(withoutEllipsis.slice(firstSpace + 1).replace(/\s+/gu, "")).length
+      }
+    }
+  }
+  return Array.from(withoutEllipsis.replace(/\s+/gu, "")).length
+}
+
+function fitGuestNameCandidate(
+  guest: ReturnType<typeof normalizeGuestDisplay>,
+  fontSize: number,
+  maxNoSqueezeNat: number,
+  maxSqueezedNat: number,
+  letterSpacing: number,
+  fontWeight: number,
+): string | null {
+  const totalRealChars = Array.from(guest.rawName.replace(/\s+/gu, "")).length
+  const minRealRequired = guest.isWalkIn ? 2 : Math.min(2, totalRealChars)
+
+  for (const budget of [maxNoSqueezeNat, maxSqueezedNat]) {
+    if (budget <= 0) continue
+    // 1. Try keeping honorific if >= 2 real-name characters also remain visible
+    const withHon = truncateSvgTextToWidth(guest.full, fontSize, budget, letterSpacing, fontWeight)
+    if (withHon === guest.full || countVisibleRealNameChars(withHon, guest.honorificWord) >= minRealRequired) {
+      return withHon
+    }
+    // 2. Drop honorific from ON-MAP label so real identifying name chars remain readable
+    const withoutHon = truncateSvgTextToWidth(guest.rawName, fontSize, budget, letterSpacing, fontWeight)
+    if (withoutHon === guest.rawName || countVisibleRealNameChars(withoutHon, "") >= minRealRequired) {
+      return withoutHon
+    }
+  }
+  return null
+}
+
+/** Truncates `text` cleanly with ellipsis so estimated natural width stays `<= maxNaturalWidth`. */
+export function truncateSvgTextToWidth(
+  text: string,
+  fontSize: number,
+  maxNaturalWidth: number,
+  letterSpacing = -0.4,
+  fontWeight = 700,
+): string {
+  const trimmed = text.trim()
+  if (!trimmed) return ""
+  if (estimateSvgTextWidth(trimmed, fontSize, letterSpacing, fontWeight) <= maxNaturalWidth) {
+    return trimmed
+  }
+  const chars = Array.from(trimmed)
+  for (let keep = chars.length - 1; keep >= 1; keep--) {
+    const stem = chars.slice(0, keep).join("").trimEnd()
+    if (!stem) continue
+    const candidate = `${stem}…`
+    if (estimateSvgTextWidth(candidate, fontSize, letterSpacing, fontWeight) <= maxNaturalWidth) {
+      return candidate
+    }
+  }
+  const first = chars[0] ?? ""
+  return first ? `${first}…` : "…"
+}
+
+/**
+ * Formats the single-line ordinary table label ("<code> - <guest>") sized for `CELL_PRIMARY_FONT_SIZE`
+ * (12.3) inside `cellWidth` at >= `MIN_TEXT_SQUEEZE_RATIO` (0.85), never truncating `tableCode`.
  */
 export function formatTableCellLabel(
   tableCode: string,
@@ -96,23 +253,840 @@ export function formatTableCellLabel(
   honorific?: "MR" | "MS" | null,
   cellWidth = 46,
 ): string {
-  const raw = (displayName ?? "").trim().replace(/\s+/gu, " ")
-  const isWalkInFallback = !raw || /^(khách walk-in|walk-in|khách vãng lai|khách lẻ|khách)$/i.test(raw)
-  const fullName = isWalkInFallback ? "Khách lẻ" : formatHonorificName(raw, honorific)
+  const guest = normalizeGuestDisplay(displayName, honorific)
   const prefix = `${tableCode} - `
-  const fullLabel = `${prefix}${fullName}`
-  const maxWidth = Math.max(24, cellWidth - 3)
-  if (estimateCellLabelWidth(fullLabel) <= maxWidth) return fullLabel
+  const noSqueezeRem = Math.max(12, cellWidth - 6 - estimateSvgTextWidth(prefix, CELL_PRIMARY_FONT_SIZE, -0.4, 700))
+  const maxSqueezeRem = Math.max(
+    14,
+    (cellWidth - 6) / MIN_TEXT_SQUEEZE_RATIO - estimateSvgTextWidth(prefix, CELL_PRIMARY_FONT_SIZE, -0.4, 700),
+  )
+  const picked =
+    fitGuestNameCandidate(guest, CELL_PRIMARY_FONT_SIZE, noSqueezeRem, maxSqueezeRem, -0.4, 700) ??
+    truncateSvgTextToWidth(guest.rawName, CELL_PRIMARY_FONT_SIZE, maxSqueezeRem, -0.4, 700)
+  return `${prefix}${picked}`
+}
 
-  const chars = Array.from(fullName)
-  const minKeep = Math.min(chars.length, honorific ? 2 : 2)
-  for (let len = chars.length - 1; len >= minKeep; len--) {
-    const trimmed = chars.slice(0, len).join("").trimEnd()
-    if (!trimmed) continue
-    const candidate = `${prefix}${trimmed}…`
-    if (estimateCellLabelWidth(candidate) <= maxWidth) return candidate
+/** Computes usable chord width at height `y` inside a circle of radius `r`, stroke `strokeWidth`, and inner clearance `innerPad`. */
+export function barCircleChordWidth(
+  r: number,
+  strokeWidth: number,
+  y: number,
+  innerPad = BAR_CIRCLE_INNER_PADDING,
+): number {
+  const rSafe = Math.max(1, r - strokeWidth / 2 - innerPad)
+  const absY = Math.abs(y)
+  if (absY >= rSafe) return 0
+  return Number((2 * Math.sqrt(rSafe * rSafe - absY * absY)).toFixed(2))
+}
+
+export interface BarSeatLabelLayout {
+  codeFontSize: number
+  codeX: number
+  codeY: number
+  codeFit: { textLength?: number; lengthAdjust?: "spacingAndGlyphs" }
+  subText: string
+  subX: number
+  subFontSize: number
+  subFontWeight: number
+  subLetterSpacing: number
+  subY: number
+  subMaxWidth: number
+  subFit: { textLength?: number; lengthAdjust?: "spacingAndGlyphs" }
+}
+
+const DESCENDER_RE = /[gjpqy]/u
+
+/**
+ * Resolves circle-chord-safe typography and baseline positions for `BAR_SEAT` cells so:
+ * - Seat code stays >= pre-NA-50 size (8.2 with sub-line, 9.5 solo).
+ * - All ink stays >= `0.75` SVG units inside the inner circle border stroke (`>= 0.85` squeeze).
+ * - Seated guest name tries full trailing name first, then >= 2 real-name chars, or omits cleanly if it cannot fit.
+ */
+export function resolveBarSeatLabelLayout(params: {
+  seatCode?: string
+  rawSubText: string
+  isBooked: boolean
+  isSeated: boolean
+  suppressGuestName: boolean
+  hasToneLabel: boolean
+  hasPaidDot?: boolean
+  r: number
+  strokeWidth: number
+}): BarSeatLabelLayout {
+  const {
+    seatCode = "16",
+    rawSubText,
+    isBooked,
+    isSeated,
+    suppressGuestName,
+    hasToneLabel,
+    hasPaidDot,
+    r,
+    strokeWidth,
+  } = params
+  const soloLayout = (): BarSeatLabelLayout => ({
+    codeFontSize: BAR_CODE_SOLO_FONT_SIZE,
+    codeX: 0,
+    codeY: 3.4,
+    codeFit: {},
+    subText: "",
+    subX: 0,
+    subFontSize: BAR_SUB_SEATED_FONT_SIZE,
+    subFontWeight: 600,
+    subLetterSpacing: -0.35,
+    subY: 3.6,
+    subMaxWidth: 0,
+    subFit: {},
+  })
+  if (!rawSubText) return soloLayout()
+
+  const isTwoDigit = seatCode.trim().length >= 2
+  const codeFontSize = BAR_CODE_WITH_SUB_FONT_SIZE
+  const codeLs = isTwoDigit ? -0.45 : -0.3
+  const codeY = isTwoDigit ? -1.3 : -1.4
+  const codeX = isTwoDigit ? -0.25 : 0
+  const codeInkTop = codeY - codeFontSize * 0.72
+  const codeChord = Math.max(4, Number((barCircleChordWidth(r, strokeWidth, codeInkTop) - 0.1).toFixed(2)))
+  const natCodeEst = estimateSvgTextWidth(seatCode, codeFontSize, codeLs, 700)
+  // Guard >= 0.85 squeeze across Chromium hinting variations on 2-digit bar numbers (e.g., "10"/"16" natW up to ~9.93);
+  // 1-digit codes ("5"/"6") never exceed chord width at natural scale (1.0).
+  const codeMinTl = Number((natCodeEst * 0.91).toFixed(2))
+  const codeFit =
+    !isTwoDigit || natCodeEst <= codeChord
+      ? {}
+      : {
+          textLength: Number(Math.max(codeChord, codeMinTl).toFixed(2)),
+          lengthAdjust: "spacingAndGlyphs" as const,
+        }
+
+  if (isBooked) {
+    const subY = isTwoDigit ? 4.65 : 4.7
+    // Use 7.8 when chord permits (>= 0.85 squeeze), or per-seat fallback 7.6 (1.46x over 5.2 baseline) on tight grouped 2-digit circles.
+    const subFontWeight = 400
+    const subLetterSpacing = -0.85
+    const pickBookedSize = () => {
+      for (const fs of [BAR_SUB_BOOKED_FONT_SIZE, 7.6]) {
+        const inkTop = subY - fs * 0.72
+        const chord = Math.min(barCircleChordWidth(r, strokeWidth, inkTop), barCircleChordWidth(r, strokeWidth, subY))
+        const maxW = Math.max(8, Number((chord - 0.5).toFixed(2)))
+        const natEst = estimateSvgTextWidth(rawSubText, fs, subLetterSpacing, subFontWeight) * 0.96
+        if (maxW / Math.max(0.1, natEst) >= MIN_TEXT_SQUEEZE_RATIO) {
+          return { fs, maxW, natEst }
+        }
+      }
+      const fs = 7.6
+      const inkTop = subY - fs * 0.72
+      const chord = Math.min(barCircleChordWidth(r, strokeWidth, inkTop), barCircleChordWidth(r, strokeWidth, subY))
+      const maxW = Math.max(8, Number((chord - 0.5).toFixed(2)))
+      const natEst = estimateSvgTextWidth(rawSubText, fs, subLetterSpacing, subFontWeight) * 0.96
+      return { fs, maxW, natEst }
+    }
+    const { fs: subFontSize, maxW: subMaxWidth, natEst } = pickBookedSize()
+    const subFit =
+      natEst <= subMaxWidth
+        ? {}
+        : {
+            textLength: Number(Math.max(subMaxWidth, natEst * MIN_TEXT_SQUEEZE_RATIO).toFixed(2)),
+            lengthAdjust: "spacingAndGlyphs" as const,
+          }
+    return {
+      codeFontSize,
+      codeX,
+      codeY,
+      codeFit,
+      subText: rawSubText,
+      subX: -0.65,
+      subFontSize,
+      subFontWeight,
+      subLetterSpacing,
+      subY,
+      subMaxWidth,
+      subFit,
+    }
   }
-  return `${prefix}${chars.slice(0, minKeep).join("").trimEnd()}…`
+
+  // Seated guest name, waiter tone short label, or suppressed booked time on seated bar seat
+  const subFontWeight = 600
+  const subLetterSpacing = -0.45
+  const minInkTop = codeY + 0.35
+
+  let baseWord = rawSubText.trim().replace(/\s+/gu, " ")
+  if (isSeated && !suppressGuestName && !hasToneLabel) {
+    if (!baseWord || WALKIN_RE.test(baseWord)) {
+      baseWord = "Lẻ"
+    } else {
+      const guest = normalizeGuestDisplay(baseWord)
+      const words = guest.rawName.split(" ").filter(Boolean)
+      baseWord = words.at(-1) ?? guest.rawName
+    }
+  }
+
+  const paidClearBounds = (yBot: number): { maxSpan: number; shiftX: number } => {
+    const rSafe = Math.max(1, r - strokeWidth / 2 - BAR_CIRCLE_INNER_PADDING)
+    if (!hasPaidDot) {
+      return { maxSpan: Number.POSITIVE_INFINITY, shiftX: -0.2 }
+    }
+    const maxRight = r * 0.72 - 5.2
+    const leftEdge = -Math.sqrt(Math.max(0, rSafe * rSafe - yBot * yBot))
+    return {
+      maxSpan: Math.max(4, maxRight - leftEdge - 0.6),
+      shiftX: Number(((leftEdge + maxRight) / 2).toFixed(2)),
+    }
+  }
+
+  const evalCandidate = (
+    text: string,
+    fs: number,
+  ): {
+    ok: boolean
+    subY: number
+    subX: number
+    chord: number
+    fit: { textLength?: number; lengthAdjust?: "spacingAndGlyphs" }
+  } => {
+    const hasDesc = DESCENDER_RE.test(text)
+    const asc = fs * 0.74
+    const desc = hasDesc ? fs * 0.24 : 0
+    const subY = Number(Math.max(minInkTop + asc, isTwoDigit ? 4.8 : 4.2).toFixed(2))
+    const topY = subY - asc
+    const botY = subY + desc
+    const topChord = barCircleChordWidth(r, strokeWidth, topY)
+    const botChord = barCircleChordWidth(r, strokeWidth, botY)
+    const paid = paidClearBounds(botY)
+    const avail = Math.min(topChord, botChord, paid.maxSpan) - 0.8
+    if (avail < 5) return { ok: false, subY, subX: paid.shiftX, chord: avail, fit: {} }
+    const natEst = estimateSvgTextWidth(text, fs, subLetterSpacing, subFontWeight)
+    const ratio = avail / Math.max(0.1, natEst)
+    if (ratio < MIN_TEXT_SQUEEZE_RATIO + 0.03) {
+      return { ok: false, subY, subX: paid.shiftX, chord: avail, fit: {} }
+    }
+    const fit = natEst <= avail ? {} : fitSvgTextToWidth(text, fs, avail, subLetterSpacing, subFontWeight)
+    return { ok: true, subY, subX: paid.shiftX, chord: Number(avail.toFixed(2)), fit }
+  }
+
+  // Try full word first across readable sizes (>= 5.5 pre-NA-50 baseline)
+  for (const fs of [BAR_SUB_SEATED_FONT_SIZE, 7.0, 6.2, 5.5]) {
+    const res = evalCandidate(baseWord, fs)
+    if (res.ok) {
+      return {
+        codeFontSize,
+        codeX,
+        codeY,
+        codeFit,
+        subText: baseWord,
+        subX: res.subX,
+        subFontSize: fs,
+        subFontWeight,
+        subLetterSpacing,
+        subY: res.subY,
+        subMaxWidth: res.chord,
+        subFit: res.fit,
+      }
+    }
+  }
+
+  // Otherwise try ellipsized truncation with >= 2 real-name chars
+  if (isSeated && !suppressGuestName && !hasToneLabel) {
+    const minReal = Math.min(2, Array.from(baseWord).length)
+    for (const fs of [BAR_SUB_SEATED_FONT_SIZE, 7.0, 6.6]) {
+      const chars = Array.from(baseWord)
+      for (let keep = chars.length - 1; keep >= minReal; keep--) {
+        const stem = chars.slice(0, keep).join("").trimEnd()
+        if (Array.from(stem).length < minReal) break
+        const cand = `${stem}…`
+        const res = evalCandidate(cand, fs)
+        if (res.ok) {
+          return {
+            codeFontSize,
+            codeX,
+            codeY,
+            codeFit,
+            subText: cand,
+            subX: res.subX,
+            subFontSize: fs,
+            subFontWeight,
+            subLetterSpacing,
+            subY: res.subY,
+            subMaxWidth: res.chord,
+            subFit: res.fit,
+          }
+        }
+      }
+    }
+    // Could not fit >= 2 real chars inside safe circle chord: omit name per priority rule
+    return soloLayout()
+  }
+
+  const fallback = evalCandidate(baseWord, 5.6)
+  return {
+    codeFontSize,
+    codeX,
+    codeY,
+    codeFit,
+    subText: baseWord,
+    subX: fallback.subX,
+    subFontSize: 5.6,
+    subFontWeight,
+    subLetterSpacing,
+    subY: fallback.subY,
+    subMaxWidth: Math.max(6, fallback.chord),
+    subFit: fallback.fit,
+  }
+}
+
+export interface RegularCellLineSpec {
+  text: string
+  x: number
+  y: number
+  fontSize: number
+  letterSpacing: number
+  fontWeight: number
+  maxWidth: number
+  fit: { textLength?: number; lengthAdjust?: "spacingAndGlyphs" }
+}
+
+export interface RegularCellLabelLayout {
+  mode: "single" | "multi" | "code_only"
+  codeLine?: RegularCellLineSpec
+  primaryLine: RegularCellLineSpec
+  subLine?: RegularCellLineSpec & {
+    showTimeIcon: boolean
+    iconX: number
+    iconY: number
+  }
+}
+
+interface ExclusionBox {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+/**
+ * Computes NA-50 Option (B) layout for regular rectangular tables:
+ * - Inner padding >= 2.0 SVG units from table inner stroke AND from all corner badges/icons.
+ * - Keeps `code - guest` (+ arrival time) on 1+1 lines when >= 2 distinguishing guest chars fit at >= 0.85 scale.
+ * - Falls back to multi-line `[code / guest]` (seated) or `[code / guest / time]` / `[code / time / guest]` (booked)
+ *   when badges or narrow width pinch top-line horizontal space.
+ * - Arrival time stays at `CELL_SUB_FONT_SIZE` (10.6, >= 1.49x baseline), never shrunk; table code is never truncated.
+ */
+export function resolveRegularCellLabelLayout(params: {
+  table: { code: string; w: number; h: number }
+  strokeWidth: number
+  clusterPad?: number
+  claim?: {
+    displayName?: string | null
+    honorific?: "MR" | "MS" | null
+    partySize?: number | null
+    paid?: boolean | null
+  } | null
+  subText: string
+  preferTimeIcon: boolean
+  suppressGuestName: boolean
+  showCountBadge: boolean
+  turnCount?: number | null
+  isTurnAnchor: boolean
+  hasStaleMark: boolean
+  isAnchor: boolean
+  hasActiveClaim: boolean
+  cornerIcons: CellCornerIcons
+}): RegularCellLabelLayout {
+  const {
+    table,
+    strokeWidth,
+    clusterPad,
+    claim,
+    subText,
+    preferTimeIcon,
+    suppressGuestName,
+    showCountBadge,
+    turnCount,
+    isTurnAnchor,
+    hasStaleMark,
+    isAnchor,
+    hasActiveClaim,
+    cornerIcons,
+  } = params
+
+  const hw = table.w / 2
+  const hh = table.h / 2
+  const halfStroke = strokeWidth / 2
+  const pad = CELL_INNER_PADDING
+  const safeLeft = -hw + halfStroke + pad
+  const safeRight = hw - halfStroke - pad
+  const safeTop = -hh + halfStroke + pad
+  const safeBottom = hh - halfStroke - pad
+  const safeWidth = Math.max(12, safeRight - safeLeft)
+
+  const cornerGeo = getTableCornerGeometry(table.w, table.h, clusterPad)
+  const exclusions: ExclusionBox[] = []
+
+  const hasTopLeftBadge = showCountBadge && Boolean(claim?.partySize)
+  if (hasTopLeftBadge && claim?.partySize) {
+    const bw = cornerGeo.guestBadge.widthFor(claim.partySize)
+    const bh = cornerGeo.guestBadge.height
+    const bs = cornerGeo.guestBadge.strokeWidth / 2
+    const cx = cornerGeo.guestBadge.centerXFor(claim.partySize)
+    const cy = cornerGeo.guestBadge.y
+    exclusions.push({
+      left: cx - bw / 2 - bs - pad,
+      right: cx + bw / 2 + bs + pad,
+      top: cy - bh / 2 - bs - pad,
+      bottom: cy + bh / 2 + bs + pad,
+    })
+  }
+
+  if (hasStaleMark) {
+    const sx = cornerGeo.staleMark.xFor(hasTopLeftBadge ? claim?.partySize : null)
+    const sy = cornerGeo.staleMark.y
+    const sr = cornerGeo.staleMark.r
+    exclusions.push({
+      left: sx - sr - pad,
+      right: sx + sr + pad,
+      top: sy - sr - pad,
+      bottom: sy + sr + pad,
+    })
+  }
+
+  const hasTopRightBadge = isTurnAnchor && typeof turnCount === "number" && turnCount >= 2
+  if (hasTopRightBadge && turnCount) {
+    const tw = cornerGeo.turnBadge.widthFor(turnCount)
+    const tr = cornerGeo.turnBadge.r
+    const ts = cornerGeo.turnBadge.strokeWidth / 2
+    const cx = cornerGeo.turnBadge.centerXFor(turnCount)
+    const cy = cornerGeo.turnBadge.y
+    exclusions.push({
+      left: cx - tw / 2 - ts - pad,
+      right: cx + tw / 2 + ts + pad,
+      top: cy - tr - ts - pad,
+      bottom: cy + tr + ts + pad,
+    })
+  }
+
+  const blCount = hasActiveClaim && isAnchor ? cornerIcons.bottomLeft.length : 0
+  const brIconsCount = hasActiveClaim && isAnchor ? cornerIcons.bottomRight.length : 0
+  const hasPaidDot = Boolean(claim?.paid) && brIconsCount === 0
+
+  if (blCount > 0) {
+    const r = cornerGeo.bottomLeftIcons.radiusFor(blCount, brIconsCount)
+    const step = cornerGeo.bottomLeftIcons.stepFor(blCount, brIconsCount)
+    const halfS = cornerGeo.bottomLeftIcons.strokeWidth / 2
+    const startX = cornerGeo.bottomLeftIcons.x
+    const cy = cornerGeo.bottomLeftIcons.y
+    exclusions.push({
+      left: startX - r - halfS - pad,
+      right: startX + (blCount - 1) * step + r + halfS + pad,
+      top: cy - r - halfS - pad,
+      bottom: cy + r + halfS + pad,
+    })
+  }
+
+  if (brIconsCount > 0) {
+    const r = cornerGeo.bottomRightIcons.radiusFor(brIconsCount, blCount)
+    const step = cornerGeo.bottomRightIcons.stepFor(brIconsCount, blCount)
+    const halfS = cornerGeo.bottomRightIcons.strokeWidth / 2
+    const endX = cornerGeo.bottomRightIcons.x
+    const cy = cornerGeo.bottomRightIcons.y
+    exclusions.push({
+      left: endX - (brIconsCount - 1) * step - r - halfS - pad,
+      right: endX + r + halfS + pad,
+      top: cy - r - halfS - pad,
+      bottom: cy + r + halfS + pad,
+    })
+  } else if (hasPaidDot) {
+    const r = cornerGeo.bottomRightIcons.radius
+    const cx = cornerGeo.bottomRightIcons.x
+    const cy = cornerGeo.bottomRightIcons.y
+    exclusions.push({
+      left: cx - r - 0.45 - pad,
+      right: cx + r + 0.45 + pad,
+      top: cy - r - 0.45 - pad,
+      bottom: cy + r + 0.45 + pad,
+    })
+  }
+
+  const spanForYRange = (
+    yTop: number,
+    yBottom: number,
+  ): { left: number; right: number; width: number; centerX: number } => {
+    let left = safeLeft
+    let right = safeRight
+    for (const ex of exclusions) {
+      if (yBottom <= ex.top || yTop >= ex.bottom) continue
+      const exCenter = (ex.left + ex.right) / 2
+      if (exCenter < 0) {
+        left = Math.max(left, ex.right)
+      } else {
+        right = Math.min(right, ex.left)
+      }
+    }
+    if (right <= left) {
+      return { left, right: left + 1, width: 1, centerX: Number(((safeLeft + safeRight) / 2).toFixed(2)) }
+    }
+    return {
+      left: Number(left.toFixed(2)),
+      right: Number(right.toFixed(2)),
+      width: Number((right - left).toFixed(2)),
+      centerX: Number(((left + right) / 2).toFixed(2)),
+    }
+  }
+
+  const subDescPad = DESCENDER_RE.test(subText) ? CELL_SUB_FONT_SIZE * 0.34 : 0
+  const buildSubLine = (
+    y: number,
+    fs = CELL_SUB_FONT_SIZE,
+    fw = 700,
+    ls = -0.3,
+  ): RegularCellLabelLayout["subLine"] | undefined => {
+    if (!subText) return undefined
+    const inkTop = y - fs * 0.74
+    const inkBottom = y + (DESCENDER_RE.test(subText) ? fs * 0.34 : 0)
+    const span = spanForYRange(inkTop, inkBottom)
+    const fitW = Math.max(8, Number((span.width - BBOX_OVERHANG_SLACK).toFixed(2)))
+    const textW = estimateSvgTextWidth(subText, fs, ls, fw)
+    const iconSpanW = 6.2
+    const showTimeIcon =
+      preferTimeIcon && textW + iconSpanW <= fitW / MIN_TEXT_SQUEEZE_RATIO && span.left <= -19.5 && span.right >= 16
+    const maxW = showTimeIcon ? Math.max(8, Number((fitW - iconSpanW).toFixed(2))) : fitW
+    const x = showTimeIcon ? Number((span.centerX + 3.2).toFixed(2)) : span.centerX
+    return {
+      text: subText,
+      x,
+      y: Number(y.toFixed(2)),
+      fontSize: fs,
+      letterSpacing: ls,
+      fontWeight: fw,
+      maxWidth: maxW,
+      showTimeIcon,
+      iconX: Number((x - Math.min(textW, maxW) / 2 - 4.2).toFixed(2)),
+      iconY: Number((y - 3.3).toFixed(2)),
+      fit: fitSvgTextToWidth(subText, fs, maxW, ls, fw),
+    }
+  }
+
+  if (!claim || suppressGuestName) {
+    const py = subText ? -2.2 : 4.2
+    const pSpan = spanForYRange(py - CELL_EMPTY_CODE_FONT_SIZE * 0.74, py)
+    const pMaxW = Math.max(8, Math.min(safeWidth, pSpan.width) - BBOX_OVERHANG_SLACK)
+    const subY = Math.min(safeBottom - subDescPad, hh <= 16 ? 7.8 : 8.5)
+    return {
+      mode: "code_only",
+      primaryLine: {
+        text: table.code,
+        x: pSpan.centerX,
+        y: py,
+        fontSize: CELL_EMPTY_CODE_FONT_SIZE,
+        letterSpacing: -0.4,
+        fontWeight: 700,
+        maxWidth: pMaxW,
+        fit: fitSvgTextToWidth(table.code, CELL_EMPTY_CODE_FONT_SIZE, pMaxW, -0.4, 700),
+      },
+      subLine: buildSubLine(subY),
+    }
+  }
+
+  const guest = normalizeGuestDisplay(claim.displayName, claim.honorific)
+  const pySingle = subText ? (hh <= 16 ? -1.4 : -1.8) : 3.2
+  const primaryFs = CELL_PRIMARY_FONT_SIZE
+  const pSpanSingle = spanForYRange(pySingle - primaryFs * 0.89, pySingle + primaryFs * 0.23)
+  const pFitWidthSingle = Math.max(8, Number((pSpanSingle.width - BBOX_OVERHANG_SLACK).toFixed(2)))
+  const prefix = `${table.code} - `
+  const prefixW = estimateSvgTextWidth(prefix, primaryFs, -0.4, 700)
+  const maxNatSingle = pFitWidthSingle / MIN_TEXT_SQUEEZE_RATIO
+  const remainingSingle = maxNatSingle - prefixW
+
+  const hasSubCollisionOnBottom = (() => {
+    if (!subText) return false
+    const subY = Math.min(safeBottom - subDescPad, hh <= 16 ? 11.8 : 11.4)
+    const span = spanForYRange(subY - CELL_SUB_FONT_SIZE * 0.74, subY + subDescPad)
+    const needW = estimateSvgTextWidth(subText, CELL_SUB_FONT_SIZE, -0.3, 700) * MIN_TEXT_SQUEEZE_RATIO
+    return span.width - BBOX_OVERHANG_SLACK < needW
+  })()
+
+  if (remainingSingle > 0 && !hasSubCollisionOnBottom) {
+    const noSqueezeRem = Math.max(0, pFitWidthSingle - prefixW)
+    const pickedSingle = fitGuestNameCandidate(guest, primaryFs, noSqueezeRem, remainingSingle, -0.4, 700)
+    if (pickedSingle) {
+      const singleText = `${prefix}${pickedSingle}`
+      const subY = Math.min(safeBottom - subDescPad, hh <= 16 ? 11.8 : 11.4)
+      return {
+        mode: "single",
+        primaryLine: {
+          text: singleText,
+          x: pSpanSingle.centerX,
+          y: pySingle,
+          fontSize: primaryFs,
+          letterSpacing: -0.4,
+          fontWeight: 700,
+          maxWidth: pFitWidthSingle,
+          fit: fitSvgTextToWidth(singleText, primaryFs, pFitWidthSingle, -0.4, 700),
+        },
+        subLine: buildSubLine(subY),
+      }
+    }
+  }
+
+  const codeFsBase = table.code.length >= 3 ? (hh <= 16 || clusterPad ? 8.8 : 9.2) : hh <= 16 || clusterPad ? 9.2 : 9.8
+  const codeY = Number(Math.max(safeTop + codeFsBase * 0.74, subText ? -6.7 : -5.8).toFixed(2))
+  const codeSpan = spanForYRange(codeY - codeFsBase * 0.75, codeY)
+  const codeFitW = Math.max(8, Number((codeSpan.width - 0.8).toFixed(2)))
+  let codeFs = codeFsBase
+  while (codeFs > 8.2 && estimateSvgTextWidth(table.code, codeFs, -0.4, 700) * MIN_TEXT_SQUEEZE_RATIO > codeFitW) {
+    codeFs = Number((codeFs - 0.4).toFixed(1))
+  }
+  const codeLine: RegularCellLineSpec = {
+    text: table.code,
+    x: codeSpan.centerX,
+    y: codeY,
+    fontSize: codeFs,
+    letterSpacing: -0.4,
+    fontWeight: 700,
+    maxWidth: codeFitW,
+    fit: fitSvgTextToWidth(table.code, codeFs, codeFitW, -0.4, 700),
+  }
+
+  const pickGuestText = (fs: number, spanW: number): { text: string; fitW: number } => {
+    const fitW = Math.max(8, Number((spanW - BBOX_OVERHANG_SLACK).toFixed(2)))
+    const maxNat = fitW / MIN_TEXT_SQUEEZE_RATIO
+    const text =
+      fitGuestNameCandidate(guest, fs, fitW, maxNat, -0.4, 700) ??
+      truncateSvgTextToWidth(guest.rawName, fs, maxNat, -0.4, 700)
+    return { text, fitW }
+  }
+
+  if (!subText) {
+    const lowSpan = spanForYRange(5.5, safeBottom)
+    const useLowBand = lowSpan.width >= safeWidth * 0.85
+    const guestFs = useLowBand ? (safeWidth < 42 ? 10.0 : 10.6) : 9.2
+    const guestY = useLowBand ? Number(Math.min(safeBottom - 2.2, 7.2).toFixed(2)) : 2.8
+    const gSpan = spanForYRange(guestY - guestFs * 0.88, guestY + guestFs * 0.22)
+    const picked = pickGuestText(guestFs, gSpan.width)
+    return {
+      mode: "multi",
+      codeLine,
+      primaryLine: {
+        text: picked.text,
+        x: gSpan.centerX,
+        y: guestY,
+        fontSize: guestFs,
+        letterSpacing: -0.4,
+        fontWeight: 700,
+        maxWidth: picked.fitW,
+        fit: fitSvgTextToWidth(picked.text, guestFs, picked.fitW, -0.4, 700),
+      },
+    }
+  }
+
+  const bottomTimeY = Number(
+    Math.min(subDescPad > 0 ? safeBottom - 2.6 : safeBottom, hh <= 16 ? 12.2 : 12.9).toFixed(2),
+  )
+  const bottomTimeSpan = spanForYRange(bottomTimeY - CELL_SUB_FONT_SIZE * 0.74, bottomTimeY + subDescPad)
+  const neededTimeMinW = estimateSvgTextWidth(subText, CELL_SUB_FONT_SIZE, -0.3, 700) * MIN_TEXT_SQUEEZE_RATIO
+
+  if (bottomTimeSpan.width - BBOX_OVERHANG_SLACK >= neededTimeMinW) {
+    const guestFs = subDescPad > 0 ? 8.4 : hh <= 16 ? 8.4 : 9.0
+    const guestY = subDescPad > 0 ? 0.5 : hh <= 16 ? 2.1 : 2.5
+    const codeAdjLine =
+      subDescPad > 0
+        ? {
+            ...codeLine,
+            y: Number(Math.max(safeTop + 6.5, -7.2).toFixed(2)),
+            fontSize: Math.min(codeLine.fontSize, 8.8),
+          }
+        : codeLine
+    const gSpan = spanForYRange(guestY - guestFs * 0.88, guestY + guestFs * 0.22)
+    const picked = pickGuestText(guestFs, gSpan.width)
+    return {
+      mode: "multi",
+      codeLine: codeAdjLine,
+      primaryLine: {
+        text: picked.text,
+        x: gSpan.centerX,
+        y: guestY,
+        fontSize: guestFs,
+        letterSpacing: -0.4,
+        fontWeight: 700,
+        maxWidth: picked.fitW,
+        fit: fitSvgTextToWidth(picked.text, guestFs, picked.fitW, -0.4, 700),
+      },
+      subLine: buildSubLine(bottomTimeY),
+    }
+  }
+
+  const midTimeY = 2.4
+  const guestBotFs = 8.4
+  const guestBotY = Number(Math.min(safeBottom - guestBotFs * 0.24, 11.2).toFixed(2))
+  const botGuestSpan = spanForYRange(guestBotY - guestBotFs * 0.88, guestBotY + guestBotFs * 0.24)
+  const picked = pickGuestText(guestBotFs, botGuestSpan.width)
+  return {
+    mode: "multi",
+    codeLine,
+    primaryLine: {
+      text: picked.text,
+      x: botGuestSpan.centerX,
+      y: guestBotY,
+      fontSize: guestBotFs,
+      letterSpacing: -0.4,
+      fontWeight: 700,
+      maxWidth: picked.fitW,
+      fit: fitSvgTextToWidth(picked.text, guestBotFs, picked.fitW, -0.4, 700),
+    },
+    subLine: buildSubLine(midTimeY),
+  }
+}
+
+/** Parses a 6-digit hex color (e.g. "#1b3a0e") into sRGB channels [0..255]. */
+export function parseHexColor(hex: string): { r: number; g: number; b: number } {
+  const clean = hex.trim().replace(/^#/, "")
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+    throw new Error(`Invalid hex color: ${hex}`)
+  }
+  return {
+    r: Number.parseInt(clean.slice(0, 2), 16),
+    g: Number.parseInt(clean.slice(2, 4), 16),
+    b: Number.parseInt(clean.slice(4, 6), 16),
+  }
+}
+
+/** WCAG 2.1 relative luminance in [0..1] for an sRGB color. */
+export function relativeLuminance(color: string | { r: number; g: number; b: number }): number {
+  const { r, g, b } = typeof color === "string" ? parseHexColor(color) : color
+  const linearize = (channel: number) => {
+    const s = channel / 255
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+}
+
+/** WCAG 2.1 contrast ratio in [1..21] between two opaque sRGB colors. */
+export function contrastRatio(fg: string, bg: string): number {
+  const l1 = relativeLuminance(fg)
+  const l2 = relativeLuminance(bg)
+  const lighter = Math.max(l1, l2)
+  const darker = Math.min(l1, l2)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+/** Checks WCAG 2.1 AA contrast threshold (4.5:1 normal text, 3.0:1 large/bold). */
+export function meetsWcagAA(fg: string, bg: string, options?: { largeText?: boolean }): boolean {
+  const minRatio = options?.largeText ? 3.0 : 4.5
+  return contrastRatio(fg, bg) >= minRatio
+}
+
+/** Picks the highest-contrast text color candidate against `bgHex`. */
+export function pickAccessibleTextColor(bgHex: string, candidates: readonly string[] = ["#081604", "#ffffff"]): string {
+  let best = candidates[0] ?? "#081604"
+  let bestRatio = -1
+  for (const candidate of candidates) {
+    const ratio = contrastRatio(candidate, bgHex)
+    if (ratio > bestRatio) {
+      bestRatio = ratio
+      best = candidate
+    }
+  }
+  return best
+}
+
+/**
+ * Resolved light & dark fill-to-text pairs matching index.css + mobile.css ([data-gm])
+ * computed sRGB colors measured in Chromium. Status fill colors remain unchanged;
+ * text inks are verified >= 4.5:1 WCAG AA (including StaleMark and oos halo).
+ */
+export const STATUS_CELL_PALETTE = {
+  light: {
+    free: { fill: "#ffffff", text: "#1d1a15" },
+    spare: { fill: "#e8e6df", text: "#1d1a15" },
+    oos: { fill: "#f6f5f1", text: "#1d1a15" },
+    reserved: { fill: "#d8ecfc", text: "#1e40af" },
+    hold: { fill: "#d8ecfc", text: "#1e40af" },
+    upcoming: { fill: "#fbeec2", text: "#854d0e" },
+    late: { fill: "#fee2e2", text: "#991b1b" },
+    late_confirmed: { fill: "#fee2e2", text: "#991b1b" },
+    noshow: { fill: "#fee2e2", text: "#991b1b" },
+    hold_overdue: { fill: "#fee2e2", text: "#991b1b" },
+    seated: { fill: "#d6f0c2", text: "#1b3a0e" },
+    seated_dark_green: { fill: "#559624", text: "#081604" },
+  },
+  dark: {
+    free: { fill: "#292724", text: "#eae8e1" },
+    spare: { fill: "#2b2b2c", text: "#eae8e1" },
+    oos: { fill: "#1b1917", text: "#eae8e1" },
+    reserved: { fill: "#2b343c", text: "#93c5fd" },
+    hold: { fill: "#2b343c", text: "#93c5fd" },
+    upcoming: { fill: "#443a23", text: "#fcd34d" },
+    late: { fill: "#442926", text: "#fca5a5" },
+    late_confirmed: { fill: "#442926", text: "#fca5a5" },
+    noshow: { fill: "#462826", text: "#ffbfb8" },
+    hold_overdue: { fill: "#442926", text: "#fca5a5" },
+    seated: { fill: "#58a57b", text: "#0a140e" },
+    seated_root: { fill: "#61ae84", text: "#0e1913" },
+  },
+} as const
+
+export const STATUS_BADGE_PALETTE = {
+  light: {
+    reserved: { fill: "#378add", text: "#071426" },
+    hold: { fill: "#378add", text: "#071426" },
+    upcoming: { fill: "#d9a406", text: "#1a1200" },
+    seated: { fill: "#559624", text: "#081604" },
+    late: { fill: "#dc2626", text: "#ffffff" },
+    late_confirmed: { fill: "#dc2626", text: "#ffffff" },
+    noshow: { fill: "#dc2626", text: "#ffffff" },
+    hold_overdue: { fill: "#dc2626", text: "#ffffff" },
+    stale_mark: { fill: "#dc2626", text: "#ffffff" },
+    turn_badge: { fill: "#000000", text: "#ffffff" },
+  },
+  dark: {
+    reserved: { fill: "#73b1e6", text: "#071426" },
+    hold: { fill: "#73b1e6", text: "#071426" },
+    upcoming: { fill: "#e7bf57", text: "#1a1200" },
+    seated: { fill: "#6dc393", text: "#081604" },
+    late: { fill: "#fd7468", text: "#110c0b" },
+    late_confirmed: { fill: "#fd7468", text: "#110c0b" },
+    noshow: { fill: "#ce5855", text: "#110c0b" },
+    hold_overdue: { fill: "#fd7468", text: "#110c0b" },
+    stale_mark: { fill: "#fd7468", text: "#110c0b" },
+    turn_badge: { fill: "#000000", text: "#ffffff" },
+  },
+} as const
+
+/**
+ * Resolves WCAG AA-compliant SVG text fill color for a table cell without changing
+ * the underlying status fill token or logic.
+ */
+export function resolveTableCellTextColor(
+  state: TableLiveState,
+  options?: { cellTone?: { tint: string; ink: string } },
+): string {
+  if (options?.cellTone) return options.cellTone.ink
+  if (state === "seated") return "var(--on-seated)"
+  if (state === "free" || state === "spare" || state === "oos") return "var(--foreground)"
+  return STATE_META[state].ink
+}
+
+/**
+ * Resolves WCAG AA-compliant text color for GuestCountBadge pills on status colors
+ * (notably dark-green seated, amber upcoming, and blue reserved fills in light & dark themes).
+ */
+export function resolveBadgeTextColor(
+  state: TableLiveState,
+  options?: { cellTone?: { color: string; ink?: string } },
+): string {
+  if (options?.cellTone) {
+    const color = options.cellTone.color.trim()
+    if (/^#[0-9a-fA-F]{6}$/.test(color)) {
+      return pickAccessibleTextColor(color, ["#081604", "#ffffff"])
+    }
+    return "#ffffff"
+  }
+  if (state === "seated") return "#081604"
+  if (state === "upcoming") return "#1a1200"
+  if (state === "reserved" || state === "hold") return "#071426"
+  if (state === "late" || state === "late_confirmed" || state === "noshow" || state === "hold_overdue") {
+    return "var(--destructive-foreground)"
+  }
+  return "#ffffff"
 }
 
 export interface CellCornerIcons {
