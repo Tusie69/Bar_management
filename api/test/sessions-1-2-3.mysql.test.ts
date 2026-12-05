@@ -214,8 +214,10 @@ mysqlDescribe('phiên 1/2/3 trên một bàn', () => {
     expect(line).toContain('Khach muon')
     expect(line.indexOf('Khach som')).toBeLessThan(line.indexOf('Khach muon'))
     expect(line).toContain(' / ')
-    // Phiên 1 là mặc định nên không in ký hiệu; phiên 2 có.
+    // a Hưng chốt 05/12/2026: in ký hiệu cho cả phiên 1, đúng chú giải "1️⃣ bàn đặt phiên 1".
     expect(line).toContain('2️⃣')
-    expect(line).not.toContain('1️⃣')
+    expect(line).toContain('1️⃣')
+    expect(line.indexOf('1️⃣')).toBeLessThan(line.indexOf(' / '))
+    expect(line.indexOf('2️⃣')).toBeGreaterThan(line.indexOf(' / '))
   })
 })

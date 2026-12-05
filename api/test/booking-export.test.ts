@@ -112,6 +112,12 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).not.toContain('(hotline) 1️⃣')
   })
 
+  it('a Hưng chốt 05/12/2026: booking phiên 1 in 1️⃣, như phiên 2/3 in 2️⃣/3️⃣', () => {
+    const first = booking(1, ['A1'], { metadata: { ...metadata, round: 1 } })
+    const text = formatDailyBookingText(input([first]))
+    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) 1️⃣')
+  })
+
   it('prints Ⓞ for a returning guest, Ⓝ for a new one and nothing when unclassified', () => {
     const text = formatDailyBookingText(input([
       booking(1, ['A1'], { metadata: { ...metadata, returningCustomer: true } }),
