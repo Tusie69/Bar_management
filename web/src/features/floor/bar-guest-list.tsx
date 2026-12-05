@@ -19,6 +19,8 @@ import { STATE_META } from "@/components/status-meta"
 import type { FloorGroup, FloorTableState, TableView } from "@/domain/models"
 import { cn } from "@/lib/utils"
 import {
+  BAR_GUEST_LIST_GAP_PX,
+  barTopSeatRowBottom,
   buildBarGuestRows,
   DEFAULT_BAR_GUEST_LIST_BOUNDS,
   isPhoneLikeGuestName,
@@ -189,19 +191,21 @@ export function BarGuestList({
   // Chiều cao vừa đủ số dòng, tính bằng pixel màn hình thật rồi mới đổi về đơn
   // vị sơ đồ. Mỗi hàng tương tác cao tối thiểu 45px (>= 44 CSS px sau scale); sau khi gắn vào DOM,
   // ResizeObserver đo chiều cao thực tế nếu tên khách wrap nhiều dòng.
+  /**
+   * Feedback 05/12/2026 (a Hưng): khung bám ngay dưới dãy ghế 15–21, cách ~2 mm (thay cho cách
+   * căn giữa vùng trống ngày 04/12 làm khung trôi xuống giữa quầy). Đáy vùng trống giữ nguyên.
+   */
+  const anchoredTop =
+    fitToRows && isSvg ? Math.max(y, barTopSeatRowBottom(tables) + BAR_GUEST_LIST_GAP_PX / scale) : y
+  const availableHeight = Math.max(0, height - (anchoredTop - y))
   const estimatedPixelHeight =
     HEADER_PIXEL_HEIGHT + rows.length * ROW_BASE_PIXEL_HEIGHT + Math.max(0, rows.length - 1) * ROW_DIVIDER_PIXEL_HEIGHT
   const contentPixelHeight = measuredPixelHeight ?? estimatedPixelHeight
   const effectiveHeight =
-    fitToRows && rows.length > 0 && isSvg ? Math.min(height, Math.ceil(contentPixelHeight / scale)) : height
-  /**
-   * Feedback 04/12/2026 (a Hưng): khung khách quầy bar phải cân đối trong sơ đồ.
-   *
-   * `fitToRows` co chiều cao về đúng số dòng nhưng mép trên vẫn ở `y`, nên khung dán lên đỉnh vùng
-   * trống của khu pha chế và để lại toàn bộ khoảng hở ở dưới — càng ít khách càng lệch. Chia đôi
-   * phần dư cho trên và dưới thì khung luôn nằm giữa vùng đó, bất kể có bao nhiêu dòng.
-   */
-  const effectiveY = isSvg ? y + Math.max(0, (height - effectiveHeight) / 2) : y
+    fitToRows && rows.length > 0 && isSvg
+      ? Math.min(availableHeight, Math.ceil(contentPixelHeight / scale))
+      : height
+  const effectiveY = anchoredTop
 
   // In SVG mode, the inner content dimensions are in real screen pixels:
   const innerPixelWidth = isSvg ? Math.round(width * scale) : width

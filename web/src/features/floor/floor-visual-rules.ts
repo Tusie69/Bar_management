@@ -1403,11 +1403,22 @@ export function otherReservedSession(
   sessions: readonly TableSessionView[] | null | undefined,
   shownSessionNo?: SessionNo | null,
 ): SessionNo | null {
+  return otherReservedSessionView(sessions, shownSessionNo)?.sessionNo ?? null
+}
+
+/**
+ * Như `otherReservedSession` nhưng trả cả phiên, để ô bàn tô nửa nền theo TRẠNG THÁI của phiên
+ * đó (a Hưng chốt 05/12/2026): còn xa giờ đến → xanh "Đã đặt", sắp tới → vàng, tới muộn → đỏ.
+ */
+export function otherReservedSessionView(
+  sessions: readonly TableSessionView[] | null | undefined,
+  shownSessionNo?: SessionNo | null,
+): TableSessionView | null {
   const reservedStates: readonly TableLiveState[] = ["reserved", "upcoming", "late", "late_confirmed", "noshow", "hold", "hold_overdue"]
   const others = (sessions ?? []).filter((s) => s.sessionNo !== shownSessionNo && reservedStates.includes(s.state))
   if (others.length === 0) return null
   const sorted = [...others].sort((l, r) => l.arrivalAt.getTime() - r.arrivalAt.getTime() || l.sessionNo - r.sessionNo)
-  return sorted[0].sessionNo
+  return sorted[0] ?? null
 }
 
 export const SESSION_NUMBERS: readonly SessionNo[] = [1, 2, 3]

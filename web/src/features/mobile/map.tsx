@@ -36,7 +36,8 @@ import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
 import { CallCustomerControl } from "../bookings/call-customer"
 import { CallHistory } from "../bookings/call-history"
-import { groupCode, groupDisplayName, sessionCheckInBlock } from "../floor/floor-visual-rules"
+import { groupCode, groupDisplayName, SESSION_NUMBERS, sessionCheckInBlock } from "../floor/floor-visual-rules"
+import { STATE_META } from "@/components/status-meta"
 import { formatServiceReason, TABLE_ACTIVE_REASONS } from "../floor/table-service-reasons"
 import { ReceptionDatePicker, ReceptionSearchField, ReceptionSearchResults } from "../floor/reception-controls"
 import { ZaloBookingExport } from "../reservations/zalo-booking-export"
@@ -936,6 +937,7 @@ export function TableSheet({
               {t.isSpare ? ", bàn sơ cua" : ""}
             </span>
           </div>
+          <SessionDots sessions={fs?.sessions} shownSessionNo={c?.sessionNo} />
           <button
             type="button"
             onClick={onClose}
@@ -1051,6 +1053,41 @@ export function TableSheet({
  *
  * Chốt 05/12/2026 (a Hưng): check-in phiên khác bấm được ngay tại đây; huỷ và sửa vẫn ở sổ booking.
  */
+/**
+ * a Hưng chốt 05/12/2026: góc phải cửa sổ bàn, cạnh nút đóng, luôn có ba ô tròn 1/2/3 để Lễ tân
+ * thấy trạng thái cả ba phiên của bàn. Nền và viền mỗi ô lấy đúng màu trạng thái của phiên đó
+ * trên sơ đồ (Chưa đặt, Đã đặt, Sắp tới, Đang dùng, Tới muộn…); phiên đang mở có vòng nhấn.
+ */
+function SessionDots({ sessions, shownSessionNo }: { sessions?: TableSessionView[]; shownSessionNo?: SessionNo }) {
+  return (
+    <div className="mt-1.5 flex shrink-0 items-center gap-1" role="list" aria-label="Trạng thái 3 phiên của bàn">
+      {SESSION_NUMBERS.map((sessionNo) => {
+        const session = sessions?.find((item) => item.sessionNo === sessionNo)
+        const state: TableLiveState = session?.state ?? "free"
+        const meta = STATE_META[state]
+        const shown = session !== undefined && session.sessionNo === shownSessionNo
+        return (
+          <span
+            key={sessionNo}
+            role="listitem"
+            aria-label={`Phiên ${sessionNo}: ${session ? meta.label : "Chưa đặt"}`}
+            title={`Phiên ${sessionNo}: ${session ? meta.label : "Chưa đặt"}`}
+            data-session-no={sessionNo}
+            data-session-state={state}
+            className={cn(
+              "tnum grid size-7 place-items-center rounded-full border-2 text-[13px] leading-none font-bold",
+              shown && "ring-2 ring-tx-strong/70 ring-offset-1 ring-offset-surface-1",
+            )}
+            style={{ background: meta.tint, borderColor: meta.color, color: session ? meta.ink : "var(--text-muted)" }}
+          >
+            {sessionNo}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
 function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionView[]; shownSessionNo?: SessionNo }) {
   const a = useMobileActions()
   const others = (sessions ?? []).filter((session) => session.sessionNo !== shownSessionNo)

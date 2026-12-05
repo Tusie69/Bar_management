@@ -67,11 +67,24 @@ export interface BackendFloorSessionProjection {
   arrivalPhase: BackendFloorTableProjection["arrivalPhase"]
   guestName?: string
   partySize: number
-  arrivalTime: Date
+  /**
+   * Chuỗi ISO trên dây. Bộ `revive` của HTTP client chỉ đổi các khoá kết thúc bằng `At` sang Date,
+   * nên `arrivalTime` tới đây vẫn là chuỗi — `sessionArrivalAt` đổi nó.
+   */
+  arrivalTime: Date | string
   reservationId: number | null
   visitId: number | null
   holdId: number | null
   version: number
+}
+
+/**
+ * Lỗi 05/12/2026 "Không kiểm tra được bàn" (INVALID_BACKEND_DATE): `validDate` đòi Date, còn
+ * `arrivalTime` của phiên đến dưới dạng chuỗi. Mọi bàn có booking làm cả phép chiếu sơ đồ hỏng:
+ * ô bàn không hiện booking (C5 trống dù text có) và form đặt bàn không kiểm tra được bàn.
+ */
+function sessionArrivalAt(value: Date | string): Date {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value) ? new Date(value) : (value as Date)
 }
 
 export interface BackendFloorClaimProjection {
@@ -471,7 +484,7 @@ function projectionSessions(
     }),
     displayName: session.guestName ?? "Khách",
     partySize: session.partySize,
-    arrivalAt: validDate(session.arrivalTime, `arrivalTime của phiên ${session.sessionNo} bàn ${table.tableCode}`),
+    arrivalAt: validDate(sessionArrivalAt(session.arrivalTime), `arrivalTime của phiên ${session.sessionNo} bàn ${table.tableCode}`),
     reservationId: session.reservationId,
     visitId: session.visitId,
     version: session.version,

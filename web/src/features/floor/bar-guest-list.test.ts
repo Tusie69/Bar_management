@@ -3,7 +3,13 @@ import { renderToString } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import type { FloorTableState, TableLiveState, TableView } from "@/domain/models"
 import { BarGuestList } from "./bar-guest-list"
-import { DEFAULT_BAR_GUEST_LIST_BOUNDS, type BarGuestRow } from "./bar-guest-rows"
+import {
+  BAR_GUEST_LIST_GAP_PX,
+  barTopSeatRowBottom,
+  DEFAULT_BAR_GUEST_LIST_BOUNDS,
+  DEFAULT_BAR_TOP_SEAT_ROW_BOTTOM,
+  type BarGuestRow,
+} from "./bar-guest-rows"
 
 function makeSampleRow(overrides: Partial<BarGuestRow> = {}): BarGuestRow {
   return {
@@ -378,20 +384,31 @@ describe("khung trên điện thoại (TU-39 follow-up 16/11)", () => {
     expect(heightOf("Hưng")).toBe(heightOf(""))
   })
 
-  it("Feedback 04/12/2026: khung co lại thì nằm giữa vùng trống, không dán lên đỉnh", () => {
-    const html = renderToString(
-      createElement("svg", null, createElement(BarGuestList, { rows: [makeSampleRow()], as: "svg", fitToRows: true })),
-    )
-    const box = /<foreignObject[^>]*y="([\d.]+)"[^>]*height="([\d.]+)"/.exec(html)
-      ?? /<foreignObject[^>]*height="([\d.]+)"[^>]*y="([\d.]+)"/.exec(html)
-    expect(box).not.toBeNull()
-    const y = Number(box![1])
-    const boxHeight = Number(box![2])
+  it("Feedback 05/12/2026: khung nằm ngay dưới dãy ghế 15–21, cách ~2 mm (12 px màn hình)", () => {
+    const seat = (seqNo: number, x: number, y: number) =>
+      ({ id: seqNo, code: `BAR${seqNo}`, kind: "BAR_SEAT", seqNo, x, y, w: 20, h: 20 }) as unknown as TableView
+    const tables = [seat(15, 180, 326), seat(21, 356, 326), seat(14, 156, 350)]
+    expect(barTopSeatRowBottom(tables)).toBe(336)
+    expect(barTopSeatRowBottom([])).toBe(DEFAULT_BAR_TOP_SEAT_ROW_BOTTOM)
+
+    const boxOf = (mapScale: number) => {
+      const html = renderToString(
+        createElement(
+          "svg",
+          null,
+          createElement(BarGuestList, { rows: [makeSampleRow()], tables, as: "svg", fitToRows: true, mapScale }),
+        ),
+      )
+      const y = Number(/<foreignObject[^>]*\sy="([\d.]+)"/.exec(html)?.[1])
+      const h = Number(/<foreignObject[^>]*\sheight="([\d.]+)"/.exec(html)?.[1])
+      return { y, h }
+    }
+    // Ở mọi mức phóng, khoảng hở bằng 12 px màn hình = 12 / scale đơn vị sơ đồ.
+    expect(boxOf(1).y).toBeCloseTo(336 + BAR_GUEST_LIST_GAP_PX, 5)
+    expect(boxOf(2).y).toBeCloseTo(336 + BAR_GUEST_LIST_GAP_PX / 2, 5)
+    // Ít khách thì khung co lại nhưng mép trên vẫn bám dãy ghế, không trôi xuống giữa.
     const { y: boundsY, height: boundsHeight } = DEFAULT_BAR_GUEST_LIST_BOUNDS
-    expect(boxHeight).toBeLessThan(boundsHeight)
-    // Phần dư chia đều trên và dưới.
-    expect(y - boundsY).toBeCloseTo(boundsY + boundsHeight - (y + boxHeight), 0)
-    expect(y).toBeGreaterThan(boundsY)
+    expect(boxOf(1).y + boxOf(1).h).toBeLessThan(boundsY + boundsHeight)
   })
 
   it("Feedback 04/12/2026: hiện đuôi ba số cạnh tên, và bỏ nó khi tên bị che", () => {
