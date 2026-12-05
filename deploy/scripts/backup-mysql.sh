@@ -192,9 +192,42 @@ else
   # Upload "không báo lỗi" chưa phải là upload thành công: đối chiếu kích thước
   # thật trên remote, rồi để rclone so hash nếu backend có hash.
   local_size="$(stat -c '%s' "$target")"
-  remote_size="$("$RCLONE" lsjson "$REMOTE/$archive_name" 2>/dev/null \
-    | "$NODE_BIN" -e 'let t="";process.stdin.on("data",c=>t+=c).on("end",()=>{const a=JSON.parse(t||"[]");process.stdout.write(String(a[0]?.Size??-1))})')" \
-    || fail 'Không đọc được thông tin file trên remote'
+
+  # Toi day upload da xong. Mot cu hiccup cua Drive API o buoc DOC LAI khong
+  # duoc phep danh do ca lan sao luu: sao luu chay truoc migration, nen danh
+  # do no la chan luon moi lan trien khai. Da xay ra that 05/12/2026 - file
+  # nam dung tren Drive, kich thuoc va hash deu khop, ma lsjson tra ve rong.
+  #
+  # Ba diem khac ban cu:
+  #   - thu lai 3 lan, giong nhu copyto van luon co --retries 3;
+  #   - KHONG chon stderr cua rclone vao /dev/null nua. Chon di thi nguoi truc
+  #     chi thay 'Khong doc duoc thong tin file tren remote', khong phan biet
+  #     duoc hiccup mang voi token het han;
+  #   - t.trim() truoc khi parse: rclone loi giua dong, hoac chi in mot ky tu
+  #     xuong dong, thi `t` van khac rong nen JSON.parse nem 'Unexpected end
+  #     of JSON input' thay vi tra -1 nhu y dinh ban dau.
+  lsjson_err="$(mktemp)"
+  remote_size=''
+  for attempt in 1 2 3; do
+    remote_json="$("$RCLONE" lsjson "$REMOTE/$archive_name" 2>"$lsjson_err")" || remote_json=''
+    remote_size="$(printf '%s' "$remote_json" | "$NODE_BIN" -e 'let t="";process.stdin.on("data",c=>t+=c).on("end",()=>{const a=JSON.parse(t.trim()||"[]");process.stdout.write(String(a[0]?.Size??-1))})')" || remote_size=''
+    if [[ -n "$remote_size" && "$remote_size" != '-1' ]]; then
+      break
+    fi
+    remote_size=''
+    if [[ "$attempt" != '3' ]]; then
+      log "Doc lai file tren remote lan $attempt khong duoc, thu lai sau 5 giay"
+      sleep 5
+    fi
+  done
+  if [[ -z "$remote_size" ]]; then
+    if [[ -s "$lsjson_err" ]]; then
+      log "rclone lsjson bao: $(tail -c 300 "$lsjson_err" | tr -s '[:space:]' ' ')"
+    fi
+    rm -f "$lsjson_err"
+    fail 'Khong doc duoc thong tin file tren remote'
+  fi
+  rm -f "$lsjson_err"
   if [[ "$remote_size" != "$local_size" ]]; then
     fail "Kích thước trên remote ($remote_size) khác local ($local_size)"
   fi
