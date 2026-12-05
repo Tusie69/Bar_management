@@ -1,3 +1,4 @@
+import { resolveReceptionCellLayout } from "./reception-cell-layout"
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
 import { describe, expect, it } from "vitest"
@@ -920,11 +921,9 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       selectedIds: [],
     })
 
-    // Both tables render their own individual cells (Option (B) splits 46-wide B5 & B6 cleanly around border/badge)
-    expect(html).toContain(">B5<")
-    // 05/12/2026: ô khu B rộng 55 — ô không mang huy hiệu đủ chỗ ghi mã + tên trên một dòng.
-    expect(html).toMatch(/>B6( - Nam)?</)
-    expect(html).toContain(">Nam<")
+    // Both tables render their own individual cells. 05/12/2026 (a Hưng): mỗi ô một dòng "mã - tên".
+    expect(html).toContain(">B5 - Nam<")
+    expect(html).toContain(">B6 - Nam<")
     // Border uses business status color, not group palette
     expect(html).not.toContain("data-group-color")
     expect(html).toContain(`stroke="${STATE_META.reserved.color}"`)
@@ -964,10 +963,9 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       selectedIds: [],
     })
 
-    // Tight tables split code & guest onto separate lines to stay >= 2 SVG units clear of borders/badges
-    expect(html).toContain(">A0<")
-    expect(html).toContain(">C1<")
-    expect(html).toContain(">Party<")
+    // 05/12/2026 (a Hưng): mỗi ô một dòng "mã - tên", tên dài thì cắt cuối bằng "…".
+    expect(html).toMatch(/>A0 - Part/)
+    expect(html).toMatch(/>C1 - P/)
     expect(html).not.toContain("data-group-color")
     expect(html).toContain(`stroke="${STATE_META.seated.color}"`)
     expect(html).toContain('stroke-width="3"')
@@ -1236,13 +1234,12 @@ describe("Group border redesign - status-colored thick borders and neutral selec
         selectedIds: [],
       })
 
-      expect(html).toContain(">B21<")
+      expect(html).toContain(">B21 - Chị Lan<")
       expect(html).toContain(">22:30<")
       // 05/12/2026: ô khu B rộng 55 đủ chỗ ghi "B3 - Nam" trên một dòng ở cỡ chữ lớn nhất.
-      expect(html).toContain(">B3 - Nam<")
+      expect(html).toContain(">B3 - Anh Nam<")
       // Walk-in without a real name shows "Khách lẻ", never fake name or "N khách"
-      expect(html).toContain(">A3<")
-      expect(html).toContain(">Khách lẻ<")
+      expect(html).toContain(">A3 - Khách lẻ<")
       expect(html).not.toContain("4 khách<")
       expect(html).not.toContain("2 khách<")
       expect(html).not.toContain('font-size="7.3"')
@@ -1359,9 +1356,9 @@ describe("Group border redesign - status-colored thick borders and neutral selec
         selectedIds: [],
       })
 
-      expect(html).toContain(">A7<")
-      expect(html).toContain(">B7<")
-      // 05/12/2026: ô khu B rộng 55 — ô đủ chỗ thì ghi mã + tên trên một dòng ở cỡ chữ lớn nhất.
+      // 05/12/2026 (a Hưng): mỗi ô một dòng "mã - tên".
+      expect(html).toMatch(/>A7 - (Ms )?Tùn/)
+      expect(html).toMatch(/>B7 - (Mr )?Tùn/)
       expect(html).toMatch(/>B5<|>B5 - (Ms )?Lan</)
       expect(html).toMatch(/>B6<|>B6 - Khoa</)
       expect(html).toMatch(/>Ms Lan<|>B5 - (Ms )?Lan</)
@@ -1373,7 +1370,7 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       expect(html).toContain("Bàn B7, Sắp tới, Mr Tùng Nguyễn Hoàng Bảo Trâm, 4 khách")
       expect(html).toContain("Bàn B5, Đã tới, Ms Lan, 2 khách")
       expect(html).toContain("Bàn B6, Đã tới, Khoa, 2 khách")
-      expect(html).toContain('font-size="10.6"')
+      expect(html).toContain('font-size="7.1"')
       expect(html).not.toContain('font-size="7.3"')
     })
 
@@ -1417,14 +1414,12 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       ])
 
       const live = renderCanvas({ tables: [tA7, tB5], mode: "live", states, selectedIds: [] })
-      // NA-50 tach ma ban va ten thanh hai <text> rieng; danh xung VAN giu tren so do.
-      expect(live).toContain(">A7</text>")
-      expect(live).toContain(">Mr Tùng</text>")
+      // 05/12/2026 (a Hưng): một dòng "mã - tên" (giữ danh xưng), dòng 2 giờ + đuôi số.
+      expect(live).toContain(">A7 - Mr Tùng</text>")
       expect(live).toContain(">22:00 •321<")
-      // Bàn đã tới không có giờ ở dòng phụ, nên đuôi số đứng một mình.
-      expect(live).toContain(">B5</text>")
-      expect(live).toContain(">Lan</text>")
-      expect(live).toContain(">•777<")
+      // Bàn đã tới cũng ghi giờ vào + đuôi số (05/12/2026).
+      expect(live).toMatch(/>B5 - (Ms )?Lan<\/text>/)
+      expect(live).toMatch(/>\d\d:\d\d •777</)
 
       // Sơ đồ read-only của Admin: chỉ tên, không đuôi số (ADM-02/ADM-05).
       const adminHtml = renderToString(
@@ -1440,8 +1435,7 @@ describe("Group border redesign - status-colored thick borders and neutral selec
           hideGuestNames: false,
         } as any),
       )
-      expect(adminHtml).toContain(">A7</text>")
-      expect(adminHtml).toContain(">Mr Tùng</text>")
+      expect(adminHtml).toContain(">A7 - Mr Tùng</text>")
       expect(adminHtml).not.toContain("321")
       expect(adminHtml).not.toContain("777")
     })
@@ -2112,6 +2106,28 @@ describe("cluster outline & label collision clearance (F-02)", () => {
     })
     expect(overlaps(toPill(g03), b21Turn)).toBe(false)
     expect(overlaps(toPill(g04), b6Turn)).toBe(false)
+  })
+})
+
+describe("05/12/2026 (a Hưng): ô bàn không bao giờ ghi tên trạng thái", () => {
+  it("giữ / quá hạn / tới muộn / sắp tới / sơ cua / ngưng chỉ thể hiện bằng màu và viền", () => {
+    const pick = (code: string) => realTables.find((t) => t.code === code)!
+    const [a1, a2, a3, a4, a5, b5] = ["A1", "A2", "A3", "A4", "A5", "B5"].map(pick)
+    const states = new Map<number, FloorTableState>([
+      [a1.id, { tableId: a1.id, state: "hold", claim: { waitlistEntryId: 1, displayName: "Chờ", partySize: 2, tableIds: [a1.id], startsAt: new Date() } } as any],
+      [a2.id, { tableId: a2.id, state: "hold_overdue", claim: { waitlistEntryId: 2, displayName: "Chờ 2", partySize: 2, tableIds: [a2.id], startsAt: new Date() } } as any],
+      [a3.id, { tableId: a3.id, state: "late", claim: { reservationId: 3, displayName: "Muộn", partySize: 2, tableIds: [a3.id], startsAt: new Date("2026-11-09T14:00:00Z") } } as any],
+      [a4.id, { tableId: a4.id, state: "upcoming", claim: { reservationId: 4, displayName: "Sắp", partySize: 2, tableIds: [a4.id], startsAt: new Date("2026-11-09T14:30:00Z") } } as any],
+      [a5.id, { tableId: a5.id, state: "oos", claim: null } as any],
+      [b5.id, { tableId: b5.id, state: "spare", claim: null } as any],
+    ])
+    const html = renderCanvas({ tables: [a1, a2, a3, a4, a5, b5], mode: "live", states, selectedIds: [] })
+    const cellTexts = [...html.matchAll(/data-cell-label="(?:primary|sub|code)"[^>]*>([^<]*)</g)].map((m) => m[1])
+    for (const word of ["giữ", "quá hạn", "Tới muộn", "Sắp tới", "sơ cua", "ngưng", "Đã đặt", "Trống"]) {
+      expect(cellTexts.join(" | ")).not.toContain(word)
+    }
+    expect(cellTexts).toContain("A5")
+    expect(cellTexts).toContain("B5")
   })
 })
 
@@ -2893,21 +2909,16 @@ describe("ReadOnlyFloorMap and FloorCanvas readOnly mode", () => {
           canViewGuestNames: true,
         }),
       )
-      const layout = resolveRegularCellLabelLayout({
+      // 05/12/2026 (a Hưng): ô Lễ tân/Admin ghi một dòng "mã - tên" (bố cục reception-cell-layout).
+      const layout = resolveReceptionCellLayout({
         table: { code: tA3.code, w: tA3.w, h: tA3.h },
         strokeWidth: 2,
-        claim: { displayName: name, partySize: 2 },
-        subText: "",
-        preferTimeIcon: false,
+        claim: { displayName: name },
+        subText: "20:15",
+        timeIcon: true,
         suppressGuestName: false,
-        showCountBadge: true,
-        isTurnAnchor: true,
-        hasStaleMark: false,
-        isAnchor: true,
-        hasActiveClaim: true,
-        cornerIcons: resolveCellCornerIcons(null),
       })
-      expect(adminPermittedHtml, `${label} permitted: table code`).toContain(`>${tA3.code}</text>`)
+      expect(layout.primaryLine.text.startsWith(`${tA3.code} - `)).toBe(true)
       expect(adminPermittedHtml, `${label} permitted: guest label`).toContain(`>${layout.primaryLine.text}</text>`)
       expect(adminPermittedHtml, `${label} permitted: tile ARIA`).toContain(
         `aria-label="Bàn A3, Đã tới, ${name}, 2 khách"`,
@@ -3061,7 +3072,8 @@ describe("NA-50 floor-plan readability & WCAG AA contrast", () => {
       ],
     ])
     const singleHtml = renderCanvas({ tables: [tA7, tA5], mode: "live", states: singleStates, selectedIds: [] })
-    expect(singleHtml).toContain('font-size="12.3"')
+    // 05/12/2026 (a Hưng): cỡ chữ theo mẫu (8,2 trên ô 34 cao), một dòng "mã - tên".
+    expect(singleHtml).toContain('font-size="8.2"')
     expect(singleHtml).toContain(">A7 - Nam</text>")
 
     // Stress fixtures: A7, B4 with 12-guest + 12-turn badges & long name, B21 cluster, A0 stale mark
@@ -3128,13 +3140,12 @@ describe("NA-50 floor-plan readability & WCAG AA contrast", () => {
       ],
     ])
     const html = renderCanvas({ tables: [tA7, tB4, tB21, tA0], mode: "live", states, selectedIds: [] })
-    expect(html).toContain('font-size="10.6"')
     expect(html).toContain(">19:00<")
     expect(html).toContain(">22:00<")
-    expect(html).toContain(">A7<")
-    expect(html).toContain(">B4<")
-    expect(html).toContain(">B21<")
-    expect(html).toContain(">A0<")
+    expect(html).toMatch(/>A7 - /)
+    expect(html).toMatch(/>B4 - /)
+    expect(html).toMatch(/>B21 - /)
+    expect(html).toMatch(/>A0 - /)
 
     // Check Option (B) layout invariants directly on tightest badged cell (B4: 12/12 badges + 22:00 + long honorific)
     const b4Layout = resolveRegularCellLabelLayout({

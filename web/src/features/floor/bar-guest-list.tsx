@@ -330,11 +330,24 @@ export function BarGuestList({
                     ) : null}
                     {activeIcons.length > 0 ? (
                       <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-xs leading-none">
-                        {visibleIcons.map((icon) => (
-                          <span key={icon.key} title={icon.label} aria-label={icon.label}>
-                            {icon.emoji}
-                          </span>
-                        ))}
+                        {visibleIcons.map((icon) =>
+                          icon.key === "returning" || icon.key === "newGuest" ? (
+                            // 05/12/2026: Ⓞ/Ⓝ vẽ như huy hiệu trên ô bàn — chữ đậm trong vòng tròn.
+                            <span
+                              key={icon.key}
+                              title={icon.label}
+                              aria-label={icon.label}
+                              data-icon={icon.key}
+                              className="inline-flex size-[15px] items-center justify-center rounded-full border-[1.5px] border-foreground bg-background text-[9px] leading-none font-extrabold text-foreground"
+                            >
+                              {icon.key === "returning" ? "O" : "N"}
+                            </span>
+                          ) : (
+                            <span key={icon.key} title={icon.label} aria-label={icon.label}>
+                              {icon.emoji}
+                            </span>
+                          ),
+                        )}
                         {overflowCount > 0 ? (
                           <span
                             title={overflowLabels}
