@@ -720,6 +720,31 @@ export class MockGamApi implements GamApi, DemoControls {
     // The server on HTTP still limits this (returning TABLE_ZONE_MISMATCH / TABLE_KIND_MISMATCH).
   }
 
+  /**
+   * Chốt 05/12/2026: hai phiên của cùng một bàn không được trùng giờ hẹn trong một ngày.
+   * Ô bàn chỉ in được một phiên và chọn phiên có giờ gần nhất — hai phiên cùng giờ thì ô bàn
+   * phải bốc thăm, và Lễ tân chạm vào ô sẽ mở nhầm khách. Máy chủ thật chặn bằng
+   * `findSameTimeSessionConflicts`; mock chặn ở đây để dev gặp đúng lỗi đó.
+   */
+  private assertSessionTimeFree(tableIds: number[], bd: BusinessDate, expectedAt: Date, excludeReservationId?: number) {
+    for (const tableId of tableIds) {
+      for (const alloc of blockingAllocations(this.db, tableId, bd, false)) {
+        if (alloc.holdId === null) continue
+        const hold = this.db.holds.get(alloc.holdId)
+        const reservationId = hold?.reservationId ?? null
+        if (reservationId === null || reservationId === excludeReservationId) continue
+        const reservation = this.db.reservations.get(reservationId)
+        if (!reservation || (reservation.status !== "BOOKED" && reservation.status !== "CHECKED_IN")) continue
+        if (reservation.expectedAt.getTime() !== expectedAt.getTime()) continue
+        throw new ApiError(
+          409,
+          "SESSION_TIME_TAKEN",
+          `Bàn đã có phiên ${alloc.sessionNo ?? 1} hẹn đúng giờ này. Hai phiên của một bàn phải khác giờ hẹn.`,
+        )
+      }
+    }
+  }
+
   private assertClaimable(
     tableIds: number[],
     o: {
@@ -776,6 +801,24 @@ export class MockGamApi implements GamApi, DemoControls {
         throw new ApiError(409, "OVERRIDE_REQUIRED", `Cần ghi lý do để ${needs.join(" và ")}.`, { needs })
       }
     }
+  }
+
+  /**
+   * Chốt 05/12/2026 (a Hưng): "Tự đẩy walk-in sang 1 phiên còn trống khác. Chỉ khi cả 3 phiên
+   * đã có khách đặt thì mới báo bận với khách." Bản sao của `pickFreeWalkInSession` phía API.
+   *
+   * `null` nghĩa là thật sự bận: hoặc bàn đang có khách ngồi (một bàn chỉ một phiên đang sử
+   * dụng), hoặc cả ba phiên của ngày đó đã có chỗ giữ.
+   */
+  private pickWalkInSession(tableIds: number[], bd: BusinessDate): SessionNo | null {
+    const blocking = tableIds.flatMap((id) =>
+      blockingAllocations(this.db, id, bd, bd === businessDateOf(this.now)).filter((a) =>
+        blocksAt(this.db, a, this.now),
+      ),
+    )
+    if (blocking.some((a) => a.kind === "USAGE")) return null
+    const taken = new Set(blocking.map((a) => a.sessionNo ?? 1))
+    return ([1, 2, 3] as const).find((sessionNo) => !taken.has(sessionNo)) ?? null
   }
 
   private newAllocation(
@@ -1623,6 +1666,7 @@ export class MockGamApi implements GamApi, DemoControls {
               sessionNo: input.sessionNo ?? 1,
               overrideReason: input.overrideReason,
             })
+            this.assertSessionTimeFree(tableIds, bd, input.expectedAt)
             this.createHoldForReservation(tx, r, tableIds)
             summary += ` · giữ ${this.codes(tableIds)}`
           } else {
@@ -1724,6 +1768,7 @@ export class MockGamApi implements GamApi, DemoControls {
           overrideReason,
           sessionNo: r.sessionNo ?? 1,
         })
+        this.assertSessionTimeFree(tableIds, r.businessDate, r.expectedAt, r.id)
         if (hold) {
           const old = activeAllocations(this.db).filter((a) => a.holdId === hold.id)
           old.forEach((a) => this.release(tx, a, "MOVED"))
@@ -2103,11 +2148,23 @@ export class MockGamApi implements GamApi, DemoControls {
       return this.commit<{ visitId: number }>(
         { action: "WALKIN_SEATED", entityType: "visit", undoable: true },
         (tx) => {
+          const walkInSession = this.pickWalkInSession(input.tableIds, bd)
+          if (walkInSession === null) {
+            // Để assertClaimable nói rõ bàn nào vướng gì; chỉ khi nó không chặn mới là "hết phiên".
+            this.assertClaimable(input.tableIds, {
+              bd,
+              at: this.now,
+              partySize: input.guestCount,
+              overrideReason: input.overrideReason,
+            })
+            throw new ApiError(409, "TABLE_CONFLICT", "Bàn đã có khách đặt cả ba phiên của ngày làm việc này.")
+          }
           this.assertClaimable(input.tableIds, {
             bd,
             at: this.now,
             partySize: input.guestCount,
             overrideReason: input.overrideReason,
+            sessionNo: walkInSession,
           })
           const customerId = this.upsertCustomer(tx, input.contactName, input.phone)
           const v = tx.insert("visits", {
@@ -2132,7 +2189,15 @@ export class MockGamApi implements GamApi, DemoControls {
           const groupId =
             input.tableIds.length > 1 ? (this.layoutGroupFor(input.tableIds) ?? this.newGroup(tx, bd)) : null
           input.tableIds.forEach((tableId) =>
-            this.newAllocation(tx, { tableId, kind: "USAGE", visitId: v.id, groupId, startsAt: this.now, bd }),
+            this.newAllocation(tx, {
+              tableId,
+              kind: "USAGE",
+              visitId: v.id,
+              groupId,
+              startsAt: this.now,
+              bd,
+              sessionNo: walkInSession,
+            }),
           )
           const sym = groupId ? symbolByNo(this.db.groups.get(groupId)?.symbolNo)?.name : null
           return {
@@ -2593,7 +2658,8 @@ export class MockGamApi implements GamApi, DemoControls {
     patch: { status?: "ACTIVE" | "OUT_OF_SERVICE"; isSpare?: boolean },
   ) {
     return this.runSerializedMutation("m", () => {
-      if (patch.status) this.require("venue.configure")
+      // Chốt 05/12/2026: Lễ tân đổi trạng thái phục vụ của bàn được (migration 0053).
+      if (patch.status) this.require("table.service_status")
       if (patch.isSpare !== undefined) this.require("table.spare.configure")
       const t = this.db.tables.get(tableId)
       if (!t) throw new ApiError(404, "NOT_FOUND", "Không tìm thấy bàn.")

@@ -34,6 +34,58 @@ const chip = (on: boolean) =>
     "disabled:cursor-not-allowed disabled:border-dashed disabled:border-border disabled:bg-transparent disabled:font-normal disabled:text-tx-3 disabled:active:scale-100",
   )
 
+/**
+ * Ba nút phiên 1/2/3 của một bàn (feedback 04/12/2026, chốt 05/12/2026 — a Hưng).
+ *
+ * Số phiên là TÊN, không phải thứ tự vào: khách phiên 2 được phép đến trước phiên 1. Nút nào
+ * đã có khách thì tắt, kèm trạng thái của khách đó, để Lễ tân không chọn rồi mới nhận lỗi 409.
+ * `choices` do `sessionChoices` dựng từ sơ đồ, nên form nào cũng nói cùng một câu.
+ */
+export function SessionPicker({
+  value,
+  onChange,
+  choices,
+  note = "1, 2, 3 là tên phiên, không phải thứ tự vào",
+}: {
+  value: 1 | 2 | 3
+  onChange: (sessionNo: 1 | 2 | 3) => void
+  choices: ReadonlyArray<{ sessionNo: 1 | 2 | 3; label: string; disabled: boolean }>
+  note?: string
+}) {
+  const id = useId()
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span id={`${id}-label`} className="text-xs text-tx-2">
+          Phiên
+        </span>
+        <span className="text-xs text-tx-2">{note}</span>
+      </div>
+      <div role="radiogroup" aria-labelledby={`${id}-label`} className="flex flex-wrap gap-1.5">
+        {choices.map((choice) => {
+          const on = value === choice.sessionNo
+          return (
+            <button
+              key={choice.sessionNo}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={choice.disabled && !on}
+              aria-label={`Phiên ${choice.sessionNo} · ${choice.label}`}
+              title={choice.label}
+              className={cn(chip(on), "px-3")}
+              onClick={() => onChange(choice.sessionNo)}
+            >
+              {choice.sessionNo}
+              <span className="ml-1 text-[11px] font-normal">{choice.label}</span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function GuestPicker({
   value,
   onChange,

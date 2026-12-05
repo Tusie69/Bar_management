@@ -21,6 +21,7 @@ import { AvailabilityPanel } from "./availability-panel"
 import { BookingList, BookingTable, LIST_TABS, useBookingItems, type ListTab } from "./booking-list"
 import { INITIAL_BOTTOM_PANEL_STATE, nextBottomPanelState } from "./bottom-panel-snapshot"
 import { FloorCanvas } from "./floor-canvas"
+import { SESSION_NUMBERS } from "./floor-visual-rules"
 import { LayoutMergeControls } from "./layout-merge-controls"
 import { independentLayoutEnabled, toggleLayoutTable } from "./layout-merge"
 import { StatusLegend } from "./status-legend"
@@ -126,7 +127,7 @@ export function FloorPage() {
   const feed = useBookingItems(model, date, live, Math.floor(now.getTime() / MS.MIN))
 
   const availAt = useMemo(() => atBusinessTime(ui.availDate, ui.availTime), [ui.availDate, ui.availTime])
-  const availability = useAvailability(live ? null : availAt, ui.availParty)
+  const availability = useAvailability(live ? null : availAt, ui.availParty, ui.availSession)
   const availMap = useMemo(
     () => new Map((availability.data?.tables ?? []).map((t) => [t.tableId, t])),
     [availability.data],
@@ -322,6 +323,28 @@ export function FloorPage() {
             label="số khách"
             size="sm"
           />
+          {/* Chốt 05/12/2026: xem trước theo phiên — bàn đã có phiên 1 vẫn còn phiên 2, 3. */}
+          <div role="radiogroup" aria-label="Phiên" className="flex items-center gap-1">
+            <span className="text-muted-foreground">Phiên</span>
+            {SESSION_NUMBERS.map((sessionNo) => (
+              <button
+                key={sessionNo}
+                type="button"
+                role="radio"
+                aria-checked={ui.availSession === sessionNo}
+                aria-label={`Phiên ${sessionNo}`}
+                onClick={() => ui.setAvailability({ sessionNo })}
+                className={cn(
+                  "tnum size-8 rounded-md border text-sm font-semibold",
+                  ui.availSession === sessionNo
+                    ? "border-primary bg-primary-tint text-primary-ink"
+                    : "border-border bg-surface-1 text-tx-2 hover:border-border-strong",
+                )}
+              >
+                {sessionNo}
+              </button>
+            ))}
+          </div>
           <span className="text-muted-foreground">Chạm bàn trống để chọn vị trí.</span>
           <Button
             variant="ghost"

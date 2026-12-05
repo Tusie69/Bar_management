@@ -1097,10 +1097,19 @@ describe("MockGamApi", () => {
     expect(reveal.phoneE164).toBe("+84901234567")
   })
 
-  it("blocks a walk-in on a table held for a later booking (SEQUENTIAL)", async () => {
+  /**
+   * Chốt 05/12/2026 (a Hưng): "Tự đẩy walk-in sang 1 phiên còn trống khác. Chỉ khi cả 3 phiên
+   * đã có khách đặt thì mới báo bận với khách." Trước đó bàn B4 giữ cho booking muộn là chặn
+   * luôn walk-in; giờ khách vẫn được ngồi, ở một phiên khác của cùng bàn.
+   */
+  it("seats a walk-in into a free session on a table held for a later booking", async () => {
     const cat = await api.getCatalog()
     const b4 = cat.tables.find((t) => t.code === "B4")!.id
-    await expectApiError(api.seatWalkIn({ tableIds: [b4], guestCount: 2 }), "TABLE_CONFLICT")
+    const seated = await api.seatWalkIn({ tableIds: [b4], guestCount: 2 })
+    expect(seated.visitId).toBeGreaterThan(0)
+    const table = (await api.getFloorState(clock.now(), bd)).tables.find((t) => t.tableId === b4)!
+    const visit = table.sessions?.find((session) => session.kind === "visit")
+    expect(visit?.sessionNo).toBeGreaterThan(1)
   })
 
   it("needs owner override for spare tables", async () => {

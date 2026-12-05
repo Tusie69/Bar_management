@@ -1,5 +1,12 @@
 import type { BookingCancelReason, RoleCode } from "@/domain/enums"
-import type { ClaimView, MutationResult, ReservationView, WaitlistEntryView } from "@/domain/models"
+import type {
+  ClaimView,
+  MutationResult,
+  ReservationView,
+  TableSessionView,
+  TableView,
+  WaitlistEntryView,
+} from "@/domain/models"
 import { validateBookingCheckInDate } from "@/domain/booking-rules"
 import { useAction } from "@/hooks/use-action"
 import { fmtTime } from "@/lib/time"
@@ -341,6 +348,39 @@ export function useMobileActions() {
     assign,
     moveVisit,
     endVisit,
+    /**
+     * Mở lại phục vụ một bàn ngay trên điện thoại (chốt 05/12/2026). Trước đây chỉ bảng
+     * chi tiết bàn bản máy tính làm được, mà Lễ tân thì làm việc trên điện thoại — nên
+     * một bàn lỡ bị ngưng phục vụ là kẹt cho tới khi có người mở máy tính.
+     */
+    reopenService: (table: TableView, reason: string) =>
+      run(async () => {
+        if (!canNow("table.service_status")) throw new Error("Thiếu quyền mở lại phục vụ bàn.")
+        return api.setTableStatus(table.id, table.version, { status: "ACTIVE", reason })
+      }),
+    /**
+     * Chốt 05/12/2026 (a Hưng): "Check-in phiên 2 có thể thực hiện tại ô bàn."
+     *
+     * Nhận thẳng một phiên của ô bàn, không đi qua `ReservationView`: ô bàn chỉ có
+     * `reservationId`/`version`/số khách của phiên, và đó đã đủ cho `POST /bookings/:id/check-in`.
+     */
+    checkInSession: (session: TableSessionView) => {
+      if (!canNow("visit.checkin")) return
+      if (session.reservationId === null) return
+      m.ask({
+        title: `Check-in ${session.displayName}`,
+        body: `Phiên ${session.sessionNo} · hẹn ${fmtTime(session.arrivalAt)} · ${session.partySize} khách.`,
+        label: "Check-in",
+        run: () =>
+          run(() =>
+            api.checkIn({
+              reservationId: session.reservationId!,
+              version: session.version,
+              guestCount: session.partySize,
+            }),
+          ),
+      })
+    },
     checkIn: (r: ReservationView) => {
       const state = held.bookingPolicy(r)
       if (!state.canArrival) return

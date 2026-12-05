@@ -44,6 +44,11 @@ export interface FloorSessionProjection {
   reservationId: number | null
   visitId: number | null
   holdId: number | null
+  /**
+   * Phiên bản của chỗ giữ, để Lễ tân check-in được MỘT phiên khác ngay tại ô bàn
+   * (chốt 05/12/2026: "Check-in phiên 2 có thể thực hiện tại ô bàn").
+   */
+  version: number
 }
 export type FloorCustomerFlag = 'BIRTHDAY' | 'NEW' | 'RETURNING'
 
@@ -702,6 +707,7 @@ async function readProjection(
         reservationId: claim.reservationId,
         visitId: claim.visitId,
         holdId: claim.holdId,
+        version: claim.version,
       })
     }
     return sessions.sort((left, right) => left.sessionNo - right.sessionNo)

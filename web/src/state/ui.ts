@@ -60,6 +60,8 @@ export interface BookingPrefill {
   date?: BusinessDate
   time?: string
   party?: number
+  /** Phiên của bàn (chốt 05/12/2026); thiếu thì form mở ở phiên 1. */
+  sessionNo?: SessionNo
   /** Flow B: an advance booking without a table goes straight into Bàn chờ. */
   toWaitlist?: boolean
 }
@@ -106,6 +108,8 @@ interface UiState {
   availDate: BusinessDate
   availTime: string
   availParty: number
+  /** Phiên đang xem ở chế độ Xem trước (chốt 05/12/2026): availability trả lời theo phiên. */
+  availSession: SessionNo
   zone: ZoneCode | "ALL"
   zoneRefitTick: number
   selectedTableId: number | null
@@ -128,7 +132,7 @@ interface UiState {
 
   setFloorMode: (mode: FloorMode) => void
   setView: (view: FloorView) => void
-  setAvailability: (patch: Partial<{ date: BusinessDate; time: string; party: number }>) => void
+  setAvailability: (patch: Partial<{ date: BusinessDate; time: string; party: number; sessionNo: SessionNo }>) => void
   setZone: (zone: ZoneCode | "ALL") => void
   refitZone: () => void
   selectTable: (id: number | null) => void
@@ -168,6 +172,7 @@ export const useUi = create<UiState>((set, get) => ({
   availDate: businessDateOf(clock.now()),
   availTime: defaultTime(),
   availParty: 2,
+  availSession: 1,
   zone: "ALL",
   zoneRefitTick: 0,
   selectedTableId: null,
@@ -192,6 +197,7 @@ export const useUi = create<UiState>((set, get) => ({
       availDate: patch.date ?? s.availDate,
       availTime: patch.time ?? s.availTime,
       availParty: patch.party ?? s.availParty,
+      availSession: patch.sessionNo ?? s.availSession,
     })),
   setZone: (zone) => set((s) => ({ zone, zoneRefitTick: s.zoneRefitTick + 1 })),
   refitZone: () => set((s) => ({ zoneRefitTick: s.zoneRefitTick + 1 })),

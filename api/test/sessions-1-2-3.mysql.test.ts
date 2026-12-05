@@ -21,7 +21,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { AuthenticatedActor } from '../src/auth/authenticated-actor.js'
 import { AppError } from '../src/errors/app-error.js'
 import { databasePool } from '../src/database/pool.js'
-import { checkInBooking, closeBooking, createAndAssignBooking } from '../src/modules/bookings/booking.repository.js'
+import {
+  checkInBooking, closeBooking, createAndAssignBooking, createWalkIn,
+} from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
 import { getFloorProjection } from '../src/modules/tables/floor-projection.repository.js'
 import { actor, businessDate, clearFixture, initializeFixture, resetFixture, tableId } from './support/integration-fixture.js'
@@ -106,6 +108,17 @@ mysqlDescribe('phiên 1/2/3 trên một bàn', () => {
     expect(await openSessionNumbers()).toEqual([2])
   })
 
+  it('hai phiên của một bàn KHÔNG được trùng giờ hẹn', async () => {
+    await book(1, 'Khach phien mot', '21:00')
+
+    await expect(book(2, 'Khach trung gio', '21:00')).rejects.toMatchObject({
+      status: 409,
+      code: 'SESSION_TIME_TAKEN',
+    })
+    await book(2, 'Khach khac gio', '21:30')
+    expect(await openSessionNumbers()).toEqual([1, 2])
+  })
+
   it('phiên 2 được phép đến TRƯỚC phiên 1, và ô bàn hiện phiên đến sớm nhất', async () => {
     await book(1, 'Den muon', '23:00')
     await book(2, 'Den som', '19:30')
@@ -152,6 +165,27 @@ mysqlDescribe('phiên 1/2/3 trên một bàn', () => {
     const { sessions } = await sessionsOfTable()
     expect(sessions.map((item) => item.sessionNo)).toEqual([2])
     expect(sessions[0]!.guestName).toBe('Giu nguyen so')
+  })
+
+  it('walk-in tu nhan phien con trong, chi bao ban khi het ca ba phien', async () => {
+    await book(1, 'Khach dat truoc', '19:30')
+
+    const first = await createWalkIn(deviceActor, {
+      guestName: 'Khach walk-in', partySize: 2, businessDate, tableIds: [tableId],
+    })
+    expect(first.visitId).toBeGreaterThan(0)
+    // Phien 1 da co cho giu, nen walk-in phai nhan phien 2 chu khong bao ban.
+    expect(await openSessionNumbers()).toEqual([1, 2])
+  })
+
+  it('walk-in bao ban khi ca ba phien da co khach dat', async () => {
+    await book(1, 'Khach mot', '19:30')
+    await book(2, 'Khach hai', '21:30')
+    await book(3, 'Khach ba', '22:30')
+
+    await expect(createWalkIn(deviceActor, {
+      guestName: 'Khach walk-in', partySize: 2, businessDate, tableIds: [tableId],
+    })).rejects.toMatchObject({ status: 409, code: 'TABLE_ALREADY_OCCUPIED' })
   })
 
   it('xuất text: hai phiên trên cùng một dòng bàn, ngăn bằng dấu / và theo giờ đến', async () => {

@@ -71,6 +71,7 @@ export interface BackendFloorSessionProjection {
   reservationId: number | null
   visitId: number | null
   holdId: number | null
+  version: number
 }
 
 export interface BackendFloorClaimProjection {
@@ -473,6 +474,7 @@ function projectionSessions(
     arrivalAt: validDate(session.arrivalTime, `arrivalTime của phiên ${session.sessionNo} bàn ${table.tableCode}`),
     reservationId: session.reservationId,
     visitId: session.visitId,
+    version: session.version,
   }))
 }
 

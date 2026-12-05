@@ -122,3 +122,75 @@ export async function lockOccupancyConflicts(
   )
   return rows
 }
+
+export interface SameTimeSessionConflict extends RowDataPacket {
+  table_id: number
+  session_no: number
+  reservation_id: number
+}
+
+/**
+ * Chốt 05/12/2026 (a Lương Tuấn Hưng): số phiên KHÔNG quy định thứ tự — khách phiên 1 không
+ * bắt buộc đến sớm hơn phiên 2 — nhưng **giờ hẹn của các phiên trên cùng một bàn trong cùng
+ * một ngày làm việc không được trùng nhau**.
+ *
+ * Luật này tồn tại vì sơ đồ chỉ in được MỘT phiên trên ô bàn, và phiên được chọn là phiên có
+ * giờ hẹn gần nhất. Hai phiên cùng giờ thì "gần nhất" không còn nghĩa: ô bàn phải bốc thăm, và
+ * Lễ tân bấm vào ô sẽ mở nhầm khách. Chặn ngay lúc đặt rẻ hơn nhiều so với để hai khách cùng
+ * đứng ở cửa lúc 21h35 rồi mới phát hiện.
+ *
+ * Khác với `lockOccupancyConflicts`: hàm kia hỏi "bàn có bị chiếm không", hàm này hỏi "giờ này
+ * đã có phiên khác giữ chưa" — nên nó KHÔNG lọc theo số phiên, và cố ý bỏ qua chính booking
+ * đang sửa (`excludeReservationId`).
+ */
+export async function findSameTimeSessionConflicts(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  tableIds: number[],
+  businessDate: string,
+  expectedAt: Date,
+  excludeReservationId?: number,
+): Promise<SameTimeSessionConflict[]> {
+  if (tableIds.length === 0) return []
+  const tablePlaceholders = tableIds.map(() => '?').join(',')
+  const exclusion = excludeReservationId === undefined ? '' : ' AND r.id <> ?'
+  const [rows] = await connection.execute<SameTimeSessionConflict[]>(
+    `SELECT a.table_id, a.session_no, r.id AS reservation_id
+     FROM table_allocations AS a
+     JOIN table_holds AS h ON h.id = a.hold_id
+     JOIN reservations AS r ON r.id = h.reservation_id
+     WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
+       AND a.business_date = ?
+       AND a.table_id IN (${tablePlaceholders})
+       AND r.expected_at = ?
+       AND r.status IN ('BOOKED', 'CHECKED_IN')${exclusion}
+     ORDER BY a.table_id, a.session_no`,
+    [
+      actor.organizationId, actor.venueId, businessDate, ...tableIds, expectedAt,
+      ...(excludeReservationId === undefined ? [] : [excludeReservationId]),
+    ],
+  )
+  return rows
+}
+
+/**
+ * Chốt 05/12/2026 (a Hưng): "Tự đẩy walk-in sang 1 phiên còn trống khác. Chỉ khi cả 3 phiên
+ * đã có khách đặt thì mới báo bận với khách."
+ *
+ * Khách đứng ở cửa không quan tâm số phiên — số phiên là việc của hệ thống. Nên walk-in không
+ * còn mặc định phiên 1 rồi báo bận vì phiên 1 đã có người đặt trước: nó lấy số phiên nhỏ nhất
+ * còn trống trên **tất cả** các bàn được chọn.
+ *
+ * Trả về `null` khi thật sự bận, hai trường hợp:
+ *   - có allocation `USAGE` chưa nhả: bàn đang có khách ngồi, và một bàn chỉ một phiên đang
+ *     sử dụng (`uq_alloc_one_active_usage`), nên không phiên nào cứu được;
+ *   - cả 1/2/3 đều đã có chỗ giữ của ngày đó.
+ *
+ * Nhận đúng kết quả `lockOccupancyConflicts(..., 'USAGE', ...)` **không truyền số phiên**, tức
+ * đã khoá hàng (`FOR UPDATE`) nên không có cửa sổ đua giữa lúc chọn phiên và lúc ghi.
+ */
+export function pickFreeWalkInSession(conflicts: OccupancyConflict[]): SessionNo | null {
+  if (conflicts.some((conflict) => conflict.kind === 'USAGE')) return null
+  const taken = new Set(conflicts.map((conflict) => Number(conflict.session_no)))
+  return ([1, 2, 3] as const).find((sessionNo) => !taken.has(sessionNo)) ?? null
+}

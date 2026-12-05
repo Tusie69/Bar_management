@@ -114,6 +114,7 @@ export function AvailabilityPanel({
                           date: ui.availDate,
                           time: ui.availTime,
                           party: ui.availParty,
+                          sessionNo: ui.availSession,
                         })
                       }
                     >
@@ -128,7 +129,14 @@ export function AvailabilityPanel({
               <GuardedButton
                 permission="reservation.create"
                 variant="outline"
-                onClick={() => ui.openBooking({ date: ui.availDate, time: ui.availTime, party: ui.availParty })}
+                onClick={() =>
+                  ui.openBooking({
+                    date: ui.availDate,
+                    time: ui.availTime,
+                    party: ui.availParty,
+                    sessionNo: ui.availSession,
+                  })
+                }
               >
                 Nhận trước, xếp bàn sau
               </GuardedButton>

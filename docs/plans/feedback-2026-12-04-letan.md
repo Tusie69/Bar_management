@@ -278,45 +278,45 @@ Mỗi mục dưới đây nói rõ: **hiện đang thế nào**, **vì sao dừn
 Không mục nào là lỗi còn sót — cả ba đợt đã ship đều xanh test; đây là những chỗ cố ý dừng lại vì
 quyết định không thuộc về người viết code.
 
-### 6.1 Ghế quầy: in `1+2` hay in 21 dòng rời? *(Đợt 2, đã nêu ở mục 3)*
+### 6.1 Ghế quầy: in `1+2` hay in 21 dòng rời? *(Đợt 2, đã nêu ở mục 3)* — **đã chốt, xem 7.1**
 Sơ đồ thật có 21 ghế rời, không cặp nào ghép sẵn, nên text giờ in 21 dòng. Mẫu text cũ in `1+2`,
 `3+4`… chỉ vì formatter hard-code. **Cần quyết:** (1) giữ như hiện tại — muốn `1+2` thì Lễ tân ghép
 ghế trên sơ đồ; hay (2) chạy một migration ghép sẵn 10 cặp LAYOUT (`1+2`…`17+18`, `19` lẻ, `20+21`),
 khi đó cả sơ đồ lẫn text đều hiện cặp và vẫn tách được. Chọn (2) thì em viết migration, nửa buổi.
 
-### 6.2 Lễ tân có được tự mở lại bàn ngưng phục vụ không? *(Đợt 1, mục 1.3 — bàn 21)*
+### 6.2 Lễ tân có được tự mở lại bàn ngưng phục vụ không? *(Đợt 1, mục 1.3 — bàn 21)* — **đã chốt, xem 7.2**
 "Bỏ sơ cua" trên bàn đang ngưng phục vụ nay bị chặn kèm lời nhắc đúng việc cần làm. Nhưng menu
 "Mở lại phục vụ" vẫn gắn quyền `venue.configure`, tức **Lễ tân không tự mở lại được bàn 21**.
 **Cần quyết:** có mở quyền này cho Lễ tân không. Đây là thay đổi phân quyền, không phải sửa lỗi.
 Kèm theo: nên đọc `is_spare`/`status` của BAR21 trên production để chắc chỉ cần "Mở lại phục vụ".
 
-### 6.3 Đổi phiên của một booking đã tạo
+### 6.3 Đổi phiên của một booking đã tạo — **CÒN MỞ**
 Hiện **không đổi được**: chọn phiên chỉ lúc tạo, sửa booking mà gửi `sessionNo` thì server trả 400
 `SESSION_READ_ONLY`. Lý do dừng ở đây: đổi phiên là nhả chỗ giữ ở phiên cũ rồi giành chỗ ở phiên mới
 trên đúng những bàn đó — một lệnh chiếm bàn thật sự, cần luật riêng khi phiên mới đã có người.
 **Cần quyết:** Lễ tân có hay gặp cảnh "đặt nhầm phiên" không. Nếu có thì làm lệnh "Đổi phiên" riêng;
 nếu hiếm thì cách hiện tại (huỷ rồi đặt lại) là đủ, và an toàn hơn.
 
-### 6.4 Chi tiết bàn: xem được phiên khác nhưng chưa thao tác được
+### 6.4 Chi tiết bàn: xem được phiên khác nhưng chưa thao tác được — **đã chốt, xem 7.5**
 Mở một bàn có hai phiên, mục "Phiên khác trong tối nay" cho thấy tên khách, số khách, giờ và trạng
 thái của phiên kia — nhưng check-in, huỷ, sửa của phiên đó vẫn phải vào sổ booking. Lý do: toàn bộ
 khối thao tác trong bảng chi tiết bàn đang viết quanh **một** claim; cho mỗi phiên một bộ nút là
 viết lại khối đó. **Cần quyết:** Lễ tân có cần check-in phiên 2 ngay tại ô bàn không. Nếu cần thì
 đây là một đợt nhỏ riêng (ước lượng 1 ngày), vì nó đụng vào màn hình dùng nhiều nhất.
 
-### 6.5 Khách vãng lai luôn vào phiên 1
+### 6.5 Khách vãng lai luôn vào phiên 1 — **đã chốt, xem 7.4**
 Walk-in không có chỗ chọn phiên; mọi walk-in nhận phiên 1. Hệ quả: một bàn đã giữ phiên 1 cho booking
 thì **không mở walk-in lên bàn đó được**, dù phiên 2 còn trống. **Cần quyết:** khi Lễ tân mở walk-in
 lên bàn đã có booking phiên 1, hệ thống nên (1) báo bận như hiện nay, hay (2) tự đẩy walk-in sang
 phiên còn trống gần nhất. Phương án (2) tiện hơn nhưng làm "phiên" trở thành thứ máy tự gán sau lưng.
 
-### 6.6 Hai màn khác chưa có chọn phiên
+### 6.6 Hai màn khác chưa có chọn phiên — **đã chốt, xem 7.6**
 Màn xem bàn trống theo giờ (chế độ "khả dụng" trên Điều phối) và sổ booking (`booking-sheet.tsx`,
 `mobile/form.tsx`) vẫn hỏi availability của **phiên 1**. Hệ quả: ở hai màn đó, một bàn chỉ còn trống
 phiên 2 vẫn hiện là đã đặt. Không sai dữ liệu, chỉ là thiếu đường vào. **Cần quyết:** có đưa chọn
 phiên vào sổ booking luôn không, hay giữ việc đặt nhiều phiên ở màn sơ đồ (nơi Lễ tân nhìn thấy bàn).
 
-### 6.7 Lỗi quầy bar trên iPhone 16 / Zalo — cần mắt người xác nhận
+### 6.7 Lỗi quầy bar trên iPhone 16 / Zalo — cần mắt người xác nhận — **CÒN MỞ**
 Khung danh sách khách quầy đã sửa và kiểm ở viewport 393×852, nhưng đây là lỗi nhìn bằng mắt trong
 WebView của Zalo. **Cần a Hưng mở trên máy thật và xác nhận**, vì em không tái hiện được đúng
 WebView đó.
@@ -328,3 +328,71 @@ WebView đó.
   chúng thì đã có test.
 - Lệnh chuyển bàn / tách bàn / xếp khách chờ vẫn **không theo phiên** (giữ luật cũ, chặt hơn).
   Nếu sau này Lễ tân cần chuyển một phiên sang bàn khác thì phải dạy riêng ba lệnh này.
+
+
+## 7. Chốt 05/12/2026 (a Lương Tuấn Hưng) — đã làm theo
+
+Sáu quyết định dưới đây là trả lời trực tiếp cho mục 6. Tất cả đã code xong trong ngày, test xanh;
+chỗ nào chưa chạy được thì nói rõ ở 7.7.
+
+### 7.1 Dòng bàn trong text đi theo trạng thái ghép của NGÀY ĐÓ *(trả lời 6.1)*
+> "Việc in 21 dòng rời hay không phụ thuộc vào trạng thái ghép bàn của ngày hôm đó… danh sách các
+> dòng là danh sách động dựa trên trạng thái của sơ đồ, không hard-code."
+
+**Không phải sửa gì**: đó đúng là cách Đợt 2 đã viết. Formatter đọc nhóm ghép đang mở của ngày làm
+việc, bàn/ghế trong một nhóm in chung một dòng ngăn bằng `+`, còn lại in dòng riêng. 21 dòng rời
+hiện nay chỉ là ảnh của sơ đồ thật (chưa cặp nào được ghép), không phải một lựa chọn đã đóng. Muốn
+`1+2` thì ghép trên sơ đồ, text đổi theo. Nên **không** chạy migration ghép sẵn 10 cặp LAYOUT.
+
+### 7.2 Bàn 21 là bàn thường; Lễ tân bật/tắt sơ cua và phục vụ tuỳ ý *(trả lời 6.2)*
+Thêm quyền hẹp `table.service_status` ("Ngưng phục vụ hoặc mở lại phục vụ một bàn"), cấp cho
+Chủ quán / Quản lý / **Lễ tân** — migration `0053_receptionist_table_service_status.sql`. Cố ý
+**không** cấp `venue.configure` cho Lễ tân: quyền đó là cấu hình cả địa điểm (khu vực, ca, cài đặt),
+rộng hơn hẳn việc mở lại một bàn.
+
+- API: `PATCH /tables/:id/configuration` nhận `table.service_status` cho trường `status`.
+- Web: nút "Mở lại phục vụ" trên bảng chi tiết bàn **và** trên sheet bàn của điện thoại (trước chỉ
+  bản máy tính có) — Lễ tân làm việc trên điện thoại, nên thiếu nút ở đó là kẹt thật.
+
+### 7.3 Phiên là TÊN, không phải thứ tự — nhưng không được trùng giờ hẹn *(mới)*
+> "Khách phiên 1 không nhất thiết phải có giờ hẹn đến sớm hơn phiên 2 (giờ hẹn các phiên vẫn không
+> được phép trùng nhau trong cùng 1 ngày làm việc)… hiển thị thông tin bàn của phiên mà có giờ hẹn
+> gần nhất, khi bấm vào ô bàn phải tự động mở cửa sổ phiên đó."
+
+- Chặn trùng giờ: `findSameTimeSessionConflicts` + `assertSessionTimesDiffer`, lỗi 409
+  `SESSION_TIME_TAKEN` ("Hai phiên của một bàn phải khác giờ hẹn"), áp cho cả lúc tạo và lúc gán bàn;
+  mock có bản sao `assertSessionTimeFree` để bản dev trả lời y hệt.
+- Ô bàn: phép chiếu chọn **phiên đang sử dụng, không có thì phiên có giờ hẹn gần nhất**, không nhìn
+  số phiên. Bấm vào ô là mở đúng phiên đó, vì bảng chi tiết dựng từ chính claim ấy.
+- Nửa ô vàng (`data-session-soon`) vẫn báo có phiên khác đang sắp tới.
+
+### 7.4 Walk-in tự nhận phiên còn trống *(trả lời 6.5)*
+> "Tự đẩy walk-in sang 1 phiên còn trống khác. Chỉ khi cả 3 phiên đã có khách đặt thì mới báo bận."
+
+`pickFreeWalkInSession` lấy số phiên nhỏ nhất còn trống trên **tất cả** bàn được chọn, dùng đúng kết
+quả đã khoá `FOR UPDATE` nên không có cửa sổ đua. Báo bận đúng hai trường hợp: bàn đang có khách ngồi
+(một bàn chỉ một phiên đang sử dụng — `uq_alloc_one_active_usage`), hoặc cả ba phiên đã có chỗ giữ.
+Mock làm y hệt. Test cũ "chặn walk-in lên bàn giữ cho booking muộn" đã viết lại theo luật mới.
+
+### 7.5 Check-in phiên khác ngay tại ô bàn *(trả lời 6.4)*
+Mục "Phiên khác trong tối nay" giờ có nút **Check-in** cho từng phiên là booking, ở cả bảng chi tiết
+bàn và sheet bàn trên điện thoại. Nút tắt kèm lý do khi bàn đã có một phiên đang ngồi
+(`sessionCheckInBlock`), vì máy chủ cũng chặn như vậy. Huỷ và sửa vẫn ở sổ booking.
+Phép chiếu mang thêm `version` của mỗi phiên để check-in có khoá lạc quan đúng chỗ.
+
+### 7.6 Chọn phiên ở sổ booking và màn xem bàn trống *(trả lời 6.6)*
+Thêm `SessionPicker` dùng chung (`components/booking-pickers.tsx`) vào:
+- sổ booking bản máy tính (`booking-sheet.tsx`, bước chọn bàn) và bản điện thoại (`mobile/form.tsx`);
+- thanh "Xem trước" của Điều phối: ba nút phiên cạnh giờ và số khách (`ui.availSession`).
+
+Availability ở cả ba chỗ hỏi theo phiên đang chọn, nên bàn chỉ còn trống phiên 2 không còn hiện là
+đã đặt. Mở sổ booking từ màn xem bàn trống thì phiên đi theo.
+
+### 7.7 Còn lại sau ngày 05/12
+- **6.3 đổi phiên của booking đã tạo**: vẫn `SESSION_READ_ONLY`, chưa có lệnh "Đổi phiên". Chưa thấy
+  a Hưng nói cần.
+- **6.7 quầy bar trên iPhone 16 / Zalo**: vẫn cần a Hưng mở máy thật xác nhận.
+- **Migration 0053 chưa chạy** và bộ test tích hợp MySQL (kể cả hai ca walk-in theo phiên và ca trùng
+  giờ hẹn) **chưa chạy được** trên máy em: Docker Desktop không bật, MySQL 127.0.0.1:3306 từ chối kết
+  nối. Code đã có test, chỉ còn thiếu một lần chạy thật.
+- Chuyển bàn / tách bàn / xếp khách chờ vẫn không theo phiên (giữ luật cũ, chặt hơn).

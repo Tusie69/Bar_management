@@ -1454,3 +1454,23 @@ export function sessionChoices(
     }
   })
 }
+
+/**
+ * Chốt 05/12/2026 (a Hưng): "Check-in phiên 2 có thể thực hiện tại ô bàn."
+ *
+ * Trả về lý do KHÔNG cho check-in phiên này, `null` nghĩa là cho.
+ *
+ * Luật cuối cùng vẫn ở máy chủ: `lockOccupancyConflicts` với `intent: 'USAGE'` chặn khi bàn đã
+ * có một phiên đang sử dụng, bất kể số phiên (`uq_alloc_one_active_usage`). Hàm này nói trước
+ * điều đó ra màn hình, để Lễ tân không bấm rồi mới nhận lỗi 409.
+ */
+export function sessionCheckInBlock(
+  session: TableSessionView,
+  sessions: readonly TableSessionView[] | null | undefined,
+): string | null {
+  if (session.kind !== "reservation" || session.reservationId === null) return "Chỉ check-in được phiên là booking."
+  if (session.state === "seated") return "Phiên này đã có khách trong bàn."
+  const seated = (sessions ?? []).find((other) => other.state === "seated")
+  if (seated) return `Bàn đang có khách của phiên ${seated.sessionNo}. Một bàn chỉ một phiên đang sử dụng cùng lúc.`
+  return null
+}

@@ -306,133 +306,128 @@ function claimOfAllocation(
   let claim: ClaimView | null = null
   let stale = false
 
-    if (alloc.kind === "USAGE" && alloc.visitId) {
-      const v = db.visits.get(alloc.visitId)!
-      state = "seated"
-      stale = alloc.businessDate < bd
-      claim = {
-        kind: "visit",
-        visitId: v.id,
-        reservationId: findReservationForVisit(db, v.id),
-        waitlistEntryId: null,
-        holdId: null,
-        displayName: personName(db, v.contactName, v.customerId, "Khách Walk-in"),
-        phoneLast3: customerOf(db, v.customerId)?.phoneLast3 ?? null,
-        partySize: v.guestCount,
-        startsAt: v.startedAt,
-        deadlineAt: null,
-        paid: !!v.paidMarkedAt,
-        origin: v.origin,
-        tableIds: visitTableIds(db, v.id),
-        groupId: alloc.groupId,
-        symbolNo: groupSymbolNo(db, alloc.groupId),
-        groupDisplayCode: groupDisplayCode(db, alloc.groupId),
-        warning: null,
-        minutesLate: 0,
-        sourceCode: null,
-        note: v.note,
-        version: v.version,
-      }
-    } else {
-      const holdAlloc = alloc.kind === "HOLD" && alloc.businessDate === bd ? alloc : undefined
-      const hold = holdAlloc?.holdId ? db.holds.get(holdAlloc.holdId) : undefined
-      if (holdAlloc && hold && hold.status === "ACTIVE") {
-        if (hold.holdKind === "WAITLIST_OFFER") {
-          const e = db.waitlist.get(hold.waitlistEntryId!)!
-          const overdue = !!hold.deadlineAt && now > hold.deadlineAt
-          state = overdue ? "hold_overdue" : "hold"
-          const res = e.reservationId ? db.reservations.get(e.reservationId) : undefined
-          claim = {
-            kind: "waitlist_hold",
-            visitId: null,
-            reservationId: e.reservationId,
-            waitlistEntryId: e.id,
-            holdId: hold.id,
-            displayName: personName(
-              db,
-              res?.contactName ?? e.contactName,
-              res?.customerId ?? e.customerId,
-              "Khách chờ",
-            ),
-            phoneLast3: customerOf(db, res?.customerId ?? e.customerId)?.phoneLast3 ?? null,
-            partySize: res?.partySize ?? e.partySize ?? 0,
-            startsAt: hold.customerConfirmedAt ?? hold.startsAt,
-            deadlineAt: hold.deadlineAt,
-            paid: false,
-            origin: null,
-            tableIds: holdTableIds(db, hold.id),
-            groupId: holdAlloc.groupId,
-            symbolNo: groupSymbolNo(db, holdAlloc.groupId),
-            groupDisplayCode: groupDisplayCode(db, holdAlloc.groupId),
-            flags: res ? classificationFlags(res.customerClassification) : [],
-            warning: res ? reservationWarning(venue, res, now).warning : null,
-            minutesLate: 0,
-            sourceCode: null,
-            note: e.note,
-            version: hold.version,
-          }
-        } else if (hold.reservationId) {
-          const r = db.reservations.get(hold.reservationId)!
-          const w = reservationWarning(venue, r, now)
-          const minutesUntil = Math.floor((r.expectedAt.getTime() - now.getTime()) / MS.MIN)
-          state =
-            w.warning === "noshow"
-              ? "noshow"
-              : r.lateConfirmedAt && now.getTime() >= r.expectedAt.getTime()
-                ? "late_confirmed"
-                : w.warning === "late"
-                  ? "late"
-                  : minutesUntil <= venue.upcomingWarningMinutes && w.minutesLate <= venue.lateWarningMinutes
-                    ? "upcoming"
-                    : "reserved"
-          claim = {
-            kind: "reservation",
-            visitId: null,
-            reservationId: r.id,
-            waitlistEntryId: null,
-            holdId: hold.id,
-            displayName: personName(db, r.contactName, r.customerId, "Khách đặt"),
-            phoneLast3: customerOf(db, r.customerId)?.phoneLast3 ?? null,
-            partySize: r.partySize,
-            startsAt: r.expectedAt,
-            deadlineAt: null,
-            paid: false,
-            origin: null,
-            tableIds: holdTableIds(db, hold.id),
-            groupId: holdAlloc.groupId,
-            symbolNo: groupSymbolNo(db, holdAlloc.groupId),
-            groupDisplayCode: groupDisplayCode(db, holdAlloc.groupId),
-            flags: classificationFlags(r.customerClassification),
-            warning: w.warning,
-            minutesLate: w.minutesLate,
-            sourceCode: sourceCode(db, r.sourceId),
-            note: r.note,
-            version: r.version,
-            lateConfirmedAt: r.lateConfirmedAt,
-            // Giống floor-projection.repository.ts: có chỗ ghi log cuộc gọi và
-            // có số là gọi được, không phụ thuộc trạng thái bàn hay giờ hẹn.
-            canCall: customerOf(db, r.customerId)?.phoneLast3 != null,
-          }
+  if (alloc.kind === "USAGE" && alloc.visitId) {
+    const v = db.visits.get(alloc.visitId)!
+    state = "seated"
+    stale = alloc.businessDate < bd
+    claim = {
+      kind: "visit",
+      visitId: v.id,
+      reservationId: findReservationForVisit(db, v.id),
+      waitlistEntryId: null,
+      holdId: null,
+      displayName: personName(db, v.contactName, v.customerId, "Khách Walk-in"),
+      phoneLast3: customerOf(db, v.customerId)?.phoneLast3 ?? null,
+      partySize: v.guestCount,
+      startsAt: v.startedAt,
+      deadlineAt: null,
+      paid: !!v.paidMarkedAt,
+      origin: v.origin,
+      tableIds: visitTableIds(db, v.id),
+      groupId: alloc.groupId,
+      symbolNo: groupSymbolNo(db, alloc.groupId),
+      groupDisplayCode: groupDisplayCode(db, alloc.groupId),
+      warning: null,
+      minutesLate: 0,
+      sourceCode: null,
+      note: v.note,
+      version: v.version,
+    }
+  } else {
+    const holdAlloc = alloc.kind === "HOLD" && alloc.businessDate === bd ? alloc : undefined
+    const hold = holdAlloc?.holdId ? db.holds.get(holdAlloc.holdId) : undefined
+    if (holdAlloc && hold && hold.status === "ACTIVE") {
+      if (hold.holdKind === "WAITLIST_OFFER") {
+        const e = db.waitlist.get(hold.waitlistEntryId!)!
+        const overdue = !!hold.deadlineAt && now > hold.deadlineAt
+        state = overdue ? "hold_overdue" : "hold"
+        const res = e.reservationId ? db.reservations.get(e.reservationId) : undefined
+        claim = {
+          kind: "waitlist_hold",
+          visitId: null,
+          reservationId: e.reservationId,
+          waitlistEntryId: e.id,
+          holdId: hold.id,
+          displayName: personName(db, res?.contactName ?? e.contactName, res?.customerId ?? e.customerId, "Khách chờ"),
+          phoneLast3: customerOf(db, res?.customerId ?? e.customerId)?.phoneLast3 ?? null,
+          partySize: res?.partySize ?? e.partySize ?? 0,
+          startsAt: hold.customerConfirmedAt ?? hold.startsAt,
+          deadlineAt: hold.deadlineAt,
+          paid: false,
+          origin: null,
+          tableIds: holdTableIds(db, hold.id),
+          groupId: holdAlloc.groupId,
+          symbolNo: groupSymbolNo(db, holdAlloc.groupId),
+          groupDisplayCode: groupDisplayCode(db, holdAlloc.groupId),
+          flags: res ? classificationFlags(res.customerClassification) : [],
+          warning: res ? reservationWarning(venue, res, now).warning : null,
+          minutesLate: 0,
+          sourceCode: null,
+          note: e.note,
+          version: hold.version,
+        }
+      } else if (hold.reservationId) {
+        const r = db.reservations.get(hold.reservationId)!
+        const w = reservationWarning(venue, r, now)
+        const minutesUntil = Math.floor((r.expectedAt.getTime() - now.getTime()) / MS.MIN)
+        state =
+          w.warning === "noshow"
+            ? "noshow"
+            : r.lateConfirmedAt && now.getTime() >= r.expectedAt.getTime()
+              ? "late_confirmed"
+              : w.warning === "late"
+                ? "late"
+                : minutesUntil <= venue.upcomingWarningMinutes && w.minutesLate <= venue.lateWarningMinutes
+                  ? "upcoming"
+                  : "reserved"
+        claim = {
+          kind: "reservation",
+          visitId: null,
+          reservationId: r.id,
+          waitlistEntryId: null,
+          holdId: hold.id,
+          displayName: personName(db, r.contactName, r.customerId, "Khách đặt"),
+          phoneLast3: customerOf(db, r.customerId)?.phoneLast3 ?? null,
+          partySize: r.partySize,
+          startsAt: r.expectedAt,
+          deadlineAt: null,
+          paid: false,
+          origin: null,
+          tableIds: holdTableIds(db, hold.id),
+          groupId: holdAlloc.groupId,
+          symbolNo: groupSymbolNo(db, holdAlloc.groupId),
+          groupDisplayCode: groupDisplayCode(db, holdAlloc.groupId),
+          flags: classificationFlags(r.customerClassification),
+          warning: w.warning,
+          minutesLate: w.minutesLate,
+          sourceCode: sourceCode(db, r.sourceId),
+          note: r.note,
+          version: r.version,
+          lateConfirmedAt: r.lateConfirmedAt,
+          // Giống floor-projection.repository.ts: có chỗ ghi log cuộc gọi và
+          // có số là gọi được, không phụ thuộc trạng thái bàn hay giờ hẹn.
+          canCall: customerOf(db, r.customerId)?.phoneLast3 != null,
         }
       }
     }
-    if (claim === null) return null
-    claim.sessionNo = allocationSessionNo(alloc)
-    if (claim) {
-      const reservation = claim.reservationId ? db.reservations.get(claim.reservationId) : undefined
-      claim.reservedExpectedAt = reservation?.expectedAt ?? null
-      // Mock-only booking form metadata also follows checked-in reservations.
-      Object.assign(claim, {
-        iconKeys: [...(reservation?.iconKeys ?? [])],
-        socialPlatform: reservation?.socialPlatform ?? null,
-        honorific: reservation?.honorific ?? null,
-      })
-      if (!claim.flags) {
-        claim.flags = reservation ? classificationFlags(reservation.customerClassification) : []
-      }
-      if (reservation?.isBirthday) claim.flags.push("BIRTHDAY")
+  }
+  if (claim === null) return null
+  claim.sessionNo = allocationSessionNo(alloc)
+  if (claim) {
+    const reservation = claim.reservationId ? db.reservations.get(claim.reservationId) : undefined
+    claim.reservedExpectedAt = reservation?.expectedAt ?? null
+    // Mock-only booking form metadata also follows checked-in reservations.
+    Object.assign(claim, {
+      iconKeys: [...(reservation?.iconKeys ?? [])],
+      socialPlatform: reservation?.socialPlatform ?? null,
+      honorific: reservation?.honorific ?? null,
+    })
+    if (!claim.flags) {
+      claim.flags = reservation ? classificationFlags(reservation.customerClassification) : []
     }
-    return { state, claim, stale }
+    if (reservation?.isBirthday) claim.flags.push("BIRTHDAY")
+  }
+  return { state, claim, stale }
 }
 
 export function floorState(
@@ -476,15 +471,17 @@ export function floorState(
         arrivalAt: resolved.claim.startsAt,
         reservationId: resolved.claim.reservationId,
         visitId: resolved.claim.visitId,
+        version: resolved.claim.version,
       }))
     // Ô bàn hiện phiên đang sử dụng; không có thì phiên có giờ đến sớm nhất. Số phiên không
     // quyết định thứ tự — phiên 2 được phép đến trước phiên 1.
     const candidates = [...built.values()]
     const seatedFirst = candidates.filter((item) => item.state === "seated")
-    const displayed = (seatedFirst.length ? seatedFirst : candidates)
-      .sort((left, right) => left.claim.startsAt.getTime() - right.claim.startsAt.getTime())[0]
-    let state: TableLiveState = displayed?.state
-      ?? (t.status === "OUT_OF_SERVICE" ? "oos" : t.isSpare ? "spare" : "free")
+    const displayed = (seatedFirst.length ? seatedFirst : candidates).sort(
+      (left, right) => left.claim.startsAt.getTime() - right.claim.startsAt.getTime(),
+    )[0]
+    let state: TableLiveState =
+      displayed?.state ?? (t.status === "OUT_OF_SERVICE" ? "oos" : t.isSpare ? "spare" : "free")
     const claim: ClaimView | null = displayed?.claim ?? null
     const stale = displayed?.stale ?? false
     if (t.status === "OUT_OF_SERVICE") state = "oos"

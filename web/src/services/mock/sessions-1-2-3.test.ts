@@ -49,6 +49,12 @@ describe("phiên 1/2/3 (mock)", () => {
     await expect(book(1, "Khách trùng phiên", "23:00")).rejects.toMatchObject({ code: "TABLE_CONFLICT" })
   })
 
+  it("hai phiên của một bàn không được trùng giờ hẹn", async () => {
+    await book(1, "Khách A", "22:00")
+    await expect(book(2, "Khách trùng giờ", "22:00")).rejects.toMatchObject({ code: "SESSION_TIME_TAKEN" })
+    await expect(book(2, "Khách khác giờ", "22:30")).resolves.toBeTruthy()
+  })
+
   it("availability trả lời theo phiên đang hỏi", async () => {
     await book(1, "Khách A", "22:00")
     const at = atBusinessTime(bd, "23:00")
@@ -56,6 +62,24 @@ describe("phiên 1/2/3 (mock)", () => {
       (await api.getAvailability(at, 2, sessionNo)).tables.find((t) => t.tableId === tableId)!
     expect((await rowOf(1)).status).toBe("reserved")
     expect((await rowOf(2)).status).toBe("available")
+  })
+
+  it("walk-in tự nhận phiên còn trống khi phiên 1 đã có khách đặt", async () => {
+    await book(1, "Khách đặt trước", "22:00")
+    await api.seatWalkIn({ tableIds: [tableId], guestCount: 2, contactName: "Khách walk-in" })
+    const table = (await api.getFloorState(clock.now(), bd)).tables.find((t) => t.tableId === tableId)!
+    const seated = table.sessions?.find((s) => s.kind === "visit")
+    expect(seated?.sessionNo).toBe(2)
+    expect(table.sessions?.map((s) => s.sessionNo)).toEqual([1, 2])
+  })
+
+  it("chỉ báo bận khi cả ba phiên đã có khách đặt", async () => {
+    await book(1, "Khách A", "22:00")
+    await book(2, "Khách B", "22:30")
+    await book(3, "Khách C", "23:00")
+    await expect(
+      api.seatWalkIn({ tableIds: [tableId], guestCount: 2, contactName: "Khách walk-in" }),
+    ).rejects.toMatchObject({ code: "TABLE_CONFLICT" })
   })
 
   it("text xuất ra nối hai phiên bằng ' / ' và gắn ký hiệu phiên 2", async () => {

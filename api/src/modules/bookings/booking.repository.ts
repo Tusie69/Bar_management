@@ -27,7 +27,9 @@ import {
   type SocialPlatform,
 } from './booking-flags.js'
 import { protectPhoneNumber, revealPhoneNumber, type PhoneKeyRing, type ProtectedPhone } from './phone-security.js'
-import { lockOccupancyConflicts, type SessionNo } from '../tables/table-occupancy.js'
+import {
+  findSameTimeSessionConflicts, lockOccupancyConflicts, pickFreeWalkInSession, type SessionNo,
+} from '../tables/table-occupancy.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
 import { resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
 import {
@@ -123,6 +125,31 @@ interface BookingRow extends RowDataPacket {
 function isoDateTime(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(`${value}Z`)
   return date.toISOString()
+}
+
+/**
+ * Chốt 05/12/2026: hai phiên trên cùng một bàn không được cùng giờ hẹn trong một ngày làm việc.
+ * Lý do nằm ở `findSameTimeSessionConflicts`. Ném 409 kèm mã riêng để giao diện nói đúng việc
+ * cần làm (đổi giờ), thay vì báo chung chung là bàn đã bị chiếm.
+ */
+async function assertSessionTimesDiffer(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  tableIds: number[],
+  businessDate: string,
+  expectedAt: Date,
+  excludeReservationId?: number,
+): Promise<void> {
+  const clashes = await findSameTimeSessionConflicts(
+    connection, actor, tableIds, businessDate, expectedAt, excludeReservationId,
+  )
+  const first = clashes[0]
+  if (!first) return
+  throw new AppError(
+    409,
+    'SESSION_TIME_TAKEN',
+    `Bàn đã có phiên ${first.session_no} hẹn đúng giờ này. Hai phiên của một bàn phải khác giờ hẹn.`,
+  )
 }
 
 function dateOnly(value: Date | string): string {
@@ -507,6 +534,7 @@ export async function createAndAssignBooking(
     if (conflicts.length) {
       throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một hoặc nhiều bàn đã được giữ hoặc đang sử dụng.')
     }
+    await assertSessionTimesDiffer(connection, actor, tableIds, schedule.businessDate, schedule.expectedAtUtc)
 
     const customerId = input.guestName
       ? null
@@ -1316,6 +1344,10 @@ export async function assignBookingTables(
     )
     if (conflicts.length)
       throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một hoặc nhiều bàn đã được giữ hoặc đang sử dụng.')
+    await assertSessionTimesDiffer(
+      connection, actor, uniqueTableIds, dateOnly(reservation.business_date),
+      new Date(reservation.expected_at), id,
+    )
     const [holdResult] = await connection.execute<ResultSetHeader>(
       `INSERT INTO table_holds
         (organization_id, venue_id, hold_kind, reservation_id, starts_at, created_by_user_id)
@@ -1934,8 +1966,17 @@ export async function createWalkIn(
       confirmed: input.capacityOverrideConfirmed,
     })
     const conflicts = await lockOccupancyConflicts(connection, actor, 'USAGE', uniqueTableIds, input.businessDate)
-    if (conflicts.length)
-      throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một hoặc nhiều bàn đã được giữ hoặc đang sử dụng.')
+    // Chốt 05/12/2026: walk-in tự nhận phiên còn trống, chỉ báo bận khi hết cả ba phiên.
+    const walkInSession = pickFreeWalkInSession(conflicts)
+    if (walkInSession === null) {
+      throw new AppError(
+        409,
+        'TABLE_ALREADY_OCCUPIED',
+        conflicts.some((conflict) => conflict.kind === 'USAGE')
+          ? 'Một hoặc nhiều bàn đang có khách sử dụng.'
+          : 'Bàn đã có khách đặt cả ba phiên của ngày làm việc này.',
+      )
+    }
 
     let customerId: number | null = null
     if (input.phoneNumber) {
@@ -1975,9 +2016,10 @@ export async function createWalkIn(
     for (const tableId of uniqueTableIds) {
       const [allocation] = await connection.execute<ResultSetHeader>(
         `INSERT INTO table_allocations
-          (organization_id, venue_id, table_id, kind, visit_id, group_id, starts_at, business_date, created_by_user_id)
-         VALUES (?, ?, ?, 'USAGE', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
-        [actor.organizationId, actor.venueId, tableId, visitResult.insertId, group?.id ?? null,
+          (organization_id, venue_id, table_id, kind, session_no, visit_id, group_id,
+           starts_at, business_date, created_by_user_id)
+         VALUES (?, ?, ?, 'USAGE', ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+        [actor.organizationId, actor.venueId, tableId, walkInSession, visitResult.insertId, group?.id ?? null,
           input.businessDate, actor.userId],
       )
       allocationIds.push(allocation.insertId)

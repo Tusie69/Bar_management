@@ -22,9 +22,12 @@ import {
   validateBookingTime,
 } from "@/domain/booking-rules"
 import { type BookingClassification, type BookingSourceCode } from "@/domain/enums"
+import type { SessionNo } from "@/domain/models"
+import { sessionChoices } from "@/features/floor/floor-visual-rules"
 import {
   BookingTimePicker,
   GuestPicker,
+  SessionPicker,
   IconPicker,
   SourcePicker,
   HonorificPicker,
@@ -97,6 +100,7 @@ export function FormScreen({
   )
   const [slot, setSlot] = useState<string | null>(() => defaultBookingSlot(req.date ?? m.today, m.now))
   const [checked, setChecked] = useState(preset.length > 0)
+  const [sessionNo, setSessionNo] = useState<SessionNo>(1)
   const [choice, setChoice] = useState<Option | null>(
     preset.length ? { key: "preset", ids: preset, label: codesOf(preset, m.model), sub: "" } : null,
   )
@@ -150,11 +154,14 @@ export function FormScreen({
     [m.model.catalog],
   )
 
-  const availability = useAvailability(isBooking && checked && guests ? at : null, guests ?? 1)
+  // Phiên 1/2/3 (chốt 05/12/2026): availability và booking đều đi theo phiên đang chọn.
+  const availability = useAvailability(isBooking && checked && guests ? at : null, guests ?? 1, sessionNo)
   const avail = availability.isPlaceholderData || availability.isError ? undefined : availability.data
   const availMap = useMemo(() => new Map((avail?.tables ?? []).map((t) => [t.tableId, t])), [avail?.tables])
 
   const bookingIds = isBooking ? (choice?.ids ?? []) : []
+  // Nút phiên tắt theo đúng những bàn đang chọn; chưa chọn bàn thì cả ba phiên còn mở.
+  const sessionOptions = sessionChoices(bookingIds.map((id) => m.model.states.get(id)?.sessions))
   const bookingAnchor = m.model.byId.get(bookingIds[0])
   const bookingPickable = new Set(
     m.model.tables
@@ -370,6 +377,7 @@ export function FormScreen({
             honorific: honorificSupported && honorific ? honorific : undefined,
             note: note.trim() || undefined,
             tableIds: ids,
+            sessionNo: ids.length ? sessionNo : 1,
             overrideReason: o,
             idempotencyKey,
           }),
@@ -581,6 +589,16 @@ export function FormScreen({
                     )
                   })}
                 </div>
+              </div>
+              <div className="border-t border-border pt-3.5">
+                <SessionPicker
+                  value={sessionNo}
+                  onChange={(next) => {
+                    setSessionNo(next)
+                    touch()
+                  }}
+                  choices={sessionOptions}
+                />
               </div>
               <div className="border-t border-border pt-3.5">
                 <BookingTimePicker
