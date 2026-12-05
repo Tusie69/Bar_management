@@ -31,13 +31,14 @@ export function useKeepScroll(key: Tab | string) {
  * eligibility as the Desktop top bar; a button only enables when the server
  * reports a compensable operation for this device session.
  */
-export function UndoRedoButtons({ glass, square }: { glass?: boolean; square?: boolean }) {
+export function UndoRedoButtons({ glass, square, compact }: { glass?: boolean; square?: boolean; compact?: boolean }) {
   const controller = useUndoRedo()
   const { undo, redo, pending, apply } = controller
   useUndoRedoShortcuts(controller)
   if (!controller.enabled) return null
   const base = cn(
-    "gm-press grid size-11 shrink-0 place-items-center text-tx-1 disabled:pointer-events-none disabled:text-[var(--text-muted)] disabled:opacity-40",
+    "gm-press grid shrink-0 place-items-center text-tx-1 disabled:pointer-events-none disabled:text-[var(--text-muted)] disabled:opacity-40",
+    compact ? "size-[34px]" : "size-11",
     square
       ? "rounded-xl border border-border bg-surface-1 shadow-[var(--shadow-xs)] enabled:hover:border-border-strong enabled:hover:bg-surface-2"
       : "rounded-full",
@@ -55,7 +56,7 @@ export function UndoRedoButtons({ glass, square }: { glass?: boolean; square?: b
         onClick={() => void apply("undo")}
         className={base}
       >
-        <Undo2 className="size-[20px]" strokeWidth={1.85} />
+        <Undo2 className={compact ? "size-[18px]" : "size-[20px]"} strokeWidth={1.85} />
       </button>
       <button
         type="button"
@@ -64,7 +65,7 @@ export function UndoRedoButtons({ glass, square }: { glass?: boolean; square?: b
         onClick={() => void apply("redo")}
         className={base}
       >
-        <Redo2 className="size-[20px]" strokeWidth={1.85} />
+        <Redo2 className={compact ? "size-[18px]" : "size-[20px]"} strokeWidth={1.85} />
       </button>
     </>
   )

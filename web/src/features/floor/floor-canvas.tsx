@@ -175,7 +175,15 @@ interface View {
    * Absent on a camera the user panned or zoomed themselves.
    */
   contained?: boolean
+  /**
+   * Điện thoại (05/12/2026, a Luân): sơ đồ khớp theo chiều NGANG, sát mép 2–3 mm. Màn hình thấp
+   * hơn sơ đồ thì sơ đồ cao hơn khung và vuốt dọc được; đây là chiều cao cần cho cả sơ đồ.
+   */
+  scrollHeight?: number
 }
+
+/** Khoảng cách mép màn hình điện thoại → viền sơ đồ: 12 px ≈ 2 mm (cộng 2 đơn vị lề của sơ đồ ≈ 2,3 mm). */
+const PHONE_EDGE_PX = 12
 
 /**
  * Ring around a table the receptionist has picked - for a merge, a move, an
@@ -452,7 +460,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
       // targets) collapse. Keep the exact whole-floor width fit used before
       // the sheet opened, then move only the y axis to reveal the picked table.
       const wholeFloor = computeZoneBounds(tables, "ALL", 0) ?? b
-      const padH = isPhone ? 8 : 16
+      const padH = isPhone ? PHONE_EDGE_PX : 16
       const padV = isPhone ? 6 : CANVAS_BOTTOM_GAP / 2
       const k = (size.w - padH * 2) / wholeFloor.w
       const selected = tables.find((table) => table.id === selectedTableId)
@@ -474,19 +482,22 @@ export function FloorCanvas(props: FloorCanvasProps) {
 
     if (isPhone) {
       if (isAll) {
-        // Fit the floor on BOTH axes, then centre the leftover space.
-        // Fitting width only (the previous behaviour) let the plan run past the
-        // bottom of the screen, which is why the lower tables needed scrolling.
-        // One single k for the whole plan is also what keeps the spacing ratios
-        // between seats, tables and zones identical on every device.
-        const padH = 8
-        const padV = 6
-        const k = Math.min((size.w - padH * 2) / b.w, (size.h - padV * 2) / b.h)
+        // 05/12/2026 (a Luân): sơ đồ phải lớn hết bề ngang, không chừa khoảng chết hai bên —
+        // khớp theo chiều NGANG, sát mép 2–3 mm. Một hệ số k duy nhất cho cả sơ đồ, nên tỷ lệ và
+        // khoảng cách giữa các bàn giữ nguyên trên mọi máy. Máy đủ cao: sơ đồ nằm gọn, căn giữa
+        // dọc như trước. Máy thấp hơn: sơ đồ cao hơn khung và Lễ tân vuốt dọc (không kéo ngang,
+        // không chụm phóng to — camera vẫn khoá).
+        const padH = PHONE_EDGE_PX
+        const padV = PHONE_EDGE_PX
+        const k = (size.w - padH * 2) / b.w
+        const planH = b.h * k
+        const fits = planH <= size.h - padV * 2
         return {
           k,
           x: (size.w - b.w * k) / 2 - b.x * k,
-          y: (size.h - b.h * k) / 2 - b.y * k,
-          contained: true,
+          y: fits ? (size.h - planH) / 2 - b.y * k : padV - b.y * k,
+          contained: fits,
+          ...(fits ? {} : { scrollHeight: Math.ceil(planH + padV * 2) }),
         }
       }
 
@@ -881,7 +892,12 @@ export function FloorCanvas(props: FloorCanvasProps) {
   // When the plan is fitted to the viewport the SVG must not grow past it:
   // any extra height brings the vertical scrollbar straight back.
   const neededHeight = isAllZone ? Math.ceil(FLOOR_H * view.k + (isPhone ? 4 : CANVAS_BOTTOM_GAP)) : size.h
-  const svgHeight = planLocked || view.contained ? size.h : Math.max(size.h, neededHeight)
+  const phoneScroll = planLocked && !isReadOnly && view.scrollHeight !== undefined
+  const svgHeight = phoneScroll
+    ? view.scrollHeight!
+    : planLocked || view.contained
+      ? size.h
+      : Math.max(size.h, neededHeight)
 
   return (
     <div
@@ -891,7 +907,9 @@ export function FloorCanvas(props: FloorCanvasProps) {
         "relative h-full w-full overflow-x-hidden bg-floor select-none",
         isReadOnly
           ? "touch-pan-y overflow-y-hidden"
-          : cn("touch-none-pan", planLocked ? "overflow-y-hidden" : "overflow-y-auto"),
+          : phoneScroll
+            ? "touch-pan-y overflow-y-auto overscroll-contain"
+            : cn("touch-none-pan", planLocked ? "overflow-y-hidden" : "overflow-y-auto"),
         className,
       )}
       onPointerDownCapture={isReadOnly ? undefined : onPointerDownCapture}

@@ -124,6 +124,12 @@ describe("BarGuestList presentational component", () => {
     expect(html).not.toMatch(/090\d+/)
   })
 
+  it("a Luân 05/12/2026: không còn dòng tiêu đề \"Khách quầy bar\" trên màn hình (chỉ cho trình đọc màn hình)", () => {
+    const html = renderToString(createElement(BarGuestList, { rows: [makeSampleRow()], as: "html" }))
+    expect(html).toMatch(/class="sr-only">Khách quầy bar</)
+    expect(html).not.toMatch(/font-semibold[^"]*"[^>]*>Khách quầy bar</)
+  })
+
   it("renders metadata icons when present", () => {
     const rows = [
       makeSampleRow({
@@ -137,7 +143,8 @@ describe("BarGuestList presentational component", () => {
     expect(html).toContain('aria-label="VIP"')
     expect(html).toContain("⭐")
     expect(html).toContain('aria-label="Đã từng đặt bàn"')
-    expect(html).toContain("Ⓞ")
+    // a Luân 05/12/2026: chữ O đơn giản, không làm thành icon.
+    expect(html).toMatch(/aria-label="Đã từng đặt bàn"[^>]*>O</)
     expect(html).toContain('aria-label="Chỉ định"')
     expect(html).toContain("📌")
   })
@@ -328,7 +335,8 @@ describe("BarGuestList presentational component", () => {
     expect(rowLi).not.toMatch(/rounded-(sm|md|lg|xl|2xl|full)/)
     expect(rowButton).not.toMatch(/rounded-(sm|md|lg|xl|2xl|full)/)
     // Mã ghế, giờ và số khách gói gọn, tên khách xuống dòng để không mất tên hoặc mã ở 320px.
-    expect(listHtml).toContain("flex-wrap")
+    // a Luân 05/12/2026: icon luôn cùng dòng với bàn/nhóm, số khách và giờ — không xuống dòng.
+    expect(listHtml).toContain("flex-nowrap")
   })
 })
 

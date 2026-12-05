@@ -213,19 +213,19 @@ export function MapScreen({
   return (
     <>
       {receptionist ? (
-        <header className="gm-glass-chrome z-[5] shrink-0 border-b border-border/70 bg-[var(--glass-chrome)] px-3 pt-[var(--top-safe)] backdrop-blur-md">
-          {/* A single 48px row is the whole fixed chrome: menu, search, export.
-              Undo/redo, date, Đếm khách and ⓘ float on the plan itself. */}
-          <div className="flex h-[48px] items-center justify-between gap-1.5 sm:gap-2">
+        <header className="gm-glass-chrome gm-compact-bar z-[5] shrink-0 border-b border-border/70 bg-[var(--glass-chrome)] px-2.5 pt-[max(2px,env(safe-area-inset-top))] backdrop-blur-md">
+          {/* A single 40px row (~6–7 mm, a Luân 05/12/2026) is the whole fixed chrome: menu, search,
+              export — kept thin so the plan gets the most room. Date, Đếm khách and ⓘ float on the plan. */}
+          <div className="flex h-[40px] items-center justify-between gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={m.openAccount}
               onPointerEnter={() => void prewarmMotionController()}
               onPointerDown={() => void prewarmMotionController()}
               aria-label={menuButtonLabel("Menu", m.unread)}
-              className="gm-press relative grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-surface-1 text-tx-strong shadow-[var(--shadow-xs)] hover:border-border-strong hover:bg-surface-2"
+              className="gm-press relative grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-1 text-tx-strong shadow-[var(--shadow-xs)] hover:border-border-strong hover:bg-surface-2"
             >
-              <Menu className="size-5" aria-hidden />
+              <Menu className="size-[18px]" aria-hidden />
               <MenuUnreadDot unread={m.unread} />
             </button>
             {planChrome ? (
@@ -233,7 +233,7 @@ export function MapScreen({
                 <h1 className="sr-only">Sơ đồ bàn</h1>
                 <ReceptionSearchField
                   search={search}
-                  className="md:mx-auto md:max-w-md [&_button]:min-h-[44px] [&_button]:min-w-[44px] [&_input]:h-11 [&_input]:min-h-[44px] [&_input]:rounded-xl [&_input]:border-border [&_input]:bg-surface-1 [&_input]:pr-2 [&_input]:pl-10 [&_input]:text-[13px] [&_input]:shadow-[var(--shadow-xs)] sm:[&_input]:pl-11 sm:[&_input]:text-sm"
+                  className="md:mx-auto md:max-w-md [&_button]:min-h-[36px] [&_button]:min-w-[36px] [&_input]:h-9 [&_input]:min-h-[36px] [&_input]:rounded-lg [&_input]:border-border [&_input]:bg-surface-1 [&_input]:pr-2 [&_input]:pl-10 [&_input]:text-[13px] [&_input]:shadow-[var(--shadow-xs)] sm:[&_input]:pl-11 sm:[&_input]:text-sm"
                 />
               </>
             ) : (
@@ -250,7 +250,7 @@ export function MapScreen({
                   aria-label="Xuất text Zalo"
                   title="Xuất text booking để gửi nhóm Zalo"
                   className={cn(
-                    "gm-press inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-2.5 text-[13px] font-semibold text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)] sm:px-3.5 sm:text-[14px]",
+                    "gm-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[13px] font-semibold text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)] sm:px-3.5 sm:text-[14px]",
                     (!canExport || loading) && "cursor-not-allowed opacity-50",
                   )}
                 >
@@ -465,8 +465,9 @@ export function MapScreen({
             <LayoutMergeControls model={m.model} overlay />
           </div>
         ) : planChrome ? (
-          <div className="z-[5] flex h-[52px] shrink-0 items-center gap-2 border-t border-border/70 bg-background px-2.5 pb-[var(--bottom-safe)]">
-            <UndoRedoButtons square />
+          <div className="z-[5] flex h-[40px] shrink-0 items-center gap-2 border-t border-border/70 bg-background px-2.5 pb-[var(--bottom-safe)]">
+            {/* 40px (~6–7 mm, a Luân 05/12/2026) thay 52px để sơ đồ chiếm nhiều chỗ hơn. */}
+            <UndoRedoButtons square compact />
           </div>
         ) : null}
         {pick
@@ -992,9 +993,9 @@ export function TableSheet({
             ) : null}
             {c?.flags?.length ? (
               <span className="text-[13px] text-[var(--text-muted)]">
-                {c.flags.includes("RETURNING") ? "Ⓞ Đã từng đặt bàn" : ""}
+                {c.flags.includes("RETURNING") ? "O · Đã từng đặt bàn" : ""}
                 {c.flags.includes("RETURNING") && c.flags.includes("NEW") ? " · " : ""}
-                {c.flags.includes("NEW") ? "Ⓝ Chưa từng đặt bàn" : ""}
+                {c.flags.includes("NEW") ? "N · Chưa từng đặt bàn" : ""}
               </span>
             ) : null}
             {c && c.tableIds.length > 1 ? (
