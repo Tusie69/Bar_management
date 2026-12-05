@@ -44,14 +44,19 @@ mysqlDescribe('HTTP allocation concurrency on MySQL', () => {
       walker.agent.post('/api/v1/bookings/walk-ins').set('Origin', env.webOrigin)
         .set('X-CSRF-Token', walker.csrfToken).send({ guestName: 'Concurrent walk-in', partySize: 2, businessDate, tableIds: [tableId] }),
     ])
-    expect(results.map((result) => result.status).sort()).toEqual(results[0]?.status === 200 ? [200, 409] : [201, 409])
-    const [allocations] = await databasePool.execute<RowDataPacket[]>(
-      'SELECT id FROM table_allocations WHERE table_id = ? AND business_date = ? AND released_at IS NULL', [tableId, businessDate],
+    // Chốt 05/12/2026: walk-in luôn ngồi được — hoặc ở phiên 1 nếu nó tới trước, hoặc ở phiên
+    // còn trống nếu lệnh gán bàn thắng. Lệnh gán bàn thua khi walk-in đã chiếm phiên 1 của bàn.
+    const [assign, walkIn] = results
+    expect(walkIn?.status).toBe(201)
+    expect([200, 409]).toContain(assign?.status)
+    const [allocations] = await databasePool.execute<(RowDataPacket & { kind: string; session_no: number })[]>(
+      `SELECT kind, session_no FROM table_allocations
+       WHERE table_id = ? AND business_date = ? AND released_at IS NULL ORDER BY session_no`,
+      [tableId, businessDate],
     )
-    expect(allocations).toHaveLength(1)
-    const [rows] = await databasePool.execute<RowDataPacket[]>(
-      "SELECT (SELECT COUNT(*) FROM visits) + (SELECT COUNT(*) FROM table_holds WHERE status = 'ACTIVE') AS winners",
-    )
-    expect(Number(rows[0]?.winners)).toBe(1)
+    // Một bàn chỉ một phiên đang sử dụng, và hai chỗ giữ mở phải khác số phiên.
+    expect(allocations.filter((row) => row.kind === 'USAGE')).toHaveLength(1)
+    expect(new Set(allocations.map((row) => Number(row.session_no))).size).toBe(allocations.length)
+    expect(allocations).toHaveLength(assign?.status === 200 ? 2 : 1)
   })
 })

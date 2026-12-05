@@ -429,14 +429,23 @@ mysqlDescribe('booking table assignment MySQL integration', () => {
     expect(visits).toHaveLength(0)
   })
 
+  /**
+   * WALK-18 sau chốt 05/12/2026 (a Hưng): walk-in không còn bị chặn bởi chỗ giữ của booking —
+   * nó đi sang phiên còn trống. Điều phải giữ vẫn nguyên: chỗ giữ của booking KHÔNG bị cướp.
+   */
   it('WALK-18 preserves an existing confirmed booking allocation', async () => {
     const booking = await createAndAssignBooking(actor, { ...bookingInput('Priority booking'), tableIds: [tableOneId] })
-    await expect(createWalkIn(actor, {
+    const walkIn = await createWalkIn(actor, {
       partySize: 2, businessDate: '2030-10-24', tableIds: [tableOneId],
-    })).rejects.toMatchObject({ code: 'TABLE_ALREADY_OCCUPIED' })
+    })
+    expect(walkIn.visitId).toBeGreaterThan(0)
     expect(await activeTableIds(booking.id)).toEqual([tableOneId])
-    const [visits] = await databasePool.execute<RowDataPacket[]>('SELECT id FROM visits')
-    expect(visits).toHaveLength(0)
+    const [sessions] = await databasePool.execute<(RowDataPacket & { kind: string; session_no: number })[]>(
+      `SELECT kind, session_no FROM table_allocations
+       WHERE table_id = ? AND released_at IS NULL ORDER BY session_no`,
+      [tableOneId],
+    )
+    expect(sessions.map((row) => `${row.kind}#${Number(row.session_no)}`)).toEqual(['HOLD#1', 'USAGE#2'])
   })
 
   it('allows only one concurrent direct booking for the same table', async () => {

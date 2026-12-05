@@ -93,11 +93,35 @@ async function holdOn(bd: string, table: number, at: Date = now): Promise<void> 
   await assignBookingTables(actor, booked.id, booked.version, [table])
 }
 
+/** Giữ một phiên cụ thể của bàn chính cho hôm nay; hai phiên không được trùng giờ hẹn. */
+async function holdSessionOn(sessionNo: 1 | 2 | 3, at: string): Promise<void> {
+  await createAndAssignBooking(
+    actor,
+    {
+      ...bookingInput(today),
+      expectedAt: `${today}T${at}:00+07:00`,
+      tableIds: [tableId],
+      sessionNo,
+    },
+    now,
+  )
+}
+
 async function usageOn(bd: string, table: number): Promise<number> {
   const walkIn = await createWalkIn(actor, {
     guestName: 'Carry-over', partySize: 2, businessDate: bd, tableIds: [table],
   })
   return walkIn.visitId
+}
+
+/** Số phiên của những allocation chưa nhả trên một bàn, theo thứ tự phiên. */
+async function openSessionNumbers(table: number): Promise<number[]> {
+  const [rows] = await databasePool.execute<RowDataPacket[]>(
+    `SELECT session_no FROM table_allocations
+     WHERE table_id = ? AND released_at IS NULL ORDER BY session_no`,
+    [table],
+  )
+  return rows.map((row) => Number(row.session_no))
 }
 
 async function liveAllocations(table: number): Promise<string[]> {
@@ -133,8 +157,24 @@ mysqlDescribe('BE-01/BF-03 table occupancy policy', () => {
     }))).toBe('OK')
   })
 
-  it('a HOLD on the same business date still blocks a walk-in', async () => {
+  /**
+   * Chốt 05/12/2026 (a Hưng): "Tự đẩy walk-in sang 1 phiên còn trống khác. Chỉ khi cả 3 phiên
+   * đã có khách đặt thì mới báo bận." Chỗ giữ của hôm nay không còn chặn walk-in: nó chỉ chiếm
+   * MỘT phiên, và chỗ giữ đó phải còn nguyên sau khi khách walk-in ngồi xuống.
+   */
+  it('a HOLD on the same business date sends the walk-in to a free session', async () => {
     await holdOn(today, tableId)
+    expect(await outcome(() => createWalkIn(actor, {
+      guestName: 'Guest at the counter', partySize: 2, businessDate: today, tableIds: [tableId],
+    }))).toBe('OK')
+    expect(await liveAllocations(tableId)).toEqual([`HOLD@${today}`, `USAGE@${today}`])
+    expect(await openSessionNumbers(tableId)).toEqual([1, 2])
+  })
+
+  it('a walk-in is refused only when all three sessions are taken', async () => {
+    await holdSessionOn(1, '21:00')
+    await holdSessionOn(2, '21:30')
+    await holdSessionOn(3, '22:00')
     expect(await outcome(() => createWalkIn(actor, {
       guestName: 'Guest at the counter', partySize: 2, businessDate: today, tableIds: [tableId],
     }))).toBe('TABLE_ALREADY_OCCUPIED')

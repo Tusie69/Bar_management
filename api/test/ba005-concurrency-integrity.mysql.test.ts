@@ -61,10 +61,12 @@ async function invariantSnapshot(): Promise<Record<string, number>> {
     checked_in_without_visit: number
   })[]>(
     `SELECT
+      -- Từ phiên 1/2/3 (migration 0052), "chồng chỗ" là hai chỗ giữ mở CÙNG SỐ PHIÊN trên một
+      -- bàn/ngày; khác phiên là hợp lệ, đúng như khoá uq_alloc_one_open_claim của database.
       (SELECT COUNT(*) FROM (
-        SELECT venue_id, business_date, table_id
+        SELECT venue_id, business_date, table_id, session_no
         FROM table_allocations WHERE released_at IS NULL
-        GROUP BY venue_id, business_date, table_id HAVING COUNT(*) > 1
+        GROUP BY venue_id, business_date, table_id, session_no HAVING COUNT(*) > 1
       ) AS overlaps) AS overlaps,
       (SELECT COUNT(*) FROM table_allocations a
         LEFT JOIN table_holds h ON a.kind = 'HOLD' AND h.id = a.hold_id AND h.venue_id = a.venue_id
@@ -185,10 +187,12 @@ mysqlDescribe('BA-005 concurrency and data-integrity audit', () => {
       businessDate,
       tableIds: [tableId],
     })))
-    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(0)
-    expect(await activeAllocations()).toEqual([{ tableId, kind: 'HOLD' }])
+    // Chốt 05/12/2026: walk-in đi sang phiên còn trống, nên ĐÚNG MỘT khách ngồi được (một bàn
+    // chỉ một phiên đang sử dụng); 19 khách còn lại vẫn thua, và chỗ giữ của booking còn nguyên.
+    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1)
+    expect(await activeAllocations()).toEqual([{ tableId, kind: 'HOLD' }, { tableId, kind: 'USAGE' }])
     expect((await getBookingById(actor, booking.id)).status).toBe('BOOKED')
-    expect(Number((await databasePool.query<RowDataPacket[]>('SELECT COUNT(*) AS total FROM visits'))[0][0]?.total)).toBe(0)
+    expect(Number((await databasePool.query<RowDataPacket[]>('SELECT COUNT(*) AS total FROM visits'))[0][0]?.total)).toBe(1)
     await expectCleanInvariants()
   })
 
