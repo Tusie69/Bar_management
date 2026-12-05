@@ -14,32 +14,40 @@ export const PHONE_EDGE_PX = 18
  * - Máy thấp (kWidth >  kHeight): k = kHeight, trên/dưới 18 px, căn giữa ngang.
  * W, H là kích thước vùng vẽ sơ đồ (toàn màn hình trừ vùng an toàn tai thỏ/thanh home).
  *
- * `stretch` — PO 05/12/2026: "toàn bộ màn hình phải là sơ đồ quán, không thanh điều hướng".
+ * `stretchY` — PO 05/12/2026: "toàn bộ màn hình phải là sơ đồ quán, không thanh điều hướng".
  *
  * Sơ đồ (370 x 717,5 ≈ 1:1,94) gầy hơn điện thoại đời mới (iPhone 16 là 1:2,17), mà nội dung đã
  * chạm cả hai mép ngang — nhãn KHU B / KHU C còn thò ra ngoài viền tường — nên KHÔNG thể phóng to
- * thêm để lấp chiều dọc: phóng nữa là tràn ngang, phải vuốt. Phần dư vì thế là có thật, và trước
- * đây nó đọng thành một mảng trắng 124 px phía trên trên iPhone 16.
+ * ĐỀU cả hai chiều để lấp chiều dọc: phóng nữa là tràn ngang, phải vuốt.
  *
- * Nên thay vì để trống, kéo dài DẢI SÀN TRỐNG trong tường (lối đi vào cửa, dưới dãy bàn khu A)
- * xuống cho tường chạm đáy màn hình. Bàn giữ nguyên cỡ và vị trí tương đối — vẫn đúng một hệ số k
- * khớp theo bề ngang như a Hưng chốt — thứ duy nhất co giãn theo máy là chỗ vốn đã trống.
- * Máy thấp: `stretch` = 0, không đổi gì.
+ * Nên trên máy cao, sơ đồ được KÉO GIÃN RIÊNG CHIỀU DỌC: ngang giữ hệ số k khớp bề ngang, dọc nhân
+ * thêm `stretchY` (iPhone 16: 1,179). Bàn cao thêm, khoảng cách giữa các hàng giãn ra, cả sơ đồ
+ * lấp kín màn hình — hết mảng trắng ở đầu (bản trước 05/12) lẫn ở đáy (bản nối dải sàn).
+ *
+ * Chữ KHÔNG bị kéo theo: bản vẽ dịch TOẠ ĐỘ và CHIỀU CAO Ô chứ không scale cả nhóm, nên chữ trong
+ * ô bàn và nhãn khu giữ đúng tỷ lệ. Đổi lại ghế quầy bar từ tròn thành hơi bầu dục (20 x 23,6) —
+ * a Luân chốt chấp nhận 05/12/2026.
+ *
+ * Máy thấp: `stretchY` = 1, không đổi gì.
  */
 export function phonePlanFit(width: number, height: number, planBottom: number) {
   const edge = PHONE_EDGE_PX
+  const natural = planBottom - WALL_BOUNDS.y
   const kWidth = (width - edge * 2) / WALL_BOUNDS.w
-  const kHeight = (height - edge * 2) / (planBottom - WALL_BOUNDS.y)
+  const kHeight = (height - edge * 2) / natural
   const tall = kWidth <= kHeight
   const k = tall ? kWidth : kHeight
-  const stretch = tall ? (height - edge * 2) / k - (planBottom - WALL_BOUNDS.y) : 0
   return {
     k,
     tall,
-    /** Số ĐƠN VỊ SƠ ĐỒ phải nối thêm vào đáy tường để sơ đồ cao bằng màn hình. 0 trên máy thấp. */
-    stretch,
+    /**
+     * Hệ số nhân RIÊNG CHIỀU DỌC của bản vẽ, neo ở viền tường trên (y = 2).
+     * 1 = đúng bản vẽ gốc (máy thấp); > 1 trên máy cao.
+     */
+    stretchY: tall ? kHeight / kWidth : 1,
     x: tall ? edge - WALL_BOUNDS.x * k : (width - WALL_BOUNDS.w * k) / 2 - WALL_BOUNDS.x * k,
-    y: height - edge - (planBottom + stretch) * k,
+    // Sau khi giãn, sơ đồ luôn cao đúng (height - 2·18) nên mép trên cách đúng 18 px ở mọi máy.
+    y: edge - WALL_BOUNDS.y * k,
   }
 }
 

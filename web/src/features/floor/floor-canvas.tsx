@@ -33,7 +33,10 @@ import {
   FLOOR_W,
   TABLES,
   WAITLIST_MARKER,
+  barCounterPath,
+  entrancePath,
   outerWallPath,
+  stretchPlanY,
   WALL_BOUNDS,
   ZONES,
   type ZoneCode,
@@ -79,6 +82,7 @@ import { resolveReceptionCellLayout } from "./reception-cell-layout"
 import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
+import { DEFAULT_BAR_GUEST_LIST_BOUNDS } from "./bar-guest-rows"
 
 export type CanvasMode = "live" | "availability"
 
@@ -178,10 +182,11 @@ interface View {
    */
   contained?: boolean
   /**
-   * PO 05/12/2026: cả màn hình là sơ đồ quán. Số đơn vị nối thêm vào đáy tường (dải sàn trống
-   * trước lối vào) để sơ đồ cao bằng màn hình mà bàn không phải nhỏ đi. Xem `phonePlanFit`.
+   * PO 05/12/2026: cả màn hình là sơ đồ quán. Hệ số kéo giãn RIÊNG CHIỀU DỌC của bản vẽ, neo ở
+   * viền tường trên, để sơ đồ lấp kín màn hình máy cao. 1 (hoặc vắng) = bản vẽ gốc.
+   * Xem `phonePlanFit`.
    */
-  stretch?: number
+  stretchY?: number
 }
 
 /**
@@ -341,13 +346,48 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const allowWaitlist = !isReadOnly && Boolean(onOpenWaitlist)
   const allowPlanOverlay = !isReadOnly && Boolean(planOverlay)
 
-  const tables = useMemo(() => rawTables.map(normalizeTableGeometry), [rawTables])
   const selectedTableId = selectedIds[0]
 
   const wrapRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const measuredSize = useRef({ w: 0, h: 0 })
+
+  // A phone shows the WHOLE floor fitted to the viewport. While that is the
+  // case the camera is locked: no pan, no pinch, no wheel zoom. Lễ tân never
+  // has to drag the map, and the plan never jumps back to the top after an
+  // action. Zone focus still allows the old free camera.
+  const phoneViewport =
+    !compact &&
+    (Boolean(mobileShell) ||
+      size.w <= 480 ||
+      (typeof window !== "undefined" && window.innerWidth < 640 && size.w < 640))
+  const planLocked = isReadOnly || (phoneViewport && zoneFocus === "ALL")
+
+  /**
+   * PO 05/12/2026: cả màn hình là sơ đồ quán. Trên điện thoại máy cao, bản vẽ được kéo giãn RIÊNG
+   * CHIỀU DỌC (neo ở viền tường trên) để lấp kín màn hình mà không phải phóng to ngang — xem
+   * `phonePlanFit`. Tính TRƯỚC `tables` vì toạ độ bàn phải giãn theo, và tính từ `size` chứ không
+   * từ `fitView` để không thành vòng lặp (fitView đọc bounds của chính `tables`).
+   */
+  const planStretchY = useMemo(() => {
+    if (!phoneViewport || zoneFocus !== "ALL" || !size.w || !size.h) return 1
+    if (preserveWidthFit && selectedTableId !== undefined) return 1
+    const entrance = FIXTURES.find((f) => f.kind === "entrance")
+    const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : FLOOR_H
+    return phonePlanFit(size.w, size.h, planBottom).stretchY
+  }, [phoneViewport, zoneFocus, size.w, size.h, preserveWidthFit, selectedTableId])
+  const sy = useCallback((y: number) => stretchPlanY(y, planStretchY), [planStretchY])
+
+  /**
+   * Bàn và ghế sau khi giãn dọc: y dời theo neo, chiều cao ô nhân theo hệ số (bề ngang giữ nguyên).
+   * Chữ trong ô không bị kéo dài vì mỗi ô tự vẽ nội dung quanh tâm của nó, không scale cả nhóm.
+   */
+  const tables = useMemo(() => {
+    const normalized = rawTables.map(normalizeTableGeometry)
+    if (planStretchY === 1) return normalized
+    return normalized.map((t) => ({ ...t, y: stretchPlanY(t.y, planStretchY), h: t.h * planStretchY }))
+  }, [rawTables, planStretchY])
   /** A manual view only applies to the zone it was made in; otherwise the view is fitted. */
   const [userView, setUserView] = useState<{ zone: string; view: View } | null>(null)
   const [isInteracting, setIsInteracting] = useState(false)
@@ -429,17 +469,6 @@ export function FloorCanvas(props: FloorCanvasProps) {
     }
   }, [])
 
-  // A phone shows the WHOLE floor fitted to the viewport. While that is the
-  // case the camera is locked: no pan, no pinch, no wheel zoom. Lễ tân never
-  // has to drag the map, and the plan never jumps back to the top after an
-  // action. Zone focus still allows the old free camera.
-  const phoneViewport =
-    !compact &&
-    (Boolean(mobileShell) ||
-      size.w <= 480 ||
-      (typeof window !== "undefined" && window.innerWidth < 640 && size.w < 640))
-  const planLocked = isReadOnly || (phoneViewport && zoneFocus === "ALL")
-
   // Camera fit bounds computed from the REAL tables and bar seats coordinates
   const fitView = useMemo<View>(() => {
     if (!size.w || !size.h) return { k: 1, x: 0, y: 0 }
@@ -490,7 +519,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
         const entrance = FIXTURES.find((f) => f.kind === "entrance")
         const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : b.y + b.h
         const fit = phonePlanFit(size.w, size.h, planBottom)
-        return { k: fit.k, x: fit.x, y: fit.y, contained: true, stretch: fit.stretch }
+        return { k: fit.k, x: fit.x, y: fit.y, contained: true, stretchY: fit.stretchY }
       }
 
       // Zone zoom on phone
@@ -556,7 +585,6 @@ export function FloorCanvas(props: FloorCanvasProps) {
    * Lấy từ `fitView` chứ không phải `view`: khi người dùng tự kéo/zoom (chỉ xảy ra ngoài chế độ
    * khoá sơ đồ của điện thoại) thì tường không được nhảy về chiều dài gốc giữa chừng.
    */
-  const planStretch = fitView.stretch ?? 0
 
   const setView = useCallback(
     (next: View | ((v: View) => View)) => {
@@ -779,7 +807,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
   // tables. The plan is packed tightly now, so the only reliable way to keep the
   // marker off every table (badges and corner icons included) is to place it by
   // hand in the gap between Khu B and Khu A and check it against the layout test.
-  const waitlistPos = WAITLIST_MARKER
+  // Nút "Chờ" neo trong không gian sơ đồ nên phải giãn theo bản vẽ, để nó giữ đúng chỗ so với khu C.
+  const waitlistPos = useMemo(() => ({ ...WAITLIST_MARKER, y: sy(WAITLIST_MARKER.y) }), [sy])
 
   // Single representative member ID per multi-table booking or group (K1 Section 7: one guest badge per group)
   const groupRepresentativeMap = useMemo(() => {
@@ -985,7 +1014,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
             x={WALL_BOUNDS.x}
             y={WALL_BOUNDS.y}
             width={WALL_BOUNDS.w}
-            height={WALL_BOUNDS.h + planStretch}
+            height={WALL_BOUNDS.h * planStretchY}
             fill={mode === "availability" ? "url(#avail-lines)" : "url(#dot-grid)"}
           />
           {ZONES.map((z) => {
@@ -998,7 +1027,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
                 {z.label ? (
                   <text
                     x={z.label.x}
-                    y={z.label.y}
+                    y={sy(z.label.y)}
                     textAnchor={z.label.anchor ?? "start"}
                     fontSize={8.5}
                     fontWeight={600}
@@ -1023,7 +1052,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
               </g>
             )
           })}
-          <Fixtures bottomStretch={planStretch} />
+          <Fixtures stretchY={planStretchY} />
 
           {/* Bar guest list inside floor SVG */}
           <BarGuestList
@@ -1032,6 +1061,10 @@ export function FloorCanvas(props: FloorCanvasProps) {
             states={states}
             groups={groups}
             mapScale={view.k}
+            // Khung nằm trong không gian sơ đồ nên phải giãn dọc theo bản vẽ, nếu không nó sẽ đè
+            // lên dãy ghế 15–21 vốn đã tụt xuống.
+            y={sy(DEFAULT_BAR_GUEST_LIST_BOUNDS.y)}
+            height={DEFAULT_BAR_GUEST_LIST_BOUNDS.height * planStretchY}
             // Điện thoại: khung mặc định che 44% x 46% bản vẽ. Chưa có khách
             // thì không vẽ gì, có khách thì cao vừa số dòng. Màn to vẫn giữ
             // nguyên khung trong khu pha chế như mockup đã duyệt.
@@ -1212,7 +1245,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
             left: view.x + WALL_BOUNDS.x * view.k,
             top: view.y + WALL_BOUNDS.y * view.k,
             width: WALL_BOUNDS.w * view.k,
-            height: WALL_BOUNDS.h * view.k,
+            height: WALL_BOUNDS.h * planStretchY * view.k,
           })
         : null}
 
@@ -1257,10 +1290,10 @@ export function FloorCanvas(props: FloorCanvasProps) {
 /* ---------------- architectural layer ---------------- */
 
 /**
- * `bottomStretch`: số đơn vị nối thêm vào đáy tường để sơ đồ cao bằng màn hình (PO 05/12/2026).
- * Chỉ tường ngoài và cụm lối vào đi theo — bàn, ghế, quầy bar đứng yên.
+ * `stretchY`: hệ số kéo giãn dọc của bản vẽ (PO 05/12/2026). Tường, cửa và quầy bar dựng lại đường
+ * vẽ theo hệ số; chữ trên chúng chỉ dời chỗ chứ không bị kéo dài.
  */
-const Fixtures = memo(function Fixtures({ bottomStretch = 0 }: { bottomStretch?: number }) {
+const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number }) {
   return (
     <g aria-hidden pointerEvents="none">
       {FIXTURES.map((f) => {
@@ -1269,7 +1302,7 @@ const Fixtures = memo(function Fixtures({ bottomStretch = 0 }: { bottomStretch?:
             return (
               <path
                 key={f.id}
-                d={f.id === "outer-wall" ? outerWallPath(bottomStretch) : f.d}
+                d={f.id === "outer-wall" ? outerWallPath(stretchY) : f.d}
                 fill="none"
                 stroke="var(--floor-wall)"
                 strokeWidth={2.4}
@@ -1278,12 +1311,17 @@ const Fixtures = memo(function Fixtures({ bottomStretch = 0 }: { bottomStretch?:
             )
           case "entrance":
             return (
-              // Cụm cửa + chữ "Lối vào" nằm trọn ở đáy, nên dời nguyên cụm xuống là đủ.
-              <g key={f.id} transform={bottomStretch ? `translate(0 ${bottomStretch})` : undefined}>
-                <path d={f.d} fill="none" stroke="var(--floor-wall)" strokeWidth={0.9} strokeDasharray="2.5 2" />
+              <g key={f.id}>
+                <path
+                  d={entrancePath(stretchY)}
+                  fill="none"
+                  stroke="var(--floor-wall)"
+                  strokeWidth={0.9}
+                  strokeDasharray="2.5 2"
+                />
                 <text
                   x={f.labelAt!.x}
-                  y={f.labelAt!.y}
+                  y={stretchPlanY(f.labelAt!.y, stretchY)}
                   textAnchor="middle"
                   fontSize={7.5}
                   fontWeight={600}
@@ -1302,14 +1340,14 @@ const Fixtures = memo(function Fixtures({ bottomStretch = 0 }: { bottomStretch?:
             return (
               <g key={f.id}>
                 <path
-                  d={f.d}
+                  d={barCounterPath(stretchY)}
                   fill="var(--floor-fixture)"
                   stroke="var(--floor-wall)"
                   strokeWidth={1.2}
                   strokeLinejoin="round"
                 />
                 <text
-                  transform={`translate(${f.labelAt!.x} ${f.labelAt!.y}) rotate(${f.labelAt!.rotate ?? 0})`}
+                  transform={`translate(${f.labelAt!.x} ${stretchPlanY(f.labelAt!.y, stretchY)}) rotate(${f.labelAt!.rotate ?? 0})`}
                   textAnchor="middle"
                   fontSize={8}
                   fontWeight={600}

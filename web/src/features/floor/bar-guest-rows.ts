@@ -72,9 +72,16 @@ const MIN_BAR_SEAT_SIZE = 20
 /**
  * Mép dưới (toạ độ sơ đồ) của dãy ghế bar nằm phía trên khung khách quầy bar — tức dãy 15–21.
  * Ghế được vẽ quanh tâm (x, y), nên mép dưới là y + h/2.
+ *
+ * `frameTop` là mép trên của khung danh sách: chỉ xét ghế nằm trên nó. Truyền vào thay vì đọc hằng
+ * số, vì trên điện thoại máy cao bản vẽ đã được kéo giãn dọc nên khung lẫn ghế đều tụt xuống.
  */
-export function barTopSeatRowBottom(tables: readonly TableView[] | undefined | null): number {
-  const { x, y, width } = DEFAULT_BAR_GUEST_LIST_BOUNDS
+export function barTopSeatRowBottom(
+  tables: readonly TableView[] | undefined | null,
+  frameTop: number = DEFAULT_BAR_GUEST_LIST_BOUNDS.y,
+): number {
+  const { x, width } = DEFAULT_BAR_GUEST_LIST_BOUNDS
+  const y = frameTop
   let bottom: number | null = null
   for (const t of tables ?? []) {
     if (t.kind !== "BAR_SEAT") continue

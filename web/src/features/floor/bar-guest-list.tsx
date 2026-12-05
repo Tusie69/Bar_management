@@ -399,7 +399,8 @@ export function BarGuestList({
    * Feedback 05/12/2026 (a Hưng): khung bám ngay dưới dãy ghế 15–21, cách ~2 mm (thay cho cách
    * căn giữa vùng trống ngày 04/12 làm khung trôi xuống giữa quầy). Đáy vùng trống giữ nguyên.
    */
-  const anchoredTop = fitToRows && isSvg ? Math.max(y, barTopSeatRowBottom(tables) + BAR_GUEST_LIST_GAP_PX / scale) : y
+  const anchoredTop =
+    fitToRows && isSvg ? Math.max(y, barTopSeatRowBottom(tables, y) + BAR_GUEST_LIST_GAP_PX / scale) : y
   const availableHeight = Math.max(0, height - (anchoredTop - y))
   const estimatedPixelHeight =
     HEADER_PIXEL_HEIGHT + rows.length * rowMinPixelHeight + Math.max(0, rows.length - 1) * ROW_DIVIDER_PIXEL_HEIGHT
