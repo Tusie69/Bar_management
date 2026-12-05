@@ -100,53 +100,59 @@ async function runAxeSeriousCritical(page, label) {
  * (LT-0512g, a Hưng 05/12/2026) dùng nút nổi 36px co theo sơ đồ, thấp nhất 75% = 27px, theo
  * ngưỡng 24x24 của WCAG 2.5.8 — nên màn đó truyền 24.
  */
-async function measureScreen(page, minTarget = 44) {
-  return page.evaluate((minTarget) => {
-    const overflowX = document.documentElement.scrollWidth > window.innerWidth
-    const mains = [...document.querySelectorAll("main")]
-    const mainStats = mains.map((el) => {
-      const s = getComputedStyle(el)
-      const r = el.getBoundingClientRect()
-      return { display: s.display, w: Math.round(r.width), h: Math.round(r.height) }
-    })
+async function measureScreen(page, minTarget = 44, minBarRowTarget = minTarget) {
+  return page.evaluate(
+    ({ minTarget, minBarRowTarget }) => {
+      const overflowX = document.documentElement.scrollWidth > window.innerWidth
+      const mains = [...document.querySelectorAll("main")]
+      const mainStats = mains.map((el) => {
+        const s = getComputedStyle(el)
+        const r = el.getBoundingClientRect()
+        return { display: s.display, w: Math.round(r.width), h: Math.round(r.height) }
+      })
 
-    const smallHtmlFonts = []
-    for (const el of document.querySelectorAll("body *")) {
-      if (!(el instanceof HTMLElement)) continue
-      if (el.closest(".sr-only, [aria-hidden='true'], svg")) continue
-      const s = getComputedStyle(el)
-      if (s.display === "none" || s.visibility !== "visible") continue
-      const r = el.getBoundingClientRect()
-      if (r.width <= 0 || r.height <= 0) continue
-      const hasDirectText = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim())
-      if (!hasDirectText) continue
-      const fs = parseFloat(s.fontSize)
-      if (fs < 12) smallHtmlFonts.push({ tag: el.localName, text: el.innerText.slice(0, 40), fs })
-    }
-
-    const smallTargets = []
-    if (window.innerWidth <= 1024) {
-      for (const el of document.querySelectorAll(
-        "button, a[href], input:not([type=hidden]), select, [role=button], [role=tab]",
-      )) {
-        if (el.closest("[inert]")) continue
-        if (el.closest("svg") && !el.hasAttribute("data-bar-guest-row")) continue
+      const smallHtmlFonts = []
+      for (const el of document.querySelectorAll("body *")) {
+        if (!(el instanceof HTMLElement)) continue
+        if (el.closest(".sr-only, [aria-hidden='true'], svg")) continue
         const s = getComputedStyle(el)
         if (s.display === "none" || s.visibility !== "visible") continue
         const r = el.getBoundingClientRect()
         if (r.width <= 0 || r.height <= 0) continue
-        if (r.width < minTarget || r.height < minTarget) {
-          smallTargets.push({
-            label: (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40),
-            w: Math.round(r.width),
-            h: Math.round(r.height),
-          })
+        const hasDirectText = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim())
+        if (!hasDirectText) continue
+        const fs = parseFloat(s.fontSize)
+        if (fs < 12) smallHtmlFonts.push({ tag: el.localName, text: el.innerText.slice(0, 40), fs })
+      }
+
+      const smallTargets = []
+      if (window.innerWidth <= 1024) {
+        for (const el of document.querySelectorAll(
+          "button, a[href], input:not([type=hidden]), select, [role=button], [role=tab]",
+        )) {
+          if (el.closest("[inert]")) continue
+          if (el.closest("svg") && !el.hasAttribute("data-bar-guest-row")) continue
+          const s = getComputedStyle(el)
+          if (s.display === "none" || s.visibility !== "visible") continue
+          const r = el.getBoundingClientRect()
+          if (r.width <= 0 || r.height <= 0) continue
+          // LT-0512i (a Luân 05/12/2026): một dòng cho mỗi khách quầy bar, cao 26px và co theo sơ đồ
+          // nhưng không dưới 24px thật — ngưỡng riêng, thấp hơn mốc 44px của các nút thường.
+          const limit = el.hasAttribute("data-bar-guest-row") ? minBarRowTarget : minTarget
+          if (r.width < limit || r.height < limit) {
+            smallTargets.push({
+              label: (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40),
+              w: Math.round(r.width),
+              h: Math.round(r.height),
+            })
+          }
         }
       }
-    }
 
-    return { overflowX, mainCount: mains.length, mainStats, smallHtmlFonts, smallTargets }
-  }, minTarget)
+      return { overflowX, mainCount: mains.length, mainStats, smallHtmlFonts, smallTargets }
+    },
+    { minTarget, minBarRowTarget },
+  )
 }
 
 async function openContext(browser, userId, width, height, { reducedMotion = false } = {}) {
@@ -452,21 +458,13 @@ async function verifyReceptionFloor(browser, baseUrl, summary) {
         assert(/^(Bar|G)\d/.test(info.code), `${label} row[${idx}]: invalid code "${info.code}"`)
         assert(!info.codeOverflow, `${label} row[${idx}]: code "${info.code}" clipped`)
         assert(info.name.length > 0, `${label} row[${idx}]: missing guest name`)
-        if (!phone) {
-          // a Luân 05/12/2026: trên điện thoại icon phải nằm CÙNG DÒNG với bàn/nhóm, số khách và giờ,
-          // nên dòng khách không bẻ dòng nữa và tên khách dài được phép cắt bớt. Trên màn rộng thì
-          // vẫn không được cắt.
-          assert(!info.nameOverflow, `${label} row[${idx}]: guest name clipped horizontally: ${JSON.stringify(info)}`)
-          assert.notEqual(info.nameTextOverflow, "ellipsis", `${label} row[${idx}]: guest name uses ellipsis`)
-        }
+        // LT-0512i (a Luân 05/12/2026): MỖI KHÁCH MỘT DÒNG — mã ghế, số khách, giờ, tên và ký hiệu
+        // cùng hàng. Tên dài được phép cắt bớt (xem đủ qua tooltip và nút phóng to), nên không còn
+        // cấm tràn chữ hay ellipsis. Đổi lại dòng phải thật sự chỉ cao một dòng.
+        assert(info.h <= 40, `${label} row[${idx}]: dòng khách cao ${info.h.toFixed(1)}px — phải gói gọn một dòng`)
         if (w <= 1024) {
-          // Danh sách quầy bar co theo sơ đồ (thấp nhất 75%), nên trên điện thoại ngưỡng là 24x24
-          // của WCAG 2.5.8 thay cho mốc 44px.
-          const minRow = phone ? 24 : 44
-          assert(
-            info.w >= minRow && info.h >= minRow,
-            `${label} row[${idx}]: ${info.w.toFixed(1)}x${info.h.toFixed(1)} < ${minRow}`,
-          )
+          // Dòng cao 26px và co theo sơ đồ nhưng không dưới 24px thật (WCAG 2.5.8).
+          assert(info.w >= 24 && info.h >= 24, `${label} row[${idx}]: ${info.w.toFixed(1)}x${info.h.toFixed(1)} < 24`)
           assert(info.hitsOk, `${label} row[${idx}]: center/edge hit failed: ${JSON.stringify(info)}`)
         }
         barRowsInfo.push(info)
@@ -486,7 +484,7 @@ async function verifyReceptionFloor(browser, baseUrl, summary) {
       assert.equal(verticalOverlap, null, `${label}: bar rows overlap vertically: ${JSON.stringify(verticalOverlap)}`)
 
       // Landmarks, overflow, touch targets, small fonts (now includes [data-bar-guest-row]!)
-      const stats = await measureScreen(page, phone ? 24 : 44)
+      const stats = await measureScreen(page, phone ? 24 : 44, 24)
       assert(!stats.overflowX, `${label}: horizontal overflow`)
       assert.equal(stats.mainCount, 1, `${label}: expected 1 <main>`)
       assert.notEqual(stats.mainStats[0].display, "contents", `${label}: <main> must not be display:contents`)
@@ -1185,7 +1183,10 @@ async function verifyCashierAndOwnerMobileFloor(browser, baseUrl, summary) {
         const firstBarRow = page.locator('[data-testid="bar-guest-list"] [data-bar-guest-row]').first()
         await firstBarRow.scrollIntoViewIfNeeded()
         const barRowBox = await firstBarRow.boundingBox()
-        assert(barRowBox && barRowBox.height >= 44, `${label}: bar guest row < 44px`)
+        // LT-0512i (a Luân 05/12/2026): một dòng mỗi khách — cao 26px, co theo sơ đồ nhưng không
+        // dưới 24px thật (WCAG 2.5.8), thay cho mốc 44px cũ của dòng hai hàng.
+        assert(barRowBox && barRowBox.height >= 24, `${label}: bar guest row < 24px`)
+        assert(barRowBox && barRowBox.height <= 40, `${label}: bar guest row cao hơn một dòng`)
         await firstBarRow.click()
         const sheet = page.locator('[data-mobile-table-sheet="true"]')
         await sheet.waitFor({ state: "visible" })

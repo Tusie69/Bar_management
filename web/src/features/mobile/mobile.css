@@ -303,9 +303,12 @@ foreignObject[data-mobile-waitlist-marker] {
    dày đặc, không phải một nút điều khiển. Ép 44px cho một dòng chữ 10,5px làm
    mỗi dòng cao gấp ba lần nội dung, và cái bảng chỉ còn hiện được hai khách
    trong khoảng trống mà nó chiếm. Dòng vẫn rộng hết bảng và cao 26px, trên
-   ngưỡng 24×24 của WCAG 2.5.8. */
-[data-gm] foreignObject button:not([data-bar-guest-row]),
-foreignObject button:not([data-bar-guest-row]),
+   ngưỡng 24×24 của WCAG 2.5.8.
+
+   Nút phóng to của bảng ấy (a Luân 05/12/2026) cũng được loại trừ: nó nằm đè lên góc bảng, ép 44px
+   thì nó che mất cả một dòng khách. Nó vuông 24px thật, cũng trên ngưỡng WCAG 2.5.8. */
+[data-gm] foreignObject button:not([data-bar-guest-row]):not([data-bar-guest-expand]),
+foreignObject button:not([data-bar-guest-row]):not([data-bar-guest-expand]),
 [data-gm] button[aria-label*="Bàn chờ"],
 button[aria-label*="Bàn chờ"],
 .pointer-events-auto.absolute.bottom-3.right-3 button {
