@@ -15,7 +15,8 @@ export { isPhoneLikeGuestName }
 
 /**
  * Approved icon priority (Nam 2026-11-04):
- * ⭐ VIP > 📌 Chỉ định > 🎂 Sinh nhật > 🔥 Đã từng đặt bàn > 🆕 Chưa từng đặt bàn
+ * ⭐ VIP > 📌 Chỉ định > 🎂 Sinh nhật > Ⓞ Đã từng đặt bàn > Ⓝ Chưa từng đặt bàn
+ * (05/12/2026, a Hưng: Ⓞ/Ⓝ thay 🔥/🆕 cho thống nhất với bản Xuất text.)
  */
 export const GUEST_ICON_PRIORITY = ["VIP", "DESIGNATED", "BIRTHDAY", "RETURNING", "NEW"] as const
 export type GuestFlag = (typeof GUEST_ICON_PRIORITY)[number]
@@ -24,8 +25,8 @@ export const GUEST_FLAG_META: Record<GuestFlag, { glyph: string; label: string }
   VIP: { glyph: "⭐", label: "VIP" },
   DESIGNATED: { glyph: "📌", label: "Chỉ định" },
   BIRTHDAY: { glyph: "🎂", label: "Sinh nhật" },
-  RETURNING: { glyph: "🔥", label: "Đã từng đặt bàn" },
-  NEW: { glyph: "🆕", label: "Chưa từng đặt bàn" },
+  RETURNING: { glyph: "Ⓞ", label: "Đã từng đặt bàn" },
+  NEW: { glyph: "Ⓝ", label: "Chưa từng đặt bàn" },
 }
 
 /**
@@ -1407,7 +1408,12 @@ export function getTableCornerGeometry(w: number, h: number, clusterPad?: number
     const maxProtrude = inner - CLUSTER_DECORATION_CLEARANCE
     const maxHalfStroke = Math.max(GUEST_BADGE_STROKE, TURN_BADGE_STROKE, TABLE_ICON_STROKE) / 2
     const maxR = Math.floor(((hh - 7.35 + maxProtrude) / 2 - maxHalfStroke) * 10) / 10
-    cornerRadius = Math.min(TURN_BADGE_RADIUS, Math.max(3.8, maxR))
+    // 05/12/2026 (ô khu B/C to hơn ~20%): giới hạn cả theo chiều NGANG. Trước đây chỉ chiều dọc bị
+    // giới hạn; ô thấp vô tình làm huy hiệu nhỏ nên vẫn lọt khung, còn ô cao 41 cho huy hiệu cỡ tối
+    // đa thò quá viền trái/phải của khung nhóm. Huy hiệu ở góc cách mép ô `insetX`, nên bán kính
+    // không được vượt `insetX + maxProtrude - maxHalfStroke`.
+    const maxRX = Math.floor((insetX + maxProtrude - maxHalfStroke) * 10) / 10
+    cornerRadius = Math.min(TURN_BADGE_RADIUS, Math.max(3.8, Math.min(maxR, maxRX)))
     const outerRadius = cornerRadius + maxHalfStroke
     const minInsetY = outerRadius - maxProtrude
     const maxInsetY = hh - 7.35 - outerRadius

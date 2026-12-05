@@ -49,6 +49,14 @@ export interface FloorSessionProjection {
    * (chốt 05/12/2026: "Check-in phiên 2 có thể thực hiện tại ô bàn").
    */
   version: number
+  /** Số phút trễ của riêng phiên này (cùng công thức với ô bàn). */
+  minutesLate: number
+  /**
+   * Feedback 05/12/2026 (a Hưng): bấm số phiên trên cửa sổ bàn thì cửa sổ chuyển hẳn sang phiên đó,
+   * đủ thao tác như khi chạm ô bàn (ghép/tách, gọi khách, khách đã đến...). Vì vậy mỗi phiên mang
+   * nguyên chỗ giữ của nó, dựng bằng đúng `buildClaim` mà `claim` của bàn dùng.
+   */
+  claim: FloorClaimProjection
 }
 export type FloorCustomerFlag = 'BIRTHDAY' | 'NEW' | 'RETURNING'
 
@@ -651,6 +659,20 @@ async function readProjection(
   }
   for (const members of groupMembers.values()) members.sort((left, right) => left - right)
 
+  // Thành viên nhóm theo MỌI chỗ giữ (không chỉ chỗ được hiển thị), để phiên 2/3 của một bàn ghép
+  // vẫn biết đủ các bàn trong nhóm của nó.
+  const claimGroupMembers = new Map<number, Set<number>>()
+  for (const [tableId, tableRows] of rowsByTable) {
+    for (const row of tableRows) {
+      if (row.group_id === null || row.group_symbol_no === null || row.group_dissolved_at !== null) continue
+      const members = claimGroupMembers.get(Number(row.group_id)) ?? new Set<number>()
+      members.add(tableId)
+      claimGroupMembers.set(Number(row.group_id), members)
+    }
+  }
+  const claimMembersOf = (row: ProjectionRow): number[] =>
+    row.group_id === null ? [] : [...(claimGroupMembers.get(Number(row.group_id)) ?? [])].sort((left, right) => left - right)
+
   const visitMembers = new Map<number, number[]>()
   for (const [tableId, row] of selectedByTable) {
     if (!row || row.active_visit_id === null) continue
@@ -678,7 +700,7 @@ async function readProjection(
       // `seen` chỉ để dữ liệu lạ không sinh ra hai icon cùng số.
       if (seen.has(sessionNo)) continue
       seen.add(sessionNo)
-      const claim = buildClaim(row, kind, now, [])
+      const claim = buildClaim(row, kind, now, claimMembersOf(row))
       const derived = deriveTableDisplayState({
         catalogState: base.table_status,
         isSpare: Boolean(base.is_spare),
@@ -708,6 +730,8 @@ async function readProjection(
         visitId: claim.visitId,
         holdId: claim.holdId,
         version: claim.version,
+        minutesLate: derived.minutesLate,
+        claim,
       })
     }
     return sessions.sort((left, right) => left.sessionNo - right.sessionNo)
@@ -765,6 +789,16 @@ async function readProjection(
       claim.groupId = groupId
       claim.groupDisplayCode = groupCode
       claim.groupMemberTableIds = groupMemberTableIds
+    }
+    for (const session of sessions) {
+      const sessionClaim = session.claim
+      const target = sessionClaim.reservationId ?? sessionClaim.waitlistEntryId ?? sessionClaim.visitId
+      sessionClaim.canCall = target !== null && sessionClaim.phoneLast3 !== null
+      if (layoutGroup) {
+        sessionClaim.groupId = layoutGroupId
+        sessionClaim.groupDisplayCode = groupCode
+        sessionClaim.groupMemberTableIds = [...layoutGroup.tableIds]
+      }
     }
     const visitTableIds = selected?.active_visit_id === null
       ? []

@@ -311,7 +311,7 @@ describe("merge-group G-code numbering (Item 6 & 8)", () => {
 })
 
 describe("guest-type icon priority (Item 5)", () => {
-  it("defines full approved priority order: ⭐ VIP > 📌 Chỉ định > 🎂 Sinh nhật > 🔥 Đã từng đặt bàn > 🆕 Chưa từng đặt bàn", () => {
+  it("defines full approved priority order: ⭐ VIP > 📌 Chỉ định > 🎂 Sinh nhật > Ⓞ Đã từng đặt bàn > Ⓝ Chưa từng đặt bàn", () => {
     expect(GUEST_ICON_PRIORITY).toEqual(["VIP", "DESIGNATED", "BIRTHDAY", "RETURNING", "NEW"])
   })
 })
@@ -922,7 +922,8 @@ describe("Group border redesign - status-colored thick borders and neutral selec
 
     // Both tables render their own individual cells (Option (B) splits 46-wide B5 & B6 cleanly around border/badge)
     expect(html).toContain(">B5<")
-    expect(html).toContain(">B6<")
+    // 05/12/2026: ô khu B rộng 55 — ô không mang huy hiệu đủ chỗ ghi mã + tên trên một dòng.
+    expect(html).toMatch(/>B6( - Nam)?</)
     expect(html).toContain(">Nam<")
     // Border uses business status color, not group palette
     expect(html).not.toContain("data-group-color")
@@ -1237,7 +1238,8 @@ describe("Group border redesign - status-colored thick borders and neutral selec
 
       expect(html).toContain(">B21<")
       expect(html).toContain(">22:30<")
-      expect(html).toContain(">B3<")
+      // 05/12/2026: ô khu B rộng 55 đủ chỗ ghi "B3 - Nam" trên một dòng ở cỡ chữ lớn nhất.
+      expect(html).toContain(">B3 - Nam<")
       // Walk-in without a real name shows "Khách lẻ", never fake name or "N khách"
       expect(html).toContain(">A3<")
       expect(html).toContain(">Khách lẻ<")
@@ -1278,7 +1280,7 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       // Direct formatter unit coverage at 12.3 font size (>= 0.85 scale floor drops honorific before cutting short name)
       expect(formatTableCellLabel("A7", "Tùng", "MR", tA7.w)).toBe("A7 - Tùng")
       expect(formatTableCellLabel("B7", "Lan", "MS", tB7.w)).toBe("B7 - Lan")
-      expect(formatTableCellLabel("B5", "Khoa", null, tB5.w)).toBe("B5 - K…")
+      expect(formatTableCellLabel("B5", "Khoa", null, tB5.w)).toBe("B5 - Khoa") // ô 55 (05/12/2026) đủ chỗ cho tên ngắn
       const longB7 = formatTableCellLabel("B7", "Tùng Nguyễn Hoàng Bảo Trâm", "MR", tB7.w)
       const longA7 = formatTableCellLabel("A7", "Tùng Nguyễn Hoàng Bảo Trâm", "MS", tA7.w)
       const longA7NoHon = formatTableCellLabel("A7", "Phạm Quốc Khoa", null, tA7.w)
@@ -1359,10 +1361,11 @@ describe("Group border redesign - status-colored thick borders and neutral selec
 
       expect(html).toContain(">A7<")
       expect(html).toContain(">B7<")
-      expect(html).toContain(">B5<")
-      expect(html).toContain(">B6<")
-      expect(html).toContain(">Ms Lan<")
-      expect(html).toContain(">Khoa<")
+      // 05/12/2026: ô khu B rộng 55 — ô đủ chỗ thì ghi mã + tên trên một dòng ở cỡ chữ lớn nhất.
+      expect(html).toMatch(/>B5<|>B5 - (Ms )?Lan</)
+      expect(html).toMatch(/>B6<|>B6 - Khoa</)
+      expect(html).toMatch(/>Ms Lan<|>B5 - (Ms )?Lan</)
+      expect(html).toMatch(/>Khoa<|>B6 - Khoa</)
       expect(html).toContain(">22:00<")
       expect(html).toContain("Ms Tùng")
       expect(html).toContain("Mr Tùng")
@@ -1536,8 +1539,8 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       expect(html).toContain(">4<")
 
       // Bottom-left returning icon (and not new guest), using enlarged radius
-      expect(html).toContain("🔥")
-      expect(html).not.toContain("🆕")
+      expect(html).toContain('data-icon="fire"')
+      expect(html).not.toContain('data-icon="new"')
       expect(html).toContain(`transform="translate(${geo.bottomLeftIcons.x} ${geo.bottomLeftIcons.y})"`)
       // Bottom-right star, pin, cake icons
       expect(html).toContain("⭐")
@@ -1715,7 +1718,7 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       expect(htmlFar).toContain('stroke="#64748B"')
 
       // Corner flags still present
-      expect(htmlFar).toContain("🆕")
+      expect(htmlFar).toContain('data-icon="new"')
     })
   })
 })

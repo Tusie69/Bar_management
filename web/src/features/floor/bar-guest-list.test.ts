@@ -137,7 +137,7 @@ describe("BarGuestList presentational component", () => {
     expect(html).toContain('aria-label="VIP"')
     expect(html).toContain("⭐")
     expect(html).toContain('aria-label="Đã từng đặt bàn"')
-    expect(html).toContain("🔥")
+    expect(html).toContain("Ⓞ")
     expect(html).toContain('aria-label="Chỉ định"')
     expect(html).toContain("📌")
   })

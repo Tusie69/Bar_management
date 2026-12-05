@@ -323,7 +323,7 @@ export function seedDb(now: Date): MockDb {
       expectedAt,
       businessDate: p.bd,
       // Demo data only: makes the plan exercise the corner-icon system
-      // (🔥 khách quen, 🆕 khách mới, 🎂 sinh nhật, ⭐ bàn sếp, 📌 chỉ định).
+      // (Ⓞ khách từng đặt bàn, Ⓝ khách chưa từng đặt, 🎂 sinh nhật, ⭐ bàn sếp, 📌 chỉ định).
       customerClassification: "UNCLASSIFIED",
       isBirthday: id % 7 === 0,
       // Icons only, keyed off the id so every run looks the same. These go through

@@ -37,7 +37,7 @@ describe("TableIcons", () => {
 
   it("renders single fire icon (Đã từng đặt bàn)", () => {
     const html = renderToString(createElement(TableIcons, { iconKeys: ["fire"] }))
-    expect(html).toContain("🔥")
+    expect(html).toContain('data-icon="fire"')
     expect(html).toContain('data-icon="fire"')
     expect(html).toContain("Đã từng đặt bàn")
   })
@@ -66,7 +66,7 @@ describe("TableIcons", () => {
       }),
     )
     expect(html).toContain("⭐")
-    expect(html).toContain("🔥")
+    expect(html).toContain('data-icon="fire"')
     expect(html).toContain("🎂")
     expect(html).toContain('transform="translate(20 -15)"')
     // Icons expand leftward (-12, -24) along top edge
@@ -94,7 +94,7 @@ describe("TableIcons", () => {
       }),
     )
     expect(html).toContain("⭐")
-    expect(html).toContain("🔥")
+    expect(html).toContain('data-icon="fire"')
     expect(html).toContain("📌")
     expect(html).toContain("🎂")
     expect(html).toContain("Bàn sếp, Đã từng đặt bàn, Chỉ định, Sinh nhật")

@@ -372,6 +372,32 @@ describe("HTTP catalog cache", () => {
                     visitId: null,
                     holdId: 41,
                     version: 1,
+                    // 05/12/2026: phiên mang nguyên chỗ giữ, để cửa sổ bàn chuyển sang phiên được bấm.
+                    minutesLate: 0,
+                    claim: {
+                      kind: "RESERVATION",
+                      reservationId: 11,
+                      visitId: null,
+                      waitlistEntryId: null,
+                      holdId: 41,
+                      guestName: "Khách C5",
+                      phoneLast3: "678",
+                      partySize: 2,
+                      turnNo: null,
+                      flags: ["NEW"],
+                      groupId: null,
+                      groupDisplayCode: null,
+                      groupMemberTableIds: [],
+                      startsAt: "2026-10-28T15:00:00.000Z",
+                      deadlineAt: null,
+                      holdOverdue: false,
+                      paid: false,
+                      origin: null,
+                      sourceCode: "HOTLINE",
+                      version: 1,
+                      sessionNo: 1,
+                      canCall: true,
+                    },
                   },
                 ],
                 groupId: null,
@@ -391,6 +417,17 @@ describe("HTTP catalog cache", () => {
     const floor = await api.getFloorState(new Date("2026-10-28T13:00:00Z"), "2026-10-28")
     expect(floor.tables[0]?.state).toBe("reserved")
     expect(floor.tables[0]?.sessions?.[0]?.arrivalAt).toEqual(new Date("2026-10-28T15:00:00.000Z"))
+    expect(floor.tables[0]?.sessions?.[0]?.claim).toMatchObject({
+      kind: "reservation",
+      reservationId: 11,
+      displayName: "Khách C5",
+      phoneLast3: "678",
+      tableIds: [1],
+      flags: ["NEW"],
+      canCall: true,
+      sessionNo: 1,
+      startsAt: new Date("2026-10-28T15:00:00.000Z"),
+    })
   })
 
   it("accepts a newer serverNow with the same changeSeq so Option A can cross the time threshold", async () => {

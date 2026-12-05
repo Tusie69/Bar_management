@@ -88,6 +88,22 @@ mysqlDescribe('phiên 1/2/3 trên một bàn', () => {
     expect(sessions.map((item) => item.guestName)).toEqual(['Khach phien mot', 'Khach phien hai'])
   })
 
+  it('05/12/2026: mỗi phiên mang nguyên chỗ giữ của nó, để cửa sổ bàn chuyển sang phiên được bấm', async () => {
+    const first = await book(1, 'Khach phien mot', '19:30')
+    const second = await createAndAssignBooking(deviceActor, {
+      guestName: 'Khach phien hai', partySize: 3, expectedAt: `${businessDate}T22:30:00+07:00`, businessDate,
+      sourceCode: 'HOTLINE', tableIds: [tableId], sessionNo: 2, phoneNumber: '0909111257',
+    }, now)
+
+    const { sessions } = await sessionsOfTable()
+    const two = sessions.find((item) => item.sessionNo === 2)!
+    expect(two.claim).toMatchObject({
+      kind: 'RESERVATION', sessionNo: 2, reservationId: second.id, guestName: 'Khach phien hai',
+      partySize: 3, phoneLast3: '257', canCall: true, version: second.version,
+    })
+    expect(sessions.find((item) => item.sessionNo === 1)!.claim).toMatchObject({ reservationId: first.id, sessionNo: 1 })
+  })
+
   it('ba phiên cùng tồn tại trên một bàn', async () => {
     await book(1, 'Phien mot', '19:30')
     await book(2, 'Phien hai', '21:30')

@@ -703,6 +703,9 @@ export function TableSheet({
   const { present, markExited } = usePresenceController({ open: isOpen })
   const [cachedId, setCachedId] = useState<number | null>(id)
   const [reopenOpen, setReopenOpen] = useState(false)
+  /** Feedback 05/12/2026: phiên được chọn bằng ô số phiên; null = phiên mặc định của bàn. */
+  const [focusSession, setFocusSession] = useState<{ tableId: number; sessionNo: SessionNo } | null>(null)
+  if (!isOpen && focusSession) setFocusSession(null)
   if (id && m.model.byId.has(id) && id !== cachedId) {
     setCachedId(id)
   }
@@ -728,8 +731,12 @@ export function TableSheet({
   if (!t || activeId === null) return null
 
   const fs = m.model.states.get(activeId)
-  const st = fs?.state ?? "free"
-  const c = fs?.claim ?? null
+  const focused =
+    focusSession?.tableId === activeId
+      ? fs?.sessions?.find((s) => s.sessionNo === focusSession.sessionNo && s.claim)
+      : undefined
+  const st = focused?.state ?? fs?.state ?? "free"
+  const c = focused?.claim ?? fs?.claim ?? null
   const callTarget = c ? claimCallTarget(c) : null
   const members = clusterMembersForDisplay(m.model, activeId, c?.tableIds)
   const isGroup = members.length > 1
@@ -824,9 +831,22 @@ export function TableSheet({
   } else if (c?.kind === "reservation") {
     who = `${c.displayName}, ${c.partySize} khách`
     when = `Booking ${fmtTime(c.startsAt)}${st === "late" || st === "late_confirmed" || st === "noshow" ? `, trễ ${c.minutesLate} phút` : st === "upcoming" ? ", sắp đến" : ", đã đặt"}`
+    // Một bàn chỉ một phiên "đang sử dụng" (a Hưng chốt 04/12/2026). Khi cửa sổ đang xem phiên khác
+    // (bấm số phiên, 05/12/2026) mà bàn đã có khách của phiên kia thì khoá sẵn, kèm lý do, thay vì để
+    // máy chủ từ chối sau khi bấm.
+    const seatedOther = fs?.sessions?.find((s) => s.state === "seated" && s.sessionNo !== c.sessionNo)
+    if (seatedOther) info = `Bàn đang có khách của phiên ${seatedOther.sessionNo}. Nhả bàn phiên đó trước khi đón phiên này.`
     actions = r
       ? [
-          { label: "Khách đã đến", primary: true, go: () => void a.checkIn(r) },
+          {
+            label: "Khách đã đến",
+            primary: true,
+            disabled: Boolean(seatedOther),
+            title: seatedOther
+              ? `Bàn đang có khách của phiên ${seatedOther.sessionNo}. Nhả bàn phiên đó trước.`
+              : undefined,
+            go: () => void a.checkIn(r),
+          },
           ...(!r.lateConfirmedAt &&
           r.businessDate === m.today &&
           m.now.getTime() >= r.expectedAt.getTime() &&
@@ -945,6 +965,7 @@ export function TableSheet({
             onBookEmpty={(sessionNo) =>
               m.openForm({ mode: "booking", tableIds: members, date: m.businessDate, sessionNo })
             }
+            onFocusSession={(sessionNo) => setFocusSession({ tableId: activeId, sessionNo })}
             onOpenBooking={(session) => {
               const target = m.reservations?.find((x) => x.id === session.reservationId)
               const bd = target?.businessDate ?? m.businessDate
@@ -971,9 +992,9 @@ export function TableSheet({
             ) : null}
             {c?.flags?.length ? (
               <span className="text-[13px] text-[var(--text-muted)]">
-                {c.flags.includes("RETURNING") ? "🔥 Đã từng đặt bàn" : ""}
+                {c.flags.includes("RETURNING") ? "Ⓞ Đã từng đặt bàn" : ""}
                 {c.flags.includes("RETURNING") && c.flags.includes("NEW") ? " · " : ""}
-                {c.flags.includes("NEW") ? "🆕 Chưa từng đặt bàn" : ""}
+                {c.flags.includes("NEW") ? "Ⓝ Chưa từng đặt bàn" : ""}
               </span>
             ) : null}
             {c && c.tableIds.length > 1 ? (
@@ -1081,12 +1102,14 @@ function SessionDots({
   shownSessionNo,
   canBookEmpty,
   onBookEmpty,
+  onFocusSession,
   onOpenBooking,
 }: {
   sessions?: TableSessionView[]
   shownSessionNo?: SessionNo
   canBookEmpty: boolean
   onBookEmpty: (sessionNo: SessionNo) => void
+  onFocusSession: (sessionNo: SessionNo) => void
   onOpenBooking: (session: TableSessionView) => void
 }) {
   return (
@@ -1098,7 +1121,14 @@ function SessionDots({
         const shown = session !== undefined && session.sessionNo === shownSessionNo
         const action = sessionDotAction(session, shownSessionNo, canBookEmpty)
         const label = `Phiên ${sessionNo}: ${session ? meta.label : "Chưa đặt"}`
-        const hint = action === "book" ? " — bấm để đặt bàn phiên này" : action === "open" ? " — bấm để mở booking" : ""
+        const hint =
+          action === "book"
+            ? " — bấm để đặt bàn phiên này"
+            : action === "focus"
+              ? " — bấm để xem phiên này"
+              : action === "open"
+                ? " — bấm để mở booking"
+                : ""
         return (
           <button
             key={sessionNo}
@@ -1111,6 +1141,7 @@ function SessionDots({
             disabled={!action}
             onClick={() => {
               if (action === "book") onBookEmpty(sessionNo)
+              else if (action === "focus") onFocusSession(sessionNo)
               else if (action === "open" && session) onOpenBooking(session)
             }}
             className={cn(

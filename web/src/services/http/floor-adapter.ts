@@ -76,6 +76,9 @@ export interface BackendFloorSessionProjection {
   visitId: number | null
   holdId: number | null
   version: number
+  /** Feedback 05/12/2026: chỗ giữ đầy đủ của phiên, để cửa sổ bàn chuyển hẳn sang phiên được bấm. */
+  minutesLate?: number
+  claim?: BackendFloorClaimProjection
 }
 
 /**
@@ -471,10 +474,25 @@ function claimKindOf(kind: BackendFloorClaimProjection["kind"]): ClaimView["kind
  * không thể lệch màu. Phiên không mang tên khách (sơ đồ Phục vụ) đọc ra tên trung tính.
  */
 function projectionSessions(
-  table: Pick<BackendFloorTableProjection, "tableCode" | "sessions" | "isSpare">,
+  table: Pick<BackendFloorTableProjection, "tableId" | "tableCode" | "sessions" | "isSpare">,
+  groupsById?: ReadonlyMap<number, BackendFloorGroup>,
 ): TableSessionView[] | undefined {
   if (table.sessions === undefined) return undefined
   return table.sessions.map((session) => ({
+    ...(session.claim
+      ? {
+          claim: projectionClaim(
+            {
+              tableId: table.tableId,
+              tableCode: table.tableCode,
+              displayState: session.displayState,
+              claim: session.claim,
+              minutesLate: session.minutesLate ?? 0,
+            },
+            session.claim.groupId === null ? undefined : groupsById?.get(session.claim.groupId),
+          )!,
+        }
+      : {}),
     sessionNo: session.sessionNo,
     kind: claimKindOf(session.kind),
     state: projectionState({
@@ -526,7 +544,7 @@ export function mapFloorProjection(payload: BackendFloorProjection, catalog: Cat
       ...(table.seatedTurnCount === undefined ? {} : { seatedTurnCount: table.seatedTurnCount }),
       ...(table.claimOwner === undefined ? {} : { claimOwner: table.claimOwner }),
       claim: projectionClaim(table, group),
-      ...(table.sessions === undefined ? {} : { sessions: projectionSessions(table) ?? [] }),
+      ...(table.sessions === undefined ? {} : { sessions: projectionSessions(table, groupsById) ?? [] }),
       staleFromPreviousDay: Boolean(table.staleFromPreviousDay),
       ...(table.waiterPhase === undefined ? {} : { waiterPhase: table.waiterPhase }),
     }
