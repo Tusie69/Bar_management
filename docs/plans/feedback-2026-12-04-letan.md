@@ -389,8 +389,13 @@ Availability ở cả ba chỗ hỏi theo phiên đang chọn, nên bàn chỉ c
 đã đặt. Mở sổ booking từ màn xem bàn trống thì phiên đi theo.
 
 ### 7.7 Còn lại sau ngày 05/12
-- **6.3 đổi phiên của booking đã tạo**: vẫn `SESSION_READ_ONLY`, chưa có lệnh "Đổi phiên". Chưa thấy
-  a Hưng nói cần.
+- ~~**6.3 đổi phiên của booking đã tạo**~~ — **đã làm 05/12**: `POST /bookings/:id/session`
+  (`changeBookingSession`, quyền `reservation.update`). Chỉ booking còn chờ khách mới đổi được
+  (409 `BOOKING_SESSION_LOCKED` khi đã check-in), phiên đích phải trống trên mọi bàn của booking
+  (409 `TABLE_ALREADY_OCCUPIED`), đổi sang chính phiên đang ở thì 409 `SESSION_UNCHANGED`. Bàn và
+  giờ hẹn giữ nguyên. Giao diện: nút "Đổi phiên" trong bảng chi tiết booking bản máy tính, và lựa
+  chọn "Chuyển sang phiên N" trong hộp đổi trạng thái booking trên điện thoại. `PUT /bookings/:id`
+  vẫn trả `SESSION_READ_ONLY`: đổi phiên là lệnh riêng, không phải một trường của form sửa.
 - **6.7 quầy bar trên iPhone 16 / Zalo**: vẫn cần a Hưng mở máy thật xác nhận.
 - **Đã chạy thật 05/12 (cập nhật)**: migration 0053 áp lên database tích hợp
   `gam21_platform_it_test` và toàn bộ test MySQL xanh — 1399 test, kể cả hai ca walk-in theo phiên
