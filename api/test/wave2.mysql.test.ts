@@ -361,13 +361,18 @@ mysqlDescribe('Wave 2 owner-approved integration', () => {
     expect(Number(counts[0]?.holds)).toBe(0)
   })
 
-  it('allows only the owner to toggle table service with reason, version and audit', async () => {
+  /**
+   * Chốt 05/12/2026 (a Hưng): "coi bàn 21 là một bàn bình thường" — Lễ tân ngưng/mở lại phục vụ
+   * được, qua quyền hẹp `table.service_status` (migration 0053). Mọi ràng buộc khác giữ nguyên:
+   * bắt buộc có lý do, đúng version, và ghi nhật ký kèm người thao tác.
+   */
+  it('lets the owner and the receptionist toggle table service with reason, version and audit', async () => {
     const owner = await login('integration_owner')
     const receptionist = await login()
     const body = { version: 1, status: 'OUT_OF_SERVICE', reason: 'Repair damaged chair' }
     const patch = (session: typeof owner, value: object) => session.agent.patch(`/api/v1/tables/${tableId}/configuration`)
       .set('Origin', env.webOrigin).set('X-CSRF-Token', session.csrfToken).send(value)
-    expect((await patch(receptionist, body)).status).toBe(403)
+    expect((await patch(receptionist, { ...body, reason: '' })).status).toBe(400)
     expect((await patch(owner, { ...body, reason: '' })).status).toBe(400)
     expect((await patch(owner, { ...body, reason: '   ' })).status).toBe(400)
     expect((await patch(owner, { ...body, status: 'RESERVED' })).status).toBe(400)
@@ -380,24 +385,25 @@ mysqlDescribe('Wave 2 owner-approved integration', () => {
     const catalog = await owner.agent.get('/api/v1/tables/catalog')
     expect((catalog.body as { tables: unknown[] }).tables).toEqual(expect.arrayContaining([expect.objectContaining({ id: tableId, status: 'OUT_OF_SERVICE' })]))
     const reopen = { version: 2, status: 'ACTIVE', reason: 'Repair completed' }
-    expect((await patch(receptionist, reopen)).status).toBe(403)
-    expect((await patch(owner, { ...reopen, reason: '   ' })).status).toBe(400)
-    expect((await patch(owner, reopen)).status).toBe(200)
+    expect((await patch(receptionist, { ...reopen, reason: '   ' })).status).toBe(400)
+    // Lễ tân mở lại bàn: đây chính là việc a Hưng cần làm được trên điện thoại.
+    expect((await patch(receptionist, reopen)).status).toBe(200)
     const [audit] = await databasePool.execute<RowDataPacket[]>("SELECT actor_user_id, reason_note FROM operation_log WHERE action = 'TABLE_CONFIGURATION_UPDATED' ORDER BY id")
-    expect(audit).toEqual([{ actor_user_id: '9802', reason_note: body.reason }, { actor_user_id: '9802', reason_note: 'Repair completed' }])
+    expect(audit).toEqual([
+      { actor_user_id: '9802', reason_note: body.reason },
+      { actor_user_id: String(actor.userId), reason_note: 'Repair completed' },
+    ])
   })
 
-  it('lets receptionists toggle an idle spare table without granting service configuration', async () => {
+  it('lets receptionists toggle an idle spare table without granting venue configuration', async () => {
     const receptionist = await login()
     const me = await receptionist.agent.get('/api/v1/auth/me')
     expect((me.body as { permissions: string[] }).permissions).toContain('table.spare.configure')
+    // Chốt 05/12/2026: thêm quyền hẹp cho trạng thái phục vụ, vẫn KHÔNG có `venue.configure`.
+    expect((me.body as { permissions: string[] }).permissions).toContain('table.service_status')
     expect((me.body as { permissions: string[] }).permissions).not.toContain('venue.configure')
     const patch = (value: object) => receptionist.agent.patch(`/api/v1/tables/${tableId}/configuration`)
       .set('Origin', env.webOrigin).set('X-CSRF-Token', receptionist.csrfToken).send(value)
-
-    const denied = await patch({ version: 1, status: 'OUT_OF_SERVICE', reason: 'Not a receptionist setting' })
-    expect(denied.status).toBe(403)
-    expect((denied.body as { error: { code: string } }).error.code).toBe('PERMISSION_DENIED')
 
     const marked = await patch({ version: 1, isSpare: true, reason: 'Chuẩn bị bàn sơ cua' })
     expect(marked.status).toBe(200)

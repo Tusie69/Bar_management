@@ -364,6 +364,19 @@ export function useMobileActions() {
      * Nhận thẳng một phiên của ô bàn, không đi qua `ReservationView`: ô bàn chỉ có
      * `reservationId`/`version`/số khách của phiên, và đó đã đủ cho `POST /bookings/:id/check-in`.
      */
+    /**
+     * Đổi phiên của một booking đã tạo (chốt 05/12/2026, mục 6.3). Bàn và giờ hẹn giữ nguyên;
+     * chỉ số phiên của booking và của chỗ giữ bàn đổi.
+     */
+    changeBookingSession: (r: ReservationView, sessionNo: SessionNo) => {
+      if (!canNow("reservation.update")) return
+      m.ask({
+        title: `Chuyển sang phiên ${sessionNo}?`,
+        body: `Booking của ${r.displayName} giữ nguyên bàn và giờ hẹn ${fmtTime(r.expectedAt)}.`,
+        label: `Chuyển phiên ${sessionNo}`,
+        run: () => run(() => api.changeBookingSession(r.id, r.version, sessionNo)),
+      })
+    },
     checkInSession: (session: TableSessionView) => {
       if (!canNow("visit.checkin")) return
       if (session.reservationId === null) return

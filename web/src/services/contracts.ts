@@ -645,6 +645,11 @@ export interface GamApi {
   cancelReservation(id: number, version: number, reason: ReservationCloseReason, note?: string): Promise<MutationResult>
   markNoShow(id: number, version: number): Promise<MutationResult>
   confirmLate(id: number, version: number): Promise<MutationResult>
+  /**
+   * Đổi phiên của một booking đã tạo (chốt 05/12/2026, mục 6.3). Chỉ booking còn chờ khách mới
+   * đổi được, và phiên đích phải còn trống trên mọi bàn của booking.
+   */
+  changeBookingSession(id: number, version: number, sessionNo: SessionNo): Promise<MutationResult>
   startCall(target: CallTarget): Promise<{ callId: number; initiatedAt: Date; telUri: string }>
   /** Calls already placed on this guest, newest first. Carries no phone number. */
   listCalls(target: CallTarget): Promise<BookingCallHistoryEntry[]>

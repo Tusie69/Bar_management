@@ -1,12 +1,13 @@
 import { formatBookingSource } from "@/domain/enums"
 import { formatHonorificName } from "@/domain/booking-identity"
-import { ArrowRightLeft, ListPlus, LogIn, MapPinned, Pencil, XCircle } from "lucide-react"
+import { ArrowRightLeft, ListPlus, LogIn, MapPinned, Pencil, Repeat2, XCircle } from "lucide-react"
 import { useMemo, useState } from "react"
 import { useNavigate } from "react-router"
 import {
   BookingTimePicker,
   HonorificPicker,
   IconPicker,
+  SessionPicker,
   SourcePicker,
   formatBookingIcons,
   honorificSupported,
@@ -45,7 +46,8 @@ import {
   type ReservationCloseReason,
   type WaitlistPreferenceMode,
 } from "@/domain/enums"
-import type { ReservationView } from "@/domain/models"
+import type { ReservationView, SessionNo } from "@/domain/models"
+import { sessionChoices } from "../floor/floor-visual-rules"
 import { isBookingSlot, validateBookingCheckInDate, validateBookingTime } from "@/domain/booking-rules"
 import { contactNameUpdate, initialContactName } from "@/domain/booking-identity"
 import type { ZoneCode } from "@/domain/venue-layout"
@@ -121,7 +123,8 @@ function Detail({ r }: { r: ReservationView }) {
   const { run, pending } = useAction()
   const ops = useOperations(300)
   const waitlist = useWaitlist(r.businessDate)
-  const held = useHeldOrderActions(useFloorModel(r.businessDate))
+  const floorModel = useFloorModel(r.businessDate)
+  const held = useHeldOrderActions(floorModel)
   const holdPolicy = bookingOrderPolicy(r, waitlist.isPlaceholderData ? undefined : waitlist)
   const heldEntry = holdPolicy.entry
   const [checkInOpen, setCheckInOpen] = useState(false)
@@ -129,6 +132,10 @@ function Detail({ r }: { r: ReservationView }) {
   const [cancelOpen, setCancelOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [waitOpen, setWaitOpen] = useState(false)
+  // Mục 6.3 (chốt 05/12/2026): đổi phiên của booking đã tạo, thay cho "huỷ rồi đặt lại".
+  const [sessionOpen, setSessionOpen] = useState(false)
+  const sessionNo: SessionNo = r.sessionNo ?? 1
+  const sessionOptions = sessionChoices(r.tableIds.map((id) => floorModel.states.get(id)?.sessions))
   const codes = (ids: number[]) =>
     ids.map((id) => {
       const t = catalog.data?.tables.find((x) => x.id === id)
@@ -358,6 +365,34 @@ function Detail({ r }: { r: ReservationView }) {
             >
               <Pencil /> Sửa
             </GuardedButton>
+            {r.tableIds.length ? (
+              <GuardedButton
+                permission="reservation.update"
+                variant="outline"
+                className="col-span-2"
+                disabled={pending || !!holdPolicy.reason}
+                disabledReason={holdPolicy.reason}
+                aria-expanded={sessionOpen}
+                onClick={() => setSessionOpen((open) => !open)}
+              >
+                <Repeat2 /> Đổi phiên · đang ở phiên {sessionNo}
+              </GuardedButton>
+            ) : null}
+            {sessionOpen ? (
+              <div className="col-span-2 rounded-xl border border-border bg-surface-1 p-3">
+                <SessionPicker
+                  value={sessionNo}
+                  choices={sessionOptions}
+                  note="Giữ nguyên bàn và giờ hẹn"
+                  onChange={(next) => {
+                    void (async () => {
+                      const done = await run(() => api.changeBookingSession(r.id, r.version, next))
+                      if (done) setSessionOpen(false)
+                    })()
+                  }}
+                />
+              </div>
+            ) : null}
             {!r.tableIds.length && !r.waitlistEntryId && !heldEntry ? (
               <GuardedButton
                 permission="waitlist.create"

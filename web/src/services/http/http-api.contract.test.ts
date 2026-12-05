@@ -742,6 +742,13 @@ describe("canonical contract writes", () => {
       body: { version: 3 },
     },
     {
+      // Mục 6.3 (chốt 05/12/2026): đổi phiên của booking đã tạo.
+      name: "change session",
+      run: (api) => api.changeBookingSession(11, 3, 2),
+      path: "/bookings/11/session",
+      body: { version: 3, sessionNo: 2 },
+    },
+    {
       name: "walk-in",
       run: (api) => api.seatWalkIn({ tableIds: [2], guestCount: 4, contactName: "An", phone: "0901234123" }),
       path: "/bookings/walk-ins",

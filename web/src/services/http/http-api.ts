@@ -395,6 +395,10 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       await bookings.confirmLate(id, version)
       return result("Đã ghi nhận khách sẽ tới muộn.")
     },
+    changeBookingSession: async (id, version, sessionNo) => {
+      await bookings.changeSession(id, version, sessionNo)
+      return result(`Đã chuyển booking sang phiên ${sessionNo}.`)
+    },
     startCall: (target) => bookings.startCall(target),
     listCalls: (target) => bookings.listCalls(target),
     recordCallOutcome: async (target, callId, outcome, bookingVersion) => {
@@ -646,10 +650,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     // Backend trả booking ở dạng thô (`tableCodes`) như mọi endpoint booking
     // khác; danh mục bàn mới biết mã nào là bàn nào, nên map ở đây.
     getCustomer: async (id) => {
-      const [payload, catalog] = await Promise.all([
-        get<CustomerProfilePayload>(`/customers/${id}`),
-        loadCatalog(),
-      ])
+      const [payload, catalog] = await Promise.all([get<CustomerProfilePayload>(`/customers/${id}`), loadCatalog()])
       const { bookings, ...profile } = payload
       return {
         ...profile,
@@ -668,10 +669,9 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
      * hay `refetchOnWindowFocus` cho hai hook đọc hai hàm này.
      */
     lookupCustomers: (query, page = 1) =>
-      client.get<LookupCustomersResult>(
-        `/le-tan/khach-hang?q=${encodeURIComponent(query.trim())}&page=${page}`,
-        { reviver: revive },
-      ),
+      client.get<LookupCustomersResult>(`/le-tan/khach-hang?q=${encodeURIComponent(query.trim())}&page=${page}`, {
+        reviver: revive,
+      }),
     getCustomerLookupHistory: (id) =>
       client.get<LookupHistoryResult>(`/le-tan/khach-hang/${id}/lich-su`, { reviver: revive }),
     listOperations: rejectUnsupported("nhật ký thao tác"),

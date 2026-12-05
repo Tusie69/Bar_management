@@ -149,6 +149,16 @@ export class HttpBookingApi {
     }>(`/bookings/${id}/late-confirm`, { version }, { reviver: dateReviver })
   }
 
+  /** Đổi phiên của một booking đã tạo (chốt 05/12/2026, mục 6.3). */
+  async changeSession(id: number, version: number, sessionNo: 1 | 2 | 3): Promise<BookingView> {
+    const response = await this.client.post<{ booking: BackendBookingPayload }>(
+      `/bookings/${id}/session`,
+      { version, sessionNo },
+      { reviver: dateReviver },
+    )
+    return mapBooking(response.booking)
+  }
+
   async startCall(target: CallTarget): Promise<{ callId: number; initiatedAt: Date; telUri: string }> {
     return this.client.post(`${callBase(target)}/${target.id}/call`, {}, { reviver: dateReviver })
   }

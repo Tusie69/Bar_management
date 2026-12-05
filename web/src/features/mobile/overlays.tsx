@@ -39,6 +39,7 @@ import { isPaymentAvailable } from "@/services/payment"
 import { useSession } from "@/state/session"
 import { NAV } from "@/app/nav"
 import type { Alert } from "../floor/alerts"
+import { sessionChoices } from "../floor/floor-visual-rules"
 import { useMobileActions } from "./actions"
 import { useM, type Confirm } from "./context"
 import { alertSectionTitle } from "./menu-alerts"
@@ -448,7 +449,24 @@ export function StatusDialog({ r, onClose }: { r: ReservationView | null; onClos
           m.can("reservation.update")
 
         if (activeR.status === "BOOKED") {
-          return canLate ? [{ label: "Tới muộn", dot: "var(--st-late)", go: close(() => a.confirmLate(activeR)) }] : []
+          const late = canLate
+            ? [{ label: "Tới muộn", dot: "var(--st-late)", go: close(() => a.confirmLate(activeR)) }]
+            : []
+          // Mục 6.3 (chốt 05/12/2026): đặt nhầm phiên thì chuyển thẳng ở đây, không phải huỷ
+          // rồi đặt lại. Chỉ hiện những phiên đang trống trên tất cả bàn của booking.
+          const current = activeR.sessionNo ?? 1
+          const sessions =
+            activeR.tableIds.length && m.can("reservation.update") && !hold.reason
+              ? sessionChoices(activeR.tableIds.map((id) => m.model.states.get(id)?.sessions))
+                  .filter((choice) => choice.sessionNo !== current && !choice.disabled)
+                  .map((choice) => ({
+                    label: `Chuyển sang phiên ${choice.sessionNo}`,
+                    dot: "var(--st-reserved)",
+                    sub: "Giữ nguyên bàn và giờ hẹn",
+                    go: close(() => a.changeBookingSession(activeR, choice.sessionNo)),
+                  }))
+              : []
+          return [...late, ...sessions]
         }
         if (activeR.status === "CHECKED_IN") {
           return [

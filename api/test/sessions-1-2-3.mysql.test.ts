@@ -22,7 +22,7 @@ import type { AuthenticatedActor } from '../src/auth/authenticated-actor.js'
 import { AppError } from '../src/errors/app-error.js'
 import { databasePool } from '../src/database/pool.js'
 import {
-  checkInBooking, closeBooking, createAndAssignBooking, createWalkIn,
+  changeBookingSession, checkInBooking, closeBooking, createAndAssignBooking, createWalkIn,
 } from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
 import { getFloorProjection } from '../src/modules/tables/floor-projection.repository.js'
@@ -186,6 +186,45 @@ mysqlDescribe('phiên 1/2/3 trên một bàn', () => {
     await expect(createWalkIn(deviceActor, {
       guestName: 'Khach walk-in', partySize: 2, businessDate, tableIds: [tableId],
     })).rejects.toMatchObject({ status: 409, code: 'TABLE_ALREADY_OCCUPIED' })
+  })
+
+  describe('doi phien cua mot booking da tao (muc 6.3)', () => {
+    it('doi sang phien trong thi ca booking lan cho giu ban deu doi so', async () => {
+      const booked = await book(1, 'Khach dat nham phien', '19:30')
+
+      const moved = await changeBookingSession(deviceActor, booked.id, booked.version, 3)
+
+      expect(moved.sessionNo).toBe(3)
+      expect(await openSessionNumbers()).toEqual([3])
+      const { sessions } = await sessionsOfTable()
+      expect(sessions.map((item) => item.sessionNo)).toEqual([3])
+      expect(sessions[0]!.guestName).toBe('Khach dat nham phien')
+    })
+
+    it('khong doi duoc sang phien da co khach khac', async () => {
+      const first = await book(1, 'Khach mot', '19:30')
+      await book(2, 'Khach hai', '21:30')
+
+      await expect(changeBookingSession(deviceActor, first.id, first.version, 2))
+        .rejects.toMatchObject({ status: 409, code: 'TABLE_ALREADY_OCCUPIED' })
+      expect(await openSessionNumbers()).toEqual([1, 2])
+    })
+
+    it('khong doi duoc phien khi khach da vao ban', async () => {
+      const booked = await book(1, 'Khach da toi', '19:30')
+      const seated = await checkInBooking(deviceActor, booked.id, booked.version, now)
+
+      await expect(changeBookingSession(deviceActor, seated.id, seated.version, 2))
+        .rejects.toMatchObject({ status: 409, code: 'BOOKING_SESSION_LOCKED' })
+      expect(await openSessionNumbers()).toEqual([1])
+    })
+
+    it('doi sang chinh phien dang o thi bao khong co gi de doi', async () => {
+      const booked = await book(2, 'Khach phien hai', '19:30')
+
+      await expect(changeBookingSession(deviceActor, booked.id, booked.version, 2))
+        .rejects.toMatchObject({ status: 409, code: 'SESSION_UNCHANGED' })
+    })
   })
 
   it('xuất text: hai phiên trên cùng một dòng bàn, ngăn bằng dấu / và theo giờ đến', async () => {

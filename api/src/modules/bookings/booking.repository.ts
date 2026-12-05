@@ -1431,6 +1431,103 @@ export async function assignBookingTables(
   return getBookingById(actor, id)
 }
 
+/**
+ * Chốt 05/12/2026 (a Hưng) — mục 6.3: đổi phiên của một booking ĐÃ TẠO.
+ *
+ * Lễ tân đặt nhầm phiên thì trước đây phải huỷ rồi đặt lại, mất cả lịch sử booking và để lại
+ * một lần huỷ trong nhật ký như thể khách đổi ý. Lệnh này đổi đúng một thứ: số phiên — của
+ * booking và của những chỗ giữ bàn đang mở thuộc booking đó.
+ *
+ * Cố ý KHÔNG đụng vào bàn, giờ hẹn hay chỗ giữ nào khác:
+ *   - chỉ booking còn chờ khách (`BOOKED`) mới đổi được. Đã check-in thì chỗ giữ đã thành
+ *     `USAGE`, mà một bàn chỉ một phiên đang sử dụng — đổi số lúc đó là nói dối sơ đồ;
+ *   - phiên đích phải còn trống trên TẤT CẢ bàn của booking, hỏi đúng `lockOccupancyConflicts`
+ *     mà mọi lệnh chiếm bàn khác dùng, có `FOR UPDATE` nên không có cửa sổ đua;
+ *   - giờ hẹn không đổi nên luật "hai phiên một bàn không trùng giờ" vẫn đúng như trước lệnh.
+ *
+ * `uq_alloc_one_open_claim` (có `session_no` từ migration 0052) là chốt chặn cuối: nếu kiểm tra
+ * ở trên sót thì UPDATE sẽ vỡ khoá chứ không ghi đè chỗ giữ của khách khác.
+ */
+export async function changeBookingSession(
+  actor: AuthenticatedActor,
+  id: number,
+  expectedVersion: number,
+  sessionNo: SessionNo,
+): Promise<BookingView> {
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const reservation = await lockReservation(connection, actor, id, expectedVersion)
+    if (reservation.status !== 'BOOKED') {
+      throw new AppError(409, 'BOOKING_SESSION_LOCKED',
+        'Chỉ đổi phiên được khi booking còn chờ khách.')
+    }
+    const currentSession = Number(reservation.session_no) as SessionNo
+    if (currentSession === sessionNo) {
+      throw new AppError(409, 'SESSION_UNCHANGED', `Booking đang ở phiên ${sessionNo}.`)
+    }
+    const [allocations] = await connection.execute<(RowDataPacket & { id: number; table_id: number })[]>(
+      `SELECT a.id, a.table_id FROM table_allocations AS a
+       JOIN table_holds AS h ON h.venue_id = a.venue_id AND h.id = a.hold_id
+       WHERE h.organization_id = ? AND h.venue_id = ? AND h.reservation_id = ?
+         AND h.status = 'ACTIVE' AND a.kind = 'HOLD' AND a.released_at IS NULL
+       ORDER BY a.table_id, a.id FOR UPDATE`,
+      [actor.organizationId, actor.venueId, id],
+    )
+    const tableIds = allocations.map((allocation) => Number(allocation.table_id))
+    const allocationIds = allocations.map((allocation) => Number(allocation.id))
+    if (tableIds.length) {
+      const conflicts = await lockOccupancyConflicts(
+        connection, actor, 'HOLD', tableIds, dateOnly(reservation.business_date),
+        allocationIds, undefined, sessionNo,
+      )
+      if (conflicts.length) {
+        throw new AppError(409, 'TABLE_ALREADY_OCCUPIED',
+          `Phiên ${sessionNo} của bàn đã có khách. Chọn phiên khác hoặc đổi bàn trước.`)
+      }
+      await connection.query(
+        `UPDATE table_allocations SET session_no = ?
+         WHERE organization_id = ? AND venue_id = ? AND released_at IS NULL AND id IN (?)`,
+        [sessionNo, actor.organizationId, actor.venueId, allocationIds],
+      )
+    }
+    const [reservationUpdate] = await connection.execute<ResultSetHeader>(
+      `UPDATE reservations
+       SET session_no = ?, version = version + 1, updated_by_user_id = ?, updated_at = UTC_TIMESTAMP(3)
+       WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ? AND status = 'BOOKED'`,
+      [sessionNo, actor.userId, actor.organizationId, actor.venueId, id, expectedVersion],
+    )
+    if (reservationUpdate.affectedRows !== 1)
+      throw new AppError(409, 'VERSION_CONFLICT', 'Booking vừa được thay đổi. Vui lòng tải lại.')
+    const changeSequence = await nextVenueChangeSequence(connection, actor)
+    await connection.execute(
+      `INSERT INTO operation_log
+        (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,
+         auth_session_id, action, entity_type, entity_id, entity_version_before,
+         entity_version_after, changes, reason_code, is_undoable)
+       VALUES (?, ?, ?, 'USER', ?, ?, ?, 'RESERVATION_SESSION_CHANGED', 'reservation', ?, ?, ?, ?, 'STAFF_CORRECTION', 0)`,
+      [
+        actor.organizationId, actor.venueId, changeSequence, actor.userId, actor.membershipId,
+        actor.authSessionId ?? null, id, expectedVersion, expectedVersion + 1,
+        JSON.stringify([{
+          type: 'reservation_session_changed',
+          previousSessionNo: currentSession,
+          sessionNo,
+          tableIds,
+          allocationIds,
+        }]),
+      ],
+    )
+    await connection.commit()
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+  return getBookingById(actor, id)
+}
+
 export async function mergeBookingTables(
   actor: AuthenticatedActor,
   id: number,

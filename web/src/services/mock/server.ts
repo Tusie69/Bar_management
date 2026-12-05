@@ -1909,6 +1909,52 @@ export class MockGamApi implements GamApi, DemoControls {
     })
   }
 
+  /**
+   * Đổi phiên của một booking đã tạo (chốt 05/12/2026, mục 6.3) — bản sao của
+   * `changeBookingSession` phía API: chỉ booking còn chờ khách, phiên đích phải trống trên mọi
+   * bàn của booking, và không đụng vào bàn hay giờ hẹn.
+   */
+  async changeBookingSession(id: number, version: number, sessionNo: SessionNo) {
+    return this.runSerializedMutation("m", () => {
+      this.require("reservation.update")
+      const r = this.res(id)
+      if (r.status !== "BOOKED" || r.visitId)
+        this.fail("Chỉ đổi phiên được khi booking còn chờ khách.", "INVALID_STATE")
+      const current = (r.sessionNo ?? 1) as SessionNo
+      if (current === sessionNo) this.fail(`Booking đang ở phiên ${sessionNo}.`, "INVALID_STATE")
+      this.checkVersion("reservations", r, version, "Booking")
+      const hold = activeReservationHold(this.db, r.id)
+      const allocs = hold ? activeAllocations(this.db).filter((a) => a.holdId === hold.id && a.kind === "HOLD") : []
+      for (const alloc of allocs) {
+        const taken = blockingAllocations(this.db, alloc.tableId, r.businessDate, true).some(
+          (other) => other.id !== alloc.id && (other.sessionNo ?? 1) === sessionNo,
+        )
+        if (taken) {
+          const code = this.db.tables.get(alloc.tableId)?.code ?? `#${alloc.tableId}`
+          throw new ApiError(409, "TABLE_CONFLICT", `Phiên ${sessionNo} của bàn ${code} đã có khách.`, {
+            tableCode: code,
+          })
+        }
+      }
+      return this.commit(
+        {
+          action: "RESERVATION_SESSION_CHANGED",
+          entityType: "reservation",
+          undoable: false,
+          reasonCode: "STAFF_CORRECTION",
+        },
+        (tx) => {
+          const row = tx.edit("reservations", r.id)
+          row.sessionNo = sessionNo
+          row.updatedByUserId = this.session.id
+          row.updatedAt = this.now
+          for (const alloc of allocs) tx.edit("allocations", alloc.id).sessionNo = sessionNo
+          return { entityId: r.id, summary: `Đã chuyển booking sang phiên ${sessionNo}` }
+        },
+      )
+    })
+  }
+
   async confirmLate(id: number, version: number) {
     return this.runSerializedMutation("m", () => {
       this.require("reservation.update")

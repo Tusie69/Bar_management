@@ -256,11 +256,14 @@ mysqlDescribe('session authentication and RBAC MySQL integration', () => {
     expect(reception.user.roles).toEqual(['RECEPTIONIST'])
     expect(reception.permissions).not.toContain('venue.configure')
     expect(reception.permissions).toContain('table.spare.configure')
+    // Chốt 05/12/2026: Lễ tân ngưng/mở lại phục vụ MỘT bàn được, nhưng vẫn không có
+    // `venue.configure` — quyền cấu hình cả địa điểm (migration 0053).
+    expect(reception.permissions).toContain('table.service_status')
     expect(reception.permissions).toContain('booking.phone.call')
     expect(reception.permissions).not.toContain('customer.phone.reveal')
-    const deniedAdminWrite = await receptionAgent.patch('/api/v1/tables/1/configuration')
+    const deniedAdminWrite = await receptionAgent.put('/api/v1/settings')
       .set('Origin', origin).set('X-CSRF-Token', reception.csrfToken)
-      .send({ version: 1, status: 'OUT_OF_SERVICE', reason: 'Admin-only configuration' })
+      .send({ noShowMinutes: 45 })
     expect(deniedAdminWrite.status).toBe(403)
     expect(responseBody<ErrorResponse>(deniedAdminWrite).error.code).toBe('PERMISSION_DENIED')
 

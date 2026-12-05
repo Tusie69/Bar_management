@@ -9,6 +9,7 @@ import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
 import { applicationNow } from '../../time/application-clock.js'
 import {
   assignBookingTables,
+  changeBookingSession,
   checkInBooking,
   confirmBookingLate,
   initiateBookingCall,
@@ -435,6 +436,19 @@ bookingRouter.post('/:id/late-confirm', requireAuthentication, requireCsrfProtec
     positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản booking không hợp lệ.'),
     applicationNow(),
   ))
+})
+
+// Chốt 05/12/2026 (mục 6.3): đổi phiên của một booking đã tạo, thay cho "huỷ rồi đặt lại".
+bookingRouter.post('/:id/session', requireAuthentication, requireCsrfProtection, requirePermission('reservation.update'), async (request, response) => {
+  const body = objectBody(request.body)
+  if (body.sessionNo !== 1 && body.sessionNo !== 2 && body.sessionNo !== 3)
+    throw new AppError(400, 'INVALID_SESSION_NO', 'Phiên của bàn chỉ nhận 1, 2 hoặc 3.')
+  response.json({ booking: await changeBookingSession(
+    requireAuthenticatedActor(request),
+    positiveInteger(request.params.id, 'INVALID_BOOKING_ID', 'Mã booking không hợp lệ.'),
+    positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản booking không hợp lệ.'),
+    body.sessionNo,
+  ) })
 })
 
 bookingRouter.post('/:id/check-in', requireAuthentication, requireCsrfProtection, requirePermission('visit.checkin'), async (request, response) => {

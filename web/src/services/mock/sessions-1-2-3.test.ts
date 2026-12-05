@@ -82,6 +82,37 @@ describe("phiên 1/2/3 (mock)", () => {
     ).rejects.toMatchObject({ code: "TABLE_CONFLICT" })
   })
 
+  describe("đổi phiên của booking đã tạo (mục 6.3)", () => {
+    /** Booking vừa tạo, đọc lại từ sổ để có version hiện hành. */
+    const reload = async (reservationId: number) =>
+      (await api.listReservations({ businessDate: bd })).find((r) => r.id === reservationId)!
+
+    it("chuyển booking sang phiên trống và dời luôn chỗ giữ bàn", async () => {
+      const created = await reload((await book(1, "Khách đặt nhầm phiên", "22:00")).reservationId)
+      await api.changeBookingSession(created.id, created.version, 3)
+      const table = (await api.getFloorState(clock.now(), bd)).tables.find((t) => t.tableId === tableId)!
+      expect(table.sessions?.map((s) => [s.sessionNo, s.displayName])).toEqual([[3, "Khách đặt nhầm phiên"]])
+    })
+
+    it("không cho đổi sang phiên đã có khách khác", async () => {
+      const created = await book(1, "Khách A", "22:00")
+      await book(2, "Khách B", "23:00")
+      const first = await reload(created.reservationId)
+      await expect(api.changeBookingSession(first.id, first.version, 2)).rejects.toMatchObject({
+        code: "TABLE_CONFLICT",
+      })
+    })
+
+    it("không cho đổi phiên khi khách đã vào bàn", async () => {
+      const created = await reload((await book(1, "Khách đã tới", "22:00")).reservationId)
+      await api.checkIn({ reservationId: created.id, version: created.version, guestCount: 2 })
+      const booking = await reload(created.id)
+      await expect(api.changeBookingSession(booking.id, booking.version, 2)).rejects.toMatchObject({
+        code: "INVALID_STATE",
+      })
+    })
+  })
+
   it("text xuất ra nối hai phiên bằng ' / ' và gắn ký hiệu phiên 2", async () => {
     await book(1, "Khách A", "22:00")
     await book(2, "Khách B", "23:00")
