@@ -242,9 +242,9 @@ describe('TU-51 §4.5 §4.6 nhãn khách và các số tự tính', () => {
     ]))
     expect(text).toContain('Bàn khách từng đặt bàn O: 1')
     expect(text).toContain('Bàn khách chưa từng đặt bàn N: 1')
-    // Feedback 04/12/2026: trên dòng bàn và trong chú giải, ký hiệu là chữ `O` / `N`, không còn emoji.
-    expect(text).toContain('O Khách từng đặt bàn')
-    expect(text).toContain('N Khách chưa từng đặt')
+    // Feedback 04/12/2026: trên dòng bàn và trong chú giải, ký hiệu là `Ⓞ` / `Ⓝ` (chốt 05/12), không còn emoji.
+    expect(text).toContain('Ⓞ Khách từng đặt bàn')
+    expect(text).toContain('Ⓝ Khách chưa từng đặt')
     expect(text).not.toContain('🔥')
     expect(text).not.toContain('Bàn khách quen O')
     expect(text).not.toContain('Bàn khách mới N')

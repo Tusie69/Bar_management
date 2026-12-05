@@ -35,6 +35,11 @@ describe("useUi quick-form draft party sync (P4-07)", () => {
     expect(useUi.getState().draft).toMatchObject({ kind: "walkin", party: 2, tableIds: [] })
   })
 
+  it("05/12/2026: bấm số phiên trên cửa sổ bàn thì form Đặt bàn mở đúng phiên đó", () => {
+    useUi.getState().openBooking({ tableIds: [21], sessionNo: 3 })
+    expect(useUi.getState().draft).toMatchObject({ kind: "booking", tableIds: [21], sessionNo: 3 })
+  })
+
   it("preserves the chosen draft party across Đặt bàn -> Walk-in -> Đặt bàn switches while open", () => {
     useUi.getState().openBooking()
     useUi.getState().setDraft({ party: 6 })

@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { ConfirmAction } from "@/components/dialogs"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
+import { sessionDotAction } from "./session-dots"
 import type { ZoneCode } from "@/domain/venue-layout"
 import { useAvailability } from "@/hooks/use-data"
 import {
@@ -937,7 +938,20 @@ export function TableSheet({
               {t.isSpare ? ", bàn sơ cua" : ""}
             </span>
           </div>
-          <SessionDots sessions={fs?.sessions} shownSessionNo={c?.sessionNo} />
+          <SessionDots
+            sessions={fs?.sessions}
+            shownSessionNo={c?.sessionNo}
+            canBookEmpty={st !== "oos" && st !== "spare" && zone?.isBookable !== false && m.can("reservation.create")}
+            onBookEmpty={(sessionNo) =>
+              m.openForm({ mode: "booking", tableIds: members, date: m.businessDate, sessionNo })
+            }
+            onOpenBooking={(session) => {
+              const target = m.reservations?.find((x) => x.id === session.reservationId)
+              const bd = target?.businessDate ?? m.businessDate
+              if (target && m.can("reservation.update")) m.openBookingEdit(session.reservationId!, bd)
+              else m.openDetail(session.reservationId!, bd)
+            }}
+          />
           <button
             type="button"
             onClick={onClose}
@@ -1057,31 +1071,57 @@ export function TableSheet({
  * a Hưng chốt 05/12/2026: góc phải cửa sổ bàn, cạnh nút đóng, luôn có ba ô tròn 1/2/3 để Lễ tân
  * thấy trạng thái cả ba phiên của bàn. Nền và viền mỗi ô lấy đúng màu trạng thái của phiên đó
  * trên sơ đồ (Chưa đặt, Đã đặt, Sắp tới, Đang dùng, Tới muộn…); phiên đang mở có vòng nhấn.
+ *
+ * Đề xuất Lễ tân 05/12/2026 (a Hưng duyệt): bấm vào số phiên thì chuyển sang cửa sổ đặt bàn của
+ * phiên đó — phiên trống mở form "Đặt bàn" đã chọn sẵn bàn và phiên; phiên đã có booking mở
+ * booking đó. Phiên đang hiện (hoặc khách đang ngồi, không có booking) thì không làm gì.
  */
-function SessionDots({ sessions, shownSessionNo }: { sessions?: TableSessionView[]; shownSessionNo?: SessionNo }) {
+function SessionDots({
+  sessions,
+  shownSessionNo,
+  canBookEmpty,
+  onBookEmpty,
+  onOpenBooking,
+}: {
+  sessions?: TableSessionView[]
+  shownSessionNo?: SessionNo
+  canBookEmpty: boolean
+  onBookEmpty: (sessionNo: SessionNo) => void
+  onOpenBooking: (session: TableSessionView) => void
+}) {
   return (
-    <div className="mt-1.5 flex shrink-0 items-center gap-1" role="list" aria-label="Trạng thái 3 phiên của bàn">
+    <div className="mt-1.5 flex shrink-0 items-center gap-1" role="group" aria-label="Trạng thái 3 phiên của bàn">
       {SESSION_NUMBERS.map((sessionNo) => {
         const session = sessions?.find((item) => item.sessionNo === sessionNo)
         const state: TableLiveState = session?.state ?? "free"
         const meta = STATE_META[state]
         const shown = session !== undefined && session.sessionNo === shownSessionNo
+        const action = sessionDotAction(session, shownSessionNo, canBookEmpty)
+        const label = `Phiên ${sessionNo}: ${session ? meta.label : "Chưa đặt"}`
+        const hint = action === "book" ? " — bấm để đặt bàn phiên này" : action === "open" ? " — bấm để mở booking" : ""
         return (
-          <span
+          <button
             key={sessionNo}
-            role="listitem"
-            aria-label={`Phiên ${sessionNo}: ${session ? meta.label : "Chưa đặt"}`}
-            title={`Phiên ${sessionNo}: ${session ? meta.label : "Chưa đặt"}`}
+            type="button"
+            aria-label={label + hint}
+            title={label + hint}
+            aria-pressed={shown}
             data-session-no={sessionNo}
             data-session-state={state}
+            disabled={!action}
+            onClick={() => {
+              if (action === "book") onBookEmpty(sessionNo)
+              else if (action === "open" && session) onOpenBooking(session)
+            }}
             className={cn(
               "tnum grid size-7 place-items-center rounded-full border-2 text-[13px] leading-none font-bold",
+              action && "gm-press cursor-pointer",
               shown && "ring-2 ring-tx-strong/70 ring-offset-1 ring-offset-surface-1",
             )}
             style={{ background: meta.tint, borderColor: meta.color, color: session ? meta.ink : "var(--text-muted)" }}
           >
             {sessionNo}
-          </span>
+          </button>
         )
       })}
     </div>

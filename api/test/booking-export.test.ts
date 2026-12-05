@@ -107,19 +107,19 @@ describe('daily Zalo booking text formatter', () => {
     })
     const suspiciousName = booking(2, ['A2'], { guestName: 'Boss khách quen sinh nhật vòng 1' })
     const text = formatDailyBookingText(input([explicit, suspiciousName]))
-    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) ⭐️ O 📌 🎂 2️⃣')
+    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) ⭐️ Ⓞ 📌 🎂 2️⃣')
     expect(text).toContain('-A2 (sofa): Boss khách quen sinh nhật vòng 1 2p 20h00 (hotline)\n')
     expect(text).not.toContain('(hotline) 1️⃣')
   })
 
-  it('prints O for a returning guest, N for a new one and nothing when unclassified', () => {
+  it('prints Ⓞ for a returning guest, Ⓝ for a new one and nothing when unclassified', () => {
     const text = formatDailyBookingText(input([
       booking(1, ['A1'], { metadata: { ...metadata, returningCustomer: true } }),
       booking(2, ['A2'], { metadata: { ...metadata, returningCustomer: false } }),
       booking(3, ['A3'], { metadata }),
     ]))
-    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) O\n')
-    expect(text).toContain('-A2 (sofa): Khách 2 2p 20h00 (hotline) N\n')
+    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) Ⓞ\n')
+    expect(text).toContain('-A2 (sofa): Khách 2 2p 20h00 (hotline) Ⓝ\n')
     expect(text).toContain('-A3 (sofa): Khách 3 2p 20h00 (hotline)\n')
     expect(text).not.toContain('🔥')
   })
@@ -189,6 +189,6 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain('_____\nBàn Out:\n\nBàn Huỷ:')
     expect(text.match(/Danh sách bàn đặt 21Gam CN, 1\/11/g)).toHaveLength(2)
     expect(text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
-    expect(text).toContain('⭐️Bàn sếp\nO Khách từng đặt bàn\nN Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n✅bàn đã tới')
+    expect(text).toContain('⭐️Bàn sếp\nⓄ Khách từng đặt bàn\nⓃ Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n✅bàn đã tới\n1️⃣ bàn đặt phiên 1\n2️⃣ bàn đặt phiên 2\n3️⃣ bàn đặt phiên 3')
   })
 })
