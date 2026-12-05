@@ -2114,10 +2114,50 @@ describe("05/12/2026 (a Hưng): ô bàn không bao giờ ghi tên trạng thái"
     const pick = (code: string) => realTables.find((t) => t.code === code)!
     const [a1, a2, a3, a4, a5, b5] = ["A1", "A2", "A3", "A4", "A5", "B5"].map(pick)
     const states = new Map<number, FloorTableState>([
-      [a1.id, { tableId: a1.id, state: "hold", claim: { waitlistEntryId: 1, displayName: "Chờ", partySize: 2, tableIds: [a1.id], startsAt: new Date() } } as any],
-      [a2.id, { tableId: a2.id, state: "hold_overdue", claim: { waitlistEntryId: 2, displayName: "Chờ 2", partySize: 2, tableIds: [a2.id], startsAt: new Date() } } as any],
-      [a3.id, { tableId: a3.id, state: "late", claim: { reservationId: 3, displayName: "Muộn", partySize: 2, tableIds: [a3.id], startsAt: new Date("2026-11-09T14:00:00Z") } } as any],
-      [a4.id, { tableId: a4.id, state: "upcoming", claim: { reservationId: 4, displayName: "Sắp", partySize: 2, tableIds: [a4.id], startsAt: new Date("2026-11-09T14:30:00Z") } } as any],
+      [
+        a1.id,
+        {
+          tableId: a1.id,
+          state: "hold",
+          claim: { waitlistEntryId: 1, displayName: "Chờ", partySize: 2, tableIds: [a1.id], startsAt: new Date() },
+        } as any,
+      ],
+      [
+        a2.id,
+        {
+          tableId: a2.id,
+          state: "hold_overdue",
+          claim: { waitlistEntryId: 2, displayName: "Chờ 2", partySize: 2, tableIds: [a2.id], startsAt: new Date() },
+        } as any,
+      ],
+      [
+        a3.id,
+        {
+          tableId: a3.id,
+          state: "late",
+          claim: {
+            reservationId: 3,
+            displayName: "Muộn",
+            partySize: 2,
+            tableIds: [a3.id],
+            startsAt: new Date("2026-11-09T14:00:00Z"),
+          },
+        } as any,
+      ],
+      [
+        a4.id,
+        {
+          tableId: a4.id,
+          state: "upcoming",
+          claim: {
+            reservationId: 4,
+            displayName: "Sắp",
+            partySize: 2,
+            tableIds: [a4.id],
+            startsAt: new Date("2026-11-09T14:30:00Z"),
+          },
+        } as any,
+      ],
       [a5.id, { tableId: a5.id, state: "oos", claim: null } as any],
       [b5.id, { tableId: b5.id, state: "spare", claim: null } as any],
     ])
@@ -2296,7 +2336,8 @@ describe("ReadOnlyFloorMap and FloorCanvas readOnly mode", () => {
     expect(htmlWithNames).toContain("Khu C")
     expect(htmlWithNames).toContain("Khu B")
     expect(htmlWithNames).toContain("Khu A")
-    expect(htmlWithNames).toContain("QUẦY BAR")
+    // a Luân 05/12/2026: dải "QUẦY BAR" bỏ khỏi sơ đồ, chỗ đó trả cho danh sách tên khách.
+    expect(htmlWithNames).not.toContain("QUẦY BAR")
     expect(htmlWithNames).toContain("LỐI VÀO")
     expect(htmlWithNames).toContain("A10")
     expect(htmlWithNames).toContain("sơ cua")

@@ -45,16 +45,17 @@ export interface BuildBarGuestRowsOptions {
 }
 
 /**
- * Bounds of the free inner rectangle in the bar zone ("Khu pha chế" area).
- * Counter inner corner: x = 424, y = 430.
- * Back bar inner edge: x = 540, y = 716.
- * Leaving 2px padding from architectural walls:
- * x = 426, y = 432, width = 112 (426..538), height = 284 (432..716).
+ * Khung khách quầy bar trong hệ toạ độ sơ đồ.
+ *
+ * a Luân 05/12/2026: bỏ hẳn dải "QUẦY BAR" (bản vẽ cũ: x 170..196) khỏi sơ đồ Lễ tân và trả TOÀN
+ * BỘ chỗ đó cho danh sách tên khách. Khung vì thế bắt đầu ngay tại 170 thay vì 200 — rộng thêm
+ * 30 đơn vị (166 → 196, +18%), tên khách đỡ bị cắt. Mép trái vẫn hở 4 đơn vị với dãy ghế 1–14
+ * (tâm x = 156, đường kính 20, nên mép phải ở 166), đúng khoảng hở dải quầy vẫn chừa trước đây.
  */
 export const DEFAULT_BAR_GUEST_LIST_BOUNDS = {
-  x: 200,
+  x: 170,
   y: 340,
-  width: 166,
+  width: 196,
   height: 334,
 } as const
 

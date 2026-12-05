@@ -33,7 +33,6 @@ import {
   FLOOR_W,
   TABLES,
   WAITLIST_MARKER,
-  barCounterPath,
   entrancePath,
   outerWallPath,
   stretchPlanY,
@@ -1337,27 +1336,10 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
               <path key={f.id} d={f.d} fill="var(--floor-fixture)" stroke="var(--border-strong)" strokeWidth={0.8} />
             )
           case "bar-counter":
-            return (
-              <g key={f.id}>
-                <path
-                  d={barCounterPath(stretchY)}
-                  fill="var(--floor-fixture)"
-                  stroke="var(--floor-wall)"
-                  strokeWidth={1.2}
-                  strokeLinejoin="round"
-                />
-                <text
-                  transform={`translate(${f.labelAt!.x} ${stretchPlanY(f.labelAt!.y, stretchY)}) rotate(${f.labelAt!.rotate ?? 0})`}
-                  textAnchor="middle"
-                  fontSize={8}
-                  fontWeight={600}
-                  letterSpacing={2}
-                  fill="var(--text-subtle)"
-                >
-                  QUẦY BAR
-                </text>
-              </g>
-            )
+            // a Luân 05/12/2026: bỏ hẳn dải "QUẦY BAR" khỏi sơ đồ, nhường toàn bộ chỗ đó cho danh
+            // sách tên khách bên phải (xem DEFAULT_BAR_GUEST_LIST_BOUNDS, khung đã nới sang 170).
+            // Dữ liệu fixture vẫn còn vì sơ đồ màn Thanh toán tự vẽ lấy và ở đó không có danh sách.
+            return null
           case "back-bar":
             return (
               <g key={f.id}>
