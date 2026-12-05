@@ -248,20 +248,60 @@ export const COMBINATIONS: CombinationSpec[] = [
   { code: "A6L", displayName: "A6 dài (A6 + A7)", members: ["A6", "A7"], pendingConfirmation: true },
 ]
 
+/**
+ * Neo của phép kéo giãn chiều dọc: viền tường TRÊN. Giãn quanh nó nên mép trên không bao giờ
+ * nhúc nhích, chỉ phần dưới dài ra.
+ */
+export const PLAN_STRETCH_ANCHOR_Y = WALL_BOUNDS.y
+
+/**
+ * Dịch một toạ độ y của bản vẽ theo hệ số kéo giãn dọc `s` (1 = bản vẽ gốc).
+ * Xem `phonePlanFit`: trên máy cao sơ đồ giãn dọc để lấp kín màn hình mà không phải phóng to ngang.
+ */
+export function stretchPlanY(y: number, s = 1): number {
+  return s === 1 ? y : PLAN_STRETCH_ANCHOR_Y + (y - PLAN_STRETCH_ANCHOR_Y) * s
+}
+
+/** Viền tường ngoài, với cửa vào chừa ở đáy. `s` = hệ số kéo giãn dọc. */
+export function outerWallPath(s = 1): string {
+  const bottom = stretchPlanY(704, s)
+  return `M80 ${bottom} H2 V2 H372 V${bottom} H152`
+}
+
+/**
+ * Cửa đôi mở vào trong, cộng nét ngưỡng cửa. Khi giãn dọc, bán kính đứng của cung cửa nhân theo `s`
+ * để cung vẫn khép đúng vào hai mép tường.
+ */
+export function entrancePath(s = 1): string {
+  const b = stretchPlanY(704, s)
+  const t = stretchPlanY(676, s)
+  const ry = 28 * s
+  return (
+    `M88 ${b} V${t} A28 ${ry} 0 0 1 116 ${b} ` +
+    `M144 ${b} V${t} A28 ${ry} 0 0 0 116 ${b} ` +
+    `M116 ${stretchPlanY(706, s)} V${stretchPlanY(710, s)}`
+  )
+}
+
+/** Dải quầy bar (bản vẽ gốc: 170, 340, 26 x 334). */
+export function barCounterPath(s = 1): string {
+  return `M170 ${stretchPlanY(340, s)} H196 V${stretchPlanY(674, s)} H170 Z`
+}
+
 export const FIXTURES: FixtureSpec[] = [
   {
     id: "outer-wall",
     kind: "wall",
     // Mockup frame (2, 2, 370 x 702) with the entrance gap on the bottom wall
     // (x 80..152), matching the notch the mockup draws there.
-    d: "M80 704 H2 V2 H372 V704 H152",
+    d: outerWallPath(),
     estimated: true,
   },
   {
     id: "entrance",
     kind: "entrance",
     // Double door swinging into the room, plus the threshold tick.
-    d: "M88 704 V676 A28 28 0 0 1 116 704 M144 704 V676 A28 28 0 0 0 116 704 M116 706 V710",
+    d: entrancePath(),
     label: "Lối vào",
     labelAt: { x: 116, y: 718 },
     estimated: true,
@@ -270,7 +310,7 @@ export const FIXTURES: FixtureSpec[] = [
     id: "bar-counter",
     kind: "bar-counter",
     // Mockup strip (170, 340, 26 x 334); seats 1-14 to its left, 15-21 above.
-    d: "M170 340 H196 V674 H170 Z",
+    d: barCounterPath(),
     label: "Quầy Bar",
     labelAt: { x: 183, y: 507, rotate: -90 },
     estimated: true,

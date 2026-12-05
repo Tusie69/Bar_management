@@ -45,16 +45,17 @@ export interface BuildBarGuestRowsOptions {
 }
 
 /**
- * Bounds of the free inner rectangle in the bar zone ("Khu pha chế" area).
- * Counter inner corner: x = 424, y = 430.
- * Back bar inner edge: x = 540, y = 716.
- * Leaving 2px padding from architectural walls:
- * x = 426, y = 432, width = 112 (426..538), height = 284 (432..716).
+ * Khung khách quầy bar trong hệ toạ độ sơ đồ.
+ *
+ * a Luân 05/12/2026: bỏ hẳn dải "QUẦY BAR" (bản vẽ cũ: x 170..196) khỏi sơ đồ Lễ tân và trả TOÀN
+ * BỘ chỗ đó cho danh sách tên khách. Khung vì thế bắt đầu ngay tại 170 thay vì 200 — rộng thêm
+ * 30 đơn vị (166 → 196, +18%), tên khách đỡ bị cắt. Mép trái vẫn hở 4 đơn vị với dãy ghế 1–14
+ * (tâm x = 156, đường kính 20, nên mép phải ở 166), đúng khoảng hở dải quầy vẫn chừa trước đây.
  */
 export const DEFAULT_BAR_GUEST_LIST_BOUNDS = {
-  x: 200,
+  x: 170,
   y: 340,
-  width: 166,
+  width: 196,
   height: 334,
 } as const
 
@@ -72,9 +73,16 @@ const MIN_BAR_SEAT_SIZE = 20
 /**
  * Mép dưới (toạ độ sơ đồ) của dãy ghế bar nằm phía trên khung khách quầy bar — tức dãy 15–21.
  * Ghế được vẽ quanh tâm (x, y), nên mép dưới là y + h/2.
+ *
+ * `frameTop` là mép trên của khung danh sách: chỉ xét ghế nằm trên nó. Truyền vào thay vì đọc hằng
+ * số, vì trên điện thoại máy cao bản vẽ đã được kéo giãn dọc nên khung lẫn ghế đều tụt xuống.
  */
-export function barTopSeatRowBottom(tables: readonly TableView[] | undefined | null): number {
-  const { x, y, width } = DEFAULT_BAR_GUEST_LIST_BOUNDS
+export function barTopSeatRowBottom(
+  tables: readonly TableView[] | undefined | null,
+  frameTop: number = DEFAULT_BAR_GUEST_LIST_BOUNDS.y,
+): number {
+  const { x, width } = DEFAULT_BAR_GUEST_LIST_BOUNDS
+  const y = frameTop
   let bottom: number | null = null
   for (const t of tables ?? []) {
     if (t.kind !== "BAR_SEAT") continue

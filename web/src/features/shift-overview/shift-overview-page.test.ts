@@ -221,7 +221,8 @@ describe("ShiftOverviewPage", () => {
     expect(html).toContain("Khu A")
     expect(html).toContain("Khu B")
     expect(html).toContain("Khu C")
-    expect(html).toContain("QUẦY BAR")
+    // a Luân 05/12/2026: dải "QUẦY BAR" bỏ khỏi sơ đồ (ReadOnlyFloorMap dùng chung với Lễ tân).
+    expect(html).not.toContain("QUẦY BAR")
     expect(html).toContain("LỐI VÀO")
     expect(html).not.toContain("so-chip-grid")
     expect(html).not.toContain("so-zones-list")

@@ -403,3 +403,16 @@
 [data-sonner-toast] [data-close-button] {
   pointer-events: auto !important;
 }
+
+/**
+ * a Luân 05/12/2026: "nới rộng cho ra cả màn hình, đỡ chiếm diện tích".
+ *
+ * Bề ngang để nguyên hết màn (lề 18 px đúng mép sơ đồ, đặt ở `mobileOffset` trong app.tsx): bó hẹp
+ * lại thì câu dài bị bẻ xuống 3 dòng và khối CAO hơn, tức chiếm chỗ nhiều hơn chứ không ít đi.
+ * Đệm 16 px của sonner hạ xuống 12/14 px, bớt thêm 8 px chiều cao mỗi thông báo.
+ */
+@media (max-width: 767px) {
+  [data-sonner-toast] {
+    padding: 12px 14px !important;
+  }
+}

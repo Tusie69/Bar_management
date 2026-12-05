@@ -65,8 +65,7 @@ function Root() {
   if (role === "BAR" && portal === "waiter") return <Navigate to={WAITER_HOME_PATH} replace />
   if (role === "BAR" || role === "KITCHEN") return <Navigate to="/chebien" replace />
   if (role === "CASHIER") return page(<CashierShell />)
-  if (role === "RECEPTIONIST" && !receptionistCanOpen(location.pathname))
-    return <Navigate to="/floor" replace />
+  if (role === "RECEPTIONIST" && !receptionistCanOpen(location.pathname)) return <Navigate to="/floor" replace />
   return shouldUseMobileShell(role, mobile) ? page(<MobileApp />) : <AppShell />
 }
 
@@ -102,9 +101,7 @@ function PaymentRouteElement() {
     return (
       <div className="mx-auto max-w-md rounded-2xl border border-border bg-surface-1 p-6 text-center shadow-xs">
         <h1 className="text-lg font-bold">Thu tiền chưa kết nối máy chủ</h1>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">
-          API thanh toán chưa sẵn sàng ở chế độ hiện tại.
-        </p>
+        <p className="mt-1 text-sm text-[var(--text-muted)]">API thanh toán chưa sẵn sàng ở chế độ hiện tại.</p>
       </div>
     )
   }
@@ -162,6 +159,7 @@ function GlobalLayer() {
 }
 
 function AppToaster() {
+  const isPhone = useIsMobile()
   const [onPayment, setOnPayment] = useState(() => {
     if (typeof window === "undefined") return false
     const p = window.location.pathname
@@ -181,7 +179,17 @@ function AppToaster() {
     <Toaster
       position={onPayment ? "top-right" : "top-center"}
       richColors={false}
-      closeButton
+      /**
+       * a Luân 05/12/2026 — thông báo trên điện thoại:
+       * - Bỏ nút đóng: sonner vẽ nó LỌT RA NGOÀI mép thẻ (thẻ ở 16,16 mà nút ở 9.7,9.7) thành một
+       *   vòng tròn lơ lửng ở góc màn, lại chỉ 20 px (dưới chuẩn chạm 24). Thông báo tự tắt sau
+       *   3 giây và vuốt là mất, nên nút này vốn đã thừa. Màn to vẫn giữ nút.
+       * - `mobileOffset`: chừa vùng an toàn tai thỏ/Dynamic Island (trước đây top cứng 16 px nên
+       *   trên iPhone 16 thông báo chui xuống dưới đảo), và lề hai bên 18 px cho khớp đúng mép sơ
+       *   đồ (quy định 3 mm của a Hưng) thay vì 16 px lệch 2 px.
+       */
+      closeButton={!isPhone}
+      mobileOffset={{ top: "calc(env(safe-area-inset-top) + 8px)", left: "18px", right: "18px" }}
       visibleToasts={3}
       duration={3000}
     />

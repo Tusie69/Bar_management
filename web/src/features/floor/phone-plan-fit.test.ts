@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { WALL_BOUNDS } from "@/domain/venue-layout"
+import { stretchPlanY, WALL_BOUNDS } from "@/domain/venue-layout"
 import { PHONE_EDGE_PX, phonePlanFit, planUiScale } from "./phone-plan-fit"
 
 // Mép dưới chữ "Lối vào": nhãn y = 718, + 1,5 đơn vị.
@@ -10,7 +10,8 @@ function edges(w: number, h: number) {
   const left = f.x + WALL_BOUNDS.x * f.k
   const right = w - (f.x + (WALL_BOUNDS.x + WALL_BOUNDS.w) * f.k)
   const top = f.y + WALL_BOUNDS.y * f.k
-  const bottom = h - (f.y + PLAN_BOTTOM * f.k)
+  // Đáy sơ đồ = mép dưới chữ "Lối vào" SAU KHI bản vẽ đã giãn dọc.
+  const bottom = h - (f.y + stretchPlanY(PLAN_BOTTOM, f.stretchY) * f.k)
   return { ...f, left, right, top, bottom }
 }
 
@@ -20,13 +21,36 @@ describe("phonePlanFit — a Hưng chốt 05/12/2026", () => {
     { w: 412, h: 780 },
     { w: 430, h: 932 },
     { w: 360, h: 740 },
-  ])("máy cao $w×$h: trái/phải và đáy đúng 18 px, phần dư dồn lên trên", ({ w, h }) => {
+  ])("máy cao $w×$h: PO 05/12/2026 — kín cả bốn mép đúng 18 px, bản vẽ giãn dọc cho vừa", ({ w, h }) => {
     const e = edges(w, h)
     expect(e.tall).toBe(true)
     expect(e.left).toBeCloseTo(PHONE_EDGE_PX, 6)
     expect(e.right).toBeCloseTo(PHONE_EDGE_PX, 6)
+    // Trên lẫn dưới đều đúng 18 px: không còn mảng trống ở đầu hay ở đáy màn hình.
+    expect(e.top).toBeCloseTo(PHONE_EDGE_PX, 6)
     expect(e.bottom).toBeCloseTo(PHONE_EDGE_PX, 6)
-    expect(e.top).toBeGreaterThanOrEqual(PHONE_EDGE_PX - 1e-6)
+    // Bề NGANG vẫn khớp đúng theo k; chỉ chiều dọc nhân thêm.
+    expect(e.k).toBeCloseTo((w - PHONE_EDGE_PX * 2) / WALL_BOUNDS.w, 6)
+    expect(e.stretchY).toBeGreaterThan(1)
+  })
+
+  it("máy cao 393×852: giãn đúng phần thiếu, không hơn không kém", () => {
+    const e = edges(393, 852)
+    const kWidth = (393 - PHONE_EDGE_PX * 2) / WALL_BOUNDS.w
+    const kHeight = (852 - PHONE_EDGE_PX * 2) / (PLAN_BOTTOM - WALL_BOUNDS.y)
+    expect(e.stretchY).toBeCloseTo(kHeight / kWidth, 6)
+    // iPhone 16 cần giãn khoảng 17,9%: bàn cao 34 đơn vị thành ~40.
+    expect(e.stretchY).toBeGreaterThan(1.17)
+    expect(e.stretchY).toBeLessThan(1.19)
+    // Chiều cao bản vẽ sau khi giãn, nhân k, đúng bằng màn hình trừ hai lề 18 px.
+    expect((stretchPlanY(PLAN_BOTTOM, e.stretchY) - WALL_BOUNDS.y) * e.k).toBeCloseTo(852 - PHONE_EDGE_PX * 2, 6)
+  })
+
+  it("giãn dọc neo ở viền tường trên: mép trên không nhúc nhích", () => {
+    expect(stretchPlanY(WALL_BOUNDS.y, 1.3)).toBe(WALL_BOUNDS.y)
+    expect(stretchPlanY(704, 1)).toBe(704)
+    // Khoảng cách tới neo nhân đúng hệ số.
+    expect(stretchPlanY(704, 2)).toBeCloseTo(WALL_BOUNDS.y + (704 - WALL_BOUNDS.y) * 2, 6)
   })
 
   it.each([
@@ -36,6 +60,8 @@ describe("phonePlanFit — a Hưng chốt 05/12/2026", () => {
   ])("máy thấp $w×$h: trên/dưới đúng 18 px, căn giữa ngang, không phải vuốt", ({ w, h }) => {
     const e = edges(w, h)
     expect(e.tall).toBe(false)
+    // Máy thấp không dư chiều dọc: bản vẽ giữ nguyên như bản gốc.
+    expect(e.stretchY).toBe(1)
     expect(e.top).toBeCloseTo(PHONE_EDGE_PX, 6)
     expect(e.bottom).toBeCloseTo(PHONE_EDGE_PX, 6)
     expect(e.left).toBeCloseTo(e.right, 6)
