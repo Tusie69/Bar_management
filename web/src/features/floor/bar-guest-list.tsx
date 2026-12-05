@@ -13,10 +13,11 @@
  * - Configurable empty state ("title-only" or "hidden").
  */
 
-import { barGuestListPixelScale } from "./phone-plan-fit"
-import { Users } from "lucide-react"
+import { barGuestListPixelScale, planUiScale } from "./phone-plan-fit"
+import { Maximize2, Users } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react"
 import { STATE_META } from "@/components/status-meta"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { FloorGroup, FloorTableState, TableView } from "@/domain/models"
 import { cn } from "@/lib/utils"
 import {
@@ -35,10 +36,18 @@ import {
  * vào DOM thì chiều cao được đo thật bằng ResizeObserver, nên tên khách dài
  * xuống hai dòng cũng không bị cắt.
  */
-// tiêu đề: py-1.5 (12) + 12px * 1.3 + viền dưới 1
+// tiêu đề: đã bỏ khỏi màn hình (05/12/2026), chỉ còn cho trình đọc màn hình
 const HEADER_PIXEL_HEIGHT = 0
-// một dòng khách tương tác tối thiểu 45px (bảo đảm >= 44 CSS px sau counter-scale SVG), gồm cụm mã ghế/số khách/giờ và tên khách wrap đầy đủ
-const ROW_BASE_PIXEL_HEIGHT = 45
+/**
+ * a Luân 05/12/2026: MỘT dòng cho mỗi khách — mã ghế, số khách, giờ, tên khách và ký hiệu nằm
+ * cùng hàng, tên dài thì cắt bớt. Khung vì thế chỉ cao bằng số khách, chiếm ít sơ đồ nhất có thể.
+ *
+ * 26px là chiều cao một dòng trong hệ pixel của danh sách. Danh sách co theo sơ đồ (thấp nhất 75%),
+ * nên trên máy nhỏ con số này được nhân lên để dòng trên MÀN HÌNH THẬT không bao giờ thấp hơn
+ * `ROW_MIN_SCREEN_PX` — ngưỡng 24x24 của WCAG 2.5.8.
+ */
+const ROW_BASE_PIXEL_HEIGHT = 26
+const ROW_MIN_SCREEN_PX = 24
 // divide-y giữa hai dòng
 const ROW_DIVIDER_PIXEL_HEIGHT = 1
 
@@ -87,6 +96,182 @@ export interface BarGuestListProps {
   "data-testid"?: string
 }
 
+/**
+ * Một dòng khách trong danh sách quầy bar.
+ *
+ * `variant`:
+ * - "compact" (mặc định): dòng nằm trên sơ đồ, gói gọn trong một hàng, tên dài bị cắt bớt.
+ * - "full": dòng trong cửa sổ "xem tất cả", rộng rãi, tên hiện đủ không cắt.
+ */
+function BarGuestRowItem({
+  row,
+  readOnly,
+  hideGuestNames,
+  onRowClick,
+  minHeight,
+  paddingRight,
+  variant = "compact",
+}: {
+  row: BarGuestRow
+  readOnly: boolean
+  hideGuestNames: boolean
+  onRowClick?: (row: BarGuestRow) => void
+  minHeight: number
+  paddingRight?: number
+  variant?: "compact" | "full"
+}): ReactElement {
+  const meta = STATE_META[row.state] ?? STATE_META.free
+  const statusColor = meta.color
+  const statusLabel = meta.label
+  const statusShort = meta.short
+  const full = variant === "full"
+
+  // Collect active metadata icons in standard priority order
+  const activeIcons: { key: string; emoji: string; label: string }[] = []
+  if (row.icons.cake) activeIcons.push({ key: "cake", emoji: "🎂", label: "Sinh nhật" })
+  if (row.icons.vip) activeIcons.push({ key: "vip", emoji: "⭐", label: "VIP" })
+  if (row.icons.returning) activeIcons.push({ key: "returning", emoji: "O", label: "Đã từng đặt bàn" })
+  if (row.icons.newGuest) activeIcons.push({ key: "newGuest", emoji: "N", label: "Chưa từng đặt bàn" })
+  if (row.icons.pin) activeIcons.push({ key: "pin", emoji: "📌", label: "Chỉ định" })
+
+  // Cửa sổ "xem tất cả" rộng rãi nên hiện đủ ký hiệu; dòng trên sơ đồ chỉ hiện 2 + (+N).
+  const maxVisibleIcons = full ? activeIcons.length : 2
+  const visibleIcons = activeIcons.slice(0, maxVisibleIcons)
+  const overflowIcons = activeIcons.slice(maxVisibleIcons)
+  const overflowCount = overflowIcons.length
+  const overflowLabels = overflowIcons.map((i) => i.label).join(", ")
+  const allIconLabels = activeIcons.map((i) => i.label).join(", ")
+
+  const displayGuestName = hideGuestNames || (readOnly && isPhoneLikeGuestName(row.guestName)) ? "" : row.guestName
+  const displayPhoneLast3 = displayGuestName ? row.phoneLast3 : null
+  const rowAriaLabel = [
+    row.seatsLabel,
+    row.time ? `lúc ${row.time}` : row.seatedTime ? `vào lúc ${row.seatedTime}` : "",
+    `${row.partySize} khách`,
+    displayGuestName,
+    displayPhoneLast3 ? `đuôi số ${displayPhoneLast3}` : "",
+    allIconLabels,
+    `Trạng thái: ${statusLabel}`,
+  ]
+    .filter(Boolean)
+    .join(", ")
+
+  const rowBody = (
+    <>
+      {/* a Luân 05/12/2026: TẤT CẢ trên một hàng — chấm trạng thái, mã ghế, số khách, giờ, tên khách
+          rồi ký hiệu. Chỉ tên khách được co và cắt bớt, phần còn lại luôn đọc được đủ. */}
+      <div className="flex w-full min-w-0 flex-nowrap items-center gap-x-1">
+        <span
+          className="inline-block size-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: statusColor }}
+          aria-hidden="true"
+        />
+        <span className="shrink-0 text-xs leading-[1.25] font-semibold tracking-tight whitespace-nowrap text-foreground">
+          {row.seatsLabel}
+        </span>
+        <span className="tnum inline-flex shrink-0 items-center gap-0.5 text-xs leading-[1.25] text-muted-foreground">
+          <Users className="size-3 opacity-70" aria-hidden="true" />
+          {row.partySize}
+        </span>
+        {row.time || row.seatedTime ? (
+          <span className="tnum shrink-0 text-xs leading-[1.25] whitespace-nowrap text-muted-foreground">
+            {row.time ?? `vào ${row.seatedTime}`}
+          </span>
+        ) : null}
+        {displayGuestName ? (
+          <span
+            className={cn(
+              "min-w-0 flex-1 text-xs leading-[1.25] font-medium text-foreground",
+              full ? "[overflow-wrap:anywhere] break-words" : "truncate",
+            )}
+            title={displayGuestName}
+          >
+            {displayGuestName}
+            {displayPhoneLast3 ? (
+              <span className="tnum ml-1 font-normal text-muted-foreground">{`••• ${displayPhoneLast3}`}</span>
+            ) : null}
+          </span>
+        ) : null}
+        {activeIcons.length > 0 ? (
+          <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 pl-1 text-xs leading-none">
+            {visibleIcons.map((icon) =>
+              icon.key === "returning" || icon.key === "newGuest" ? (
+                // a Luân 05/12/2026: chữ O / N đơn giản, không làm thành icon.
+                <span
+                  key={icon.key}
+                  title={icon.label}
+                  aria-label={icon.label}
+                  data-icon={icon.key}
+                  className="text-xs leading-none font-extrabold text-foreground"
+                >
+                  {icon.key === "returning" ? "O" : "N"}
+                </span>
+              ) : (
+                <span key={icon.key} title={icon.label} aria-label={icon.label}>
+                  {icon.emoji}
+                </span>
+              ),
+            )}
+            {overflowCount > 0 ? (
+              <span
+                title={overflowLabels}
+                aria-label={`và ${overflowCount} mục khác: ${overflowLabels}`}
+                className="text-xs font-semibold text-muted-foreground/80 select-none"
+              >
+                {`+${overflowCount}`}
+              </span>
+            ) : null}
+            {overflowIcons.length > 0 ? (
+              <span className="sr-only">
+                {overflowIcons.map((icon) => (
+                  <span key={icon.key} title={icon.label} aria-label={icon.label}>
+                    {icon.emoji}
+                  </span>
+                ))}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
+      </div>
+      <span className="sr-only">{` (${statusShort})`}</span>
+    </>
+  )
+
+  const boxStyle: CSSProperties = {
+    minHeight: `${minHeight}px`,
+    paddingRight: paddingRight ? `${paddingRight}px` : undefined,
+  }
+
+  return (
+    <li role="listitem" className="min-w-0 overflow-hidden rounded-none text-xs leading-[1.25]">
+      {readOnly ? (
+        <div
+          aria-label={rowAriaLabel}
+          data-bar-guest-row=""
+          style={boxStyle}
+          className="flex w-full min-w-0 cursor-default flex-col items-stretch justify-center overflow-hidden rounded-none px-1 py-0.5 text-left"
+        >
+          {rowBody}
+        </div>
+      ) : (
+        <button
+          type="button"
+          data-bar-guest-row=""
+          onClick={() => onRowClick?.(row)}
+          aria-label={rowAriaLabel}
+          style={boxStyle}
+          className={cn(
+            "flex w-full min-w-0 flex-col items-stretch justify-center overflow-hidden rounded-none px-1 py-0.5 text-left transition-colors focus-visible:bg-surface-2 focus-visible:ring-1 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset",
+            onRowClick ? "cursor-pointer hover:bg-surface-2/80" : "cursor-default hover:bg-surface-2/40",
+          )}
+        >
+          {rowBody}
+        </button>
+      )}
+    </li>
+  )
+}
+
 export function BarGuestList({
   tables,
   states,
@@ -129,6 +314,8 @@ export function BarGuestList({
   const bodyRef = useRef<HTMLUListElement>(null)
   /** Chiều cao thật của nội dung (pixel màn hình), đo sau khi đã vẽ. */
   const [measuredPixelHeight, setMeasuredPixelHeight] = useState<number | null>(null)
+  /** a Luân 05/12/2026: nút phóng to mở cửa sổ xem TOÀN BỘ danh sách, không phải cuộn trong khung nhỏ. */
+  const [expanded, setExpanded] = useState(false)
 
   const shouldMeasure = fitToRows && as === "svg" && rows.length > 0
 
@@ -192,6 +379,19 @@ export function BarGuestList({
   const scale = barGuestListPixelScale(mapScale)
   const isSvg = as === "svg"
 
+  /**
+   * Danh sách co theo sơ đồ: 1 pixel ở đây hiện ra `uiScale` pixel thật trên màn hình. Nên muốn một
+   * dòng (hay nút phóng to) không nhỏ hơn 24px THẬT thì ở đây phải đặt 24 / uiScale.
+   */
+  const uiScale = planUiScale(mapScale)
+  const rowMinPixelHeight = Math.max(ROW_BASE_PIXEL_HEIGHT, Math.ceil(ROW_MIN_SCREEN_PX / uiScale))
+  const expandSizePx = Math.ceil(ROW_MIN_SCREEN_PX / uiScale)
+  /**
+   * Bản đồ readOnly (Admin) theo hợp đồng là một bức ảnh tĩnh: không một nút bấm nào. Nên ở đó
+   * không có nút phóng to — xem `ReadOnlyFloorMap` trong floor-canvas.test.ts.
+   */
+  const canExpand = rows.length > 0 && !readOnly
+
   // Chiều cao vừa đủ số dòng, tính bằng pixel màn hình thật rồi mới đổi về đơn
   // vị sơ đồ. Mỗi hàng tương tác cao tối thiểu 45px (>= 44 CSS px sau scale); sau khi gắn vào DOM,
   // ResizeObserver đo chiều cao thực tế nếu tên khách wrap nhiều dòng.
@@ -199,16 +399,13 @@ export function BarGuestList({
    * Feedback 05/12/2026 (a Hưng): khung bám ngay dưới dãy ghế 15–21, cách ~2 mm (thay cho cách
    * căn giữa vùng trống ngày 04/12 làm khung trôi xuống giữa quầy). Đáy vùng trống giữ nguyên.
    */
-  const anchoredTop =
-    fitToRows && isSvg ? Math.max(y, barTopSeatRowBottom(tables) + BAR_GUEST_LIST_GAP_PX / scale) : y
+  const anchoredTop = fitToRows && isSvg ? Math.max(y, barTopSeatRowBottom(tables) + BAR_GUEST_LIST_GAP_PX / scale) : y
   const availableHeight = Math.max(0, height - (anchoredTop - y))
   const estimatedPixelHeight =
-    HEADER_PIXEL_HEIGHT + rows.length * ROW_BASE_PIXEL_HEIGHT + Math.max(0, rows.length - 1) * ROW_DIVIDER_PIXEL_HEIGHT
+    HEADER_PIXEL_HEIGHT + rows.length * rowMinPixelHeight + Math.max(0, rows.length - 1) * ROW_DIVIDER_PIXEL_HEIGHT
   const contentPixelHeight = measuredPixelHeight ?? estimatedPixelHeight
   const effectiveHeight =
-    fitToRows && rows.length > 0 && isSvg
-      ? Math.min(availableHeight, Math.ceil(contentPixelHeight / scale))
-      : height
+    fitToRows && rows.length > 0 && isSvg ? Math.min(availableHeight, Math.ceil(contentPixelHeight / scale)) : height
   const effectiveY = anchoredTop
 
   // In SVG mode, the inner content dimensions are in real screen pixels:
@@ -233,7 +430,7 @@ export function BarGuestList({
       data-testid={testId}
       style={containerStyle}
       className={cn(
-        "pointer-events-auto flex flex-col overflow-hidden rounded-lg border border-border bg-surface-1/95 text-card-foreground shadow-xs select-none",
+        "pointer-events-auto relative flex flex-col overflow-hidden rounded-lg border border-border bg-surface-1/95 text-card-foreground shadow-xs select-none",
         className,
       )}
       onPointerDown={(e) => e.stopPropagation()}
@@ -250,6 +447,23 @@ export function BarGuestList({
       <div ref={headerRef} className="sr-only">
         {title}
       </div>
+
+      {/* a Luân 05/12/2026: nút phóng to nằm ĐÈ lên góc trên phải khung, không thêm một dòng tiêu đề
+          nào, nên khung vẫn chỉ cao bằng số khách. Dòng đầu được chừa lề phải đúng bằng nút. */}
+      {canExpand ? (
+        <button
+          type="button"
+          data-testid={`${testId}-expand`}
+          data-bar-guest-expand=""
+          onClick={() => setExpanded(true)}
+          aria-label={`Phóng to: xem toàn bộ ${rows.length} khách quầy bar`}
+          title="Xem toàn bộ danh sách"
+          style={{ width: `${expandSizePx}px`, height: `${expandSizePx}px` }}
+          className="absolute top-0 right-0 z-10 grid place-items-center rounded-bl-md border-b border-l border-border/70 bg-surface-1 text-muted-foreground shadow-xs hover:bg-surface-2 hover:text-foreground focus-visible:ring-1 focus-visible:ring-primary focus-visible:outline-none"
+        >
+          <Maximize2 className="size-3" aria-hidden />
+        </button>
+      ) : null}
 
       {/* Guest list with internal scroll */}
       <div
@@ -272,155 +486,59 @@ export function BarGuestList({
             aria-label="Danh sách khách quầy bar"
             className="divide-y divide-border-subtle/80"
           >
-            {rows.map((row) => {
-              const meta = STATE_META[row.state] ?? STATE_META.free
-              const statusColor = meta.color
-              const statusLabel = meta.label
-              const statusShort = meta.short
-
-              // Collect active metadata icons in standard priority order
-              const activeIcons: { key: string; emoji: string; label: string }[] = []
-              if (row.icons.cake) activeIcons.push({ key: "cake", emoji: "🎂", label: "Sinh nhật" })
-              if (row.icons.vip) activeIcons.push({ key: "vip", emoji: "⭐", label: "VIP" })
-              if (row.icons.returning) activeIcons.push({ key: "returning", emoji: "O", label: "Đã từng đặt bàn" })
-              if (row.icons.newGuest) activeIcons.push({ key: "newGuest", emoji: "N", label: "Chưa từng đặt bàn" })
-              if (row.icons.pin) activeIcons.push({ key: "pin", emoji: "📌", label: "Chỉ định" })
-
-              // Display at most 2 icons + (+N) marker; full list in accessible label
-              const maxVisibleIcons = 2
-              const visibleIcons = activeIcons.slice(0, maxVisibleIcons)
-              const overflowIcons = activeIcons.slice(maxVisibleIcons)
-              const overflowCount = overflowIcons.length
-              const overflowLabels = overflowIcons.map((i) => i.label).join(", ")
-              const allIconLabels = activeIcons.map((i) => i.label).join(", ")
-
-              const displayGuestName =
-                hideGuestNames || (readOnly && isPhoneLikeGuestName(row.guestName)) ? "" : row.guestName
-              const displayPhoneLast3 = displayGuestName ? row.phoneLast3 : null
-              const rowAriaLabel = [
-                row.seatsLabel,
-                row.time ? `lúc ${row.time}` : row.seatedTime ? `vào lúc ${row.seatedTime}` : "",
-                `${row.partySize} khách`,
-                displayGuestName,
-                displayPhoneLast3 ? `đuôi số ${displayPhoneLast3}` : "",
-                allIconLabels,
-                `Trạng thái: ${statusLabel}`,
-              ]
-                .filter(Boolean)
-                .join(", ")
-
-              const rowBody = (
-                <>
-                  <div className="flex w-full min-w-0 flex-nowrap items-center gap-x-1">
-                    <span className="inline-flex max-w-full min-w-0 items-center gap-1">
-                      <span
-                        className="inline-block size-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: statusColor }}
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 text-xs leading-[1.25] font-semibold tracking-tight break-words text-foreground">
-                        {row.seatsLabel}
-                      </span>
-                    </span>
-                    <span className="tnum inline-flex shrink-0 items-center gap-0.5 text-xs leading-[1.25] text-muted-foreground">
-                      <Users className="size-3 opacity-70" aria-hidden="true" />
-                      {row.partySize}
-                    </span>
-                    {row.time || row.seatedTime ? (
-                      <span className="tnum shrink-0 text-xs leading-[1.25] text-muted-foreground">
-                        {row.time ?? `vào ${row.seatedTime}`}
-                      </span>
-                    ) : null}
-                    {activeIcons.length > 0 ? (
-                      <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-xs leading-none">
-                        {visibleIcons.map((icon) =>
-                          icon.key === "returning" || icon.key === "newGuest" ? (
-                            // a Luân 05/12/2026: chữ O / N đơn giản, không làm thành icon.
-                            <span
-                              key={icon.key}
-                              title={icon.label}
-                              aria-label={icon.label}
-                              data-icon={icon.key}
-                              className="text-xs leading-none font-extrabold text-foreground"
-                            >
-                              {icon.key === "returning" ? "O" : "N"}
-                            </span>
-                          ) : (
-                            <span key={icon.key} title={icon.label} aria-label={icon.label}>
-                              {icon.emoji}
-                            </span>
-                          ),
-                        )}
-                        {overflowCount > 0 ? (
-                          <span
-                            title={overflowLabels}
-                            aria-label={`và ${overflowCount} mục khác: ${overflowLabels}`}
-                            className="text-xs font-semibold text-muted-foreground/80 select-none"
-                          >
-                            {`+${overflowCount}`}
-                          </span>
-                        ) : null}
-                        {overflowIcons.length > 0 ? (
-                          <span className="sr-only">
-                            {overflowIcons.map((icon) => (
-                              <span key={icon.key} title={icon.label} aria-label={icon.label}>
-                                {icon.emoji}
-                              </span>
-                            ))}
-                          </span>
-                        ) : null}
-                      </span>
-                    ) : null}
-                  </div>
-                  {displayGuestName ? (
-                    <span
-                      className="block w-full min-w-0 text-xs leading-[1.25] font-medium [overflow-wrap:anywhere] break-words text-foreground"
-                      title={displayGuestName}
-                    >
-                      {displayGuestName}
-                      {displayPhoneLast3 ? (
-                        <span className="tnum ml-1 font-normal text-muted-foreground">{`••• ${displayPhoneLast3}`}</span>
-                      ) : null}
-                    </span>
-                  ) : null}
-                  <span className="sr-only">{` (${statusShort})`}</span>
-                </>
-              )
-
-              return (
-                <li
-                  key={row.bookingKey}
-                  role="listitem"
-                  className="min-w-0 overflow-hidden rounded-none text-xs leading-[1.25]"
-                >
-                  {readOnly ? (
-                    <div
-                      aria-label={rowAriaLabel}
-                      data-bar-guest-row=""
-                      className="flex min-h-[26px] w-full min-w-0 cursor-default flex-col items-stretch overflow-hidden rounded-none px-1.5 py-1 text-left"
-                    >
-                      {rowBody}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      data-bar-guest-row=""
-                      onClick={() => onRowClick?.(row)}
-                      aria-label={rowAriaLabel}
-                      className={cn(
-                        "flex min-h-[45px] w-full min-w-0 flex-col items-stretch justify-center overflow-hidden rounded-none px-1 py-1 text-left transition-colors focus-visible:bg-surface-2 focus-visible:ring-1 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset",
-                        onRowClick ? "cursor-pointer hover:bg-surface-2/80" : "cursor-default hover:bg-surface-2/40",
-                      )}
-                    >
-                      {rowBody}
-                    </button>
-                  )}
-                </li>
-              )
-            })}
+            {rows.map((row, index) => (
+              <BarGuestRowItem
+                key={row.bookingKey}
+                row={row}
+                readOnly={readOnly}
+                hideGuestNames={hideGuestNames}
+                onRowClick={onRowClick}
+                minHeight={rowMinPixelHeight}
+                // Dòng đầu chừa chỗ cho nút phóng to ở góc trên phải, nên nút không đè lên ký hiệu.
+                paddingRight={index === 0 && canExpand ? expandSizePx : undefined}
+              />
+            ))}
           </ul>
         )}
       </div>
+
+      {/* Cửa sổ "xem toàn bộ": cùng một dòng cho mỗi khách nhưng rộng rãi, tên hiện đủ không cắt,
+          đủ chỗ cho mọi ký hiệu. Radix đưa cửa sổ ra ngoài <foreignObject> nên nó KHÔNG bị co
+          theo sơ đồ — chữ luôn ở cỡ thật. */}
+      <Dialog open={expanded} onOpenChange={setExpanded}>
+        <DialogContent className="max-h-[85vh] gap-2 sm:max-w-[520px]" data-testid={`${testId}-dialog`}>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>
+              {rows.length > 0 ? `${rows.length} khách đang ở quầy bar` : "Chưa có khách"}
+            </DialogDescription>
+          </DialogHeader>
+          <ul
+            role="list"
+            aria-label={`Toàn bộ ${ariaLabel}`}
+            className="-mx-1 max-h-[65vh] divide-y divide-border-subtle/80 overflow-y-auto overscroll-contain"
+          >
+            {rows.map((row) => (
+              <BarGuestRowItem
+                key={row.bookingKey}
+                row={row}
+                readOnly={readOnly}
+                hideGuestNames={hideGuestNames}
+                onRowClick={
+                  onRowClick
+                    ? (picked) => {
+                        setExpanded(false)
+                        onRowClick(picked)
+                      }
+                    : undefined
+                }
+                minHeight={44}
+                variant="full"
+              />
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 

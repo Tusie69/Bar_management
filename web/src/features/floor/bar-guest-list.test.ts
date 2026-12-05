@@ -94,7 +94,7 @@ describe("BarGuestList presentational component", () => {
     expect(html).toContain("Bar5, 17")
   })
 
-  it("cho phép tên khách dài xuống dòng đầy đủ, không cắt chữ và vẫn có tooltip", () => {
+  it("a Luân 05/12/2026: tên khách dài cắt bớt trên MỘT dòng, vẫn xem đủ qua tooltip; cửa sổ phóng to thì hiện đủ", () => {
     const longName = "Nguyễn Thị Hoàng Oanh"
     const rows = [makeSampleRow({ guestName: longName })]
 
@@ -102,20 +102,48 @@ describe("BarGuestList presentational component", () => {
     expect(html).toContain(`title="${longName}"`)
     expect(html).toContain(longName)
     expect(html).not.toContain("line-clamp-2")
-    expect(html).not.toContain("truncate")
-    expect(html).toContain("break-words")
+    // Một dòng cho mỗi khách: tên co lại và cắt bớt thay vì đẩy khung cao thêm.
+    expect(html).toContain("truncate")
+    expect(html).toContain("flex-nowrap")
   })
 
-  it("đặt min-h-[45px] (>= 44px) cho dòng tương tác nhưng giữ nguyên dòng readOnly tĩnh", () => {
+  it("a Luân 05/12/2026: mỗi khách đúng một dòng cao tối thiểu 26px, và không dưới 24px thật khi sơ đồ co 75%", () => {
     const interactive = renderToString(createElement(BarGuestList, { rows: [makeSampleRow()], as: "html" }))
-    expect(interactive).toContain("<button")
-    expect(interactive).toContain("min-h-[45px]")
+    expect(interactive).toMatch(/<button[^>]*data-bar-guest-row/)
+    expect(interactive).toContain("min-height:26px")
+    expect(interactive).not.toContain("min-h-[45px]")
 
+    // readOnly: dòng khách là <div> tĩnh. (Nút phóng to vẫn là <button> — xem được thì không sửa gì.)
     const staticHtml = renderToString(
       createElement(BarGuestList, { rows: [makeSampleRow()], as: "html", readOnly: true }),
     )
-    expect(staticHtml).not.toContain("<button")
-    expect(staticHtml).toContain("min-h-[26px]")
+    expect(staticHtml).not.toMatch(/<button[^>]*data-bar-guest-row/)
+    expect(staticHtml).toContain("min-height:26px")
+
+    // Máy thấp: sơ đồ co còn 75%, nên dòng phải cao lên để trên màn hình thật vẫn >= 24px.
+    const smallest = 0.75 * (357 / 370)
+    const scaled = renderToString(
+      createElement(BarGuestList, { rows: [makeSampleRow()], as: "svg", mapScale: smallest }),
+    )
+    const minHeight = Number(/min-height:(\d+)px/.exec(scaled)?.[1])
+    expect(minHeight).toBe(32)
+    expect(minHeight * 0.75).toBeGreaterThanOrEqual(24)
+  })
+
+  it("a Luân 05/12/2026: có nút phóng to mở cửa sổ xem toàn bộ danh sách, và khung không có khách thì không có nút", () => {
+    const html = renderToString(createElement(BarGuestList, { rows: [makeSampleRow()], as: "html" }))
+    expect(html).toContain('data-testid="bar-guest-list-expand"')
+    expect(html).toContain('aria-label="Phóng to: xem toàn bộ 1 khách quầy bar"')
+
+    const empty = renderToString(createElement(BarGuestList, { rows: [], as: "html" }))
+    expect(empty).not.toContain('data-testid="bar-guest-list-expand"')
+
+    // Bản đồ readOnly (Admin) là ảnh tĩnh, không một nút nào — kể cả nút phóng to.
+    const readOnlyHtml = renderToString(
+      createElement(BarGuestList, { rows: [makeSampleRow()], as: "html", readOnly: true }),
+    )
+    expect(readOnlyHtml).not.toContain('data-testid="bar-guest-list-expand"')
+    expect(readOnlyHtml).not.toContain("<button")
   })
 
   it("renders walk-in without a name and contains no phone number", () => {
@@ -126,7 +154,7 @@ describe("BarGuestList presentational component", () => {
     expect(html).not.toMatch(/090\d+/)
   })
 
-  it("a Luân 05/12/2026: không còn dòng tiêu đề \"Khách quầy bar\" trên màn hình (chỉ cho trình đọc màn hình)", () => {
+  it('a Luân 05/12/2026: không còn dòng tiêu đề "Khách quầy bar" trên màn hình (chỉ cho trình đọc màn hình)', () => {
     const html = renderToString(createElement(BarGuestList, { rows: [makeSampleRow()], as: "html" }))
     expect(html).toMatch(/class="sr-only">Khách quầy bar</)
     expect(html).not.toMatch(/font-semibold[^"]*"[^>]*>Khách quầy bar</)
