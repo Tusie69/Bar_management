@@ -316,6 +316,83 @@ describe("HTTP catalog cache", () => {
     expect(second).toEqual(first)
   })
 
+  it("Lỗi 05/12: đọc được phiên có arrivalTime là chuỗi ISO (sơ đồ và kiểm tra bàn không vỡ)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(input)
+        if (url.pathname.endsWith("/tables/catalog")) return json(catalog)
+        if (url.pathname.endsWith("/bookings/sources")) return json({ sources: [{ code: "HOTLINE", name: "Hotline" }] })
+        if (url.pathname.endsWith("/tables")) {
+          return json({
+            ...emptyProjection(url.searchParams.get("date"), [
+              {
+                tableId: 1,
+                tableCode: "A1",
+                catalogStatus: "ACTIVE",
+                isSpare: false,
+                displayState: "BOOKED",
+                arrivalPhase: "BOOKED",
+                arrivalTime: "2026-10-28T15:00:00.000Z",
+                minutesLate: 0,
+                claim: {
+                  kind: "RESERVATION",
+                  reservationId: 11,
+                  visitId: null,
+                  waitlistEntryId: null,
+                  holdId: 41,
+                  guestName: "Khách C5",
+                  phoneLast3: "678",
+                  partySize: 2,
+                  turnNo: null,
+                  flags: [],
+                  groupId: null,
+                  groupDisplayCode: null,
+                  groupMemberTableIds: [],
+                  startsAt: "2026-10-28T15:00:00.000Z",
+                  deadlineAt: null,
+                  holdOverdue: false,
+                  paid: false,
+                  origin: null,
+                  sourceCode: "HOTLINE",
+                  version: 1,
+                  sessionNo: 1,
+                },
+                sessions: [
+                  {
+                    sessionNo: 1,
+                    kind: "RESERVATION",
+                    displayState: "BOOKED",
+                    arrivalPhase: "BOOKED",
+                    guestName: "Khách C5",
+                    partySize: 2,
+                    // Đúng như máy chủ gửi qua JSON: chuỗi, không phải Date.
+                    arrivalTime: "2026-10-28T15:00:00.000Z",
+                    reservationId: 11,
+                    visitId: null,
+                    holdId: 41,
+                    version: 1,
+                  },
+                ],
+                groupId: null,
+                groupDisplayCode: null,
+                groupMemberTableIds: [],
+                staleFromPreviousDay: false,
+              },
+            ]),
+            serverNow: "2026-10-28T13:00:00.000Z",
+            changeSeq: "5",
+          })
+        }
+        return new Response(null, { status: 404 })
+      }),
+    )
+    const api = createHttpApi(new HttpClient("http://api.test"), 1)
+    const floor = await api.getFloorState(new Date("2026-10-28T13:00:00Z"), "2026-10-28")
+    expect(floor.tables[0]?.state).toBe("reserved")
+    expect(floor.tables[0]?.sessions?.[0]?.arrivalAt).toEqual(new Date("2026-10-28T15:00:00.000Z"))
+  })
+
   it("accepts a newer serverNow with the same changeSeq so Option A can cross the time threshold", async () => {
     let floorCall = 0
     vi.stubGlobal(

@@ -59,6 +59,33 @@ export const DEFAULT_BAR_GUEST_LIST_BOUNDS = {
 } as const
 
 /**
+ * Feedback 05/12/2026 (a Hưng): dòng "Khách quầy bar" nằm ngay dưới dãy ghế 15–21, cách khoảng 2 mm.
+ *
+ * 2 mm trên điện thoại ≈ 12 px CSS (iPhone ~153 px CSS/inch). Khoảng cách tính bằng pixel màn hình
+ * nên phóng to hay thu nhỏ sơ đồ vẫn giữ đúng ~2 mm.
+ */
+export const BAR_GUEST_LIST_GAP_PX = 12
+/** Mép dưới dãy ghế 15–21 theo sơ đồ chuẩn (tâm y = 326, ghế cao 20) khi chưa có dữ liệu bàn. */
+export const DEFAULT_BAR_TOP_SEAT_ROW_BOTTOM = 336
+const MIN_BAR_SEAT_SIZE = 20
+
+/**
+ * Mép dưới (toạ độ sơ đồ) của dãy ghế bar nằm phía trên khung khách quầy bar — tức dãy 15–21.
+ * Ghế được vẽ quanh tâm (x, y), nên mép dưới là y + h/2.
+ */
+export function barTopSeatRowBottom(tables: readonly TableView[] | undefined | null): number {
+  const { x, y, width } = DEFAULT_BAR_GUEST_LIST_BOUNDS
+  let bottom: number | null = null
+  for (const t of tables ?? []) {
+    if (t.kind !== "BAR_SEAT") continue
+    if (t.y >= y || t.x < x - MIN_BAR_SEAT_SIZE || t.x > x + width + MIN_BAR_SEAT_SIZE) continue
+    const seatBottom = t.y + Math.max(t.h, MIN_BAR_SEAT_SIZE) / 2
+    bottom = bottom == null ? seatBottom : Math.max(bottom, seatBottom)
+  }
+  return bottom ?? DEFAULT_BAR_TOP_SEAT_ROW_BOTTOM
+}
+
+/**
  * Extracts the numerical sequence number of a bar seat (1..21).
  */
 export function extractBarSeatNumber(table: TableView): number | null {

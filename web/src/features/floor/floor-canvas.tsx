@@ -63,7 +63,7 @@ import {
   resolveCellCornerIcons,
   supportedFlags,
   tableCanActivate,
-  otherReservedSession,
+  otherReservedSessionView,
   type GuestFlag,
 } from "./floor-visual-rules"
 import { TableIcons } from "./table-icons"
@@ -1529,7 +1529,10 @@ const LiveGlyph = memo(function LiveGlyph({
         : meta.ink
   const claim = fs?.claim
   // Ô chỉ in phiên đại diện; các phiên khác có booking được báo bằng nửa nền đặt bàn.
-  const otherSessionNo = otherReservedSession(fs?.sessions, claim?.sessionNo)
+  // a Hưng chốt 05/12/2026: nửa nền mang màu trạng thái của phiên kia (Đã đặt / Sắp tới / Tới muộn).
+  const otherSession = otherReservedSessionView(fs?.sessions, claim?.sessionNo)
+  const otherSessionNo = otherSession?.sessionNo ?? null
+  const otherSessionTint = otherSession ? STATE_META[otherSession.state].tint : undefined
   const isGroup =
     !!group ||
     (!!claim && ((claim.tableIds && claim.tableIds.length > 1) || !!claim.symbolNo || !!claim.groupDisplayCode))
@@ -1743,7 +1746,8 @@ const LiveGlyph = memo(function LiveGlyph({
           // Nửa dưới hình tròn báo phiên khác đã có booking; nét viền ghế giữ nguyên.
           <path
             d={`M ${-r} 0 A ${r} ${r} 0 0 0 ${r} 0 Z`}
-            fill={STATE_META.reserved.tint}
+            fill={otherSessionTint}
+            data-session-state={otherSession?.state}
             data-session-reserved={otherSessionNo}
             pointerEvents="none"
           />
@@ -1885,7 +1889,8 @@ const LiveGlyph = memo(function LiveGlyph({
         // Nửa dưới ô báo phiên khác đã có booking; chữ phiên đang hiện vẫn đọc được.
         <path
           d={`M ${-hw} 0 H ${hw} V ${hh - 4.5} A 4.5 4.5 0 0 1 ${hw - 4.5} ${hh} H ${-hw + 4.5} A 4.5 4.5 0 0 1 ${-hw} ${hh - 4.5} Z`}
-          fill={STATE_META.reserved.tint}
+          fill={otherSessionTint}
+          data-session-state={otherSession?.state}
           data-session-reserved={otherSessionNo}
           pointerEvents="none"
         />

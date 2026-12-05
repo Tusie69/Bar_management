@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { SessionNo, TableLiveState, TableSessionView } from "@/domain/models"
-import { sessionCheckInBlock, sessionChoices, otherReservedSession } from "./floor-visual-rules"
+import { sessionCheckInBlock, sessionChoices, otherReservedSession, otherReservedSessionView } from "./floor-visual-rules"
 
 function session(sessionNo: SessionNo, state: TableLiveState, arrival: string): TableSessionView {
   return {
@@ -93,5 +93,14 @@ describe("sessionCheckInBlock", () => {
   it("chỗ giữ của khách chờ không phải booking nên không check-in ở đây", () => {
     const hold: TableSessionView = { ...session(2, "upcoming", "2026-12-04T14:00:00Z"), kind: "waitlist_hold" }
     expect(sessionCheckInBlock(hold, [hold])).toContain("booking")
+  })
+})
+
+describe("otherReservedSessionView — a Hưng chốt 05/12: nửa nền theo trạng thái phiên kia", () => {
+  it("trả cả phiên để ô bàn lấy màu trạng thái (sắp tới → vàng, tới muộn → đỏ, còn xa → xanh)", () => {
+    expect(otherReservedSessionView([session(2, "upcoming", "2026-12-04T14:45:00Z")], 1)?.state).toBe("upcoming")
+    expect(otherReservedSessionView([session(1, "late", "2026-12-04T14:15:00Z")], 2)?.state).toBe("late")
+    expect(otherReservedSessionView([session(3, "reserved", "2026-12-04T16:00:00Z")], 1)?.state).toBe("reserved")
+    expect(otherReservedSessionView([], 1)).toBeNull()
   })
 })
