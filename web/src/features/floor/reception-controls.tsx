@@ -48,7 +48,16 @@ export function ReceptionDatePicker({ onDateChange, className }: { onDateChange?
 }
 
 /** The search box on its own, so a compact toolbar can place it without the date and count buttons. */
-export function ReceptionSearchField({ search, className }: { search: ReceptionSearch; className?: string }) {
+export function ReceptionSearchField({
+  search,
+  className,
+  autoFocus,
+}: {
+  search: ReceptionSearch
+  className?: string
+  /** Bật khi ô tìm chỉ hiện sau khi bấm nút kính lúp, để khỏi phải bấm thêm một lần vào ô. */
+  autoFocus?: boolean
+}) {
   const byName = search.mode === "name"
   return (
     <div className={cn("relative min-w-0 flex-1", className)}>
@@ -69,6 +78,7 @@ export function ReceptionSearchField({ search, className }: { search: ReceptionS
         autoComplete="off"
         aria-label={byName ? "Tìm theo tên khách" : "Tìm 3 số cuối SĐT"}
         placeholder={byName ? "Tên khách" : "3 số cuối"}
+        autoFocus={autoFocus}
         className="h-10 min-h-[40px] min-w-0 bg-surface-1 pl-10 text-sm"
         onChange={(event) =>
           search.setValue(byName ? event.target.value : event.target.value.replace(/\D/g, "").slice(0, 3))

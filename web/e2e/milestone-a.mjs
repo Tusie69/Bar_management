@@ -260,6 +260,8 @@ try {
               : `Tới muộn · ${state === "noshow" ? 30 : 15} phút`
           await expect(chip).toHaveText(sheetText)
           await sheet.getByRole("button", { name: "Đóng", exact: true }).click()
+          // Ô tìm nằm sau nút kính lúp nổi ở góc trên phải sơ đồ (a Luân 05/12/2026).
+          await page.getByRole("button", { name: /^Tìm khách theo 3 số cuối/ }).click()
           const search = page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT" })
           await search.fill(booking.phoneLast3)
           await page
@@ -272,7 +274,8 @@ try {
           await expect(detailChip).toBeVisible()
           const detailText = await detailChip.innerText()
           await detail.getByRole("button", { name: "Quay lại", exact: true }).click()
-          await search.clear()
+          // Đóng ô tìm để sơ đồ lại trọn màn hình trước khi bấm vào ô bàn.
+          await page.getByRole("button", { name: "Đóng ô tìm", exact: true }).click()
           if (!(await sheet.isVisible())) await table(page, "B3").click()
           states.push({ state, sheet: sheetText, detail: detailText })
           if (state === "late") {

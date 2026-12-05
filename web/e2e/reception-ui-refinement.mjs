@@ -558,6 +558,8 @@ try {
       const headerRect = header?.getBoundingClientRect() ?? null
       const menuBtn = shell?.querySelector('button:is([aria-label="Menu"], [aria-label^="Menu, "])')
       const searchInput = shell?.querySelector('input[placeholder*="3 số cuối"]')
+      // LT-0512g/a Luân 05/12/2026: trên điện thoại ô tìm nằm sau nút kính lúp nổi trên sơ đồ.
+      const searchBtn = shell?.querySelector('button[aria-label^="Tìm khách theo 3 số cuối"]')
       const exportBtn = shell?.querySelector('button[aria-label="Xuất text Zalo"]')
       const undoBtn = shell?.querySelector('button[aria-label="Hoàn tác"]')
       const redoBtn = shell?.querySelector('button[aria-label="Làm lại"]')
@@ -727,6 +729,7 @@ try {
         header: toBox(headerRect),
         menuBtn: toBox(menuBtn?.getBoundingClientRect() ?? null),
         searchInput: toBox(searchInput?.getBoundingClientRect() ?? null),
+        searchBtn: toBox(searchBtn?.getBoundingClientRect() ?? null),
         exportBtn: toBox(exportBtn?.getBoundingClientRect() ?? null),
         undoBtn: toBox(undoBtn?.getBoundingClientRect() ?? null),
         redoBtn: toBox(redoBtn?.getBoundingClientRect() ?? null),
@@ -772,14 +775,28 @@ try {
     assert(metrics.menuUnreadDot, `${vp.label}: the unread fixture should show a dot on Menu`)
 
     assert(metrics.shell, `${vp.label}: [data-gm] missing`)
-    assert(
-      metrics.header && metrics.menuBtn && metrics.searchInput && metrics.exportBtn,
-      `${vp.label}: header controls missing`,
-    )
-    assert(metrics.exportBtn.right <= metrics.shell.right + 1, `${vp.label}: export button clipped`)
-    assert(metrics.menuBtn.height >= 44 && metrics.menuBtn.width >= 44, `${vp.label}: menu button < 44px`)
-    assert(metrics.undoBtn && metrics.redoBtn, `${vp.label}: undo/redo buttons missing`)
-    assert(metrics.undoBtn.height >= 44 && metrics.redoBtn.height >= 44, `${vp.label}: undo/redo < 44px`)
+    if (vp.width < 768) {
+      // LT-0512g (a Hưng 05/12/2026): sơ đồ Lễ tân trên điện thoại không còn thanh trên / thanh dưới.
+      // ☰, Xuất Text, hoàn tác/làm lại và kính lúp là nút NỔI đè lên 4 góc sơ đồ, cao 36px và co theo
+      // sơ đồ (thấp nhất 75% = 27px) — ngưỡng là 24x24 của WCAG 2.5.8, không còn mốc 44px.
+      assert(!metrics.header, `${vp.label}: màn sơ đồ Lễ tân không được có thanh trên`)
+      assert(metrics.menuBtn && metrics.searchBtn && metrics.exportBtn, `${vp.label}: floating plan controls missing`)
+      assert(!metrics.searchInput, `${vp.label}: ô tìm chỉ được hiện sau khi bấm kính lúp`)
+      assert(metrics.exportBtn.right <= metrics.shell.right + 1, `${vp.label}: export button clipped`)
+      assert(metrics.menuBtn.height >= 24 && metrics.menuBtn.width >= 24, `${vp.label}: menu button < 24px`)
+      assert(metrics.searchBtn.height >= 24 && metrics.searchBtn.width >= 24, `${vp.label}: search button < 24px`)
+      assert(metrics.undoBtn && metrics.redoBtn, `${vp.label}: undo/redo buttons missing`)
+      assert(metrics.undoBtn.height >= 24 && metrics.redoBtn.height >= 24, `${vp.label}: undo/redo < 24px`)
+    } else {
+      assert(
+        metrics.header && metrics.menuBtn && metrics.searchInput && metrics.exportBtn,
+        `${vp.label}: header controls missing`,
+      )
+      assert(metrics.exportBtn.right <= metrics.shell.right + 1, `${vp.label}: export button clipped`)
+      assert(metrics.menuBtn.height >= 44 && metrics.menuBtn.width >= 44, `${vp.label}: menu button < 44px`)
+      assert(metrics.undoBtn && metrics.redoBtn, `${vp.label}: undo/redo buttons missing`)
+      assert(metrics.undoBtn.height >= 44 && metrics.redoBtn.height >= 44, `${vp.label}: undo/redo < 44px`)
+    }
 
     assert(metrics.wall && metrics.canvas, `${vp.label}: wall or canvas missing`)
     assert(metrics.wall.left >= metrics.canvas.left - 1, `${vp.label}: wall clipped left`)

@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react"
-import { AlertTriangle, Menu, MessageSquareText, X } from "lucide-react"
+import { AlertTriangle, Menu, MessageSquareText, Search, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   AlertDialog,
@@ -42,7 +42,7 @@ import { CallHistory } from "../bookings/call-history"
 import { groupCode, groupDisplayName, SESSION_NUMBERS, sessionCheckInBlock } from "../floor/floor-visual-rules"
 import { STATE_META } from "@/components/status-meta"
 import { formatServiceReason, TABLE_ACTIVE_REASONS } from "../floor/table-service-reasons"
-import { ReceptionDatePicker, ReceptionSearchResults } from "../floor/reception-controls"
+import { ReceptionDatePicker, ReceptionSearchField, ReceptionSearchResults } from "../floor/reception-controls"
 import { ZaloBookingExport } from "../reservations/zalo-booking-export"
 import { QuickForm } from "../floor/quick-form"
 import { capacityWarningText, isWaitingForTable, selectedTablesCapacity } from "../floor/reception-rules"
@@ -99,6 +99,11 @@ export function MapScreen({
   const m = useM()
   const receptionist = m.role === "RECEPTIONIST"
   const search = useReceptionSearch(m.businessDate, receptionist)
+  /**
+   * a Luân 05/12/2026: ô "Tìm 3 số cuối" không còn thanh trên để nằm, nên dọn sang nút kính lúp nổi
+   * ở góc trên phải sơ đồ; bấm mới mở ô nhập. Sơ đồ vẫn trọn màn hình khi không tìm kiếm.
+   */
+  const [searchOpen, setSearchOpen] = useState(false)
   const zone = useUi((s) => (receptionist ? "ALL" : s.zone))
   const setZone = useUi((s) => s.setZone)
   const d = useBookingDraft(m.model)
@@ -110,6 +115,14 @@ export function MapScreen({
   const canExport = m.can("customer.view_masked")
   // The plan owns the screen: its own controls float on it instead of stacking above it.
   const planChrome = receptionist && !pick && !draft
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false)
+    search.setValue("")
+  }, [search])
+  // Mở form đặt bàn / chọn bàn thì sơ đồ không còn là của riêng lễ tân: ô tìm và các ô bàn được
+  // đánh dấu cùng tắt theo, nên quay lại sơ đồ không thấy kết quả tìm cũ còn sáng mà không có ô nhập.
+  const searchPanelOpen = planChrome && searchOpen
 
   // While the booking form is open the map only gets the upper half, so fitting
   // the whole venue into it leaves the tables too small to aim at. Focus the
@@ -361,10 +374,21 @@ export function MapScreen({
             requestQuickFormClose()
           }}
         >
-          {/* Search results float OVER the plan so document flow doesn't jump the camera. */}
-          {planChrome && search.active ? (
-            <div className="pointer-events-none absolute inset-x-0 top-1.5 z-[11] px-2.5">
-              <div className="pointer-events-auto mx-auto w-full max-w-[var(--gm-max-w)] rounded-2xl border border-border bg-popover px-3 py-2.5 shadow-[var(--shadow-float)]">
+          {/* Ô tìm và kết quả nổi ĐÈ lên sơ đồ, không chen vào dòng chảy, để sơ đồ không bị đẩy đi. */}
+          {searchPanelOpen ? (
+            <div className="pointer-events-none absolute inset-x-0 top-1.5 z-[12] px-2.5">
+              <div className="pointer-events-auto mx-auto flex w-full max-w-[var(--gm-max-w)] flex-col gap-1.5 rounded-2xl border border-border bg-popover px-3 py-2.5 shadow-[var(--shadow-float)]">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <ReceptionSearchField search={search} autoFocus />
+                  <button
+                    type="button"
+                    onClick={closeSearch}
+                    aria-label="Đóng ô tìm"
+                    className="gm-press grid size-10 min-h-[40px] min-w-[40px] shrink-0 place-items-center rounded-lg border border-border bg-surface-1 text-tx-strong hover:bg-surface-2"
+                  >
+                    <X className="size-4" aria-hidden />
+                  </button>
+                </div>
                 <ReceptionSearchResults search={search} onOpenBooking={m.openDetail} />
               </div>
             </div>
@@ -382,7 +406,7 @@ export function MapScreen({
               selectedIds={
                 draft ? draft.tableIds : layoutPick ? layoutIds : pick ? pickSel : selected ? [selected] : []
               }
-              searchHighlightedIds={!pick && !draft ? search.tableIds : []}
+              searchHighlightedIds={searchPanelOpen ? search.tableIds : []}
               pickable={layoutPick ? null : d.bookingDraft ? d.pickable : draft ? null : pickable}
               zoneFocus={receptionist ? (draftZone ?? "ALL") : zone}
               preserveWidthFit={!!draft}
@@ -449,6 +473,19 @@ export function MapScreen({
                             {/* Chip gọn (05/12/2026) để nằm trọn trong khoảng trống bên phải, không chạm B21. */}
                             <span>Chờ</span>
                             {waitingCount > 0 ? <span className="tnum">+{waitingCount}</span> : null}
+                          </button>
+                          {/* a Luân 05/12/2026: ô "Tìm 3 số cuối" dọn về đây. Nút vuông xếp CUỐI cột phải
+                              (x 329-366, y 137-174 đơn vị sơ đồ) nên không chạm B21/B22 và không đổi chỗ
+                              của ⓘ / ngày / Chờ. */}
+                          <button
+                            type="button"
+                            onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+                            aria-label="Tìm khách theo 3 số cuối SĐT hoặc tên"
+                            aria-expanded={searchOpen}
+                            title="Tìm khách"
+                            className="gm-press grid size-9 min-h-[36px] min-w-[36px] shrink-0 place-items-center rounded-lg border border-border/80 bg-surface-1 text-tx-strong shadow-[var(--shadow-xs)] dark:border-slate-700/80 dark:bg-[#1e232d]"
+                          >
+                            <Search className="size-4" aria-hidden />
                           </button>
                         </div>
                         <div className="pointer-events-auto absolute bottom-1.5 left-1.5 z-10 flex origin-bottom-left scale-[var(--plan-ui-scale)] gap-1.5">

@@ -95,8 +95,13 @@ async function runAxeSeriousCritical(page, label) {
   assert.equal(violations.length, 0, `${label}: axe serious/critical violations: ${JSON.stringify(violations)}`)
 }
 
-async function measureScreen(page) {
-  return page.evaluate(() => {
+/**
+ * `minTarget`: ngưỡng cỡ vùng bấm. 44 là mốc cũ của thanh công cụ; sơ đồ Lễ tân trên điện thoại
+ * (LT-0512g, a Hưng 05/12/2026) dùng nút nổi 36px co theo sơ đồ, thấp nhất 75% = 27px, theo
+ * ngưỡng 24x24 của WCAG 2.5.8 — nên màn đó truyền 24.
+ */
+async function measureScreen(page, minTarget = 44) {
+  return page.evaluate((minTarget) => {
     const overflowX = document.documentElement.scrollWidth > window.innerWidth
     const mains = [...document.querySelectorAll("main")]
     const mainStats = mains.map((el) => {
@@ -130,7 +135,7 @@ async function measureScreen(page) {
         if (s.display === "none" || s.visibility !== "visible") continue
         const r = el.getBoundingClientRect()
         if (r.width <= 0 || r.height <= 0) continue
-        if (r.width < 44 || r.height < 44) {
+        if (r.width < minTarget || r.height < minTarget) {
           smallTargets.push({
             label: (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40),
             w: Math.round(r.width),
@@ -141,7 +146,7 @@ async function measureScreen(page) {
     }
 
     return { overflowX, mainCount: mains.length, mainStats, smallHtmlFonts, smallTargets }
-  })
+  }, minTarget)
 }
 
 async function openContext(browser, userId, width, height, { reducedMotion = false } = {}) {
@@ -263,10 +268,13 @@ async function verifyReceptionFloor(browser, baseUrl, summary) {
       const toastInfo = await page.evaluate(() => {
         const header = document.querySelector("header")
         const toast = document.querySelector(".gm-toast-banner")
-        const menuBtn = document.querySelector('header button[aria-label^="Menu"]')
+        const menuBtn = document.querySelector('button[aria-label^="Menu"]')
         const searchInput = document.querySelector('header input[aria-label^="Tìm "]')
         const searchModeBtn = document.querySelector('header button[aria-label^="Chuyển sang tìm "]')
-        const exportBtn = document.querySelector('header button[aria-label="Xuất text Zalo"]')
+        // LT-0512g/a Luân 05/12/2026: trên điện thoại không còn thanh trên — ☰, Xuất Text và kính lúp
+        // là nút nổi đè lên sơ đồ, và ô tìm chỉ hiện sau khi bấm kính lúp.
+        const searchToggleBtn = document.querySelector('button[aria-label^="Tìm khách theo 3 số cuối"]')
+        const exportBtn = document.querySelector('button[aria-label="Xuất text Zalo"]')
         const legendBtn = document.querySelector('button[aria-label^="Ký hiệu:"]')
         const guestCard = document.querySelector('[data-testid="guest-count-card"]')
         const dateBtn = document.querySelector('button[aria-label="Chọn ngày kinh doanh"]')
@@ -295,6 +303,7 @@ async function verifyReceptionFloor(browser, baseUrl, summary) {
           }
         }
         return {
+          vh: window.innerHeight,
           headerRect: rect(header),
           toastRect: rect(toast),
           toastBgPointer: toast ? getComputedStyle(toast).pointerEvents : null,
@@ -309,8 +318,8 @@ async function verifyReceptionFloor(browser, baseUrl, summary) {
           c2Rect: rect(c2),
           hits: {
             menu: centerHit(menuBtn),
-            search: centerHit(searchInput),
-            searchMode: centerHit(searchModeBtn),
+            search: centerHit(searchInput ?? searchToggleBtn),
+            searchMode: centerHit(searchModeBtn ?? searchToggleBtn),
             export: centerHit(exportBtn),
             legend: centerHit(legendBtn),
             guestCard: centerHit(guestCard),
@@ -323,31 +332,48 @@ async function verifyReceptionFloor(browser, baseUrl, summary) {
         }
       })
 
-      assert(toastInfo.toastRect && toastInfo.headerRect, `${label}: missing toast or header`)
-      assert(
-        toastInfo.toastRect.top >= toastInfo.headerRect.bottom - 1,
-        `${label}: Toast15 top (${toastInfo.toastRect.top}) overlaps header bottom (${toastInfo.headerRect.bottom})`,
-      )
-      assert(
-        toastInfo.toastRect.bottom <= toastInfo.legendRect.top + 1,
-        `${label}: Toast15 bottom (${toastInfo.toastRect.bottom}) overlaps legend top (${toastInfo.legendRect.top})`,
-      )
-      assert(
-        toastInfo.toastRect.bottom <= toastInfo.guestCardRect.top + 1,
-        `${label}: Toast15 bottom (${toastInfo.toastRect.bottom}) overlaps GuestCountCard top (${toastInfo.guestCardRect.top})`,
-      )
-      for (const [tName, tRect] of [
-        ["C4", toastInfo.c4Rect],
-        ["C1", toastInfo.c1Rect],
-        ["C2", toastInfo.c2Rect],
-      ]) {
-        assert(tRect, `${label}: missing Bàn ${tName}`)
+      const phone = w < 768
+      assert(toastInfo.toastRect, `${label}: missing toast`)
+      if (phone) {
+        // LT-0512g (a Hưng 05/12/2026): sơ đồ Lễ tân trên điện thoại không còn thanh trên, và thông báo
+        // CỐ Ý nổi đè lên đầu sơ đồ thay vì đẩy sơ đồ xuống — nên không còn đòi nó nằm dưới thanh trên,
+        // cũng không đòi nó tránh C4/C1/C2. Đổi lại: nó phải nằm trong màn hình và không được khoá
+        // các nút nổi bên dưới (nền toast cho chuột/ngón tay đi xuyên qua).
+        assert(!toastInfo.headerRect, `${label}: màn sơ đồ Lễ tân không được có thanh trên`)
         assert(
-          toastInfo.toastRect.bottom <= tRect.top + 1,
-          `${label}: Toast15 bottom (${toastInfo.toastRect.bottom}) overlaps Bàn ${tName} top (${tRect.top})`,
+          toastInfo.toastRect.top >= -1 && toastInfo.toastRect.bottom <= toastInfo.vh + 1,
+          `${label}: Toast15 ra ngoài màn hình (${JSON.stringify(toastInfo.toastRect)})`,
         )
+      } else {
+        assert(toastInfo.headerRect, `${label}: missing header`)
+        assert(
+          toastInfo.toastRect.top >= toastInfo.headerRect.bottom - 1,
+          `${label}: Toast15 top (${toastInfo.toastRect.top}) overlaps header bottom (${toastInfo.headerRect.bottom})`,
+        )
+        assert(
+          toastInfo.toastRect.bottom <= toastInfo.legendRect.top + 1,
+          `${label}: Toast15 bottom (${toastInfo.toastRect.bottom}) overlaps legend top (${toastInfo.legendRect.top})`,
+        )
+        assert(
+          toastInfo.toastRect.bottom <= toastInfo.guestCardRect.top + 1,
+          `${label}: Toast15 bottom (${toastInfo.toastRect.bottom}) overlaps GuestCountCard top (${toastInfo.guestCardRect.top})`,
+        )
+        for (const [tName, tRect] of [
+          ["C4", toastInfo.c4Rect],
+          ["C1", toastInfo.c1Rect],
+          ["C2", toastInfo.c2Rect],
+        ]) {
+          assert(tRect, `${label}: missing Bàn ${tName}`)
+          assert(
+            toastInfo.toastRect.bottom <= tRect.top + 1,
+            `${label}: Toast15 bottom (${toastInfo.toastRect.bottom}) overlaps Bàn ${tName} top (${tRect.top})`,
+          )
+        }
       }
       for (const [key, hit] of Object.entries(toastInfo.hits)) {
+        // Trên điện thoại thông báo đè lên đầu sơ đồ, nên ô bàn hàng trên (C4/C1/C2) có thể bị nó
+        // che trong lúc thông báo còn hiện — đó là thiết kế, không phải lỗi.
+        if (phone && ["c4", "c1", "c2"].includes(key)) continue
         assert(
           hit?.contains && !hit.inToast,
           `${label}: strict elementFromPoint on ${key} failed: ${JSON.stringify(hit)}`,
@@ -426,10 +452,21 @@ async function verifyReceptionFloor(browser, baseUrl, summary) {
         assert(/^(Bar|G)\d/.test(info.code), `${label} row[${idx}]: invalid code "${info.code}"`)
         assert(!info.codeOverflow, `${label} row[${idx}]: code "${info.code}" clipped`)
         assert(info.name.length > 0, `${label} row[${idx}]: missing guest name`)
-        assert(!info.nameOverflow, `${label} row[${idx}]: guest name clipped horizontally: ${JSON.stringify(info)}`)
-        assert.notEqual(info.nameTextOverflow, "ellipsis", `${label} row[${idx}]: guest name uses ellipsis`)
+        if (!phone) {
+          // a Luân 05/12/2026: trên điện thoại icon phải nằm CÙNG DÒNG với bàn/nhóm, số khách và giờ,
+          // nên dòng khách không bẻ dòng nữa và tên khách dài được phép cắt bớt. Trên màn rộng thì
+          // vẫn không được cắt.
+          assert(!info.nameOverflow, `${label} row[${idx}]: guest name clipped horizontally: ${JSON.stringify(info)}`)
+          assert.notEqual(info.nameTextOverflow, "ellipsis", `${label} row[${idx}]: guest name uses ellipsis`)
+        }
         if (w <= 1024) {
-          assert(info.w >= 44 && info.h >= 44, `${label} row[${idx}]: ${info.w.toFixed(1)}x${info.h.toFixed(1)} < 44`)
+          // Danh sách quầy bar co theo sơ đồ (thấp nhất 75%), nên trên điện thoại ngưỡng là 24x24
+          // của WCAG 2.5.8 thay cho mốc 44px.
+          const minRow = phone ? 24 : 44
+          assert(
+            info.w >= minRow && info.h >= minRow,
+            `${label} row[${idx}]: ${info.w.toFixed(1)}x${info.h.toFixed(1)} < ${minRow}`,
+          )
           assert(info.hitsOk, `${label} row[${idx}]: center/edge hit failed: ${JSON.stringify(info)}`)
         }
         barRowsInfo.push(info)
@@ -449,7 +486,7 @@ async function verifyReceptionFloor(browser, baseUrl, summary) {
       assert.equal(verticalOverlap, null, `${label}: bar rows overlap vertically: ${JSON.stringify(verticalOverlap)}`)
 
       // Landmarks, overflow, touch targets, small fonts (now includes [data-bar-guest-row]!)
-      const stats = await measureScreen(page)
+      const stats = await measureScreen(page, phone ? 24 : 44)
       assert(!stats.overflowX, `${label}: horizontal overflow`)
       assert.equal(stats.mainCount, 1, `${label}: expected 1 <main>`)
       assert.notEqual(stats.mainStats[0].display, "contents", `${label}: <main> must not be display:contents`)
