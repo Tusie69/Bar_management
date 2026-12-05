@@ -673,7 +673,11 @@ export function Toast15({
     <div
       ref={hostRef}
       style={{ top: "var(--gm-toast-top, 0px)" }}
-      className="pointer-events-none absolute inset-x-0 z-[10] px-3 pt-1.5 pb-1"
+      // 06/12/2026 (a Hưng): thông báo nằm trên MỌI phần tử của trang (nút nổi ☰/ⓘ/tìm của sơ đồ
+      // dùng z-10…z-20 và đứng sau trong DOM nên từng đè lên thông báo). Hộp thoại/bảng kéo lên
+      // render qua portal ra body (z-50, ngoài khung này) nên vẫn che được thông báo khi mở.
+      data-gm-toast-host=""
+      className="pointer-events-none absolute inset-x-0 z-[100] px-3 pt-1.5 pb-1"
     >
       <div
         role={isOpen ? "status" : undefined}
@@ -683,7 +687,12 @@ export function Toast15({
         onAnimationEnd={() => {
           if (!isOpen) markExited()
         }}
-        className="gm-toast-banner pointer-events-none mx-auto flex w-full max-w-[var(--gm-max-w)] items-center gap-2.5 rounded-2xl border border-border bg-surface-1 py-2 pr-1.5 pl-3 shadow-[var(--shadow-sm)]"
+        // Khi đang hiện, thân thông báo nhận chạm: nó đã đè lên nút ☰/Đếm khách/Ngày, nên một cú chạm
+        // vào vùng icon đồng hồ không được "xuyên" xuống bấm nhầm nút đang bị che phía dưới.
+        className={cn(
+          "gm-toast-banner mx-auto flex w-full max-w-[var(--gm-max-w)] items-center gap-2.5 rounded-2xl border border-border bg-surface-1 py-2 pr-1.5 pl-3 shadow-[var(--shadow-sm)]",
+          isOpen ? "pointer-events-auto" : "pointer-events-none",
+        )}
       >
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-st-late-tint text-st-late-ink">
           <Clock className="size-[17px]" aria-hidden />
