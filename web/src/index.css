@@ -405,29 +405,14 @@
 }
 
 /**
- * a Luân 05/12/2026 — thông báo trên điện thoại không được phủ kín đầu màn hình.
+ * a Luân 05/12/2026: "nới rộng cho ra cả màn hình, đỡ chiếm diện tích".
  *
- * Màn Lễ tân là sơ đồ toàn màn hình, chrome duy nhất là mấy nút nổi ở hai góc trên (Menu, Đếm
- * khách, Ký hiệu, ngày). Thông báo rộng hết 361/393 px che sạch cả bốn, nhìn như giao diện hỏng
- * dù chạm vẫn xuyên qua được. Bó lại 300 px và căn giữa thì hai góc luôn hở.
+ * Bề ngang để nguyên hết màn (lề 18 px đúng mép sơ đồ, đặt ở `mobileOffset` trong app.tsx): bó hẹp
+ * lại thì câu dài bị bẻ xuống 3 dòng và khối CAO hơn, tức chiếm chỗ nhiều hơn chứ không ít đi.
+ * Đệm 16 px của sonner hạ xuống 12/14 px, bớt thêm 8 px chiều cao mỗi thông báo.
  */
 @media (max-width: 767px) {
-  /* Chỉ cột giữa (màn Lễ tân). Màn Thanh toán dùng góc phải trên, để nguyên.
-     `right: auto` + `left: 50%` + translate thay cho `margin-inline: auto`: sonner đặt cả `left`
-     lẫn `right` nên hộp bị ràng buộc thừa, trình duyệt bỏ `right` và lề auto không ăn.
-     `!important` vì sonner nhét bảng kiểu của nó vào <head> lúc chạy, cùng độ ưu tiên nhưng đứng
-     sau nên thắng — giống hệt lý do khối pointer-events ngay trên cũng phải dùng. */
-  [data-sonner-toaster][data-x-position="center"] {
-    right: auto !important;
-    left: 50% !important;
-    width: min(300px, calc(100% - 36px)) !important;
-    transform: translateX(-50%) !important;
-  }
-
-  /* Sonner trừ lề 18 px MỘT LẦN NỮA vào bề ngang thẻ (300 - 36 = 264) rồi ghim thẻ sang trái hộp,
-     nên thẻ lệch trái 18 px so với tâm. Hộp đã bị ràng buộc thừa (left:0 + right:0 + width cố
-     định) nên lề auto chia đều phần dư và thẻ về đúng giữa — vừa đủ hở nút ☰. */
-  [data-sonner-toaster][data-x-position="center"] [data-sonner-toast] {
-    margin-inline: auto !important;
+  [data-sonner-toast] {
+    padding: 12px 14px !important;
   }
 }
