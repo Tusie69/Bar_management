@@ -5,6 +5,12 @@ import { applicationNow } from '../../time/application-clock.js'
 export const bookingTimeZone = 'Asia/Ho_Chi_Minh'
 export const bookingReceptionStartMinutes = 19 * 60
 export const bookingReceptionEndMinutes = 1 * 60
+/**
+ * Bước phút của giờ khách đến (06/12/2026, a Tú nhờ a Hưng): 5 phút, khớp tài liệu nguồn
+ * S2/S3/S4 và bánh xe phút của web. Trước đây máy chủ chỉ nhận mốc 15 nên 21:05, 00:50… bị từ chối
+ * EXPECTED_AT_OFF_SLOT. Web (`web/src/domain/booking-rules.ts` → BOOKING_MINUTE_STEP) phải cùng số.
+ */
+export const bookingMinuteStep = 5
 
 /**
  * TU-38: every rule below takes the venue's shift instead of the constants 17 and 5 it used to
@@ -222,8 +228,8 @@ export function validateBookingSchedule(
       'Giờ nhận booking chỉ từ 19:00 đến 01:00 sáng hôm sau.',
     )
   }
-  if (local.minute % 15 !== 0 || local.second !== 0 || expectedAtUtc.getUTCMilliseconds() !== 0) {
-    throw new AppError(400, 'EXPECTED_AT_OFF_SLOT', 'Giờ đặt bàn phải theo mốc 15 phút.')
+  if (local.minute % bookingMinuteStep !== 0 || local.second !== 0 || expectedAtUtc.getUTCMilliseconds() !== 0) {
+    throw new AppError(400, 'EXPECTED_AT_OFF_SLOT', `Giờ đặt bàn phải theo mốc ${bookingMinuteStep} phút.`)
   }
   const derivedBusinessDate = local.hour < shift.cutoffHour
     ? previousCalendarDate(local.year, local.month, local.day)

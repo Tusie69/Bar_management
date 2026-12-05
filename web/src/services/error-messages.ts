@@ -25,7 +25,7 @@ const messages: Record<string, string> = {
   PAYMENT_ALREADY_CONFIRMED: "Lượt khách này đã được xác nhận thanh toán.",
   VISIT_NOT_OPEN: "Lượt khách đã kết thúc. Vui lòng tải lại sơ đồ.",
   PAYMENT_VERIFICATION_UNAVAILABLE: "Chưa có xác nhận thanh toán. Vui lòng kiểm tra trước khi nhả bàn.",
-  EXPECTED_AT_OFF_SLOT: "Giờ đặt bàn phải rơi vào mốc 00, 15, 30 hoặc 45 phút; thông tin đã nhập vẫn được giữ.",
+  EXPECTED_AT_OFF_SLOT: "Giờ đặt bàn phải theo mốc 5 phút (vd 21:05, 21:10); thông tin đã nhập vẫn được giữ.",
   INVALID_PHONE_NUMBER: "Thông tin điện thoại đang trống hoặc vượt độ dài cho phép.",
   PHONE_NOT_DIALABLE: "Thông tin điện thoại này không thể dùng để gọi.",
 }

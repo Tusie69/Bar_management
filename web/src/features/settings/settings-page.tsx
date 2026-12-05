@@ -175,7 +175,7 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
       </Row>
       <Row
         label="Giờ nhanh đặt bàn"
-        hint="Nhập 1–24 giờ HH:mm, cách nhau bằng dấu phẩy. Biểu mẫu đặt bàn dùng mốc 15 phút. Giờ nhanh lệch mốc được giữ trong cấu hình."
+        hint="Nhập 1–24 giờ HH:mm, cách nhau bằng dấu phẩy. Biểu mẫu đặt bàn dùng mốc 5 phút. Giờ nhanh lệch mốc được giữ trong cấu hình."
       >
         <Input
           aria-label="Giờ nhanh đặt bàn"

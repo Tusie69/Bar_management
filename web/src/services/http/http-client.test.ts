@@ -32,7 +32,7 @@ describe("HttpClient", () => {
     ["PAYMENT_ALREADY_CONFIRMED", "đã được xác nhận"],
     ["VISIT_NOT_OPEN", "đã kết thúc"],
     ["PAYMENT_VERIFICATION_UNAVAILABLE", "Chưa có xác nhận"],
-    ["EXPECTED_AT_OFF_SLOT", "00, 15, 30 hoặc 45 phút"],
+    ["EXPECTED_AT_OFF_SLOT", "mốc 5 phút"],
     ["INVALID_PHONE_NUMBER", "độ dài"],
     ["PHONE_NOT_DIALABLE", "không thể dùng để gọi"],
   ])("maps section D code %s to Vietnamese and retains its details", async (code, text) => {
