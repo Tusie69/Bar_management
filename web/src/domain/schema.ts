@@ -223,6 +223,8 @@ export interface ReservationRow extends Versioned {
   partySize: number
   expectedAt: Date
   businessDate: BusinessDate
+  /** Phiên 1/2/3 của bàn (migration 0052). Thiếu thì là phiên 1. */
+  sessionNo?: 1 | 2 | 3
   customerClassification: BookingClassification
   guestType?: "REGULAR" | "NEW" | null
   isBirthday?: boolean
@@ -378,6 +380,8 @@ export interface TableAllocationRow {
   startsAt: Date
   plannedUntil: Date | null // NULL under SEQUENTIAL policy = open claim
   businessDate: BusinessDate
+  /** Phiên 1/2/3 của bàn (migration 0052). Thiếu thì là phiên 1. */
+  sessionNo?: 1 | 2 | 3
   releasedAt: Date | null
   releasedByUserId: Id | null
   releaseReason: AllocationReleaseReason | null

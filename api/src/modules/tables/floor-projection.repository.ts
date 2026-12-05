@@ -21,10 +21,36 @@ import {
 } from './table-display-state.js'
 
 export type FloorClaimKind = 'RESERVATION' | 'VISIT' | 'WAITLIST_HOLD'
+
+/**
+ * Feedback 04/12/2026 (a Hưng) — một phiên của bàn trong ngày.
+ *
+ * Một bàn có tối đa ba phiên (1/2/3) cùng tồn tại. `claim` của bàn là phiên ĐƯỢC HIỂN THỊ
+ * (phiên đang sử dụng, không có thì phiên có giờ đến sớm nhất), còn `sessions` là đủ cả ba để
+ * cửa sổ đặt bàn tô đúng màu từng icon phiên và để ô bàn biết "phiên khác sắp tới".
+ *
+ * `displayState` ở đây tính RIÊNG cho từng phiên bằng cùng `deriveTableDisplayState` mà bàn
+ * dùng, nên màu của icon phiên không thể lệch với màu của ô bàn.
+ */
+export interface FloorSessionProjection {
+  sessionNo: 1 | 2 | 3
+  kind: FloorClaimKind
+  displayState: TableDisplayState
+  arrivalPhase: ArrivalPhase
+  guestName: string
+  partySize: number
+  /** Giờ khách báo sẽ đến (booking) hoặc giờ vào bàn (đang sử dụng). */
+  arrivalTime: string
+  reservationId: number | null
+  visitId: number | null
+  holdId: number | null
+}
 export type FloorCustomerFlag = 'BIRTHDAY' | 'NEW' | 'RETURNING'
 
 export interface FloorClaimProjection {
   kind: FloorClaimKind
+  /** Phiên mà chỗ giữ này thuộc về (1 với dữ liệu trước feedback 04/12/2026). */
+  sessionNo: 1 | 2 | 3
   reservationId: number | null
   visitId: number | null
   waitlistEntryId: number | null
@@ -88,6 +114,11 @@ export interface FloorTableProjection {
   arrivalTime: string | null
   minutesLate: number
   claim: FloorClaimProjection | null
+  /**
+   * Mọi phiên đang sống của bàn trong ngày, xếp theo số phiên. Rỗng khi bàn trống.
+   * `claim` luôn là một phần tử của danh sách này khi danh sách không rỗng.
+   */
+  sessions: FloorSessionProjection[]
   groupId: number | null
   groupDisplayCode: string | null
   groupMemberTableIds: number[]
@@ -170,6 +201,7 @@ interface ProjectionRow extends RowDataPacket {
   zone_name: string
   allocation_id: number | null
   allocation_kind: 'HOLD' | 'USAGE' | null
+  allocation_session_no: number | null
   allocation_business_date: Date | string | null
   hold_id: number | null
   visit_id: number | null
@@ -292,8 +324,34 @@ function claimKind(row: ProjectionRow): FloorClaimKind | null {
   return null
 }
 
+/** Giờ quyết định thứ tự của một phiên: giờ vào bàn, hoặc giờ khách báo sẽ đến. */
+function claimTimeOf(row: ProjectionRow): number {
+  const value = row.active_visit_id !== null
+    ? row.visit_started_at
+    : row.reservation_expected_at ?? row.customer_confirmed_at ?? row.hold_starts_at
+  if (!value) return Number.MAX_SAFE_INTEGER
+  return new Date(isoDateTime(value)).getTime()
+}
+
+function sessionNoOf(row: ProjectionRow): 1 | 2 | 3 {
+  const value = Number(row.allocation_session_no)
+  return value === 2 || value === 3 ? value : 1
+}
+
+/**
+ * Phiên nào được vẽ trên ô bàn.
+ *
+ * Feedback 04/12/2026 (a Hưng): "ô bàn hiện phiên đang sử dụng; nếu nhiều phiên mà chưa ai đến
+ * thì hiện phiên có giờ đến sớm nhất". Số phiên KHÔNG quyết định thứ tự — phiên 2 có thể đến
+ * trước phiên 1 — nên ở đây so giờ, không so số.
+ */
 function selectClaimRow(rows: ProjectionRow[]): ProjectionRow | null {
-  return rows.find((row) => claimKind(row) !== null) ?? null
+  const claims = rows.filter((row) => claimKind(row) !== null)
+  if (!claims.length) return null
+  const inUse = claims.filter((row) => claimKind(row) === 'VISIT')
+  const pool = inUse.length ? inUse : claims
+  return [...pool].sort((left, right) => claimTimeOf(left) - claimTimeOf(right)
+    || sessionNoOf(left) - sessionNoOf(right))[0]!
 }
 
 function buildClaim(
@@ -310,6 +368,7 @@ function buildClaim(
     // Waitlist visit has no reservation and falls back to its own data.
     return {
       kind,
+      sessionNo: sessionNoOf(row),
       reservationId: row.visit_reservation_id === null ? null : Number(row.visit_reservation_id),
       visitId: Number(row.active_visit_id),
       waitlistEntryId: null,
@@ -347,6 +406,7 @@ function buildClaim(
     const reservationId = directOffer ? row.offer_reservation_id : row.hold_reservation_id
     return {
       kind,
+      sessionNo: sessionNoOf(row),
       reservationId: reservationId === null ? null : Number(reservationId),
       visitId: null,
       waitlistEntryId: Number(waitlistEntryId),
@@ -385,6 +445,7 @@ function buildClaim(
 
   return {
     kind,
+    sessionNo: sessionNoOf(row),
     reservationId: Number(row.hold_reservation_id),
     visitId: null,
     waitlistEntryId: null,
@@ -438,6 +499,7 @@ async function readProjection(
        dt.is_spare, dt.version AS table_version, dt.pos_x, dt.pos_y,
        dt.zone_id, z.code AS zone_code, z.name AS zone_name,
        a.id AS allocation_id, a.kind AS allocation_kind, a.business_date AS allocation_business_date,
+       a.session_no AS allocation_session_no,
        a.hold_id, a.visit_id, a.group_id,
        g.symbol_no AS group_symbol_no, g.dissolved_at AS group_dissolved_at,
        h.hold_kind, h.status AS hold_status, h.version AS hold_version, h.starts_at AS hold_starts_at,
@@ -593,6 +655,58 @@ async function readProjection(
     visitMembers.set(visitId, members)
   }
 
+  const thresholds = {
+    upcomingMinutes: Number(venue.upcoming_warning_minutes),
+    lateAfterMinutes: Number(venue.late_warning_minutes),
+    noShowAfterMinutes: Number(venue.no_show_warning_minutes),
+  }
+
+  /** Trạng thái của MỘT phiên, tính riêng bằng cùng công thức mà ô bàn dùng. */
+  const sessionsOf = (base: ProjectionRow, tableRows: ProjectionRow[]): FloorSessionProjection[] => {
+    const seen = new Set<number>()
+    const sessions: FloorSessionProjection[] = []
+    for (const row of tableRows) {
+      const kind = claimKind(row)
+      if (kind === null) continue
+      const sessionNo = sessionNoOf(row)
+      // Khoá `uq_alloc_one_open_claim` không cho hai chỗ giữ mở cùng số phiên trên một bàn/ngày;
+      // `seen` chỉ để dữ liệu lạ không sinh ra hai icon cùng số.
+      if (seen.has(sessionNo)) continue
+      seen.add(sessionNo)
+      const claim = buildClaim(row, kind, now, [])
+      const derived = deriveTableDisplayState({
+        catalogState: base.table_status,
+        isSpare: Boolean(base.is_spare),
+        activeVisit: kind === 'VISIT' ? { active: true } : null,
+        activeHold: kind === 'WAITLIST_HOLD' ? { active: true } : null,
+        reservation: kind === 'RESERVATION' && row.reservation_expected_at
+          ? {
+              status: row.reservation_status!,
+              expectedAt: row.reservation_expected_at,
+              businessDate: dateOnly(row.reservation_business_date)!,
+              lateConfirmedAt: row.reservation_late_confirmed_at,
+            }
+          : null,
+        businessDate,
+        now,
+        thresholds,
+      })
+      sessions.push({
+        sessionNo,
+        kind,
+        displayState: derived.displayState,
+        arrivalPhase: derived.arrivalPhase,
+        guestName: claim.guestName,
+        partySize: claim.partySize,
+        arrivalTime: claim.startsAt,
+        reservationId: claim.reservationId,
+        visitId: claim.visitId,
+        holdId: claim.holdId,
+      })
+    }
+    return sessions.sort((left, right) => left.sessionNo - right.sessionNo)
+  }
+
   const tables = [...rowsByTable.entries()].map(([tableId, tableRows]) => {
     const base = tableRows[0]!
     const selected = selectedByTable.get(tableId) ?? null
@@ -615,12 +729,9 @@ async function readProjection(
       reservation,
       businessDate,
       now,
-      thresholds: {
-        upcomingMinutes: Number(venue.upcoming_warning_minutes),
-        lateAfterMinutes: Number(venue.late_warning_minutes),
-        noShowAfterMinutes: Number(venue.no_show_warning_minutes),
-      },
+      thresholds,
     })
+    const sessions = sessionsOf(base, tableRows)
     if (claim) {
       // Một điều kiện duy nhất cho mọi loại chỗ giữ: có chỗ để ghi log cuộc
       // gọi (booking, mục chờ hoặc lượt ghé) và có số điện thoại. Quy tắc cũ
@@ -696,6 +807,7 @@ async function readProjection(
       arrivalTime: kind === 'RESERVATION' ? claim?.startsAt ?? null : null,
       minutesLate: derived.minutesLate,
       claim,
+      sessions,
       groupId,
       groupDisplayCode: groupCode,
       groupMemberTableIds,

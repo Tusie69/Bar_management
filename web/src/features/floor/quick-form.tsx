@@ -38,7 +38,7 @@ import { Textarea } from "@/components/ui/textarea"
 import type { Permission } from "@/domain/access"
 import { bookingInstant, validateBookingTime } from "@/domain/booking-rules"
 import { type BookingClassification, type BookingSourceCode, type WaitlistChannel } from "@/domain/enums"
-import type { AvailabilityResult, FloorGroup } from "@/domain/models"
+import type { AvailabilityResult, FloorGroup, SessionNo } from "@/domain/models"
 import { useAction } from "@/hooks/use-action"
 import { useBusinessShift, useNow, useVenueSettings } from "@/hooks/use-data"
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
@@ -49,6 +49,7 @@ import { api } from "@/services"
 import { useSession } from "@/state/session"
 import { useUi, type QuickDraft } from "@/state/ui"
 import type { TableView } from "@/domain/models"
+import { sessionChoices } from "./floor-visual-rules"
 import { capacityWarningText, selectedTablesCapacity } from "./reception-rules"
 import { findVisibleFloorCreateControl, resolveLeaveConfirmFocusTarget } from "./quick-form-focus"
 import type { FloorModel } from "./use-floor-model"
@@ -90,7 +91,9 @@ export function draftPickable(
     const table = model.byId.get(id)
     if (!table || table.isSpare || table.status !== "ACTIVE" || model.states.get(id)?.state !== "free") return false
   } else {
-    // The backend allows one active allocation per table per business date, so any booking there blocks it.
+    // `availability` đã tính theo phiên của bản nháp (phiên 1/2/3), nên một bàn
+    // đã đặt phiên khác vẫn về đây là "available". Máy chủ chặn trùng theo
+    // (bàn, ngày, phiên).
     const row = availability?.tables.find((t) => t.tableId === id)
     if (!row || !PICKABLE.has(row.status) || row.bookingConflicts?.length) return false
   }
@@ -100,22 +103,29 @@ export function draftPickable(
   return true
 }
 
-/** Why a selected table cannot be confirmed, in the receptionist's words. */
+/**
+ * Why a selected table cannot be confirmed, in the receptionist's words.
+ *
+ * `sessionNo` chỉ để nói rõ phiên nào đang vướng (phiên 1/2/3, feedback
+ * 04/12/2026): `availability` truyền vào đã là câu trả lời của đúng phiên đó, nên
+ * "đã có khách đặt" ở đây nghĩa là kín PHIÊN ẤY, không phải kín cả bàn.
+ */
 export function draftBlockReason(
   kind: "booking" | "walkin",
   id: number,
   model: FloorModel,
   availability: AvailabilityResult | undefined,
   date: string,
+  sessionNo: SessionNo = 1,
 ): string {
   const label = model.label(id)
   if (kind === "walkin") return `${label} không còn trống lúc này.`
-  const day = fmtDayMonth(date)
+  const slot = `ngày ${fmtDayMonth(date)}, phiên ${sessionNo}`
   const row = availability?.tables.find((t) => t.tableId === id)
-  if (row?.bookingConflicts?.length) return `${label} đã có khách đặt trong ngày ${day}.`
+  if (row?.bookingConflicts?.length) return `${label} đã có khách đặt trong ${slot}.`
   switch (row?.status) {
     case "reserved":
-      return `${label} đã có khách đặt trong ngày ${day}.`
+      return `${label} đã có khách đặt trong ${slot}.`
     case "occupied_unknown_end":
       return `${label} đang có khách, chưa biết giờ nhả bàn. Chọn bàn khác hoặc đổi sang ngày khác.`
     case "spare":
@@ -127,7 +137,7 @@ export function draftBlockReason(
     case "past":
       return `${label}: giờ này đã qua.`
     default:
-      return `${label} không còn khả dụng trong ngày ${day}.`
+      return `${label} không còn khả dụng trong ${slot}.`
   }
 }
 
@@ -264,6 +274,11 @@ export function QuickForm({
 
   const tables = toWaitlist ? [] : draft.tableIds
   const codes = tables.map((id) => model.label(id)).join(" + ")
+  // Phiên 1/2/3 (feedback 04/12/2026): một bàn nhận tối đa ba phiên, mỗi phiên
+  // một khách. Phiên nằm trong `ui.draft` vì nó đổi luôn câu trả lời availability
+  // mà sơ đồ đang vẽ, giống ngày và giờ.
+  const sessionNo: SessionNo = isB ? (draft.sessionNo ?? 1) : 1
+  const sessionOptions = sessionChoices(tables.map((id) => model.states.get(id)?.sessions))
   const checking = isB && tables.length > 0 && availabilityStatus !== "ready"
   const compatError = isB ? checkDirectTableCompatibility(tables, model.byId, model.floor?.groups) : null
   // A passed time is the time's problem, not the table's: fix the time first.
@@ -329,6 +344,7 @@ export function QuickForm({
           honorific: honorificSupported && honorific ? honorific : undefined,
           note: note.trim() || undefined,
           tableIds: tables,
+          sessionNo,
           overrideReason: o,
           idempotencyKey,
         })
@@ -631,6 +647,33 @@ export function QuickForm({
                 onChange={(time) => ui.setDraft({ time })}
                 quickTimes={quickTimes}
               />
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className={label12}>Phiên</span>
+                  <span className="text-xs text-tx-2">1, 2, 3 là tên phiên, không phải thứ tự vào</span>
+                </div>
+                <div role="radiogroup" aria-label="Phiên" className="flex flex-wrap gap-1.5">
+                  {sessionOptions.map((option) => {
+                    const on = sessionNo === option.sessionNo
+                    return (
+                      <button
+                        key={option.sessionNo}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        disabled={option.disabled && !on}
+                        aria-label={`Phiên ${option.sessionNo} · ${option.label}`}
+                        title={option.label}
+                        className={cn(chip(on), "disabled:opacity-45")}
+                        onClick={() => ui.setDraft({ sessionNo: option.sessionNo })}
+                      >
+                        {option.sessionNo}
+                        <span className="ml-1 text-[11px] font-normal">{option.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
             </>
           ) : (
             <div className="flex items-baseline justify-between gap-2">
@@ -754,7 +797,9 @@ export function QuickForm({
         {blocked.length ? (
           <p role="alert" className="m-0 flex items-start gap-2 text-sm text-st-noshow-ink">
             <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-            {blocked.map((id) => draftBlockReason(draft.kind, id, model, availability, draft.date)).join(" ")}
+            {blocked
+              .map((id) => draftBlockReason(draft.kind, id, model, availability, draft.date, sessionNo))
+              .join(" ")}
           </p>
         ) : timeError ? (
           <p role="alert" className="m-0 flex items-start gap-2 text-sm text-st-noshow-ink">

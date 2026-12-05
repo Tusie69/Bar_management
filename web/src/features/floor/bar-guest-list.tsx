@@ -107,9 +107,13 @@ export function BarGuestList({
 }: BarGuestListProps): ReactElement | null {
   const rows = useMemo(() => {
     if (directRows) {
-      if (hideGuestNames) return directRows.map((row) => ({ ...row, guestName: "" }))
+      // Feedback 04/12/2026: đuôi ba số biến mất cùng tên khách, không bao giờ ở lại một mình trên
+      // dòng đã che tên.
+      if (hideGuestNames) return directRows.map((row) => ({ ...row, guestName: "", phoneLast3: null }))
       if (readOnly) {
-        return directRows.map((row) => (isPhoneLikeGuestName(row.guestName) ? { ...row, guestName: "" } : row))
+        return directRows.map((row) =>
+          isPhoneLikeGuestName(row.guestName) ? { ...row, guestName: "", phoneLast3: null } : row,
+        )
       }
       return directRows
     }
@@ -190,6 +194,14 @@ export function BarGuestList({
   const contentPixelHeight = measuredPixelHeight ?? estimatedPixelHeight
   const effectiveHeight =
     fitToRows && rows.length > 0 && isSvg ? Math.min(height, Math.ceil(contentPixelHeight / scale)) : height
+  /**
+   * Feedback 04/12/2026 (a Hưng): khung khách quầy bar phải cân đối trong sơ đồ.
+   *
+   * `fitToRows` co chiều cao về đúng số dòng nhưng mép trên vẫn ở `y`, nên khung dán lên đỉnh vùng
+   * trống của khu pha chế và để lại toàn bộ khoảng hở ở dưới — càng ít khách càng lệch. Chia đôi
+   * phần dư cho trên và dưới thì khung luôn nằm giữa vùng đó, bất kể có bao nhiêu dòng.
+   */
+  const effectiveY = isSvg ? y + Math.max(0, (height - effectiveHeight) / 2) : y
 
   // In SVG mode, the inner content dimensions are in real screen pixels:
   const innerPixelWidth = isSvg ? Math.round(width * scale) : width
@@ -277,11 +289,13 @@ export function BarGuestList({
 
               const displayGuestName =
                 hideGuestNames || (readOnly && isPhoneLikeGuestName(row.guestName)) ? "" : row.guestName
+              const displayPhoneLast3 = displayGuestName ? row.phoneLast3 : null
               const rowAriaLabel = [
                 row.seatsLabel,
                 row.time ? `lúc ${row.time}` : row.seatedTime ? `vào lúc ${row.seatedTime}` : "",
                 `${row.partySize} khách`,
                 displayGuestName,
+                displayPhoneLast3 ? `đuôi số ${displayPhoneLast3}` : "",
                 allIconLabels,
                 `Trạng thái: ${statusLabel}`,
               ]
@@ -344,6 +358,9 @@ export function BarGuestList({
                       title={displayGuestName}
                     >
                       {displayGuestName}
+                      {displayPhoneLast3 ? (
+                        <span className="tnum ml-1 font-normal text-muted-foreground">{`••• ${displayPhoneLast3}`}</span>
+                      ) : null}
                     </span>
                   ) : null}
                   <span className="sr-only">{` (${statusShort})`}</span>
@@ -391,7 +408,7 @@ export function BarGuestList({
     return (
       <foreignObject
         x={x}
-        y={y}
+        y={effectiveY}
         width={width}
         height={effectiveHeight}
         className="pointer-events-auto overflow-hidden"

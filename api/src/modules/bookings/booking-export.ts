@@ -1,3 +1,21 @@
+/**
+ * Xuất text đặt bàn hằng ngày cho Lễ tân (US-07 / TU-04, TU-50, TU-51).
+ *
+ * **Feedback 04/12/2026 (a Hưng) — đổi chiều của cả module này.**
+ *
+ * Trước đây text đi TỪ BOOKING: truy vấn bắt đầu ở `reservations` rồi suy ra dòng bàn từ
+ * allocation của booking. Hệ quả là form không bao giờ đồng bộ được với sơ đồ:
+ *
+ * - ngày chưa có booking thì không có dòng nào, nên quan hệ ghép bàn biến mất;
+ * - cụm ghép không trùng tên ô mẫu (`C1+C2`, `B3+B4`) rơi xuống cuối khu, Lễ tân quét theo
+ *   mẫu thì tưởng mất khách — đúng triệu chứng "nhóm bàn khu B và C không hiển thị";
+ * - ghế quầy bị ép về các ô cố định `1+2`, `3+4`… nên không theo quy ước ghép;
+ * - khách đang ngồi mà không có booking (walk-in) không có dòng nào cả.
+ *
+ * Giờ text đi TỪ SƠ ĐỒ: mỗi dòng là một cụm ghép đang hiệu lực hoặc một bàn đơn, lấy thẳng
+ * từ `dining_tables` + cụm `LAYOUT` chưa tách. Booking và lượt khách được *gắn lên* các dòng
+ * đó. Sơ đồ và text vì vậy không thể lệch nhau, kể cả ngày hoàn toàn trống.
+ */
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
@@ -18,12 +36,26 @@ interface ExportRow extends RowDataPacket {
   social_platform: string | null
   honorific: string | null
   source_code: string
+  session_no: number
   allocation_id: number | null
   table_code: string | null
-  zone_code: string | null
-  zone_name: string | null
-  /** TU-51: id cụm ghép đang hoạt động của bàn này; NULL khi bàn không ghép. */
+}
+
+interface LayoutRow extends RowDataPacket {
+  code: string
+  zone_code: string
+  zone_name: string
+  kind: string
+  seq_no: number | null
   active_group_id: number | null
+}
+
+interface WalkInRow extends RowDataPacket {
+  id: number
+  guest_name: string
+  guest_count: number
+  started_at: Date
+  table_code: string | null
 }
 
 interface WaitlistCountRow extends RowDataPacket {
@@ -35,24 +67,38 @@ export interface BookingExportMetadata {
   returningCustomer: boolean | null
   designated: boolean
   birthday: boolean
-  round: 1 | 2 | null
+  /**
+   * Phiên 1/2/3 của bàn (feedback 04/12/2026 — trước đây gọi là "lượt").
+   *
+   * `null` nghĩa là KHÔNG in ký hiệu phiên. Query cố ý để `null` cho phiên 1: phiên 1 là mặc
+   * định, in `1️⃣` lên mọi dòng chỉ làm text dày thêm mà không nói gì mới. Ký hiệu chỉ xuất
+   * hiện khi bàn thật sự có phiên 2 hoặc 3.
+   */
+  round: 1 | 2 | 3 | null
 }
 
-/** Một bàn vật lý đã gán cho booking, kèm trạng thái ghép ĐANG hiệu lực của nó. */
-export interface ExportTable {
+/**
+ * Một bàn vật lý trên sơ đồ — nguồn của mọi dòng trong text.
+ *
+ * `groupId` là cụm ghép ĐANG hiệu lực: chỉ cụm `origin = 'LAYOUT'` chưa bị tách
+ * (`table_groups.dissolved_at IS NULL`) và thành viên còn hiệu lực
+ * (`table_group_members.left_at IS NULL`). Theo quyết định C1 (anh Luân, họp 08/11/2026) cụm
+ * bàn ghép là thực thể LAYOUT, tồn tại trước khi có khách và sống đến khi Lễ tân Tách bàn —
+ * đúng cụm mà nút **Ghép bàn** tạo ra và sơ đồ vẽ.
+ *
+ * Cụm `CLAIM` cố ý **không** dùng: nó sinh ra chỉ vì một booking giữ nhiều hơn một bàn, nên
+ * suy ra dấu `+` từ nó là "coi hai bàn là ghép chỉ vì chúng cùng khách".
+ */
+export interface ExportLayoutTable {
   code: string
   zoneCode: string
   zoneName: string
-  /**
-   * TU-51 — id cụm ghép đang hoạt động của bàn này, `null` khi bàn không ghép.
-   *
-   * Chỉ được điền từ cụm chưa bị tách (`table_groups.dissolved_at IS NULL`) và từ thành viên
-   * còn hiệu lực. Lịch sử ghép (`table_group_members.left_at IS NOT NULL`, cụm đã dissolve)
-   * không bao giờ chảy vào đây, nên dấu `+` trong text luôn là trạng thái hiện tại.
-   */
+  /** Số ghế quầy 1..21; `null` với bàn thường. */
+  barSeat: number | null
   groupId: number | null
 }
 
+/** Một booking của ngày nghiệp vụ. Quyết định cả dòng bàn lẫn các số tự tính. */
 export interface DailyBookingTextItem {
   id: number
   guestName: string
@@ -63,25 +109,50 @@ export interface DailyBookingTextItem {
   sourceCode: string
   socialPlatform: string | null
   honorific: 'MR' | 'MS' | null
-  tables: ExportTable[]
+  /** Mã bàn đang giữ hoặc đang dùng. Khu và cụm ghép đọc từ `layout`, không lặp ở đây. */
+  tableCodes: string[]
   metadata: BookingExportMetadata
+}
+
+/**
+ * Feedback 04/12/2026: lượt khách đang mở mà KHÔNG có booking — khách walk-in.
+ *
+ * Họ chiếm bàn thật nên phải có mặt trên dòng bàn, nhưng không phải bàn đặt nên không vào
+ * `Tổng bàn đặt`, `Tổng khách đặt` hay O/N. Đó là lý do chúng đi riêng khỏi `bookings`.
+ */
+export interface DailyWalkInItem {
+  id: number
+  guestName: string
+  partySize: number
+  startedAt: Date
+  tableCodes: string[]
 }
 
 export interface DailyBookingTextInput {
   businessDate: string
+  /** Sơ đồ bàn hiện tại. Dòng trong text sinh từ đây, kể cả ngày không có khách nào. */
+  layout: ExportLayoutTable[]
   bookings: DailyBookingTextItem[]
+  walkIns: DailyWalkInItem[]
   waitlistCount: number
 }
 
 const ZONE_ORDER = ['A', 'B', 'C', 'BAR'] as const
-const FIXED_TABLE_ORDER: Record<(typeof ZONE_ORDER)[number], string[]> = {
-  // TU-51: thứ tự Khu A theo sơ đồ thực tế — A0 trước A10, A10 trước A1.
+type KnownZone = (typeof ZONE_ORDER)[number]
+
+/**
+ * Thứ tự bàn trong khu, theo sơ đồ thực tế (TU-51 §4.1): Khu A là `A0 → A10 → A1 → A2 → …`,
+ * không sắp được bằng so sánh chuỗi.
+ *
+ * Feedback 04/12/2026: khu BAR **không** còn danh sách ô cố định `1+2`, `3+4`… Ghế quầy xếp
+ * theo số ghế và ghép theo đúng cụm trên sơ đồ, giống hệt các khu khác.
+ */
+const FIXED_TABLE_ORDER: Record<Exclude<KnownZone, 'BAR'>, string[]> = {
   A: ['A0', 'A10', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6'],
   B: ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'],
   C: ['C1', 'C2', 'C4', 'C5'],
-  BAR: ['1+2', '3+4', '5+6', '7+8', '9+10', '11+12', '13+14', '15+16', '17+18', '19', '20+21'],
 }
-const ZONE_LABEL: Record<(typeof ZONE_ORDER)[number], string> = {
+const ZONE_LABEL: Record<KnownZone, string> = {
   A: 'KHU A',
   B: 'KHU B',
   C: 'KHU C',
@@ -113,168 +184,145 @@ function venueTime(value: Date): string {
   }).format(value).replace(':', 'h')
 }
 
-function barSeatNumber(code: string): number | null {
-  const match = /^BAR0?([1-9]|1\d|2[01])$/.exec(code.toUpperCase())
-  return match ? Number(match[1]) : null
-}
-
-function barLabel(codes: string[]): string {
-  const seats = codes.map(barSeatNumber).filter((seat): seat is number => seat !== null).sort((a, b) => a - b)
-  if (seats.length === codes.length && seats.length > 0) return seats.join('+')
-  return codes.join('+')
-}
-
 /**
- * TU-51 — một "ô" trên mẫu text: những bàn luôn in chung vì chúng là MỘT vị trí vật lý, không
- * phải vì ai ghép chúng lại. Hai nửa sofa B11/B12 là ô `B1`, các ghế quầy trong cùng một ô
- * `1+2` là một ô. Ghép bàn được xử lý ở tầng trên, trên các ô này.
+ * Một "ô" trên sơ đồ: những bàn luôn in chung vì chúng là MỘT vị trí vật lý, không phải vì
+ * ai ghép chúng lại. Hai nửa sofa `B11`/`B12` là ô `B1`, `B21`/`B22` là ô `B2`.
+ *
+ * Ghép bàn được xử lý ở tầng trên, trên các ô này.
  */
 interface TableUnit {
-  /** Khoá vị trí vật lý, cũng dùng để nhận ra ô ghế quầy. */
   key: string
   label: string
-  zones: string[]
-  groupIds: number[]
+  zoneCode: string
+  zoneName: string
+  /** Số ghế quầy nhỏ nhất của ô, để xếp thứ tự khu BAR. */
+  barSeat: number | null
+  groupId: number | null
+  codes: string[]
 }
 
-/** Ô ghế quầy cố định chứa ghế này, ví dụ BAR09 → `9+10`. */
-function barSlotOf(code: string): string | null {
-  const seat = barSeatNumber(code)
-  if (seat === null) return null
-  return FIXED_TABLE_ORDER.BAR.find((slot) => slot.split('+').map(Number).includes(seat)) ?? null
-}
-
-function slotKey(table: ExportTable): string {
+function unitKeyOf(table: ExportLayoutTable): { key: string; label: string } {
   const code = table.code.toUpperCase()
-  if (table.zoneCode.toUpperCase() === 'BAR') {
-    const slot = barSlotOf(code)
-    if (slot) return `BAR:${slot}`
+  if (table.barSeat !== null) return { key: `BAR:${table.barSeat}`, label: String(table.barSeat) }
+  if (code === 'B11' || code === 'B12') return { key: 'B:B1', label: 'B1' }
+  if (code === 'B21' || code === 'B22') return { key: 'B:B2', label: 'B2' }
+  return { key: `T:${code}`, label: code }
+}
+
+function unitsOf(layout: ExportLayoutTable[]): TableUnit[] {
+  const units = new Map<string, TableUnit>()
+  for (const table of layout) {
+    const { key, label } = unitKeyOf(table)
+    const existing = units.get(key)
+    if (!existing) {
+      units.set(key, {
+        key,
+        label,
+        zoneCode: table.zoneCode.toUpperCase(),
+        zoneName: table.zoneName,
+        barSeat: table.barSeat,
+        groupId: table.groupId,
+        codes: [table.code.toUpperCase()],
+      })
+      continue
+    }
+    if (!existing.codes.includes(table.code.toUpperCase())) existing.codes.push(table.code.toUpperCase())
+    // Nửa sofa nào đang ghép thì cả ô coi như đang ghép: chúng không tách rời nhau được.
+    existing.groupId ??= table.groupId
+    if (table.barSeat !== null && (existing.barSeat === null || table.barSeat < existing.barSeat)) {
+      existing.barSeat = table.barSeat
+    }
   }
-  if (code === 'B11' || code === 'B12') return 'B:B1'
-  if (code === 'B21' || code === 'B22') return 'B:B2'
-  return `T:${code}`
+  return [...units.values()]
 }
 
-function unitLabel(key: string, codes: string[]): string {
-  if (key === 'B:B1') return 'B1'
-  if (key === 'B:B2') return 'B2'
-  if (key.startsWith('BAR:')) return barLabel(codes)
-  return codes[0] ?? ''
-}
-
-function unitsOf(tables: ExportTable[]): TableUnit[] {
-  const buckets = new Map<string, ExportTable[]>()
-  for (const table of tables) {
-    const key = slotKey(table)
-    const bucket = buckets.get(key)
-    if (!bucket) buckets.set(key, [table])
-    else if (!bucket.some((member) => member.code.toUpperCase() === table.code.toUpperCase())) bucket.push(table)
-  }
-  return [...buckets].map(([key, members]) => ({
-    key,
-    label: unitLabel(key, members.map((member) => member.code.toUpperCase())),
-    zones: [...new Set(members.map((member) => member.zoneCode.toUpperCase()))],
-    groupIds: [...new Set(members.map((member) => member.groupId).filter((id): id is number => id !== null))],
-  }))
-}
-
-/** Một dòng bàn trong text: nhãn, khu, và ô ghế quầy cố định nếu cụm chỉ gồm một ô quầy. */
-interface TableCluster {
-  label: string
-  zone: string
-  barSlot: string | null
-}
-
-function clusterOf(units: TableUnit[]): TableCluster {
-  const ordered = [...units].sort((left, right) => unitRank(left) - unitRank(right)
-    || left.label.localeCompare(right.label, 'vi', { numeric: true }))
-  const zones = [...new Set(ordered.flatMap((unit) => unit.zones))]
-  const barUnit = ordered.length === 1 && ordered[0]!.key.startsWith('BAR:') ? ordered[0]! : null
-  return {
-    label: ordered.map((unit) => unit.label).join('+'),
-    zone: zones.length === 1 ? zones[0]! : 'MULTI_ZONE',
-    barSlot: barUnit ? barUnit.key.slice('BAR:'.length) : null,
-  }
-}
-
-function unitRank(unit: TableUnit): number {
-  const zone = unit.zones[0] ?? ''
-  return ZONE_ORDER.indexOf(zone as (typeof ZONE_ORDER)[number]) * 1000 + tableRank(zone, unit.label)
-}
-
-/**
- * TU-51 — các cụm bàn của MỘT booking, theo trạng thái ghép đang hiệu lực.
- *
- * Cùng booking không đủ để nối bằng `+`: chỉ các ô thuộc cùng một `groupId` đang hoạt động mới
- * về một cụm. Bàn không ghép, và bàn đã tách (đã mất `groupId`), thành cụm riêng — tức là dòng
- * riêng trong text. Một bàn vật lý chỉ thuộc tối đa một cụm đang hoạt động, điều này do
- * `uq_group_member_active` trong database bảo đảm, nên gom theo `groupId` là đủ.
- */
-function clustersOf(item: DailyBookingTextItem): TableCluster[] {
-  const units = unitsOf(item.tables)
-  if (!units.length) return [{ label: 'Chưa gán', zone: 'UNASSIGNED', barSlot: null }]
-  const groups: Array<{ groupId: number | null; units: TableUnit[] }> = []
-  for (const unit of units) {
-    const groupId = unit.groupIds[0] ?? null
-    const existing = groupId === null ? undefined : groups.find((group) => group.groupId === groupId)
-    if (existing) existing.units.push(unit)
-    else groups.push({ groupId, units: [unit] })
-  }
-  return groups.map((group) => clusterOf(group.units))
-}
-
-/** Một dòng text: một cụm bàn của một booking. */
-interface ZoneEntry {
-  item: DailyBookingTextItem
-  cluster: TableCluster
-}
-
-function entriesOf(bookings: DailyBookingTextItem[]): ZoneEntry[] {
-  return bookings.flatMap((item) => clustersOf(item).map((cluster) => ({ item, cluster })))
-}
-
-/**
- * TU-51 — thứ tự Khu A. Mã bàn Khu A không sắp được bằng so sánh chuỗi (`A10` phải đứng trước
- * `A1`) nên dùng danh sách đã duyệt; mã ngoài danh sách (A7, A11, A12…) xếp sau toàn bộ danh
- * sách và theo số, nên bàn nhiều chữ số không bị gom vào chỗ của bàn một chữ số.
- */
-function zoneATableRank(label: string): number {
-  const order = FIXED_TABLE_ORDER.A
-  const exact = order.indexOf(label)
+function tableRank(zone: string, unit: TableUnit): number {
+  if (zone === 'BAR') return unit.barSeat ?? Number.MAX_SAFE_INTEGER
+  const order = FIXED_TABLE_ORDER[zone as Exclude<KnownZone, 'BAR'>] as string[] | undefined
+  if (!order) return Number.MAX_SAFE_INTEGER
+  const exact = order.indexOf(unit.label)
   if (exact >= 0) return exact
-  // Cụm ghép (`A1+A2`) xếp theo bàn đầu của cụm, nên các dòng cụm ghép cũng theo thứ tự sơ đồ.
-  const first = label.split('+')[0] ?? label
-  const firstExact = order.indexOf(first)
-  if (firstExact >= 0) return firstExact
-  const numeric = /^A(\d+)$/.exec(first)
+  // Mã ngoài danh sách (A7, A11, B9…) xếp sau toàn bộ danh sách và theo số, nên bàn nhiều
+  // chữ số không bị gom vào chỗ của bàn một chữ số.
+  const numeric = /^[A-Z]+(\d+)$/.exec(unit.label)
   return numeric ? order.length + Number(numeric[1]) : order.length + 1_000
 }
 
-function tableRank(zone: string, label: string): number {
-  if (!ZONE_ORDER.includes(zone as (typeof ZONE_ORDER)[number])) return Number.MAX_SAFE_INTEGER
-  if (zone === 'A') return zoneATableRank(label)
-  const order = FIXED_TABLE_ORDER[zone as (typeof ZONE_ORDER)[number]]
-  const exact = order.indexOf(label)
-  if (exact >= 0) return exact
-  if (zone === 'BAR') {
-    const firstSeat = Number(label.split('+')[0])
-    const containing = order.findIndex((slot) => slot.split('+').map(Number).includes(firstSeat))
-    if (containing >= 0) return containing
+function unitRank(unit: TableUnit): number {
+  const zoneIndex = ZONE_ORDER.indexOf(unit.zoneCode as KnownZone)
+  return (zoneIndex < 0 ? ZONE_ORDER.length : zoneIndex) * 100_000 + tableRank(unit.zoneCode, unit)
+}
+
+/** Một dòng bàn trong text: một cụm ghép đang hiệu lực, hoặc một bàn đơn. */
+interface TableLine {
+  label: string
+  zone: string
+  zoneName: string
+  /** Mã bàn thuộc dòng này, để gắn khách lên đúng dòng. */
+  codes: string[]
+  rank: number
+  sofa: boolean
+}
+
+const SOFA_SLOT = /^(A[1-6]|B1|B2)$/
+
+/**
+ * Dựng các dòng bàn từ sơ đồ.
+ *
+ * Cùng một `groupId` đang hiệu lực thì về một dòng, nối bằng `+`. Bàn không ghép, và bàn đã
+ * tách (đã mất `groupId`), thành dòng riêng. Một bàn vật lý chỉ thuộc tối đa một cụm đang
+ * hoạt động — `uq_group_member_active` trong database bảo đảm điều đó — nên gom theo
+ * `groupId` là đủ.
+ */
+function linesOf(layout: ExportLayoutTable[]): TableLine[] {
+  const units = unitsOf(layout)
+  const groups = new Map<string, TableUnit[]>()
+  for (const unit of units) {
+    const key = unit.groupId === null ? `solo:${unit.key}` : `group:${unit.groupId}`
+    const bucket = groups.get(key)
+    if (bucket) bucket.push(unit)
+    else groups.set(key, [unit])
   }
-  const firstCode = label.split('+')[0] ?? label
-  const prefix = order.findIndex((slot) => firstCode.startsWith(slot))
-  return prefix >= 0 ? prefix : order.length
+  const lines = [...groups.values()].map((members) => {
+    const ordered = [...members].sort((left, right) => unitRank(left) - unitRank(right)
+      || left.label.localeCompare(right.label, 'vi', { numeric: true }))
+    const zones = [...new Set(ordered.map((unit) => unit.zoneCode))]
+    const first = ordered[0]!
+    return {
+      label: ordered.map((unit) => unit.label).join('+'),
+      zone: zones.length === 1 ? zones[0]! : 'MULTI_ZONE',
+      zoneName: first.zoneName,
+      codes: ordered.flatMap((unit) => unit.codes),
+      rank: unitRank(first),
+      sofa: ordered.length === 1 && SOFA_SLOT.test(first.label),
+    }
+  })
+  return lines.sort((left, right) => left.rank - right.rank
+    || left.label.localeCompare(right.label, 'vi', { numeric: true }))
+}
+
+/** Một khách trên dòng bàn: booking hoặc lượt khách walk-in. */
+interface Occupant {
+  /** Giờ khách báo sẽ đến, hoặc giờ vào với walk-in. Quyết định thứ tự trên dòng. */
+  at: Date
+  sortKey: number
+  text: string
+  tableCodes: string[]
 }
 
 function icons(item: DailyBookingTextItem): string {
   const values = [
     item.metadata.bossTable ? '⭐️' : '',
-    item.metadata.returningCustomer === true ? '🔥' : '',
+    // Feedback 04/12/2026 (a Hưng): ký hiệu chữ thay emoji — khách đã từng đặt bàn là `O`, chưa từng là `N`.
+    // `UNCLASSIFIED` (null) cố ý không in gì: Lễ tân chưa chọn thì không đoán hộ.
+    item.metadata.returningCustomer === true ? 'O' : '',
+    item.metadata.returningCustomer === false ? 'N' : '',
     item.metadata.designated ? '📌' : '',
     item.metadata.birthday ? '🎂' : '',
     item.status === 'CHECKED_IN' ? '✅' : '',
     item.metadata.round === 1 ? '1️⃣' : '',
     item.metadata.round === 2 ? '2️⃣' : '',
+    item.metadata.round === 3 ? '3️⃣' : '',
   ].filter(Boolean)
   return values.length ? ` ${values.join(' ')}` : ''
 }
@@ -290,86 +338,117 @@ function bookingDetails(item: DailyBookingTextItem): string {
   return `${honorific}${safeText(item.guestName)} ${item.partySize}p ${venueTime(item.expectedAt)} (${sourceLabel(item)})${icons(item)}`
 }
 
-function slotLabel(zone: (typeof ZONE_ORDER)[number], slot: string): string {
-  return zone === 'A' && /^A[1-6]$/.test(slot) || zone === 'B' && /^(B1|B2)$/.test(slot)
-    ? `${slot} (sofa)`
-    : slot
+/** Walk-in: `(walk-in)` thay nguồn booking, và `✅` vì khách đang ngồi ở bàn. */
+function walkInDetails(item: DailyWalkInItem): string {
+  return `${safeText(item.guestName)} ${item.partySize}p ${venueTime(item.startedAt)} (walk-in) ✅`
 }
 
-/** Ô cố định mà cụm này chiếm trong khu, dùng để in cụm vào đúng dòng mẫu. */
-function outputSlot(entry: ZoneEntry, zone: (typeof ZONE_ORDER)[number]): string {
-  if (zone !== 'BAR') return entry.cluster.label
-  return entry.cluster.barSlot ?? entry.cluster.label
+function occupantsOf(input: DailyBookingTextInput): Occupant[] {
+  const active = input.bookings.filter((item) => item.status === 'BOOKED' || item.status === 'CHECKED_IN')
+  return [
+    ...active.map((item) => ({
+      at: item.expectedAt,
+      sortKey: item.id,
+      text: bookingDetails(item),
+      tableCodes: item.tableCodes.map((code) => code.toUpperCase()),
+    })),
+    ...input.walkIns.map((item) => ({
+      at: item.startedAt,
+      // Walk-in và booking có thể trùng id; cộng thêm một khoảng để thứ tự vẫn xác định.
+      sortKey: item.id + 1_000_000,
+      text: walkInDetails(item),
+      tableCodes: item.tableCodes.map((code) => code.toUpperCase()),
+    })),
+  ]
 }
 
-function ordered(entries: ZoneEntry[], zone: string): ZoneEntry[] {
-  return [...entries].sort((left, right) => {
-    const leftLabel = left.cluster.label
-    const rightLabel = right.cluster.label
-    const leftZone = zone || left.cluster.zone
-    const rightZone = zone || right.cluster.zone
-    const leftZoneRank = ZONE_ORDER.indexOf(leftZone as (typeof ZONE_ORDER)[number])
-    const rightZoneRank = ZONE_ORDER.indexOf(rightZone as (typeof ZONE_ORDER)[number])
-    return (leftZoneRank < 0 ? ZONE_ORDER.length : leftZoneRank)
-      - (rightZoneRank < 0 ? ZONE_ORDER.length : rightZoneRank)
-      || tableRank(leftZone, leftLabel) - tableRank(rightZone, rightLabel)
-      || leftLabel.localeCompare(rightLabel, 'vi', { numeric: true })
-      || left.item.expectedAt.getTime() - right.item.expectedAt.getTime()
-      || left.item.id - right.item.id
-  })
+/** Khách trên một dòng, xếp trái sang phải theo giờ đến rồi tới id. */
+function renderOccupants(occupants: Occupant[]): string {
+  return [...occupants]
+    .sort((left, right) => left.at.getTime() - right.at.getTime() || left.sortKey - right.sortKey)
+    .map((occupant) => occupant.text)
+    .join(' / ')
+}
+
+function lineLabel(line: TableLine): string {
+  return line.sofa ? `${line.label} (sofa)` : line.label
 }
 
 /**
  * Pure, deterministic and privacy-allowlisted formatter for US-07.
  *
- * TU-51 — bốn mục `Bàn Out`, `Bàn Huỷ`, `Khách vào trước 21:30` và `Khách vào sau 21:30` cố ý
- * để trống: Lễ tân tự điền khi chốt ca, vì chỉ họ biết số thật. Hai mục `Tổng bàn đặt` và
- * `Tổng khách đặt` vẫn tự tính và đếm theo BOOKING (một booking nhiều bàn, hay một booking có
- * nhiều cụm ghép, vẫn chỉ là một bàn đặt) — cách hiển thị cụm ghép không đổi được hai số này.
+ * Bốn mục `Bàn Out`, `Bàn Huỷ`, `Khách vào trước 21:30` và `Khách vào sau 21:30` (TU-51) cùng
+ * `Tổng khách đã đến` (feedback 04/12/2026) cố ý để trống: Lễ tân tự điền khi chốt ca, vì chỉ
+ * họ biết số thật.
+ *
+ * `Tổng bàn đặt` và `Tổng khách đặt` vẫn tự tính và đếm theo BOOKING — một booking nhiều bàn,
+ * hay một booking nằm trên nhiều dòng ghép, vẫn chỉ là một bàn đặt. Cách hiển thị dòng không
+ * đổi được hai số này, và walk-in không bao giờ vào đó.
  */
 export function formatDailyBookingText(input: DailyBookingTextInput): string {
   const active = input.bookings.filter((item) => item.status === 'BOOKED' || item.status === 'CHECKED_IN')
   const title = dateTitle(input.businessDate)
   const sections: string[] = [title]
-  const entries = entriesOf(active)
+  const lines = linesOf(input.layout)
+  const occupants = occupantsOf(input)
+
+  const byCode = new Map<string, TableLine[]>()
+  for (const line of lines) {
+    for (const code of line.codes) {
+      const bucket = byCode.get(code)
+      if (bucket) bucket.push(line)
+      else byCode.set(code, [line])
+    }
+  }
+  // Một khách nằm trên mọi dòng chứa bàn của họ: booking giữ cụm A1+A2 và thêm bàn A5 hiện ở
+  // hai dòng, đúng như trên sơ đồ.
+  const onLine = new Map<TableLine, Occupant[]>()
+  const unplaced: Occupant[] = []
+  for (const occupant of occupants) {
+    const targets = new Set<TableLine>()
+    for (const code of occupant.tableCodes) {
+      for (const line of byCode.get(code) ?? []) targets.add(line)
+    }
+    if (!targets.size) {
+      unplaced.push(occupant)
+      continue
+    }
+    for (const line of targets) {
+      const bucket = onLine.get(line)
+      if (bucket) bucket.push(occupant)
+      else onLine.set(line, [occupant])
+    }
+  }
+
+  const renderLine = (line: TableLine): string => {
+    const details = renderOccupants(onLine.get(line) ?? [])
+    return `-${lineLabel(line)}:${details ? ` ${details}` : ''}`
+  }
 
   for (const zone of ZONE_ORDER) {
-    const zoneEntries = ordered(entries.filter((entry) => entry.cluster.zone === zone), zone)
-    const used = new Set<ZoneEntry>()
-    const rows: string[] = []
-    if (zone === 'A') rows.push(`-BC (Bàn Chờ +${input.waitlistCount}):`)
-    for (const slot of FIXED_TABLE_ORDER[zone]) {
-      const matches = zoneEntries.filter((entry) => outputSlot(entry, zone) === slot)
-      matches.forEach((entry) => used.add(entry))
-      const details = matches.map((entry) => bookingDetails(entry.item)).join(' / ')
-      rows.push(`-${slotLabel(zone, slot)}:${details ? ` ${details}` : ''}`)
-    }
-    for (const entry of zoneEntries.filter((candidate) => !used.has(candidate))) {
-      rows.push(`-${entry.cluster.label}: ${bookingDetails(entry.item)}`)
-    }
+    const zoneLines = lines.filter((line) => line.zone === zone)
+    // Khu không có bàn nào trên sơ đồ thì không in tiêu đề rỗng.
+    if (!zoneLines.length && zone !== 'A') continue
+    const rows = zone === 'A' ? [`-BC (Bàn Chờ +${input.waitlistCount}):`] : []
+    rows.push(...zoneLines.map(renderLine))
     sections.push([ZONE_LABEL[zone], ...rows].join('\n\n'))
   }
 
-  const additionalZones = [...new Set(entries.map((entry) => entry.cluster.zone))]
-    .filter((zone) => !ZONE_ORDER.includes(zone as (typeof ZONE_ORDER)[number])
-      && zone !== 'UNASSIGNED' && zone !== 'MULTI_ZONE')
+  const extraZones = [...new Set(lines.map((line) => line.zone))]
+    .filter((zone) => !ZONE_ORDER.includes(zone as KnownZone) && zone !== 'MULTI_ZONE')
     .sort((left, right) => left.localeCompare(right, 'vi', { numeric: true }))
-  for (const zone of additionalZones) {
-    const zoneName = active.flatMap((item) => item.tables).find((table) => table.zoneCode === zone)?.zoneName
-    const rows = ordered(entries.filter((entry) => entry.cluster.zone === zone), zone)
-      .map((entry) => `-${entry.cluster.label}: ${bookingDetails(entry.item)}`)
-    sections.push([`KHU ${safeText(zoneName ?? zone)}`, ...rows].join('\n\n'))
+  for (const zone of extraZones) {
+    const zoneLines = lines.filter((line) => line.zone === zone)
+    const zoneName = zoneLines[0]?.zoneName ?? zone
+    sections.push([`KHU ${safeText(zoneName)}`, ...zoneLines.map(renderLine)].join('\n\n'))
   }
 
-  const unassigned = entries.filter((entry) => entry.cluster.zone === 'UNASSIGNED')
-  const multiZone = entries.filter((entry) => entry.cluster.zone === 'MULTI_ZONE')
-  if (unassigned.length) {
-    sections.push(['CHƯA GÁN BÀN', ...ordered(unassigned, 'UNASSIGNED')
-      .map((entry) => `-${entry.cluster.label}: ${bookingDetails(entry.item)}`)].join('\n\n'))
-  }
+  const multiZone = lines.filter((line) => line.zone === 'MULTI_ZONE')
   if (multiZone.length) {
-    sections.push(['LIÊN KHU', ...ordered(multiZone, 'MULTI_ZONE')
-      .map((entry) => `-${entry.cluster.label}: ${bookingDetails(entry.item)}`)].join('\n\n'))
+    sections.push(['LIÊN KHU', ...multiZone.map(renderLine)].join('\n\n'))
+  }
+  if (unplaced.length) {
+    sections.push(['CHƯA GÁN BÀN', `-Chưa gán: ${renderOccupants(unplaced)}`].join('\n\n'))
   }
 
   const returning = active.filter((item) => item.metadata.returningCustomer === true).length
@@ -380,11 +459,59 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     `Tổng bàn đặt/ Tổng khách đặt: ${active.length}/${active.reduce((total, item) => total + item.partySize, 0)}`,
     `Bàn khách từng đặt bàn O: ${returning}`,
     `Bàn khách chưa từng đặt bàn N: ${newCustomers}`,
-    `Tổng khách đã đến: ${active.filter((item) => item.status === 'CHECKED_IN').reduce((total, item) => total + item.partySize, 0)}`,
+    // Feedback 04/12/2026: không đếm khách ở bàn đang sử dụng nữa — Lễ tân tự điền ô này khi chốt ca.
+    'Tổng khách đã đến:',
   ].join('\n')
-  const legend = ['⭐️Bàn sếp', '🔥Khách từng đặt bàn', '📌Chỉ định', '🎂Sinh nhật', '✅bàn đã tới', '1️⃣ bàn đặt lượt 1', '2️⃣ bàn đặt lượt 2'].join('\n')
+  const legend = ['⭐️Bàn sếp', 'O Khách từng đặt bàn', 'N Khách chưa từng đặt', '📌Chỉ định', '🎂Sinh nhật', '✅bàn đã tới', '1️⃣ bàn đặt phiên 1', '2️⃣ bàn đặt phiên 2', '3️⃣ bàn đặt phiên 3'].join('\n')
   sections.push('_____\nBàn Out:\n\nBàn Huỷ:', title, statistics, legend)
   return `${sections.join('\n\n')}\n`
+}
+
+/**
+ * Sơ đồ bàn của venue, kèm cụm ghép đang hiệu lực.
+ *
+ * Cố ý KHÔNG lọc theo ngày nghiệp vụ: cụm LAYOUT sống qua nhiều ngày, và sơ đồ là sơ đồ.
+ * Cũng cố ý KHÔNG lọc `status`: bàn đang ngưng phục vụ vẫn có dòng trong mẫu, vì mẫu liệt kê
+ * đủ mọi vị trí và `Bàn Out` là ô Lễ tân tự điền (TU-51).
+ */
+async function loadLayout(connection: PoolConnection, actor: AuthenticatedActor) {
+  const [rows] = await connection.execute<LayoutRow[]>(
+    `SELECT dt.code, dt.kind, dt.seq_no, z.code AS zone_code, z.name AS zone_name,
+       lg.id AS active_group_id
+     FROM dining_tables AS dt
+     JOIN zones AS z ON z.organization_id = dt.organization_id AND z.venue_id = dt.venue_id
+       AND z.id = dt.zone_id
+     LEFT JOIN table_group_members AS m ON m.organization_id = dt.organization_id
+       AND m.venue_id = dt.venue_id AND m.table_id = dt.id AND m.left_at IS NULL
+     LEFT JOIN table_groups AS lg ON lg.organization_id = m.organization_id
+       AND lg.venue_id = m.venue_id AND lg.id = m.group_id
+       AND lg.origin = 'LAYOUT' AND lg.dissolved_at IS NULL
+     WHERE dt.organization_id = ? AND dt.venue_id = ?
+     ORDER BY dt.code`,
+    [actor.organizationId, actor.venueId],
+  )
+  return rows
+}
+
+function normalizeLayout(rows: LayoutRow[]): ExportLayoutTable[] {
+  const tables = new Map<string, ExportLayoutTable>()
+  for (const row of rows) {
+    const code = row.code.toUpperCase()
+    const existing = tables.get(code)
+    const groupId = row.active_group_id === null ? null : Number(row.active_group_id)
+    if (existing) {
+      existing.groupId ??= groupId
+      continue
+    }
+    tables.set(code, {
+      code,
+      zoneCode: row.zone_code.toUpperCase(),
+      zoneName: row.zone_name,
+      barSeat: row.kind === 'BAR_SEAT' && row.seq_no !== null ? Number(row.seq_no) : null,
+      groupId,
+    })
+  }
+  return [...tables.values()]
 }
 
 async function loadBookingRows(connection: PoolConnection, actor: AuthenticatedActor, businessDate: string) {
@@ -392,8 +519,7 @@ async function loadBookingRows(connection: PoolConnection, actor: AuthenticatedA
     `SELECT r.id, COALESCE(r.contact_name, c.display_name, 'Khách') AS guest_name,
        r.party_size, r.expected_at, r.checked_in_at, r.status, r.customer_classification, r.is_birthday,
        r.is_boss_table, r.is_designated, r.social_platform, r.honorific, bs.code AS source_code,
-       a.id AS allocation_id, dt.code AS table_code, z.code AS zone_code, z.name AS zone_name,
-       lg.id AS active_group_id
+       r.session_no, a.id AS allocation_id, dt.code AS table_code
      FROM reservations AS r
      LEFT JOIN customers AS c ON c.organization_id = r.organization_id AND c.id = r.customer_id
      JOIN booking_sources AS bs ON bs.organization_id = r.organization_id AND bs.id = r.source_id
@@ -406,28 +532,34 @@ async function loadBookingRows(connection: PoolConnection, actor: AuthenticatedA
          (r.status = 'NO_SHOW' AND a.release_reason = 'NO_SHOW'))
      LEFT JOIN dining_tables AS dt ON dt.organization_id = r.organization_id
        AND dt.venue_id = r.venue_id AND dt.id = a.table_id
-     LEFT JOIN zones AS z ON z.organization_id = r.organization_id
-       AND z.venue_id = r.venue_id AND z.id = dt.zone_id
-     -- TU-51: cum ghep dang hieu luc cua ban nay.
-     --
-     -- Nguon su that la cum LAYOUT cua migration 0017: theo quyet dinh C1 (anh Luan, hop
-     -- 08/11/2026) mot cum ban ghep la thuc the LAYOUT, ton tai truoc khi co khach va song
-     -- den khi le tan Tach ban. Day cung la cum ma so do ban cua Le tan ve, nen text va so
-     -- do khong the lech nhau. (Chu thich trong SQL de khong dau: template literal.)
-     --
-     -- Co y KHONG dung cum CLAIM: no duoc sinh ra chi vi mot booking giu nhieu hon mot ban,
-     -- nen suy ra dau + tu no dung la "suy luan cac ban ghep chi vi chung cung booking".
-     --
-     -- table_group_members la bang append-only: dong da co left_at la lich su, va dieu kien
-     -- left_at IS NULL cung voi dissolved_at IS NULL loai het lich su o day. Cum LAYOUT song
-     -- qua nhieu ngay nghiep vu nen khong loc theo ngay.
-     LEFT JOIN table_group_members AS m ON m.organization_id = r.organization_id
-       AND m.venue_id = r.venue_id AND m.table_id = a.table_id AND m.left_at IS NULL
-     LEFT JOIN table_groups AS lg ON lg.organization_id = m.organization_id
-       AND lg.venue_id = m.venue_id AND lg.id = m.group_id
-       AND lg.origin = 'LAYOUT' AND lg.dissolved_at IS NULL
      WHERE r.organization_id = ? AND r.venue_id = ? AND r.business_date = ?
      ORDER BY r.expected_at, r.id, a.id`,
+    [actor.organizationId, actor.venueId, businessDate],
+  )
+  return rows
+}
+
+/**
+ * Feedback 04/12/2026 — lượt khách đang mở mà không gắn booking nào: khách walk-in.
+ *
+ * `NOT EXISTS` trên `reservations.visit_id` là chỗ tránh đếm hai lần: booking đã check-in
+ * cũng có visit, nhưng nó đã có mặt trong `loadBookingRows` rồi.
+ */
+async function loadWalkInRows(connection: PoolConnection, actor: AuthenticatedActor, businessDate: string) {
+  const [rows] = await connection.execute<WalkInRow[]>(
+    `SELECT v.id, COALESCE(v.contact_name, c.display_name, 'Khách') AS guest_name,
+       v.guest_count, v.started_at, dt.code AS table_code
+     FROM visits AS v
+     LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
+     LEFT JOIN table_allocations AS a ON a.organization_id = v.organization_id AND a.venue_id = v.venue_id
+       AND a.visit_id = v.id AND a.released_at IS NULL
+     LEFT JOIN dining_tables AS dt ON dt.organization_id = a.organization_id
+       AND dt.venue_id = a.venue_id AND dt.id = a.table_id
+     WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ?
+       AND v.ended_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM reservations AS r
+         WHERE r.organization_id = v.organization_id AND r.venue_id = v.venue_id AND r.visit_id = v.id)
+     ORDER BY v.started_at, v.id`,
     [actor.organizationId, actor.venueId, businessDate],
   )
   return rows
@@ -442,7 +574,7 @@ function normalizeBookings(rows: ExportRow[]): DailyBookingTextItem[] {
         id: Number(row.id), guestName: row.guest_name, partySize: Number(row.party_size),
         expectedAt: row.expected_at, checkedInAt: row.checked_in_at, status: row.status,
         sourceCode: row.source_code, socialPlatform: row.social_platform,
-        honorific: row.honorific === 'MR' || row.honorific === 'MS' ? row.honorific : null, tables: [],
+        honorific: row.honorific === 'MR' || row.honorific === 'MS' ? row.honorific : null, tableCodes: [],
         metadata: {
           bossTable: Number(row.is_boss_table) !== 0,
           returningCustomer: row.customer_classification === 'RETURNING'
@@ -450,22 +582,41 @@ function normalizeBookings(rows: ExportRow[]): DailyBookingTextItem[] {
             : row.customer_classification === 'NEW' ? false : null,
           designated: Number(row.is_designated) !== 0,
           birthday: Number(row.is_birthday) !== 0,
-          round: null,
+          // Phiên 1 không in ký hiệu; chỉ phiên 2 và 3 có.
+          round: Number(row.session_no) === 2 ? 2 : Number(row.session_no) === 3 ? 3 : null,
         },
       }
       items.set(item.id, item)
     }
-    if (row.allocation_id !== null && row.table_code && row.zone_code && row.zone_name
-      && !item.tables.some((table) => table.code === row.table_code)) {
-      item.tables.push({
-        code: row.table_code,
-        zoneCode: row.zone_code,
-        zoneName: row.zone_name,
-        groupId: row.active_group_id === null ? null : Number(row.active_group_id),
-      })
+    if (row.allocation_id !== null && row.table_code) {
+      const code = row.table_code.toUpperCase()
+      if (!item.tableCodes.includes(code)) item.tableCodes.push(code)
     }
   }
   return [...items.values()]
+}
+
+function normalizeWalkIns(rows: WalkInRow[]): DailyWalkInItem[] {
+  const items = new Map<number, DailyWalkInItem>()
+  for (const row of rows) {
+    let item = items.get(Number(row.id))
+    if (!item) {
+      item = {
+        id: Number(row.id),
+        guestName: row.guest_name,
+        partySize: Number(row.guest_count),
+        startedAt: row.started_at,
+        tableCodes: [],
+      }
+      items.set(item.id, item)
+    }
+    if (row.table_code) {
+      const code = row.table_code.toUpperCase()
+      if (!item.tableCodes.includes(code)) item.tableCodes.push(code)
+    }
+  }
+  // Lượt khách chưa gắn bàn nào thì không có gì để in lên sơ đồ.
+  return [...items.values()].filter((item) => item.tableCodes.length > 0)
 }
 
 /** One consistent MySQL snapshot; deliberately excludes every phone/customer identifier field. */
@@ -476,7 +627,9 @@ export async function getDailyBookingTextInput(
   const connection = await databasePool.getConnection()
   try {
     await connection.beginTransaction()
+    const layoutRows = await loadLayout(connection, actor)
     const rows = await loadBookingRows(connection, actor, businessDate)
+    const walkInRows = await loadWalkInRows(connection, actor, businessDate)
     const [waitlistRows] = await connection.execute<WaitlistCountRow[]>(
       `SELECT COUNT(*) AS waiting_count FROM waitlist_entries
        WHERE organization_id = ? AND venue_id = ? AND business_date = ?
@@ -484,11 +637,13 @@ export async function getDailyBookingTextInput(
       [actor.organizationId, actor.venueId, businessDate],
     )
     await connection.commit()
-    // TU-51: không còn đọc bàn OUT_OF_SERVICE và không còn tính mốc 21:30 — bốn mục đó đã
-    // thành ô trống cho Lễ tân tự điền, nên truy vấn tương ứng bị bỏ hẳn thay vì bỏ qua kết quả.
+    // TU-51: không còn đọc bàn OUT_OF_SERVICE cho `Bàn Out` và không còn tính mốc 21:30 —
+    // các ô đó Lễ tân tự điền, nên truy vấn tương ứng bị bỏ hẳn thay vì bỏ qua kết quả.
     return {
       businessDate,
+      layout: normalizeLayout(layoutRows),
       bookings: normalizeBookings(rows),
+      walkIns: normalizeWalkIns(walkInRows),
       waitlistCount: Number(waitlistRows[0]?.waiting_count ?? 0),
     }
   } catch (error) {

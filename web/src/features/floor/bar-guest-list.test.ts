@@ -14,6 +14,7 @@ function makeSampleRow(overrides: Partial<BarGuestRow> = {}): BarGuestRow {
     seatedTime: null,
     partySize: 2,
     guestName: "Nam",
+    phoneLast3: null,
     state: "seated" as TableLiveState,
     icons: {},
     ...overrides,
@@ -375,6 +376,33 @@ describe("khung trên điện thoại (TU-39 follow-up 16/11)", () => {
     }
     // Mỗi khách đúng một dòng: có tên hay không thì khung cũng cao như nhau.
     expect(heightOf("Hưng")).toBe(heightOf(""))
+  })
+
+  it("Feedback 04/12/2026: khung co lại thì nằm giữa vùng trống, không dán lên đỉnh", () => {
+    const html = renderToString(
+      createElement("svg", null, createElement(BarGuestList, { rows: [makeSampleRow()], as: "svg", fitToRows: true })),
+    )
+    const box = /<foreignObject[^>]*y="([\d.]+)"[^>]*height="([\d.]+)"/.exec(html)
+      ?? /<foreignObject[^>]*height="([\d.]+)"[^>]*y="([\d.]+)"/.exec(html)
+    expect(box).not.toBeNull()
+    const y = Number(box![1])
+    const boxHeight = Number(box![2])
+    const { y: boundsY, height: boundsHeight } = DEFAULT_BAR_GUEST_LIST_BOUNDS
+    expect(boxHeight).toBeLessThan(boundsHeight)
+    // Phần dư chia đều trên và dưới.
+    expect(y - boundsY).toBeCloseTo(boundsY + boundsHeight - (y + boxHeight), 0)
+    expect(y).toBeGreaterThan(boundsY)
+  })
+
+  it("Feedback 04/12/2026: hiện đuôi ba số cạnh tên, và bỏ nó khi tên bị che", () => {
+    const row = makeSampleRow({ guestName: "Nam", phoneLast3: "321" })
+    const shown = renderToString(createElement(BarGuestList, { rows: [row], as: "html" }))
+    expect(shown).toContain("••• 321")
+    expect(shown).toContain("đuôi số 321")
+
+    const hidden = renderToString(createElement(BarGuestList, { rows: [row], as: "html", hideGuestNames: true }))
+    expect(hidden).not.toContain("321")
+    expect(hidden).not.toContain("Nam")
   })
 
   it("không bật fitToRows thì giữ nguyên khung như màn hình lớn", () => {

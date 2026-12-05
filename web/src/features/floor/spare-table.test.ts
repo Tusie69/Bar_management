@@ -80,11 +80,33 @@ describe("spareDecision", () => {
     }
   })
 
-  it.each<TableLiveState>(["free", "spare", "oos"])("allows unmarking an idle spare with state %s", (state) => {
+  it.each<TableLiveState>(["free", "spare"])("allows unmarking an idle spare with state %s", (state) => {
     expect(spareDecision({ ...input, table: { ...table, isSpare: true }, state })).toEqual({
       action: "unmark",
       allowed: true,
     })
+  })
+
+  /**
+   * Feedback 04/12/2026: bàn vừa sơ cua vừa ngưng phục vụ (như ghế Bar 21) không được cho bấm
+   * "Bỏ sơ cua": lệnh sẽ chạy xong mà bàn vẫn ngưng, nên nút phải nói đúng việc cần làm.
+   */
+  it("Feedback 04/12/2026: chặn đổi sơ cua khi bàn đang ngưng phục vụ, và chỉ ra phải mở lại phục vụ", () => {
+    for (const isSpare of [true, false]) {
+      expect(spareDecision({ ...input, table: { ...table, isSpare }, state: "oos" })).toEqual({
+        action: isSpare ? "unmark" : "mark",
+        allowed: false,
+        reason: "Bàn đang ngưng phục vụ. Mở lại phục vụ trước thì bàn mới thành bàn thường.",
+      })
+      // Cả khi trạng thái hiển thị chưa kịp đổi, cờ `status` của bàn vẫn chặn.
+      expect(
+        spareDecision({
+          ...input,
+          table: { ...table, isSpare, status: "OUT_OF_SERVICE" },
+          state: "spare",
+        }).allowed,
+      ).toBe(false)
+    }
   })
 })
 

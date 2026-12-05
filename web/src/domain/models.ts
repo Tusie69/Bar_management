@@ -240,6 +240,28 @@ export type WaiterVisitPhase =
 
 export type BookingWarning = "late" | "noshow" | null
 
+/** Feedback 04/12/2026: phiên 1/2/3 của một bàn trong ngày. Nhãn, không phải thứ tự. */
+export type SessionNo = 1 | 2 | 3
+
+/**
+ * Một phiên của bàn, đủ để cửa sổ đặt bàn tô màu ba icon phiên và để ô bàn biết "phiên khác
+ * sắp tới".
+ *
+ * `state` do MÁY CHỦ tính riêng cho từng phiên, bằng đúng công thức mà ô bàn dùng, nên màu icon
+ * phiên không thể lệch với màu ô bàn.
+ */
+export interface TableSessionView {
+  sessionNo: SessionNo
+  kind: ClaimView["kind"]
+  state: TableLiveState
+  displayName: string
+  partySize: number
+  /** Giờ khách báo sẽ đến, hoặc giờ vào bàn với phiên đang sử dụng. */
+  arrivalAt: Date
+  reservationId: number | null
+  visitId: number | null
+}
+
 export interface ClaimView {
   kind: "visit" | "reservation" | "waitlist_hold"
   visitId: number | null
@@ -272,6 +294,8 @@ export interface ClaimView {
   contactedAt?: Date | null
   contactStatus?: "CONTACTED" | "NO_ANSWER" | null
   honorific?: "MR" | "MS" | null
+  /** Phiên mà chỗ giữ này thuộc về. `undefined` ở các nguồn chưa mang phiên. */
+  sessionNo?: SessionNo
 }
 
 export interface FloorTableState {
@@ -280,6 +304,11 @@ export interface FloorTableState {
   claimOwner?: "GROUP" | "TABLE" | null
   state: TableLiveState
   claim: ClaimView | null
+  /**
+   * Mọi phiên đang sống của bàn, theo số phiên. `claim` là phiên ĐƯỢC HIỂN THỊ và luôn nằm
+   * trong danh sách này. Rỗng khi bàn trống; `undefined` ở nguồn không mang phiên (sơ đồ Phục vụ).
+   */
+  sessions?: TableSessionView[]
   /** Seated but the business day already rolled over: "bàn chưa nhả từ hôm trước". */
   staleFromPreviousDay: boolean
   /**
@@ -385,6 +414,8 @@ export interface ReservationView {
   classification: BookingClassification
   guestType: "REGULAR" | "NEW" | null
   isBirthday: boolean
+  /** Phiên 1/2/3 của bàn (feedback 04/12/2026). Vắng mặt ở nguồn cũ, đọc như phiên 1. */
+  sessionNo?: SessionNo
   status: ReservationStatus
   sourceCode: BookingSourceCode
   socialPlatform?: string | null

@@ -64,7 +64,7 @@ import {
   type VisitOrigin,
   type ReservationCloseReason,
 } from "@/domain/enums"
-import type { ClaimView, TableView, WaitlistEntryView } from "@/domain/models"
+import type { ClaimView, SessionNo, TableSessionView, TableView, WaitlistEntryView } from "@/domain/models"
 import { symbolByNo } from "@/domain/symbols"
 import { useAction } from "@/hooks/use-action"
 import {
@@ -208,6 +208,7 @@ export function TableDetail({ tableId, model, onBack }: { tableId: number; model
         </header>
 
         <div className="grid gap-5 px-4 pb-6">
+          <OtherSessions sessions={fs?.sessions} shownSessionNo={claim?.sessionNo} />
           <LayoutActions model={model} tableId={tableId} />
           {t ? <SpareButton table={t} state={state} hasClaim={Boolean(claim)} inGroup={isGroup} /> : null}
           {claim?.kind === "visit" ? <SeatedSection tableId={tableId} claim={claim} model={model} now={now} /> : null}
@@ -1239,4 +1240,41 @@ function suggestFor(entries: WaitlistEntryView[], tableId: number, zone: string,
       return a.entry.queuedAt.getTime() - b.entry.queuedAt.getTime()
     })
     .slice(0, 4)
+}
+
+/**
+ * Các phiên KHÁC của bàn (feedback 04/12/2026). Ô bàn và phần thao tác bên dưới
+ * chỉ nói về một phiên — phiên đang sử dụng, hoặc phiên đến sớm nhất — nên nếu
+ * không liệt kê ra đây thì khách của phiên còn lại biến mất khỏi màn hình bàn.
+ *
+ * Chỉ ĐỌC: check-in, huỷ, sửa của từng phiên vẫn làm ở sổ booking, vì mỗi phiên
+ * là một booking riêng. Ở đây Lễ tân thấy có ai, mấy khách, mấy giờ là đủ để trả
+ * lời khách đang đứng trước mặt.
+ */
+function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionView[]; shownSessionNo?: SessionNo }) {
+  const others = (sessions ?? []).filter((session) => session.sessionNo !== shownSessionNo)
+  if (others.length === 0) return null
+  return (
+    <section className="grid gap-1.5" aria-label="Phiên khác của bàn">
+      <p className="text-xs font-medium text-tx-2">Phiên khác trong tối nay</p>
+      {[...others]
+        .sort((l, r) => l.sessionNo - r.sessionNo)
+        .map((session) => (
+          <div
+            key={session.sessionNo}
+            className="flex items-center justify-between gap-2 rounded-md border bg-surface-1 px-2.5 py-2 text-sm"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="tnum shrink-0 rounded-sm border px-1.5 text-xs font-semibold">{session.sessionNo}</span>
+              <span className="truncate">{session.displayName}</span>
+              <span className="tnum shrink-0 text-xs text-tx-2">
+                {session.partySize} khách · {fmtTime(session.arrivalAt)}
+              </span>
+            </span>
+            <StateChip state={session.state} />
+          </div>
+        ))}
+      <p className="text-xs text-tx-2">Mỗi phiên là một booking riêng: check-in hoặc huỷ ở sổ booking.</p>
+    </section>
+  )
 }

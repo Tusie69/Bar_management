@@ -16,6 +16,7 @@ import {
   formatCellGuestName,
   formatGroupCode,
   oneOutlinePerCluster,
+  formatCellPhoneLast3,
   formatTableCellLabel,
   getTableCornerGeometry,
   getTableCornerObstacleBoxes,
@@ -1227,6 +1228,19 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       expect(formatCellGuestName("Nguyễn Hoàng Bảo Trâm", 4, true)).toBe("Trâm")
     })
 
+    it("Feedback 04/12/2026: prints only an exact three-digit masked phone tail", () => {
+      const tA7 = realTables.find((t) => t.code === "A7")!
+
+      // Dòng tên không đổi: đuôi số đi ở dòng phụ, vì thêm vào đây thì "Mr Tùng" bị cắt còn "Mr…".
+      expect(formatTableCellLabel("A7", "Tùng", "MR", tA7.w)).toBe("A7 - Mr Tùng")
+
+      // Chỉ đúng ba chữ số được in; mọi giá trị khác trả về chuỗi rỗng nên ô bàn không in gì.
+      expect(formatCellPhoneLast3("321")).toBe("•321")
+      for (const bad of [null, undefined, "", "32", "3210", "0901234567", "abc"]) {
+        expect(formatCellPhoneLast3(bad)).toBe("")
+      }
+    })
+
     it("applies separate MR/MS honorific metadata before end-ellipsis truncation at fixed 8.2 font size and keeps full name in aria-label", () => {
       const tA7 = realTables.find((t) => t.code === "A7")!
       const tB7 = realTables.find((t) => t.code === "B7")!
@@ -1321,6 +1335,72 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       expect(html).toContain("Bàn B6, Đã tới, Khoa, 2 khách")
       expect(html).toContain('font-size="8.2"')
       expect(html).not.toContain('font-size="7.3"')
+    })
+
+    it("Feedback 04/12/2026: tile sub-line carries the three-digit tail beside the booked time, and the Admin read-only map does not", () => {
+      const tA7 = realTables.find((t) => t.code === "A7")!
+      const tB5 = realTables.find((t) => t.code === "B5")!
+      const states = new Map<number, FloorTableState>([
+        [
+          tA7.id,
+          {
+            tableId: tA7.id,
+            state: "reserved",
+            claim: {
+              reservationId: 501,
+              displayName: "Tùng",
+              honorific: "MR",
+              phoneLast3: "321",
+              partySize: 4,
+              startsAt: new Date("2026-11-09T15:00:00Z"), // 22:00 ICT
+              reservedExpectedAt: new Date("2026-11-09T15:00:00Z"),
+              tableIds: [tA7.id],
+            },
+          } as any,
+        ],
+        [
+          tB5.id,
+          {
+            tableId: tB5.id,
+            state: "seated",
+            claim: {
+              visitId: 502,
+              displayName: "Lan",
+              honorific: null,
+              phoneLast3: "777",
+              partySize: 2,
+              startsAt: new Date("2026-11-09T14:00:00Z"),
+              tableIds: [tB5.id],
+            },
+          } as any,
+        ],
+      ])
+
+      const live = renderCanvas({ tables: [tA7, tB5], mode: "live", states, selectedIds: [] })
+      // Dòng tên giữ nguyên, đuôi số ở dòng phụ cạnh giờ đến.
+      expect(live).toContain(">A7 - Mr Tùng<")
+      expect(live).toContain(">22:00 •321<")
+      // Bàn đã tới không có giờ ở dòng phụ, nên đuôi số đứng một mình.
+      expect(live).toContain(">B5 - Lan<")
+      expect(live).toContain(">•777<")
+
+      // Sơ đồ read-only của Admin: chỉ tên, không đuôi số (ADM-02/ADM-05).
+      const adminHtml = renderToString(
+        createElement(FloorCanvas, {
+          zones: dummyZones,
+          now: new Date("2026-11-09T19:30:00Z"),
+          onTableClick: () => {},
+          tables: [tA7, tB5],
+          mode: "live",
+          states,
+          selectedIds: [],
+          readOnly: true,
+          hideGuestNames: false,
+        } as any),
+      )
+      expect(adminHtml).toContain("A7 - Mr Tùng")
+      expect(adminHtml).not.toContain("321")
+      expect(adminHtml).not.toContain("777")
     })
 
     it("BR-03: shows seat number plus booked time in cell for booked Bar seat (e.g. Bar16 at 22:15)", () => {
@@ -2580,6 +2660,7 @@ describe("ReadOnlyFloorMap and FloorCanvas readOnly mode", () => {
         seatedTime: null,
         partySize: 2,
         guestName: "Nguyễn (090 123 4567)",
+        phoneLast3: null,
         state: "reserved" as const,
         icons: {},
       },
@@ -2591,6 +2672,7 @@ describe("ReadOnlyFloorMap and FloorCanvas readOnly mode", () => {
         seatedTime: null,
         partySize: 2,
         guestName: "Nguyễn 18-11-2026",
+        phoneLast3: null,
         state: "reserved" as const,
         icons: {},
       },
@@ -2602,6 +2684,7 @@ describe("ReadOnlyFloorMap and FloorCanvas readOnly mode", () => {
         seatedTime: null,
         partySize: 2,
         guestName: "０９１２３４５６７８",
+        phoneLast3: null,
         state: "seated" as const,
         icons: {},
       },
@@ -2613,6 +2696,7 @@ describe("ReadOnlyFloorMap and FloorCanvas readOnly mode", () => {
         seatedTime: null,
         partySize: 2,
         guestName: "Dương Quốc Long",
+        phoneLast3: null,
         state: "seated" as const,
         icons: {},
       },

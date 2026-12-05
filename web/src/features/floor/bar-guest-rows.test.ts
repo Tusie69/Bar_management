@@ -537,12 +537,16 @@ describe("buildBarGuestRows", () => {
     expect(rows[1]!.guestName).toBe("Khách Walk-in")
     expect(rows[2]!.guestName).toBe("Khách Walk-in")
 
-    // Verify absolutely no phone numbers in output
+    // Verify absolutely no phone numbers in output. Feedback 04/12/2026 cho phép đúng ba số
+    // cuối ở `phoneLast3`, nên bất biến còn lại là: tên khách không chứa số, và dòng không bao giờ
+    // mang số điện thoại đầy đủ hay nhiều hơn ba chữ số đó.
     for (const r of rows) {
       expect(r.guestName).not.toMatch(/\d{3,}/)
       expect(JSON.stringify(r)).not.toContain("0901234567")
-      expect(JSON.stringify(r)).not.toContain("999")
+      expect(r.phoneLast3 === null || /^\d{3}$/.test(r.phoneLast3)).toBe(true)
     }
+    expect(rows[1]!.phoneLast3).toBe("567")
+    expect(rows[2]!.phoneLast3).toBeNull()
   })
 
   it("ensures guest count is not multiplied by seats", () => {

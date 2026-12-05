@@ -32,6 +32,8 @@ import type {
   TableView,
   VenueConfig,
   VisitView,
+  SessionNo,
+  TableSessionView,
   WaitlistEntryView,
 } from "@/domain/models"
 import type { ReservationRow, TableHoldRow, VenueRow, VisitRow, WaitlistEntryRow } from "@/domain/schema"
@@ -277,36 +279,37 @@ export function projectTableTurns(db: MockDb): TableTurnView[] {
 
 /* ---------------- floor ---------------- */
 
-export function floorState(
-  db: MockDb,
-  now: Date,
-  selectedBusinessDate?: BusinessDate,
-  liveBusinessDate = businessDateOf(now),
-): FloorState {
-  const venue = venueOf(db)
-  const bd = selectedBusinessDate ?? businessDateOf(now)
-  // A future preview timestamp must not turn carry-over on before the live clock rolls over.
-  const includeStale = bd === liveBusinessDate
-  const countedTurns = projectTableTurns(db).filter((turn) => turn.businessDate === bd && turn.counted)
-  const scopeCount = (tableIds: number[], groupId: number | null) =>
-    countedTurns.filter((turn) =>
-      db.groups.get(groupId ?? 0)?.layoutTableIds
-        ? turn.groupId === groupId
-        : turn.scope === "TABLE" && turn.tableId === Math.min(...tableIds),
-    ).length
-  const tables: FloorTableState[] = []
-  for (const t of db.tables.values()) {
-    if (t.status === "RETIRED") continue
-    const blocking = blockingAllocations(db, t.id, bd, includeStale)
-    const usage = blocking.find((a) => a.kind === "USAGE")
-    let state: TableLiveState = t.status === "OUT_OF_SERVICE" ? "oos" : t.isSpare ? "spare" : "free"
-    let claim: ClaimView | null = null
-    let stale = false
+/** Phiên của một allocation: `session_no` của migration 0052; thiếu thì là phiên 1. */
+function allocationSessionNo(alloc: MockAllocation): SessionNo {
+  return alloc.sessionNo ?? 1
+}
 
-    if (usage && usage.visitId) {
-      const v = db.visits.get(usage.visitId)!
+/**
+ * Chỗ giữ bàn của MỘT allocation, kèm trạng thái hiển thị của nó.
+ *
+ * Feedback 04/12/2026 (a Hưng): một bàn có tới ba phiên cùng lúc, nên hàm này tách ra khỏi vòng
+ * lặp bàn để dùng được hai lần — một lần cho phiên ĐƯỢC HIỂN THỊ trên ô bàn, một lần cho từng
+ * phiên trong danh sách. Trước đây logic này nằm thẳng trong vòng lặp và chỉ chạy được một lần.
+ *
+ * `null` nghĩa là allocation không sinh ra chỗ giữ nào (chỗ giữ đã chuyển/nhả, hold không còn
+ * ACTIVE…), đúng như luật cũ.
+ */
+function claimOfAllocation(
+  db: MockDb,
+  venue: VenueRow,
+  now: Date,
+  bd: BusinessDate,
+  t: MockTable,
+  alloc: MockAllocation,
+): { state: TableLiveState; claim: ClaimView; stale: boolean } | null {
+  let state: TableLiveState = t.status === "OUT_OF_SERVICE" ? "oos" : t.isSpare ? "spare" : "free"
+  let claim: ClaimView | null = null
+  let stale = false
+
+    if (alloc.kind === "USAGE" && alloc.visitId) {
+      const v = db.visits.get(alloc.visitId)!
       state = "seated"
-      stale = usage.businessDate < bd
+      stale = alloc.businessDate < bd
       claim = {
         kind: "visit",
         visitId: v.id,
@@ -321,9 +324,9 @@ export function floorState(
         paid: !!v.paidMarkedAt,
         origin: v.origin,
         tableIds: visitTableIds(db, v.id),
-        groupId: usage.groupId,
-        symbolNo: groupSymbolNo(db, usage.groupId),
-        groupDisplayCode: groupDisplayCode(db, usage.groupId),
+        groupId: alloc.groupId,
+        symbolNo: groupSymbolNo(db, alloc.groupId),
+        groupDisplayCode: groupDisplayCode(db, alloc.groupId),
         warning: null,
         minutesLate: 0,
         sourceCode: null,
@@ -331,7 +334,7 @@ export function floorState(
         version: v.version,
       }
     } else {
-      const holdAlloc = blocking.find((a) => a.kind === "HOLD" && a.businessDate === bd)
+      const holdAlloc = alloc.kind === "HOLD" && alloc.businessDate === bd ? alloc : undefined
       const hold = holdAlloc?.holdId ? db.holds.get(holdAlloc.holdId) : undefined
       if (holdAlloc && hold && hold.status === "ACTIVE") {
         if (hold.holdKind === "WAITLIST_OFFER") {
@@ -413,7 +416,8 @@ export function floorState(
         }
       }
     }
-    if (t.status === "OUT_OF_SERVICE") state = "oos"
+    if (claim === null) return null
+    claim.sessionNo = allocationSessionNo(alloc)
     if (claim) {
       const reservation = claim.reservationId ? db.reservations.get(claim.reservationId) : undefined
       claim.reservedExpectedAt = reservation?.expectedAt ?? null
@@ -428,6 +432,63 @@ export function floorState(
       }
       if (reservation?.isBirthday) claim.flags.push("BIRTHDAY")
     }
+    return { state, claim, stale }
+}
+
+export function floorState(
+  db: MockDb,
+  now: Date,
+  selectedBusinessDate?: BusinessDate,
+  liveBusinessDate = businessDateOf(now),
+): FloorState {
+  const venue = venueOf(db)
+  const bd = selectedBusinessDate ?? businessDateOf(now)
+  // A future preview timestamp must not turn carry-over on before the live clock rolls over.
+  const includeStale = bd === liveBusinessDate
+  const countedTurns = projectTableTurns(db).filter((turn) => turn.businessDate === bd && turn.counted)
+  const scopeCount = (tableIds: number[], groupId: number | null) =>
+    countedTurns.filter((turn) =>
+      db.groups.get(groupId ?? 0)?.layoutTableIds
+        ? turn.groupId === groupId
+        : turn.scope === "TABLE" && turn.tableId === Math.min(...tableIds),
+    ).length
+  const tables: FloorTableState[] = []
+  for (const t of db.tables.values()) {
+    if (t.status === "RETIRED") continue
+    const blocking = blockingAllocations(db, t.id, bd, includeStale)
+    // Một allocation = một phiên. Dữ liệu lạ có hai allocation cùng số phiên thì phiên nào dựng
+    // được chỗ giữ trước thì thắng — `uq_alloc_one_open_claim` của database không cho chuyện đó.
+    const built = new Map<SessionNo, { state: TableLiveState; claim: ClaimView; stale: boolean }>()
+    for (const alloc of blocking) {
+      const sessionNo = allocationSessionNo(alloc)
+      if (built.has(sessionNo)) continue
+      const resolved = claimOfAllocation(db, venue, now, bd, t, alloc)
+      if (resolved) built.set(sessionNo, resolved)
+    }
+    const sessions: TableSessionView[] = [...built.entries()]
+      .sort(([left], [right]) => left - right)
+      .map(([sessionNo, resolved]) => ({
+        sessionNo,
+        kind: resolved.claim.kind,
+        state: resolved.state,
+        displayName: resolved.claim.displayName,
+        partySize: resolved.claim.partySize,
+        arrivalAt: resolved.claim.startsAt,
+        reservationId: resolved.claim.reservationId,
+        visitId: resolved.claim.visitId,
+      }))
+    // Ô bàn hiện phiên đang sử dụng; không có thì phiên có giờ đến sớm nhất. Số phiên không
+    // quyết định thứ tự — phiên 2 được phép đến trước phiên 1.
+    const candidates = [...built.values()]
+    const seatedFirst = candidates.filter((item) => item.state === "seated")
+    const displayed = (seatedFirst.length ? seatedFirst : candidates)
+      .sort((left, right) => left.claim.startsAt.getTime() - right.claim.startsAt.getTime())[0]
+    let state: TableLiveState = displayed?.state
+      ?? (t.status === "OUT_OF_SERVICE" ? "oos" : t.isSpare ? "spare" : "free")
+    const claim: ClaimView | null = displayed?.claim ?? null
+    const stale = displayed?.stale ?? false
+    if (t.status === "OUT_OF_SERVICE") state = "oos"
+
     const layoutGroup = [...db.groups.values()].find((g) => !g.dissolvedAt && g.layoutTableIds?.includes(t.id))
     const seatedTurnCount = scopeCount(
       layoutGroup?.layoutTableIds ?? claim?.tableIds ?? [t.id],
@@ -437,6 +498,7 @@ export function floorState(
       tableId: t.id,
       state,
       claim,
+      sessions,
       staleFromPreviousDay: stale,
       seatedTurnCount,
       claimOwner: claim ? (claim.groupId ? "GROUP" : "TABLE") : null,
@@ -509,7 +571,18 @@ export function blocksAt(db: MockDb, a: MockAllocation, at: Date): boolean {
   return reqStart < claimEnd && start.getTime() < reqEnd
 }
 
-export function availability(db: MockDb, now: Date, at: Date, partySize: number): AvailabilityResult {
+/**
+ * Chỗ trống CHO MỘT PHIÊN (feedback 04/12/2026).
+ *
+ * Chỗ giữ của phiên khác không làm bàn hết trống ở phiên đang đặt — đó là cả mục đích của phiên.
+ */
+export function availability(
+  db: MockDb,
+  now: Date,
+  at: Date,
+  partySize: number,
+  sessionNo: SessionNo = 1,
+): AvailabilityResult {
   const venue = venueOf(db)
   const bd = businessDateOf(at)
   const isPast = at.getTime() < now.getTime() - 5 * MS.MIN
@@ -521,7 +594,9 @@ export function availability(db: MockDb, now: Date, at: Date, partySize: number)
     let reason = "Trống tại thời điểm này"
     let claimStartsAt: Date | null = null
     // Future dates only see their own claims: current occupancy says nothing about tomorrow.
-    const blocking = blockingAllocations(db, t.id, bd, bd === businessDateOf(now)).filter((a) => blocksAt(db, a, at))
+    const blocking = blockingAllocations(db, t.id, bd, bd === businessDateOf(now))
+      .filter((a) => blocksAt(db, a, at))
+      .filter((a) => (a.sessionNo ?? 1) === sessionNo)
     if (isPast) {
       status = "past"
       reason = "Thời điểm đã qua"
@@ -671,6 +746,7 @@ export function reservationView(db: MockDb, r: MockReservation, now: Date): Rese
     partySize: r.partySize,
     expectedAt: r.expectedAt,
     businessDate: r.businessDate,
+    sessionNo: r.sessionNo ?? 1,
     classification: r.customerClassification,
     guestType:
       r.guestType ??

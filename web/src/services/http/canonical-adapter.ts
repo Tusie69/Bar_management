@@ -3,6 +3,7 @@ import type {
   Catalog,
   FloorState,
   ReservationView,
+  SessionNo,
   ShiftOverview,
   WaitlistEntryView,
 } from "@/domain/models"
@@ -27,6 +28,7 @@ export function mapReservation(booking: HttpBooking, catalog: Catalog): Reservat
     classification: booking.classification,
     guestType: booking.guestType,
     isBirthday: booking.isBirthday,
+    sessionNo: booking.sessionNo ?? 1,
     iconKeys: booking.iconKeys ?? [],
     honorific: booking.honorific ?? null,
     status: booking.status,
@@ -102,18 +104,39 @@ export function mapWaitlist(entry: BackendWaitlistEntry): WaitlistEntryView {
   }
 }
 
+/**
+ * Chỗ trống CHO MỘT PHIÊN (feedback 04/12/2026).
+ *
+ * Bàn đang có phiên 1 vẫn còn trống ở phiên 2 — đó là cả mục đích của phiên. Hàm này chỉ coi
+ * bàn là đã có người khi ĐÚNG phiên đang đặt đã bị chiếm, hoặc khi bàn vướng một lý do không
+ * liên quan tới phiên (ngưng phục vụ, bàn chưa nhả từ hôm trước, khu không nhận đặt…).
+ *
+ * `sessions === undefined` nghĩa là nguồn dữ liệu chưa biết phiên: khi đó giữ nguyên luật cũ,
+ * mọi chỗ giữ đều chặn.
+ */
+function sessionIsFree(live: FloorState["tables"][number], sessionNo: SessionNo): boolean {
+  if (live.sessions === undefined) return false
+  return !live.sessions.some((session) => session.sessionNo === sessionNo)
+}
+
 export function deriveAvailability(
   at: Date,
   partySize: number,
   floor: FloorState,
   bookings: HttpBooking[],
   catalog: Catalog,
+  sessionNo: SessionNo = 1,
 ): AvailabilityResult {
   const tables = catalog.tables.map((table) => {
     const live = floor.tables.find((state) => state.tableId === table.id)
     const conflicts = bookings.filter(
-      (booking) => booking.status === "BOOKED" && booking.tableCodes.includes(table.code),
+      (booking) =>
+        booking.status === "BOOKED"
+        && booking.tableCodes.includes(table.code)
+        // Booking của phiên khác không phải xung đột của phiên đang đặt.
+        && (booking.sessionNo ?? 1) === sessionNo,
     )
+    const otherSessionOnly = live !== undefined && sessionIsFree(live, sessionNo)
     let status: AvailabilityResult["tables"][number]["status"] = "available"
     let reason = "Trống theo trạng thái máy chủ. Máy chủ kiểm tra lại khi phân bàn."
     if (!live) {
@@ -122,13 +145,17 @@ export function deriveAvailability(
     } else if (live.state === "oos") {
       status = "oos"
       reason = "Bàn ngừng phục vụ."
-    } else if (live.state === "seated") {
+    } else if (live.state === "seated" && !otherSessionOnly) {
       status = "occupied_unknown_end"
       reason = "Đang có khách, chưa biết giờ nhả bàn."
     } else if (live.staleFromPreviousDay) {
+      // Bàn chưa nhả từ hôm trước thì chặn cả phiên khác: phải nhả bàn thủ công trước.
       status = "reserved"
       reason = "Bàn chưa nhả từ hôm trước. Cần nhả bàn thủ công."
-    } else if (["reserved", "upcoming", "late", "late_confirmed", "noshow", "hold", "hold_overdue"].includes(live.state)) {
+    } else if (
+      !otherSessionOnly
+      && ["reserved", "upcoming", "late", "late_confirmed", "noshow", "hold", "hold_overdue"].includes(live.state)
+    ) {
       status = "reserved"
       reason = "Bàn đã có khách đặt trong ngày này."
     } else if (table.isSpare || live.state === "spare") {

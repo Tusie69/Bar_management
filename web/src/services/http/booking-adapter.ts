@@ -37,6 +37,7 @@ export interface BackendBookingPayload {
   autoNoShowDue: boolean
   lateConfirmedAt?: Date | null
   canCall?: boolean
+  sessionNo?: 1 | 2 | 3
 }
 
 export interface HttpBooking {
@@ -64,6 +65,8 @@ export interface HttpBooking {
   autoNoShowDue: boolean
   lateConfirmedAt?: Date | null
   canCall?: boolean
+  /** Phiên 1/2/3 của bàn (feedback 04/12/2026). Vắng mặt ở dữ liệu cũ, đọc như phiên 1. */
+  sessionNo?: 1 | 2 | 3
 }
 
 export interface BookingWriteFields {
@@ -72,6 +75,13 @@ export interface BookingWriteFields {
   expectedAt: Date
   businessDate: BusinessDate
   sourceCode: BookingSourceCode
+  /**
+   * Phiên 1/2/3, chỉ dùng khi TẠO booking.
+   *
+   * `fullUpdateBookingPayload` dựng payload từ một danh sách trường tường minh và cố ý KHÔNG
+   * mang trường này sang: máy chủ trả 400 `SESSION_READ_ONLY` nếu lệnh sửa có `sessionNo`.
+   */
+  sessionNo?: 1 | 2 | 3
   socialPlatform?: string | null
   note?: string | null
   phoneNumber?: string | null
@@ -88,6 +98,7 @@ export interface BookingCreatePayload {
   expectedAt: string
   businessDate: BusinessDate
   sourceCode: BookingSourceCode
+  sessionNo?: 1 | 2 | 3
   socialPlatform?: string | null
   note?: string
   phoneNumber?: string | null
@@ -167,6 +178,7 @@ export function mapBooking(payload: BackendBookingPayload): HttpBooking {
     guestType,
     isBirthday: payload.isBirthday ?? false,
     canCall: payload.canCall ?? false,
+    sessionNo: payload.sessionNo ?? 1,
     tableCodes: [...payload.tableCodes],
   }
 }
@@ -208,6 +220,7 @@ function commonPayload(fields: BookingWriteFields, options: BookingWriteOptions,
     ...(fields.classification === undefined ? {} : { classification: fields.classification }),
     ...(fields.guestType === undefined ? {} : { guestType: fields.guestType }),
     ...(fields.isBirthday === undefined ? {} : { isBirthday: fields.isBirthday }),
+    ...(fields.sessionNo === undefined || fields.sessionNo === 1 ? {} : { sessionNo: fields.sessionNo }),
     ...(options.iconKeysSupported !== false && fields.iconKeys?.length ? { iconKeys: fields.iconKeys } : {}),
     ...(options.honorificSupported !== false && fields.honorific ? { honorific: fields.honorific } : {}),
     ...(note ? { note } : {}),

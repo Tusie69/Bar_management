@@ -121,6 +121,18 @@ function bookingBody(value: unknown, mode: 'create' | 'update') {
   const iconFlags = parseIconKeys(body.iconKeys)
   const honorific = parseHonorific(body.honorific)
   const socialPlatform = parseSocialPlatform(body.socialPlatform)
+  // Feedback 04/12/2026: phiên 1/2/3 của bàn. Chỉ nhận khi TẠO booking — đổi phiên của một
+  // booking đã có phải dời cả chỗ giữ bàn, nên nó là một thao tác riêng, chưa làm.
+  let sessionNo: 1 | 2 | 3 | undefined
+  if (Object.prototype.hasOwnProperty.call(body, 'sessionNo')) {
+    if (mode === 'update') {
+      throw new AppError(400, 'SESSION_READ_ONLY', 'Phiên của booking chỉ được chọn khi tạo.')
+    }
+    if (body.sessionNo !== 1 && body.sessionNo !== 2 && body.sessionNo !== 3) {
+      throw new AppError(400, 'INVALID_SESSION_NO', 'Phiên của bàn chỉ nhận 1, 2 hoặc 3.')
+    }
+    sessionNo = body.sessionNo
+  }
   if (mode === 'create' && !guestName && !phoneNumber) {
     throw new AppError(400, 'BOOKING_CONTACT_REQUIRED', 'Cần ít nhất tên khách hoặc số điện thoại.')
   }
@@ -140,6 +152,7 @@ function bookingBody(value: unknown, mode: 'create' | 'update') {
     ...(iconFlags === undefined ? {} : { iconFlags }),
     ...(honorific === undefined ? {} : { honorific }),
     ...(socialPlatform === undefined ? {} : { socialPlatform }),
+    ...(sessionNo === undefined ? {} : { sessionNo }),
     body,
   }
 }

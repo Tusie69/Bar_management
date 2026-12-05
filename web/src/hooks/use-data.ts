@@ -5,14 +5,14 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import type { ReceptionGuestCountValues, ReportQuery, TableTurnQuery, TableTurnsParams } from "@/domain/models"
-import {
-  businessDateOf,
-  FALLBACK_BUSINESS_SHIFT,
-  shiftHour,
-  type BusinessDate,
-  type BusinessShift,
-} from "@/lib/time"
+import type {
+  ReceptionGuestCountValues,
+  ReportQuery,
+  SessionNo,
+  TableTurnQuery,
+  TableTurnsParams,
+} from "@/domain/models"
+import { businessDateOf, FALLBACK_BUSINESS_SHIFT, shiftHour, type BusinessDate, type BusinessShift } from "@/lib/time"
 import { api, clock } from "@/services"
 import { useSession } from "@/state/session"
 import { sessionEndMessage } from "@/domain/session-end"
@@ -23,7 +23,8 @@ export const qk = {
   accounts: ["accounts"] as const,
   floor: (at: string) => ["floor", at] as const,
   guestCount: (bd: string) => ["guest-count", bd] as const,
-  availability: (at: string, party: number) => ["availability", at, party] as const,
+  availability: (at: string, party: number, sessionNo: SessionNo = 1) =>
+    ["availability", at, party, sessionNo] as const,
   overview: ["overview"] as const,
   reservations: (bd: string, search: string) => ["reservations", bd, search] as const,
   receptionSearch: (bd: string, last3: string) => ["reception-search", bd, last3] as const,
@@ -125,11 +126,16 @@ export function useUpdateReceptionGuestCount() {
   })
 }
 
-export function useAvailability(at: Date | null, party: number) {
+/**
+ * `sessionNo` (phiên 1/2/3, feedback 04/12/2026) nằm TRONG query key: hai phiên của
+ * cùng một giờ cho hai câu trả lời khác nhau, nên dùng chung cache là Lễ tân nhìn
+ * thấy bàn trống của phiên khác.
+ */
+export function useAvailability(at: Date | null, party: number, sessionNo: SessionNo = 1) {
   return useQuery({
-    queryKey: qk.availability(at?.toISOString() ?? "none", party),
+    queryKey: qk.availability(at?.toISOString() ?? "none", party, sessionNo),
     retry: api.mode === "mock" ? 1 : false,
-    queryFn: () => api.getAvailability(at!, party),
+    queryFn: () => api.getAvailability(at!, party, sessionNo),
     enabled: !!at,
     placeholderData: keepPreviousData,
     // No push in HTTP mode: a table taken on another device must still reach an open sheet.

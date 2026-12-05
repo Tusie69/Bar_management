@@ -51,6 +51,7 @@ import {
   findNearestTableInHitArea,
   formatCellGuestName,
   formatGroupCode,
+  formatCellPhoneLast3,
   formatTableCellLabel,
   getTableCornerGeometry,
   GUEST_BADGE_HEIGHT,
@@ -62,6 +63,7 @@ import {
   resolveCellCornerIcons,
   supportedFlags,
   tableCanActivate,
+  upcomingOtherSession,
   type GuestFlag,
 } from "./floor-visual-rules"
 import { TableIcons } from "./table-icons"
@@ -1526,6 +1528,9 @@ const LiveGlyph = memo(function LiveGlyph({
         ? "var(--foreground)"
         : meta.ink
   const claim = fs?.claim
+  // Phiên 1/2/3 (feedback 04/12/2026): ô chỉ in được một phiên, nên phiên khác
+  // sắp tới được báo bằng nửa nền vàng. Xem `upcomingOtherSession`.
+  const soonSessionNo = upcomingOtherSession(fs?.sessions, claim?.sessionNo)
   const isGroup =
     !!group ||
     (!!claim && ((claim.tableIds && claim.tableIds.length > 1) || !!claim.symbolNo || !!claim.groupDisplayCode))
@@ -1595,6 +1600,24 @@ const LiveGlyph = memo(function LiveGlyph({
     cellSubText = t.kind !== "BAR_SEAT" && t.w >= 36 && t.h >= 30 ? "sơ cua" : ""
   } else if (state === "oos") {
     cellSubText = "ngưng"
+  }
+
+  /**
+   * Feedback 04/12/2026 (a Hưng): ô bàn hiện thêm ba số cuối SĐT ở dòng phụ, cạnh giờ đến — Lễ tân
+   * nhìn vào đó để phân biệt hai khách trùng tên. Dòng tên không đủ chỗ cho nó (xem
+   * `formatCellPhoneLast3`).
+   *
+   * Ba trường hợp cố ý không hiện:
+   * - `cellTone`: ô bàn của Phục vụ, dòng phụ ở đó nói pha lượt khách và họ không cần số khách;
+   * - `readOnly`: sơ đồ read-only của Admin, đã chốt chỉ xem tên (ADM-02/ADM-05);
+   * - `suppressGuestName`: không có quyền xem tên khách thì cũng không thấy đuôi số.
+   */
+  const phoneTail =
+    cellTone || readOnly || suppressGuestName || !claim || t.kind === "BAR_SEAT"
+      ? ""
+      : formatCellPhoneLast3(claim.phoneLast3)
+  if (phoneTail && state !== "free" && state !== "spare" && state !== "oos") {
+    cellSubText = cellSubText ? `${cellSubText} ${phoneTail}` : phoneTail
   }
 
   const stroke = cellTone ? cellTone.color : state === "free" || isSpare ? "var(--table-line)" : meta.color
@@ -1717,6 +1740,16 @@ const LiveGlyph = memo(function LiveGlyph({
           strokeWidth={strokeWidth}
           strokeDasharray={dashed ? "2.5 2" : undefined}
         />
+        {soonSessionNo ? (
+          // Nửa dưới hình tròn, vẽ bằng path nên không cần clipPath riêng cho
+          // từng ghế; nét viền của ghế vẫn do <circle> ở trên giữ.
+          <path
+            d={`M ${-r} 0 A ${r} ${r} 0 0 0 ${r} 0 Z`}
+            fill={STATE_META.upcoming.tint}
+            data-session-soon={soonSessionNo}
+            pointerEvents="none"
+          />
+        ) : null}
         <text
           y={barSubText ? -1.2 : 3.4}
           textAnchor="middle"
@@ -1850,6 +1883,16 @@ const LiveGlyph = memo(function LiveGlyph({
         strokeWidth={strokeWidth}
         strokeDasharray={dashed ? "3.5 2.5" : undefined}
       />
+      {soonSessionNo ? (
+        // Nửa dưới ô, cùng bán kính góc 4.5 với <rect> ở trên nên màu vàng không
+        // tràn ra ngoài góc tròn. Chữ của phiên đang hiện vẫn vẽ sau, nên đọc được.
+        <path
+          d={`M ${-hw} 0 H ${hw} V ${hh - 4.5} A 4.5 4.5 0 0 1 ${hw - 4.5} ${hh} H ${-hw + 4.5} A 4.5 4.5 0 0 1 ${-hw} ${hh - 4.5} Z`}
+          fill={STATE_META.upcoming.tint}
+          data-session-soon={soonSessionNo}
+          pointerEvents="none"
+        />
+      ) : null}
       <text
         y={cellSubText ? -0.9 : 4}
         textAnchor="middle"

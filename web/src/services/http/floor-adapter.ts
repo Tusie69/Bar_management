@@ -5,6 +5,7 @@ import type {
   FloorState,
   FloorTableState,
   TableLiveState,
+  TableSessionView,
   WaiterVisitPhase,
 } from "@/domain/models"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
@@ -58,8 +59,24 @@ export interface BackendFloorGroup {
 export type BackendDisplayState =
   "EMPTY" | "BOOKED" | "UPCOMING" | "CONTACTED" | "LATE" | "LATE_CONFIRMED" | "NO_SHOW" | "IN_USE" | "OUT_OF_SERVICE"
 
+/** Một phiên của bàn, đúng hình dạng máy chủ gửi (feedback 04/12/2026). */
+export interface BackendFloorSessionProjection {
+  sessionNo: 1 | 2 | 3
+  kind: "RESERVATION" | "VISIT" | "WAITLIST_HOLD"
+  displayState: BackendDisplayState
+  arrivalPhase: BackendFloorTableProjection["arrivalPhase"]
+  guestName?: string
+  partySize: number
+  arrivalTime: Date
+  reservationId: number | null
+  visitId: number | null
+  holdId: number | null
+}
+
 export interface BackendFloorClaimProjection {
   kind: "RESERVATION" | "VISIT" | "WAITLIST_HOLD"
+  /** Vắng mặt ở các phép chiếu chưa mang phiên; đọc như phiên 1. */
+  sessionNo?: 1 | 2 | 3
   reservationId: number | null
   visitId: number | null
   waitlistEntryId: number | null
@@ -106,6 +123,8 @@ export interface BackendFloorTableProjection {
   arrivalTime: Date | null
   minutesLate: number
   claim: BackendFloorClaimProjection | null
+  /** Rỗng trong phép chiếu của Phục vụ: phiên là lịch đặt bàn, không phải việc của Phục vụ. */
+  sessions?: BackendFloorSessionProjection[]
   groupId: number | null
   groupDisplayCode: string | null
   groupMemberTableIds: number[]
@@ -383,7 +402,7 @@ function projectionClaim(
   }
   const tableIds = claim.groupMemberTableIds.length ? claim.groupMemberTableIds : [table.tableId]
   return {
-    kind: claim.kind === "VISIT" ? "visit" : claim.kind === "WAITLIST_HOLD" ? "waitlist_hold" : "reservation",
+    kind: claimKindOf(claim.kind),
     visitId: claim.visitId,
     reservationId: claim.reservationId,
     waitlistEntryId: claim.waitlistEntryId,
@@ -423,7 +442,38 @@ function projectionClaim(
     ...(claim.contactStatus === undefined ? {} : { contactStatus: claim.contactStatus }),
     ...(claim.iconKeys === undefined ? {} : { iconKeys: [...claim.iconKeys] }),
     ...(claim.honorific === undefined ? {} : { honorific: claim.honorific }),
+    ...(claim.sessionNo === undefined ? {} : { sessionNo: claim.sessionNo }),
   }
+}
+
+function claimKindOf(kind: BackendFloorClaimProjection["kind"]): ClaimView["kind"] {
+  return kind === "VISIT" ? "visit" : kind === "WAITLIST_HOLD" ? "waitlist_hold" : "reservation"
+}
+
+/**
+ * Các phiên của một bàn.
+ *
+ * Trạng thái của từng phiên đi qua ĐÚNG `projectionState` mà ô bàn dùng, nên icon phiên và ô bàn
+ * không thể lệch màu. Phiên không mang tên khách (sơ đồ Phục vụ) đọc ra tên trung tính.
+ */
+function projectionSessions(
+  table: Pick<BackendFloorTableProjection, "tableCode" | "sessions" | "isSpare">,
+): TableSessionView[] | undefined {
+  if (table.sessions === undefined) return undefined
+  return table.sessions.map((session) => ({
+    sessionNo: session.sessionNo,
+    kind: claimKindOf(session.kind),
+    state: projectionState({
+      displayState: session.displayState,
+      isSpare: table.isSpare,
+      claim: { kind: session.kind, holdOverdue: false } as BackendFloorClaimProjection,
+    }),
+    displayName: session.guestName ?? "Khách",
+    partySize: session.partySize,
+    arrivalAt: validDate(session.arrivalTime, `arrivalTime của phiên ${session.sessionNo} bàn ${table.tableCode}`),
+    reservationId: session.reservationId,
+    visitId: session.visitId,
+  }))
 }
 
 function safeChangeSequence(value: string): number {
@@ -461,6 +511,7 @@ export function mapFloorProjection(payload: BackendFloorProjection, catalog: Cat
       ...(table.seatedTurnCount === undefined ? {} : { seatedTurnCount: table.seatedTurnCount }),
       ...(table.claimOwner === undefined ? {} : { claimOwner: table.claimOwner }),
       claim: projectionClaim(table, group),
+      ...(table.sessions === undefined ? {} : { sessions: projectionSessions(table) ?? [] }),
       staleFromPreviousDay: Boolean(table.staleFromPreviousDay),
       ...(table.waiterPhase === undefined ? {} : { waiterPhase: table.waiterPhase }),
     }
