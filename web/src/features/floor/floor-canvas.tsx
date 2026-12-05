@@ -33,6 +33,7 @@ import {
   FLOOR_W,
   TABLES,
   WAITLIST_MARKER,
+  outerWallPath,
   WALL_BOUNDS,
   ZONES,
   type ZoneCode,
@@ -176,6 +177,11 @@ interface View {
    * Absent on a camera the user panned or zoomed themselves.
    */
   contained?: boolean
+  /**
+   * PO 05/12/2026: cả màn hình là sơ đồ quán. Số đơn vị nối thêm vào đáy tường (dải sàn trống
+   * trước lối vào) để sơ đồ cao bằng màn hình mà bàn không phải nhỏ đi. Xem `phonePlanFit`.
+   */
+  stretch?: number
 }
 
 /**
@@ -477,14 +483,14 @@ export function FloorCanvas(props: FloorCanvasProps) {
       if (isAll) {
         // a Hưng chốt 05/12/2026 — sơ đồ luôn vừa trọn màn hình, không bao giờ phải vuốt, một hệ số k
         // cho cả sơ đồ (tỷ lệ và khoảng cách giữa các bàn giữ nguyên):
-        // - Máy CAO (dư chiều dọc): viền trái/phải cách mép 3 mm, chữ "Lối vào" cách đáy 3 mm,
-        //   phần dư dồn lên trên.
+        // - Máy CAO (dư chiều dọc): viền trái/phải cách mép 3 mm; phần dư KHÔNG để trống nữa mà
+        //   nối vào dải sàn trước lối vào, nên tường chạm cả mép trên lẫn mép dưới (PO 05/12/2026).
         // - Máy THẤP (thiếu chiều dọc): viền trên cách mép trên 3 mm, "Lối vào" cách đáy 3 mm,
         //   sơ đồ căn giữa theo chiều ngang (trái/phải được đặc cách, hở hơn 3 mm).
         const entrance = FIXTURES.find((f) => f.kind === "entrance")
         const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : b.y + b.h
         const fit = phonePlanFit(size.w, size.h, planBottom)
-        return { k: fit.k, x: fit.x, y: fit.y, contained: true }
+        return { k: fit.k, x: fit.x, y: fit.y, contained: true, stretch: fit.stretch }
       }
 
       // Zone zoom on phone
@@ -546,6 +552,11 @@ export function FloorCanvas(props: FloorCanvasProps) {
   }, [size.w, size.h, zoneFocus, tables, compact, phoneViewport, preserveWidthFit, selectedTableId])
 
   const view = !planLocked && userView && userView.zone === zoneFocus ? userView.view : fitView
+  /**
+   * Lấy từ `fitView` chứ không phải `view`: khi người dùng tự kéo/zoom (chỉ xảy ra ngoài chế độ
+   * khoá sơ đồ của điện thoại) thì tường không được nhảy về chiều dài gốc giữa chừng.
+   */
+  const planStretch = fitView.stretch ?? 0
 
   const setView = useCallback(
     (next: View | ((v: View) => View)) => {
@@ -974,7 +985,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
             x={WALL_BOUNDS.x}
             y={WALL_BOUNDS.y}
             width={WALL_BOUNDS.w}
-            height={WALL_BOUNDS.h}
+            height={WALL_BOUNDS.h + planStretch}
             fill={mode === "availability" ? "url(#avail-lines)" : "url(#dot-grid)"}
           />
           {ZONES.map((z) => {
@@ -1012,7 +1023,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
               </g>
             )
           })}
-          <Fixtures />
+          <Fixtures bottomStretch={planStretch} />
 
           {/* Bar guest list inside floor SVG */}
           <BarGuestList
@@ -1245,7 +1256,11 @@ export function FloorCanvas(props: FloorCanvasProps) {
 
 /* ---------------- architectural layer ---------------- */
 
-const Fixtures = memo(function Fixtures() {
+/**
+ * `bottomStretch`: số đơn vị nối thêm vào đáy tường để sơ đồ cao bằng màn hình (PO 05/12/2026).
+ * Chỉ tường ngoài và cụm lối vào đi theo — bàn, ghế, quầy bar đứng yên.
+ */
+const Fixtures = memo(function Fixtures({ bottomStretch = 0 }: { bottomStretch?: number }) {
   return (
     <g aria-hidden pointerEvents="none">
       {FIXTURES.map((f) => {
@@ -1254,7 +1269,7 @@ const Fixtures = memo(function Fixtures() {
             return (
               <path
                 key={f.id}
-                d={f.d}
+                d={f.id === "outer-wall" ? outerWallPath(bottomStretch) : f.d}
                 fill="none"
                 stroke="var(--floor-wall)"
                 strokeWidth={2.4}
@@ -1263,7 +1278,8 @@ const Fixtures = memo(function Fixtures() {
             )
           case "entrance":
             return (
-              <g key={f.id}>
+              // Cụm cửa + chữ "Lối vào" nằm trọn ở đáy, nên dời nguyên cụm xuống là đủ.
+              <g key={f.id} transform={bottomStretch ? `translate(0 ${bottomStretch})` : undefined}>
                 <path d={f.d} fill="none" stroke="var(--floor-wall)" strokeWidth={0.9} strokeDasharray="2.5 2" />
                 <text
                   x={f.labelAt!.x}
@@ -1801,21 +1817,21 @@ const LiveGlyph = memo(function LiveGlyph({
   const hasStaleMark = Boolean(fs?.staleFromPreviousDay)
   const cellLayout = cellTone
     ? resolveRegularCellLabelLayout({
-    table: { code: t.code, w: t.w, h: t.h },
-    strokeWidth,
-    clusterPad,
-    claim: !cellTone && hasActiveClaim ? claim : null,
-    subText: cellSubText,
-    preferTimeIcon,
-    suppressGuestName,
-    showCountBadge: showCountBadgeOnCell,
-    turnCount,
-    isTurnAnchor,
-    hasStaleMark,
-    isAnchor,
-    hasActiveClaim,
-    cornerIcons,
-  })
+        table: { code: t.code, w: t.w, h: t.h },
+        strokeWidth,
+        clusterPad,
+        claim: !cellTone && hasActiveClaim ? claim : null,
+        subText: cellSubText,
+        preferTimeIcon,
+        suppressGuestName,
+        showCountBadge: showCountBadgeOnCell,
+        turnCount,
+        isTurnAnchor,
+        hasStaleMark,
+        isAnchor,
+        hasActiveClaim,
+        cornerIcons,
+      })
     : resolveReceptionCellLayout({
         table: { code: t.code, w: t.w, h: t.h },
         strokeWidth,

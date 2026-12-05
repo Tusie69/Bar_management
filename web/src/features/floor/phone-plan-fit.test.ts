@@ -10,7 +10,8 @@ function edges(w: number, h: number) {
   const left = f.x + WALL_BOUNDS.x * f.k
   const right = w - (f.x + (WALL_BOUNDS.x + WALL_BOUNDS.w) * f.k)
   const top = f.y + WALL_BOUNDS.y * f.k
-  const bottom = h - (f.y + PLAN_BOTTOM * f.k)
+  // Đáy sơ đồ = mép dưới chữ "Lối vào" SAU KHI đã nối thêm dải sàn trống.
+  const bottom = h - (f.y + (PLAN_BOTTOM + f.stretch) * f.k)
   return { ...f, left, right, top, bottom }
 }
 
@@ -20,13 +21,26 @@ describe("phonePlanFit — a Hưng chốt 05/12/2026", () => {
     { w: 412, h: 780 },
     { w: 430, h: 932 },
     { w: 360, h: 740 },
-  ])("máy cao $w×$h: trái/phải và đáy đúng 18 px, phần dư dồn lên trên", ({ w, h }) => {
+  ])("máy cao $w×$h: PO 05/12/2026 — kín cả bốn mép đúng 18 px, phần dư nối vào sàn trước lối vào", ({ w, h }) => {
     const e = edges(w, h)
     expect(e.tall).toBe(true)
     expect(e.left).toBeCloseTo(PHONE_EDGE_PX, 6)
     expect(e.right).toBeCloseTo(PHONE_EDGE_PX, 6)
+    // Trên lẫn dưới đều đúng 18 px: không còn mảng trống nào ở đầu màn hình.
+    expect(e.top).toBeCloseTo(PHONE_EDGE_PX, 6)
     expect(e.bottom).toBeCloseTo(PHONE_EDGE_PX, 6)
-    expect(e.top).toBeGreaterThanOrEqual(PHONE_EDGE_PX - 1e-6)
+    // Bàn không đổi cỡ: k vẫn khớp theo BỀ NGANG, phần dư chỉ làm dài dải sàn trống.
+    expect(e.k).toBeCloseTo((w - PHONE_EDGE_PX * 2) / WALL_BOUNDS.w, 6)
+    expect(e.stretch).toBeGreaterThan(0)
+  })
+
+  it("máy cao 393×852: nối đúng phần dư, không hơn không kém", () => {
+    const e = edges(393, 852)
+    const kWidth = (393 - PHONE_EDGE_PX * 2) / WALL_BOUNDS.w
+    // Phần dư trước đây đọng thành mảng trắng trên đầu: (852 - 36) - k * 717,5
+    const leftoverPx = 852 - PHONE_EDGE_PX * 2 - kWidth * (PLAN_BOTTOM - WALL_BOUNDS.y)
+    expect(leftoverPx).toBeGreaterThan(100)
+    expect(e.stretch * e.k).toBeCloseTo(leftoverPx, 6)
   })
 
   it.each([
@@ -36,6 +50,8 @@ describe("phonePlanFit — a Hưng chốt 05/12/2026", () => {
   ])("máy thấp $w×$h: trên/dưới đúng 18 px, căn giữa ngang, không phải vuốt", ({ w, h }) => {
     const e = edges(w, h)
     expect(e.tall).toBe(false)
+    // Máy thấp không dư gì để nối: sơ đồ giữ nguyên như trước.
+    expect(e.stretch).toBe(0)
     expect(e.top).toBeCloseTo(PHONE_EDGE_PX, 6)
     expect(e.bottom).toBeCloseTo(PHONE_EDGE_PX, 6)
     expect(e.left).toBeCloseTo(e.right, 6)

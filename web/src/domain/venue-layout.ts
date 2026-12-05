@@ -248,13 +248,22 @@ export const COMBINATIONS: CombinationSpec[] = [
   { code: "A6L", displayName: "A6 dài (A6 + A7)", members: ["A6", "A7"], pendingConfirmation: true },
 ]
 
+/**
+ * Viền tường ngoài. `bottomStretch` nối thêm chừng ấy đơn vị vào đáy tường, cho sơ đồ cao bằng
+ * màn hình điện thoại mà không phải phóng to bàn (xem `phonePlanFit`). 0 = đúng bản vẽ gốc.
+ */
+export function outerWallPath(bottomStretch = 0): string {
+  const bottom = 704 + bottomStretch
+  return `M80 ${bottom} H2 V2 H372 V${bottom} H152`
+}
+
 export const FIXTURES: FixtureSpec[] = [
   {
     id: "outer-wall",
     kind: "wall",
     // Mockup frame (2, 2, 370 x 702) with the entrance gap on the bottom wall
     // (x 80..152), matching the notch the mockup draws there.
-    d: "M80 704 H2 V2 H372 V704 H152",
+    d: outerWallPath(),
     estimated: true,
   },
   {
