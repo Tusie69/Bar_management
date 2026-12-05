@@ -175,7 +175,10 @@ function BarGuestRowItem({
         </span>
         {row.time || row.seatedTime ? (
           <span className="tnum shrink-0 text-xs leading-[1.25] whitespace-nowrap text-muted-foreground">
-            {row.time ?? `vào ${row.seatedTime}`}
+            {/* a Luân 05/12/2026: bỏ chữ "vào" cho gọn — giờ đứng một mình đã đủ hiểu, và dòng
+                ngắn lại thì tên khách được nhiều chỗ hơn. Nhãn đọc màn hình vẫn giữ "vào lúc"
+                để phân biệt giờ đã tới với giờ đặt. */}
+            {row.time ?? row.seatedTime}
           </span>
         ) : null}
         {displayGuestName ? (
