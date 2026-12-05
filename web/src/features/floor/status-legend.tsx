@@ -113,7 +113,7 @@ function StatusLegendContent({
             <span className="absolute -top-1.5 -right-1.5 grid size-4 place-items-center rounded-full border border-white/90 bg-black text-[8px] font-bold text-white">
               2
             </span>
-            <span className="absolute -bottom-2 -left-2 text-[11px] font-bold">Ⓞ</span>
+            <span className="absolute -bottom-2 -left-1 text-[11px] font-extrabold">O</span>
             <span className="absolute -right-2 -bottom-2 text-[11px]">📌</span>
           </div>
           <ul className="grid flex-1 gap-1 text-xs leading-snug text-muted-foreground">
@@ -137,17 +137,17 @@ function StatusLegendContent({
 
       {/* Bottom-left corner: who the guest is */}
       <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
-        <div className="mb-2 font-semibold text-foreground">Icon góc dưới trái · phân loại khách</div>
+        <div className="mb-2 font-semibold text-foreground">Chữ góc dưới trái · phân loại khách</div>
         <div className="grid grid-cols-2 gap-2 text-muted-foreground">
           <div className="flex items-center gap-1.5">
-            <span className="text-base" aria-hidden>
-              Ⓞ
+            <span className="w-4 text-center text-base font-extrabold text-foreground" aria-hidden>
+              O
             </span>
             <span>Đã từng đặt bàn</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-base" aria-hidden>
-              Ⓝ
+            <span className="w-4 text-center text-base font-extrabold text-foreground" aria-hidden>
+              N
             </span>
             <span>Chưa từng đặt bàn</span>
           </div>

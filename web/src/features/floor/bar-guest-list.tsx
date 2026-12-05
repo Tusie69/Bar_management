@@ -13,6 +13,7 @@
  * - Configurable empty state ("title-only" or "hidden").
  */
 
+import { barGuestListPixelScale } from "./phone-plan-fit"
 import { Users } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react"
 import { STATE_META } from "@/components/status-meta"
@@ -35,7 +36,7 @@ import {
  * xuống hai dòng cũng không bị cắt.
  */
 // tiêu đề: py-1.5 (12) + 12px * 1.3 + viền dưới 1
-const HEADER_PIXEL_HEIGHT = 29
+const HEADER_PIXEL_HEIGHT = 0
 // một dòng khách tương tác tối thiểu 45px (bảo đảm >= 44 CSS px sau counter-scale SVG), gồm cụm mã ghế/số khách/giờ và tên khách wrap đầy đủ
 const ROW_BASE_PIXEL_HEIGHT = 45
 // divide-y giữa hai dòng
@@ -185,7 +186,10 @@ export function BarGuestList({
 
   // Counter-scaling: inside an SVG <foreignObject>, an element scaled by (1 / mapScale)
   // renders at 1:1 screen pixels because the outer SVG scales it by mapScale.
-  const scale = Math.max(0.1, mapScale || 1)
+  // a Hưng 05/12/2026: máy thấp thì sơ đồ nhỏ lại (khớp theo chiều dọc); danh sách co theo cùng tỷ lệ
+  // như các nút nổi (tối đa 100%, tối thiểu 75%) thay vì giữ nguyên cỡ chữ rồi bẻ dòng, tràn khung.
+  // Mốc 100%: k = 357 / 370 (sơ đồ rộng 357px trên iPhone 393px).
+  const scale = barGuestListPixelScale(mapScale)
   const isSvg = as === "svg"
 
   // Chiều cao vừa đủ số dòng, tính bằng pixel màn hình thật rồi mới đổi về đơn
@@ -241,11 +245,10 @@ export function BarGuestList({
       onTouchEnd={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
     >
-      {/* Title bar: 12-13px, medium bold, line-height 1.3-1.4 */}
-      <div ref={headerRef} className="shrink-0 border-b border-border-subtle bg-surface-2/80 px-2.5 py-1.5">
-        <div className="text-[12px] leading-[1.3] font-semibold tracking-tight break-words text-foreground">
-          {title}
-        </div>
+      {/* a Luân 05/12/2026: bỏ dòng tiêu đề "Khách quầy bar" — khung nằm cạnh quầy bar nên ai cũng
+          hiểu là khách quầy bar. Tiêu đề vẫn còn cho trình đọc màn hình. */}
+      <div ref={headerRef} className="sr-only">
+        {title}
       </div>
 
       {/* Guest list with internal scroll */}
@@ -279,8 +282,8 @@ export function BarGuestList({
               const activeIcons: { key: string; emoji: string; label: string }[] = []
               if (row.icons.cake) activeIcons.push({ key: "cake", emoji: "🎂", label: "Sinh nhật" })
               if (row.icons.vip) activeIcons.push({ key: "vip", emoji: "⭐", label: "VIP" })
-              if (row.icons.returning) activeIcons.push({ key: "returning", emoji: "Ⓞ", label: "Đã từng đặt bàn" })
-              if (row.icons.newGuest) activeIcons.push({ key: "newGuest", emoji: "Ⓝ", label: "Chưa từng đặt bàn" })
+              if (row.icons.returning) activeIcons.push({ key: "returning", emoji: "O", label: "Đã từng đặt bàn" })
+              if (row.icons.newGuest) activeIcons.push({ key: "newGuest", emoji: "N", label: "Chưa từng đặt bàn" })
               if (row.icons.pin) activeIcons.push({ key: "pin", emoji: "📌", label: "Chỉ định" })
 
               // Display at most 2 icons + (+N) marker; full list in accessible label
@@ -308,7 +311,7 @@ export function BarGuestList({
 
               const rowBody = (
                 <>
-                  <div className="flex w-full min-w-0 flex-wrap items-center gap-x-1 gap-y-0">
+                  <div className="flex w-full min-w-0 flex-nowrap items-center gap-x-1">
                     <span className="inline-flex max-w-full min-w-0 items-center gap-1">
                       <span
                         className="inline-block size-1.5 shrink-0 rounded-full"
@@ -332,13 +335,13 @@ export function BarGuestList({
                       <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-xs leading-none">
                         {visibleIcons.map((icon) =>
                           icon.key === "returning" || icon.key === "newGuest" ? (
-                            // 05/12/2026: Ⓞ/Ⓝ vẽ như huy hiệu trên ô bàn — chữ đậm trong vòng tròn.
+                            // a Luân 05/12/2026: chữ O / N đơn giản, không làm thành icon.
                             <span
                               key={icon.key}
                               title={icon.label}
                               aria-label={icon.label}
                               data-icon={icon.key}
-                              className="inline-flex size-[15px] items-center justify-center rounded-full border-[1.5px] border-foreground bg-background text-[9px] leading-none font-extrabold text-foreground"
+                              className="text-xs leading-none font-extrabold text-foreground"
                             >
                               {icon.key === "returning" ? "O" : "N"}
                             </span>

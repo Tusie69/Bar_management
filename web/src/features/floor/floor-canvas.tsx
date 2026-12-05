@@ -4,6 +4,7 @@
  * pinch), fit-to-screen, zoom-to-zone, keyboard focus per table.
  */
 import { List } from "lucide-react"
+import { PHONE_EDGE_PX, phonePlanFit } from "./phone-plan-fit"
 import {
   memo,
   useCallback,
@@ -452,7 +453,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
       // targets) collapse. Keep the exact whole-floor width fit used before
       // the sheet opened, then move only the y axis to reveal the picked table.
       const wholeFloor = computeZoneBounds(tables, "ALL", 0) ?? b
-      const padH = isPhone ? 8 : 16
+      const padH = isPhone ? PHONE_EDGE_PX : 16
       const padV = isPhone ? 6 : CANVAS_BOTTOM_GAP / 2
       const k = (size.w - padH * 2) / wholeFloor.w
       const selected = tables.find((table) => table.id === selectedTableId)
@@ -474,20 +475,16 @@ export function FloorCanvas(props: FloorCanvasProps) {
 
     if (isPhone) {
       if (isAll) {
-        // Fit the floor on BOTH axes, then centre the leftover space.
-        // Fitting width only (the previous behaviour) let the plan run past the
-        // bottom of the screen, which is why the lower tables needed scrolling.
-        // One single k for the whole plan is also what keeps the spacing ratios
-        // between seats, tables and zones identical on every device.
-        const padH = 8
-        const padV = 6
-        const k = Math.min((size.w - padH * 2) / b.w, (size.h - padV * 2) / b.h)
-        return {
-          k,
-          x: (size.w - b.w * k) / 2 - b.x * k,
-          y: (size.h - b.h * k) / 2 - b.y * k,
-          contained: true,
-        }
+        // a Hưng chốt 05/12/2026 — sơ đồ luôn vừa trọn màn hình, không bao giờ phải vuốt, một hệ số k
+        // cho cả sơ đồ (tỷ lệ và khoảng cách giữa các bàn giữ nguyên):
+        // - Máy CAO (dư chiều dọc): viền trái/phải cách mép 3 mm, chữ "Lối vào" cách đáy 3 mm,
+        //   phần dư dồn lên trên.
+        // - Máy THẤP (thiếu chiều dọc): viền trên cách mép trên 3 mm, "Lối vào" cách đáy 3 mm,
+        //   sơ đồ căn giữa theo chiều ngang (trái/phải được đặc cách, hở hơn 3 mm).
+        const entrance = FIXTURES.find((f) => f.kind === "entrance")
+        const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : b.y + b.h
+        const fit = phonePlanFit(size.w, size.h, planBottom)
+        return { k: fit.k, x: fit.x, y: fit.y, contained: true }
       }
 
       // Zone zoom on phone

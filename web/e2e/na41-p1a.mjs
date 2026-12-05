@@ -648,6 +648,13 @@ async function verifyGuestCounterAndMobileTexts(browser, baseUrl) {
     await page.getByRole("button", { name: /^Bàn A7/ }).waitFor({ state: "visible" })
     await dismissToastIfPresent(page)
 
+    // LT-0512g/a Luân 05/12/2026: ô "Tìm 3 số cuối" chỉ hiện sau khi bấm nút kính lúp nổi trên sơ đồ,
+    // nên mở ô ra trước rồi mới đo bề rộng và placeholder.
+    const searchToggle320 = page.getByRole("button", { name: /^Tìm khách theo 3 số cuối/ })
+    await searchToggle320.waitFor({ state: "visible" })
+    await searchToggle320.click()
+    await page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT" }).waitFor({ state: "visible" })
+
     const check320 = await page.evaluate(() => {
       const overflowX = document.documentElement.scrollWidth > document.documentElement.clientWidth
       const search = document.querySelector("input[placeholder]")
@@ -673,9 +680,12 @@ async function verifyGuestCounterAndMobileTexts(browser, baseUrl) {
     assert(check320.searchWidth >= 100, `320x640: search input too narrow (${check320.searchWidth})`)
     assert(check320.waitText.includes("Chờ"), `320x640: waitlist button missing "Chờ" (${check320.waitText})`)
     assert(check320.hasToggle, "320x640: GuestCountCard should be collapsed to toggle chip")
-    assert(check320.toggleHeight >= 44, `320x640: toggle chip height ${check320.toggleHeight} < 44`)
+    // LT-0512g (a Hưng 05/12/2026): nút nổi trên sơ đồ cao 36px và co theo sơ đồ, thấp nhất 75%
+    // (= 27px), theo ngưỡng 24x24 của WCAG 2.5.8 thay cho mốc 44px của thanh công cụ cũ.
+    assert(check320.toggleHeight >= 24, `320x640: toggle chip height ${check320.toggleHeight} < 24`)
     assert(check320.toggleFont >= 12, `320x640: toggle chip font ${check320.toggleFont} < 12`)
 
+    await page.getByRole("button", { name: "Đóng ô tìm", exact: true }).click()
     await page.getByTestId("guest-count-toggle").click()
     await page.getByTestId("guest-count-collapse").waitFor({ state: "visible" })
     const minFont = await page.evaluate(() => {

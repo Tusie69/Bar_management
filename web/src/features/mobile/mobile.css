@@ -281,6 +281,19 @@
   min-width: 44px;
 }
 
+/* Thanh trên của sơ đồ Lễ tân (a Luân 05/12/2026): thanh mỏng ~6–7 mm để sơ đồ chiếm nhiều chỗ
+   nhất. Nút/ô nhập ở đây cao 36px — vẫn trên ngưỡng 24×24 của WCAG 2.5.8. */
+[data-gm] .gm-compact-bar button,
+[data-gm] .gm-compact-bar [role="button"],
+[data-gm] .gm-compact-bar input:not([type="checkbox"]):not([type="radio"]) {
+  min-height: 36px;
+  min-width: 36px;
+}
+[data-gm] .gm-compact-bar button[aria-label*="Bàn chờ"] {
+  min-height: 36px !important;
+  min-width: 36px !important;
+}
+
 /* Only the Bàn chờ marker may escape its SVG touch box; keep WebKit Bar list clipping intact. */
 foreignObject[data-mobile-waitlist-marker] {
   overflow: visible !important;

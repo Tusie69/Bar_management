@@ -246,30 +246,58 @@ try {
     await expect(page.getByRole("button", { name: "Tạo mới", exact: true })).toHaveCount(0)
     await expect(page.getByRole("navigation", { name: /Điều hướng.*(mobile|di động)/i })).toHaveCount(0)
     await expect(page.getByRole("link", { name: "Đặt bàn", exact: true })).toHaveCount(0)
+    const phone = width < 768
     const dateBox = await calendar(page).boundingBox()
-    const searchBox = await page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT" }).boundingBox()
     const countBox = await page.getByTestId("guest-count-card").boundingBox()
     const exportBox = await page.getByRole("button", { name: "Xuất text Zalo", exact: true }).boundingBox()
     const legendBox = await legend.boundingBox()
     const waitingButton = page.getByRole("button", { name: /^Bàn chờ,/ })
     const waitingBox = await waitingButton.boundingBox()
-    if (
-      !dateBox ||
-      !searchBox ||
-      !countBox ||
-      !exportBox ||
-      !legendBox ||
-      !waitingBox ||
-      Math.abs(searchBox.y + searchBox.height / 2 - exportBox.y - exportBox.height / 2) > 1 ||
-      searchBox.x + searchBox.width > exportBox.x ||
-      searchBox.y + searchBox.height > countBox.y ||
-      countBox.x + countBox.width > dateBox.x ||
-      legendBox.y + legendBox.height > dateBox.y ||
-      dateBox.y + dateBox.height > waitingBox.y
-    )
-      throw new Error(
-        `Search and export must share the header, with count and navigation controls clear on the map at ${width}`,
+    if (phone) {
+      // LT-0512g (a Hưng 05/12/2026): không còn thanh trên/dưới. Nút nổi đè lên 4 góc sơ đồ —
+      // trên trái ☰ + Đếm khách, trên phải ⓘ + ngày + Chờ + kính lúp, dưới trái hoàn tác,
+      // dưới phải Xuất Text. Ô "Tìm 3 số cuối" chỉ hiện sau khi bấm kính lúp (a Luân 05/12/2026).
+      const searchButton = page.getByRole("button", { name: /^Tìm khách theo 3 số cuối/ })
+      const searchButtonBox = await searchButton.boundingBox()
+      if (!dateBox || !countBox || !exportBox || !legendBox || !waitingBox || !searchButtonBox)
+        throw new Error(`Floating plan controls must all be present at ${width}`)
+      // Cột phải xếp dọc, không cụm nào chồng lên cụm trái, Xuất Text ở đáy.
+      if (
+        legendBox.y + legendBox.height > dateBox.y ||
+        dateBox.y + dateBox.height > waitingBox.y ||
+        waitingBox.y + waitingBox.height > searchButtonBox.y
       )
+        throw new Error(`Right-hand floating column must stack legend, date, waitlist, search at ${width}`)
+      if (countBox.x + countBox.width > Math.min(legendBox.x, dateBox.x, waitingBox.x, searchButtonBox.x))
+        throw new Error(`Đếm khách must stay clear of the right-hand floating column at ${width}`)
+      if (exportBox.y < countBox.y + countBox.height)
+        throw new Error(`Xuất Text must float at the bottom of the plan at ${width}`)
+      // Kính lúp mở ô nhập, và ô nhập không còn nằm sẵn trên màn hình khi chưa bấm.
+      await expect(page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT" })).toHaveCount(0)
+      await searchButton.click()
+      await expect(page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT" })).toBeVisible()
+      await page.getByRole("button", { name: "Đóng ô tìm", exact: true }).click()
+      await expect(page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT" })).toHaveCount(0)
+    } else {
+      const searchBox = await page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT" }).boundingBox()
+      if (
+        !dateBox ||
+        !searchBox ||
+        !countBox ||
+        !exportBox ||
+        !legendBox ||
+        !waitingBox ||
+        Math.abs(searchBox.y + searchBox.height / 2 - exportBox.y - exportBox.height / 2) > 1 ||
+        searchBox.x + searchBox.width > exportBox.x ||
+        searchBox.y + searchBox.height > countBox.y ||
+        countBox.x + countBox.width > dateBox.x ||
+        legendBox.y + legendBox.height > dateBox.y ||
+        dateBox.y + dateBox.height > waitingBox.y
+      )
+        throw new Error(
+          `Search and export must share the header, with count and navigation controls clear on the map at ${width}`,
+        )
+    }
     await expect(page.getByRole("group", { name: "Điều khiển thu phóng" })).toHaveCount(0)
     await expect(page.getByRole("button", { name: /Phóng to|Thu nhỏ/ })).toHaveCount(0)
     await legend.click()
@@ -358,6 +386,8 @@ try {
     phoneNumber: "0901234789",
     tableIds: [9502],
   })
+  // Ô tìm nằm sau nút kính lúp nổi trên sơ đồ (a Luân 05/12/2026).
+  await page.getByRole("button", { name: /^Tìm khách theo 3 số cuối/ }).click()
   const search = page.getByRole("textbox", { name: /3 số cuối/ })
   const searches = []
   page.on("request", (request) => {

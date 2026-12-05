@@ -413,9 +413,9 @@ function ClaimCard({ claim, children, model }: { claim: ClaimView; children?: Re
       {flags.length || displayCode ? (
         <div className="flex flex-wrap gap-1.5 text-xs">
           {flags.includes("RETURNING") ? (
-            <span className="rounded-full border px-2 py-1">Ⓞ Đã từng đặt bàn</span>
+            <span className="rounded-full border px-2 py-1">O · Đã từng đặt bàn</span>
           ) : null}
-          {flags.includes("NEW") ? <span className="rounded-full border px-2 py-1">Ⓝ Chưa từng đặt bàn</span> : null}
+          {flags.includes("NEW") ? <span className="rounded-full border px-2 py-1">N · Chưa từng đặt bàn</span> : null}
           {displayCode ? (
             <span className="rounded-full border px-2 py-1 font-semibold">
               Nhóm {displayCode} · {claim.tableIds.map((id) => model.label(id)).join(" + ")}

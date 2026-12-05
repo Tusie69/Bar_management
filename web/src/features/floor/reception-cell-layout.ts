@@ -5,7 +5,7 @@
  *   │④               │   góc trên trái: số khách · góc trên phải: số lượt
  *   │   B3 - Hưng     │   dòng 1: mã bàn - tên khách (một dòng)
  *   │  ⊟ 21:30 •257   │   dòng 2: đồng hồ + giờ đến + 3 số cuối SĐT
- *   │Ⓞ            🎂│   góc dưới: Ⓞ/Ⓝ trái, ⭐📌🎂 phải
+ *   │O             🎂│   góc dưới: chữ O/N trái, ⭐📌🎂 phải
  *   └─────────────────┘
  *
  * Không bao giờ ghi tên trạng thái ("Đến muộn", "Sắp tới", "giữ", "quá hạn", "sơ cua"...) — trạng

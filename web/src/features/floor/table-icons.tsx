@@ -31,19 +31,18 @@ export interface TableIconMeta {
   glyph: string
   label: string
   /**
-   * 05/12/2026 (a Hưng): Ⓞ/Ⓝ thống nhất với bản Xuất text. Trong huy hiệu tròn ở góc ô, chữ O/N
-   * được vẽ đậm ngay trong vòng tròn của huy hiệu (viền đậm), nên nhìn ra Ⓞ/Ⓝ mà không bị hai vòng
-   * tròn lồng nhau như khi đặt ký tự Ⓞ vào trong một vòng tròn nữa.
+   * 05/12/2026 (a Luân): khách từng / chưa từng đặt bàn là chữ O / N đơn giản — vẽ chữ đậm, không
+   * vòng tròn, không làm thành icon.
    */
   badgeLetter?: string
 }
 
 const TABLE_ICON_DEFS: Record<"star" | "fire" | "pin" | "cake" | "new", TableIconMeta> = {
   star: { key: "star", glyph: "⭐", label: "Bàn sếp" },
-  fire: { key: "fire", glyph: "Ⓞ", label: "Đã từng đặt bàn", badgeLetter: "O" },
+  fire: { key: "fire", glyph: "O", label: "Đã từng đặt bàn", badgeLetter: "O" },
   pin: { key: "pin", glyph: "📌", label: "Chỉ định" },
   cake: { key: "cake", glyph: "🎂", label: "Sinh nhật" },
-  new: { key: "new", glyph: "Ⓝ", label: "Chưa từng đặt bàn", badgeLetter: "N" },
+  new: { key: "new", glyph: "N", label: "Chưa từng đặt bàn", badgeLetter: "N" },
 }
 
 export interface TableIconsProps {
@@ -129,7 +128,7 @@ export function TableIcons({
             key={item.key}
             className={cn(
               "inline-flex size-3.5 items-center justify-center rounded-full border bg-background text-[8.5px] leading-none shadow-2xs",
-              item.badgeLetter ? "border-foreground font-extrabold text-foreground" : "border-border",
+              item.badgeLetter ? "border-transparent bg-transparent font-extrabold text-foreground shadow-none" : "border-border",
             )}
             title={item.label}
             aria-label={item.label}
@@ -162,20 +161,27 @@ export function TableIcons({
             aria-label={item.label}
             data-icon={item.key}
           >
-            <circle
-              r={radius}
-              fill="var(--background, #ffffff)"
-              stroke={item.badgeLetter ? "var(--foreground, #1f1f1f)" : "var(--border-strong, #b4b2a9)"}
-              strokeWidth={item.badgeLetter ? TABLE_ICON_STROKE * 1.6 : TABLE_ICON_STROKE}
-            />
+            {item.badgeLetter ? null : (
+              <circle
+                r={radius}
+                fill="var(--background, #ffffff)"
+                stroke="var(--border-strong, #b4b2a9)"
+                strokeWidth={TABLE_ICON_STROKE}
+              />
+            )}
             {item.badgeLetter ? (
+              // Chữ O / N trơn; viền nền mỏng quanh nét chữ để đọc rõ trên mọi màu ô.
               <text
-                y={radius * 0.42}
+                y={radius * 0.5}
                 textAnchor="middle"
-                fontSize={radius * 1.22}
+                fontSize={radius * 1.55}
                 fontWeight={800}
                 fontFamily="var(--font-sans)"
                 fill="var(--foreground, #1f1f1f)"
+                stroke="var(--background, #ffffff)"
+                strokeWidth={1.4}
+                paintOrder="stroke"
+                strokeLinejoin="round"
               >
                 {item.badgeLetter}
               </text>

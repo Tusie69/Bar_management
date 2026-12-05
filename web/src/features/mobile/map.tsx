@@ -1,4 +1,5 @@
-import { AlertTriangle, ListOrdered, Menu, MessageSquareText, X } from "lucide-react"
+import type { CSSProperties } from "react"
+import { AlertTriangle, Menu, MessageSquareText, Search, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   AlertDialog,
@@ -15,7 +16,8 @@ import { Button } from "@/components/ui/button"
 import { ConfirmAction } from "@/components/dialogs"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
-import type { ZoneCode } from "@/domain/venue-layout"
+import { WALL_BOUNDS, type ZoneCode } from "@/domain/venue-layout"
+import { planUiScale } from "@/features/floor/phone-plan-fit"
 import { useAvailability } from "@/hooks/use-data"
 import {
   OverlayMotionMount,
@@ -97,6 +99,11 @@ export function MapScreen({
   const m = useM()
   const receptionist = m.role === "RECEPTIONIST"
   const search = useReceptionSearch(m.businessDate, receptionist)
+  /**
+   * a Luân 05/12/2026: ô "Tìm 3 số cuối" không còn thanh trên để nằm, nên dọn sang nút kính lúp nổi
+   * ở góc trên phải sơ đồ; bấm mới mở ô nhập. Sơ đồ vẫn trọn màn hình khi không tìm kiếm.
+   */
+  const [searchOpen, setSearchOpen] = useState(false)
   const zone = useUi((s) => (receptionist ? "ALL" : s.zone))
   const setZone = useUi((s) => s.setZone)
   const d = useBookingDraft(m.model)
@@ -108,6 +115,14 @@ export function MapScreen({
   const canExport = m.can("customer.view_masked")
   // The plan owns the screen: its own controls float on it instead of stacking above it.
   const planChrome = receptionist && !pick && !draft
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false)
+    search.setValue("")
+  }, [search])
+  // Mở form đặt bàn / chọn bàn thì sơ đồ không còn là của riêng lễ tân: ô tìm và các ô bàn được
+  // đánh dấu cùng tắt theo, nên quay lại sơ đồ không thấy kết quả tìm cũ còn sáng mà không có ô nhập.
+  const searchPanelOpen = planChrome && searchOpen
 
   // While the booking form is open the map only gets the upper half, so fitting
   // the whole venue into it leaves the tables too small to aim at. Focus the
@@ -212,35 +227,23 @@ export function MapScreen({
 
   return (
     <>
-      {receptionist ? (
-        <header className="gm-glass-chrome z-[5] shrink-0 border-b border-border/70 bg-[var(--glass-chrome)] px-3 pt-[var(--top-safe)] backdrop-blur-md">
-          {/* A single 48px row is the whole fixed chrome: menu, search, export.
-              Undo/redo, date, Đếm khách and ⓘ float on the plan itself. */}
-          <div className="flex h-[48px] items-center justify-between gap-1.5 sm:gap-2">
+      {receptionist && planChrome ? null : receptionist ? (
+        <header className="gm-glass-chrome gm-compact-bar z-[5] shrink-0 border-b border-border/70 bg-[var(--glass-chrome)] px-2.5 pt-[max(2px,env(safe-area-inset-top))] backdrop-blur-md">
+          <div className="flex h-[40px] items-center justify-between gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={m.openAccount}
               onPointerEnter={() => void prewarmMotionController()}
               onPointerDown={() => void prewarmMotionController()}
               aria-label={menuButtonLabel("Menu", m.unread)}
-              className="gm-press relative grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-surface-1 text-tx-strong shadow-[var(--shadow-xs)] hover:border-border-strong hover:bg-surface-2"
+              className="gm-press relative grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-1 text-tx-strong shadow-[var(--shadow-xs)] hover:border-border-strong hover:bg-surface-2"
             >
-              <Menu className="size-5" aria-hidden />
+              <Menu className="size-[18px]" aria-hidden />
               <MenuUnreadDot unread={m.unread} />
             </button>
-            {planChrome ? (
-              <>
-                <h1 className="sr-only">Sơ đồ bàn</h1>
-                <ReceptionSearchField
-                  search={search}
-                  className="md:mx-auto md:max-w-md [&_button]:min-h-[44px] [&_button]:min-w-[44px] [&_input]:h-11 [&_input]:min-h-[44px] [&_input]:rounded-xl [&_input]:border-border [&_input]:bg-surface-1 [&_input]:pr-2 [&_input]:pl-10 [&_input]:text-[13px] [&_input]:shadow-[var(--shadow-xs)] sm:[&_input]:pl-11 sm:[&_input]:text-sm"
-                />
-              </>
-            ) : (
-              <h1 className="m-0 min-w-0 flex-1 truncate text-[18px] font-bold tracking-[-0.015em] text-tx-strong">
-                Sơ đồ bàn
-              </h1>
-            )}
+            <h1 className="m-0 min-w-0 flex-1 truncate text-[18px] font-bold tracking-[-0.015em] text-tx-strong">
+              Sơ đồ bàn
+            </h1>
             <ZaloBookingExport businessDate={m.businessDate} enabled={canExport}>
               {({ copy, loading }) => (
                 <button
@@ -250,7 +253,7 @@ export function MapScreen({
                   aria-label="Xuất text Zalo"
                   title="Xuất text booking để gửi nhóm Zalo"
                   className={cn(
-                    "gm-press inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-2.5 text-[13px] font-semibold text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)] sm:px-3.5 sm:text-[14px]",
+                    "gm-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[13px] font-semibold text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)] sm:px-3.5 sm:text-[14px]",
                     (!canExport || loading) && "cursor-not-allowed opacity-50",
                   )}
                 >
@@ -266,8 +269,21 @@ export function MapScreen({
           title={pick?.targetDate ? `Sơ đồ bàn · ${fmtBusinessDate(pick.targetDate, "short")}` : "Sơ đồ bàn"}
         />
       )}
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--floor)]">
-        <ToastSlot />
+      <main
+        className={cn(
+          "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--floor)]",
+          // Không còn thanh trên/dưới: chừa vùng an toàn (tai thỏ, thanh home) để 3 mm tính từ mép nhìn thấy.
+          receptionist && planChrome && "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
+        )}
+      >
+        {receptionist && planChrome ? (
+          // Không còn thanh trên: thông báo nổi đè lên đầu sơ đồ, không đẩy sơ đồ xuống (a Hưng 05/12/2026).
+          <div className="pointer-events-none absolute inset-x-0 top-[env(safe-area-inset-top)] z-[20] h-0">
+            <ToastSlot />
+          </div>
+        ) : (
+          <ToastSlot />
+        )}
         {/* The receptionist works on the whole floor and reads the counts inside the ⓘ popup,
           so neither the zone tabs nor the legend card take screen height from the plan. */}
         {!receptionist && !pick ? (
@@ -358,10 +374,21 @@ export function MapScreen({
             requestQuickFormClose()
           }}
         >
-          {/* Search results float OVER the plan so document flow doesn't jump the camera. */}
-          {planChrome && search.active ? (
-            <div className="pointer-events-none absolute inset-x-0 top-1.5 z-[11] px-2.5">
-              <div className="pointer-events-auto mx-auto w-full max-w-[var(--gm-max-w)] rounded-2xl border border-border bg-popover px-3 py-2.5 shadow-[var(--shadow-float)]">
+          {/* Ô tìm và kết quả nổi ĐÈ lên sơ đồ, không chen vào dòng chảy, để sơ đồ không bị đẩy đi. */}
+          {searchPanelOpen ? (
+            <div className="pointer-events-none absolute inset-x-0 top-1.5 z-[12] px-2.5">
+              <div className="pointer-events-auto mx-auto flex w-full max-w-[var(--gm-max-w)] flex-col gap-1.5 rounded-2xl border border-border bg-popover px-3 py-2.5 shadow-[var(--shadow-float)]">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <ReceptionSearchField search={search} autoFocus />
+                  <button
+                    type="button"
+                    onClick={closeSearch}
+                    aria-label="Đóng ô tìm"
+                    className="gm-press grid size-10 min-h-[40px] min-w-[40px] shrink-0 place-items-center rounded-lg border border-border bg-surface-1 text-tx-strong hover:bg-surface-2"
+                  >
+                    <X className="size-4" aria-hidden />
+                  </button>
+                </div>
                 <ReceptionSearchResults search={search} onOpenBooking={m.openDetail} />
               </div>
             </div>
@@ -379,31 +406,61 @@ export function MapScreen({
               selectedIds={
                 draft ? draft.tableIds : layoutPick ? layoutIds : pick ? pickSel : selected ? [selected] : []
               }
-              searchHighlightedIds={!pick && !draft ? search.tableIds : []}
+              searchHighlightedIds={searchPanelOpen ? search.tableIds : []}
               pickable={layoutPick ? null : d.bookingDraft ? d.pickable : draft ? null : pickable}
               zoneFocus={receptionist ? (draftZone ?? "ALL") : zone}
               preserveWidthFit={!!draft}
               now={m.now}
               planOverlay={
                 planChrome
-                  ? () => (
-                      <div className="reception-plan-overlay pointer-events-none absolute inset-0">
-                        <GuestCountCard
-                          businessDate={m.businessDate}
-                          onOpen={m.openCount}
-                          onEdit={m.openCountEdit}
-                          className="pointer-events-auto absolute top-1.5 left-1.5 z-10"
-                        />
-                        <div className="pointer-events-auto absolute top-1.5 right-1.5 flex flex-col items-end gap-1">
+                  ? (rect: { left: number; top: number; width: number; height: number }) => (
+                      // a Hưng 05/12/2026: không còn thanh trên / thanh dưới. Mọi nút nổi trên sơ đồ, gắn vào
+                      // 4 góc TRỐNG bên trong viền tường (cách viền 6px), nên cuộn cùng sơ đồ và không bao
+                      // giờ che ô bàn: trên trái ☰ + Đếm khách, trên phải ⓘ + ngày + Chờ, dưới trái hoàn
+                      // tác, dưới phải Xuất Text.
+                      <div
+                        className="reception-plan-overlay gm-compact-bar pointer-events-none absolute"
+                        style={
+                          {
+                            left: rect.left,
+                            top: rect.top,
+                            width: rect.width,
+                            height: rect.height,
+                            // Máy thấp thì sơ đồ nhỏ lại; các nút co theo cùng tỷ lệ (tối đa 100%, tối thiểu
+                            // 75% — nút 36px còn 27px, trên ngưỡng 24px) để vẫn nằm trong góc trống, không
+                            // đè ô bàn. Mốc 100% là sơ đồ rộng 357px (iPhone 393px).
+                            "--plan-ui-scale": planUiScale(rect.width / WALL_BOUNDS.w),
+                          } as CSSProperties
+                        }
+                      >
+                        <div className="pointer-events-auto absolute top-1.5 left-1.5 z-10 flex origin-top-left scale-[var(--plan-ui-scale)] flex-col items-start gap-1.5">
+                          <button
+                            type="button"
+                            onClick={m.openAccount}
+                            onPointerEnter={() => void prewarmMotionController()}
+                            onPointerDown={() => void prewarmMotionController()}
+                            aria-label={menuButtonLabel("Menu", m.unread)}
+                            className="gm-press relative grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-1 text-tx-strong shadow-[var(--shadow-xs)] hover:border-border-strong hover:bg-surface-2"
+                          >
+                            <Menu className="size-[18px]" aria-hidden />
+                            <MenuUnreadDot unread={m.unread} />
+                          </button>
+                          <GuestCountCard
+                            businessDate={m.businessDate}
+                            onOpen={m.openCount}
+                            onEdit={m.openCountEdit}
+                          />
+                        </div>
+                        <div className="pointer-events-auto absolute top-1.5 right-1.5 flex origin-top-right scale-[var(--plan-ui-scale)] flex-col items-end gap-1.5">
                           <StatusLegend
                             variant="badge"
                             tables={m.model.tables}
                             states={m.model.states}
-                            className="size-11"
+                            className="size-9"
                           />
                           <ReceptionDatePicker
                             onDateChange={() => onSelect(null)}
-                            className="[&>button]:h-11 [&>button]:min-h-[44px] [&>button]:gap-1.5 [&>button]:rounded-xl [&>button]:border-border/80 [&>button]:bg-surface-1 [&>button]:px-2 [&>button]:text-[13px] [&>button]:font-semibold [&>button]:shadow-[var(--shadow-xs)] dark:[&>button]:border-slate-700/80 dark:[&>button]:bg-[#1e232d]"
+                            className="[&>button]:h-9 [&>button]:min-h-[36px] [&>button]:gap-1 [&>button]:rounded-lg [&>button]:border-border/80 [&>button]:bg-surface-1 [&>button]:px-1.5 [&>button]:text-[12px] [&>button]:font-semibold [&>button]:shadow-[var(--shadow-xs)] dark:[&>button]:border-slate-700/80 dark:[&>button]:bg-[#1e232d]"
                           />
                           <button
                             type="button"
@@ -411,12 +468,48 @@ export function MapScreen({
                             onPointerEnter={() => void prewarmMotionController()}
                             onPointerDown={() => void prewarmMotionController()}
                             aria-label={`Bàn chờ, ${waitingCount} nhóm đang đợi`}
-                            className="gm-press inline-flex h-11 min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-border/80 bg-surface-1 px-2 text-xs font-semibold text-tx-strong shadow-[var(--shadow-xs)] dark:border-slate-700/80 dark:bg-[#1e232d]"
+                            className="gm-press inline-flex h-9 min-h-[36px] min-w-[36px] items-center gap-1 rounded-lg border border-border/80 bg-surface-1 px-1.5 text-xs font-semibold text-tx-strong shadow-[var(--shadow-xs)] dark:border-slate-700/80 dark:bg-[#1e232d]"
                           >
-                            <ListOrdered className="size-3.5 shrink-0" aria-hidden />
+                            {/* Chip gọn (05/12/2026) để nằm trọn trong khoảng trống bên phải, không chạm B21. */}
                             <span>Chờ</span>
                             {waitingCount > 0 ? <span className="tnum">+{waitingCount}</span> : null}
                           </button>
+                          {/* a Luân 05/12/2026: ô "Tìm 3 số cuối" dọn về đây. Nút vuông xếp CUỐI cột phải
+                              (x 329-366, y 137-174 đơn vị sơ đồ) nên không chạm B21/B22 và không đổi chỗ
+                              của ⓘ / ngày / Chờ. */}
+                          <button
+                            type="button"
+                            onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+                            aria-label="Tìm khách theo 3 số cuối SĐT hoặc tên"
+                            aria-expanded={searchOpen}
+                            title="Tìm khách"
+                            className="gm-press grid size-9 min-h-[36px] min-w-[36px] shrink-0 place-items-center rounded-lg border border-border/80 bg-surface-1 text-tx-strong shadow-[var(--shadow-xs)] dark:border-slate-700/80 dark:bg-[#1e232d]"
+                          >
+                            <Search className="size-4" aria-hidden />
+                          </button>
+                        </div>
+                        <div className="pointer-events-auto absolute bottom-1.5 left-1.5 z-10 flex origin-bottom-left scale-[var(--plan-ui-scale)] gap-1.5">
+                          <UndoRedoButtons square compact />
+                        </div>
+                        <div className="pointer-events-auto absolute right-1.5 bottom-1.5 z-10 origin-bottom-right scale-[var(--plan-ui-scale)]">
+                          <ZaloBookingExport businessDate={m.businessDate} enabled={canExport}>
+                            {({ copy, loading }) => (
+                              <button
+                                type="button"
+                                disabled={!canExport || loading}
+                                onClick={() => void copy()}
+                                aria-label="Xuất text Zalo"
+                                title="Xuất text booking để gửi nhóm Zalo"
+                                className={cn(
+                                  "gm-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[13px] font-semibold text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)] sm:px-3.5 sm:text-[14px]",
+                                  (!canExport || loading) && "cursor-not-allowed opacity-50",
+                                )}
+                              >
+                                <MessageSquareText className="size-4 shrink-0" aria-hidden />
+                                <span>Xuất Text</span>
+                              </button>
+                            )}
+                          </ZaloBookingExport>
                         </div>
                       </div>
                     )
@@ -463,10 +556,6 @@ export function MapScreen({
         {!pick && layoutPick ? (
           <div className="z-[11] shrink-0 px-2.5 pb-[max(6px,var(--bottom-safe))]">
             <LayoutMergeControls model={m.model} overlay />
-          </div>
-        ) : planChrome ? (
-          <div className="z-[5] flex h-[52px] shrink-0 items-center gap-2 border-t border-border/70 bg-background px-2.5 pb-[var(--bottom-safe)]">
-            <UndoRedoButtons square />
           </div>
         ) : null}
         {pick
@@ -992,9 +1081,9 @@ export function TableSheet({
             ) : null}
             {c?.flags?.length ? (
               <span className="text-[13px] text-[var(--text-muted)]">
-                {c.flags.includes("RETURNING") ? "Ⓞ Đã từng đặt bàn" : ""}
+                {c.flags.includes("RETURNING") ? "O · Đã từng đặt bàn" : ""}
                 {c.flags.includes("RETURNING") && c.flags.includes("NEW") ? " · " : ""}
-                {c.flags.includes("NEW") ? "Ⓝ Chưa từng đặt bàn" : ""}
+                {c.flags.includes("NEW") ? "N · Chưa từng đặt bàn" : ""}
               </span>
             ) : null}
             {c && c.tableIds.length > 1 ? (
