@@ -298,7 +298,12 @@ export default function MobileApp() {
       setPickReturnEdit(null)
       if (isReceptionist) {
         if (f.mode === "walkin") ui.openWalkIn(f.tableIds)
-        else ui.openBooking({ tableIds: f.tableIds, date: f.date ?? selectedDate, toWaitlist: f.toWaitlist })
+        else ui.openBooking({
+            tableIds: f.tableIds,
+            date: f.date ?? selectedDate,
+            toWaitlist: f.toWaitlist,
+            ...(f.sessionNo ? { sessionNo: f.sessionNo } : {}),
+          })
         return
       }
       setForm({ ...f, date: f.date ?? selectedDate })

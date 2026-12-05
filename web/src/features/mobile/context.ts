@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react"
 import type { BookingCancelReason, RoleCode } from "@/domain/enums"
 import type { Permission } from "@/domain/access"
-import type { ReservationView, WaitlistEntryView } from "@/domain/models"
+import type { ReservationView, SessionNo, WaitlistEntryView } from "@/domain/models"
 import type { BusinessDate } from "@/lib/time"
 import type { FloorModel } from "../floor/use-floor-model"
 import type { Thresholds } from "./model"
@@ -44,6 +44,8 @@ export interface FormRequest {
   tableIds?: number[]
   date?: BusinessDate
   toWaitlist?: boolean
+  /** Phiên mở sẵn trong form (05/12/2026: bấm số phiên trên cửa sổ bàn). Thiếu thì phiên 1. */
+  sessionNo?: SessionNo
 }
 
 export interface MobileCtx {

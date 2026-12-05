@@ -258,9 +258,12 @@ mysqlDescribe('session authentication and RBAC MySQL integration', () => {
     expect(reception.permissions).toContain('table.spare.configure')
     expect(reception.permissions).toContain('booking.phone.call')
     expect(reception.permissions).not.toContain('customer.phone.reveal')
-    const deniedAdminWrite = await receptionAgent.patch('/api/v1/tables/1/configuration')
+    // Chốt 05/12/2026 (migration 0053): Lễ tân ngưng/mở lại phục vụ một bàn được, nhưng cấu hình
+    // cả quán (`venue.configure`) vẫn chỉ thuộc cổng Quản trị dù cùng tài khoản có vai Chủ quán.
+    expect(reception.permissions).toContain('table.service_status')
+    const deniedAdminWrite = await receptionAgent.put('/api/v1/settings')
       .set('Origin', origin).set('X-CSRF-Token', reception.csrfToken)
-      .send({ version: 1, status: 'OUT_OF_SERVICE', reason: 'Admin-only configuration' })
+      .send({ lateThresholdMinutes: 15 })
     expect(deniedAdminWrite.status).toBe(403)
     expect(responseBody<ErrorResponse>(deniedAdminWrite).error.code).toBe('PERMISSION_DENIED')
 

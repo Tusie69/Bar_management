@@ -263,6 +263,8 @@ export const useUi = create<UiState>((set, get) => ({
             activeDraft?.party ??
             (bookingPrefill.tableIds?.length ? Math.min(8, bookingPrefill.tableIds.length * 4) : 4),
           tableIds: bookingPrefill.tableIds ?? [],
+          // 05/12/2026: bấm số phiên trên cửa sổ bàn mở form ở đúng phiên đó.
+          ...(bookingPrefill.sessionNo ? { sessionNo: bookingPrefill.sessionNo } : {}),
           toWaitlist: bookingPrefill.toWaitlist,
         },
       }

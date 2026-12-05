@@ -100,7 +100,7 @@ export function FormScreen({
   )
   const [slot, setSlot] = useState<string | null>(() => defaultBookingSlot(req.date ?? m.today, m.now))
   const [checked, setChecked] = useState(preset.length > 0)
-  const [sessionNo, setSessionNo] = useState<SessionNo>(1)
+  const [sessionNo, setSessionNo] = useState<SessionNo>(req.sessionNo ?? 1)
   const [choice, setChoice] = useState<Option | null>(
     preset.length ? { key: "preset", ids: preset, label: codesOf(preset, m.model), sub: "" } : null,
   )

@@ -10,7 +10,7 @@
 -- through the backend before enabling login. RBAC comes from the migration.
 -- shortcut: phone fields are NULL because backend encryption keys/helpers do
 -- not exist here yet; add encrypted synthetic phones through that backend.
--- Layout: 23 tables + 21 bar seats, including 1 spare table (A10), BAR21 unavailable.
+-- Layout: 23 tables + 21 bar seats, including spare table A10 and spare seat BAR21 (Lễ tân bỏ/đặt sơ cua được).
 -- B1/B2/A6L are presets, not physical tables; their catalogue remains provisional.
 
 SET NAMES utf8mb4;
@@ -167,7 +167,9 @@ INSERT INTO dining_tables
   (118,1,1,4,'BAR18','Ghế Bar 18','BAR_SEAT',1,18,'ACTIVE',268,326,20,20),
   (119,1,1,4,'BAR19','Ghế Bar 19','BAR_SEAT',1,19,'ACTIVE',297,326,20,20),
   (120,1,1,4,'BAR20','Ghế Bar 20','BAR_SEAT',1,20,'ACTIVE',327,326,20,20),
-  (121,1,1,4,'BAR21','Ghế Bar 21','BAR_SEAT',1,21,'OUT_OF_SERVICE',356,326,20,20);
+  (121,1,1,4,'BAR21','Ghế Bar 21','BAR_SEAT',1,21,'ACTIVE',356,326,20,20);
+-- 05/12/2026: Ghế Bar 21 là ghế sơ cua (migration 0054), Lễ tân bỏ/đặt sơ cua được như A10.
+UPDATE dining_tables SET is_spare=1 WHERE id=121;
 INSERT INTO table_combinations (id,organization_id,venue_id,code,display_name) VALUES
   (1,1,1,'B1','B1 (B11 + B12)'), (2,1,1,'B2','B2 (B21 + B22)'), (3,1,1,'A6L','A6 dài (A6 + A7)');
 INSERT INTO table_combination_members (venue_id,combination_id,table_id) VALUES
@@ -374,8 +376,8 @@ UPDATE venues SET change_seq=8 WHERE id=1;
 INSERT INTO _gam_seed_guard VALUES (IF(
   (SELECT COUNT(*) FROM dining_tables WHERE venue_id=1) = 44
   AND (SELECT COUNT(*) FROM dining_tables WHERE venue_id=1 AND kind='BAR_SEAT') = 21
-  -- Chỉ còn A10 sơ cua: C4, C5 là bàn thường từ migration 0019.
-  AND (SELECT COUNT(*) FROM dining_tables WHERE venue_id=1 AND is_spare=1) = 1
+  -- A10 và Ghế Bar 21 là sơ cua (0054); C4, C5 là bàn thường từ migration 0019.
+  AND (SELECT COUNT(*) FROM dining_tables WHERE venue_id=1 AND is_spare=1) = 2
   -- 6 vai cũ + Phục vụ, Bar, Bếp (L6).
   AND (SELECT COUNT(*) FROM membership_roles) = 9
   AND (SELECT COUNT(*) FROM membership_roles mr JOIN roles r ON r.id = mr.role_id
