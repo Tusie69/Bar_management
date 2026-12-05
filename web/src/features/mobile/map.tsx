@@ -568,6 +568,7 @@ export function MapScreen({
                   model={m.model}
                   availability={d.status === "ready" ? d.availability.data : undefined}
                   availabilityStatus={d.status}
+                  availabilityError={d.availability.error}
                   onRetryAvailability={() => void d.availability.refetch()}
                 />
               </div>

@@ -206,6 +206,7 @@ export function FloorPage() {
       model={model}
       availability={draftAvailStatus === "ready" ? draftAvail.data : undefined}
       availabilityStatus={draftAvailStatus}
+      availabilityError={draftAvail.error}
       onRetryAvailability={() => void draftAvail.refetch()}
       compact={!wide}
     />
@@ -257,6 +258,7 @@ export function FloorPage() {
         model={model}
         availability={bottomSnapshot.availability}
         availabilityStatus={bottomSnapshot.availabilityStatus}
+        availabilityError={draftAvail.error}
         onRetryAvailability={() => void draftAvail.refetch()}
         compact={!wide}
       />

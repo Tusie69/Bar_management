@@ -167,10 +167,21 @@ function FieldError({ children }: { children?: string }) {
   ) : null
 }
 
+function availabilityErrorDetails(error: unknown): string | null {
+  if (error instanceof Error) {
+    const code = "code" in error && typeof error.code === "string" ? error.code : null
+    const details = [code, error.message].filter(Boolean).join(" · ").trim()
+    return details ? details.slice(0, 360) : error.name
+  }
+  if (typeof error === "string" && error.trim()) return error.trim().slice(0, 360)
+  return null
+}
+
 export function QuickForm({
   model,
   availability,
   availabilityStatus = "ready",
+  availabilityError,
   onRetryAvailability,
   compact = false,
   draft: draftProp,
@@ -178,6 +189,7 @@ export function QuickForm({
   model: FloorModel
   availability: AvailabilityResult | undefined
   availabilityStatus?: AvailabilityStatus
+  availabilityError?: unknown
   onRetryAvailability?: () => void
   /** Bottom sheet under the map: shrinks so the whole floor stays tappable. */
   compact?: boolean
@@ -280,6 +292,7 @@ export function QuickForm({
   const sessionNo: SessionNo = isB ? (draft.sessionNo ?? 1) : 1
   const sessionOptions = sessionChoices(tables.map((id) => model.states.get(id)?.sessions))
   const checking = isB && tables.length > 0 && availabilityStatus !== "ready"
+  const availabilityErrorText = availabilityErrorDetails(availabilityError)
   const compatError = isB ? checkDirectTableCompatibility(tables, model.byId, model.floor?.groups) : null
   // A passed time is the time's problem, not the table's: fix the time first.
   const blocked =
@@ -809,13 +822,21 @@ export function QuickForm({
         ) : compatError ? (
           <FieldError>{compatError}</FieldError>
         ) : availabilityStatus === "error" && tables.length ? (
-          <p role="alert" className="m-0 flex items-center gap-2 text-sm text-st-noshow-ink">
-            <AlertCircle className="size-4 shrink-0" aria-hidden />
-            Không kiểm tra được bàn.
-            <button type="button" className="min-h-11 font-medium underline" onClick={onRetryAvailability}>
-              Thử lại
-            </button>
-          </p>
+          <div role="alert" className="m-0 flex flex-col gap-1 text-sm text-st-noshow-ink">
+            <p className="m-0 flex items-center gap-2">
+              <AlertCircle className="size-4 shrink-0" aria-hidden />
+              Không kiểm tra được bàn.
+              <button type="button" className="min-h-11 font-medium underline" onClick={onRetryAvailability}>
+                Thử lại
+              </button>
+            </p>
+            {availabilityErrorText ? (
+              <details className="pl-6 text-xs text-tx-2">
+                <summary className="min-h-8 cursor-pointer py-1">Chi tiết lỗi</summary>
+                <p className="m-0 break-words">{availabilityErrorText}</p>
+              </details>
+            ) : null}
+          </div>
         ) : checking ? (
           <p role="status" className="m-0 flex items-center gap-2 text-sm text-tx-2">
             <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
