@@ -783,6 +783,17 @@ try {
       assert(metrics.menuBtn && metrics.searchBtn && metrics.exportBtn, `${vp.label}: floating plan controls missing`)
       assert(!metrics.searchInput, `${vp.label}: ô tìm chỉ được hiện sau khi bấm kính lúp`)
       assert(metrics.exportBtn.right <= metrics.shell.right + 1, `${vp.label}: export button clipped`)
+      // a Luân 06/12/2026: Xuất Text là nút icon vuông ngay dưới kính lúp, cùng cỡ, cùng cột.
+      assert(
+        metrics.exportBtn.top >= metrics.searchBtn.bottom - 0.5 && metrics.exportBtn.top - metrics.searchBtn.bottom < 12,
+        `${vp.label}: Xuất Text phải nằm ngay dưới kính lúp`,
+      )
+      assert(
+        Math.abs(metrics.exportBtn.width - metrics.searchBtn.width) < 1 &&
+          Math.abs(metrics.exportBtn.height - metrics.searchBtn.height) < 1 &&
+          Math.abs(metrics.exportBtn.right - metrics.searchBtn.right) < 1,
+        `${vp.label}: Xuất Text phải cùng cỡ và thẳng cột với kính lúp`,
+      )
       assert(metrics.menuBtn.height >= 24 && metrics.menuBtn.width >= 24, `${vp.label}: menu button < 24px`)
       assert(metrics.searchBtn.height >= 24 && metrics.searchBtn.width >= 24, `${vp.label}: search button < 24px`)
       assert(metrics.undoBtn && metrics.redoBtn, `${vp.label}: undo/redo buttons missing`)
