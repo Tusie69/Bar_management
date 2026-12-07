@@ -415,9 +415,9 @@ export function MapScreen({
                 planChrome
                   ? (rect: { left: number; top: number; width: number; height: number }) => (
                       // a Hưng 05/12/2026: không còn thanh trên / thanh dưới. Mọi nút nổi trên sơ đồ, gắn vào
-                      // 4 góc TRỐNG bên trong viền tường (cách viền 6px), nên cuộn cùng sơ đồ và không bao
-                      // giờ che ô bàn: trên trái ☰ + Đếm khách, trên phải ⓘ + ngày + Chờ, dưới trái hoàn
-                      // tác, dưới phải Xuất Text.
+                      // góc TRỐNG bên trong viền tường (cách viền 6px), nên cuộn cùng sơ đồ và không bao
+                      // giờ che ô bàn: trên trái ☰ + Đếm khách, trên phải ⓘ + ngày + Chờ + kính lúp + Xuất
+                      // Text (a Luân 06/12/2026: nút icon vuông ngay dưới kính lúp), dưới trái hoàn tác.
                       <div
                         className="reception-plan-overlay gm-compact-bar pointer-events-none absolute"
                         style={
@@ -487,11 +487,10 @@ export function MapScreen({
                           >
                             <Search className="size-4" aria-hidden />
                           </button>
-                        </div>
-                        <div className="pointer-events-auto absolute bottom-1.5 left-1.5 z-10 flex origin-bottom-left scale-[var(--plan-ui-scale)] gap-1.5">
-                          <UndoRedoButtons square compact />
-                        </div>
-                        <div className="pointer-events-auto absolute right-1.5 bottom-1.5 z-10 origin-bottom-right scale-[var(--plan-ui-scale)]">
+                          {/* a Luân 06/12/2026: Xuất Text dọn từ góc dưới phải lên ngay dưới kính lúp, cùng cỡ
+                              36x36, chỉ còn icon. Giữ icon bong bóng tin nhắn có chữ (MessageSquareText) — chính
+                              icon đứng cạnh chữ "Xuất Text" trên nút cũ — và nền xanh chính để Lễ tân vẫn nhận ra
+                              đây là thao tác xuất text gửi nhóm Zalo. Tên đọc màn hình giữ "Xuất text Zalo". */}
                           <ZaloBookingExport businessDate={m.businessDate} enabled={canExport}>
                             {({ copy, loading }) => (
                               <button
@@ -500,16 +499,19 @@ export function MapScreen({
                                 onClick={() => void copy()}
                                 aria-label="Xuất text Zalo"
                                 title="Xuất text booking để gửi nhóm Zalo"
+                                data-testid="plan-export-text"
                                 className={cn(
-                                  "gm-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[13px] font-semibold text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)] sm:px-3.5 sm:text-[14px]",
+                                  "gm-press grid size-9 min-h-[36px] min-w-[36px] shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)]",
                                   (!canExport || loading) && "cursor-not-allowed opacity-50",
                                 )}
                               >
-                                <MessageSquareText className="size-4 shrink-0" aria-hidden />
-                                <span>Xuất Text</span>
+                                <MessageSquareText className="size-4" aria-hidden />
                               </button>
                             )}
                           </ZaloBookingExport>
+                        </div>
+                        <div className="pointer-events-auto absolute bottom-1.5 left-1.5 z-10 flex origin-bottom-left scale-[var(--plan-ui-scale)] gap-1.5">
+                          <UndoRedoButtons square compact />
                         </div>
                       </div>
                     )
