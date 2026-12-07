@@ -557,7 +557,18 @@ describe("MockGamApi", () => {
   })
 
   it("keeps classification in mock writes and exports privacy-filtered statistics", async () => {
+    // a Hưng 07/12/2026: text không còn mục "CHƯA GÁN BÀN", nên booking phải giữ bàn mới có dòng.
+    const catalog = await api.getCatalog()
+    const floor = await api.getFloorState(clock.now(), bd)
+    const freeTable = catalog.tables.find(
+      (table) =>
+        table.kind === "TABLE" &&
+        catalog.zones.find((zone) => zone.id === table.zoneId)?.isBookable &&
+        !table.isSpare &&
+        floor.tables.find((row) => row.tableId === table.id)?.state === "free",
+    )!
     const created = await api.createReservation({
+      tableIds: [freeTable.id],
       contactName: "Export guest",
       phone: "0901234567",
       partySize: 3,
@@ -575,6 +586,9 @@ describe("MockGamApi", () => {
     // TU-51: hai mốc 21:30 để trống, nhãn khách mới thành "chưa từng đặt bàn".
     expect(exported).toContain("Khách vào trước 21:30:\nKhách vào sau 21:30:")
     expect(exported).toContain("Bàn khách chưa từng đặt bàn N: 1")
+    // a Hưng 07/12/2026: dòng đếm bàn Walk-in nằm ngay dưới Tổng bàn đặt/ Tổng khách đặt.
+    expect(exported).toMatch(/Tổng bàn đặt\/ Tổng khách đặt: \d+\/\d+\nTổng bàn Walk-in: \d+\n/)
+    expect(exported).not.toContain("CHƯA GÁN BÀN")
     expect(exported).not.toContain("0901234567")
   })
 

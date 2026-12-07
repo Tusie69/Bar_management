@@ -73,6 +73,13 @@ export interface DailyBookingTextInput {
   bookings: DailyBookingTextItem[]
   walkIns: DailyWalkInItem[]
   waitlistCount: number
+  /**
+   * Feedback 07/12/2026 (a Hưng): số bàn Walk-in Lễ tân đã mở trong ngày nghiệp vụ — đếm theo
+   * LƯỢT mở Walk-in (mở thẳng hoặc "Mở Walk-in" từ Bàn chờ), kể cả lượt đã trả bàn; một lượt
+   * ngồi cụm nhiều bàn vẫn là một bàn, giống cách `Tổng bàn đặt` đếm booking. Lượt Lễ tân đóng
+   * vì nhập sai (`ENTRY_ERROR`) không tính.
+   */
+  walkInCount: number
 }
 
 const ZONE_ORDER = ["A", "B", "C", "BAR"] as const
@@ -358,16 +365,13 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   }
   // Một khách nằm trên mọi dòng chứa bàn của họ: booking giữ cụm A1+A2 và thêm bàn A5 hiện ở
   // hai dòng, đúng như trên sơ đồ.
+  // Feedback 07/12/2026 (a Hưng): bỏ hẳn mục "CHƯA GÁN BÀN". Khách không còn bàn nào trên sơ
+  // đồ (vd. đã tới rồi trả bàn) thì không in ra đâu cả; các số tự tính bên dưới không đổi.
   const onLine = new Map<TableLine, Occupant[]>()
-  const unplaced: Occupant[] = []
   for (const occupant of occupants) {
     const targets = new Set<TableLine>()
     for (const code of occupant.tableCodes) {
       for (const line of byCode.get(code) ?? []) targets.add(line)
-    }
-    if (!targets.size) {
-      unplaced.push(occupant)
-      continue
     }
     for (const line of targets) {
       const bucket = onLine.get(line)
@@ -403,9 +407,6 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   if (multiZone.length) {
     sections.push(["LIÊN KHU", ...multiZone.map(renderLine)].join("\n\n"))
   }
-  if (unplaced.length) {
-    sections.push(["CHƯA GÁN BÀN", `-Chưa gán: ${renderOccupants(unplaced)}`].join("\n\n"))
-  }
 
   const returning = active.filter((item) => item.metadata.returningCustomer === true).length
   const newCustomers = active.filter((item) => item.metadata.returningCustomer === false).length
@@ -413,6 +414,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     "Khách vào trước 21:30:",
     "Khách vào sau 21:30:",
     `Tổng bàn đặt/ Tổng khách đặt: ${active.length}/${active.reduce((total, item) => total + item.partySize, 0)}`,
+    `Tổng bàn Walk-in: ${input.walkInCount}`,
     `Bàn khách từng đặt bàn O: ${returning}`,
     `Bàn khách chưa từng đặt bàn N: ${newCustomers}`,
     // Feedback 04/12/2026: không đếm khách ở bàn đang sử dụng nữa — Lễ tân tự điền ô này khi chốt ca.
