@@ -53,6 +53,7 @@ function input(bookings: DailyBookingTextItem[]): DailyBookingTextInput {
     walkIns: [],
     bookings,
     waitlistCount: 0,
+    walkInCount: 0,
   }
 }
 

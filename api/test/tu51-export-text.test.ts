@@ -92,6 +92,7 @@ function input(
     walkIns: [],
     bookings,
     waitlistCount: 0,
+    walkInCount: 0,
     ...rest,
   }
 }
@@ -206,10 +207,33 @@ describe('TU-51 §4.3 dấu + chỉ dành cho cụm ghép đang hoạt động',
     expect(text).toContain('-9+10: Khách 1')
   })
 
-  it('booking chưa gán bàn không sinh ra dấu + nào', () => {
-    const text = formatDailyBookingText(input([booking(1, [])]))
-    expect(text).toContain('CHƯA GÁN BÀN')
-    expect(tableLabels(text)).toEqual(['Chưa gán'])
+  it('a Hưng 07/12/2026: booking không còn bàn nào trên sơ đồ không in mục CHƯA GÁN BÀN', () => {
+    const text = formatDailyBookingText(input([
+      booking(1, [], { status: 'CHECKED_IN' }),
+      booking(2, ['A5']),
+    ]))
+    expect(text).not.toContain('CHƯA GÁN BÀN')
+    expect(text).not.toContain('Chưa gán')
+    expect(tableLabels(text)).toEqual(['A5'])
+    // Số tự tính vẫn đếm theo booking, không phụ thuộc booking đó có dòng bàn hay không.
+    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 2/')
+  })
+
+  it('a Hưng 07/12/2026: walk-in không còn bàn và mã bàn lạ cũng không sinh mục CHƯA GÁN BÀN', () => {
+    const text = formatDailyBookingText(input([booking(1, ['ZZ9'])], {
+      walkIns: [{ id: 9, guestName: 'Khách Walk-in', partySize: 2, startedAt: new Date('2026-11-28T12:00:00.000Z'), tableCodes: [] }],
+    }))
+    expect(text).not.toContain('CHƯA GÁN BÀN')
+    expect(filledRows(text)).toEqual([])
+  })
+
+  it('a Hưng 07/12/2026: dòng Tổng bàn Walk-in nằm ngay dưới Tổng bàn đặt/ Tổng khách đặt', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A5'])], { walkInCount: 3 }))
+    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/2\nTổng bàn Walk-in: 3\nBàn khách từng đặt bàn O:')
+  })
+
+  it('a Hưng 07/12/2026: ngày chưa mở Walk-in nào vẫn in Tổng bàn Walk-in: 0', () => {
+    expect(formatDailyBookingText(input([]))).toContain('Tổng bàn Walk-in: 0')
   })
 })
 

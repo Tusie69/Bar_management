@@ -13,9 +13,9 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { createBooking } from '../src/modules/bookings/booking.repository.js'
+import { assignBookingTables, createBooking } from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
-import { actor, businessDate, clearFixture, initializeFixture, resetFixture } from './support/integration-fixture.js'
+import { actor, businessDate, clearFixture, initializeFixture, resetFixture, tableId } from './support/integration-fixture.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
   ? describe
@@ -34,6 +34,15 @@ function input(guestName: string, time: string, extra: Record<string, unknown> =
   }
 }
 
+/**
+ * a Hưng 07/12/2026: Xuất text bỏ mục "CHƯA GÁN BÀN", booking chỉ hiện khi đang giữ bàn — nên
+ * mỗi booking ở đây được gán bàn A1 để có dòng của nó trong text.
+ */
+async function bookOnTable(data: ReturnType<typeof input>) {
+  const booked = await createBooking(actor, data, now)
+  return assignBookingTables(actor, booked.id, booked.version, [tableId])
+}
+
 async function exportText(): Promise<string> {
   return formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
 }
@@ -50,21 +59,21 @@ mysqlDescribe('daily export birthday icon', () => {
   afterAll(clearFixture)
 
   it('marks a birthday booking with the cake icon', async () => {
-    await createBooking(actor, input('Khach sinh nhat', '21:00', { isBirthday: true }), now)
+    await bookOnTable(input('Khach sinh nhat', '21:00', { isBirthday: true }))
     const text = await exportText()
     expect(iconsFor(text, 'Khach sinh nhat')).toContain('🎂')
   })
 
   it('leaves a booking without a birthday unmarked', async () => {
-    await createBooking(actor, input('Khach thuong', '21:00'), now)
+    await bookOnTable(input('Khach thuong', '21:00'))
     const text = await exportText()
     expect(iconsFor(text, 'Khach thuong')).not.toContain('🎂')
   })
 
   it('combines the birthday icon with the returning-guest icon', async () => {
-    await createBooking(actor, input('Khach quen sinh nhat', '21:00', {
+    await bookOnTable(input('Khach quen sinh nhat', '21:00', {
       isBirthday: true, classification: 'RETURNING',
-    }), now)
+    }))
     const icons = iconsFor(await exportText(), 'Khach quen sinh nhat')
     // Feedback 04/12/2026: khách từng đặt bàn là ký hiệu `Ⓞ` (Tú chốt 05/12), không còn emoji 🔥.
     expect(icons).toContain('Ⓞ')
@@ -74,7 +83,7 @@ mysqlDescribe('daily export birthday icon', () => {
 
   it('does not invent the icons that have no column yet', async () => {
     // bossTable, designated and round belong to B01 and stay off until the PO decides.
-    await createBooking(actor, input('Khach khong co co', '21:00', { isBirthday: true }), now)
+    await bookOnTable(input('Khach khong co co', '21:00', { isBirthday: true }))
     const icons = iconsFor(await exportText(), 'Khach khong co co')
     expect(icons).not.toContain('⭐️')
     expect(icons).not.toContain('📌')

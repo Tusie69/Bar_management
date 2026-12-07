@@ -112,14 +112,15 @@ mysqlDescribe('BF-02/B02 booking identity in projections', () => {
       .toBe(editedName)
     expect((await searchBookings(actor, businessDate, 'Edited')).map((b) => b.id)).toContain(booked.id)
 
-    // The export text carries the new name and not the old one.
-    const text = formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
-    expect(text).toContain(editedName)
-    expect(text).not.toContain(customerName)
-
     // The floor shows it too, once the booking holds a table.
     await assignBookingTables(actor, booked.id, updated.version, [tableId])
     expect((await claimOn(tableId))?.guestName).toBe(editedName)
+
+    // The export text carries the new name and not the old one. Since 07/12/2026 (a Hưng) the
+    // text has no "CHƯA GÁN BÀN" section, so the booking only shows once it holds a table.
+    const text = formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
+    expect(text).toContain(editedName)
+    expect(text).not.toContain(customerName)
 
     // The global Customer record is untouched.
     const [customers] = await databasePool.execute<(RowDataPacket & { display_name: string })[]>(

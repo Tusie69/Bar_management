@@ -1436,6 +1436,10 @@ export class MockGamApi implements GamApi, DemoControls {
           .filter((code): code is string => code !== null),
       }))
       .filter((item) => item.tableCodes.length > 0)
+    // Feedback 07/12/2026: mọi lượt Walk-in mở trong ngày, kể cả đã trả bàn; bỏ lượt nhập sai.
+    const walkInCount = [...this.db.visits.values()].filter(
+      (visit) => visit.businessDate === bd && !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR",
+    ).length
     return formatDailyBookingText({
       businessDate: bd,
       layout,
@@ -1463,6 +1467,7 @@ export class MockGamApi implements GamApi, DemoControls {
       waitlistCount: [...this.db.waitlist.values()].filter(
         (entry) => entry.businessDate === bd && ["WAITING", "CONTACTING", "OFFERED"].includes(entry.status),
       ).length,
+      walkInCount,
     })
   }
 

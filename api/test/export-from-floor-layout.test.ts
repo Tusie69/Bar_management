@@ -71,6 +71,7 @@ function input(options: Partial<DailyBookingTextInput> = {}): DailyBookingTextIn
     bookings: [],
     walkIns: [],
     waitlistCount: 0,
+    walkInCount: 0,
     ...options,
   }
 }

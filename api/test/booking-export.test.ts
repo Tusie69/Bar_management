@@ -48,6 +48,7 @@ function input(bookings: DailyBookingTextItem[], options: Partial<DailyBookingTe
     walkIns: [],
     bookings,
     waitlistCount: 0,
+    walkInCount: 0,
     ...options,
   }
 }
