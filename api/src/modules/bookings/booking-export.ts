@@ -159,7 +159,7 @@ type KnownZone = (typeof ZONE_ORDER)[number]
  */
 const FIXED_TABLE_ORDER: Record<Exclude<KnownZone, 'BAR'>, string[]> = {
   A: ['A0', 'A10', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6'],
-  B: ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'],
+  B: ['B11', 'B12', 'B21', 'B22', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'],
   C: ['C1', 'C2', 'C4', 'C5'],
 }
 const ZONE_LABEL: Record<KnownZone, string> = {
@@ -195,8 +195,11 @@ function venueTime(value: Date): string {
 }
 
 /**
- * Một "ô" trên sơ đồ: những bàn luôn in chung vì chúng là MỘT vị trí vật lý, không phải vì
- * ai ghép chúng lại. Hai nửa sofa `B11`/`B12` là ô `B1`, `B21`/`B22` là ô `B2`.
+ * Một "ô" trên sơ đồ: mặc định mỗi bàn vật lý là một ô; chỉ ghế quầy cùng số mới gộp.
+ *
+ * Feedback 08/12/2026 (a Hưng): `B11`, `B12`, `B21`, `B22` là bàn riêng biệt như mọi bàn khác —
+ * trước đây chúng bị gộp cứng thành ô `B1`/`B2` nên text chỉ in một dòng cho cả hai nửa sofa.
+ * Giờ chúng chỉ in chung một dòng khi đang ghép thật trên sơ đồ.
  *
  * Ghép bàn được xử lý ở tầng trên, trên các ô này.
  */
@@ -214,8 +217,6 @@ interface TableUnit {
 function unitKeyOf(table: ExportLayoutTable): { key: string; label: string } {
   const code = table.code.toUpperCase()
   if (table.barSeat !== null) return { key: `BAR:${table.barSeat}`, label: String(table.barSeat) }
-  if (code === 'B11' || code === 'B12') return { key: 'B:B1', label: 'B1' }
-  if (code === 'B21' || code === 'B22') return { key: 'B:B2', label: 'B2' }
   return { key: `T:${code}`, label: code }
 }
 
@@ -237,7 +238,7 @@ function unitsOf(layout: ExportLayoutTable[]): TableUnit[] {
       continue
     }
     if (!existing.codes.includes(table.code.toUpperCase())) existing.codes.push(table.code.toUpperCase())
-    // Nửa sofa nào đang ghép thì cả ô coi như đang ghép: chúng không tách rời nhau được.
+    // Ghế quầy cùng số: ô coi như đang ghép nếu bất kỳ ghế nào trong ô đang ghép.
     existing.groupId ??= table.groupId
     if (table.barSeat !== null && (existing.barSeat === null || table.barSeat < existing.barSeat)) {
       existing.barSeat = table.barSeat
@@ -274,7 +275,7 @@ interface TableLine {
   sofa: boolean
 }
 
-const SOFA_SLOT = /^(A[1-6]|B1|B2)$/
+const SOFA_SLOT = /^(A[1-6]|B11|B12|B21|B22)$/
 
 /**
  * Dựng các dòng bàn từ sơ đồ.

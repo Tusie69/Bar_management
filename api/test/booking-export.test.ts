@@ -76,7 +76,8 @@ describe('daily Zalo booking text formatter', () => {
     expect(text.indexOf('-A0:')).toBeLessThan(text.indexOf('-A10:'))
     expect(text.indexOf('-A10:')).toBeLessThan(text.indexOf('-A2 (sofa):'))
     expect(text.indexOf('-A2 (sofa):')).toBeLessThan(text.indexOf('-A7:'))
-    expect(text.indexOf('-B1 (sofa):')).toBeLessThan(text.indexOf('-B2 (sofa):'))
+    expect(text.indexOf('-B11 (sofa):')).toBeLessThan(text.indexOf('-B12 (sofa):'))
+    expect(text.indexOf('-B12 (sofa):')).toBeLessThan(text.indexOf('-B21 (sofa):'))
     expect(text.indexOf('1+2:')).toBeLessThan(text.indexOf('20+21:'))
   })
 

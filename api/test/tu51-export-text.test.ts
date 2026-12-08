@@ -138,7 +138,7 @@ describe('TU-51 §4.1 thứ tự bàn Khu A', () => {
       booking(4, ['C4']), booking(5, ['BAR03']), booking(6, ['BAR01']),
     ]))
     // Ghế quầy in theo ô cố định của mẫu (1+2, 3+4); đây là thứ tự sẵn có và không đổi.
-    expect(tableLabels(text)).toEqual(['B1', 'B3', 'C4', 'C5', '1+2', '3+4'])
+    expect(tableLabels(text)).toEqual(['B11', 'B12', 'B3', 'C4', 'C5', '1+2', '3+4'])
   })
 })
 
@@ -197,9 +197,14 @@ describe('TU-51 §4.3 dấu + chỉ dành cho cụm ghép đang hoạt động',
     expect(tableLabels(text)).toEqual(['C4', 'A5+B3'])
   })
 
-  it('hai nửa sofa B11/B12 vẫn in là B1 vì đó là một vị trí vật lý, không phải ghép', () => {
+  it('a Hưng 08/12/2026: B11 và B12 là hai bàn riêng, chưa ghép thì hai dòng', () => {
     const text = formatDailyBookingText(input([booking(1, ['B11', 'B12'])]))
-    expect(tableLabels(text)).toEqual(['B1'])
+    expect(tableLabels(text)).toEqual(['B11', 'B12'])
+  })
+
+  it('a Hưng 08/12/2026: B11+B12 đang ghép thì in chung một dòng như mọi bàn khác', () => {
+    const text = formatDailyBookingText(input([booking(1, ['B11#21', 'B12#21'])]))
+    expect(tableLabels(text)).toEqual(['B11+B12'])
   })
 
   it('ghế quầy trong cùng một ô vẫn in theo ô cố định của mẫu', () => {
