@@ -410,7 +410,7 @@ export class MockGamApi implements GamApi, DemoControls {
 
   private readReceptionGuestCount(businessDate: BusinessDate): ReceptionGuestCount {
     const stored = this.guestCounts.get(businessDate)
-    return stored
+    const base = stored
       ? structuredClone(stored)
       : {
           businessDate,
@@ -420,9 +420,35 @@ export class MockGamApi implements GamApi, DemoControls {
           bookedTables: 0,
           bookedGuests: 0,
           returningGuests: 0,
+          newGuests: 0,
           version: 0,
           updatedAt: null,
         }
+    // Ba số tự đếm luôn tính lại lúc đọc, không lưu cùng số Lễ tân nhập.
+    return { ...base, live: this.liveTableCounts(businessDate) }
+  }
+
+  /**
+   * 08/12/2026 (a Hưng): bản mock của `getLiveTableCounts` phía máy chủ — đếm theo tốp khách.
+   * Walk-in: lượt khách không booking trỏ tới, mở trong ngày, kể cả đã trả bàn, bỏ lượt nhập sai.
+   * Đã đặt: booking BOOKED đang giữ ít nhất một bàn. Đang sử dụng: lượt đang ngồi còn giữ bàn.
+   */
+  private liveTableCounts(bd: BusinessDate): ReceptionGuestCount["live"] {
+    const bookedVisitIds = new Set(
+      [...this.db.reservations.values()].map((row) => row.visitId).filter((id): id is number => id !== null),
+    )
+    const visits = [...this.db.visits.values()].filter((visit) => visit.businessDate === bd)
+    return {
+      walkInTables: visits.filter((visit) => !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR")
+        .length,
+      bookedTables: [...this.db.reservations.values()].filter((row) => {
+        if (row.businessDate !== bd || row.status !== "BOOKED") return false
+        const hold = activeReservationHold(this.db, row.id)
+        return Boolean(hold && holdTableIds(this.db, hold.id).length)
+      }).length,
+      inUseTables: visits.filter((visit) => visit.endedAt === null && visitTableIds(this.db, visit.id).length > 0)
+        .length,
+    }
   }
 
   async getReceptionGuestCount(businessDate: BusinessDate): Promise<ReceptionGuestCount> {
@@ -441,9 +467,17 @@ export class MockGamApi implements GamApi, DemoControls {
         throw new ApiError(409, "GUEST_COUNT_VERSION_CONFLICT", "Bộ đếm khách vừa được cập nhật trên máy khác.")
       }
       const saved: ReceptionGuestCount = {
-        ...input,
+        businessDate: input.businessDate,
+        arrivedBefore: input.arrivedBefore,
+        arrivedAfter: input.arrivedAfter,
+        arrivedTotal: input.arrivedTotal,
+        bookedTables: input.bookedTables,
+        bookedGuests: input.bookedGuests,
+        returningGuests: input.returningGuests,
+        newGuests: input.newGuests,
         version: current.version + 1,
         updatedAt: this.now,
+        live: this.liveTableCounts(input.businessDate),
       }
       this.guestCounts.set(input.businessDate, structuredClone(saved))
       this.seq += 1
@@ -1436,10 +1470,8 @@ export class MockGamApi implements GamApi, DemoControls {
           .filter((code): code is string => code !== null),
       }))
       .filter((item) => item.tableCodes.length > 0)
-    // Feedback 07/12/2026: mọi lượt Walk-in mở trong ngày, kể cả đã trả bàn; bỏ lượt nhập sai.
-    const walkInCount = [...this.db.visits.values()].filter(
-      (visit) => visit.businessDate === bd && !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR",
-    ).length
+    // Feedback 08/12/2026 (a Hưng): số thống kê lấy từ cửa sổ Đếm khách + ba số tự đếm.
+    const { live: liveCounts, ...guestCount } = this.readReceptionGuestCount(bd)
     return formatDailyBookingText({
       businessDate: bd,
       layout,
@@ -1467,7 +1499,8 @@ export class MockGamApi implements GamApi, DemoControls {
       waitlistCount: [...this.db.waitlist.values()].filter(
         (entry) => entry.businessDate === bd && ["WAITING", "CONTACTING", "OFFERED"].includes(entry.status),
       ).length,
-      walkInCount,
+      guestCount,
+      liveCounts,
     })
   }
 

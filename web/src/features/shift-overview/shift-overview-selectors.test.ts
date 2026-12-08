@@ -121,6 +121,8 @@ describe("shift-overview selectors", () => {
       arrivedBefore: 31,
       arrivedAfter: 23,
       returningGuests: 20,
+      newGuests: 0,
+      live: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
       version: 2,
       updatedAt,
     }
@@ -162,6 +164,8 @@ describe("shift-overview selectors", () => {
       arrivedBefore: 0,
       arrivedAfter: 0,
       returningGuests: 0,
+      newGuests: 0,
+      live: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
       version: 0,
       updatedAt: null,
     }
@@ -188,6 +192,8 @@ describe("shift-overview selectors", () => {
       arrivedBefore: 10,
       arrivedAfter: 5,
       returningGuests: 19,
+      newGuests: 0,
+      live: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
       version: 1,
       updatedAt: null,
     }

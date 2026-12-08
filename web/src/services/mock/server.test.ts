@@ -584,12 +584,66 @@ describe("MockGamApi", () => {
     const exported = await api.exportDailyBookingText(bd)
     expect(exported).toContain("Export guest")
     // TU-51: hai mốc 21:30 để trống, nhãn khách mới thành "chưa từng đặt bàn".
-    expect(exported).toContain("Khách vào trước 21:30:\nKhách vào sau 21:30:")
-    expect(exported).toContain("Bàn khách chưa từng đặt bàn N: 1")
-    // a Hưng 07/12/2026: dòng đếm bàn Walk-in nằm ngay dưới Tổng bàn đặt/ Tổng khách đặt.
-    expect(exported).toMatch(/Tổng bàn đặt\/ Tổng khách đặt: \d+\/\d+\nTổng bàn Walk-in: \d+\n/)
+    expect(exported).toContain("Khách vào trước 21:30: 0\nKhách vào sau 21:30: 0")
+    // a Hưng 08/12/2026: O/N trong text lấy từ cửa sổ Đếm khách (chưa nhập = 0), không đếm booking.
+    expect(exported).toContain("Bàn khách chưa từng đặt bàn N: 0")
+    // a Hưng 07–08/12/2026: ba dòng bàn tự đếm nằm ngay dưới Tổng bàn đặt/ Tổng khách đặt.
+    expect(exported).toMatch(
+      /Tổng bàn đặt\/ Tổng khách đặt: \d+\/\d+\nTổng bàn Walk-in: \d+\nTổng bàn Đã đặt: \d+\nTổng bàn Đang sử dụng: \d+\n/,
+    )
     expect(exported).not.toContain("CHƯA GÁN BÀN")
     expect(exported).not.toContain("0901234567")
+  })
+
+  it("a Hưng 08/12/2026: ô N lưu được, ba số bàn tự đếm và text lấy số từ cửa sổ Đếm khách", async () => {
+    const before = await api.getReceptionGuestCount(bd)
+    expect(before.newGuests).toBe(0)
+    const catalog = await api.getCatalog()
+    const floor = await api.getFloorState(clock.now(), bd)
+    const free = catalog.tables.find(
+      (table) =>
+        table.kind === "TABLE" &&
+        catalog.zones.find((zone) => zone.id === table.zoneId)?.isBookable &&
+        !table.isSpare &&
+        floor.tables.find((row) => row.tableId === table.id)?.state === "free",
+    )!
+    await api.seatWalkIn({ tableIds: [free.id], guestCount: 2 })
+    const afterWalkIn = await api.getReceptionGuestCount(bd)
+    expect(afterWalkIn.live.walkInTables).toBe(before.live.walkInTables + 1)
+    expect(afterWalkIn.live.inUseTables).toBe(before.live.inUseTables + 1)
+
+    const saved = await api.updateReceptionGuestCount({
+      businessDate: bd,
+      version: afterWalkIn.version,
+      arrivedBefore: 1,
+      arrivedAfter: 2,
+      arrivedTotal: 3,
+      bookedTables: 4,
+      bookedGuests: 5,
+      returningGuests: 6,
+      newGuests: 7,
+    })
+    expect(saved.newGuests).toBe(7)
+    const text = await api.exportDailyBookingText(bd)
+    expect(text).toContain(
+      [
+        "Khách vào trước 21:30: 1",
+        "Khách vào sau 21:30: 2",
+        "Tổng bàn đặt/ Tổng khách đặt: 4/5",
+        `Tổng bàn Walk-in: ${afterWalkIn.live.walkInTables}`,
+        `Tổng bàn Đã đặt: ${afterWalkIn.live.bookedTables}`,
+        `Tổng bàn Đang sử dụng: ${afterWalkIn.live.inUseTables}`,
+        "Bàn khách từng đặt bàn O: 6",
+        "Bàn khách chưa từng đặt bàn N: 7",
+        "Tổng khách đã đến: 3",
+      ].join("\n"),
+    )
+  })
+
+  it("a Hưng 08/12/2026: bàn A7 đã bỏ khỏi sơ đồ và text", async () => {
+    const catalog = await api.getCatalog()
+    expect(catalog.tables.some((table) => table.code === "A7")).toBe(false)
+    expect(await api.exportDailyBookingText(bd)).not.toContain("A7")
   })
 
   it("assigns waitlist groups to a reservation hold without seating the party", async () => {

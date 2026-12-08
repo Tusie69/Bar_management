@@ -179,6 +179,8 @@ function seedPopulatedState() {
       arrivedBefore: 24,
       arrivedAfter: 14,
       returningGuests: 16,
+      newGuests: 0,
+      live: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
       version: 3,
       updatedAt: new Date("2026-11-15T21:40:00+07:00"),
     },
@@ -245,6 +247,8 @@ describe("ShiftOverviewPage", () => {
       arrivedBefore: 0,
       arrivedAfter: 0,
       returningGuests: 0,
+      newGuests: 0,
+      live: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
       version: 0,
       updatedAt: null,
     }
@@ -261,6 +265,8 @@ describe("ShiftOverviewPage", () => {
       arrivedBefore: 6,
       arrivedAfter: 4,
       returningGuests: 13,
+      newGuests: 0,
+      live: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
       version: 2,
       updatedAt: null,
     }

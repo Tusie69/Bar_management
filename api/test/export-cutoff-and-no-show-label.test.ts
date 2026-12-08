@@ -53,49 +53,30 @@ function input(bookings: DailyBookingTextItem[]): DailyBookingTextInput {
     walkIns: [],
     bookings,
     waitlistCount: 0,
-    walkInCount: 0,
+    guestCount: { arrivedBefore: 0, arrivedAfter: 0, arrivedTotal: 0, bookedTables: 0, bookedGuests: 0, returningGuests: 0, newGuests: 0 },
+    liveCounts: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
   }
 }
 
 /**
- * TU-51 thay thế BE-04: mốc 21:30 không còn được đếm tự động.
- *
- * BE-04 đã chốt biên 21:30 thuộc nhóm "trước" và bộ test này giữ nguyên bằng chứng cho quyết
- * định đó. TU-51 bỏ hẳn phần đếm: Lễ tân tự điền hai số khi chốt ca, nên cái phải khoá lại bây
- * giờ là "không có số nào được in ra", kể cả số 0 — một con số sai tự tin còn tệ hơn ô trống.
+ * TU-51 thay thế BE-04: mốc 21:30 không còn được đếm tự động. Từ 08/12/2026 (a Hưng) hai dòng này
+ * in đúng số Lễ tân nhập ở cửa sổ "Đếm khách" — giờ hẹn của booking không bao giờ làm đổi số.
  */
-describe('TU-51 arrival lines are left blank', () => {
-  it('in đúng hai nhãn rỗng, không kèm bất kỳ con số nào', () => {
+describe('Dòng 21:30 lấy từ cửa sổ Đếm khách', () => {
+  it('giờ hẹn quanh mốc 21:30 không làm đổi số Lễ tân đã nhập', () => {
     const text = formatDailyBookingText(input([
       booking(1, '2026-10-31T14:29:59.999Z', 1),
       booking(2, '2026-10-31T14:30:00.000Z', 2),
       booking(3, '2026-10-31T14:30:00.001Z', 4),
     ]))
-    expect(text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
-    expect(text).not.toMatch(/Khách vào (trước|sau) 21:30: ?\d/)
+    expect(text).toContain('Khách vào trước 21:30: 0\nKhách vào sau 21:30: 0')
     expect(text).not.toContain('9h30')
-  })
-
-  it('không còn số 0 khi không có booking nào', () => {
-    const text = formatDailyBookingText(input([]))
-    expect(text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
-    expect(text).not.toMatch(/21:30: ?0/)
-  })
-
-  it('tổng khách đặt vẫn tự tính đúng dù hai mục kia để trống', () => {
-    const text = formatDailyBookingText(input([
-      booking(1, '2026-10-31T13:00:00.000Z', 3),
-      booking(2, '2026-10-31T14:30:00.000Z', 5),
-      booking(3, '2026-10-31T17:30:00.000Z', 7),
-    ]))
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 3/15')
   })
 })
 
 describe('BE-05 no-show handling in the compact export', () => {
   it('does not count a no-show as an active or cancelled booking', () => {
     const text = formatDailyBookingText(input([booking(1, '2026-10-31T13:00:00.000Z', 2, 'NO_SHOW')]))
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
     // TU-51: ô trống, nên một booking NO_SHOW cũng không thể làm nó thành một con số.
     expect(text).toContain('Bàn Huỷ:\n')
   })

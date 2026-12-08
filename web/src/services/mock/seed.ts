@@ -184,7 +184,7 @@ export function seedDb(now: Date): MockDb {
       capacity: t.capacity,
       seqNo: null,
       isSpare: t.isSpare,
-      status: "ACTIVE",
+      status: t.retired ? "RETIRED" : "ACTIVE",
       posX: t.x,
       posY: t.y,
       width: t.w,
@@ -229,7 +229,8 @@ export function seedDb(now: Date): MockDb {
       venueId: VENUE_ID,
       code: c.code,
       displayName: c.displayName,
-      isActive: true,
+      // Cấu hình có bàn đã bỏ khỏi sơ đồ (A6L chứa A7) không còn dùng được.
+      isActive: !c.members.some((m) => TABLES.find((t) => t.code === m)?.retired),
       version: 1,
       members: c.members.map((m) => tableId[m]),
       pendingConfirmation: c.pendingConfirmation,
@@ -291,7 +292,7 @@ export function seedDb(now: Date): MockDb {
   const nameOf = (cid: number) => db.customers.get(cid)?.displayName ?? null
 
   /* ---------- helpers ---------- */
-  const abTables = TABLES.filter((t) => !t.isSpare && t.zone !== "C").map((t) => tableId[t.code])
+  const abTables = TABLES.filter((t) => !t.isSpare && !t.retired && t.zone !== "C").map((t) => tableId[t.code])
   const barSeatIds = BAR_SEATS.filter((s) => s.no !== 21).map((s) => tableId[barSeatCode(s.no)])
 
   function addReservation(p: {
@@ -819,7 +820,7 @@ export function seedDb(now: Date): MockDb {
     source: "FANPAGE",
     status: "BOOKED",
   })
-  addReservationHold(noshow, [T("A6"), T("A7")], 1)
+  addReservationHold(noshow, [T("A6")], 1)
   noshow.lateWarnedAt = at("21:10")
   noshow.noShowWarnedAt = at("21:25")
   const later = addReservation({
@@ -1215,7 +1216,7 @@ export function seedDb(now: Date): MockDb {
   seedOp(14, 0, "RESERVATION_LATE_WARNING", "reservation", late.id, "B3 · booking 21:05 đến muộn 15'")
   seedOp(14, 1, "HOLD_ACCEPTED", "waitlist_entry", w4, "Khách chờ nhận bàn A4 · giữ 30'")
   seedOp(8, 0, "HOLD_DEADLINE_WARNING", "table_hold", overdueHold, "A1 · quá hạn giữ cho khách chờ")
-  seedOp(5, 0, "RESERVATION_NO_SHOW_WARNING", "reservation", noshow.id, "A6 + A7 · booking 20:55 chưa đến sau 30'")
+  seedOp(5, 0, "RESERVATION_NO_SHOW_WARNING", "reservation", noshow.id, "A6 · booking 20:55 chưa đến sau 30'")
 
   return db
 }

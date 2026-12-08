@@ -66,7 +66,8 @@ const POPULATED_COUNTS = [
   { key: "arrivedTotal", label: "Tổng đã tới", value: "468" },
   { key: "bookedTables", label: "Tổng bàn đặt", value: "42" },
   { key: "bookedGuests", label: "Tổng khách đặt", value: "129" },
-  { key: "returningGuests", label: "Đã từng đặt bàn", value: "99" },
+  { key: "returningGuests", label: "Đã từng đặt bàn (O)", value: "99" },
+  { key: "newGuests", label: "Chưa từng đặt bàn (N)", value: "88" },
 ]
 
 const FOUR_DIGIT_COUNTS = [
@@ -75,7 +76,8 @@ const FOUR_DIGIT_COUNTS = [
   { key: "arrivedTotal", label: "Tổng đã tới", value: "3579" },
   { key: "bookedTables", label: "Tổng bàn đặt", value: "1024" },
   { key: "bookedGuests", label: "Tổng khách đặt", value: "1468" },
-  { key: "returningGuests", label: "Đã từng đặt bàn", value: "1299" },
+  { key: "returningGuests", label: "Đã từng đặt bàn (O)", value: "1299" },
+  { key: "newGuests", label: "Chưa từng đặt bàn (N)", value: "1188" },
 ]
 
 async function ensureGuestCountExpanded(page) {
@@ -480,7 +482,7 @@ try {
 
     await page.goto(`${baseUrl}/floor`, { waitUntil: "networkidle" })
     await page.getByTestId("guest-count-card").waitFor({ state: "visible" })
-    await page.getByRole("button", { name: /^Bàn A7/ }).waitFor({ state: "visible" })
+    await page.getByRole("button", { name: /^Bàn A6/ }).waitFor({ state: "visible" })
     await page.waitForTimeout(350)
 
     // Dismiss the 15' late arrival operational toast if visible so the floor header/map can be inspected cleanly
@@ -583,11 +585,11 @@ try {
       const waitBtn = shell?.querySelector('button[aria-label^="Bàn chờ"]')?.getBoundingClientRect() ?? null
       const barGuestPanel = document.querySelector('[data-testid="bar-guest-list"]')?.getBoundingClientRect() ?? null
 
-      // Check key table glyphs near floating controls (C4, B7, B21) and A7 label
+      // Check key table glyphs near floating controls (C4, B7, B21) and A6 label (A7 bỏ khỏi sơ đồ 08/12/2026)
       const c4Rect = shell?.querySelector('[role="button"][aria-label^="Bàn C4"]')?.getBoundingClientRect() ?? null
       const b7Rect = shell?.querySelector('[role="button"][aria-label^="Bàn B7"]')?.getBoundingClientRect() ?? null
       const b21Rect = shell?.querySelector('[role="button"][aria-label^="Bàn B21"]')?.getBoundingClientRect() ?? null
-      const a7Text = shell?.querySelector('[role="button"][aria-label^="Bàn A7"] text')?.textContent ?? ""
+      const a7Text = shell?.querySelector('[role="button"][aria-label^="Bàn A6"] text')?.textContent ?? ""
 
       const toBox = (r) =>
         r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null
@@ -838,7 +840,7 @@ try {
     assert(!rectsOverlap(metrics.guestCard, metrics.c4), `${vp.label}: GuestCountCard overlaps C4`)
     assert(!rectsOverlap(metrics.guestCard, metrics.b7), `${vp.label}: GuestCountCard overlaps B7`)
     assert(!rectsOverlap(metrics.waitBtn, metrics.b21), `${vp.label}: Chờ button overlaps B21`)
-    assert(metrics.a7Text.startsWith("A7 - "), `${vp.label}: R2 label unexpected: "${metrics.a7Text}"`)
+    assert(metrics.a7Text.startsWith("A6 - "), `${vp.label}: R2 label unexpected: "${metrics.a7Text}"`)
     assert(metrics.barGuestPanel && metrics.barGuestPanel.width > 0, `${vp.label}: BarGuestList missing`)
     assert(
       metrics.fontFamily.includes("Be Vietnam Pro"),
@@ -1253,7 +1255,7 @@ try {
     const errors = attachErrorCollector(page)
 
     await page.goto(`${baseUrl}/floor`, { waitUntil: "networkidle" })
-    await page.getByRole("button", { name: /^Bàn A7/ }).waitFor({ state: "visible" })
+    await page.getByRole("button", { name: /^Bàn A6/ }).waitFor({ state: "visible" })
     await page.waitForTimeout(250)
 
     const darkAudit = await page.evaluate((fnSrc) => {
