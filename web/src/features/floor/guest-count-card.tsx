@@ -4,7 +4,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
-import type { ReceptionGuestCount } from "@/domain/models"
+import type { ReceptionGuestCount, ReceptionLiveCounts } from "@/domain/models"
 import { useReceptionGuestCount, useUpdateReceptionGuestCount } from "@/hooks/use-data"
 import { useMediaQuery } from "@/hooks/use-media"
 import type { BusinessDate } from "@/lib/time"
@@ -28,29 +28,103 @@ const emptyCount = (businessDate: BusinessDate): ReceptionGuestCount => ({
   bookedTables: 0,
   bookedGuests: 0,
   returningGuests: 0,
+  newGuests: 0,
   version: 0,
   updatedAt: null,
+  live: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
 })
 
 interface FieldMeta {
   key: GuestCountKey
   label: string
   shortLabel: string
+  /** Nhãn trên thẻ nổi ở MỌI cỡ màn hình khi nhãn đầy đủ không vừa cột (thẻ chỉ rộng 296px). */
+  cardLabel?: string
   highlighted?: boolean
 }
 
+/**
+ * Thứ tự đọc hai cột trên thẻ: cột trái là khách đã tới, cột phải là khách đặt. Ô N (08/12/2026)
+ * nằm ngay dưới ô O ở cột phải; ô cột trái của hàng đó để trống.
+ * Ký hiệu khách từng / chưa từng đặt bàn là chữ O / N in hoa, không icon (a Hưng 08/12/2026).
+ */
 const FIELDS: FieldMeta[] = [
   { key: "arrivedBefore", label: "Trước 21:30", shortLabel: "Trước 21:30" },
   { key: "bookedTables", label: "Tổng bàn đặt", shortLabel: "Bàn đặt" },
   { key: "arrivedAfter", label: "Sau 21:30", shortLabel: "Sau 21:30" },
   { key: "bookedGuests", label: "Tổng khách đặt", shortLabel: "Khách đặt" },
   { key: "arrivedTotal", label: "Tổng đã tới", shortLabel: "Tổng đã tới", highlighted: true },
-  { key: "returningGuests", label: "Đã từng đặt bàn", shortLabel: "Đã từng đặt" },
+  { key: "returningGuests", label: "Đã từng đặt bàn (O)", shortLabel: "Từng đặt (O)", cardLabel: "Từng đặt (O)" },
+  { key: "newGuests", label: "Chưa từng đặt bàn (N)", shortLabel: "Chưa đặt (N)", cardLabel: "Chưa đặt (N)" },
 ]
+
+/** Thứ tự ô trong ô sửa: theo nhóm, O và N đứng liền nhau. */
+const EDIT_ORDER: GuestCountKey[] = [
+  "arrivedBefore",
+  "arrivedAfter",
+  "arrivedTotal",
+  "bookedTables",
+  "bookedGuests",
+  "returningGuests",
+  "newGuests",
+]
+const EDIT_FIELDS = EDIT_ORDER.map((key) => FIELDS.find((field) => field.key === key)!)
+
+/** 08/12/2026: ba số hệ thống tự đếm theo tốp khách, chỉ đọc, cùng nguồn với ba dòng trong text xuất. */
+const LIVE_FIELDS: { key: keyof ReceptionLiveCounts; label: string; cardLabel: string }[] = [
+  { key: "walkInTables", label: "Walk-in", cardLabel: "Walk-in" },
+  { key: "bookedTables", label: "Đã đặt", cardLabel: "Đã đặt" },
+  // Thẻ nổi chỉ rộng 254–296px: ba cột không đủ chỗ cho "Đang sử dụng" kèm số.
+  { key: "inUseTables", label: "Đang sử dụng", cardLabel: "Đang dùng" },
+]
+
+function LiveRow({ live, size }: { live: ReceptionLiveCounts; size: "card" | "sheet" }): ReactElement {
+  if (size === "sheet") {
+    return (
+      <div data-testid="guest-count-live">
+        <div className="mb-1.5 text-xs font-medium text-tx-2">Bàn · hệ thống tự đếm</div>
+        <div className="grid grid-cols-3 gap-2.5">
+          {LIVE_FIELDS.map((field) => (
+            <div key={field.key} className="rounded-xl border border-border bg-surface-2 px-3 py-2.5">
+              <div className="text-xs font-medium whitespace-nowrap text-tx-2">{field.label}</div>
+              <div
+                data-testid={`guest-count-live-${field.key}`}
+                className="tnum mt-1 text-xl leading-tight font-bold text-tx-strong"
+              >
+                {live[field.key]}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div data-testid="guest-count-live" className="border-t border-border pt-1">
+      <span className="sr-only">Bàn, hệ thống tự đếm: </span>
+      <div className="grid grid-cols-3 gap-x-2 md:gap-x-3">
+        {LIVE_FIELDS.map((field) => (
+          <div key={field.key} className="flex min-w-0 items-center justify-between gap-1">
+            <span className="text-xs leading-[1.35] whitespace-nowrap text-tx-2" title={field.label}>
+              {field.cardLabel}
+            </span>
+            <span
+              data-testid={`guest-count-live-${field.key}`}
+              className="tnum shrink-0 text-xs leading-[1.35] font-bold text-tx-strong"
+            >
+              {live[field.key]}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 function StatCell({ field, value }: { field: FieldMeta; value: number }): ReactElement {
   return (
-    <div className="flex min-w-0 items-center justify-between gap-1">
+    // Ô N nằm ở cột phải, ngay dưới ô O (cột khách đặt).
+    <div className={cn("flex min-w-0 items-center justify-between gap-1", field.key === "newGuests" && "col-start-2")}>
       <span
         data-testid={`guest-count-label-${field.key}`}
         className={cn(
@@ -58,8 +132,14 @@ function StatCell({ field, value }: { field: FieldMeta; value: number }): ReactE
           field.highlighted ? "font-semibold text-tx-strong" : "text-tx-2",
         )}
       >
-        <span className="md:hidden">{field.shortLabel}</span>
-        <span className="hidden md:inline">{field.label}</span>
+        {field.cardLabel ? (
+          field.cardLabel
+        ) : (
+          <>
+            <span className="md:hidden">{field.shortLabel}</span>
+            <span className="hidden md:inline">{field.label}</span>
+          </>
+        )}
       </span>
       <span
         data-testid={`guest-count-value-${field.key}`}
@@ -176,6 +256,7 @@ export function GuestCountCard({
           <StatCell key={field.key} field={field} value={count[field.key]} />
         ))}
       </button>
+      <LiveRow live={count.live} size="card" />
     </div>
   )
 }
@@ -211,7 +292,7 @@ export function GuestCountSheetPanel({
     return (
       <>
         <div className="grid grid-cols-2 gap-2.5" data-testid="guest-count-summary">
-          {FIELDS.map((field) => (
+          {EDIT_FIELDS.map((field) => (
             <div key={field.key} className="rounded-xl border border-border bg-surface-1 px-3.5 py-3 shadow-xs">
               <div className="text-xs font-medium text-tx-2">{field.label}</div>
               <div className="tnum mt-1 text-2xl leading-tight font-bold tracking-[-0.02em] text-tx-strong">
@@ -219,6 +300,9 @@ export function GuestCountSheetPanel({
               </div>
             </div>
           ))}
+        </div>
+        <div className="mt-3">
+          <LiveRow live={count.live} size="sheet" />
         </div>
         {canEdit ? (
           <Button
@@ -244,7 +328,7 @@ export function GuestCountSheetPanel({
         nên hai nút − + phải ở ngay cạnh, còn con số đọc từ trái sang.
       */}
       <div className="grid gap-2.5" data-testid="guest-count-editor">
-        {FIELDS.map((field) => {
+        {EDIT_FIELDS.map((field) => {
           const value = draft?.[field.key] ?? ""
           const step = (delta: number) => onDraftChange(field.key, stepGuestCountValue(value, delta))
           return (
@@ -298,7 +382,7 @@ export function GuestCountSheetPanel({
       </div>
       {!valid ? (
         <p role="status" className="mt-2.5 text-xs font-medium text-destructive">
-          Nhập số nguyên không âm (≥ 0) cho cả 6 mục.
+          Nhập số nguyên không âm (≥ 0) cho cả 7 mục.
         </p>
       ) : null}
       {remoteChanged ? (

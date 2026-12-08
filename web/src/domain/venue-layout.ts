@@ -57,6 +57,11 @@ export interface TableSpec {
   capacity: number
   isSpare: boolean
   seating: SeatingStyle
+  /**
+   * Bàn đã bỏ khỏi sơ đồ (máy chủ: `status = 'RETIRED'`). Giữ trong danh sách để id của các bàn
+   * khác trong dữ liệu mock không xê dịch; mọi chỗ vẽ sơ đồ đều bỏ qua bàn này.
+   */
+  retired?: boolean
 }
 
 export interface BarSeatSpec {
@@ -140,7 +145,8 @@ const C = (code: string, x: number, y: number): TableSpec => ({
 
 export const TABLES: TableSpec[] = [
   // Khu A: banquette run along the west wall, mockup pitch 44, + A10 (spare)
-  A("A7", 319),
+  // 08/12/2026 (a Hưng): bỏ bàn A7 khỏi sơ đồ (migration 0056).
+  { ...A("A7", 319), retired: true },
   A("A6", 363),
   A("A5", 407),
   A("A4", 451),
@@ -245,6 +251,7 @@ export const ZONES: ZoneSpec[] = [
 export const COMBINATIONS: CombinationSpec[] = [
   { code: "B1", displayName: "B1 (B11 + B12)", members: ["B11", "B12"], pendingConfirmation: true },
   { code: "B2", displayName: "B2 (B21 + B22)", members: ["B21", "B22"], pendingConfirmation: true },
+  // 08/12/2026: A7 đã bỏ nên cấu hình này tắt (isActive = false trong dữ liệu).
   { code: "A6L", displayName: "A6 dài (A6 + A7)", members: ["A6", "A7"], pendingConfirmation: true },
 ]
 

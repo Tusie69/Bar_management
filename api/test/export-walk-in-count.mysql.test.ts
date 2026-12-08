@@ -58,15 +58,15 @@ mysqlDescribe('Xuất text: Tổng bàn Walk-in (07/12/2026)', () => {
     await checkInBooking(actor, booked.id, booked.version, now)
 
     const input = await getDailyBookingTextInput(actor, businessDate)
-    expect(input.walkInCount).toBe(1)
+    expect(input.liveCounts.walkInTables).toBe(1)
 
     const text = formatDailyBookingText(input)
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/3\nTổng bàn Walk-in: 1\n')
+    expect(text).toContain('\nTổng bàn Walk-in: 1\n')
   })
 
   it('lượt Walk-in đang mở được đếm', async () => {
     await walkIn()
-    expect((await getDailyBookingTextInput(actor, businessDate)).walkInCount).toBe(1)
+    expect((await getDailyBookingTextInput(actor, businessDate)).liveCounts.walkInTables).toBe(1)
   })
 
   it('booking đã tới rồi trả bàn không sinh mục CHƯA GÁN BÀN', async () => {
@@ -83,6 +83,5 @@ mysqlDescribe('Xuất text: Tổng bàn Walk-in (07/12/2026)', () => {
     const text = await exportText()
     expect(text).not.toContain('CHƯA GÁN BÀN')
     expect(text).not.toContain('Khach da ve')
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/2')
   })
 })

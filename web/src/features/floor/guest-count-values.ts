@@ -7,6 +7,7 @@ export const guestCountKeys = [
   "bookedTables",
   "bookedGuests",
   "returningGuests",
+  "newGuests",
 ] as const
 
 export type GuestCountKey = (typeof guestCountKeys)[number]

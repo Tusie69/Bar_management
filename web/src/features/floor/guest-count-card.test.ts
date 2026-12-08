@@ -22,6 +22,7 @@ const values = {
   bookedTables: 6,
   bookedGuests: 6,
   returningGuests: 0,
+  newGuests: 0,
 }
 
 const sampleCount = {
@@ -29,10 +30,11 @@ const sampleCount = {
   ...values,
   version: 1,
   updatedAt: null,
+  live: { walkInTables: 3, bookedTables: 4, inUseTables: 5 },
 }
 
 describe("GuestCountCard", () => {
-  it("renders collapsed chip by default on phones and expands to show all six fields at >=12px with no inline edit inputs", () => {
+  it("renders collapsed chip by default on phones and expands to show all fields at >=12px with no inline edit inputs", () => {
     const client = new QueryClient()
     const collapsedHtml = renderToString(
       createElement(QueryClientProvider, { client }, createElement(GuestCountCard, { businessDate: "2026-11-15" })),
@@ -57,7 +59,8 @@ describe("GuestCountCard", () => {
     expect(expandedHtml).toContain("Tổng đã tới")
     expect(expandedHtml).toContain("Tổng bàn đặt")
     expect(expandedHtml).toContain("Tổng khách đặt")
-    expect(expandedHtml).toContain("Đã từng đặt bàn")
+    expect(expandedHtml).toContain("Từng đặt (O)")
+    expect(expandedHtml).toContain("Chưa đặt (N)")
     expect(expandedHtml).toContain("text-xs")
     expect(expandedHtml).not.toMatch(/text-\[(?:8|9|9\.5|10|11)px\]/)
     expect(expandedHtml).not.toContain("lg:min-h-8")
@@ -104,7 +107,7 @@ describe("GuestCountCard", () => {
     )
     expect(editHtml).toContain('data-testid="guest-count-editor"')
     expect(editHtml).toContain('aria-label="Trước 21:30"')
-    expect(editHtml).toContain('aria-label="Đã từng đặt bàn"')
+    expect(editHtml).toContain('aria-label="Đã từng đặt bàn (O)"')
     expect(editHtml).toContain("Hủy")
     expect(editHtml).toContain("Lưu")
     // Mỗi ô có hai nút cộng trừ ngay cạnh, con số đọc từ trái sang.
@@ -165,8 +168,10 @@ describe("GuestCountCard", () => {
       bookedTables: 42,
       bookedGuests: 129,
       returningGuests: 1299,
+      newGuests: 77,
       version: 2,
       updatedAt: null,
+      live: { walkInTables: 11, bookedTables: 22, inUseTables: 33 },
     })
     const html = renderToString(
       createElement(
@@ -175,12 +180,20 @@ describe("GuestCountCard", () => {
         createElement(GuestCountCard, { businessDate: "2026-11-15", defaultExpanded: true }),
       ),
     )
-    for (const num of ["123", "345", "468", "42", "129", "1299"]) {
+    for (const num of ["123", "345", "468", "42", "129", "1299", "77", "11", "22", "33"]) {
       expect(html).toContain(`>${num}<`)
     }
     expect(html).toContain('data-testid="guest-count-label-arrivedTotal"')
     expect(html).toContain('data-testid="guest-count-value-arrivedTotal"')
     expect(html).toContain('data-testid="guest-count-label-returningGuests"')
     expect(html).toContain('data-testid="guest-count-value-returningGuests"')
+    // a Hưng 08/12/2026: ô N cạnh ô O, ký hiệu bằng chữ in hoa; ba số bàn tự đếm.
+    expect(html).toContain('data-testid="guest-count-value-newGuests"')
+    expect(html).toContain("Chưa đặt (N)")
+    expect(html).toContain("(O)")
+    expect(html).toContain("(N)")
+    expect(html).not.toMatch(/[ⓄⓃ🔥🆕]/u)
+    for (const label of ["Walk-in", "Đã đặt", "Đang dùng"]) expect(html).toContain(label)
+    expect(html).toContain('data-testid="guest-count-live-inUseTables"')
   })
 })

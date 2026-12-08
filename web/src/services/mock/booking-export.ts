@@ -74,12 +74,28 @@ export interface DailyBookingTextInput {
   walkIns: DailyWalkInItem[]
   waitlistCount: number
   /**
-   * Feedback 07/12/2026 (a Hưng): số bàn Walk-in Lễ tân đã mở trong ngày nghiệp vụ — đếm theo
-   * LƯỢT mở Walk-in (mở thẳng hoặc "Mở Walk-in" từ Bàn chờ), kể cả lượt đã trả bàn; một lượt
-   * ngồi cụm nhiều bàn vẫn là một bàn, giống cách `Tổng bàn đặt` đếm booking. Lượt Lễ tân đóng
-   * vì nhập sai (`ENTRY_ERROR`) không tính.
+   * Feedback 08/12/2026 (a Hưng): các dòng thống kê lấy NGUYÊN số Lễ tân nhập trong cửa sổ
+   * "Đếm khách" (chưa nhập thì là 0, đúng như cửa sổ hiện).
    */
-  walkInCount: number
+  guestCount: ExportGuestCount
+  /** Feedback 08/12/2026: ba số hệ thống tự đếm, đếm theo tốp khách. */
+  liveCounts: ExportLiveCounts
+}
+
+export interface ExportGuestCount {
+  arrivedBefore: number
+  arrivedAfter: number
+  arrivedTotal: number
+  bookedTables: number
+  bookedGuests: number
+  returningGuests: number
+  newGuests: number
+}
+
+export interface ExportLiveCounts {
+  walkInTables: number
+  bookedTables: number
+  inUseTables: number
 }
 
 const ZONE_ORDER = ["A", "B", "C", "BAR"] as const
@@ -350,7 +366,6 @@ function lineLabel(line: TableLine): string {
  * đổi được hai số này, và walk-in không bao giờ vào đó.
  */
 export function formatDailyBookingText(input: DailyBookingTextInput): string {
-  const active = input.bookings.filter((item) => item.status === "BOOKED" || item.status === "CHECKED_IN")
   const title = dateTitle(input.businessDate)
   const sections: string[] = [title]
   const lines = linesOf(input.layout)
@@ -409,17 +424,20 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     sections.push(["LIÊN KHU", ...multiZone.map(renderLine)].join("\n\n"))
   }
 
-  const returning = active.filter((item) => item.metadata.returningCustomer === true).length
-  const newCustomers = active.filter((item) => item.metadata.returningCustomer === false).length
+  // Feedback 08/12/2026 (a Hưng): số trong các dòng dưới lấy từ cửa sổ "Đếm khách" (Lễ tân nhập
+  // tay) và ba dòng bàn tự đếm; không còn tự tính từ danh sách booking.
+  const count = input.guestCount
+  const live = input.liveCounts
   const statistics = [
-    "Khách vào trước 21:30:",
-    "Khách vào sau 21:30:",
-    `Tổng bàn đặt/ Tổng khách đặt: ${active.length}/${active.reduce((total, item) => total + item.partySize, 0)}`,
-    `Tổng bàn Walk-in: ${input.walkInCount}`,
-    `Bàn khách từng đặt bàn O: ${returning}`,
-    `Bàn khách chưa từng đặt bàn N: ${newCustomers}`,
-    // Feedback 04/12/2026: không đếm khách ở bàn đang sử dụng nữa — Lễ tân tự điền ô này khi chốt ca.
-    "Tổng khách đã đến:",
+    `Khách vào trước 21:30: ${count.arrivedBefore}`,
+    `Khách vào sau 21:30: ${count.arrivedAfter}`,
+    `Tổng bàn đặt/ Tổng khách đặt: ${count.bookedTables}/${count.bookedGuests}`,
+    `Tổng bàn Walk-in: ${live.walkInTables}`,
+    `Tổng bàn Đã đặt: ${live.bookedTables}`,
+    `Tổng bàn Đang sử dụng: ${live.inUseTables}`,
+    `Bàn khách từng đặt bàn O: ${count.returningGuests}`,
+    `Bàn khách chưa từng đặt bàn N: ${count.newGuests}`,
+    `Tổng khách đã đến: ${count.arrivedTotal}`,
   ].join("\n")
   const legend = [
     "⭐️Bàn sếp",

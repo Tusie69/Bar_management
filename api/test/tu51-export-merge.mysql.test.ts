@@ -151,8 +151,8 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
 
     const text = await exportText()
     expect(tableLabels(text)).toEqual(['B3+B4+B5'])
-    // Ghép bàn không được làm sai tổng: vẫn một bàn đặt, mười khách.
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/10')
+    // a Hưng 08/12/2026: bàn đặt theo tốp — cụm ba bàn của một booking vẫn là một bàn Đã đặt.
+    expect(text).toContain('Tổng bàn Đã đặt: 1')
   })
 
   /**

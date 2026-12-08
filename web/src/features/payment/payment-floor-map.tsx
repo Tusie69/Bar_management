@@ -40,7 +40,7 @@ interface Geo {
 function buildSpots(): SpotBox[] {
   // venue-layout.ts stores centres (x, y); convert to top-left (x - w/2, y - h/2)
   // so A10 (right edge 138) stays clear of bar seats 1-2 (left edge 146).
-  const tableSpots: SpotBox[] = TABLES.map((t) => ({
+  const tableSpots: SpotBox[] = TABLES.filter((t) => !t.retired).map((t) => ({
     code: t.code,
     label: t.code,
     seat: false,

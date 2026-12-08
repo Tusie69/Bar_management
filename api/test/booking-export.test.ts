@@ -48,7 +48,8 @@ function input(bookings: DailyBookingTextItem[], options: Partial<DailyBookingTe
     walkIns: [],
     bookings,
     waitlistCount: 0,
-    walkInCount: 0,
+    guestCount: { arrivedBefore: 0, arrivedAfter: 0, arrivedTotal: 0, bookedTables: 0, bookedGuests: 0, returningGuests: 0, newGuests: 0 },
+    liveCounts: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
     ...options,
   }
 }
@@ -97,10 +98,9 @@ describe('daily Zalo booking text formatter', () => {
     // TU-51: hai mục này là ô trống cho Lễ tân tự điền, không còn đếm tự động.
     expect(text).toContain('Bàn Out:\n')
     expect(text).toContain('Bàn Huỷ:\n')
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/4')
-    // Feedback 04/12/2026: `Tổng khách đã đến` là ô trống, không đếm khách ở bàn đang sử dụng nữa.
-    expect(text).toContain('Tổng khách đã đến:\n\n')
-    expect(text).not.toMatch(/Tổng khách đã đến: *\d/)
+    // a Hưng 08/12/2026: số tổng lấy từ cửa sổ Đếm khách (ở đây chưa nhập nên 0), không đếm booking.
+    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
+    expect(text).toContain('Tổng khách đã đến: 0\n\n')
   })
 
   it('prints only explicit icon metadata and never infers it from names', () => {
@@ -109,7 +109,7 @@ describe('daily Zalo booking text formatter', () => {
     })
     const suspiciousName = booking(2, ['A2'], { guestName: 'Boss khách quen sinh nhật vòng 1' })
     const text = formatDailyBookingText(input([explicit, suspiciousName]))
-    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) ⭐️ Ⓞ 📌 🎂 2️⃣')
+    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) ⭐️ O 📌 🎂 2️⃣')
     expect(text).toContain('-A2 (sofa): Boss khách quen sinh nhật vòng 1 2p 20h00 (hotline)\n')
     expect(text).not.toContain('(hotline) 1️⃣')
   })
@@ -120,14 +120,14 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) 1️⃣')
   })
 
-  it('prints Ⓞ for a returning guest, Ⓝ for a new one and nothing when unclassified', () => {
+  it('prints O for a returning guest, N for a new one and nothing when unclassified', () => {
     const text = formatDailyBookingText(input([
       booking(1, ['A1'], { metadata: { ...metadata, returningCustomer: true } }),
       booking(2, ['A2'], { metadata: { ...metadata, returningCustomer: false } }),
       booking(3, ['A3'], { metadata }),
     ]))
-    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) Ⓞ\n')
-    expect(text).toContain('-A2 (sofa): Khách 2 2p 20h00 (hotline) Ⓝ\n')
+    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) O\n')
+    expect(text).toContain('-A2 (sofa): Khách 2 2p 20h00 (hotline) N\n')
     expect(text).toContain('-A3 (sofa): Khách 3 2p 20h00 (hotline)\n')
     expect(text).not.toContain('🔥')
   })
@@ -153,15 +153,29 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain('Bàn khách chưa từng đặt bàn N: 0')
   })
 
-  it('counts each multi-table booking once and aggregates manual O/N only', () => {
+  it('a Hưng 08/12/2026: O/N và bàn/khách đặt lấy từ cửa sổ Đếm khách, không đếm từ booking', () => {
     const text = formatDailyBookingText(input([
       booking(1, ['A1', 'A2'], { metadata: { ...metadata, returningCustomer: true } }),
       booking(2, ['B3'], { metadata: { ...metadata, returningCustomer: false } }),
       booking(3, ['C4'], { metadata }),
-    ]))
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 3/6')
-    expect(text).toContain('Bàn khách từng đặt bàn O: 1')
-    expect(text).toContain('Bàn khách chưa từng đặt bàn N: 1')
+    ], {
+      guestCount: {
+        arrivedBefore: 12, arrivedAfter: 6, arrivedTotal: 18, bookedTables: 9, bookedGuests: 42,
+        returningGuests: 5, newGuests: 7,
+      },
+      liveCounts: { walkInTables: 2, bookedTables: 3, inUseTables: 4 },
+    }))
+    expect(text).toContain([
+      'Khách vào trước 21:30: 12',
+      'Khách vào sau 21:30: 6',
+      'Tổng bàn đặt/ Tổng khách đặt: 9/42',
+      'Tổng bàn Walk-in: 2',
+      'Tổng bàn Đã đặt: 3',
+      'Tổng bàn Đang sử dụng: 4',
+      'Bàn khách từng đặt bàn O: 5',
+      'Bàn khách chưa từng đặt bàn N: 7',
+      'Tổng khách đã đến: 18',
+    ].join('\n'))
   })
 
   it('does not drop bookings from a catalog zone outside the confirmed fixed list', () => {
@@ -196,7 +210,7 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain('-9+10: vũ 3p 21h15 (FB)')
     expect(text).toContain('_____\nBàn Out:\n\nBàn Huỷ:')
     expect(text.match(/Danh sách bàn đặt 21Gam CN, 1\/11/g)).toHaveLength(2)
-    expect(text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
-    expect(text).toContain('⭐️Bàn sếp\nⓄ Khách từng đặt bàn\nⓃ Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n✅bàn đã tới\n1️⃣ bàn đặt phiên 1\n2️⃣ bàn đặt phiên 2\n3️⃣ bàn đặt phiên 3')
+    expect(text).toContain('Khách vào trước 21:30: 0\nKhách vào sau 21:30: 0')
+    expect(text).toContain('⭐️Bàn sếp\nO Khách từng đặt bàn\nN Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n✅bàn đã tới\n1️⃣ bàn đặt phiên 1\n2️⃣ bàn đặt phiên 2\n3️⃣ bàn đặt phiên 3')
   })
 })

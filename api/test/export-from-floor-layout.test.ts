@@ -71,7 +71,8 @@ function input(options: Partial<DailyBookingTextInput> = {}): DailyBookingTextIn
     bookings: [],
     walkIns: [],
     waitlistCount: 0,
-    walkInCount: 0,
+    guestCount: { arrivedBefore: 0, arrivedAfter: 0, arrivedTotal: 0, bookedTables: 0, bookedGuests: 0, returningGuests: 0, newGuests: 0 },
+    liveCounts: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
     ...options,
   }
 }

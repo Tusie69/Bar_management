@@ -6,7 +6,7 @@
  *   §4.3 dấu `+` chỉ dành cho cụm ghép ĐANG hoạt động. Cùng booking không phải là ghép, và
  *        lịch sử ghép không được làm bàn đã tách dính lại với nhau.
  *   §4.2 / §4.4 Bàn Out, Bàn Huỷ và hai mốc 21:30 để trống.
- *   §4.5 / §4.6 nhãn khách đổi tên, còn Tổng bàn đặt / Tổng khách đặt vẫn tự tính đúng.
+ *   §4.5 / §4.6 nhãn khách đổi tên; từ 08/12/2026 các số lấy từ cửa sổ Đếm khách.
  *
  * `groupId` ở đây là trạng thái ghép đang hiệu lực mà read model cung cấp — xem câu SQL trong
  * `booking-export.ts`: nó chỉ lấy cụm LAYOUT còn thành viên hiệu lực và cụm CLAIM chưa dissolve
@@ -80,6 +80,10 @@ function booking(id: number, specs: string[], options: Partial<DailyBookingTextI
  * Sơ đồ mặc định là sơ đồ thật, cộng các cụm ghép mà `specs` của booking mô tả.
  * Truyền `layout` tường minh khi test cần một sơ đồ khác.
  */
+const zeroCount = {
+  arrivedBefore: 0, arrivedAfter: 0, arrivedTotal: 0, bookedTables: 0, bookedGuests: 0, returningGuests: 0, newGuests: 0,
+}
+
 function input(
   bookings: DailyBookingTextItem[],
   options: Partial<DailyBookingTextInput> & { groups?: Record<string, number> } = {},
@@ -92,7 +96,8 @@ function input(
     walkIns: [],
     bookings,
     waitlistCount: 0,
-    walkInCount: 0,
+    guestCount: { arrivedBefore: 0, arrivedAfter: 0, arrivedTotal: 0, bookedTables: 0, bookedGuests: 0, returningGuests: 0, newGuests: 0 },
+    liveCounts: { walkInTables: 0, bookedTables: 0, inUseTables: 0 },
     ...rest,
   }
 }
@@ -220,8 +225,6 @@ describe('TU-51 §4.3 dấu + chỉ dành cho cụm ghép đang hoạt động',
     expect(text).not.toContain('CHƯA GÁN BÀN')
     expect(text).not.toContain('Chưa gán')
     expect(tableLabels(text)).toEqual(['A5'])
-    // Số tự tính vẫn đếm theo booking, không phụ thuộc booking đó có dòng bàn hay không.
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 2/')
   })
 
   it('a Hưng 07/12/2026: walk-in không còn bàn và mã bàn lạ cũng không sinh mục CHƯA GÁN BÀN', () => {
@@ -232,9 +235,13 @@ describe('TU-51 §4.3 dấu + chỉ dành cho cụm ghép đang hoạt động',
     expect(filledRows(text)).toEqual([])
   })
 
-  it('a Hưng 07/12/2026: dòng Tổng bàn Walk-in nằm ngay dưới Tổng bàn đặt/ Tổng khách đặt', () => {
-    const text = formatDailyBookingText(input([booking(1, ['A5'])], { walkInCount: 3 }))
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/2\nTổng bàn Walk-in: 3\nBàn khách từng đặt bàn O:')
+  it('a Hưng 08/12/2026: ba dòng bàn tự đếm nằm ngay dưới Tổng bàn đặt/ Tổng khách đặt', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A5'])], {
+      liveCounts: { walkInTables: 3, bookedTables: 1, inUseTables: 4 },
+    }))
+    expect(text).toContain(
+      'Tổng bàn đặt/ Tổng khách đặt: 0/0\nTổng bàn Walk-in: 3\nTổng bàn Đã đặt: 1\nTổng bàn Đang sử dụng: 4\nBàn khách từng đặt bàn O:',
+    )
   })
 
   it('a Hưng 07/12/2026: ngày chưa mở Walk-in nào vẫn in Tổng bàn Walk-in: 0', () => {
@@ -253,13 +260,12 @@ describe('TU-51 §4.2 §4.4 các mục để trống', () => {
     expect(text).not.toMatch(/Bàn (Out|Huỷ): ?\d/)
   })
 
-  it('hai mốc 21:30 để trống, không in cả số 0', () => {
+  it('a Hưng 08/12/2026: hai mốc 21:30 lấy số Lễ tân nhập ở cửa sổ Đếm khách, không tự tính', () => {
     const text = formatDailyBookingText(input([
       booking(1, ['A1'], { expectedAt: new Date('2026-11-28T13:00:00.000Z') }),
       booking(2, ['A2'], { expectedAt: new Date('2026-11-28T16:00:00.000Z') }),
-    ]))
-    expect(text).toContain('Khách vào trước 21:30:\nKhách vào sau 21:30:')
-    expect(text).not.toMatch(/21:30: ?\d/)
+    ], { guestCount: { ...zeroCount, arrivedBefore: 7, arrivedAfter: 11 } }))
+    expect(text).toContain('Khách vào trước 21:30: 7\nKhách vào sau 21:30: 11')
   })
 })
 
@@ -268,43 +274,37 @@ describe('TU-51 §4.5 §4.6 nhãn khách và các số tự tính', () => {
     const text = formatDailyBookingText(input([
       booking(1, ['A1'], { metadata: { ...metadata, returningCustomer: true } }),
       booking(2, ['A2'], { metadata: { ...metadata, returningCustomer: false } }),
-    ]))
-    expect(text).toContain('Bàn khách từng đặt bàn O: 1')
-    expect(text).toContain('Bàn khách chưa từng đặt bàn N: 1')
-    // Feedback 04/12/2026: trên dòng bàn và trong chú giải, ký hiệu là `Ⓞ` / `Ⓝ` (chốt 05/12), không còn emoji.
-    expect(text).toContain('Ⓞ Khách từng đặt bàn')
-    expect(text).toContain('Ⓝ Khách chưa từng đặt')
-    expect(text).not.toContain('🔥')
+    ], { guestCount: { ...zeroCount, returningGuests: 3, newGuests: 4 } }))
+    // a Hưng 08/12/2026: số O / N lấy từ cửa sổ Đếm khách, không đếm từ booking.
+    expect(text).toContain('Bàn khách từng đặt bàn O: 3')
+    expect(text).toContain('Bàn khách chưa từng đặt bàn N: 4')
+    // Trên dòng bàn và trong chú giải, ký hiệu là chữ `O` / `N`, không icon.
+    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) O')
+    expect(text).toContain('-A2 (sofa): Khách 2 2p 20h00 (hotline) N')
+    expect(text).toContain('O Khách từng đặt bàn')
+    expect(text).toContain('N Khách chưa từng đặt')
+    expect(text).not.toMatch(/[ⓄⓃ🔥🆕]/u)
     expect(text).not.toContain('Bàn khách quen O')
     expect(text).not.toContain('Bàn khách mới N')
   })
 
-  it('khách chưa có lịch sử booking (UNCLASSIFIED) không vào cả O lẫn N', () => {
-    const text = formatDailyBookingText(input([booking(1, ['A1'])]))
-    expect(text).toContain('Bàn khách từng đặt bàn O: 0')
-    expect(text).toContain('Bàn khách chưa từng đặt bàn N: 0')
-  })
-
-  it('Tổng bàn đặt đếm theo booking: cụm ghép không làm số bàn đặt tăng lên', () => {
-    const merged = formatDailyBookingText(input([booking(1, ['A5#7', 'A6#7'], { partySize: 8 })]))
-    const split = formatDailyBookingText(input([booking(1, ['A5', 'A6'], { partySize: 8 })]))
-    expect(merged).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/8')
-    // Hai dòng bàn, nhưng vẫn là một bàn đặt và tám khách.
-    expect(tableLabels(split)).toHaveLength(2)
-    expect(split).toContain('Tổng bàn đặt/ Tổng khách đặt: 1/8')
-  })
-
-  it('bỏ qua booking huỷ và no-show khi tính tổng, và không đếm khách đã đến', () => {
+  it('cửa sổ Đếm khách chưa nhập thì mọi số lấy từ đó in 0', () => {
     const text = formatDailyBookingText(input([
-      booking(1, ['A1'], { partySize: 4, status: 'CHECKED_IN' }),
+      booking(1, ['A1'], { partySize: 4, status: 'CHECKED_IN', metadata: { ...metadata, returningCustomer: true } }),
       booking(2, ['A2'], { partySize: 3 }),
-      booking(3, ['A3'], { partySize: 9, status: 'CANCELLED' }),
-      booking(4, ['A4'], { partySize: 5, status: 'NO_SHOW' }),
     ]))
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 2/7')
-    // Feedback 04/12/2026: `Tổng khách đã đến` là ô trống — Lễ tân tự đếm khách trong quán.
-    expect(text).toContain('Tổng khách đã đến:\n\n')
-    expect(text).not.toMatch(/Tổng khách đã đến: *\d/)
+    for (const line of [
+      'Khách vào trước 21:30: 0', 'Khách vào sau 21:30: 0', 'Tổng bàn đặt/ Tổng khách đặt: 0/0',
+      'Bàn khách từng đặt bàn O: 0', 'Bàn khách chưa từng đặt bàn N: 0', 'Tổng khách đã đến: 0',
+    ]) expect(text).toContain(`${line}\n`)
+  })
+
+  it('Tổng bàn đặt/ Tổng khách đặt và Tổng khách đã đến in đúng số Lễ tân nhập', () => {
+    const text = formatDailyBookingText(input([booking(1, ['A5#7', 'A6#7'], { partySize: 8 })], {
+      guestCount: { ...zeroCount, bookedTables: 9, bookedGuests: 42, arrivedTotal: 18 },
+    }))
+    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 9/42')
+    expect(text).toContain('Tổng khách đã đến: 18')
   })
 })
 
@@ -329,12 +329,12 @@ describe('TU-51 §5 kiểm tra đầu ra text', () => {
     const text = formatDailyBookingText(input([booking(1, ['A1#11', 'A2#11'])]))
     expect(text).not.toMatch(/\n{3}/)
     expect(text.split('\n').filter((line) => line.startsWith('Khách vào'))).toEqual([
-      'Khách vào trước 21:30:',
-      'Khách vào sau 21:30:',
+      'Khách vào trước 21:30: 0',
+      'Khách vào sau 21:30: 0',
     ])
   })
 
-  it('nhiều booking, cụm ghép và bàn đơn xen kẽ vẫn ra đúng thứ tự và đúng tổng', () => {
+  it('nhiều booking, cụm ghép và bàn đơn xen kẽ vẫn ra đúng thứ tự', () => {
     const text = formatDailyBookingText(input([
       booking(1, ['A10'], { partySize: 2 }),
       booking(2, ['A1#11', 'A2#11'], { partySize: 6 }),
@@ -345,6 +345,5 @@ describe('TU-51 §5 kiểm tra đầu ra text', () => {
     // Cụm A1+A2 nằm ở chỗ A1 trong mẫu, trước A5 và A6 — không còn ở cuối khu A.
     expect(tableLabels(text)).toEqual(['A0', 'A10', 'A1+A2', 'A5', 'A6', 'B3+B4'])
     expect(text).toContain('-BC (Bàn Chờ +2):')
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 5/20')
   })
 })

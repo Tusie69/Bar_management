@@ -741,12 +741,28 @@ export interface ReceptionGuestCountValues {
   bookedTables: number
   bookedGuests: number
   returningGuests: number
+  /** 08/12/2026: "Chưa từng đặt bàn" (N), Lễ tân nhập tay như O. */
+  newGuests: number
+}
+
+/**
+ * 08/12/2026 (a Hưng): ba số hệ thống tự đếm theo tốp khách, chỉ đọc. Cùng nguồn với ba dòng
+ * tương ứng khi Xuất text.
+ */
+export interface ReceptionLiveCounts {
+  /** Lượt Walk-in đã mở trong ngày, kể cả đã trả bàn. */
+  walkInTables: number
+  /** Khách đặt chưa tới đang giữ bàn (gồm sắp tới và trễ). */
+  bookedTables: number
+  /** Tốp đang ngồi, cả khách đặt lẫn Walk-in. */
+  inUseTables: number
 }
 
 export interface ReceptionGuestCount extends ReceptionGuestCountValues {
   businessDate: BusinessDate
   version: number
   updatedAt: Date | null
+  live: ReceptionLiveCounts
 }
 
 export interface OperationView {

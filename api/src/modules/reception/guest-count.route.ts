@@ -6,6 +6,7 @@ import { AppError } from '../../errors/app-error.js'
 import { publishFloorChange } from '../tables/floor-change-stream.js'
 import { resolveRequestBusinessDate, validateCalendarDate } from '../bookings/business-date.js'
 import {
+  getLiveTableCounts,
   getReceptionGuestCount,
   updateReceptionGuestCount,
   type GuestCountUpdate,
@@ -20,6 +21,7 @@ const valueKeys = [
   'bookedTables',
   'bookedGuests',
   'returningGuests',
+  'newGuests',
 ] as const
 
 function businessDate(value: unknown): string {
@@ -34,7 +36,7 @@ export function parseGuestCountUpdate(value: unknown): GuestCountUpdate {
   const body = value as Record<string, unknown>
   const allowed = new Set(['businessDate', 'version', ...valueKeys])
   if (Object.keys(body).some((key) => !allowed.has(key)) || Object.keys(body).length !== allowed.size) {
-    throw new AppError(400, 'INVALID_GUEST_COUNT', 'Phải gửi đầy đủ đúng sáu chỉ số, ngày và version.')
+    throw new AppError(400, 'INVALID_GUEST_COUNT', 'Phải gửi đầy đủ đúng bảy chỉ số, ngày và version.')
   }
   const version = body.version
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) {
@@ -44,7 +46,7 @@ export function parseGuestCountUpdate(value: unknown): GuestCountUpdate {
     valueKeys.map((key) => {
       const parsed = body[key]
       if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed < 0 || parsed > 4_294_967_295) {
-        throw new AppError(400, 'INVALID_GUEST_COUNT', 'Sáu chỉ số phải là số nguyên không âm hợp lệ.')
+        throw new AppError(400, 'INVALID_GUEST_COUNT', 'Bảy chỉ số phải là số nguyên không âm hợp lệ.')
       }
       return [key, parsed]
     }),
@@ -59,9 +61,12 @@ receptionRouter.get(
   async (request, response) => {
     const actor = requireAuthenticatedActor(request)
     const date = await resolveRequestBusinessDate(request.query.date, actor)
-    response.set('Cache-Control', 'no-store').json({
-      guestCount: await getReceptionGuestCount(actor, date),
-    })
+    const [guestCount, live] = await Promise.all([
+      getReceptionGuestCount(actor, date),
+      getLiveTableCounts(actor, date),
+    ])
+    // 08/12/2026: kèm ba số tự đếm (chỉ đọc) để cửa sổ Đếm khách hiện cùng các số nhập tay.
+    response.set('Cache-Control', 'no-store').json({ guestCount: { ...guestCount, live } })
   },
 )
 
@@ -73,7 +78,8 @@ receptionRouter.put(
   async (request, response) => {
     const actor = requireAuthenticatedActor(request)
     const result = await updateReceptionGuestCount(actor, parseGuestCountUpdate(request.body))
-    response.set('Cache-Control', 'no-store').json({ guestCount: result.guestCount })
+    const live = await getLiveTableCounts(actor, result.guestCount.businessDate)
+    response.set('Cache-Control', 'no-store').json({ guestCount: { ...result.guestCount, live } })
     void publishFloorChange({
       organizationId: actor.organizationId,
       venueId: actor.venueId,

@@ -11,10 +11,11 @@ const valid = {
   bookedTables: 6,
   bookedGuests: 8,
   returningGuests: 1,
+  newGuests: 7,
 }
 
 describe('reception guest-count payload', () => {
-  it('accepts all six independent non-negative integers', () => {
+  it('accepts all seven independent non-negative integers', () => {
     expect(parseGuestCountUpdate(valid)).toEqual({
       businessDate: valid.businessDate,
       expectedVersion: 3,
@@ -24,6 +25,7 @@ describe('reception guest-count payload', () => {
       bookedTables: 6,
       bookedGuests: 8,
       returningGuests: 1,
+      newGuests: 7,
     })
   })
 
@@ -33,6 +35,8 @@ describe('reception guest-count payload', () => {
     { ...valid, bookedTables: '' },
     { ...valid, version: '3' },
     { ...valid, returningGuests: undefined },
+    { ...valid, newGuests: undefined },
+    { ...valid, newGuests: -1 },
   ])('rejects invalid or missing values', (payload) => {
     expect(() => parseGuestCountUpdate(payload)).toThrow()
   })

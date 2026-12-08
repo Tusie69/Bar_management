@@ -51,6 +51,7 @@ const payload = {
   bookedTables: 6,
   bookedGuests: 12,
   returningGuests: 4,
+  newGuests: 5,
 }
 
 interface GuestCountResponse {
@@ -86,7 +87,7 @@ mysqlDescribe('reception guest counts MySQL integration', () => {
     expect((await request(app).get(`/api/v1/reception/guest-counts?date=${date}`)).status).toBe(401)
   })
 
-  it('returns zero without inserting, then saves all six values atomically with audit and version', async () => {
+  it('returns zero without inserting, then saves all seven values atomically with audit and version', async () => {
     const { agent, csrf } = await signIn(receptionist.username, 'receptionist')
     const empty = await agent.get(`/api/v1/reception/guest-counts?date=${date}`)
     expect(empty.status).toBe(200)
@@ -99,8 +100,12 @@ mysqlDescribe('reception guest counts MySQL integration', () => {
     const saved = await agent.put('/api/v1/reception/guest-counts').set('Origin', origin).set('X-CSRF-Token', csrf).send(payload)
     expect(saved.status).toBe(200)
     expect((saved.body as GuestCountResponse).guestCount).toMatchObject({ ...payload, version: 1 })
+    // 08/12/2026: kèm ba số bàn tự đếm (chỉ đọc) cho cửa sổ Đếm khách.
+    const live = (saved.body as { guestCount: { live: Record<string, unknown> } }).guestCount.live
+    expect(Object.keys(live).sort()).toEqual(['bookedTables', 'inUseTables', 'walkInTables'])
+    expect(Object.values(live).every((value) => typeof value === 'number')).toBe(true)
     const reloaded = await agent.get(`/api/v1/reception/guest-counts?date=${date}`)
-    expect((reloaded.body as GuestCountResponse).guestCount).toMatchObject({ arrivedBefore: 2, arrivedAfter: 3, arrivedTotal: 99, version: 1 })
+    expect((reloaded.body as GuestCountResponse).guestCount).toMatchObject({ arrivedBefore: 2, arrivedAfter: 3, arrivedTotal: 99, newGuests: 5, version: 1 })
 
     const [audit] = await databasePool.execute<RowDataPacket[]>(
       `SELECT action FROM operation_log WHERE actor_user_id = ? AND entity_type = 'guest_count' ORDER BY id DESC LIMIT 1`,

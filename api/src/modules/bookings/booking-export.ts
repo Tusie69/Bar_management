@@ -21,6 +21,11 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import type { BookingClassification, BookingStatus } from './booking.repository.js'
+import {
+  getLiveTableCounts,
+  getReceptionGuestCount,
+  type GuestCountValues,
+} from '../reception/guest-count.repository.js'
 
 interface ExportRow extends RowDataPacket {
   id: number
@@ -62,9 +67,6 @@ interface WaitlistCountRow extends RowDataPacket {
   waiting_count: number
 }
 
-interface WalkInCountRow extends RowDataPacket {
-  walk_in_count: number
-}
 
 export interface BookingExportMetadata {
   bossTable: boolean
@@ -139,12 +141,28 @@ export interface DailyBookingTextInput {
   walkIns: DailyWalkInItem[]
   waitlistCount: number
   /**
-   * Feedback 07/12/2026 (a Hưng): số bàn Walk-in Lễ tân đã mở trong ngày nghiệp vụ — đếm theo
-   * LƯỢT mở Walk-in (mở thẳng hoặc "Mở Walk-in" từ Bàn chờ), kể cả lượt đã trả bàn; một lượt
-   * ngồi cụm nhiều bàn vẫn là một bàn, giống cách `Tổng bàn đặt` đếm booking. Lượt Lễ tân đóng
-   * vì nhập sai (`ENTRY_ERROR`) không tính.
+   * Feedback 08/12/2026 (a Hưng): các dòng thống kê lấy NGUYÊN số Lễ tân nhập trong cửa sổ
+   * "Đếm khách" (chưa nhập thì là 0, đúng như cửa sổ hiện).
    */
-  walkInCount: number
+  guestCount: ExportGuestCount
+  /** Feedback 08/12/2026: ba số hệ thống tự đếm, đếm theo tốp khách — xem `getLiveTableCounts`. */
+  liveCounts: ExportLiveCounts
+}
+
+export interface ExportGuestCount {
+  arrivedBefore: number
+  arrivedAfter: number
+  arrivedTotal: number
+  bookedTables: number
+  bookedGuests: number
+  returningGuests: number
+  newGuests: number
+}
+
+export interface ExportLiveCounts {
+  walkInTables: number
+  bookedTables: number
+  inUseTables: number
 }
 
 const ZONE_ORDER = ['A', 'B', 'C', 'BAR'] as const
@@ -326,8 +344,8 @@ function icons(item: DailyBookingTextItem): string {
     item.metadata.bossTable ? '⭐️' : '',
     // Feedback 04/12/2026 (a Hưng): ký hiệu chữ thay emoji — khách đã từng đặt bàn là `O`, chưa từng là `N`.
     // `UNCLASSIFIED` (null) cố ý không in gì: Lễ tân chưa chọn thì không đoán hộ.
-    item.metadata.returningCustomer === true ? 'Ⓞ' : '',
-    item.metadata.returningCustomer === false ? 'Ⓝ' : '',
+    item.metadata.returningCustomer === true ? 'O' : '',
+    item.metadata.returningCustomer === false ? 'N' : '',
     item.metadata.designated ? '📌' : '',
     item.metadata.birthday ? '🎂' : '',
     item.status === 'CHECKED_IN' ? '✅' : '',
@@ -388,16 +406,13 @@ function lineLabel(line: TableLine): string {
 /**
  * Pure, deterministic and privacy-allowlisted formatter for US-07.
  *
- * Bốn mục `Bàn Out`, `Bàn Huỷ`, `Khách vào trước 21:30` và `Khách vào sau 21:30` (TU-51) cùng
- * `Tổng khách đã đến` (feedback 04/12/2026) cố ý để trống: Lễ tân tự điền khi chốt ca, vì chỉ
- * họ biết số thật.
+ * `Bàn Out` và `Bàn Huỷ` (TU-51) cố ý để trống: Lễ tân tự điền khi chốt ca.
  *
- * `Tổng bàn đặt` và `Tổng khách đặt` vẫn tự tính và đếm theo BOOKING — một booking nhiều bàn,
- * hay một booking nằm trên nhiều dòng ghép, vẫn chỉ là một bàn đặt. Cách hiển thị dòng không
- * đổi được hai số này, và walk-in không bao giờ vào đó.
+ * Feedback 08/12/2026 (a Hưng): bảy dòng số (trước/sau 21:30, bàn/khách đặt, O, N, tổng đã đến)
+ * lấy nguyên số Lễ tân nhập ở cửa sổ "Đếm khách"; ba dòng `Tổng bàn Walk-in`, `Tổng bàn Đã đặt`,
+ * `Tổng bàn Đang sử dụng` do hệ thống tự đếm theo tốp khách.
  */
 export function formatDailyBookingText(input: DailyBookingTextInput): string {
-  const active = input.bookings.filter((item) => item.status === 'BOOKED' || item.status === 'CHECKED_IN')
   const title = dateTitle(input.businessDate)
   const sections: string[] = [title]
   const lines = linesOf(input.layout)
@@ -456,19 +471,22 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     sections.push(['LIÊN KHU', ...multiZone.map(renderLine)].join('\n\n'))
   }
 
-  const returning = active.filter((item) => item.metadata.returningCustomer === true).length
-  const newCustomers = active.filter((item) => item.metadata.returningCustomer === false).length
+  // Feedback 08/12/2026 (a Hưng): số trong các dòng dưới lấy từ cửa sổ "Đếm khách" (Lễ tân nhập
+  // tay) và ba dòng bàn tự đếm; không còn tự tính từ danh sách booking.
+  const count = input.guestCount
+  const live = input.liveCounts
   const statistics = [
-    'Khách vào trước 21:30:',
-    'Khách vào sau 21:30:',
-    `Tổng bàn đặt/ Tổng khách đặt: ${active.length}/${active.reduce((total, item) => total + item.partySize, 0)}`,
-    `Tổng bàn Walk-in: ${input.walkInCount}`,
-    `Bàn khách từng đặt bàn O: ${returning}`,
-    `Bàn khách chưa từng đặt bàn N: ${newCustomers}`,
-    // Feedback 04/12/2026: không đếm khách ở bàn đang sử dụng nữa — Lễ tân tự điền ô này khi chốt ca.
-    'Tổng khách đã đến:',
+    `Khách vào trước 21:30: ${count.arrivedBefore}`,
+    `Khách vào sau 21:30: ${count.arrivedAfter}`,
+    `Tổng bàn đặt/ Tổng khách đặt: ${count.bookedTables}/${count.bookedGuests}`,
+    `Tổng bàn Walk-in: ${live.walkInTables}`,
+    `Tổng bàn Đã đặt: ${live.bookedTables}`,
+    `Tổng bàn Đang sử dụng: ${live.inUseTables}`,
+    `Bàn khách từng đặt bàn O: ${count.returningGuests}`,
+    `Bàn khách chưa từng đặt bàn N: ${count.newGuests}`,
+    `Tổng khách đã đến: ${count.arrivedTotal}`,
   ].join('\n')
-  const legend = ['⭐️Bàn sếp', 'Ⓞ Khách từng đặt bàn', 'Ⓝ Khách chưa từng đặt', '📌Chỉ định', '🎂Sinh nhật', '✅bàn đã tới', '1️⃣ bàn đặt phiên 1', '2️⃣ bàn đặt phiên 2', '3️⃣ bàn đặt phiên 3'].join('\n')
+  const legend = ['⭐️Bàn sếp', 'O Khách từng đặt bàn', 'N Khách chưa từng đặt', '📌Chỉ định', '🎂Sinh nhật', '✅bàn đã tới', '1️⃣ bàn đặt phiên 1', '2️⃣ bàn đặt phiên 2', '3️⃣ bàn đặt phiên 3'].join('\n')
   sections.push('_____\nBàn Out:\n\nBàn Huỷ:', title, statistics, legend)
   return `${sections.join('\n\n')}\n`
 }
@@ -477,8 +495,9 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
  * Sơ đồ bàn của venue, kèm cụm ghép đang hiệu lực.
  *
  * Cố ý KHÔNG lọc theo ngày nghiệp vụ: cụm LAYOUT sống qua nhiều ngày, và sơ đồ là sơ đồ.
- * Cũng cố ý KHÔNG lọc `status`: bàn đang ngưng phục vụ vẫn có dòng trong mẫu, vì mẫu liệt kê
- * đủ mọi vị trí và `Bàn Out` là ô Lễ tân tự điền (TU-51).
+ * Cũng cố ý KHÔNG lọc bàn ngưng phục vụ (`OUT_OF_SERVICE`): bàn đó vẫn có dòng trong mẫu, vì mẫu
+ * liệt kê đủ mọi vị trí và `Bàn Out` là ô Lễ tân tự điền (TU-51). Chỉ bàn đã bỏ khỏi sơ đồ
+ * (`RETIRED`, vd. A7 từ 08/12/2026) mới không có dòng.
  */
 async function loadLayout(connection: PoolConnection, actor: AuthenticatedActor) {
   const [rows] = await connection.execute<LayoutRow[]>(
@@ -492,7 +511,7 @@ async function loadLayout(connection: PoolConnection, actor: AuthenticatedActor)
      LEFT JOIN table_groups AS lg ON lg.organization_id = m.organization_id
        AND lg.venue_id = m.venue_id AND lg.id = m.group_id
        AND lg.origin = 'LAYOUT' AND lg.dissolved_at IS NULL
-     WHERE dt.organization_id = ? AND dt.venue_id = ?
+     WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED'
      ORDER BY dt.code`,
     [actor.organizationId, actor.venueId],
   )
@@ -626,6 +645,18 @@ function normalizeWalkIns(rows: WalkInRow[]): DailyWalkInItem[] {
 }
 
 /** One consistent MySQL snapshot; deliberately excludes every phone/customer identifier field. */
+function exportGuestCount(record: GuestCountValues): ExportGuestCount {
+  return {
+    arrivedBefore: record.arrivedBefore,
+    arrivedAfter: record.arrivedAfter,
+    arrivedTotal: record.arrivedTotal,
+    bookedTables: record.bookedTables,
+    bookedGuests: record.bookedGuests,
+    returningGuests: record.returningGuests,
+    newGuests: record.newGuests,
+  }
+}
+
 export async function getDailyBookingTextInput(
   actor: AuthenticatedActor,
   businessDate: string,
@@ -642,17 +673,9 @@ export async function getDailyBookingTextInput(
          AND status IN ('WAITING','CONTACTING','OFFERED')`,
       [actor.organizationId, actor.venueId, businessDate],
     )
-    // Feedback 07/12/2026: đếm mọi lượt Walk-in đã mở trong ngày, kể cả lượt đã trả bàn — khác
-    // `loadWalkInRows` chỉ lấy lượt đang mở để in lên dòng bàn. Định nghĩa Walk-in giữ nguyên:
-    // lượt khách không booking nào trỏ tới.
-    const [walkInCountRows] = await connection.execute<WalkInCountRow[]>(
-      `SELECT COUNT(*) AS walk_in_count FROM visits AS v
-       WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ?
-         AND (v.end_reason IS NULL OR v.end_reason <> 'ENTRY_ERROR')
-         AND NOT EXISTS (SELECT 1 FROM reservations AS r
-           WHERE r.organization_id = v.organization_id AND r.venue_id = v.venue_id AND r.visit_id = v.id)`,
-      [actor.organizationId, actor.venueId, businessDate],
-    )
+    // Feedback 08/12/2026: ba dòng bàn tự đếm dùng chung hàm với cửa sổ Đếm khách, nên text
+    // và cửa sổ luôn ra cùng số.
+    const liveCounts = await getLiveTableCounts(actor, businessDate, connection)
     await connection.commit()
     // TU-51: không còn đọc bàn OUT_OF_SERVICE cho `Bàn Out` và không còn tính mốc 21:30 —
     // các ô đó Lễ tân tự điền, nên truy vấn tương ứng bị bỏ hẳn thay vì bỏ qua kết quả.
@@ -662,7 +685,8 @@ export async function getDailyBookingTextInput(
       bookings: normalizeBookings(rows),
       walkIns: normalizeWalkIns(walkInRows),
       waitlistCount: Number(waitlistRows[0]?.waiting_count ?? 0),
-      walkInCount: Number(walkInCountRows[0]?.walk_in_count ?? 0),
+      guestCount: exportGuestCount(await getReceptionGuestCount(actor, businessDate)),
+      liveCounts,
     }
   } catch (error) {
     await connection.rollback()

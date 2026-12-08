@@ -174,6 +174,9 @@ INSERT INTO table_combinations (id,organization_id,venue_id,code,display_name) V
   (1,1,1,'B1','B1 (B11 + B12)'), (2,1,1,'B2','B2 (B21 + B22)'), (3,1,1,'A6L','A6 dài (A6 + A7)');
 INSERT INTO table_combination_members (venue_id,combination_id,table_id) VALUES
   (1,1,18), (1,1,19), (1,2,16), (1,2,17), (1,3,2), (1,3,1);
+-- 08/12/2026: bàn A7 đã bỏ khỏi sơ đồ (migration 0056) — giữ dòng để id các bàn khác không đổi.
+UPDATE dining_tables SET status='RETIRED' WHERE id=1;
+UPDATE table_combinations SET is_active=0 WHERE id=3;
 INSERT INTO booking_sources (id,organization_id,code,name,sort_order) VALUES
   (1,1,'HOTLINE','Hotline',0), (2,1,'FANPAGE','Fanpage',1), (3,1,'ZALO','Zalo',2),
   (4,1,'SHAREHOLDER','Cổ đông',3), (5,1,'STAFF','Nhân viên',4), (6,1,'SOCIAL','Social',5),
