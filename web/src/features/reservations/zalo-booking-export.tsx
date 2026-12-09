@@ -13,7 +13,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { useBookingExport, useBusinessDate } from "@/hooks/use-data"
 import type { BusinessDate } from "@/lib/time"
-import { writeBookingExportToClipboard } from "./booking-clipboard"
+import { writeFreshBookingExportToClipboard } from "./booking-clipboard"
 
 export interface ZaloBookingExportAction {
   copy: () => Promise<void>
@@ -21,8 +21,9 @@ export interface ZaloBookingExportAction {
 }
 
 /**
- * Preloads the approved backend export so a click can call Clipboard API while
- * the browser still has the user's transient activation (important on iOS).
+ * Preloads the approved backend export (so the button is ready), but a click always
+ * fetches the text again and hands the Clipboard API a Promise while the browser
+ * still has the user's transient activation (important on iOS) — feedback 09/12/2026.
  * The dialog is rendered only after clipboard access fails, as a manual-copy
  * fallback; it is never a preview step in the successful path.
  */
@@ -43,17 +44,24 @@ export function ZaloBookingExport({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const copy = async () => {
-    let text = exportText.data
-    if (!text) text = (await exportText.refetch()).data
-    if (!text) {
-      toast.error("Không tải được danh sách bàn đặt.")
-      return
-    }
+    // Feedback 09/12/2026: luôn lấy text mới từ máy chủ lúc bấm, không dùng bản tải sẵn — bản tải
+    // sẵn có thể chưa có số Lễ tân vừa lưu ở bộ đếm khách hay booking vừa sửa trên máy khác.
+    const fresh = exportText.refetch({ throwOnError: true }).then((result) => {
+      if (!result.data) throw new Error("Không tải được danh sách bàn đặt.")
+      return result.data
+    })
+    // Không để lỗi tải text thành "unhandled rejection" khi nhánh clipboard tự xử lý.
+    fresh.catch(() => undefined)
 
     try {
-      await writeBookingExportToClipboard(text, globalThis.isSecureContext, navigator.clipboard)
+      await writeFreshBookingExportToClipboard(fresh, globalThis.isSecureContext, navigator.clipboard)
       toast.success("Đã sao chép danh sách bàn đặt")
     } catch {
+      const text = await fresh.catch(() => null)
+      if (!text) {
+        toast.error("Không tải được danh sách bàn đặt.", { description: "Kiểm tra mạng rồi bấm Xuất text lại." })
+        return
+      }
       setFallbackText(text)
       toast.error("Không thể tự động sao chép.", { description: "Hãy sao chép thủ công trong cửa sổ vừa mở." })
     }

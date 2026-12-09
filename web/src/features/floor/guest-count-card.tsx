@@ -327,6 +327,28 @@ export function GuestCountSheetPanel({
         nào sửa ngoài bàn phím số. Lễ tân đếm khách bằng cách cộng từng người,
         nên hai nút − + phải ở ngay cạnh, còn con số đọc từ trái sang.
       */}
+      {remoteChanged ? (
+        /*
+          09/12/2026: báo ở ĐẦU ô sửa và dính trên cùng khi cuộn — trước đây dòng này nằm cuối form,
+          trên điện thoại phải cuộn xuống mới thấy, trong khi nút Lưu đã bị khoá.
+        */
+        // Lớp nền cùng màu sheet phủ cả phần đệm trên (pt-5 của sheet) để ô số cuộn bên dưới không
+        // lộ ra phía trên thông báo khi nó dính đầu màn hình.
+        <div className="sticky -top-5 z-10 -mt-3 bg-popover pt-5 pb-3">
+          <div
+            role="alert"
+            data-testid="guest-count-remote-changed"
+            className="flex items-center gap-2.5 rounded-xl border border-st-upcoming-ink/40 bg-surface-1 px-3 py-2.5 shadow-sm"
+          >
+            <p className="min-w-0 flex-1 text-xs leading-snug font-medium text-st-upcoming-ink">
+              Máy khác vừa lưu số mới. Bấm Tải lại để lấy số mới — các ô bạn đã sửa được giữ nguyên.
+            </p>
+            <Button type="button" size="sm" onClick={onReload} className="shrink-0 font-semibold">
+              Tải lại
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <div className="grid gap-2.5" data-testid="guest-count-editor">
         {EDIT_FIELDS.map((field) => {
           const value = draft?.[field.key] ?? ""
@@ -385,15 +407,6 @@ export function GuestCountSheetPanel({
           Nhập số nguyên không âm (≥ 0) cho cả 7 mục.
         </p>
       ) : null}
-      {remoteChanged ? (
-        <button
-          type="button"
-          onClick={onReload}
-          className="mt-2.5 min-h-11 text-left text-xs font-medium text-st-upcoming-ink underline"
-        >
-          Có dữ liệu mới · Tải lại
-        </button>
-      ) : null}
       <div className="mt-4 grid grid-cols-2 gap-2.5">
         <Button type="button" variant="outline" size="lg" onClick={onCancel} disabled={pending}>
           <X aria-hidden /> Hủy
@@ -427,12 +440,27 @@ function GuestCountSheetInner({
   const [editing, setEditing] = useState(startInEdit)
   const [draft, setDraft] = useState<GuestCountDraft | null>(() => (startInEdit ? guestCountDraft(count) : null))
   const [baseVersion, setBaseVersion] = useState(() => count.version)
+  // Bộ số làm gốc cho bản nháp: biết Lễ tân đã TỰ GÕ ô nào khi máy khác vừa lưu (09/12/2026).
+  const [base, setBase] = useState<GuestCountDraft>(() => guestCountDraft(count))
   const parsed = draft ? parseGuestCountDraft(draft) : null
   const dirty = useMemo(
     () => Boolean(editing && draft && guestCountKeys.some((key) => draft[key] !== String(count[key]))),
     [count, draft, editing],
   )
+  const typedKeys = useMemo(
+    () => (editing && draft ? guestCountKeys.filter((key) => draft[key] !== base[key]) : []),
+    [base, draft, editing],
+  )
   const remoteChanged = editing && count.version !== baseVersion
+
+  // Feedback 09/12/2026: mở ô sửa khi số trên máy còn cũ (kênh realtime chậm/bị chặn) rồi số mới
+  // về — nếu Lễ tân CHƯA gõ gì thì tự lấy số mới, không bắt bấm "Tải lại".
+  useEffect(() => {
+    if (!remoteChanged || typedKeys.length > 0) return
+    setDraft(guestCountDraft(count))
+    setBase(guestCountDraft(count))
+    setBaseVersion(count.version)
+  }, [count, remoteChanged, typedKeys.length])
 
   useEffect(() => {
     if (!editing || !dirty) return
@@ -444,8 +472,11 @@ function GuestCountSheetInner({
   const discard = () => !dirty || window.confirm("Bỏ các thay đổi bộ đếm khách chưa lưu?")
   const startEdit = () => {
     setDraft(guestCountDraft(count))
+    setBase(guestCountDraft(count))
     setBaseVersion(count.version)
     setEditing(true)
+    // Lấy số mới nhất ngay khi mở sửa; nếu khác, hiệu ứng ở trên tự cập nhật bản nháp chưa gõ.
+    void query.refetch()
   }
   const requestClose = () => {
     if (editing && !discard()) return
@@ -456,8 +487,20 @@ function GuestCountSheetInner({
   useEffect(() => {
     closeRef.current = requestClose
   })
+  /**
+   * Feedback 09/12/2026: "Tải lại" lấy số mới của máy khác cho các ô Lễ tân CHƯA sửa, và GIỮ
+   * nguyên ô Lễ tân đã gõ — trước đây bấm "Tải lại" là mất hết số vừa gõ.
+   */
   const reload = () => {
-    setDraft(guestCountDraft(count))
+    const fresh = guestCountDraft(count)
+    setDraft((current) =>
+      current
+        ? (Object.fromEntries(
+            guestCountKeys.map((key) => [key, current[key] !== base[key] ? current[key] : fresh[key]]),
+          ) as GuestCountDraft)
+        : fresh,
+    )
+    setBase(fresh)
     setBaseVersion(count.version)
   }
   const save = async () => {

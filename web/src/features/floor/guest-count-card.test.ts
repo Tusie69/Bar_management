@@ -132,7 +132,8 @@ describe("GuestCountCard", () => {
         onSave: () => undefined,
       }),
     )
-    expect(conflictHtml).toContain("Có dữ liệu mới · Tải lại")
+    expect(conflictHtml).toContain("Máy khác vừa lưu số mới. Bấm Tải lại")
+    expect(conflictHtml.indexOf("guest-count-remote-changed")).toBeLessThan(conflictHtml.indexOf("guest-count-editor"))
     expect(conflictHtml).toContain("Nhập số nguyên không âm")
   })
 

@@ -617,6 +617,8 @@ async function readProjection(
      FROM table_group_members AS m
      JOIN table_groups AS g ON g.organization_id = m.organization_id
        AND g.venue_id = m.venue_id AND g.id = m.group_id
+     JOIN dining_tables AS mt ON mt.organization_id = m.organization_id
+       AND mt.venue_id = m.venue_id AND mt.id = m.table_id AND mt.status <> 'RETIRED'
      WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL
        AND g.origin = 'LAYOUT' AND g.dissolved_at IS NULL
      ORDER BY m.group_id, m.table_id`,
@@ -645,6 +647,14 @@ async function readProjection(
       })
     }
     layoutGroupByTable.set(tableId, groupId)
+  }
+  // Hotfix 09/12/2026: bàn đã bỏ khỏi sơ đồ (RETIRED, vd. A7) không còn là thành viên cụm. Cụm chỉ
+  // còn một bàn thì không còn là cụm — nếu không, sơ đồ trả về nhóm lệch với bàn và giao diện từ
+  // chối cả sơ đồ (mọi bàn hiện "Trống").
+  for (const [groupId, layout] of layoutGroups) {
+    if (layout.tableIds.length >= 2) continue
+    layoutGroups.delete(groupId)
+    for (const tableId of layout.tableIds) layoutGroupByTable.delete(tableId)
   }
 
   const turnCounts = await completedTurnCounts(connection, actor, businessDate)
@@ -905,6 +915,27 @@ async function readProjection(
     })
   }
   groups.sort((left, right) => left.id - right.id)
+
+  // Hotfix 09/12/2026: mọi groupId trên bàn / claim / phiên phải trỏ tới một nhóm có trong
+  // `groups`. Nhóm có thể bị loại vì chỉ còn một bàn nhìn thấy được (vd. booking giữ A6 + A7 khi
+  // A7 đã RETIRED) — khi đó bàn còn lại hiển thị như bàn đơn thay vì làm hỏng cả sơ đồ.
+  const shownGroupIds = new Set(groups.map((group) => group.id))
+  const detach = (claim: { groupId: number | null; groupDisplayCode: string | null; groupMemberTableIds: number[] } | null) => {
+    if (!claim || claim.groupId === null || shownGroupIds.has(claim.groupId)) return
+    claim.groupId = null
+    claim.groupDisplayCode = null
+    claim.groupMemberTableIds = []
+  }
+  for (const table of tables) {
+    detach(table.claim)
+    for (const session of table.sessions ?? []) detach(session.claim)
+    if (table.groupId !== null && !shownGroupIds.has(table.groupId)) {
+      table.groupId = null
+      table.groupDisplayCode = null
+      table.groupMemberTableIds = []
+      if (table.claim) table.claimOwner = 'TABLE'
+    }
+  }
 
   return {
     businessDate,
