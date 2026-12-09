@@ -114,6 +114,11 @@ export function useReceptionGuestCount(bd: BusinessDate) {
     retry: api.mode === "mock" ? 1 : false,
     queryFn: () => api.getReceptionGuestCount(bd),
     enabled: Boolean(bd),
+    // Feedback 09/12/2026 (a Hưng): tự tải lại 3 giây/lần để 3 Lễ tân thấy số của nhau gần như
+    // ngay cả khi kênh realtime bị chặn (mạng di động). Truy vấn rất nhẹ (một dòng + 3 phép đếm).
+    // Màn hình khoá / app chạy nền thì dừng (refetchIntervalInBackground mặc định false).
+    refetchInterval: 3_000,
+    refetchIntervalInBackground: false,
   })
 }
 
@@ -122,7 +127,12 @@ export function useUpdateReceptionGuestCount() {
   return useMutation({
     mutationFn: (input: ReceptionGuestCountValues & { businessDate: BusinessDate; version: number }) =>
       api.updateReceptionGuestCount(input),
-    onSuccess: (value) => qc.setQueryData(qk.guestCount(value.businessDate), value),
+    onSuccess: (value) => {
+      qc.setQueryData(qk.guestCount(value.businessDate), value)
+      // Feedback 09/12/2026: text xuất đọc số từ bộ đếm — bỏ bản text tải sẵn ngay trên máy này,
+      // không chờ tín hiệu realtime vòng về.
+      void qc.invalidateQueries({ queryKey: ["booking-export"] })
+    },
   })
 }
 
@@ -173,7 +183,10 @@ export function useBookingExport(bd: BusinessDate, enabled: boolean, serverDate 
     queryFn: () => api.exportDailyBookingText(serverDate ? undefined : bd),
     enabled: enabled && Boolean(bd),
     retry: false,
-    refetchInterval: enabled ? 15_000 : false,
+    // Feedback 09/12/2026: không tự tải lại định kỳ nữa — bấm Xuất text luôn lấy text mới từ máy
+    // chủ (zalo-booking-export.tsx), nên bản tải sẵn chỉ để nút sẵn sàng. Bỏ poll 15 giây của
+    // truy vấn nặng nhất màn Lễ tân để bù cho bộ đếm khách tải 3 giây/lần.
+    refetchInterval: false,
   })
 }
 
