@@ -16,16 +16,16 @@ interface Member { groupId: number; tableId: number; status: 'ACTIVE' | 'OUT_OF_
 
 function fakeConnection(members: Member[]): PoolConnection {
   return {
-    execute: async (sql: string, params: unknown[]) => {
+    execute: (sql: string, params: unknown[]) => {
       const ids = (params as number[]).slice(2)
       if (/SELECT DISTINCT group_id/.test(sql)) {
         const groupIds = [...new Set(members.filter((m) => ids.includes(m.tableId)).map((m) => m.groupId))]
-        return [groupIds.map((group_id) => ({ group_id })), []]
+        return Promise.resolve([groupIds.map((group_id) => ({ group_id })), []])
       }
       const rows = members
         .filter((m) => ids.includes(m.groupId))
         .map((m) => ({ group_id: m.groupId, table_id: m.tableId, status: m.status }))
-      return [rows, []]
+      return Promise.resolve([rows, []])
     },
   } as unknown as PoolConnection
 }
