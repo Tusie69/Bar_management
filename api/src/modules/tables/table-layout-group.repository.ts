@@ -868,14 +868,32 @@ export async function resolveLayoutExpansion(
   )
   if (!groups.length) return { tableIds: requested, layoutGroupId: null }
 
-  const groupIds = groups.map((row) => Number(row.group_id))
-  const groupPlaceholders = groupIds.map(() => '?').join(',')
-  const [members] = await connection.execute<(RowDataPacket & { table_id: number })[]>(
-    `SELECT table_id FROM table_group_members
-     WHERE organization_id = ? AND venue_id = ? AND left_at IS NULL AND group_id IN (${groupPlaceholders})`,
-    [actor.organizationId, actor.venueId, ...groupIds],
+  const groupPlaceholders = groups.map(() => '?').join(',')
+  const [memberRows] = await connection.execute<(RowDataPacket & { group_id: number; table_id: number; status: string })[]>(
+    `SELECT m.group_id, m.table_id, dt.status
+     FROM table_group_members AS m
+     JOIN dining_tables AS dt ON dt.organization_id = m.organization_id
+       AND dt.venue_id = m.venue_id AND dt.id = m.table_id
+     WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL AND m.group_id IN (${groupPlaceholders})`,
+    [actor.organizationId, actor.venueId, ...groups.map((row) => Number(row.group_id))],
   )
-  const expanded = [...new Set([...requested, ...members.map((row) => Number(row.table_id))])]
+  // Hotfix 10/12/2026 (Walk-in A6 báo TABLE_NOT_FOUND): bàn đã bỏ khỏi sơ đồ (RETIRED, vd. A7) không
+  // còn là thành viên cụm, và cụm chỉ còn một bàn thì không còn là cụm — đúng như sơ đồ hiển thị
+  // (floor-projection). Nếu không, chọn A6 sẽ bị kéo thêm A7 rồi bị từ chối vì A7 không còn phục vụ.
+  const liveMembersByGroup = new Map<number, number[]>()
+  for (const row of memberRows) {
+    if (row.status === 'RETIRED') continue
+    const groupId = Number(row.group_id)
+    liveMembersByGroup.set(groupId, [...(liveMembersByGroup.get(groupId) ?? []), Number(row.table_id)])
+  }
+  for (const [groupId, tableIdsInGroup] of liveMembersByGroup) {
+    if (tableIdsInGroup.length < 2) liveMembersByGroup.delete(groupId)
+  }
+  if (!liveMembersByGroup.size) return { tableIds: requested, layoutGroupId: null }
+
+  const groupIds = [...liveMembersByGroup.keys()]
+  const members = [...liveMembersByGroup.values()].flat()
+  const expanded = [...new Set([...requested, ...members])]
     .sort((left, right) => left - right)
 
   // Exactly one cluster, and nothing outside it: the cluster owns this claim.

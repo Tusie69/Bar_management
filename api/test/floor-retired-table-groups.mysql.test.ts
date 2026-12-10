@@ -7,10 +7,11 @@
  * Bất biến được kiểm: mọi groupId trên bàn / claim / phiên đều có trong `groups`, và mọi bàn trong
  * một nhóm đều là bàn đang có trên sơ đồ.
  */
+import type { RowDataPacket } from 'mysql2/promise'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { databasePool } from '../src/database/pool.js'
-import { createAndAssignBooking } from '../src/modules/bookings/booking.repository.js'
+import { createAndAssignBooking, createWalkIn } from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
 import { getFloorProjection } from '../src/modules/tables/floor-projection.repository.js'
 import { createLayoutGroup } from '../src/modules/tables/table-layout-group.repository.js'
@@ -98,5 +99,18 @@ mysqlDescribe('Sơ đồ khi một bàn trong nhóm bị bỏ khỏi sơ đồ (
     // Text xuất vẫn có khách ở bàn còn lại.
     const text = formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
     expect(text).toMatch(/-A2( \(sofa\))?: Khach hai ban/)
+  })
+  it('Walk-in vào bàn còn lại của cụm có bàn RETIRED: nhận khách được, không báo TABLE_NOT_FOUND', async () => {
+    // Hotfix 10/12/2026: Walk-in A6 (cụm A6 + A7, A7 RETIRED) bị báo "Có bàn không tồn tại".
+    await createLayoutGroup(actor, { tableIds: [t2, t3] })
+    await retire(t3)
+    const { visitId } = await createWalkIn(actor, {
+      guestName: 'Hung', partySize: 5, businessDate, tableIds: [t2], capacityOverrideConfirmed: true,
+    })
+    const [rows] = await databasePool.execute<(RowDataPacket & { table_id: number; group_id: number | null })[]>(
+      `SELECT table_id, group_id FROM table_allocations WHERE visit_id = ? AND released_at IS NULL`, [visitId],
+    )
+    expect(rows.map((row) => [Number(row.table_id), row.group_id])).toEqual([[t2, null]])
+    await assertConsistent()
   })
 })
