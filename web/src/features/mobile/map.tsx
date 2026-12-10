@@ -150,10 +150,11 @@ export function MapScreen({
         }
       }
       for (const id of pick.preselected ?? []) ids.add(id)
+      for (const id of pick.allowIds ?? []) ids.add(id)
       for (const id of pick.exclude ?? []) ids.delete(id)
       return ids
     }
-    const ids = new Set(pick.only ?? [...m.model.freeIds, ...(pick.preselected ?? [])])
+    const ids = new Set(pick.only ?? [...m.model.freeIds, ...(pick.preselected ?? []), ...(pick.allowIds ?? [])])
     for (const id of pick.exclude ?? []) ids.delete(id)
     return ids
   }, [pick, isAssignPick, pickSnapshot, m.model.freeIds])
@@ -445,11 +446,7 @@ export function MapScreen({
                             <Menu className="size-[18px]" aria-hidden />
                             <MenuUnreadDot unread={m.unread} />
                           </button>
-                          <GuestCountCard
-                            businessDate={m.businessDate}
-                            onOpen={m.openCount}
-                            onEdit={m.openCountEdit}
-                          />
+                          <GuestCountCard businessDate={m.businessDate} onOpen={m.openCount} onEdit={m.openCountEdit} />
                         </div>
                         <div className="pointer-events-auto absolute top-1.5 right-1.5 flex origin-top-right scale-[var(--plan-ui-scale)] flex-col items-end gap-1.5">
                           <StatusLegend
@@ -926,7 +923,8 @@ export function TableSheet({
     // (bấm số phiên, 05/12/2026) mà bàn đã có khách của phiên kia thì khoá sẵn, kèm lý do, thay vì để
     // máy chủ từ chối sau khi bấm.
     const seatedOther = fs?.sessions?.find((s) => s.state === "seated" && s.sessionNo !== c.sessionNo)
-    if (seatedOther) info = `Bàn đang có khách của phiên ${seatedOther.sessionNo}. Nhả bàn phiên đó trước khi đón phiên này.`
+    if (seatedOther)
+      info = `Bàn đang có khách của phiên ${seatedOther.sessionNo}. Nhả bàn phiên đó trước khi đón phiên này.`
     actions = r
       ? [
           {

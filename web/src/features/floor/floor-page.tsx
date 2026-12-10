@@ -156,10 +156,8 @@ export function FloorPage() {
         }
       }
       // Allow booking's own retained tables on reassignment
-      if (ui.pick.preselected) {
-        for (const id of ui.pick.preselected) {
-          pickableSet.add(id)
-        }
+      for (const id of [...(ui.pick.preselected ?? []), ...(ui.pick.allowIds ?? [])]) {
+        pickableSet.add(id)
       }
       if (ui.pick.excludeIds) {
         for (const id of ui.pick.excludeIds) {
@@ -168,7 +166,7 @@ export function FloorPage() {
       }
       return pickableSet
     }
-    const set = new Set(model.freeIds)
+    const set = new Set([...model.freeIds, ...(ui.pick.allowIds ?? [])])
     ui.pick.excludeIds?.forEach((id) => set.delete(id))
     return set
   }, [ui.pick, model.freeIds, pickSnapshot])

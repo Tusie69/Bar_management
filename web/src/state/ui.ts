@@ -22,6 +22,8 @@ export interface PickRequest {
   /** Tables that cannot be chosen (e.g. the source of a move). */
   excludeIds?: number[]
   preselected?: number[]
+  /** Thêm các bàn này vào danh sách chạm được, không chọn sẵn (đổi bàn: bàn cũ vẫn chạm lại được để giữ). */
+  allowIds?: number[]
   /** Target booking context for reservation assignment. */
   targetDate?: BusinessDate
   targetTime?: string

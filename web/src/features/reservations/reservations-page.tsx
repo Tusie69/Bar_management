@@ -355,9 +355,9 @@ function ReservationList({
               targetTime: fmtTime(r.expectedAt),
               targetExpectedAt: r.expectedAt,
               targetParty: r.partySize,
-              preselected: r.tableIds,
+              allowIds: r.tableIds,
               title: `Phân bàn cho ${r.displayName} · ${r.partySize} khách`,
-              hint: `Booking ${fmtTime(r.expectedAt)}${r.businessDate !== today ? ` ngày ${fmtBusinessDate(r.businessDate, "short")}` : ""}. Chạm bàn khả dụng.`,
+              hint: `Booking ${fmtTime(r.expectedAt)}${r.businessDate !== today ? ` ngày ${fmtBusinessDate(r.businessDate, "short")}` : ""}. ${r.tableIds.length ? "Chạm bàn mới, bàn cũ tự nhả (chạm lại bàn cũ nếu muốn giữ)." : "Chạm bàn khả dụng."}`,
               multi: true,
               confirmLabel: "Phân bàn",
               onConfirm: async (ids) => {

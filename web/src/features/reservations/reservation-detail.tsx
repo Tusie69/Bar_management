@@ -168,14 +168,14 @@ function Detail({ r }: { r: ReservationView }) {
       targetTime: fmtTime(r.expectedAt),
       targetExpectedAt: r.expectedAt,
       targetParty: r.partySize,
-      preselected: r.tableIds,
+      ...(intent === "assign" ? { allowIds: r.tableIds } : { preselected: r.tableIds }),
       title:
         intent === "assign"
           ? `${r.tableIds.length ? "Đổi bàn" : "Phân bàn"} cho ${formatHonorificName(r.displayName, r.honorific)} · ${r.partySize} khách`
           : `Check-in ${formatHonorificName(r.displayName, r.honorific)} vào bàn`,
       hint:
         intent === "assign"
-          ? `Booking ${fmtTime(r.expectedAt)}${r.businessDate !== businessDateOf(now, shiftCutoff) ? ` ngày ${fmtBusinessDate(r.businessDate, "short")}` : ""}. Chạm bàn khả dụng.`
+          ? `Booking ${fmtTime(r.expectedAt)}${r.businessDate !== businessDateOf(now, shiftCutoff) ? ` ngày ${fmtBusinessDate(r.businessDate, "short")}` : ""}. ${r.tableIds.length ? "Chạm bàn mới, bàn cũ tự nhả (chạm lại bàn cũ nếu muốn giữ)." : "Chạm bàn khả dụng."}`
           : `Booking ${fmtTime(r.expectedAt)}. Chạm một hoặc nhiều bàn trống.`,
       multi: true,
       confirmLabel: intent === "assign" ? (r.tableIds.length ? "Đổi bàn" : "Phân bàn") : "Check-in",

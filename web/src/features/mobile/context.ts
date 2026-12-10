@@ -29,6 +29,8 @@ export interface TablePick {
   only?: number[]
   exclude?: number[]
   preselected?: number[]
+  /** Thêm các bàn này vào danh sách chạm được, không chọn sẵn (đổi bàn: bàn cũ vẫn chạm lại được để giữ). */
+  allowIds?: number[]
   targetDate?: BusinessDate
   targetTime?: string
   targetExpectedAt?: Date

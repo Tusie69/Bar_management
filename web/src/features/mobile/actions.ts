@@ -151,9 +151,11 @@ export function useHeldOrderActions(model: FloorModel) {
     const expected = reservation?.expectedAt ?? entry?.reservationExpectedAt
     return {
       title: `Đổi / Ghép bàn cho ${reservation?.displayName ?? entry!.displayName}`,
-      hint: `Chạm bàn khả dụng cho ${party} khách. Chạm lại để bỏ chọn.`,
+      hint: own.length
+        ? `Chạm một hoặc nhiều bàn mới cho ${party} khách, bàn cũ tự nhả. Muốn giữ bàn cũ thì chạm lại bàn đó.`
+        : `Chạm bàn khả dụng cho ${party} khách. Chạm lại để bỏ chọn.`,
       multi: true,
-      preselected: own,
+      allowIds: own,
       targetDate: reservation?.businessDate ?? entry!.businessDate,
       ...(expected ? { targetTime: fmtTime(expected), targetExpectedAt: expected } : {}),
       targetParty: party,
@@ -258,9 +260,11 @@ export function useMobileActions() {
     }
     m.startPick({
       title: `${r.tableIds.length ? "Đổi bàn" : "Xếp bàn"} cho ${r.displayName}`,
-      hint: `Chạm bàn khả dụng cho ${r.partySize} khách. Chạm lại để bỏ chọn.`,
+      hint: r.tableIds.length
+        ? `Chạm một hoặc nhiều bàn mới cho ${r.partySize} khách, bàn cũ tự nhả. Muốn giữ bàn cũ thì chạm lại bàn đó.`
+        : `Chạm bàn khả dụng cho ${r.partySize} khách. Chạm lại để bỏ chọn.`,
       multi: true,
-      preselected: r.tableIds,
+      allowIds: r.tableIds,
       targetDate: r.businessDate,
       targetTime: fmtTime(r.expectedAt),
       targetExpectedAt: r.expectedAt,
