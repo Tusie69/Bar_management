@@ -51,8 +51,19 @@ export interface LookupHistoryEntry {
   id: number
   /** Đọc từ cột `business_date` đã lưu, không tính lại từ giờ. */
   businessDate: string
-  /** Giờ hẹn với lượt đặt, giờ bắt đầu ngồi với lượt đến. ISO-8601 UTC. */
+  /** Giờ hẹn với lượt đặt, giờ VÀO quán (bắt đầu ngồi) với lượt đến. ISO-8601 UTC. */
   occurredAt: string
+  /**
+   * Yêu cầu 11/12: giờ RA quán của lượt đến (`visits.ended_at`), ISO-8601 UTC.
+   * `null` khi khách còn đang ngồi, và luôn `null` với lượt đặt.
+   */
+  leftAt: string | null
+  /**
+   * Vì sao lượt đến kết thúc: `GUEST_LEFT` = Lễ tân bấm khách về,
+   * `BUSINESS_DAY_END` = hệ thống tự đóng lúc hết ca (giờ ra không phải giờ
+   * khách thật sự về), `MERGED` = gộp vào lượt khác. `null` khi chưa kết thúc.
+   */
+  leftReason: 'GUEST_LEFT' | 'BUSINESS_DAY_END' | 'MERGED' | null
   tables: LookupTableView[]
 }
 
@@ -159,6 +170,34 @@ type LookupCriteria =
   | { kind: 'last3'; last3: string }
   | { kind: 'name'; pattern: string }
 
+/** Ngày kinh doanh `YYYY-MM-DD` có thật trên lịch, hoặc lỗi 422. */
+export function parseLookupDate(value: string): string {
+  const trimmed = value.trim()
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? new Date(`${trimmed}T00:00:00Z`) : null
+  if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trimmed) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Ngày tra cứu phải có dạng YYYY-MM-DD.')
+  }
+  return trimmed
+}
+
+/**
+ * Yêu cầu 11/12: tra theo NGÀY — khách có lượt đến hoặc lượt đặt trong ngày
+ * kinh doanh đó, đọc từ cột `business_date` đã lưu. Lượt đến chỉ lọc theo venue
+ * đang đăng nhập, giống lịch sử chi tiết.
+ */
+function dateSql(businessDate: string | null, actor: AuthenticatedActor): { sql: string; parameters: (string | number)[] } {
+  if (businessDate === null) return { sql: '', parameters: [] }
+  return {
+    sql: ` AND (EXISTS (SELECT 1 FROM visits AS dv
+        WHERE dv.organization_id = c.organization_id AND dv.venue_id = ? AND dv.customer_id = c.id
+          AND dv.business_date = ? AND (dv.end_reason IS NULL OR dv.end_reason <> 'ENTRY_ERROR'))
+      OR EXISTS (SELECT 1 FROM reservations AS dr
+        WHERE dr.organization_id = c.organization_id AND dr.venue_id = ? AND dr.customer_id = c.id
+          AND dr.business_date = ?))`,
+    parameters: [actor.venueId, businessDate, actor.venueId, businessDate],
+  }
+}
+
 /**
  * Từ khoá -> đường tra cứu.
  *
@@ -186,7 +225,8 @@ export function parseLookupQuery(query: string): LookupCriteria {
   return { kind: 'name', pattern: `%${normalized}%` }
 }
 
-function criteriaSql(criteria: LookupCriteria): { sql: string; parameters: (string | Buffer)[] } {
+function criteriaSql(criteria: LookupCriteria | null): { sql: string; parameters: (string | Buffer)[] } {
+  if (criteria === null) return { sql: '1 = 1', parameters: [] }
   if (criteria.kind === 'phone') return { sql: 'c.phone_hmac = ?', parameters: [criteria.hmac] }
   if (criteria.kind === 'last3') return { sql: 'c.phone_last3 = ?', parameters: [criteria.last3] }
   return { sql: `COALESCE(c.name_search, '') LIKE ?`, parameters: [criteria.pattern] }
@@ -246,18 +286,24 @@ function disclosedCustomerIds(rows: readonly LookupRow[]): number[] {
 }
 
 /**
- * API 1: tìm khách theo tên không dấu, theo 3 số cuối, hoặc theo số đầy đủ.
+ * API 1: tìm khách theo tên không dấu, theo 3 số cuối, hoặc theo số đầy đủ,
+ * và/hoặc theo ngày kinh doanh khách tới/đặt (yêu cầu 11/12).
  *
- * Không có tham số ngày: kết quả gồm khách của MỌI ngày. Phân trang theo
+ * Không có ngày: kết quả gồm khách của MỌI ngày. Cần ít nhất một trong hai
+ * (từ khoá hoặc ngày) — không có đường xuất toàn bộ danh bạ. Phân trang theo
  * `page`, mỗi trang `LOOKUP_PAGE_SIZE` dòng.
  */
 export async function lookupCustomers(
   actor: AuthenticatedActor,
   query: string,
   page = 1,
+  date?: string,
 ): Promise<LookupSearchResult> {
-  const criteria = parseLookupQuery(query)
-  const filter = criteriaSql(criteria)
+  const businessDate = date === undefined || date.trim() === '' ? null : parseLookupDate(date)
+  const criteria = businessDate !== null && query.trim() === '' ? null : parseLookupQuery(query)
+  const textFilter = criteriaSql(criteria)
+  const byDate = dateSql(businessDate, actor)
+  const filter = { sql: `${textFilter.sql}${byDate.sql}`, parameters: [...textFilter.parameters, ...byDate.parameters] }
   const offset = (page - 1) * LOOKUP_PAGE_SIZE
   const keys = phoneKeyRing()
   const connection = await databasePool.getConnection()
@@ -310,6 +356,8 @@ interface VisitHistoryRow extends RowDataPacket {
   id: number
   business_date: Date | string
   started_at: Date | string
+  ended_at: Date | string | null
+  end_reason: string | null
   table_codes: string | null
   table_ids: string | null
 }
@@ -333,6 +381,10 @@ function toTables(ids: string | null, codes: string | null): LookupTableView[] {
     if (Number.isSafeInteger(id) && id > 0 && code) tables.push({ id, code })
   }
   return tables
+}
+
+function leftReason(value: string | null): LookupHistoryEntry['leftReason'] {
+  return value === 'GUEST_LEFT' || value === 'BUSINESS_DAY_END' || value === 'MERGED' ? value : null
 }
 
 /**
@@ -375,14 +427,14 @@ export async function getCustomerLookupHistory(
       [actor.organizationId, actor.venueId, customerId],
     )
     const [visitRows] = await connection.execute<VisitHistoryRow[]>(
-      `SELECT v.id, v.business_date, v.started_at,
+      `SELECT v.id, v.business_date, v.started_at, v.ended_at, v.end_reason,
          GROUP_CONCAT(DISTINCT a.table_id ORDER BY a.table_id) AS table_ids,
          GROUP_CONCAT(t.code ORDER BY a.table_id) AS table_codes
        FROM visits AS v
        LEFT JOIN table_allocations AS a ON a.venue_id = v.venue_id AND a.visit_id = v.id AND a.kind = 'USAGE'
        LEFT JOIN dining_tables AS t ON t.venue_id = a.venue_id AND t.id = a.table_id
        WHERE v.organization_id = ? AND v.venue_id = ? AND v.customer_id = ? AND ${countableVisit}
-       GROUP BY v.id, v.business_date, v.started_at
+       GROUP BY v.id, v.business_date, v.started_at, v.ended_at, v.end_reason
        ORDER BY v.started_at DESC, v.id DESC
        LIMIT ${HISTORY_LIMIT}`,
       [actor.organizationId, actor.venueId, customerId],
@@ -397,6 +449,8 @@ export async function getCustomerLookupHistory(
         id: Number(entry.id),
         businessDate: dateOnly(entry.business_date),
         occurredAt: isoDateTime(entry.expected_at),
+        leftAt: null,
+        leftReason: null,
         tables: toTables(entry.table_ids, entry.table_codes),
       })),
       ...visitRows.map((entry) => ({
@@ -404,6 +458,8 @@ export async function getCustomerLookupHistory(
         id: Number(entry.id),
         businessDate: dateOnly(entry.business_date),
         occurredAt: isoDateTime(entry.started_at),
+        leftAt: entry.ended_at === null ? null : isoDateTime(entry.ended_at),
+        leftReason: leftReason(entry.end_reason),
         tables: toTables(entry.table_ids, entry.table_codes),
       })),
     ].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt) || right.id - left.id)

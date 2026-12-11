@@ -1565,11 +1565,11 @@ export class MockGamApi implements GamApi, DemoControls {
    * nhận một bộ dữ liệu mà bản thật từ chối: 3 số cuối, đủ 10 số bắt đầu bằng
    * 0, hoặc tên từ 2 ký tự. Trang cố định 20 dòng.
    */
-  async lookupCustomers(query: string, page = 1): Promise<LookupCustomersResult> {
+  async lookupCustomers(query: string, page = 1, date: BusinessDate | null = null): Promise<LookupCustomersResult> {
     await this.latency("q")
     this.require("customer.directory.lookup")
     const q = query.trim()
-    if (!q) throw new ApiError(422, "VALIDATION_FAILED", "Cần nhập tên hoặc số điện thoại để tra cứu.")
+    if (!q && !date) throw new ApiError(422, "VALIDATION_FAILED", "Cần nhập tên hoặc số điện thoại để tra cứu.")
     const digits = q.replace(/[\s().-]/g, "")
     const byLast3 = /^\d{3}$/.test(digits)
     const byFullPhone = /^0\d{9}$/.test(digits)
@@ -1577,15 +1577,16 @@ export class MockGamApi implements GamApi, DemoControls {
       throw new ApiError(422, "VALIDATION_FAILED", "Số điện thoại phải là 3 số cuối hoặc đủ 10 số bắt đầu bằng 0.")
     }
     const folded = foldVietnamese(q)
-    if (!byLast3 && !byFullPhone && folded.length < 2) {
+    if (q && !byLast3 && !byFullPhone && folded.length < 2) {
       throw new ApiError(422, "VALIDATION_FAILED", "Từ khoá tra cứu theo tên cần ít nhất 2 ký tự.")
     }
     const e164 = byFullPhone ? `+84${digits.slice(1)}` : null
     const matched = [...this.db.customers.values()]
       .filter((c) => c.status === "ACTIVE")
       .filter((c) =>
-        byLast3 ? c.phoneLast3 === digits : byFullPhone ? c.phoneE164 === e164 : !!c.nameSearch?.includes(folded),
+        !q ? true : byLast3 ? c.phoneLast3 === digits : byFullPhone ? c.phoneE164 === e164 : !!c.nameSearch?.includes(folded),
       )
+      .filter((c) => !date || lookupHistory(this.db, c.id).some((entry) => entry.businessDate === date))
       .map((c) => lookupCustomer(this.db, c))
       .sort((a, b) => (b.lastVisitAt?.getTime() ?? 0) - (a.lastVisitAt?.getTime() ?? 0) || b.id - a.id)
     const pageSize = 20

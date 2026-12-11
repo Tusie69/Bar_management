@@ -1,6 +1,10 @@
 /**
  * BF-01 — turning a named booking that has a phone into a phone-only booking.
  *
+ * Yêu cầu 11/12/2026: booking có tên + SĐT nay CÓ hồ sơ khách (tên điền vào hồ
+ * sơ theo SĐT nếu hồ sơ chưa có tên). Bỏ tên trên booking thì booking hiển thị
+ * tên của hồ sơ theo SĐT, như mọi booking chỉ-SĐT của khách đã biết tên.
+ *
  * Reproduced in the 07/11 backend review and re-verified on develop: a named
  * booking with a phone stores `customer_id = NULL` and the name in
  * `contact_name`. Clearing the name while omitting `phoneNumber` left both NULL
@@ -75,11 +79,11 @@ mysqlDescribe('BF-01 named booking to phone-only update', () => {
   beforeEach(resetFixture)
   afterAll(clearFixture)
 
-  it('stores a named booking with a phone as contact_name without a Customer', async () => {
+  it('stores a named booking with a phone as contact_name and links the phone Customer', async () => {
     const booked = await createBooking(actor, input({ guestName: 'Named guest', phoneNumber }), now)
     const row = await contactRow(booked.id)
     expect(row.contact_name).toBe('Named guest')
-    expect(row.customer_id).toBeNull()
+    expect(row.customer_id).not.toBeNull()
     expect(row.phone_hmac).not.toBeNull()
   })
 
@@ -97,8 +101,9 @@ mysqlDescribe('BF-01 named booking to phone-only update', () => {
     expect(row.phone_hmac).not.toBeNull()
 
     const view = await getBookingById(actor, booked.id)
-    // No name anywhere, so the API reports the booking as having no guest name.
-    expect(view.hasGuestName).toBe(false)
+    // The phone's Customer profile kept the name it learned from this booking.
+    expect(view.hasGuestName).toBe(true)
+    expect(view.guestName).toBe('Named guest')
     expect(view.phoneLast3).toBe(phoneNumber.slice(-3))
     // Nothing decrypted or leaked into the response.
     expect(JSON.stringify(view)).not.toContain(phoneNumber)
@@ -145,7 +150,7 @@ mysqlDescribe('BF-01 named booking to phone-only update', () => {
     }), now))).toBe('VERSION_CONFLICT')
     const row = await contactRow(booked.id)
     expect(row.contact_name).toBe('Named guest')
-    expect(row.customer_id).toBeNull()
+    expect(row.customer_id).not.toBeNull()
   })
 
   it('returns 200 over HTTP where it used to return 500', async () => {
@@ -161,7 +166,7 @@ mysqlDescribe('BF-01 named booking to phone-only update', () => {
       .send({ version: booking.version, guestName: '', ...input() })
     expect(cleared.status).toBe(200)
     const view = (cleared.body as { booking: { hasGuestName: boolean; phoneLast3: string } }).booking
-    expect(view.hasGuestName).toBe(false)
+    expect(view.hasGuestName).toBe(true)
     expect(view.phoneLast3).toBe(phoneNumber.slice(-3))
     expect(JSON.stringify(cleared.body)).not.toContain(phoneNumber)
   })

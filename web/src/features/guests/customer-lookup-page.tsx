@@ -11,9 +11,12 @@
  *    ký "ai đã xem số của ai" ở server. Một màn tự làm mới mỗi 30 giây sẽ biến
  *    nhật ký đó thành nhiễu và vô hiệu hoá chính cơ chế bảo vệ. Xem
  *    `useCustomerLookup`.
- * 3. Không tra khi chưa có từ khoá. Backend trả 422 cho query rỗng — cố ý, để
- *    không có đường xuất toàn bộ danh bạ — nên màn này hiện hướng dẫn thay vì
- *    gọi API.
+ * 3. Không tra khi chưa có từ khoá hoặc ngày. Backend trả 422 khi thiếu cả
+ *    hai — cố ý, để không có đường xuất toàn bộ danh bạ — nên màn này hiện
+ *    hướng dẫn thay vì gọi API.
+ *
+ * Yêu cầu 11/12/2026: tra được theo NGÀY khách tới/đặt, và lịch sử hiện cả giờ
+ * VÀO lẫn giờ RA quán của từng lượt đến.
  *
  * SĐT hiện ở đây là SỐ ĐẦY ĐỦ. Đó là điểm của NA-52, nhưng nó cũng là lý do
  * màn có một dòng nhắc ngay dưới ô tìm kiếm: người dùng cần biết rằng mỗi lần
@@ -26,6 +29,7 @@ import {
   ChevronRight,
   Clock3,
   History,
+  LogOut,
   Phone,
   Repeat2,
   Search,
@@ -44,7 +48,7 @@ import type { LookupCustomer, LookupHistoryEntry } from "@/domain/models"
 import { formatNationalPhone } from "@/domain/phone-shape"
 import { useCustomerLookup, useCustomerLookupHistory } from "@/hooks/use-data"
 import { useMediaQuery } from "@/hooks/use-media"
-import { fmtBusinessDate, fmtDayMonth, fmtTime, venueDateString } from "@/lib/time"
+import { type BusinessDate, fmtBusinessDate, fmtDayMonth, fmtTime, venueDateString } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { ApiError } from "@/services/contracts"
 import { useCan } from "@/state/session"
@@ -106,18 +110,20 @@ export default function CustomerLookupPage({ initialQuery = "" }: { initialQuery
 
 function LookupContent({ initialQuery }: { initialQuery: string }) {
   const [typed, setTyped] = useState(initialQuery)
+  const [date, setDate] = useState<BusinessDate | null>(null)
   const [page, setPage] = useState(1)
   const [picked, setPicked] = useState<number | null>(null)
   const query = useDebounced(typed)
   const wide = useMediaQuery("(min-width: 1024px)")
-  const list = useCustomerLookup(query, page)
+  const list = useCustomerLookup(query, page, date)
 
-  // Đổi từ khoá thì về trang 1 và bỏ khách đang chọn: giữ lại sẽ hiện lịch sử
-  // của một người không còn trong danh sách bên cạnh. Chỉnh trong lúc render
-  // thay vì trong một effect, nên không có một lần vẽ trung gian với trang cũ.
-  const [appliedQuery, setAppliedQuery] = useState(query)
-  if (appliedQuery !== query) {
-    setAppliedQuery(query)
+  // Đổi từ khoá hoặc ngày thì về trang 1 và bỏ khách đang chọn: giữ lại sẽ hiện
+  // lịch sử của một người không còn trong danh sách bên cạnh. Chỉnh trong lúc
+  // render thay vì trong một effect, nên không có một lần vẽ trung gian.
+  const filterKey = `${query}|${date ?? ""}`
+  const [appliedFilter, setAppliedFilter] = useState(filterKey)
+  if (appliedFilter !== filterKey) {
+    setAppliedFilter(filterKey)
     setPage(1)
     setPicked(null)
   }
@@ -164,6 +170,21 @@ function LookupContent({ initialQuery }: { initialQuery: string }) {
                 </Button>
               ) : null}
             </div>
+            <div className="flex items-center gap-2">
+              <CalendarClock className="size-4 shrink-0 text-subtle" aria-hidden />
+              <Input
+                type="date"
+                value={date ?? ""}
+                onChange={(event) => setDate(event.target.value ? (event.target.value as BusinessDate) : null)}
+                className="h-10 flex-1"
+                aria-label="Lọc khách theo ngày tới hoặc đặt bàn"
+              />
+              {date ? (
+                <Button variant="ghost" size="icon-sm" aria-label="Bỏ lọc ngày" onClick={() => setDate(null)}>
+                  <X />
+                </Button>
+              ) : null}
+            </div>
             <p className="flex items-start gap-1.5 text-xs text-subtle">
               <ShieldAlert className="mt-px size-3.5 shrink-0" aria-hidden />
               <span>Hiện số điện thoại đầy đủ. Mỗi lần tra cứu đều được ghi vào nhật ký.</span>
@@ -173,6 +194,7 @@ function LookupContent({ initialQuery }: { initialQuery: string }) {
           <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto">
             <ResultList
               query={query}
+              date={date}
               typed={typed}
               list={list}
               items={items}
@@ -216,6 +238,7 @@ function BackToFloor() {
 
 function ResultList({
   query,
+  date,
   typed,
   list,
   items,
@@ -223,16 +246,18 @@ function ResultList({
   onPick,
 }: {
   query: string
+  date: BusinessDate | null
   typed: string
   list: ReturnType<typeof useCustomerLookup>
   items: LookupCustomer[]
   selected: number | null
   onPick: (id: number) => void
 }) {
-  if (query === "") {
+  if (query === "" && date === null) {
     return (
-      <EmptyState icon={<Search />} title="Nhập từ khoá để tra cứu">
-        Tên không cần dấu, hoặc 3 số cuối, hoặc cả 10 số điện thoại. Tra được khách của mọi ngày trước đó.
+      <EmptyState icon={<Search />} title="Nhập từ khoá hoặc chọn ngày để tra cứu">
+        Tên không cần dấu, hoặc 3 số cuối, hoặc cả 10 số điện thoại. Chọn ngày để xem khách đã tới hoặc đặt
+        bàn trong ngày đó.
       </EmptyState>
     )
   }
@@ -257,7 +282,7 @@ function ResultList({
   if (items.length === 0) {
     return (
       <EmptyState icon={<Users />} title="Không tìm thấy khách">
-        Thử 3 số cuối, hoặc viết tên không dấu.
+        {query === "" ? "Không có khách nào tới hoặc đặt bàn trong ngày này." : "Thử 3 số cuối, hoặc viết tên không dấu."}
       </EmptyState>
     )
   }
@@ -449,9 +474,12 @@ function HistoryRow({ entry }: { entry: LookupHistoryEntry }) {
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
       <DateBlock businessDate={entry.businessDate} />
       <span className="min-w-0 flex-1">
-        <span className="tnum block text-sm">
-          {booking ? "Hẹn " : "Vào "}
-          {fmtTime(entry.occurredAt)}
+        <span className="tnum flex flex-wrap items-center gap-x-3 text-sm">
+          <span>
+            {booking ? "Hẹn " : "Vào "}
+            {fmtTime(entry.occurredAt)}
+          </span>
+          {booking ? null : <LeftTime entry={entry} />}
         </span>
         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           {entry.tables.length > 0 ? (
@@ -463,6 +491,28 @@ function HistoryRow({ entry }: { entry: LookupHistoryEntry }) {
       </span>
       <KindChip booking={booking} />
     </li>
+  )
+}
+
+/**
+ * Giờ RA quán của một lượt đến. Lượt hệ thống tự đóng lúc hết ca được ghi rõ,
+ * vì giờ đó là giờ đóng ca chứ không phải giờ khách thật sự về.
+ */
+function LeftTime({ entry }: { entry: LookupHistoryEntry }) {
+  if (!entry.leftAt) {
+    return <span className="text-xs font-medium text-primary">Đang ngồi</span>
+  }
+  const leftDay = venueDateString(entry.leftAt)
+  const sameDay = leftDay === venueDateString(entry.occurredAt)
+  return (
+    <span className="inline-flex items-center gap-1 text-muted-foreground">
+      <LogOut className="size-3.5 text-subtle" aria-hidden />
+      Ra {fmtTime(entry.leftAt)}
+      {sameDay ? null : <span className="text-xs text-subtle">({fmtDayMonth(leftDay)})</span>}
+      {entry.leftReason === "BUSINESS_DAY_END" ? (
+        <span className="text-xs text-subtle">· tự đóng cuối ca</span>
+      ) : null}
+    </span>
   )
 }
 

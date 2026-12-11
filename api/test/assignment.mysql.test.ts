@@ -344,7 +344,8 @@ mysqlDescribe('booking table assignment MySQL integration', () => {
       `SELECT v.contact_name, c.display_name, c.phone_ciphertext, c.phone_last3
        FROM visits v JOIN customers c ON c.id = v.customer_id WHERE v.id = ?`, [created.visitId],
     )
-    expect(rows[0]).toMatchObject({ contact_name: null, display_name: 'Phone Walk-in', phone_last3: '321' })
+    // Yêu cầu 11/12: lượt giữ tên Lễ tân gõ, hồ sơ theo SĐT mang cùng tên.
+    expect(rows[0]).toMatchObject({ contact_name: 'Phone Walk-in', display_name: 'Phone Walk-in', phone_last3: '321' })
     expect(rows[0]?.phone_ciphertext).toBeInstanceOf(Buffer)
     expect(rows[0]?.phone_ciphertext.toString('utf8')).not.toContain('987654321')
     const [audits] = await databasePool.execute<RowDataPacket[]>("SELECT * FROM operation_log WHERE action = 'WALK_IN_CREATED'")

@@ -1,7 +1,7 @@
 /**
  * NA-52: hai endpoint tra cứu khách của Lễ tân.
  *
- * `GET /api/v1/le-tan/khach-hang?q=&page=`      -> tìm kiếm, phân trang
+ * `GET /api/v1/le-tan/khach-hang?q=&ngay=&page=` -> tìm theo tên/SĐT và/hoặc ngày, phân trang
  * `GET /api/v1/le-tan/khach-hang/:id/lich-su`   -> toàn bộ lịch sử đặt/đến
  *
  * Ba chốt chặn, cả ba ở backend:
@@ -73,7 +73,14 @@ receptionistCustomerLookupRouter.get('/khach-hang', ...guards, async (request, r
   if (query !== undefined && typeof query !== 'string') {
     throw new AppError(422, 'VALIDATION_FAILED', 'Từ khoá tra cứu không hợp lệ.')
   }
-  response.json(await lookupCustomers(requireAuthenticatedActor(request), query ?? '', parsePage(request.query.page)))
+  // Yêu cầu 11/12: `ngay` = ngày kinh doanh khách tới/đặt, YYYY-MM-DD.
+  const date = request.query.ngay
+  if (date !== undefined && typeof date !== 'string') {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Ngày tra cứu không hợp lệ.')
+  }
+  response.json(await lookupCustomers(
+    requireAuthenticatedActor(request), query ?? '', parsePage(request.query.page), date,
+  ))
 })
 
 receptionistCustomerLookupRouter.get('/khach-hang/:id/lich-su', ...guards, async (request, response) => {

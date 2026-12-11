@@ -41,7 +41,8 @@ const OTHER_PHONE = '0912345111'
 /** Allowlist response. Đổi bốn hằng này là đổi hợp đồng dữ liệu của NA-52. */
 const SEARCH_KEYS = ['page', 'pageSize', 'total', 'hasMore', 'items'].sort()
 const CUSTOMER_KEYS = ['id', 'name', 'phoneNumber', 'visitCount', 'lastReservationAt', 'lastVisitAt'].sort()
-const HISTORY_KEYS = ['kind', 'id', 'businessDate', 'occurredAt', 'tables'].sort()
+// Yêu cầu 11/12: thêm giờ ra quán (`leftAt`) và lý do ra (`leftReason`).
+const HISTORY_KEYS = ['kind', 'id', 'businessDate', 'occurredAt', 'leftAt', 'leftReason', 'tables'].sort()
 const TABLE_KEYS = ['id', 'code'].sort()
 
 interface CustomerItem {

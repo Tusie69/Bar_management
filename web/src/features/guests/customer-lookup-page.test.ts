@@ -109,8 +109,9 @@ describe("quyền truy cập", () => {
 describe("từ khoá rỗng", () => {
   it("hiện hướng dẫn và không bao giờ gửi một query rỗng tới server", () => {
     const html = render()
-    expect(html).toContain("Nhập từ khoá để tra cứu")
-    expect(html).toContain("mọi ngày trước đó")
+    expect(html).toContain("Nhập từ khoá hoặc chọn ngày để tra cứu")
+    // Yêu cầu 11/12: có ô lọc theo ngày khách tới/đặt.
+    expect(html).toContain("Lọc khách theo ngày tới hoặc đặt bàn")
     // Hook vẫn được gọi (nó là hook), nhưng luôn với query rỗng — và chính hook
     // tự tắt `enabled` cho trường hợp đó. Điều test giữ ở đây là màn không tự
     // thay một từ khoá mặc định nào vào.
@@ -216,6 +217,8 @@ describe("lịch sử một khách", () => {
             id: 1033,
             businessDate: "2026-11-28",
             occurredAt: new Date("2026-11-28T13:30:00.000Z"),
+            leftAt: null,
+            leftReason: null,
             tables: [],
           },
           {
@@ -223,6 +226,8 @@ describe("lịch sử một khách", () => {
             id: 1050,
             businessDate: "2026-11-25",
             occurredAt: new Date("2026-11-25T13:30:00.000Z"),
+            leftAt: new Date("2026-11-25T17:05:00.000Z"),
+            leftReason: "GUEST_LEFT",
             tables: [{ id: 2, code: "A6" }],
           },
         ],
@@ -240,6 +245,51 @@ describe("lịch sử một khách", () => {
     expect(html).toContain("Chưa ghi bàn")
     // Và nói rõ nghiệp vụ, vì đây là chỗ dễ hiểu sai nhất của màn.
     expect(html).toContain("chưa nhận bàn không được tính là đã đến")
+  })
+
+  it("hiện giờ VÀO và giờ RA của lượt đến, kể cả khi khách về sau nửa đêm", () => {
+    mockState.history = {
+      data: {
+        customer: tung,
+        history: [
+          {
+            kind: "VISIT",
+            id: 1051,
+            businessDate: "2026-11-26",
+            occurredAt: new Date("2026-11-26T13:00:00.000Z"),
+            leftAt: null,
+            leftReason: null,
+            tables: [],
+          },
+          {
+            kind: "VISIT",
+            id: 1050,
+            businessDate: "2026-11-25",
+            occurredAt: new Date("2026-11-25T13:30:00.000Z"),
+            leftAt: new Date("2026-11-25T17:05:00.000Z"),
+            leftReason: "GUEST_LEFT",
+            tables: [],
+          },
+          {
+            kind: "VISIT",
+            id: 1049,
+            businessDate: "2026-11-24",
+            occurredAt: new Date("2026-11-24T13:30:00.000Z"),
+            leftAt: new Date("2026-11-24T22:00:00.000Z"),
+            leftReason: "BUSINESS_DAY_END",
+            tables: [],
+          },
+        ],
+      },
+      error: null,
+    }
+    const html = render("tung")
+    // 20:30 vào, 00:05 hôm sau ra (giờ Việt Nam).
+    expect(html).toContain("20:30")
+    expect(html).toContain("00:05")
+    expect(html).toContain("(26/11)")
+    expect(html).toContain("Đang ngồi")
+    expect(html).toContain("tự đóng cuối ca")
   })
 
   it("mở lịch sử của khách đầu danh sách trên màn rộng, không bắt bấm thêm", () => {
@@ -278,6 +328,8 @@ describe("phạm vi dữ liệu", () => {
             id: 1050,
             businessDate: "2026-11-25",
             occurredAt: new Date("2026-11-25T13:30:00.000Z"),
+            leftAt: new Date("2026-11-25T17:05:00.000Z"),
+            leftReason: "GUEST_LEFT",
             tables: [{ id: 2, code: "A6" }],
           },
         ],

@@ -674,9 +674,9 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
      * KHÔNG được gọi lại chỉ để làm mới giao diện: đừng đặt `refetchInterval`
      * hay `refetchOnWindowFocus` cho hai hook đọc hai hàm này.
      */
-    lookupCustomers: (query, page = 1) =>
+    lookupCustomers: (query, page = 1, date = null) =>
       client.get<LookupCustomersResult>(
-        `/le-tan/khach-hang?q=${encodeURIComponent(query.trim())}&page=${page}`,
+        `/le-tan/khach-hang?q=${encodeURIComponent(query.trim())}${date ? `&ngay=${encodeURIComponent(date)}` : ""}&page=${page}`,
         { reviver: revive },
       ),
     getCustomerLookupHistory: (id) =>

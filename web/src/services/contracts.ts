@@ -601,7 +601,7 @@ export interface GamApi {
    * Chỉ dùng được ở cổng Lễ tân và cổng Quản trị, với quyền
    * `customer.directory.lookup`. Các vai khác nhận 403 từ backend.
    */
-  lookupCustomers(query: string, page?: number): Promise<LookupCustomersResult>
+  lookupCustomers(query: string, page?: number, date?: BusinessDate | null): Promise<LookupCustomersResult>
   /** NA-52: toàn bộ lịch sử đặt bàn và đến quán của một khách, mọi ngày. */
   getCustomerLookupHistory(id: number): Promise<LookupHistoryResult>
   listOperations(limit: number): Promise<OperationView[]>
@@ -763,7 +763,7 @@ export const REST_ENDPOINTS = {
   cancelWaitlist: "POST /waitlist/:id/cancel",
   revealPhone: "POST /bookings/:id/phone:reveal",
   revealCustomerPhone: "POST /customers/:id/phone:reveal",
-  letanCustomerLookup: "GET /le-tan/khach-hang?q=<tên hoặc số>&page=1",
+  letanCustomerLookup: "GET /le-tan/khach-hang?q=<tên hoặc số>&ngay=<YYYY-MM-DD>&page=1",
   letanCustomerHistory: "GET /le-tan/khach-hang/:id/lich-su",
   undoState: "GET /operations/undo-state",
   undo: "POST /operations/undo",

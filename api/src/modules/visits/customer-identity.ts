@@ -1,0 +1,166 @@
+/**
+ * Yêu cầu 11/12/2026: Lễ tân nhập thông tin gì của khách (chỉ tên, chỉ SĐT,
+ * hay cả hai) thì đều phải thành một hồ sơ khách tra cứu lại được.
+ *
+ * Trước đó mỗi luồng tự quyết định riêng và để sót ba trường hợp:
+ *   - đặt bàn có tên + SĐT  -> không tạo hồ sơ (chỉ lưu `contact_name`);
+ *   - đặt bàn chỉ có tên    -> không tạo hồ sơ;
+ *   - walk-in / chờ chỉ tên -> không tạo hồ sơ.
+ * Hàm này là quy tắc chung cho đặt bàn, walk-in và danh sách chờ.
+ *
+ * Quy tắc:
+ * 1. Có SĐT: SĐT là khoá nhận dạng (HMAC, unique theo tổ chức). Dùng lại hồ sơ
+ *    sẵn có; hồ sơ đã gộp thì đi theo hồ sơ đích. Hồ sơ chưa có tên thì điền
+ *    tên vừa nhập. Hồ sơ đã có tên thì KHÔNG ghi đè: tên trên từng booking/lượt
+ *    vẫn nằm ở `contact_name` và các màn hình ưu tiên cột đó (BF-02).
+ * 2. Chỉ có tên: không có khoá nhận dạng tin cậy (hai "Anh Nam" có thể là hai
+ *    người), nên tạo một hồ sơ chỉ có tên. Trùng lặp được Quản trị gộp ở màn
+ *    Khách hàng như với mọi hồ sơ khác.
+ * 3. Không có gì: trả `null`.
+ */
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+
+import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
+import { AppError } from '../../errors/app-error.js'
+import { normalizeSearchText } from '../../lib/search-text.js'
+import type { ProtectedPhone } from '../bookings/phone-security.js'
+
+/** Tên mặc định của walk-in không tên: không phải thông tin Lễ tân nhập. */
+export const DEFAULT_WALK_IN_NAME = 'Khách Walk-in'
+
+/** Số bước tối đa khi đi theo chuỗi hồ sơ đã gộp, chặn vòng lặp dữ liệu hỏng. */
+const MAX_MERGE_HOPS = 5
+
+interface CustomerRow extends RowDataPacket {
+  id: number
+  status: 'ACTIVE' | 'MERGED' | 'ANONYMIZED'
+  merged_into_customer_id: number | null
+  display_name: string | null
+  phone_hmac: Buffer | null
+}
+
+/** Tên Lễ tân thật sự nhập; rỗng hoặc tên mặc định của walk-in thì là không có. */
+export function enteredGuestName(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? ''
+  if (trimmed === '' || trimmed === DEFAULT_WALK_IN_NAME) return null
+  return trimmed.slice(0, 120)
+}
+
+async function lockCustomer(connection: PoolConnection, actor: AuthenticatedActor, id: number): Promise<CustomerRow | null> {
+  const [rows] = await connection.execute<CustomerRow[]>(
+    `SELECT id, status, merged_into_customer_id, display_name, phone_hmac FROM customers
+     WHERE organization_id = ? AND id = ? FOR UPDATE`,
+    [actor.organizationId, id],
+  )
+  return rows[0] ?? null
+}
+
+/** Đi theo `merged_into_customer_id` tới hồ sơ ACTIVE; không tới được thì lỗi rõ ràng. */
+async function followMerges(connection: PoolConnection, actor: AuthenticatedActor, start: CustomerRow): Promise<CustomerRow> {
+  let current: CustomerRow | null = start
+  for (let hop = 0; current && hop <= MAX_MERGE_HOPS; hop += 1) {
+    if (current.status === 'ACTIVE') return current
+    if (current.status !== 'MERGED' || current.merged_into_customer_id === null) break
+    current = await lockCustomer(connection, actor, Number(current.merged_into_customer_id))
+  }
+  throw new AppError(409, 'CUSTOMER_IDENTITY_UNAVAILABLE', 'Danh tính khách theo số điện thoại không còn hoạt động.')
+}
+
+async function fillMissingName(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  customer: CustomerRow,
+  name: string | null,
+): Promise<void> {
+  if (!name || customer.display_name !== null) return
+  await connection.execute(
+    `UPDATE customers SET display_name = ?, name_search = ?, updated_at = UTC_TIMESTAMP(3), version = version + 1
+     WHERE organization_id = ? AND id = ? AND display_name IS NULL`,
+    [name, normalizeSearchText(name), actor.organizationId, customer.id],
+  )
+}
+
+export interface CustomerIdentityInput {
+  /** Tên Lễ tân nhập (chưa lọc). */
+  name?: string | null | undefined
+  /** SĐT đã mã hoá; `null` khi không có. */
+  phone?: ProtectedPhone | null | undefined
+}
+
+/**
+ * Trả id hồ sơ khách cho thông tin vừa nhập, tạo mới khi cần. Chạy trong
+ * transaction của luồng gọi và khoá dòng `customers` liên quan.
+ */
+export async function resolveCustomerIdentity(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  input: CustomerIdentityInput,
+): Promise<number | null> {
+  const name = enteredGuestName(input.name)
+  const phone = input.phone ?? null
+  if (phone) {
+    // Upsert theo `uq_customers_org_phone`: hai máy lễ tân nhập cùng số một lúc
+    // vẫn chỉ ra một hồ sơ.
+    const [upsert] = await connection.execute<ResultSetHeader>(
+      `INSERT INTO customers
+        (organization_id, display_name, name_search, phone_ciphertext, phone_key_id,
+         phone_hmac, phone_hmac_key_id, phone_last3, created_by_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
+      [
+        actor.organizationId,
+        name,
+        name ? normalizeSearchText(name) : null,
+        phone.ciphertext,
+        phone.encryptionKeyId,
+        phone.hmac,
+        phone.hmacKeyId,
+        phone.last3,
+        actor.userId,
+      ],
+    )
+    const row = await lockCustomer(connection, actor, Number(upsert.insertId))
+    if (!row) throw new AppError(409, 'CUSTOMER_IDENTITY_UNAVAILABLE', 'Danh tính khách theo số điện thoại không còn hoạt động.')
+    const customer = await followMerges(connection, actor, row)
+    await fillMissingName(connection, actor, customer, name)
+    return Number(customer.id)
+  }
+  if (!name) return null
+  const [created] = await connection.execute<ResultSetHeader>(
+    `INSERT INTO customers (organization_id, display_name, name_search, created_by_user_id)
+     VALUES (?, ?, ?, ?)`,
+    [actor.organizationId, name, normalizeSearchText(name), actor.userId],
+  )
+  return Number(created.insertId)
+}
+
+/**
+ * Sửa tên trên một booking đã gắn hồ sơ CHỈ CÓ TÊN: hồ sơ đó sinh ra từ chính
+ * booking này, nên tên của nó đi theo. Hồ sơ có SĐT thì không đổi tên ở đây —
+ * nó là hồ sơ chung của số đó.
+ */
+export async function renameNameOnlyCustomer(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  customerId: number,
+  name: string | null | undefined,
+): Promise<void> {
+  const entered = enteredGuestName(name)
+  if (!entered) return
+  await connection.execute(
+    `UPDATE customers SET display_name = ?, name_search = ?, updated_at = UTC_TIMESTAMP(3), version = version + 1
+     WHERE organization_id = ? AND id = ? AND status = 'ACTIVE' AND phone_hmac IS NULL
+       AND NOT (display_name <=> ?)`,
+    [entered, normalizeSearchText(entered), actor.organizationId, customerId, entered],
+  )
+}
+
+/** Hồ sơ hiện gắn có SĐT hay không — để biết có được đổi sang hồ sơ khác. */
+export async function customerHasPhone(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  customerId: number,
+): Promise<boolean> {
+  const row = await lockCustomer(connection, actor, customerId)
+  return Boolean(row?.phone_hmac)
+}

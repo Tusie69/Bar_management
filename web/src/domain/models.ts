@@ -696,8 +696,12 @@ export interface LookupHistoryEntry {
   id: number
   /** Ngày kinh doanh đã lưu ở server, không tính lại từ giờ. */
   businessDate: BusinessDate
-  /** Giờ hẹn với lượt đặt, giờ bắt đầu ngồi với lượt đến. */
+  /** Giờ hẹn với lượt đặt, giờ VÀO quán (bắt đầu ngồi) với lượt đến. */
   occurredAt: Date
+  /** Giờ RA quán của lượt đến; `null` khi khách còn ngồi, luôn `null` với lượt đặt. */
+  leftAt: Date | null
+  /** `BUSINESS_DAY_END` = hệ thống tự đóng lúc hết ca, giờ ra không phải giờ khách thật sự về. */
+  leftReason: "GUEST_LEFT" | "BUSINESS_DAY_END" | "MERGED" | null
   tables: LookupTable[]
 }
 

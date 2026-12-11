@@ -35,7 +35,7 @@ export const qk = {
   waitlist: (bd: string) => ["waitlist", bd] as const,
   customers: (q: string) => ["customers", q] as const,
   customer: (id: number) => ["customer", id] as const,
-  customerLookup: (q: string, page: number) => ["customer-lookup", q, page] as const,
+  customerLookup: (q: string, page: number, date: string | null = null) => ["customer-lookup", q, page, date] as const,
   customerLookupHistory: (id: number) => ["customer-lookup-history", id] as const,
   operations: (limit: number) => ["operations", limit] as const,
   allocations: (bd: string, tableId: number | null) => ["allocations", bd, tableId] as const,
@@ -239,12 +239,12 @@ export function useCustomer(id: number | null) {
  * `enabled` tắt khi chưa có từ khoá: query rỗng bị backend trả 422, nên gọi
  * lúc đó chỉ sinh ra một lỗi đỏ trên màn hình trống.
  */
-export function useCustomerLookup(query: string, page: number) {
+export function useCustomerLookup(query: string, page: number, date: BusinessDate | null = null) {
   const q = query.trim()
   return useQuery({
-    queryKey: qk.customerLookup(q, page),
-    queryFn: () => api.lookupCustomers(q, page),
-    enabled: q.length > 0,
+    queryKey: qk.customerLookup(q, page, date),
+    queryFn: () => api.lookupCustomers(q, page, date),
+    enabled: q.length > 0 || date !== null,
     retry: false,
     refetchOnWindowFocus: false,
     staleTime: 5 * 60_000,

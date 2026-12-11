@@ -9,7 +9,8 @@ import { assertNoteHasNoPhoneNumber, redactPhoneNumbersInNote } from '../../secu
 import { normalizeSearchText } from '../../lib/search-text.js'
 import { assertBusinessDateNotPast, assertCheckInBusinessDate } from '../bookings/business-date.js'
 import { getVenueShift } from '../venues/venue-shift.js'
-import { protectPhoneNumber, type PhoneKeyRing, type ProtectedPhone } from '../bookings/phone-security.js'
+import { protectPhoneNumber, type PhoneKeyRing } from '../bookings/phone-security.js'
+import { resolveCustomerIdentity } from '../visits/customer-identity.js'
 import { createTableGroup, dissolveUnusedGroups, lockAndValidateAssignableTables } from '../tables/table-group.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 
@@ -154,10 +155,6 @@ function phoneKeyRing(): PhoneKeyRing {
   }
 }
 
-function protectedPhoneValues(phone: ProtectedPhone): [Buffer, number, Buffer, number, string] {
-  return [phone.ciphertext, phone.encryptionKeyId, phone.hmac, phone.hmacKeyId, phone.last3]
-}
-
 export async function createWaitlistEntry(
   actor: AuthenticatedActor,
   input: CreateWaitlistInput,
@@ -198,24 +195,15 @@ export async function createWaitlistEntry(
       )
       if (entries.length) throw new AppError(409, 'WAITLIST_ALREADY_EXISTS', 'Reservation already has an open waitlist entry.')
     }
-    let customerId: number | null = null
-    if (input.kind !== 'ADVANCE_RESERVATION' && input.phoneNumber) {
-      const phone = protectPhoneNumber(input.phoneNumber, phoneKeyRing())
-      const [customers] = await connection.execute<(RowDataPacket & { id: number })[]>(
-        `SELECT id FROM customers WHERE organization_id = ? AND phone_hmac = ? AND status = 'ACTIVE' FOR UPDATE`,
-        [actor.organizationId, phone.hmac],
-      )
-      customerId = customers[0] ? Number(customers[0].id) : null
-      if (customerId === null) {
-        const [customer] = await connection.execute<ResultSetHeader>(
-          `INSERT INTO customers
-            (organization_id, display_name, name_search, phone_ciphertext, phone_key_id,
-             phone_hmac, phone_hmac_key_id, phone_last3, created_by_user_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [actor.organizationId, input.guestName, normalizeSearchText(input.guestName), ...protectedPhoneValues(phone), actor.userId],
-        )
-        customerId = customer.insertId
-      }
+    // Yêu cầu 11/12: khách chờ có tên hoặc SĐT đều thành hồ sơ khách.
+    const customerId = input.kind === 'ADVANCE_RESERVATION'
+      ? null
+      : await resolveCustomerIdentity(connection, actor, {
+        name: input.guestName,
+        phone: input.phoneNumber ? protectPhoneNumber(input.phoneNumber, phoneKeyRing()) : null,
+      })
+    // Trùng chỉ xét theo SĐT: hồ sơ chỉ-tên vừa tạo thì không thể trùng.
+    if (input.kind !== 'ADVANCE_RESERVATION' && input.phoneNumber && customerId !== null) {
       const [duplicates] = await connection.execute<RowDataPacket[]>(
         `SELECT id FROM waitlist_entries
          WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND customer_id = ?
@@ -234,7 +222,7 @@ export async function createWaitlistEntry(
        VALUES (?, ?, ?, ?, ?, ?, ?, 'ANY', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
       [actor.organizationId, actor.venueId, input.kind ?? 'WALK_IN',
         input.kind === 'ADVANCE_RESERVATION' ? input.reservationId : null, customerId,
-        input.kind === 'ADVANCE_RESERVATION' || customerId !== null ? null : input.guestName,
+        input.kind === 'ADVANCE_RESERVATION' ? null : input.guestName,
         input.kind === 'ADVANCE_RESERVATION' ? null : input.partySize, input.contactChannel, input.businessDate, input.note ?? null, actor.userId],
     )
     const changeSequence = await nextVenueChangeSequence(connection, actor)
@@ -581,8 +569,8 @@ export async function seatWaitlistEntry(
            party_size, expected_at, business_date, customer_classification, status, note, created_by_user_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, 'UNCLASSIFIED', 'BOOKED', ?, ?)`,
         [actor.organizationId, actor.venueId, entry.customer_id,
-          entry.customer_id === null ? entry.contact_name : null,
-          entry.customer_id === null && entry.contact_name ? normalizeSearchText(entry.contact_name) : null,
+          entry.contact_name,
+          entry.contact_name ? normalizeSearchText(entry.contact_name) : null,
           source.id, entry.party_size, businessDate, entry.note, actor.userId],
       )
       reservationId = createdReservation.insertId

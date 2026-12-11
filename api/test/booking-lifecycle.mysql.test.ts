@@ -362,7 +362,9 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
       })
       expect(named).toMatchObject({ guestName: 'Tên bổ sung', hasGuestName: true, phoneLast3: null })
       const unlinked = await row('SELECT customer_id, contact_name, phone_hmac FROM reservations WHERE id = ?', [created.id])
-      expect(unlinked.customer_id).toBeNull()
+      // Yêu cầu 11/12: bỏ SĐT nhưng có tên thì booking chuyển sang hồ sơ chỉ-tên.
+      expect(unlinked.customer_id).not.toBeNull()
+      expect(unlinked.customer_id).not.toBe(stored.customer_id)
       expect(unlinked.contact_name).toBe('Tên bổ sung')
       expect(unlinked.phone_hmac).toBeNull()
     })
@@ -634,7 +636,7 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
          FROM visits v LEFT JOIN customers c ON c.id = v.customer_id ORDER BY v.id`,
       )
       expect(visits[0]).toMatchObject({ contact_name: 'Khách Walk-in', phone_last3: null, phone_ciphertext: null })
-      expect(visits[1]).toMatchObject({ contact_name: null, phone_last3: '567' })
+      expect(visits[1]).toMatchObject({ contact_name: 'HTTP phone Walk-in', phone_last3: '567' })
       expect(JSON.stringify(visits[1])).not.toContain('0901234567')
     } finally {
       vi.useRealTimers()

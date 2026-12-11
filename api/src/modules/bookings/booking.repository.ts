@@ -28,6 +28,9 @@ import {
 } from './booking-flags.js'
 import { protectPhoneNumber, revealPhoneNumber, type PhoneKeyRing, type ProtectedPhone } from './phone-security.js'
 import {
+  customerHasPhone, enteredGuestName, renameNameOnlyCustomer, resolveCustomerIdentity,
+} from '../visits/customer-identity.js'
+import {
   findSameTimeSessionConflicts, lockOccupancyConflicts, pickFreeWalkInSession, type SessionNo,
 } from '../tables/table-occupancy.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
@@ -352,11 +355,6 @@ function protectedPhoneValues(phone: ProtectedPhone | null): [Buffer | null, num
     : [null, null, null, null, null]
 }
 
-interface CustomerIdentityRow extends RowDataPacket {
-  id: number
-  status: 'ACTIVE' | 'MERGED' | 'ANONYMIZED'
-}
-
 /**
  * BF-01: rebuilds the protected phone already stored on a reservation so the
  * Customer identity behind it can be resolved. The ciphertext is passed through
@@ -394,39 +392,6 @@ async function storedReservationPhone(
   }
 }
 
-async function resolveBookingCustomer(
-  connection: PoolConnection,
-  actor: AuthenticatedActor,
-  phone: ProtectedPhone | null,
-): Promise<number | null> {
-  if (!phone) return null
-  const [upsert] = await connection.execute<ResultSetHeader>(
-    `INSERT INTO customers
-      (organization_id, display_name, name_search, phone_ciphertext, phone_key_id,
-       phone_hmac, phone_hmac_key_id, phone_last3, created_by_user_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
-    [
-      actor.organizationId,
-      null,
-      null,
-      ...protectedPhoneValues(phone),
-      actor.userId,
-    ],
-  )
-  const customerId = Number(upsert.insertId)
-  const [rows] = await connection.execute<CustomerIdentityRow[]>(
-    `SELECT id, status FROM customers
-     WHERE organization_id = ? AND id = ? FOR UPDATE`,
-    [actor.organizationId, customerId],
-  )
-  const customer = rows[0]
-  if (!customer || customer.status !== 'ACTIVE') {
-    throw new AppError(409, 'CUSTOMER_IDENTITY_UNAVAILABLE', 'Danh tính khách theo số điện thoại không còn hoạt động.')
-  }
-  return customerId
-}
-
 export async function createBooking(
   actor: AuthenticatedActor,
   input: CreateBookingInput,
@@ -448,9 +413,8 @@ export async function createBooking(
     )
     const source = sourceRows[0]
     if (!source) throw new AppError(400, 'BOOKING_SOURCE_NOT_FOUND', 'Nguồn đặt bàn không hợp lệ.')
-    const customerId = input.guestName
-      ? null
-      : await resolveBookingCustomer(connection, actor, phone)
+    // Yêu cầu 11/12: tên hay SĐT đều thành hồ sơ khách; tên trên booking vẫn ở contact_name.
+    const customerId = await resolveCustomerIdentity(connection, actor, { name: input.guestName, phone })
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO reservations
         (organization_id, venue_id, customer_id, contact_name, contact_name_search,
@@ -463,8 +427,8 @@ export async function createBooking(
         actor.organizationId,
         actor.venueId,
         customerId,
-        customerId === null ? input.guestName ?? null : null,
-        customerId === null && input.guestName ? normalizeSearchText(input.guestName) : null,
+        input.guestName ?? null,
+        input.guestName ? normalizeSearchText(input.guestName) : null,
         ...protectedPhoneValues(phone),
         source.id,
         input.partySize,
@@ -536,9 +500,8 @@ export async function createAndAssignBooking(
     }
     await assertSessionTimesDiffer(connection, actor, tableIds, schedule.businessDate, schedule.expectedAtUtc)
 
-    const customerId = input.guestName
-      ? null
-      : await resolveBookingCustomer(connection, actor, phone)
+    // Yêu cầu 11/12: tên hay SĐT đều thành hồ sơ khách; tên trên booking vẫn ở contact_name.
+    const customerId = await resolveCustomerIdentity(connection, actor, { name: input.guestName, phone })
     const [reservation] = await connection.execute<ResultSetHeader>(
       `INSERT INTO reservations
         (organization_id, venue_id, customer_id, contact_name, contact_name_search,
@@ -551,8 +514,8 @@ export async function createAndAssignBooking(
         actor.organizationId,
         actor.venueId,
         customerId,
-        customerId === null ? input.guestName ?? null : null,
-        customerId === null && input.guestName ? normalizeSearchText(input.guestName) : null,
+        input.guestName ?? null,
+        input.guestName ? normalizeSearchText(input.guestName) : null,
         ...protectedPhoneValues(phone),
         source.id,
         input.partySize,
@@ -891,25 +854,21 @@ export async function updateBooking(
       ? ', phone_ciphertext = ?, phone_key_id = ?, phone_hmac = ?, phone_hmac_key_id = ?, phone_last3 = ?'
       : ''
     const phoneValues = phoneChanged ? protectedPhoneValues(phone ?? null) : []
-    // BF-01: clearing the name on a booking that keeps its phone turns it into a
-    // phone-only booking, so the contact has to become the Customer identity for
-    // the phone already stored. A named booking with a phone holds
-    // customer_id = NULL, so without this the row would have neither a contact
-    // name nor a customer and would violate ck_reservations_contact.
+    // BF-01 + yêu cầu 11/12: booking luôn gắn hồ sơ khách khi có tên hoặc SĐT.
+    // SĐT (mới gửi, hoặc đang lưu khi client không gửi lại) là khoá nhận dạng;
+    // booking chỉ có tên giữ hồ sơ chỉ-tên của nó và đổi tên theo booking.
+    const storedPhone = phone === undefined ? await storedReservationPhone(connection, actor, id) : phone
+    if (!guestName && !storedPhone) {
+      throw new AppError(400, 'BOOKING_CONTACT_REQUIRED', 'Cần ít nhất tên khách hoặc số điện thoại.')
+    }
     let customerId: number | null
-    if (phone === undefined) {
+    if (storedPhone) {
+      customerId = await resolveCustomerIdentity(connection, actor, { name: guestName, phone: storedPhone })
+    } else if (reservation.customer_id !== null && !(await customerHasPhone(connection, actor, reservation.customer_id))) {
       customerId = reservation.customer_id
-      if (!guestName && customerId === null) {
-        const stored = await storedReservationPhone(connection, actor, id)
-        if (!stored) {
-          throw new AppError(400, 'BOOKING_CONTACT_REQUIRED', 'Cần ít nhất tên khách hoặc số điện thoại.')
-        }
-        customerId = await resolveBookingCustomer(connection, actor, stored)
-      }
+      await renameNameOnlyCustomer(connection, actor, customerId, guestName)
     } else {
-      customerId = phone === null || guestName
-        ? null
-        : await resolveBookingCustomer(connection, actor, phone)
+      customerId = await resolveCustomerIdentity(connection, actor, { name: guestName, phone: null })
     }
     const [updateResult] = await connection.execute<ResultSetHeader>(
       `UPDATE reservations
@@ -1978,26 +1937,11 @@ export async function createWalkIn(
       )
     }
 
-    let customerId: number | null = null
-    if (input.phoneNumber) {
-      const phone = protectPhoneNumber(input.phoneNumber, phoneKeyRing())
-      const [customers] = await connection.execute<(RowDataPacket & { id: number })[]>(
-        `SELECT id FROM customers
-         WHERE organization_id = ? AND phone_hmac = ? AND status = 'ACTIVE' FOR UPDATE`,
-        [actor.organizationId, phone.hmac],
-      )
-      customerId = customers[0] ? Number(customers[0].id) : null
-      if (customerId === null) {
-        const [customer] = await connection.execute<ResultSetHeader>(
-          `INSERT INTO customers
-            (organization_id, display_name, name_search, phone_ciphertext, phone_key_id,
-             phone_hmac, phone_hmac_key_id, phone_last3, created_by_user_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [actor.organizationId, guestName, normalizeSearchText(guestName), ...protectedPhoneValues(phone), actor.userId],
-        )
-        customerId = customer.insertId
-      }
-    }
+    // Yêu cầu 11/12: walk-in có tên hoặc SĐT đều thành hồ sơ khách.
+    const customerId = await resolveCustomerIdentity(connection, actor, {
+      name: input.guestName,
+      phone: input.phoneNumber ? protectPhoneNumber(input.phoneNumber, phoneKeyRing()) : null,
+    })
 
     const group = layoutGroupId !== null
       ? { id: layoutGroupId }
@@ -2009,7 +1953,8 @@ export async function createWalkIn(
         (organization_id, venue_id, origin, customer_id, contact_name, guest_count,
          started_at, business_date, created_by_user_id)
        VALUES (?, ?, 'WALK_IN', ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
-      [actor.organizationId, actor.venueId, customerId, customerId === null ? guestName : null,
+      // Tên mặc định "Khách Walk-in" không đè tên trên hồ sơ của SĐT.
+      [actor.organizationId, actor.venueId, customerId, enteredGuestName(input.guestName) ?? (customerId === null ? guestName : null),
         input.partySize, input.businessDate, actor.userId],
     )
     const allocationIds: number[] = []

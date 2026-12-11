@@ -987,6 +987,8 @@ export function lookupHistory(db: MockDb, customerId: number): LookupHistoryEntr
           id: r.id,
           businessDate: r.businessDate as BusinessDate,
           occurredAt: r.expectedAt,
+          leftAt: null,
+          leftReason: null,
           tables: tables(hold ? holdTableIds(db, hold.id) : r.visitId ? visitTableIds(db, r.visitId) : []),
         }
       }),
@@ -997,6 +999,11 @@ export function lookupHistory(db: MockDb, customerId: number): LookupHistoryEntr
         id: v.id,
         businessDate: v.businessDate as BusinessDate,
         occurredAt: v.startedAt,
+        leftAt: v.endedAt,
+        leftReason:
+          v.endReason === "GUEST_LEFT" || v.endReason === "BUSINESS_DAY_END" || v.endReason === "MERGED"
+            ? v.endReason
+            : null,
         tables: tables(visitTableIds(db, v.id)),
       })),
   ]
