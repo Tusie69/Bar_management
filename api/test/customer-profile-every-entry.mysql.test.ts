@@ -53,7 +53,7 @@ async function customers(): Promise<CustomerRow[]> {
     'SELECT id, display_name, phone_last3 FROM customers WHERE organization_id = ? ORDER BY id',
     [actor.organizationId],
   )
-  return rows.map((row) => ({ ...row, id: Number(row.id) }) as CustomerRow)
+  return rows.map((row) => ({ ...row, id: Number(row.id) }))
 }
 
 async function reservationCustomer(id: number): Promise<number | null> {
