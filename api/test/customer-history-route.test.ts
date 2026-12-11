@@ -5,7 +5,9 @@ import { attachAuthentication } from '../src/auth/authenticated-actor.js'
 import { errorHandler } from '../src/middleware/error-handler.js'
 import { customerHistoryRouter } from '../src/modules/visits/customer-history.route.js'
 import { listAnonymousVisits, listDuplicateCustomers } from '../src/modules/visits/customer-history.repository.js'
-import { getCustomerProfile, searchCustomers } from '../src/modules/visits/customer-directory.repository.js'
+import { getCustomerProfile, revealCustomerPhone, searchCustomers } from '../src/modules/visits/customer-directory.repository.js'
+import { assertPhoneDisclosureAllowed } from '../src/modules/bookings/phone-rate-limit.js'
+import { AppError } from '../src/errors/app-error.js'
 import { hasPermission } from '../src/auth/auth.service.js'
 vi.mock('../src/auth/auth.service.js', () => ({ hasPermission: vi.fn() }))
 vi.mock('../src/auth/auth.middleware.js', async (original) => ({
@@ -14,7 +16,10 @@ vi.mock('../src/auth/auth.middleware.js', async (original) => ({
   requireCsrfProtection: (_req: unknown, _res: unknown, next: () => void) => next(),
 }))
 vi.mock('../src/modules/visits/customer-directory.repository.js', () => ({
-  searchCustomers: vi.fn(), getCustomerProfile: vi.fn(),
+  searchCustomers: vi.fn(), getCustomerProfile: vi.fn(), revealCustomerPhone: vi.fn(),
+}))
+vi.mock('../src/modules/bookings/phone-rate-limit.js', () => ({
+  phoneDisclosureLimiter: null, assertPhoneDisclosureAllowed: vi.fn(),
 }))
 vi.mock('../src/modules/visits/customer-history.repository.js', () => ({
   listAnonymousVisits: vi.fn(), assignAnonymousVisit: vi.fn(), undoAnonymousAssignment: vi.fn(),
@@ -75,3 +80,32 @@ it('refuses the directory without customer.view_masked', async () => {
   expect(searchCustomers).not.toHaveBeenCalled()
   expect(getCustomerProfile).not.toHaveBeenCalled()
 })
+
+it('reveals a customer phone only with both directory and phone-reveal permissions', async () => {
+  vi.mocked(revealCustomerPhone).mockResolvedValue('+84901234567')
+  vi.mocked(hasPermission).mockImplementation((_actor, code) => Promise.resolve(code !== 'customer.phone.reveal'))
+  await request(app).post('/customers/7/phone:reveal').send({ reason: 'CALLBACK' }).expect(403)
+  expect(revealCustomerPhone).not.toHaveBeenCalled()
+
+  vi.mocked(hasPermission).mockImplementation((_actor, code) => Promise.resolve(code !== 'customer.view_masked'))
+  await request(app).post('/customers/7/phone:reveal').send({ reason: 'CALLBACK' }).expect(403)
+  expect(revealCustomerPhone).not.toHaveBeenCalled()
+
+  vi.mocked(hasPermission).mockResolvedValue(true)
+  const response = await request(app).post('/customers/7/phone:reveal').send({ reason: 'CALLBACK' }).expect(200)
+  expect(response.body).toEqual({ phoneNumber: '+84901234567' })
+  expect(response.headers['cache-control']).toContain('no-store')
+  expect(revealCustomerPhone).toHaveBeenCalledWith(expect.objectContaining({ userId: 1 }), 7, 'CALLBACK')
+  expect(assertPhoneDisclosureAllowed).toHaveBeenCalledWith(null, 1, 'c7')
+})
+
+it('rejects a reveal without a reason or with a bad id, and honours the rate limit', async () => {
+  await request(app).post('/customers/7/phone:reveal').send({}).expect(422)
+  await request(app).post('/customers/abc/phone:reveal').send({ reason: 'CALLBACK' }).expect(422)
+  vi.mocked(assertPhoneDisclosureAllowed).mockImplementation(() => {
+    throw new AppError(429, 'PHONE_REVEAL_RATE_LIMITED', 'Đã mở số điện thoại quá nhiều lần.')
+  })
+  await request(app).post('/customers/7/phone:reveal').send({ reason: 'CALLBACK' }).expect(429)
+  expect(revealCustomerPhone).not.toHaveBeenCalled()
+})
+

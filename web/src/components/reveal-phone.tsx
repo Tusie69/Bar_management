@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { reportError } from "@/hooks/use-action"
 import { maskedPhone } from "@/lib/text"
+import { revealTarget } from "./reveal-phone-target"
 import { api } from "@/services"
 import { useCan } from "@/state/session"
 
@@ -38,7 +39,8 @@ export function RevealPhone({
   context?: { reservationId?: number; entryId?: number }
 }) {
   const allowed = useCan("customer.phone.reveal")
-  const canReveal = allowed && (api.mode === "http" ? !!context?.reservationId : !!customerId)
+  const target = revealTarget(api.mode, customerId, context)
+  const canReveal = allowed && target !== null
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState(REASONS[0].value)
   const [phone, setPhone] = useState<string | null>(null)
@@ -93,8 +95,10 @@ export function RevealPhone({
               onClick={async () => {
                 setBusy(true)
                 try {
-                  const targetId = api.mode === "http" ? context!.reservationId! : customerId!
-                  const res = await api.revealPhone(targetId, reason, context ?? {})
+                  const res =
+                    target?.kind === "customer"
+                      ? await api.revealCustomerPhone(target.id, reason)
+                      : await api.revealPhone(target!.id, reason, context ?? {})
                   setPhone(res.phoneE164)
                   setOpen(false)
                 } catch (e) {

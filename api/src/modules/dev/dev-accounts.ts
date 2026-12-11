@@ -10,13 +10,13 @@
  * An toàn, theo đúng thứ tự kiểm:
  *  1. `APP_ENV=dev` (config/app-env.ts đã buộc DB_NAME kết thúc bằng `_dev`).
  *  2. Hỏi chính MySQL `SELECT DATABASE()` — phải kết thúc bằng `_dev`.
- *  3. Mật khẩu tối thiểu 12 ký tự (cùng ngưỡng với auth:bootstrap).
+ *  3. Mật khẩu tối thiểu 8 ký tự (cùng ngưỡng với auth:bootstrap).
  */
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import { env } from '../../config/env.js'
 import { AppError } from '../../errors/app-error.js'
-import { hashPassword } from '../../auth/password.js'
+import { hashPassword, PASSWORD_MIN } from '../../auth/password.js'
 
 export interface DevAccount {
   username: string
@@ -44,7 +44,7 @@ export const DEV_ACCOUNTS: readonly DevAccount[] = [
   { username: 'cskh_dev', displayName: 'CSKH (Dev)', roleCode: 'CUSTOMER_CARE', accessLevel: null, loginPath: '/customer-care', label: 'Chăm sóc khách' },
 ]
 
-export const DEV_PASSWORD_MIN_LENGTH = 12
+export const DEV_PASSWORD_MIN_LENGTH = PASSWORD_MIN
 
 export function devDemoPassword(): string | null {
   const value = process.env.DEV_DEMO_PASSWORD?.trim()

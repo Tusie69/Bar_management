@@ -7,6 +7,22 @@ const parallelization = 1
 const maxmem = 128 * 1024 * 1024
 const dummySalt = randomBytes(16)
 
+/**
+ * Luật mật khẩu tự nhập: chỉ kiểm độ dài, tối thiểu 8 ký tự. Không đòi chữ
+ * hoa, chữ số hay ký tự đặc biệt. Web (`PASSWORD_MIN` trong
+ * `web/src/features/admin/accounts-model.ts`) phải dùng cùng con số.
+ */
+export const PASSWORD_MIN = 8
+export const PASSWORD_MAX = 1024
+
+/** Lý do từ chối một mật khẩu mới, hoặc `null` khi dùng được. */
+export function passwordPolicyIssue(password: unknown): string | null {
+  if (typeof password !== 'string' || password.length < PASSWORD_MIN || password.length > PASSWORD_MAX) {
+    return `Mật khẩu phải có từ ${PASSWORD_MIN} đến ${PASSWORD_MAX} ký tự.`
+  }
+  return null
+}
+
 async function derive(password: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     scryptCallback(password, salt, keyLength, {

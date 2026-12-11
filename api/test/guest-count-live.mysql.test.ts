@@ -1,6 +1,6 @@
 /**
  * Feedback 08/12/2026 (a Hưng) trên database thật:
- *   - cửa sổ Đếm khách có thêm ô N (`newGuests`), lưu và đọc lại như ô O;
+ *   - 10/12/2026: bốn ô Bàn đặt, Khách đặt, O, N do hệ thống tự đếm từ booking;
  *   - ba số tự đếm theo tốp khách: Walk-in, Đã đặt (khách đặt chưa tới đang giữ bàn), Đang sử dụng;
  *   - Xuất text lấy nguyên số của cửa sổ Đếm khách và ba số tự đếm;
  *   - bàn RETIRED (vd. A7) không còn dòng trong text.
@@ -8,7 +8,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { databasePool } from '../src/database/pool.js'
-import { checkInBooking, createAndAssignBooking, createWalkIn } from '../src/modules/bookings/booking.repository.js'
+import {
+  checkInBooking, closeBooking, createAndAssignBooking, createBooking, createWalkIn,
+} from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
 import {
   getLiveTableCounts,
@@ -34,10 +36,15 @@ async function addTable(id: number, code: string): Promise<void> {
   )
 }
 
-async function book(guestName: string, tableIds: number[]) {
+async function book(
+  guestName: string,
+  tableIds: number[],
+  partySize = 2,
+  classification?: 'RETURNING' | 'NEW',
+) {
   return createAndAssignBooking(actor, {
-    guestName, partySize: 2, expectedAt: `${businessDate}T21:00:00+07:00`, businessDate,
-    sourceCode: 'HOTLINE', tableIds,
+    guestName, partySize, expectedAt: `${businessDate}T21:00:00+07:00`, businessDate,
+    sourceCode: 'HOTLINE', tableIds, ...(classification ? { classification } : {}),
   }, now)
 }
 
@@ -54,16 +61,38 @@ mysqlDescribe('Đếm khách 08/12/2026: ô N, ba số tự đếm, text, bàn R
     await databasePool.end()
   })
 
-  it('lưu và đọc lại ô Chưa từng đặt bàn (N)', async () => {
+  it('10/12/2026: Bàn đặt, Khách đặt, O, N tự đếm từ booking Đã đặt / Đã tới', async () => {
     const empty = await getReceptionGuestCount(actor, businessDate)
-    expect(empty.newGuests).toBe(0)
-    await updateReceptionGuestCount({ ...actor, authSessionId: null } as never, {
-      businessDate, expectedVersion: 0,
-      arrivedBefore: 1, arrivedAfter: 2, arrivedTotal: 3, bookedTables: 4, bookedGuests: 5,
-      returningGuests: 6, newGuests: 7,
+    expect(empty).toMatchObject({ bookedTables: 0, bookedGuests: 0, returningGuests: 0, newGuests: 0 })
+
+    // Cụm hai bàn của một booking vẫn là 1 bàn đặt.
+    await book('Khach cum', [secondTableId, thirdTableId], 6, 'RETURNING')
+    const arrived = await book('Khach toi', [tableId], 3, 'NEW')
+    await checkInBooking(actor, arrived.id, arrived.version, now)
+    // Booking không chọn O/N: vẫn là bàn đặt nhưng không vào ô O hay N.
+    await createBooking(actor, {
+      guestName: 'Khach khong ghi', partySize: 4, expectedAt: `${businessDate}T22:00:00+07:00`, businessDate,
+      sourceCode: 'HOTLINE',
+    }, now)
+    // Booking đã hủy không tính.
+    const cancelled = await createBooking(actor, {
+      guestName: 'Khach huy', partySize: 9, expectedAt: `${businessDate}T22:00:00+07:00`, businessDate,
+      sourceCode: 'HOTLINE', classification: 'NEW',
+    }, now)
+    await closeBooking(actor, cancelled.id, cancelled.version, 'CANCELLED')
+
+    expect(await getReceptionGuestCount(actor, businessDate)).toMatchObject({
+      bookedTables: 3, bookedGuests: 13, returningGuests: 1, newGuests: 1,
     })
-    const saved = await getReceptionGuestCount(actor, businessDate)
-    expect(saved).toMatchObject({ returningGuests: 6, newGuests: 7, version: 1 })
+
+    // Lễ tân lưu ba số gõ tay không đụng tới bốn số tự đếm.
+    const { guestCount } = await updateReceptionGuestCount({ ...actor, authSessionId: null } as never, {
+      businessDate, expectedVersion: 0, arrivedBefore: 1, arrivedAfter: 2, arrivedTotal: 3,
+    })
+    expect(guestCount).toMatchObject({
+      arrivedBefore: 1, arrivedAfter: 2, arrivedTotal: 3, version: 1,
+      bookedTables: 3, bookedGuests: 13, returningGuests: 1, newGuests: 1,
+    })
   })
 
   it('đếm theo tốp: cụm hai bàn của một booking là 1 bàn Đã đặt; khách tới thì sang Đang sử dụng', async () => {
@@ -82,23 +111,21 @@ mysqlDescribe('Đếm khách 08/12/2026: ô N, ba số tự đếm, text, bàn R
   })
 
   it('Xuất text in số của cửa sổ Đếm khách và ba số tự đếm', async () => {
-    await book('Khach dat', [secondTableId])
+    await book('Khach dat', [secondTableId], 6, 'NEW')
     await createWalkIn(actor, { tableIds: [tableId], partySize: 3, businessDate })
     await updateReceptionGuestCount({ ...actor, authSessionId: null } as never, {
-      businessDate, expectedVersion: 0,
-      arrivedBefore: 8, arrivedAfter: 0, arrivedTotal: 8, bookedTables: 2, bookedGuests: 6,
-      returningGuests: 1, newGuests: 5,
+      businessDate, expectedVersion: 0, arrivedBefore: 8, arrivedAfter: 0, arrivedTotal: 8,
     })
     const text = formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
     expect(text).toContain([
       'Khách vào trước 21:30: 8',
       'Khách vào sau 21:30: 0',
-      'Tổng bàn đặt/ Tổng khách đặt: 2/6',
+      'Tổng bàn đặt/ Tổng khách đặt: 1/6',
       'Tổng bàn Walk-in: 1',
       'Tổng bàn Đã đặt: 1',
       'Tổng bàn Đang sử dụng: 1',
-      'Bàn khách từng đặt bàn O: 1',
-      'Bàn khách chưa từng đặt bàn N: 5',
+      'Bàn khách từng đặt bàn O: 0',
+      'Bàn khách chưa từng đặt bàn N: 1',
       'Tổng khách đã đến: 8',
     ].join('\n'))
   })

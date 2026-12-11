@@ -166,34 +166,39 @@ describe("MockGamApi", () => {
       await expect(api.updateVenueSettings({ ...thresholds, ...shift })).rejects.toThrow()
     }
     // Half a shift is refused too.
-    await expect(
-      api.updateVenueSettings({ ...thresholds, businessDayStartLocal: "18:00" }),
-    ).rejects.toThrow()
+    await expect(api.updateVenueSettings({ ...thresholds, businessDayStartLocal: "18:00" })).rejects.toThrow()
     expect(await api.getVenueSettings()).toMatchObject({ businessDayStartLocal: "17:00:00" })
 
     // The seeded floor has parties sitting, so moving the shift is refused while they do.
     await expect(
       api.updateVenueSettings({
-        ...thresholds, businessDayStartLocal: "18:00", businessDayCutoffLocal: "03:00",
+        ...thresholds,
+        businessDayStartLocal: "18:00",
+        businessDayCutoffLocal: "03:00",
       }),
     ).rejects.toThrow(/đang ngồi/)
 
     // Omitting the shift keeps the stored pair, and is accepted while parties are seated.
     const kept = await api.updateVenueSettings({ ...thresholds, upcomingMinutes: 18 })
     expect(kept).toMatchObject({
-      upcomingMinutes: 18, businessDayStartLocal: "17:00:00", businessDayCutoffLocal: "05:00:00",
+      upcomingMinutes: 18,
+      businessDayStartLocal: "17:00:00",
+      businessDayCutoffLocal: "05:00:00",
     })
 
     // With every visit closed the shift moves, and "HH:mm" in comes back as "HH:mm:ss".
     const db = (api as unknown as { db: MockDb }).db
     for (const visit of db.visits.values()) visit.endedAt ??= clock.now()
     const saved = await api.updateVenueSettings({
-      ...thresholds, businessDayStartLocal: "18:00", businessDayCutoffLocal: "03:00",
+      ...thresholds,
+      businessDayStartLocal: "18:00",
+      businessDayCutoffLocal: "03:00",
     })
     expect(saved).toMatchObject({ businessDayStartLocal: "18:00:00", businessDayCutoffLocal: "03:00:00" })
     // The catalog the whole app reads its shift from follows.
     expect((await api.getCatalog()).venue).toMatchObject({
-      businessDayStartLocal: "18:00:00", businessDayCutoffLocal: "03:00:00",
+      businessDayStartLocal: "18:00:00",
+      businessDayCutoffLocal: "03:00:00",
     })
   })
 
@@ -585,8 +590,10 @@ describe("MockGamApi", () => {
     expect(exported).toContain("Export guest")
     // TU-51: hai mốc 21:30 để trống, nhãn khách mới thành "chưa từng đặt bàn".
     expect(exported).toContain("Khách vào trước 21:30: 0\nKhách vào sau 21:30: 0")
-    // a Hưng 08/12/2026: O/N trong text lấy từ cửa sổ Đếm khách (chưa nhập = 0), không đếm booking.
-    expect(exported).toContain("Bàn khách chưa từng đặt bàn N: 0")
+    // 10/12/2026: O/N trong text lấy đúng số cửa sổ Đếm khách, nay hệ thống tự đếm từ booking.
+    const counted = await api.getReceptionGuestCount(bd)
+    expect(counted.newGuests).toBeGreaterThan(0)
+    expect(exported).toContain(`Bàn khách chưa từng đặt bàn N: ${counted.newGuests}`)
     // a Hưng 07–08/12/2026: ba dòng bàn tự đếm nằm ngay dưới Tổng bàn đặt/ Tổng khách đặt.
     expect(exported).toMatch(
       /Tổng bàn đặt\/ Tổng khách đặt: \d+\/\d+\nTổng bàn Walk-in: \d+\nTổng bàn Đã đặt: \d+\nTổng bàn Đang sử dụng: \d+\n/,
@@ -595,9 +602,13 @@ describe("MockGamApi", () => {
     expect(exported).not.toContain("0901234567")
   })
 
-  it("a Hưng 08/12/2026: ô N lưu được, ba số bàn tự đếm và text lấy số từ cửa sổ Đếm khách", async () => {
+  it("10/12/2026: bốn ô khách đặt tự đếm, ba số bàn tự đếm và text lấy số từ cửa sổ Đếm khách", async () => {
     const before = await api.getReceptionGuestCount(bd)
-    expect(before.newGuests).toBe(0)
+    const live = (await api.listReservations({ businessDate: bd })).filter(
+      (r) => r.status === "BOOKED" || r.status === "CHECKED_IN",
+    )
+    expect(before.bookedTables).toBe(live.length)
+    expect(before.bookedGuests).toBe(live.reduce((sum, r) => sum + r.partySize, 0))
     const catalog = await api.getCatalog()
     const floor = await api.getFloorState(clock.now(), bd)
     const free = catalog.tables.find(
@@ -618,23 +629,25 @@ describe("MockGamApi", () => {
       arrivedBefore: 1,
       arrivedAfter: 2,
       arrivedTotal: 3,
-      bookedTables: 4,
-      bookedGuests: 5,
-      returningGuests: 6,
-      newGuests: 7,
     })
-    expect(saved.newGuests).toBe(7)
+    // Walk-in không phải booking: bốn số khách đặt giữ nguyên.
+    expect(saved).toMatchObject({
+      bookedTables: before.bookedTables,
+      bookedGuests: before.bookedGuests,
+      returningGuests: before.returningGuests,
+      newGuests: before.newGuests,
+    })
     const text = await api.exportDailyBookingText(bd)
     expect(text).toContain(
       [
         "Khách vào trước 21:30: 1",
         "Khách vào sau 21:30: 2",
-        "Tổng bàn đặt/ Tổng khách đặt: 4/5",
+        `Tổng bàn đặt/ Tổng khách đặt: ${saved.bookedTables}/${saved.bookedGuests}`,
         `Tổng bàn Walk-in: ${afterWalkIn.live.walkInTables}`,
         `Tổng bàn Đã đặt: ${afterWalkIn.live.bookedTables}`,
         `Tổng bàn Đang sử dụng: ${afterWalkIn.live.inUseTables}`,
-        "Bàn khách từng đặt bàn O: 6",
-        "Bàn khách chưa từng đặt bàn N: 7",
+        `Bàn khách từng đặt bàn O: ${saved.returningGuests}`,
+        `Bàn khách chưa từng đặt bàn N: ${saved.newGuests}`,
         "Tổng khách đã đến: 3",
       ].join("\n"),
     )

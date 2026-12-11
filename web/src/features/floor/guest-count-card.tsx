@@ -4,7 +4,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
-import type { ReceptionGuestCount, ReceptionLiveCounts } from "@/domain/models"
+import type { ReceptionGuestCount, ReceptionGuestCountValues, ReceptionLiveCounts } from "@/domain/models"
 import { useReceptionGuestCount, useUpdateReceptionGuestCount } from "@/hooks/use-data"
 import { useMediaQuery } from "@/hooks/use-media"
 import type { BusinessDate } from "@/lib/time"
@@ -35,7 +35,7 @@ const emptyCount = (businessDate: BusinessDate): ReceptionGuestCount => ({
 })
 
 interface FieldMeta {
-  key: GuestCountKey
+  key: keyof ReceptionGuestCountValues
   label: string
   shortLabel: string
   /** Nhãn trên thẻ nổi ở MỌI cỡ màn hình khi nhãn đầy đủ không vừa cột (thẻ chỉ rộng 296px). */
@@ -58,17 +58,37 @@ const FIELDS: FieldMeta[] = [
   { key: "newGuests", label: "Chưa từng đặt bàn (N)", shortLabel: "Chưa đặt (N)", cardLabel: "Chưa đặt (N)" },
 ]
 
-/** Thứ tự ô trong ô sửa: theo nhóm, O và N đứng liền nhau. */
-const EDIT_ORDER: GuestCountKey[] = [
-  "arrivedBefore",
-  "arrivedAfter",
-  "arrivedTotal",
-  "bookedTables",
-  "bookedGuests",
-  "returningGuests",
-  "newGuests",
-]
-const EDIT_FIELDS = EDIT_ORDER.map((key) => FIELDS.find((field) => field.key === key)!)
+const fieldOf = (key: keyof ReceptionGuestCountValues) => FIELDS.find((field) => field.key === key)!
+
+/** Ba ô Lễ tân gõ tay, theo thứ tự trong ô sửa. */
+const EDIT_FIELDS = guestCountKeys.map(fieldOf) as (FieldMeta & { key: GuestCountKey })[]
+
+/**
+ * Yêu cầu 10/12/2026 (Đức): bốn ô khách đặt hệ thống tự đếm từ booking, chỉ đọc. Trên thẻ vẫn
+ * nằm đúng chỗ cũ; trong bảng thì thành một nhóm riêng, không có nút − +.
+ */
+const BOOKED_FIELDS = (["bookedTables", "bookedGuests", "returningGuests", "newGuests"] as const).map(fieldOf)
+
+function BookedRow({ count }: { count: ReceptionGuestCountValues }): ReactElement {
+  return (
+    <div data-testid="guest-count-booked">
+      <div className="mb-1.5 text-xs font-medium text-tx-2">Khách đặt · hệ thống tự đếm</div>
+      <div className="grid grid-cols-2 gap-2.5">
+        {BOOKED_FIELDS.map((field) => (
+          <div key={field.key} className="rounded-xl border border-border bg-surface-2 px-3 py-2.5">
+            <div className="text-xs font-medium whitespace-nowrap text-tx-2">{field.label}</div>
+            <div
+              data-testid={`guest-count-booked-${field.key}`}
+              className="tnum mt-1 text-xl leading-tight font-bold text-tx-strong"
+            >
+              {count[field.key]}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 /** 08/12/2026: ba số hệ thống tự đếm theo tốp khách, chỉ đọc, cùng nguồn với ba dòng trong text xuất. */
 const LIVE_FIELDS: { key: keyof ReceptionLiveCounts; label: string; cardLabel: string }[] = [
@@ -302,6 +322,9 @@ export function GuestCountSheetPanel({
           ))}
         </div>
         <div className="mt-3">
+          <BookedRow count={count} />
+        </div>
+        <div className="mt-3">
           <LiveRow live={count.live} size="sheet" />
         </div>
         {canEdit ? (
@@ -404,9 +427,12 @@ export function GuestCountSheetPanel({
       </div>
       {!valid ? (
         <p role="status" className="mt-2.5 text-xs font-medium text-destructive">
-          Nhập số nguyên không âm (≥ 0) cho cả 7 mục.
+          Nhập số nguyên không âm (≥ 0) cho cả 3 mục.
         </p>
       ) : null}
+      <div className="mt-3">
+        <BookedRow count={count} />
+      </div>
       <div className="mt-4 grid grid-cols-2 gap-2.5">
         <Button type="button" variant="outline" size="lg" onClick={onCancel} disabled={pending}>
           <X aria-hidden /> Hủy

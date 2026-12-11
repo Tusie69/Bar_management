@@ -471,8 +471,8 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     sections.push(['LIÊN KHU', ...multiZone.map(renderLine)].join('\n\n'))
   }
 
-  // Feedback 08/12/2026 (a Hưng): số trong các dòng dưới lấy từ cửa sổ "Đếm khách" (Lễ tân nhập
-  // tay) và ba dòng bàn tự đếm; không còn tự tính từ danh sách booking.
+  // Feedback 08/12/2026 (a Hưng): số trong các dòng dưới lấy đúng số của cửa sổ "Đếm khách" — ba
+  // số Lễ tân gõ tay, bốn số khách đặt tự đếm (yêu cầu 10/12/2026) và ba dòng bàn tự đếm.
   const count = input.guestCount
   const live = input.liveCounts
   const statistics = [
@@ -676,6 +676,8 @@ export async function getDailyBookingTextInput(
     // Feedback 08/12/2026: ba dòng bàn tự đếm dùng chung hàm với cửa sổ Đếm khách, nên text
     // và cửa sổ luôn ra cùng số.
     const liveCounts = await getLiveTableCounts(actor, businessDate, connection)
+    // Yêu cầu 10/12/2026: bốn ô khách đặt tự đếm trong cùng ảnh chụp dữ liệu với danh sách booking.
+    const guestCount = await getReceptionGuestCount(actor, businessDate, connection)
     await connection.commit()
     // TU-51: không còn đọc bàn OUT_OF_SERVICE cho `Bàn Out` và không còn tính mốc 21:30 —
     // các ô đó Lễ tân tự điền, nên truy vấn tương ứng bị bỏ hẳn thay vì bỏ qua kết quả.
@@ -685,7 +687,7 @@ export async function getDailyBookingTextInput(
       bookings: normalizeBookings(rows),
       walkIns: normalizeWalkIns(walkInRows),
       waitlistCount: Number(waitlistRows[0]?.waiting_count ?? 0),
-      guestCount: exportGuestCount(await getReceptionGuestCount(actor, businessDate)),
+      guestCount: exportGuestCount(guestCount),
       liveCounts,
     }
   } catch (error) {

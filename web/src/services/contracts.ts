@@ -35,7 +35,7 @@ import type {
   FloorState,
   MutationResult,
   ReceptionGuestCount,
-  ReceptionGuestCountValues,
+  ReceptionGuestCountManualValues,
   AllocationView,
   OperationView,
   PhoneReveal,
@@ -572,7 +572,7 @@ export interface GamApi {
   updateWaiterVisitTables(input: WaiterVisitTablesInput): Promise<MutationResult>
   getReceptionGuestCount(businessDate: BusinessDate): Promise<ReceptionGuestCount>
   updateReceptionGuestCount(
-    input: ReceptionGuestCountValues & { businessDate: BusinessDate; version: number },
+    input: ReceptionGuestCountManualValues & { businessDate: BusinessDate; version: number },
   ): Promise<ReceptionGuestCount>
   /** `sessionNo` (feedback 04/12/2026): tính chỗ trống CHO PHIÊN đó, nên bàn đã có phiên khác vẫn chọn được. */
   getAvailability(at: Date, partySize: number, sessionNo?: SessionNo): Promise<AvailabilityResult>
@@ -693,6 +693,8 @@ export interface GamApi {
     reasonCode: string,
     context: { reservationId?: number; entryId?: number },
   ): Promise<PhoneReveal>
+  /** Số đầy đủ theo mã hồ sơ khách (trang Khách hàng), không cần booking. */
+  revealCustomerPhone(customerId: number, reasonCode: string): Promise<PhoneReveal>
   updateCustomerNotes(customerId: number, version: number, notes: string): Promise<MutationResult>
 
   // Undo / config
@@ -760,6 +762,7 @@ export const REST_ENDPOINTS = {
   seatWaitlist: "POST /waitlist/:id/seat",
   cancelWaitlist: "POST /waitlist/:id/cancel",
   revealPhone: "POST /bookings/:id/phone:reveal",
+  revealCustomerPhone: "POST /customers/:id/phone:reveal",
   letanCustomerLookup: "GET /le-tan/khach-hang?q=<tên hoặc số>&page=1",
   letanCustomerHistory: "GET /le-tan/khach-hang/:id/lich-su",
   undoState: "GET /operations/undo-state",

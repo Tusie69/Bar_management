@@ -1,10 +1,10 @@
-import { emitKeypressEvents } from 'node:readline'
 import { createInterface } from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import { databasePool } from '../database/pool.js'
-import { hashPassword } from './password.js'
+import { hiddenQuestion } from './cli-prompt.js'
+import { hashPassword, PASSWORD_MIN, passwordPolicyIssue } from './password.js'
 
 function argument(name: string): string {
   const index = process.argv.indexOf(`--${name}`)
@@ -17,41 +17,6 @@ function positiveIntegerArgument(name: string): number {
   const value = Number(argument(name))
   if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`--${name} phải là số nguyên dương`)
   return value
-}
-
-async function hiddenQuestion(prompt: string): Promise<string> {
-  if (!stdin.isTTY || !stdout.isTTY) throw new Error('Bootstrap yêu cầu terminal tương tác để nhập mật khẩu an toàn.')
-  stdout.write(prompt)
-  emitKeypressEvents(stdin)
-  stdin.setRawMode(true)
-  stdin.resume()
-  let answer = ''
-  try {
-    return await new Promise<string>((resolve, reject) => {
-      function onKeypress(character: string, key: { name?: string; ctrl?: boolean }): void {
-        if (key.ctrl && key.name === 'c') {
-          stdin.off('keypress', onKeypress)
-          reject(new Error('Đã hủy bootstrap.'))
-          return
-        }
-        if (key.name === 'return') {
-          stdin.off('keypress', onKeypress)
-          stdout.write('\n')
-          resolve(answer)
-          return
-        }
-        if (key.name === 'backspace') {
-          answer = answer.slice(0, -1)
-          return
-        }
-        if (character && !key.ctrl) answer += character
-      }
-      stdin.on('keypress', onKeypress)
-    })
-  } finally {
-    stdin.setRawMode(false)
-    stdin.pause()
-  }
 }
 
 const username = argument('username').trim()
@@ -94,9 +59,10 @@ const suppliedConfirmation = await prompts.question(`Nhập chính xác "${confi
 prompts.close()
 if (suppliedConfirmation !== confirmation) throw new Error('Xác nhận không khớp. Không có dữ liệu nào được ghi.')
 
-const password = await hiddenQuestion('Mật khẩu mới (tối thiểu 12 ký tự): ')
+const password = await hiddenQuestion(`Mật khẩu mới (tối thiểu ${PASSWORD_MIN} ký tự): `)
 const passwordConfirmation = await hiddenQuestion('Nhập lại mật khẩu: ')
-if (password.length < 12) throw new Error('Mật khẩu phải có ít nhất 12 ký tự.')
+const passwordIssue = passwordPolicyIssue(password)
+if (passwordIssue) throw new Error(passwordIssue)
 if (password !== passwordConfirmation) throw new Error('Mật khẩu nhập lại không khớp.')
 const passwordHash = await hashPassword(password)
 

@@ -9,7 +9,9 @@ import {
   BarChart3,
   BookOpenText,
   ClipboardCheck,
+  KeyRound,
   LayoutDashboard,
+  LogOut,
   Menu,
   Scale,
   Settings,
@@ -20,15 +22,20 @@ import {
 } from "lucide-react"
 import { createContext, type RefObject, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { NavLink, Outlet, useLocation } from "react-router"
+import { Button } from "@/components/ui/button"
+import { reportError } from "@/hooks/use-action"
 import { useBusinessShift, useNow } from "@/hooks/use-data"
 import { MOTION, usePresenceController, useStableNodeRef } from "@/lib/motion"
 import { SheetPresenceController } from "@/lib/motion-controller"
 import { initials } from "@/lib/text"
+import { api } from "@/services"
+import { useSession } from "@/state/session"
 import { visibleAdminPages } from "./admin-access"
 import { adminBusinessDateLabel, adminShiftLabel } from "./admin-date"
 import { ADMIN_DESKTOP_MEDIA_QUERY, resolveDrawerCloseFocusTarget, resolveTrapTarget } from "./admin-focus"
 import { useAdminCardReveal } from "./admin-motion"
 import { adminPageForPath, adminPagePath } from "./admin-pages"
+import { OwnPasswordDialog } from "./own-password-dialog"
 import { useAdminSession } from "./use-admin-session"
 import "./admin-theme.css"
 
@@ -230,7 +237,12 @@ export function AdminShell() {
 
 function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { can, displayName, levelLabel } = useAdminSession()
+  const logout = useSession((state) => state.logout)
+  const [passwordOpen, setPasswordOpen] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
   const pages = visibleAdminPages(can)
+  // Bản mock không có phiên máy chủ: không có gì để đăng xuất hay đổi mật khẩu.
+  const http = api.mode === "http"
   return (
     <div className="flex h-full flex-col border-r border-[var(--adm-border)] bg-[var(--adm-surface)]">
       <div className="flex items-center justify-between gap-2 border-b border-[var(--adm-border-subtle)] px-4 pt-5 pb-4">
@@ -272,7 +284,37 @@ function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
             <span className="adm-caption block truncate">{levelLabel}</span>
           </span>
         </div>
+        <div className="mt-2 grid gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!http}
+            onClick={() => setPasswordOpen(true)}
+            className="min-h-11 min-w-0 justify-start bg-[var(--adm-surface)] px-3"
+            data-testid="admin-own-password"
+          >
+            <KeyRound className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">Đổi mật khẩu của tôi</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!http || loggingOut}
+            onClick={() => {
+              setLoggingOut(true)
+              void logout()
+                .catch(reportError)
+                .finally(() => setLoggingOut(false))
+            }}
+            className="min-h-11 min-w-0 justify-start bg-[var(--adm-surface)] px-3"
+            data-testid="admin-logout"
+          >
+            <LogOut className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">Đăng xuất</span>
+          </Button>
+        </div>
       </div>
+      <OwnPasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
     </div>
   )
 }

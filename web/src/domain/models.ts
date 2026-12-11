@@ -734,14 +734,25 @@ export interface PhoneReveal {
 
 /* ---------------- Operations / realtime ---------------- */
 
-export interface ReceptionGuestCountValues {
+/** Ba số Lễ tân còn gõ tay trong cửa sổ Đếm khách. */
+export interface ReceptionGuestCountManualValues {
   arrivedBefore: number
   arrivedAfter: number
   arrivedTotal: number
+}
+
+/**
+ * Yêu cầu 10/12/2026 (Đức): bốn ô khách đặt do hệ thống tự đếm, chỉ đọc. Tính từ booking trong
+ * ngày đang Đã đặt hoặc Đã tới; một booking nhiều bàn vẫn là 1.
+ */
+export interface ReceptionGuestCountValues extends ReceptionGuestCountManualValues {
+  /** Số booking Đã đặt / Đã tới. */
   bookedTables: number
+  /** Cộng số khách của các booking đó. */
   bookedGuests: number
+  /** Trong các booking đó, số booking chọn O. */
   returningGuests: number
-  /** 08/12/2026: "Chưa từng đặt bàn" (N), Lễ tân nhập tay như O. */
+  /** Trong các booking đó, số booking chọn N. */
   newGuests: number
 }
 

@@ -3,7 +3,8 @@ import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { AppError } from '../../errors/app-error.js'
 import { idempotent, idempotencyTransaction } from '../../middleware/idempotency.js'
-import { getCustomerProfile, searchCustomers } from './customer-directory.repository.js'
+import { assertPhoneDisclosureAllowed, phoneDisclosureLimiter } from '../bookings/phone-rate-limit.js'
+import { getCustomerProfile, revealCustomerPhone, searchCustomers } from './customer-directory.repository.js'
 import {
   assignAnonymousVisit, dismissDuplicateCustomers, listAnonymousVisits, listDuplicateCustomers,
   mergeDuplicateCustomers, undoAnonymousAssignment, type DuplicateInput,
@@ -98,3 +99,27 @@ customerHistoryRouter.get('/customers', directory, async (request, response) => 
 customerHistoryRouter.get('/customers/:id', directory, async (request, response) => {
   response.json(await getCustomerProfile(requireAuthenticatedActor(request), positive(request.params.id, 'customerId')))
 })
+
+/**
+ * Nút "Xem số" ở trang Khách hàng: giải mã số đầy đủ của hồ sơ khách.
+ * Cần cả quyền xem danh bạ lẫn `customer.phone.reveal`, cùng hạn mức số lần
+ * với đường mở số qua booking (`c<id>` để không đếm chung ô với booking id).
+ */
+customerHistoryRouter.post(
+  '/customers/:id/phone:reveal',
+  requireCsrfProtection,
+  directory,
+  requirePermission('customer.phone.reveal'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    const id = positive(request.params.id, 'customerId')
+    const input = body(request.body)
+    if (typeof input.reason !== 'string') throw new AppError(422, 'INVALID_REVEAL_REASON', 'Cần chọn lý do xem số.')
+    assertPhoneDisclosureAllowed(phoneDisclosureLimiter, actor.userId, `c${id}`)
+    const phoneNumber = await revealCustomerPhone(actor, id, input.reason)
+    response
+      .set('Cache-Control', 'no-store, private, max-age=0')
+      .set('Pragma', 'no-cache')
+      .json({ phoneNumber })
+  },
+)

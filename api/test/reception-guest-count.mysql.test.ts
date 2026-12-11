@@ -48,14 +48,16 @@ const payload = {
   arrivedBefore: 2,
   arrivedAfter: 3,
   arrivedTotal: 99,
-  bookedTables: 6,
-  bookedGuests: 12,
-  returningGuests: 4,
-  newGuests: 5,
 }
 
 interface GuestCountResponse {
-  guestCount: typeof payload & { updatedAt: string | null }
+  guestCount: typeof payload & {
+    updatedAt: string | null
+    bookedTables: number
+    bookedGuests: number
+    returningGuests: number
+    newGuests: number
+  }
 }
 
 interface ErrorResponse {
@@ -87,7 +89,7 @@ mysqlDescribe('reception guest counts MySQL integration', () => {
     expect((await request(app).get(`/api/v1/reception/guest-counts?date=${date}`)).status).toBe(401)
   })
 
-  it('returns zero without inserting, then saves all seven values atomically with audit and version', async () => {
+  it('returns zero without inserting, then saves the three hand-typed values atomically with audit and version', async () => {
     const { agent, csrf } = await signIn(receptionist.username, 'receptionist')
     const empty = await agent.get(`/api/v1/reception/guest-counts?date=${date}`)
     expect(empty.status).toBe(200)
@@ -105,7 +107,13 @@ mysqlDescribe('reception guest counts MySQL integration', () => {
     expect(Object.keys(live).sort()).toEqual(['bookedTables', 'inUseTables', 'walkInTables'])
     expect(Object.values(live).every((value) => typeof value === 'number')).toBe(true)
     const reloaded = await agent.get(`/api/v1/reception/guest-counts?date=${date}`)
-    expect((reloaded.body as GuestCountResponse).guestCount).toMatchObject({ arrivedBefore: 2, arrivedAfter: 3, arrivedTotal: 99, newGuests: 5, version: 1 })
+    const reloadedCount = (reloaded.body as GuestCountResponse).guestCount
+    expect(reloadedCount).toMatchObject({ arrivedBefore: 2, arrivedAfter: 3, arrivedTotal: 99, version: 1 })
+    // 10/12/2026: bốn ô khách đặt do hệ thống tự đếm, PUT trả cùng số với GET.
+    for (const key of ['bookedTables', 'bookedGuests', 'returningGuests', 'newGuests'] as const) {
+      expect(typeof reloadedCount[key]).toBe('number')
+      expect((saved.body as GuestCountResponse).guestCount[key]).toBe(reloadedCount[key])
+    }
 
     const [audit] = await databasePool.execute<RowDataPacket[]>(
       `SELECT action FROM operation_log WHERE actor_user_id = ? AND entity_type = 'guest_count' ORDER BY id DESC LIMIT 1`,

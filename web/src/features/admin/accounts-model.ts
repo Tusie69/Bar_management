@@ -3,6 +3,7 @@
  * và cách đọc một tài khoản thành dòng trong bảng. Hàm thuần, test không cần
  * DOM.
  */
+import { PASSWORD_MAX, PASSWORD_MIN } from "@/domain/password-policy"
 import { venueParts } from "@/lib/time"
 import type { AccountSummary } from "@/services/contracts"
 
@@ -134,12 +135,23 @@ export function canActOn(actor: { userId: number; role: string; readOnly: boolea
 }
 
 /**
- * Giới hạn độ dài mật khẩu, phải khớp `PASSWORD_MIN` / `PASSWORD_MAX` trong
- * `api/src/modules/accounts/account.repository.ts`. Lệch nhau thì người dùng
- * gõ xong mới bị máy chủ từ chối, lúc đó không còn biết mình sai ở đâu.
+ * Ai được bấm "Đổi mật khẩu" trên một dòng. Giống `canActOn`, cộng thêm một
+ * lối: SuperAdmin đặt lại mật khẩu cho SuperAdmin KHÁC (khớp
+ * `assertPasswordResetAllowed` ở backend). Tự đổi mật khẩu của mình thì dùng
+ * "Đổi mật khẩu của tôi", cần mật khẩu hiện tại.
  */
-export const PASSWORD_MIN = 12
-export const PASSWORD_MAX = 1024
+export function canResetPasswordOf(
+  actor: { userId: number; role: string; readOnly: boolean },
+  account: AccountSummary,
+): boolean {
+  if (canActOn(actor, account)) return true
+  return (
+    !actor.readOnly && actor.role === "OWNER" && account.roles.includes("OWNER") && account.id !== actor.userId
+  )
+}
+
+// Giới hạn độ dài mật khẩu dùng chung với màn đổi mật khẩu và máy chủ.
+export { PASSWORD_MAX, PASSWORD_MIN }
 
 /**
  * Lý do từ chối một mật khẩu tự nhập, hoặc `null` khi dùng được.

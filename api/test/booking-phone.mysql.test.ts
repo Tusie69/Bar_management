@@ -244,6 +244,40 @@ mysqlDescribe('booking phone MySQL integration', () => {
       .set('Origin', env.webOrigin).set('X-CSRF-Token', owner.csrfToken).send({})).status).toBe(429)
   })
 
+  it('reveals the full phone of a customer profile for admins only, with a reason, and audits it', async () => {
+    const created = await createBooking(receptionistActor, input('0987 654 321'))
+    const [links] = await databasePool.execute<(RowDataPacket & { customer_id: number })[]>(
+      'SELECT customer_id FROM reservations WHERE id = ?', [created.id],
+    )
+    const customerId = Number(links[0]!.customer_id)
+    const path = `/api/v1/customers/${customerId}/phone:reveal`
+
+    const cashier = await login('phone_cashier')
+    expect((await cashier.agent.post(path).set('Origin', env.webOrigin).set('X-CSRF-Token', cashier.csrfToken)
+      .send({ reason: 'CALLBACK' })).status).toBe(403)
+
+    const owner = await login('phone_owner')
+    expect((await owner.agent.post(path).set('Origin', env.webOrigin).send({ reason: 'CALLBACK' })).status).toBe(403)
+    expect((await owner.agent.post(path).set('Origin', env.webOrigin).set('X-CSRF-Token', owner.csrfToken)
+      .send({ reason: 'NOPE' })).status).toBe(422)
+    const reveal = await owner.agent.post(path).set('Origin', env.webOrigin).set('X-CSRF-Token', owner.csrfToken)
+      .send({ reason: 'CALLBACK' })
+    expect(reveal.status).toBe(200)
+    expect(reveal.headers['cache-control']).toContain('no-store')
+    expect((reveal.body as RevealBody).phoneNumber).toBe('+84987654321')
+    const [audit] = await databasePool.execute<RowDataPacket[]>(
+      `SELECT actor_user_id, reason_code, CAST(changes AS CHAR) changes FROM operation_log
+       WHERE action = 'CUSTOMER_PHONE_REVEAL' AND entity_type = 'customer' AND entity_id = ?`, [customerId],
+    )
+    expect(audit).toHaveLength(1)
+    expect(Number(audit[0]?.actor_user_id)).toBe(ownerId)
+    expect(audit[0]?.reason_code).toBe('CALLBACK')
+    expect(JSON.stringify(audit)).not.toContain('987654321')
+
+    expect((await owner.agent.post('/api/v1/customers/999999/phone:reveal').set('Origin', env.webOrigin)
+      .set('X-CSRF-Token', owner.csrfToken).send({ reason: 'CALLBACK' })).status).toBe(404)
+  })
+
   it('does not return a phone when audit persistence fails', async () => {
     const created = await createBooking(receptionistActor, input('0987 654 321'))
     await expect(revealBookingPhone({ ...receptionistActor, userId: 999_999 }, created.id)).rejects.toBeTruthy()

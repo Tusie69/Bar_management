@@ -38,7 +38,7 @@ import type {
   MutationResult,
   PhoneReveal,
   ReceptionGuestCount,
-  ReceptionGuestCountValues,
+  ReceptionGuestCountManualValues,
   ReportQuery,
   ReservationView,
   SessionNo,
@@ -424,8 +424,27 @@ export class MockGamApi implements GamApi, DemoControls {
           version: 0,
           updatedAt: null,
         }
-    // Ba số tự đếm luôn tính lại lúc đọc, không lưu cùng số Lễ tân nhập.
-    return { ...base, live: this.liveTableCounts(businessDate) }
+    // Số tự đếm luôn tính lại lúc đọc, không lưu cùng số Lễ tân nhập.
+    return { ...base, ...this.bookingCounts(businessDate), live: this.liveTableCounts(businessDate) }
+  }
+
+  /**
+   * Yêu cầu 10/12/2026 (Đức): bản mock của `getBookingCounts` phía máy chủ. Bàn đặt = booking
+   * trong ngày Đã đặt / Đã tới (nhiều bàn vẫn là 1); Khách đặt = cộng số khách; O / N = số booking
+   * Lễ tân chọn O / N lúc nhập.
+   */
+  private bookingCounts(
+    bd: BusinessDate,
+  ): Pick<ReceptionGuestCount, "bookedTables" | "bookedGuests" | "returningGuests" | "newGuests"> {
+    const rows = [...this.db.reservations.values()].filter(
+      (row) => row.businessDate === bd && (row.status === "BOOKED" || row.status === "CHECKED_IN"),
+    )
+    return {
+      bookedTables: rows.length,
+      bookedGuests: rows.reduce((sum, row) => sum + row.partySize, 0),
+      returningGuests: rows.filter((row) => row.customerClassification === "RETURNING").length,
+      newGuests: rows.filter((row) => row.customerClassification === "NEW").length,
+    }
   }
 
   /**
@@ -439,8 +458,7 @@ export class MockGamApi implements GamApi, DemoControls {
     )
     const visits = [...this.db.visits.values()].filter((visit) => visit.businessDate === bd)
     return {
-      walkInTables: visits.filter((visit) => !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR")
-        .length,
+      walkInTables: visits.filter((visit) => !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR").length,
       bookedTables: [...this.db.reservations.values()].filter((row) => {
         if (row.businessDate !== bd || row.status !== "BOOKED") return false
         const hold = activeReservationHold(this.db, row.id)
@@ -458,7 +476,7 @@ export class MockGamApi implements GamApi, DemoControls {
   }
 
   async updateReceptionGuestCount(
-    input: ReceptionGuestCountValues & { businessDate: BusinessDate; version: number },
+    input: ReceptionGuestCountManualValues & { businessDate: BusinessDate; version: number },
   ): Promise<ReceptionGuestCount> {
     return this.runSerializedMutation("m", () => {
       this.require("reservation.update")
@@ -471,10 +489,7 @@ export class MockGamApi implements GamApi, DemoControls {
         arrivedBefore: input.arrivedBefore,
         arrivedAfter: input.arrivedAfter,
         arrivedTotal: input.arrivedTotal,
-        bookedTables: input.bookedTables,
-        bookedGuests: input.bookedGuests,
-        returningGuests: input.returningGuests,
-        newGuests: input.newGuests,
+        ...this.bookingCounts(input.businessDate),
         version: current.version + 1,
         updatedAt: this.now,
         live: this.liveTableCounts(input.businessDate),
@@ -3168,6 +3183,10 @@ export class MockGamApi implements GamApi, DemoControls {
       }))
       return { customerId: c.id, phoneE164: c.phoneE164, revealedAt: this.now }
     })
+  }
+
+  async revealCustomerPhone(customerId: number, reasonCode: string): Promise<PhoneReveal> {
+    return this.revealPhone(customerId, reasonCode, {})
   }
 
   async updateCustomerNotes(customerId: number, version: number, notes: string) {

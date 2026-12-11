@@ -8,12 +8,12 @@ import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ROLE_LABEL, type RoleCode } from "@/domain/enums"
+import { PASSWORD_MIN } from "@/domain/password-policy"
 import { reportError } from "@/hooks/use-action"
 import { qk } from "@/hooks/use-data"
 import { api } from "@/services"
 import { useCan, useSession } from "@/state/session"
 
-const PASSWORD_MIN = 12
 type AccessLevel = "WRITE" | "READ_ONLY"
 const emptyDraft = { username: "", displayName: "", password: "", roleCode: "", accessLevel: "WRITE" as AccessLevel }
 

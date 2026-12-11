@@ -40,6 +40,7 @@ import {
   ACCOUNT_FILTERS,
   accountState,
   canActOn,
+  canResetPasswordOf,
   filterAccounts,
   filterCounts,
   portalPath,
@@ -284,6 +285,7 @@ export default function AdminAccountsPage() {
                 {rows.map((account) => {
                   const state = accountState(account)
                   const allowed = canActOn(actor, account) && can("user.manage")
+                  const passwordAllowed = canResetPasswordOf(actor, account) && can("user.manage")
                   const busy = busyId === account.id
                   const locked = account.status === "DISABLED"
                   const isSelected = selected?.id === account.id
@@ -346,7 +348,7 @@ export default function AdminAccountsPage() {
                         <Button
                           type="button"
                           variant="outline"
-                          disabled={!allowed || busy}
+                          disabled={!passwordAllowed || busy}
                           onClick={(event) => openPasswordDialog(account.id, event.currentTarget)}
                           className="min-h-11 min-w-0 flex-1 basis-[120px] bg-[var(--adm-surface)] px-3"
                         >
@@ -398,6 +400,7 @@ export default function AdminAccountsPage() {
                     {rows.map((account) => {
                       const state = accountState(account)
                       const allowed = canActOn(actor, account) && can("user.manage")
+                      const passwordAllowed = canResetPasswordOf(actor, account) && can("user.manage")
                       const busy = busyId === account.id
                       const locked = account.status === "DISABLED"
                       const isSelected = selected?.id === account.id
@@ -478,7 +481,7 @@ export default function AdminAccountsPage() {
                                   }}
                                 >
                                   <DropdownMenuItem
-                                    disabled={!allowed || busy}
+                                    disabled={!passwordAllowed || busy}
                                     className="min-h-11 xl:min-h-0"
                                     onSelect={() =>
                                       openPasswordDialog(account.id, menuTriggerRefs.current.get(account.id) ?? null)
@@ -542,7 +545,7 @@ export default function AdminAccountsPage() {
         open={detailTarget !== null}
         account={detailTarget}
         onChangePassword={
-          detailTarget && canActOn(actor, detailTarget) && can("user.manage")
+          detailTarget && canResetPasswordOf(actor, detailTarget) && can("user.manage")
             ? () => {
                 switchingToPasswordRef.current = true
                 setDetailTargetId(null)

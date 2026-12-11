@@ -6,7 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import type {
-  ReceptionGuestCountValues,
+  ReceptionGuestCountManualValues,
   ReportQuery,
   SessionNo,
   TableTurnQuery,
@@ -125,7 +125,7 @@ export function useReceptionGuestCount(bd: BusinessDate) {
 export function useUpdateReceptionGuestCount() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: ReceptionGuestCountValues & { businessDate: BusinessDate; version: number }) =>
+    mutationFn: (input: ReceptionGuestCountManualValues & { businessDate: BusinessDate; version: number }) =>
       api.updateReceptionGuestCount(input),
     onSuccess: (value) => {
       qc.setQueryData(qk.guestCount(value.businessDate), value)

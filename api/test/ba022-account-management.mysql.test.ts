@@ -3,11 +3,12 @@ import request, { type Agent } from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { app } from '../src/app.js'
-import { verifyPassword } from '../src/auth/password.js'
+import { hashPassword, verifyPassword } from '../src/auth/password.js'
+import { resetSuperAdminPassword } from '../src/auth/superadmin-password-reset.js'
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
 import {
-  actor, clearFixture, initializeFixture, login, loginAtPortal, otherVenueId, resetFixture,
+  actor, clearFixture, initializeFixture, login, loginAtPortal, otherVenueId, resetFixture, seedFixtureAccount,
 } from './support/integration-fixture.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
@@ -242,6 +243,67 @@ mysqlDescribe('TU-07/TU-08/TU-09 account and admin access model', () => {
     )
     expect(await verifyPassword(resetPassword, rows[0]!.password_hash)).toBe(true)
     expect(rows[0]!.password_hash).not.toContain(resetPassword)
+  })
+
+  it('lets a SuperAdmin reset another SuperAdmin, but not themself, and ADMIN never', async () => {
+    const ownerSession = await owner()
+    await seedFixtureAccount(9897, 'tu_second_owner', 'OWNER')
+    await createAdmin(ownerSession, 'tu_owner_reset_admin', 'WRITE')
+    const admin = await signIn('tu_owner_reset_admin', strongPassword)
+    const list = (await ownerSession.agent.get('/api/v1/accounts').set('Origin', env.webOrigin)).body as unknown as {
+      accounts: AccountView[]
+    }
+    const second = list.accounts.find((account) => account.username === 'tu_second_owner')!
+    const self = list.accounts.find((account) => account.username === 'integration_owner')!
+
+    const byAdmin = await post(admin, `/api/v1/accounts/${second.id}/password-reset`, {
+      version: second.version, newPassword: 'matkhau8',
+    })
+    expect(byAdmin.status).toBe(403)
+    const bySelf = await post(ownerSession, `/api/v1/accounts/${self.id}/password-reset`, {
+      version: self.version, newPassword: 'matkhau8',
+    })
+    expect(bySelf.status).toBe(409)
+    expect((bySelf.body as { error: { code: string } }).error.code).toBe('CANNOT_MANAGE_SELF')
+
+    // Luật mới: 8 ký tự chữ thường là đủ.
+    const reset = await post(ownerSession, `/api/v1/accounts/${second.id}/password-reset`, {
+      version: second.version, newPassword: 'matkhau8',
+    })
+    expect(reset.status).toBe(200)
+    await signIn('tu_second_owner', 'matkhau8')
+    // Khóa tài khoản OWNER khác thì vẫn bị chặn như cũ.
+    const lock = await post(ownerSession, `/api/v1/accounts/${second.id}/status`, {
+      version: second.version + 1, status: 'DISABLED',
+    })
+    expect(lock.status).toBe(403)
+  })
+
+  it('rejects a new password shorter than 8 characters', async () => {
+    const ownerSession = await owner()
+    const tooShort = await post(ownerSession, '/api/v1/accounts/me/password', {
+      currentPassword: 'whatever', newPassword: 'abc1234',
+    })
+    expect(tooShort.status).toBe(400)
+    expect((tooShort.body as { error: { code: string } }).error.code).toBe('WEAK_PASSWORD')
+  })
+
+  it('resets a SuperAdmin password from the server CLI and revokes their sessions', async () => {
+    const ownerSession = await owner()
+    const connection = await databasePool.getConnection()
+    try {
+      const result = await resetSuperAdminPassword(connection, {
+        organizationId: actor.organizationId, username: 'integration_owner', passwordHash: await hashPassword('cli-pass'),
+      })
+      expect(result.revokedSessions).toBeGreaterThan(0)
+      await expect(resetSuperAdminPassword(connection, {
+        organizationId: actor.organizationId, username: 'integration_reception', passwordHash: await hashPassword('cli-pass'),
+      })).rejects.toThrow(/SuperAdmin/)
+    } finally {
+      connection.release()
+    }
+    expect((await ownerSession.agent.get('/api/v1/auth/me').set('Origin', env.webOrigin)).status).toBe(401)
+    await signIn('integration_owner', 'cli-pass')
   })
 
   it('protects OWNER and records redacted account/role/password audit events', async () => {

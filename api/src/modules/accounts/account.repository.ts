@@ -2,7 +2,9 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { recordAuthAudit } from '../../auth/auth-audit.js'
-import { generateTemporaryPassword, hashPassword, verifyPassword } from '../../auth/password.js'
+import {
+  generateTemporaryPassword, hashPassword, PASSWORD_MAX, passwordPolicyIssue, verifyPassword,
+} from '../../auth/password.js'
 import { notifySessionsRevoked } from '../../auth/session-lifecycle.js'
 import { env } from '../../config/env.js'
 import { databasePool } from '../../database/pool.js'
@@ -10,8 +12,6 @@ import { AppError } from '../../errors/app-error.js'
 
 const USERNAME_MAX = 80
 const DISPLAY_NAME_MAX = 120
-const PASSWORD_MIN = 12
-const PASSWORD_MAX = 1024
 // TU-32: WAITER (Phục vụ) là cấp 6 và thuộc nhóm nhân viên, nên ADMIN WRITE
 // quản lý được tài khoản Phục vụ giống Lễ tân và Thu ngân. Thiếu nó ở đây thì
 // `listAssignableRoles` không trả về WAITER và không ai tạo được tài khoản
@@ -68,7 +68,7 @@ export interface AccountRow extends RowDataPacket {
   admin_access_level: AdminAccessLevel | null
 }
 
-interface Authority {
+export interface Authority {
   role: 'OWNER' | 'ADMIN'
   accessLevel: AdminAccessLevel | null
 }
@@ -85,9 +85,8 @@ export function toSummary(row: AccountRow): AccountSummary {
 }
 
 function assertNewPassword(password: string): void {
-  if (typeof password !== 'string' || password.length < PASSWORD_MIN || password.length > PASSWORD_MAX) {
-    throw new AppError(400, 'WEAK_PASSWORD', `Mật khẩu phải có từ ${PASSWORD_MIN} đến ${PASSWORD_MAX} ký tự.`)
-  }
+  const issue = passwordPolicyIssue(password)
+  if (issue) throw new AppError(400, 'WEAK_PASSWORD', issue)
 }
 
 export async function selectAccounts(
@@ -164,6 +163,18 @@ function assertTargetAllowed(actor: AuthenticatedActor, value: Authority, accoun
     throw new AppError(403, 'ADMIN_TARGET_DENIED', 'ADMIN chỉ được quản lý tài khoản nhân viên.')
   }
   if (kind === 'UNKNOWN') throw new AppError(403, 'TARGET_ROLE_DENIED', 'Vai trò mục tiêu không thuộc phạm vi quản lý.')
+}
+
+/**
+ * Reset mật khẩu nới hơn các thao tác khác đúng một chỗ: SuperAdmin (OWNER)
+ * được reset cho một SuperAdmin KHÁC. Không có lối này thì quên mật khẩu
+ * SuperAdmin chỉ còn cách sửa thẳng database. Vẫn không ai tự reset mình
+ * (dùng "Đổi mật khẩu của tôi"), và ADMIN vẫn không chạm được OWNER.
+ * Khóa tài khoản, đổi cấp, đổi quyền OWNER thì vẫn bị chặn như cũ.
+ */
+export function assertPasswordResetAllowed(actor: AuthenticatedActor, value: Authority, account: AccountSummary): void {
+  if (targetKind(account) === 'OWNER' && value.role === 'OWNER' && account.id !== actor.userId) return
+  assertTargetAllowed(actor, value, account)
 }
 
 export async function recordAccountAudit(
@@ -400,7 +411,7 @@ export async function resetAccountPassword(
     const currentRow = (await selectAccounts(connection, actor, userId, true))[0]
     if (!currentRow) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.')
     const current = toSummary(currentRow)
-    assertTargetAllowed(actor, acting, current)
+    assertPasswordResetAllowed(actor, acting, current)
     if (current.version !== expectedVersion) throw new AppError(409, 'VERSION_CONFLICT', 'Tài khoản vừa được thay đổi, hãy tải lại.')
     await connection.execute(
       `UPDATE users SET password_hash = ?, must_change_password = ?,

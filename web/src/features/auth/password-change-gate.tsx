@@ -11,11 +11,10 @@ import { type FocusEvent, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PASSWORD_MIN } from "@/domain/password-policy"
 import { reportError } from "@/hooks/use-action"
 import { api } from "@/services"
 import { useSession } from "@/state/session"
-
-const PASSWORD_MIN = 12
 
 function keepFocusedFieldVisible(event: FocusEvent<HTMLInputElement>) {
   event.currentTarget.scrollIntoView({ block: "nearest" })
@@ -29,7 +28,7 @@ export function PasswordChangeGate() {
   const [newPassword, setNewPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
   // Hai ô mật khẩu MỚI có nút hiện riêng, giống màn đăng nhập. Người dùng phải
-  // gõ đúng 12 ký tự hai lần trên bàn phím điện thoại; gõ mù thì "Hai ô mật
+  // gõ đúng 8 ký tự hai lần trên bàn phím điện thoại; gõ mù thì "Hai ô mật
   // khẩu chưa giống nhau" không nói được ô nào sai, và cách duy nhất còn lại là
   // xoá hết gõ lại. Ô "Mật khẩu tạm" giữ nguyên: nó được dán từ nơi khác sang.
   const [showNew, setShowNew] = useState(false)

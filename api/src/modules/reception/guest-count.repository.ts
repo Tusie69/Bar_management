@@ -4,16 +4,25 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 
-export interface GuestCountValues {
+/** Ba số Lễ tân còn gõ tay trong cửa sổ Đếm khách. */
+export interface ManualGuestCountValues {
   arrivedBefore: number
   arrivedAfter: number
   arrivedTotal: number
+}
+
+/**
+ * Yêu cầu 10/12/2026 (Đức): bốn ô khách đặt chuyển từ gõ tay sang hệ thống tự đếm, chỉ đọc —
+ * xem `getBookingCounts`. Cột cũ trong `reception_guest_counts` vẫn giữ nhưng không còn đọc/ghi.
+ */
+export interface BookingCountValues {
   bookedTables: number
   bookedGuests: number
   returningGuests: number
-  /** 08/12/2026: "Chưa từng đặt bàn" (N), Lễ tân nhập tay như O. */
   newGuests: number
 }
+
+export interface GuestCountValues extends ManualGuestCountValues, BookingCountValues {}
 
 export interface GuestCountRecord extends GuestCountValues {
   businessDate: string
@@ -21,7 +30,7 @@ export interface GuestCountRecord extends GuestCountValues {
   updatedAt: string | null
 }
 
-export interface GuestCountUpdate extends GuestCountValues {
+export interface GuestCountUpdate extends ManualGuestCountValues {
   businessDate: string
   expectedVersion: number
 }
@@ -32,23 +41,21 @@ interface GuestCountRow extends RowDataPacket {
   arrived_before: number
   arrived_after: number
   arrived_total: number
-  booked_tables: number
-  booked_guests: number
-  returning_guests: number
-  new_guests: number
   updated_at: Date | string
   version: number
 }
 
-const EMPTY_VALUES: GuestCountValues = {
+const EMPTY_VALUES: ManualGuestCountValues = {
   arrivedBefore: 0,
   arrivedAfter: 0,
   arrivedTotal: 0,
-  bookedTables: 0,
-  bookedGuests: 0,
-  returningGuests: 0,
-  newGuests: 0,
 }
+
+interface QueryExecutor {
+  execute: typeof databasePool.execute
+}
+
+const COLUMNS = 'id, business_date, arrived_before, arrived_after, arrived_total, updated_at, version'
 
 function dateOnly(value: Date | string): string {
   if (typeof value === 'string') return value.slice(0, 10)
@@ -59,16 +66,19 @@ function isoDateTime(value: Date | string): string {
   return (typeof value === 'string' ? new Date(`${value.replace(' ', 'T')}Z`) : value).toISOString()
 }
 
-function publicRecord(row: GuestCountRow): GuestCountRecord {
+function manualValues(row: GuestCountRow): ManualGuestCountValues {
   return {
-    businessDate: dateOnly(row.business_date),
     arrivedBefore: Number(row.arrived_before),
     arrivedAfter: Number(row.arrived_after),
     arrivedTotal: Number(row.arrived_total),
-    bookedTables: Number(row.booked_tables),
-    bookedGuests: Number(row.booked_guests),
-    returningGuests: Number(row.returning_guests),
-    newGuests: Number(row.new_guests),
+  }
+}
+
+function publicRecord(row: GuestCountRow, booking: BookingCountValues): GuestCountRecord {
+  return {
+    businessDate: dateOnly(row.business_date),
+    ...manualValues(row),
+    ...booking,
     version: Number(row.version),
     updatedAt: isoDateTime(row.updated_at),
   }
@@ -77,17 +87,18 @@ function publicRecord(row: GuestCountRow): GuestCountRecord {
 export async function getReceptionGuestCount(
   actor: Pick<AuthenticatedActor, 'organizationId' | 'venueId'>,
   businessDate: string,
+  executor: QueryExecutor = databasePool,
 ): Promise<GuestCountRecord> {
-  const [rows] = await databasePool.execute<GuestCountRow[]>(
-    `SELECT id, business_date, arrived_before, arrived_after, arrived_total,
-       booked_tables, booked_guests, returning_guests, new_guests, updated_at, version
+  const [rows] = await executor.execute<GuestCountRow[]>(
+    `SELECT ${COLUMNS}
      FROM reception_guest_counts
      WHERE organization_id = ? AND venue_id = ? AND business_date = ?`,
     [actor.organizationId, actor.venueId, businessDate],
   )
+  const booking = await getBookingCounts(actor, businessDate, executor)
   return rows[0]
-    ? publicRecord(rows[0])
-    : { businessDate, ...EMPTY_VALUES, version: 0, updatedAt: null }
+    ? publicRecord(rows[0], booking)
+    : { businessDate, ...EMPTY_VALUES, ...booking, version: 0, updatedAt: null }
 }
 
 export async function updateReceptionGuestCount(
@@ -106,8 +117,7 @@ export async function updateReceptionGuestCount(
     if (!venue) throw new AppError(404, 'VENUE_NOT_FOUND', 'Không tìm thấy địa điểm vận hành.')
 
     const [rows] = await connection.execute<GuestCountRow[]>(
-      `SELECT id, business_date, arrived_before, arrived_after, arrived_total,
-         booked_tables, booked_guests, returning_guests, new_guests, updated_at, version
+      `SELECT ${COLUMNS}
        FROM reception_guest_counts
        WHERE organization_id = ? AND venue_id = ? AND business_date = ? FOR UPDATE`,
       [actor.organizationId, actor.venueId, input.businessDate],
@@ -128,18 +138,13 @@ export async function updateReceptionGuestCount(
     if (current) {
       const [updated] = await connection.execute<ResultSetHeader>(
         `UPDATE reception_guest_counts
-         SET arrived_before = ?, arrived_after = ?, arrived_total = ?, booked_tables = ?,
-           booked_guests = ?, returning_guests = ?, new_guests = ?, updated_by_user_id = ?,
+         SET arrived_before = ?, arrived_after = ?, arrived_total = ?, updated_by_user_id = ?,
            updated_at = UTC_TIMESTAMP(3), version = version + 1
          WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND version = ?`,
         [
           input.arrivedBefore,
           input.arrivedAfter,
           input.arrivedTotal,
-          input.bookedTables,
-          input.bookedGuests,
-          input.returningGuests,
-          input.newGuests,
           actor.userId,
           actor.organizationId,
           actor.venueId,
@@ -155,9 +160,8 @@ export async function updateReceptionGuestCount(
       const [inserted] = await connection.execute<ResultSetHeader>(
         `INSERT INTO reception_guest_counts
           (organization_id, venue_id, business_date, arrived_before, arrived_after,
-           arrived_total, booked_tables, booked_guests, returning_guests, new_guests,
-           created_by_user_id, updated_by_user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           arrived_total, created_by_user_id, updated_by_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           actor.organizationId,
           actor.venueId,
@@ -165,10 +169,6 @@ export async function updateReceptionGuestCount(
           input.arrivedBefore,
           input.arrivedAfter,
           input.arrivedTotal,
-          input.bookedTables,
-          input.bookedGuests,
-          input.returningGuests,
-          input.newGuests,
           actor.userId,
           actor.userId,
         ],
@@ -202,15 +202,11 @@ export async function updateReceptionGuestCount(
         JSON.stringify([
           {
             type: 'guest_count_values',
-            before: current ? publicRecord(current) : EMPTY_VALUES,
+            before: current ? manualValues(current) : EMPTY_VALUES,
             after: {
               arrivedBefore: input.arrivedBefore,
               arrivedAfter: input.arrivedAfter,
               arrivedTotal: input.arrivedTotal,
-              bookedTables: input.bookedTables,
-              bookedGuests: input.bookedGuests,
-              returningGuests: input.returningGuests,
-              newGuests: input.newGuests,
             },
           },
         ]),
@@ -218,15 +214,14 @@ export async function updateReceptionGuestCount(
     )
 
     const [savedRows] = await connection.execute<GuestCountRow[]>(
-      `SELECT id, business_date, arrived_before, arrived_after, arrived_total,
-         booked_tables, booked_guests, returning_guests, new_guests, updated_at, version
-       FROM reception_guest_counts WHERE id = ?`,
+      `SELECT ${COLUMNS} FROM reception_guest_counts WHERE id = ?`,
       [entityId],
     )
     const saved = savedRows[0]
     if (!saved) throw new AppError(500, 'GUEST_COUNT_SAVE_FAILED', 'Không đọc lại được bộ đếm vừa lưu.')
+    const booking = await getBookingCounts(actor, input.businessDate, connection)
     await connection.commit()
-    return { guestCount: publicRecord(saved), changeSeq }
+    return { guestCount: publicRecord(saved, booking), changeSeq }
   } catch (error) {
     await connection.rollback()
     throw error
@@ -258,10 +253,6 @@ interface LiveCountRow extends RowDataPacket {
   walk_in_tables: number | string
   booked_tables: number | string
   in_use_tables: number | string
-}
-
-interface QueryExecutor {
-  execute: typeof databasePool.execute
 }
 
 export async function getLiveTableCounts(
@@ -297,5 +288,47 @@ export async function getLiveTableCounts(
     walkInTables: Number(row?.walk_in_tables ?? 0),
     bookedTables: Number(row?.booked_tables ?? 0),
     inUseTables: Number(row?.in_use_tables ?? 0),
+  }
+}
+
+interface BookingCountRow extends RowDataPacket {
+  booked_tables: number | string
+  booked_guests: number | string | null
+  returning_guests: number | string | null
+  new_guests: number | string | null
+}
+
+/**
+ * Yêu cầu 10/12/2026 (Đức): bốn ô khách đặt của cửa sổ Đếm khách, hệ thống tự đếm, chỉ đọc.
+ * Xuất text đọc cùng hàm này (qua `getReceptionGuestCount`), nên số trên cửa sổ và trong text
+ * luôn khớp nhau.
+ *
+ * - `bookedTables`: booking trong ngày đang Đã đặt (`BOOKED`) hoặc Đã tới (`CHECKED_IN`). Một
+ *   booking giữ nhiều bàn (B21+B22) vẫn là 1. Booking đã hủy / không tới không tính.
+ * - `bookedGuests`: cộng số khách (`party_size`) của các booking trên.
+ * - `returningGuests` / `newGuests`: trong các booking trên, số booking Lễ tân chọn O / N lúc
+ *   nhập. Booking không chọn O hay N không vào ô nào.
+ */
+export async function getBookingCounts(
+  actor: Pick<AuthenticatedActor, 'organizationId' | 'venueId'>,
+  businessDate: string,
+  executor: QueryExecutor = databasePool,
+): Promise<BookingCountValues> {
+  const [rows] = await executor.execute<BookingCountRow[]>(
+    `SELECT COUNT(*) AS booked_tables,
+       COALESCE(SUM(party_size), 0) AS booked_guests,
+       COALESCE(SUM(customer_classification = 'RETURNING'), 0) AS returning_guests,
+       COALESCE(SUM(customer_classification = 'NEW'), 0) AS new_guests
+     FROM reservations
+     WHERE organization_id = ? AND venue_id = ? AND business_date = ?
+       AND status IN ('BOOKED', 'CHECKED_IN')`,
+    [actor.organizationId, actor.venueId, businessDate],
+  )
+  const row = rows[0]
+  return {
+    bookedTables: Number(row?.booked_tables ?? 0),
+    bookedGuests: Number(row?.booked_guests ?? 0),
+    returningGuests: Number(row?.returning_guests ?? 0),
+    newGuests: Number(row?.new_guests ?? 0),
   }
 }

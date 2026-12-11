@@ -86,6 +86,7 @@ describe("GuestCountCard", () => {
       }),
     )
     expect(viewHtml).toContain('data-testid="guest-count-summary"')
+    expect(viewHtml).toContain("Khách đặt · hệ thống tự đếm")
     expect(viewHtml).toContain("Sửa bộ đếm khách")
     expect(viewHtml).not.toContain('data-testid="guest-count-editor"')
 
@@ -107,7 +108,12 @@ describe("GuestCountCard", () => {
     )
     expect(editHtml).toContain('data-testid="guest-count-editor"')
     expect(editHtml).toContain('aria-label="Trước 21:30"')
-    expect(editHtml).toContain('aria-label="Đã từng đặt bàn (O)"')
+    // Yêu cầu 10/12/2026: bốn ô khách đặt hệ thống tự đếm — chỉ đọc, không có ô nhập.
+    expect(editHtml).not.toContain('aria-label="Đã từng đặt bàn (O)"')
+    expect(editHtml).not.toContain('aria-label="Tổng bàn đặt"')
+    expect(editHtml).toContain('data-testid="guest-count-booked"')
+    expect(editHtml).toContain('data-testid="guest-count-booked-newGuests"')
+    expect(editHtml.match(/<input/g)).toHaveLength(3)
     expect(editHtml).toContain("Hủy")
     expect(editHtml).toContain("Lưu")
     // Mỗi ô có hai nút cộng trừ ngay cạnh, con số đọc từ trái sang.
@@ -137,8 +143,12 @@ describe("GuestCountCard", () => {
     expect(conflictHtml).toContain("Nhập số nguyên không âm")
   })
 
-  it("accepts six non-negative integers without deriving totals", () => {
-    expect(parseGuestCountDraft(guestCountDraft(values))).toEqual(values)
+  it("accepts the three hand-typed non-negative integers without deriving totals", () => {
+    expect(parseGuestCountDraft(guestCountDraft(values))).toEqual({
+      arrivedBefore: 2,
+      arrivedAfter: 0,
+      arrivedTotal: 2,
+    })
     expect(parseGuestCountDraft({ ...guestCountDraft(values), arrivedTotal: "99" })).toMatchObject({ arrivedTotal: 99 })
   })
 
@@ -154,9 +164,9 @@ describe("GuestCountCard", () => {
 
   it("rejects blanks, negative values and decimals", () => {
     const draft = guestCountDraft(values)
-    expect(parseGuestCountDraft({ ...draft, bookedTables: "" })).toBeNull()
-    expect(parseGuestCountDraft({ ...draft, bookedTables: "-1" })).toBeNull()
-    expect(parseGuestCountDraft({ ...draft, bookedTables: "1.5" })).toBeNull()
+    expect(parseGuestCountDraft({ ...draft, arrivedBefore: "" })).toBeNull()
+    expect(parseGuestCountDraft({ ...draft, arrivedAfter: "-1" })).toBeNull()
+    expect(parseGuestCountDraft({ ...draft, arrivedTotal: "1.5" })).toBeNull()
   })
 
   it("renders full 3-digit and 4-digit populated metrics in two non-truncated columns", () => {

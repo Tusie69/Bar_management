@@ -14,15 +14,12 @@ import {
 
 export const receptionRouter: Router = Router()
 
-const valueKeys = [
-  'arrivedBefore',
-  'arrivedAfter',
-  'arrivedTotal',
-  'bookedTables',
-  'bookedGuests',
-  'returningGuests',
-  'newGuests',
-] as const
+const valueKeys = ['arrivedBefore', 'arrivedAfter', 'arrivedTotal'] as const
+/**
+ * Yêu cầu 10/12/2026: bốn ô khách đặt nay hệ thống tự đếm. Bản web cũ còn mở trên máy Lễ tân vẫn
+ * gửi kèm bốn khoá này; nhận nhưng bỏ qua để không làm hỏng nút Lưu trong lúc chuyển phiên bản.
+ */
+const ignoredKeys = ['bookedTables', 'bookedGuests', 'returningGuests', 'newGuests'] as const
 
 function businessDate(value: unknown): string {
   if (typeof value !== 'string') throw new AppError(400, 'INVALID_BUSINESS_DATE', 'Ngày kinh doanh không hợp lệ.')
@@ -34,9 +31,10 @@ export function parseGuestCountUpdate(value: unknown): GuestCountUpdate {
     throw new AppError(400, 'INVALID_GUEST_COUNT', 'Dữ liệu bộ đếm không hợp lệ.')
   }
   const body = value as Record<string, unknown>
-  const allowed = new Set(['businessDate', 'version', ...valueKeys])
-  if (Object.keys(body).some((key) => !allowed.has(key)) || Object.keys(body).length !== allowed.size) {
-    throw new AppError(400, 'INVALID_GUEST_COUNT', 'Phải gửi đầy đủ đúng bảy chỉ số, ngày và version.')
+  const required = ['businessDate', 'version', ...valueKeys]
+  const allowed = new Set<string>([...required, ...ignoredKeys])
+  if (Object.keys(body).some((key) => !allowed.has(key)) || required.some((key) => !(key in body))) {
+    throw new AppError(400, 'INVALID_GUEST_COUNT', 'Phải gửi đầy đủ ba chỉ số, ngày và version.')
   }
   const version = body.version
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) {
@@ -46,7 +44,7 @@ export function parseGuestCountUpdate(value: unknown): GuestCountUpdate {
     valueKeys.map((key) => {
       const parsed = body[key]
       if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed < 0 || parsed > 4_294_967_295) {
-        throw new AppError(400, 'INVALID_GUEST_COUNT', 'Bảy chỉ số phải là số nguyên không âm hợp lệ.')
+        throw new AppError(400, 'INVALID_GUEST_COUNT', 'Ba chỉ số phải là số nguyên không âm hợp lệ.')
       }
       return [key, parsed]
     }),

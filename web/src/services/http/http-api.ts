@@ -615,6 +615,13 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         revealedAt: new Date(),
       }
     },
+    revealCustomerPhone: async (customerId, reason) => {
+      const { phoneNumber } = await post<{ phoneNumber: string }>(
+        `/customers/${customerId}/phone:reveal`,
+        { reason },
+      )
+      return { customerId, phoneE164: phoneNumber, revealedAt: new Date() }
+    },
     listVisits: rejectUnsupported("danh sách lượt khách"),
     getAnonymousVisits: (params) => client.get<AnonymousVisitsResult>(`/visits/anonymous?${tableTurnSearch(params)}`),
     assignAnonymousVisit: ({ visitId, idempotencyKey, ...input }) =>

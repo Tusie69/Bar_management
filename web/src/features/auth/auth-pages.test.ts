@@ -82,7 +82,7 @@ describe("Auth screens presentation", () => {
     const pwdHtml = renderHtml(createElement(PasswordChangeGate) as ReactElement)
     expect(pwdHtml).toContain("Đổi mật khẩu trước khi tiếp tục")
     expect(pwdHtml).toContain("Mật khẩu tạm")
-    expect(pwdHtml).toContain("tối thiểu 12 ký tự")
+    expect(pwdHtml).toContain("tối thiểu 8 ký tự")
     // Hai ô mật khẩu mới phải có nút hiện; ô "Mật khẩu tạm" thì không.
     expect(pwdHtml).toContain('aria-label="Hiện mật khẩu mới"')
     expect(pwdHtml).toContain('aria-label="Hiện mật khẩu nhập lại"')

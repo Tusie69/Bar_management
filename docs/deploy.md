@@ -222,6 +222,20 @@ rồi yêu cầu nhập mật khẩu hai lần, ẩn trên màn hình. Thiết k
 khẩu không bao giờ nằm trong `argv`, trong lịch sử shell hay trong log. Nghĩa
 là không chạy được qua script hay qua SSH không tương tác.
 
+### Quên mật khẩu SuperAdmin
+
+Một SuperAdmin đặt lại được mật khẩu cho SuperAdmin **khác** ở trang Quản trị →
+Tài khoản → Đổi mật khẩu. Khi không còn SuperAdmin nào đăng nhập được:
+
+```bash
+cd /srv/21gam/api && sudo -u gam21 env HOME=/home/gam21 pnpm auth:reset-password --username <ten-dang-nhap>
+```
+
+Lệnh chỉ nhận tài khoản đang có vai trò `OWNER`, hỏi gõ lại username để xác
+nhận, rồi hỏi mật khẩu mới hai lần (ẩn, tối thiểu 8 ký tự). Mọi phiên đang đăng
+nhập của tài khoản đó bị thu hồi; audit ghi `PASSWORD_RESET_CLI`. Cũng phải
+chạy trong terminal tương tác như `auth:bootstrap`.
+
 ### Web
 
 ```bash

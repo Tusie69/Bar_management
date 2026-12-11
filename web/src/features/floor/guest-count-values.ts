@@ -1,22 +1,18 @@
-import type { ReceptionGuestCountValues } from "@/domain/models"
+import type { ReceptionGuestCountManualValues } from "@/domain/models"
 
-export const guestCountKeys = [
-  "arrivedBefore",
-  "arrivedAfter",
-  "arrivedTotal",
-  "bookedTables",
-  "bookedGuests",
-  "returningGuests",
-  "newGuests",
-] as const
+/**
+ * Ba ô Lễ tân còn gõ tay. Yêu cầu 10/12/2026: Bàn đặt, Khách đặt, O, N do hệ thống tự đếm nên
+ * không còn trong ô sửa.
+ */
+export const guestCountKeys = ["arrivedBefore", "arrivedAfter", "arrivedTotal"] as const
 
 export type GuestCountKey = (typeof guestCountKeys)[number]
 export type GuestCountDraft = Record<GuestCountKey, string>
 
-export const guestCountDraft = (value: ReceptionGuestCountValues): GuestCountDraft =>
+export const guestCountDraft = (value: ReceptionGuestCountManualValues): GuestCountDraft =>
   Object.fromEntries(guestCountKeys.map((key) => [key, String(value[key])])) as GuestCountDraft
 
-export function parseGuestCountDraft(draft: GuestCountDraft): ReceptionGuestCountValues | null {
+export function parseGuestCountDraft(draft: GuestCountDraft): ReceptionGuestCountManualValues | null {
   const values = {} as Record<GuestCountKey, number>
   for (const key of guestCountKeys) {
     if (!/^\d+$/.test(draft[key])) return null

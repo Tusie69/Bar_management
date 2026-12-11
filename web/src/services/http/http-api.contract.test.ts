@@ -813,6 +813,12 @@ describe("canonical contract writes", () => {
       path: "/bookings/11/phone:reveal",
       body: {},
     },
+    {
+      name: "customer phone reveal",
+      run: (api) => api.revealCustomerPhone(7, "CALLBACK"),
+      path: "/customers/7/phone:reveal",
+      body: { reason: "CALLBACK" },
+    },
   ]
   it.each(cases)("$name uses the contract method/path/body", async ({ run, path, body, method = "POST" }) => {
     await run(api)

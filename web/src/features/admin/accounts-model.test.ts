@@ -10,6 +10,7 @@ import {
   ACCOUNT_FILTERS,
   accountState,
   canActOn,
+  canResetPasswordOf,
   fmtAccountTimestamp,
   newPasswordIssue,
   PASSWORD_MIN,
@@ -124,6 +125,20 @@ describe("ai bấm được nút thao tác", () => {
 
   it("Admin Read-Only không thao tác được với ai", () => {
     for (const item of accounts) expect(canActOn(adminReadOnly, item)).toBe(false)
+  })
+
+  it("SuperAdmin đổi được mật khẩu của SuperAdmin khác, không phải của chính mình", () => {
+    const otherOwner = account({ id: 9, username: "chuquan2", roles: ["OWNER"] })
+    expect(canResetPasswordOf(superAdmin, otherOwner)).toBe(true)
+    expect(canResetPasswordOf(superAdmin, accounts[0])).toBe(false)
+    expect(canActOn(superAdmin, otherOwner)).toBe(false)
+  })
+
+  it("Admin không đổi được mật khẩu SuperAdmin", () => {
+    const otherOwner = account({ id: 9, username: "chuquan2", roles: ["OWNER"] })
+    expect(canResetPasswordOf(adminEdit, otherOwner)).toBe(false)
+    expect(canResetPasswordOf(adminReadOnly, otherOwner)).toBe(false)
+    expect(canResetPasswordOf(adminEdit, accounts[3])).toBe(true)
   })
 })
 
@@ -246,7 +261,7 @@ describe("mật khẩu tự nhập khi đổi mật khẩu", () => {
   it("từ chối chuỗi ngắn hơn giới hạn của máy chủ", () => {
     // Lệch với `PASSWORD_MIN` trong account.repository.ts thì người dùng gõ
     // xong mới bị từ chối, lúc đó không biết mình sai ở đâu.
-    expect(PASSWORD_MIN).toBe(12)
+    expect(PASSWORD_MIN).toBe(8)
     expect(newPasswordIssue("a".repeat(PASSWORD_MIN - 1))).toContain(String(PASSWORD_MIN))
   })
 
@@ -266,6 +281,12 @@ describe("mật khẩu tự nhập khi đổi mật khẩu", () => {
     // chuỗi máy chủ chấp nhận, mà không làm hệ thống an toàn hơn.
     expect(newPasswordIssue("123456789012")).toBeNull()
     expect(newPasswordIssue("mat khau co dau cach o giua")).toBeNull()
+  })
+
+  it("8 ký tự chữ thường là đủ, không đòi chữ hoa, số hay ký tự đặc biệt", () => {
+    expect(newPasswordIssue("abcdefgh")).toBeNull()
+    expect(newPasswordIssue("12345678")).toBeNull()
+    expect(newPasswordIssue("abcdefg")).toContain("8")
   })
 })
 

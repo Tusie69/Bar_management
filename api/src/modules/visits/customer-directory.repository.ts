@@ -13,11 +13,13 @@
  */
 import type { RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
+import { env } from '../../config/env.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { normalizeSearchText } from '../../lib/search-text.js'
 import { redactPhoneNumbersInNote } from '../../security/note-privacy.js'
 import { listBookingsByCustomer, type BookingView } from '../bookings/booking.repository.js'
+import { revealPhoneNumber } from '../bookings/phone-security.js'
 
 /** Số dòng tối đa của danh sách tìm kiếm, khớp mock (60). */
 const SEARCH_LIMIT = 60
@@ -272,4 +274,54 @@ export async function getCustomerProfile(actor: AuthenticatedActor, id: number):
     visits: visitRows.map(toVisit),
     bookings: await listBookingsByCustomer(actor, id, HISTORY_LIMIT),
   }
+}
+
+/** Lý do mở số, khớp danh sách trong `web/src/components/reveal-phone.tsx`. */
+export const CUSTOMER_PHONE_REVEAL_REASONS: ReadonlySet<string> = new Set(['CALLBACK', 'CONFIRM_BOOKING', 'SERVICE_ISSUE'])
+
+/**
+ * Số điện thoại đầy đủ của một hồ sơ khách, cho nút "Xem số" ở trang Khách
+ * hàng. Số chỉ có ở dạng mã hoá (`phone_ciphertext`); mỗi lần mở ghi một dòng
+ * CUSTOMER_PHONE_REVEAL vào nhật ký cùng lý do, giống đường mở số qua booking.
+ * Quyền và hạn mức số lần do route kiểm.
+ */
+export async function revealCustomerPhone(actor: AuthenticatedActor, id: number, reason: string): Promise<string> {
+  if (!CUSTOMER_PHONE_REVEAL_REASONS.has(reason)) {
+    throw new AppError(422, 'INVALID_REVEAL_REASON', 'Lý do xem số điện thoại không hợp lệ.')
+  }
+  const [rows] = await databasePool.execute<(RowDataPacket & {
+    phone_ciphertext: Buffer | null
+    phone_key_id: number | null
+  })[]>(
+    `SELECT phone_ciphertext, phone_key_id FROM customers WHERE organization_id = ? AND id = ?`,
+    [actor.organizationId, id],
+  )
+  const row = rows[0]
+  if (!row) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách.')
+  if (!row.phone_ciphertext || row.phone_key_id === null) {
+    throw new AppError(422, 'CUSTOMER_PHONE_UNAVAILABLE', 'Khách này không có số điện thoại.')
+  }
+  const encryptionKeyId = env.phone.activeEncryptionKeyId
+  const hmacKeyId = env.phone.activeHmacKeyId
+  if (encryptionKeyId === undefined || hmacKeyId === undefined) {
+    throw new AppError(503, 'PHONE_KEYS_UNAVAILABLE', 'Chức năng số điện thoại chưa được cấu hình.')
+  }
+  const phoneNumber = revealPhoneNumber(row.phone_ciphertext, Number(row.phone_key_id), {
+    activeEncryptionKeyId: encryptionKeyId,
+    encryptionKeys: env.phone.encryptionKeys,
+    activeHmacKeyId: hmacKeyId,
+    hmacKeys: env.phone.hmacKeys,
+  })
+  // Ghi nhật ký trước khi trả số: ghi hỏng thì không lộ số.
+  await databasePool.execute(
+    `INSERT INTO operation_log
+      (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
+       action, entity_type, entity_id, changes, reason_code, is_undoable)
+     VALUES (?, ?, 'USER', ?, ?, ?, 'CUSTOMER_PHONE_REVEAL', 'customer', ?, ?, ?, 0)`,
+    [
+      actor.organizationId, actor.venueId, actor.userId, actor.membershipId, actor.authSessionId ?? null,
+      id, JSON.stringify([{ type: 'phone_access', customerId: id }]), reason,
+    ],
+  )
+  return phoneNumber
 }
