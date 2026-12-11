@@ -245,11 +245,16 @@ mysqlDescribe('booking phone MySQL integration', () => {
   })
 
   it('reveals the full phone of a customer profile for admins only, with a reason, and audits it', async () => {
-    const created = await createBooking(receptionistActor, input('0987 654 321'))
+    // Booking có tên khách thì không gắn hồ sơ khách (customer_id NULL); bỏ tên để booking tự gắn
+    // hồ sơ theo số điện thoại.
+    const withoutName: Omit<ReturnType<typeof input>, 'guestName'> & { guestName?: string } = input('0987 654 321')
+    delete withoutName.guestName
+    const created = await createBooking(receptionistActor, withoutName)
     const [links] = await databasePool.execute<(RowDataPacket & { customer_id: number })[]>(
       'SELECT customer_id FROM reservations WHERE id = ?', [created.id],
     )
     const customerId = Number(links[0]!.customer_id)
+    expect(customerId).toBeGreaterThan(0)
     const path = `/api/v1/customers/${customerId}/phone:reveal`
 
     const cashier = await login('phone_cashier')

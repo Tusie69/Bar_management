@@ -1563,12 +1563,14 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
     // TU-51: bốn mục này là ô trống cho Lễ tân tự điền, kể cả khi có bàn OUT và booking huỷ.
     expect(exported.text).toContain('Bàn Out:\n')
     expect(exported.text).toContain('Bàn Huỷ:\n')
-    // a Hưng 08/12/2026: các số thống kê lấy từ cửa sổ Đếm khách (chưa nhập = 0), không đếm booking.
+    // a Hưng 08/12/2026: số khách vào trước/sau 21:30 lấy từ cửa sổ Đếm khách (chưa nhập = 0).
     expect(exported.text).toContain('Khách vào trước 21:30: 0\nKhách vào sau 21:30: 0')
     expect(exported.text).not.toContain('9h30')
-    expect(exported.text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
-    expect(exported.text).toContain('Bàn khách từng đặt bàn O: 0')
-    expect(exported.text).toContain('Bàn khách chưa từng đặt bàn N: 0')
+    // Yêu cầu 10/12/2026: Bàn đặt, Khách đặt, O, N do hệ thống tự đếm từ booking Đã đặt / Đã tới —
+    // ba booking còn hiệu lực (4 + 4 + 2 khách; booking huỷ không tính), một O, một N.
+    expect(exported.text).toContain('Tổng bàn đặt/ Tổng khách đặt: 3/10')
+    expect(exported.text).toContain('Bàn khách từng đặt bàn O: 1')
+    expect(exported.text).toContain('Bàn khách chưa từng đặt bàn N: 1')
     expect(exported.text.match(/Nguyễn Minh Search/g)).toHaveLength(2)
     expect(atCutoff.classification).toBe('NEW')
     expect(afterMidnight.businessDate).toBe('2030-10-24')
