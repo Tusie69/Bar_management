@@ -47,6 +47,7 @@ import { useSeenKeys } from "./seen-keys"
 import { PlainHeader } from "./ui"
 import { EntryDetailScreen, WaitScreen } from "./wait"
 import { PaymentShellFrame } from "../cashier/cashier-shell"
+import { keyboardViewportMetrics } from "./keyboard-viewport"
 import "./mobile.css"
 
 /** Khoá localStorage cho cảnh báo đã xem (chuông) và toast "tới muộn" đã xử lý. */
@@ -90,7 +91,7 @@ function FullScreenPresence({
         inert={!open || undefined}
         onCloseAutoFocus={focus.onCloseAutoFocus}
         className={cn(
-          "inset-x-0 top-0 bottom-[var(--kb-inset,0px)] h-auto w-full max-w-none gap-0 overflow-hidden rounded-none border-0 bg-background p-0 shadow-none sm:max-w-none",
+          "inset-x-0 top-[var(--kb-top,0px)] bottom-[var(--kb-inset,0px)] h-auto w-full max-w-none gap-0 overflow-hidden rounded-none border-0 bg-background p-0 shadow-none sm:max-w-none",
           isReceptionist &&
             "mx-auto max-w-[var(--gm-max-w)] md:border-x md:border-border/70 md:shadow-[var(--shadow-float)]",
         )}
@@ -168,7 +169,8 @@ export default function MobileApp() {
     pick ||
     ui.draft
   )
-  const keyboardSafeHeight = useKeyboardSafeHeight()
+  const keyboardBox = useKeyboardSafeHeight()
+  const keyboardSafeHeight = keyboardBox.height
 
   const shellContentRef = useRef<HTMLDivElement>(null)
   const bottomNavRef = useRef<HTMLElement>(null)
@@ -355,7 +357,7 @@ export default function MobileApp() {
         style={
           {
             ...(isReceptionist ? { "--nav-h": "0px" } : {}),
-            ...(keyboardSafeHeight ? { height: keyboardSafeHeight } : {}),
+            ...(keyboardSafeHeight ? { height: keyboardSafeHeight, top: keyboardBox.top } : {}),
           } as CSSProperties
         }
         className={cn(
@@ -602,18 +604,22 @@ export default function MobileApp() {
   )
 }
 
-/** Keeps both shell height and portaled sheet `--kb-inset` synchronized with visualViewport. */
-export function useKeyboardSafeHeight() {
-  const [height, setHeight] = useState<number | null>(null)
+/**
+ * Keeps the shell box and portaled sheets (`--kb-top`, `--kb-inset`) on the part of the screen the
+ * virtual keyboard leaves visible. See `keyboardViewportMetrics` for why `top` matters on iPhone.
+ */
+export function useKeyboardSafeHeight(): { height: number | null; top: number } {
+  const [box, setBox] = useState<{ height: number | null; top: number }>({ height: null, top: 0 })
   useEffect(() => {
     const viewport = window.visualViewport
     if (!viewport) return
+    const root = document.documentElement.style
     const update = () => {
-      const shrunk = viewport.scale === 1 && viewport.height < window.innerHeight - 1
-      setHeight(shrunk ? viewport.height : null)
-      const inset = shrunk ? Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop)) : 0
-      document.documentElement.style.setProperty("--kb-inset", `${inset}px`)
-      if (shrunk) {
+      const m = keyboardViewportMetrics(window.innerHeight, viewport)
+      setBox((prev) => (prev.height === m.height && prev.top === m.top ? prev : { height: m.height, top: m.top }))
+      root.setProperty("--kb-inset", `${m.inset}px`)
+      root.setProperty("--kb-top", `${m.top}px`)
+      if (m.height !== null) {
         const active = document.activeElement
         if (active instanceof HTMLElement && active.matches("input, textarea, select") && active.closest("[data-gm]")) {
           window.requestAnimationFrame(() => {
@@ -627,10 +633,11 @@ export function useKeyboardSafeHeight() {
     return () => {
       viewport.removeEventListener("resize", update)
       viewport.removeEventListener("scroll", update)
-      document.documentElement.style.removeProperty("--kb-inset")
+      root.removeProperty("--kb-inset")
+      root.removeProperty("--kb-top")
     }
   }, [])
-  return height
+  return box
 }
 
 interface NavItem {

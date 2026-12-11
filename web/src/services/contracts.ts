@@ -642,6 +642,14 @@ export interface GamApi {
     tableIds: number[],
     overrideReason?: string,
   ): Promise<MutationResult>
+  /**
+   * Rule 11/12/2026: hai bàn đang đã đặt đổi vị trí cho nhau — booking `first` nhận đúng các bàn
+   * của `second` và ngược lại, trong một thao tác.
+   */
+  swapReservationTables(
+    first: { id: number; version: number },
+    second: { id: number; version: number },
+  ): Promise<MutationResult>
   cancelReservation(id: number, version: number, reason: ReservationCloseReason, note?: string): Promise<MutationResult>
   markNoShow(id: number, version: number): Promise<MutationResult>
   confirmLate(id: number, version: number): Promise<MutationResult>
@@ -740,6 +748,7 @@ export const REST_ENDPOINTS = {
   createDirectReservation: "POST /bookings/direct",
   updateReservation: "PUT /bookings/:id",
   assignTables: "POST /bookings/:id/assign",
+  swapReservationTables: "POST /bookings/swap-tables",
   cancelReservation: "POST /bookings/:id/cancel",
   markNoShow: "POST /bookings/:id/no-show",
   startCall: "POST /bookings|waitlist|visits/:id/call",

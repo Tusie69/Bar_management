@@ -83,6 +83,22 @@ describe("BarGuestList presentational component", () => {
     expect(html).toContain("transform-origin:top left")
   })
 
+  it("iPhone 11/12/2026: overlay mode renders OUTSIDE the SVG at the camera-mapped box (Safari foreignObject bug)", () => {
+    const rows = [makeSampleRow()]
+    const view = { x: 18, y: 20, k: 0.9 }
+    const html = renderToString(createElement(BarGuestList, { rows, as: "overlay", view, mapScale: view.k }))
+    const b = DEFAULT_BAR_GUEST_LIST_BOUNDS
+    expect(html).not.toContain("<foreignObject")
+    expect(html).toContain('data-testid="bar-guest-list-overlay"')
+    expect(html).toContain(`left:${view.x + b.x * view.k}px`)
+    expect(html).toContain(`top:${view.y + b.y * view.k}px`)
+    expect(html).toContain(`width:${b.width * view.k}px`)
+    // Cùng cỡ chữ như chế độ svg: pixel danh sách co về đúng ô sơ đồ bằng scale(k).
+    const px = barGuestListPixelScale(view.k)
+    expect(html).toContain(`width:${Math.round(b.width * px)}px`)
+    expect(html).toContain(`transform:scale(${view.k})`)
+  })
+
   it("renders consecutive ranges and non-adjacent seat labels", () => {
     const rows = [
       makeSampleRow({ bookingKey: "res:1", seatNumbers: [7, 8], seatsLabel: "Bar7-8", guestName: "Hưng" }),

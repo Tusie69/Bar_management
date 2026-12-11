@@ -67,8 +67,17 @@ export interface BarGuestListProps {
   y?: number
   width?: number
   height?: number
-  /** Render as SVG <foreignObject> (default) or standalone HTML <div> */
-  as?: "svg" | "html"
+  /**
+   * Render as SVG <foreignObject> (default), standalone HTML <div>, or "overlay": an absolutely
+   * positioned HTML <div> placed OUTSIDE the SVG over the same floor-space box, using `view`.
+   *
+   * iPhone 11/12/2026: Safari (WebKit) ignores the parent SVG's scale for HTML inside
+   * <foreignObject> that has its own layer (transform, scroll box, position) — the list rendered
+   * ~1/k too large and spilled past the right wall. The floor canvas therefore uses "overlay".
+   */
+  as?: "svg" | "html" | "overlay"
+  /** Camera of the floor SVG (translate x/y, scale k). Required for `as="overlay"`. */
+  view?: { x: number; y: number; k: number }
   /** Empty state behavior when no rows are active: "title-only" (default) or "hidden" */
   emptyState?: "title-only" | "hidden"
   /**
@@ -286,6 +295,7 @@ export function BarGuestList({
   width = DEFAULT_BAR_GUEST_LIST_BOUNDS.width,
   height = DEFAULT_BAR_GUEST_LIST_BOUNDS.height,
   as = "svg",
+  view,
   emptyState = "title-only",
   fitToRows = false,
   title = "Khách quầy bar",
@@ -320,7 +330,9 @@ export function BarGuestList({
   /** a Luân 05/12/2026: nút phóng to mở cửa sổ xem TOÀN BỘ danh sách, không phải cuộn trong khung nhỏ. */
   const [expanded, setExpanded] = useState(false)
 
-  const shouldMeasure = fitToRows && as === "svg" && rows.length > 0
+  /** svg và overlay cùng tính trong hệ toạ độ sơ đồ, nội dung vẽ ở pixel màn hình thật. */
+  const isScaled = as === "svg" || as === "overlay"
+  const shouldMeasure = fitToRows && isScaled && rows.length > 0
 
   useLayoutEffect(() => {
     if (!shouldMeasure) {
@@ -380,7 +392,7 @@ export function BarGuestList({
   // như các nút nổi (tối đa 100%, tối thiểu 75%) thay vì giữ nguyên cỡ chữ rồi bẻ dòng, tràn khung.
   // Mốc 100%: k = 357 / 370 (sơ đồ rộng 357px trên iPhone 393px).
   const scale = barGuestListPixelScale(mapScale)
-  const isSvg = as === "svg"
+  const isSvg = isScaled
 
   /**
    * Danh sách co theo sơ đồ: 1 pixel ở đây hiện ra `uiScale` pixel thật trên màn hình. Nên muốn một
@@ -545,6 +557,26 @@ export function BarGuestList({
       </Dialog>
     </div>
   )
+
+  if (as === "overlay") {
+    const cam = view ?? { x: 0, y: 0, k: mapScale }
+    return (
+      <div
+        data-testid={`${testId}-overlay`}
+        className="pointer-events-none absolute z-[1] overflow-hidden"
+        style={{
+          left: `${cam.x + x * cam.k}px`,
+          top: `${cam.y + effectiveY * cam.k}px`,
+          width: `${width * cam.k}px`,
+          height: `${effectiveHeight * cam.k}px`,
+        }}
+      >
+        {/* Ngoài SVG nên phải tự nhân thêm k của sơ đồ (việc SVG cha làm ở chế độ "svg"). Cộng với
+            scale(1 / scale) của khung bên trong, danh sách hiện đúng cỡ uiScale như trước. */}
+        <div style={{ transform: `scale(${cam.k})`, transformOrigin: "top left" }}>{content}</div>
+      </div>
+    )
+  }
 
   if (isSvg) {
     return (

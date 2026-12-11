@@ -191,6 +191,18 @@ export class HttpBookingApi {
     return mapBooking(response.booking)
   }
 
+  async swapTables(
+    first: { id: number; version: number },
+    second: { id: number; version: number },
+  ): Promise<{ first: HttpBooking; second: HttpBooking }> {
+    const response = await this.client.post<{ first: BackendBookingPayload; second: BackendBookingPayload }>(
+      "/bookings/swap-tables",
+      { first, second },
+      { reviver: dateReviver },
+    )
+    return { first: mapBooking(response.first), second: mapBooking(response.second) }
+  }
+
   async merge(
     id: number,
     version: number,

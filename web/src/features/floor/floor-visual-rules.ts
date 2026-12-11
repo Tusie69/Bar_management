@@ -1070,23 +1070,17 @@ export function resolveTableCellTextColor(
  * Resolves WCAG AA-compliant text color for GuestCountBadge pills on status colors
  * (notably dark-green seated, amber upcoming, and blue reserved fills in light & dark themes).
  */
+/**
+ * Màu số khách trên huy hiệu góc trên trái ô bàn.
+ *
+ * Rule 11/12/2026: LUÔN trắng ở mọi trạng thái để số nổi lên trên nền huy hiệu (chữ tối trên nền xanh
+ * "Đã đặt" khó đọc trên điện thoại). Nền sáng như vàng "Sắp tới" được bù bằng viền tối mảnh quanh
+ * chữ — xem `GUEST_BADGE_TEXT_HALO` trong floor-canvas.
+ */
 export function resolveBadgeTextColor(
-  state: TableLiveState,
-  options?: { cellTone?: { color: string; ink?: string } },
+  _state: TableLiveState,
+  _options?: { cellTone?: { color: string; ink?: string } },
 ): string {
-  if (options?.cellTone) {
-    const color = options.cellTone.color.trim()
-    if (/^#[0-9a-fA-F]{6}$/.test(color)) {
-      return pickAccessibleTextColor(color, ["#081604", "#ffffff"])
-    }
-    return "#ffffff"
-  }
-  if (state === "seated") return "#081604"
-  if (state === "upcoming") return "#1a1200"
-  if (state === "reserved" || state === "hold") return "#071426"
-  if (state === "late" || state === "late_confirmed" || state === "noshow" || state === "hold_overdue") {
-    return "var(--destructive-foreground)"
-  }
   return "#ffffff"
 }
 

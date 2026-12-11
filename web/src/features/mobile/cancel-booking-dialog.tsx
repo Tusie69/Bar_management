@@ -78,7 +78,7 @@ export function CancelBookingDialog({ req, onClose }: { req: CancelBookingReques
         data-receptionist-frame={isReceptionist ? "true" : undefined}
         onCloseAutoFocus={focus.onCloseAutoFocus}
         aria-label={r ? `Hủy booking của ${r.displayName}` : "Hủy booking"}
-        className="inset-x-0 top-3 bottom-[calc(var(--kb-inset,0px)+12px)] mx-auto my-auto h-fit max-h-[calc(100dvh-var(--kb-inset,0px)-24px)] w-[min(calc(100%-2rem),420px)] max-w-[min(calc(100%-2rem),420px)] translate-x-0 translate-y-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl border-border bg-surface-1 p-0 shadow-[var(--shadow-float)] sm:max-w-[420px]"
+        className="inset-x-0 top-[calc(var(--kb-top,0px)+12px)] bottom-[calc(var(--kb-inset,0px)+12px)] mx-auto my-auto h-fit max-h-[calc(100dvh-var(--kb-top,0px)-var(--kb-inset,0px)-24px)] w-[min(calc(100%-2rem),420px)] max-w-[min(calc(100%-2rem),420px)] translate-x-0 translate-y-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-2xl border-border bg-surface-1 p-0 shadow-[var(--shadow-float)] sm:max-w-[420px]"
       >
         <AlertDialogHeader className="px-5 pt-4 pb-2.5 sm:pt-5 sm:pb-3">
           <AlertDialogMedia className="size-10 rounded-xl bg-st-late-tint text-st-late-ink sm:size-11">

@@ -1867,6 +1867,59 @@ export class MockGamApi implements GamApi, DemoControls {
     })
   }
 
+  /** Rule 11/12/2026: hai booking đã đặt đổi bàn cho nhau (giống POST /bookings/swap-tables). */
+  async swapReservationTables(first: { id: number; version: number }, second: { id: number; version: number }) {
+    return this.runSerializedMutation("m", () => {
+      this.require("table.assign")
+      if (first.id === second.id) this.fail("Chọn hai booking khác nhau để đổi bàn.", "VALIDATION_FAILED")
+      const a = this.res(first.id)
+      const b = this.res(second.id)
+      this.checkVersion("reservations", a, first.version, "Booking")
+      this.checkVersion("reservations", b, second.version, "Booking")
+      if (a.status !== "BOOKED" || b.status !== "BOOKED")
+        this.fail("Chỉ đặt bàn đang chờ mới được đổi bàn.", "INVALID_STATE")
+      if (a.businessDate !== b.businessDate)
+        this.fail("Chỉ đổi bàn giữa hai đặt bàn cùng ngày.", "VALIDATION_FAILED")
+      const holdA = activeReservationHold(this.db, a.id)
+      const holdB = activeReservationHold(this.db, b.id)
+      const oldA = holdA ? activeAllocations(this.db).filter((x) => x.holdId === holdA.id) : []
+      const oldB = holdB ? activeAllocations(this.db).filter((x) => x.holdId === holdB.id) : []
+      if (!holdA || !holdB || !oldA.length || !oldB.length)
+        this.fail("Cả hai đặt bàn phải đang giữ bàn mới đổi được.", "INVALID_STATE")
+      const idsA = oldA.map((x) => x.tableId).sort((l, r) => l - r)
+      const idsB = oldB.map((x) => x.tableId).sort((l, r) => l - r)
+      return this.commit({ action: "TABLES_SWAPPED", entityType: "reservation", undoable: false }, (tx) => {
+        ;[...oldA, ...oldB].forEach((x) => this.release(tx, x, "MOVED"))
+        this.dissolveOrphanGroups(
+          tx,
+          [...oldA, ...oldB].map((x) => x.groupId),
+        )
+        const place = (r: typeof a, holdId: number, tableIds: number[]) => {
+          const groupId =
+            tableIds.length > 1 ? (this.layoutGroupFor(tableIds) ?? this.newGroup(tx, r.businessDate)) : null
+          tableIds.forEach((tableId) =>
+            this.newAllocation(tx, {
+              tableId,
+              kind: "HOLD",
+              holdId,
+              groupId,
+              startsAt: this.now,
+              bd: r.businessDate,
+              holdStart: r.expectedAt,
+              sessionNo: r.sessionNo ?? 1,
+            }),
+          )
+          const row = tx.edit("reservations", r.id)
+          row.updatedByUserId = this.session.id
+          row.updatedAt = this.now
+        }
+        place(a, holdA!.id, idsB)
+        place(b, holdB!.id, idsA)
+        return { entityId: a.id, summary: `Đổi chỗ ${this.codes(idsA)} ↔ ${this.codes(idsB)}` }
+      })
+    })
+  }
+
   async cancelReservation(id: number, version: number, reason: ReservationCloseReason, note?: string) {
     return this.runSerializedMutation("m", () => {
       this.require("reservation.cancel")

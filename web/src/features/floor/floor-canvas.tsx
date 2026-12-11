@@ -1053,36 +1053,6 @@ export function FloorCanvas(props: FloorCanvasProps) {
           })}
           <Fixtures stretchY={planStretchY} />
 
-          {/* Bar guest list inside floor SVG */}
-          <BarGuestList
-            ariaLabel={ariaLabel ? `Khách quầy bar - ${ariaLabel}` : undefined}
-            tables={tables}
-            states={states}
-            groups={groups}
-            mapScale={view.k}
-            // Khung nằm trong không gian sơ đồ nên phải giãn dọc theo bản vẽ, nếu không nó sẽ đè
-            // lên dãy ghế 15–21 vốn đã tụt xuống.
-            y={sy(DEFAULT_BAR_GUEST_LIST_BOUNDS.y)}
-            height={DEFAULT_BAR_GUEST_LIST_BOUNDS.height * planStretchY}
-            // Điện thoại: khung mặc định che 44% x 46% bản vẽ. Chưa có khách
-            // thì không vẽ gì, có khách thì cao vừa số dòng. Màn to vẫn giữ
-            // nguyên khung trong khu pha chế như mockup đã duyệt.
-            emptyState={isPhone ? "hidden" : "title-only"}
-            fitToRows={isPhone}
-            readOnly={isReadOnly}
-            hideGuestNames={hideGuestNames}
-            onRowClick={
-              isReadOnly
-                ? undefined
-                : (row) => {
-                    const table = tables.find(
-                      (t) => (t.kind === "BAR_SEAT" || t.zoneCode === "BAR") && row.seatNumbers.includes(t.seqNo ?? -1),
-                    )
-                    if (table) handleTable(table.id)
-                  }
-            }
-          />
-
           {/* Waitlist marker button anchored to floor space for Zone Tất cả */}
           {allowWaitlist && onOpenWaitlist && isAllZone ? (
             <foreignObject
@@ -1238,6 +1208,38 @@ export function FloorCanvas(props: FloorCanvasProps) {
           })}
         </g>
       </svg>
+
+      {/* Danh sách khách quầy bar: lớp HTML phủ NGOÀI SVG (Safari vẽ sai HTML trong foreignObject). */}
+      <BarGuestList
+        ariaLabel={ariaLabel ? `Khách quầy bar - ${ariaLabel}` : undefined}
+        tables={tables}
+        states={states}
+        groups={groups}
+        as="overlay"
+        view={view}
+        mapScale={view.k}
+        // Khung nằm trong không gian sơ đồ nên phải giãn dọc theo bản vẽ, nếu không nó sẽ đè
+        // lên dãy ghế 15–21 vốn đã tụt xuống.
+        y={sy(DEFAULT_BAR_GUEST_LIST_BOUNDS.y)}
+        height={DEFAULT_BAR_GUEST_LIST_BOUNDS.height * planStretchY}
+        // Điện thoại: khung mặc định che 44% x 46% bản vẽ. Chưa có khách
+        // thì không vẽ gì, có khách thì cao vừa số dòng. Màn to vẫn giữ
+        // nguyên khung trong khu pha chế như mockup đã duyệt.
+        emptyState={isPhone ? "hidden" : "title-only"}
+        fitToRows={isPhone}
+        readOnly={isReadOnly}
+        hideGuestNames={hideGuestNames}
+        onRowClick={
+          isReadOnly
+            ? undefined
+            : (row) => {
+                const table = tables.find(
+                  (t) => (t.kind === "BAR_SEAT" || t.zoneCode === "BAR") && row.seatNumbers.includes(t.seqNo ?? -1),
+                )
+                if (table) handleTable(table.id)
+              }
+        }
+      />
 
       {allowPlanOverlay && planOverlay
         ? planOverlay({
@@ -1459,6 +1461,8 @@ function describe(
  * - Number only (e.g. `7`), centered inside status-colored pill, thin white border
  * - No people icon, no "7 khach", never multiplied by tables
  */
+const GUEST_BADGE_TEXT_HALO = "rgba(7, 20, 38, 0.45)"
+
 function GuestCountBadge({
   count,
   x,
@@ -1505,6 +1509,11 @@ function GuestCountBadge({
         fontSize={Number((7.6 * scale).toFixed(2))}
         fontWeight={800}
         fill={textColor}
+        // Số trắng: viền tối mảnh phía sau chữ để vẫn đọc rõ trên nền sáng (vàng "Sắp tới").
+        stroke={GUEST_BADGE_TEXT_HALO}
+        strokeWidth={Number((1.1 * scale).toFixed(2))}
+        strokeLinejoin="round"
+        paintOrder="stroke"
         fontFamily="var(--font-sans)"
         letterSpacing={-0.3}
         className="tabular-nums select-none"

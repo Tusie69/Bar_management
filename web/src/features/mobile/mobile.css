@@ -329,7 +329,7 @@ button[aria-label*="Bàn chờ"],
 
 [data-gm][data-slot="sheet-content"][data-side="bottom"] {
   bottom: var(--kb-inset, 0px);
-  max-height: min(86dvh, calc(100dvh - var(--kb-inset, 0px) - 16px));
+  max-height: min(86dvh, calc(100dvh - var(--kb-top, 0px) - var(--kb-inset, 0px) - 16px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }

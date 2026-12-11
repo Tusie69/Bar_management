@@ -16,6 +16,7 @@ import {
   createBooking,
   createWalkIn,
   mergeBookingTables,
+  swapBookingTables,
 } from '../src/modules/bookings/booking.repository.js'
 import { listActiveTableGroups, listTables } from '../src/modules/tables/table.repository.js'
 import { getFloorProjection } from '../src/modules/tables/floor-projection.repository.js'
@@ -209,6 +210,60 @@ mysqlDescribe('booking table assignment MySQL integration', () => {
     expect(moved.tableCodes).toEqual(['A1', 'B3'])
     expect(await activeTableIds(created.id)).toEqual([tableOneId, tableB3Id])
     expect(await listActiveTableGroups(actor, '2030-10-24')).toHaveLength(1)
+  })
+
+  it('Rule 11/12/2026: swaps the tables of two booked reservations in one transaction', async () => {
+    const first = await createBooking(actor, bookingInput('Swap first'))
+    const second = await createBooking(actor, bookingInput('Swap second'))
+    const firstAssigned = await assignBookingTables(actor, first.id, first.version, [tableOneId, tableTwoId])
+    const secondAssigned = await assignBookingTables(actor, second.id, second.version, [tableB3Id])
+
+    const swapped = await swapBookingTables(
+      actor,
+      { id: firstAssigned.id, version: firstAssigned.version },
+      { id: secondAssigned.id, version: secondAssigned.version },
+    )
+    expect(swapped.first.tableCodes).toEqual(['B3'])
+    expect(swapped.second.tableCodes).toEqual(['A1', 'A2'])
+    expect(swapped.first.version).toBe(firstAssigned.version + 1)
+    expect(swapped.second.version).toBe(secondAssigned.version + 1)
+    expect(await activeTableIds(first.id)).toEqual([tableB3Id])
+    expect(await activeTableIds(second.id)).toEqual([tableOneId, tableTwoId])
+    const [logs] = await databasePool.execute<(RowDataPacket & { action: string; is_undoable: number })[]>(
+      `SELECT action, is_undoable FROM operation_log
+       WHERE entity_type = 'reservation' AND entity_id IN (?, ?) AND action = 'RESERVATION_TABLES_SWAPPED'`,
+      [first.id, second.id],
+    )
+    expect(logs).toHaveLength(2)
+    expect(logs.every((log) => Number(log.is_undoable) === 0)).toBe(true)
+
+    // Stale version: nothing changes.
+    await expect(swapBookingTables(
+      actor,
+      { id: first.id, version: firstAssigned.version },
+      { id: second.id, version: swapped.second.version },
+    )).rejects.toMatchObject({ status: 409 })
+    expect(await activeTableIds(first.id)).toEqual([tableB3Id])
+  })
+
+  it('Rule 11/12/2026: refuses to swap without tables, across dates, or with itself', async () => {
+    const first = await createBooking(actor, bookingInput('Swap no table'))
+    const second = await createBooking(actor, bookingInput('Swap has table'))
+    const secondAssigned = await assignBookingTables(actor, second.id, second.version, [tableOneId])
+    await expect(swapBookingTables(
+      actor, { id: first.id, version: first.version }, { id: second.id, version: secondAssigned.version },
+    )).rejects.toMatchObject({ code: 'SWAP_NEEDS_TABLES' })
+    await expect(swapBookingTables(
+      actor, { id: second.id, version: secondAssigned.version }, { id: second.id, version: secondAssigned.version },
+    )).rejects.toMatchObject({ code: 'SWAP_SAME_BOOKING' })
+    const other = await createBooking(actor, {
+      ...bookingInput('Swap other day'), expectedAt: '2030-10-25T21:00:00+07:00', businessDate: '2030-10-25',
+    })
+    const otherAssigned = await assignBookingTables(actor, other.id, other.version, [tableTwoId])
+    await expect(swapBookingTables(
+      actor, { id: second.id, version: secondAssigned.version }, { id: other.id, version: otherAssigned.version },
+    )).rejects.toMatchObject({ code: 'SWAP_DIFFERENT_DATE' })
+    expect(await activeTableIds(second.id)).toEqual([tableOneId])
   })
 
   it('creates a direct Bar booking atomically for one seat and preserves classification and business date', async () => {

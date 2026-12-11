@@ -13,6 +13,7 @@ import { fmtTime } from "@/lib/time"
 import { api, clock } from "@/services"
 import { toast } from "sonner"
 import { buildCancelBookingArgs } from "./cancel-booking"
+import { resolveSwap, swapCandidates } from "./swap-tables"
 import { useM, type CancelBookingRequest, type Confirm, type TablePick } from "./context"
 import { roleCan, type Permission } from "@/domain/access"
 import { useSession } from "@/state/session"
@@ -258,13 +259,17 @@ export function useMobileActions() {
       if (pick) m.startPick(pick)
       return
     }
+    // Rule 11/12/2026: bàn của booking đã đặt khác cùng ngày cũng chạm được, để đổi chỗ cho nhau.
+    const swaps = swapCandidates(r, m.reservations, (other) => held.bookingPolicy(other).kind === "direct")
     m.startPick({
       title: `${r.tableIds.length ? "Đổi bàn" : "Xếp bàn"} cho ${r.displayName}`,
       hint: r.tableIds.length
-        ? `Chạm một hoặc nhiều bàn mới cho ${r.partySize} khách, bàn cũ tự nhả. Muốn giữ bàn cũ thì chạm lại bàn đó.`
+        ? `Chạm một hoặc nhiều bàn mới cho ${r.partySize} khách, bàn cũ tự nhả. Muốn giữ bàn cũ thì chạm lại bàn đó.${
+            swaps.length ? " Chạm bàn đã đặt của khách khác để đổi chỗ hai bàn cho nhau." : ""
+          }`
         : `Chạm bàn khả dụng cho ${r.partySize} khách. Chạm lại để bỏ chọn.`,
       multi: true,
-      allowIds: r.tableIds,
+      allowIds: [...r.tableIds, ...swaps.flatMap((c) => c.tableIds)],
       targetDate: r.businessDate,
       targetTime: fmtTime(r.expectedAt),
       targetExpectedAt: r.expectedAt,
@@ -276,10 +281,25 @@ export function useMobileActions() {
           toast.error("Không thể ghép bàn thường với ghế Bar.")
           return false
         }
+        const decision = resolveSwap(ids, swaps, (tableIds) => codesOf(tableIds, m.model))
+        if (decision.kind === "invalid") {
+          toast.error(decision.message)
+          return false
+        }
         return !!(await run(async (o) => {
           const current = await held.verifyBooking(r)
           if (!current.canReassign || current.kind !== "direct")
             throw new Error("Đơn chờ đã thay đổi. Vui lòng mở lại.")
+          if (decision.kind === "swap") {
+            const partner = m.reservations?.find((x) => x.id === decision.partner.id)
+            const partnerState = partner ? held.bookingPolicy(partner) : null
+            if (!partner || !partnerState?.canReassign || partnerState.kind !== "direct")
+              throw new Error("Đặt bàn kia vừa thay đổi. Vui lòng mở lại.")
+            return api.swapReservationTables(
+              { id: r.id, version: r.version },
+              { id: partner.id, version: partner.version },
+            )
+          }
           return api.assignTables(r.id, r.version, ids, o)
         }))
       },

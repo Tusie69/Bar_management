@@ -9,6 +9,7 @@ import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
 import { applicationNow } from '../../time/application-clock.js'
 import {
   assignBookingTables,
+  swapBookingTables,
   checkInBooking,
   confirmBookingLate,
   initiateBookingCall,
@@ -374,6 +375,24 @@ bookingRouter.post('/walk-ins', requireAuthentication, requireCsrfProtection, re
     ...(walkInOverride === undefined ? {} : { capacityOverrideConfirmed: walkInOverride }),
   }, idempotencyTransaction(response))
   response.status(201).json(result)
+})
+
+// Rule 11/12/2026: hai bàn đang đã đặt có thể đổi vị trí cho nhau (một giao dịch).
+bookingRouter.post('/swap-tables', requireAuthentication, requireCsrfProtection, requirePermission('table.assign'), async (request, response) => {
+  const body = objectBody(request.body)
+  const side = (value: unknown, label: string) => {
+    const item = objectBody(value)
+    return {
+      id: positiveInteger(item.id, 'INVALID_BOOKING_ID', `Mã booking ${label} không hợp lệ.`),
+      version: positiveInteger(item.version, 'INVALID_VERSION', `Phiên bản booking ${label} không hợp lệ.`),
+    }
+  }
+  response.json(await swapBookingTables(
+    requireAuthenticatedActor(request),
+    side(body.first, 'thứ nhất'),
+    side(body.second, 'thứ hai'),
+    parseCapacityOverride(body.capacityOverrideConfirmed),
+  ))
 })
 
 bookingRouter.post('/:id/assign', requireAuthentication, requireCsrfProtection, requirePermission('table.assign'), async (request, response) => {

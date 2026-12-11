@@ -1254,6 +1254,142 @@ async function releaseActiveHold(
   )
 }
 
+type ActiveHoldAllocation = RowDataPacket & { id: number; table_id: number; group_id: number | null }
+
+/** Khoá các dòng giữ bàn đang hiệu lực của một booking (bàn đang gán). */
+async function lockActiveHoldAllocations(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  reservationId: number,
+): Promise<ActiveHoldAllocation[]> {
+  const [rows] = await connection.execute<ActiveHoldAllocation[]>(
+    `SELECT a.id, a.table_id, a.group_id FROM table_allocations AS a
+     JOIN table_holds AS h ON h.venue_id = a.venue_id AND h.id = a.hold_id
+     WHERE h.organization_id = ? AND h.venue_id = ? AND h.reservation_id = ?
+       AND h.status = 'ACTIVE' AND a.kind = 'HOLD' AND a.released_at IS NULL
+     ORDER BY a.table_id, a.id FOR UPDATE`,
+    [actor.organizationId, actor.venueId, reservationId],
+  )
+  return rows
+}
+
+/**
+ * Ghi bàn mới cho một booking đã khoá và đã nhả bàn cũ: kiểm bàn, kiểm trùng ca, tạo giữ bàn,
+ * tăng version và ghi nhật ký. Dùng chung cho gán/đổi bàn và hoán đổi bàn giữa hai booking.
+ */
+async function writeBookingAssignment(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  reservation: LockedReservation,
+  expectedVersion: number,
+  previousAllocations: ActiveHoldAllocation[],
+  uniqueTableIds: number[],
+  layoutGroupId: number | null,
+  capacityOverrideConfirmed: boolean | undefined,
+  swap?: { withReservationId: number },
+): Promise<void> {
+  const id = Number(reservation.id)
+  const tableRows = uniqueTableIds.length > 1
+    ? await lockAndValidateSameKindTables(connection, actor, uniqueTableIds)
+    : await lockAndValidateAssignableTables(connection, actor, uniqueTableIds)
+  const capacityOverride = acknowledgeCapacity({
+    partySize: Number(reservation.party_size),
+    tables: tableRows.map((table) => ({ code: table.code, capacity: Number(table.capacity) })),
+    confirmed: capacityOverrideConfirmed,
+  })
+  const previousTableIds = previousAllocations.map((allocation) => Number(allocation.table_id))
+  const requestedTableIds = [...uniqueTableIds].sort((left, right) => left - right)
+  // Phiên của booking đi theo booking, Lễ tân không chọn lại khi gán bàn.
+  const sessionNo = Number(reservation.session_no) as SessionNo
+  const conflicts = await lockOccupancyConflicts(
+    connection, actor, 'HOLD', uniqueTableIds, dateOnly(reservation.business_date), [], undefined, sessionNo,
+  )
+  if (conflicts.length)
+    throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một hoặc nhiều bàn đã được giữ hoặc đang sử dụng.')
+  await assertSessionTimesDiffer(
+    connection, actor, uniqueTableIds, dateOnly(reservation.business_date),
+    new Date(reservation.expected_at), id,
+  )
+  const [holdResult] = await connection.execute<ResultSetHeader>(
+    `INSERT INTO table_holds
+      (organization_id, venue_id, hold_kind, reservation_id, starts_at, created_by_user_id)
+     VALUES (?, ?, 'RESERVATION', ?, ?, ?)`,
+    [actor.organizationId, actor.venueId, id, reservation.expected_at, actor.userId],
+  )
+  const group = requestedTableIds.length > 1
+    ? layoutGroupId !== null
+      ? { id: layoutGroupId, symbolNo: 0 }
+      : await createTableGroup(connection, actor, { businessDate: dateOnly(reservation.business_date) })
+    : null
+  const newAllocationIds: number[] = []
+  for (const tableId of requestedTableIds) {
+    const [allocationResult] = await connection.execute<ResultSetHeader>(
+      `INSERT INTO table_allocations
+        (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date,
+         session_no, created_by_user_id)
+       VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?, ?)`,
+      [
+        actor.organizationId,
+        actor.venueId,
+        tableId,
+        holdResult.insertId,
+        group?.id ?? null,
+        reservation.expected_at,
+        dateOnly(reservation.business_date),
+        sessionNo,
+        actor.userId,
+      ],
+    )
+    newAllocationIds.push(allocationResult.insertId)
+  }
+  const [reservationUpdate] = await connection.execute<ResultSetHeader>(
+    `UPDATE reservations SET version = version + 1, updated_by_user_id = ?, updated_at = UTC_TIMESTAMP(3)
+     WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ? AND status = 'BOOKED'`,
+    [actor.userId, actor.organizationId, actor.venueId, id, expectedVersion],
+  )
+  if (reservationUpdate.affectedRows !== 1)
+    throw new AppError(409, 'VERSION_CONFLICT', 'Booking vừa được thay đổi. Vui lòng tải lại.')
+  const changeSequence = await nextVenueChangeSequence(connection, actor)
+  await connection.execute(
+    `INSERT INTO operation_log
+      (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,
+       auth_session_id, action, entity_type, entity_id, entity_version_before,
+       entity_version_after, changes, reason_code, is_undoable)
+      VALUES (?, ?, ?, 'USER', ?, ?, ?, ?, 'reservation', ?, ?, ?, ?, ?, ?)`,
+    [
+      actor.organizationId,
+      actor.venueId,
+      changeSequence,
+      actor.userId,
+      actor.membershipId,
+      actor.authSessionId ?? null,
+      swap
+        ? 'RESERVATION_TABLES_SWAPPED'
+        : previousAllocations.length ? 'RESERVATION_TABLES_REASSIGNED' : 'RESERVATION_TABLES_ASSIGNED',
+      id,
+      expectedVersion,
+      expectedVersion + 1,
+      JSON.stringify([
+        {
+          type: 'reservation_table_assignment',
+          ...(capacityOverride ? { capacityOverride } : {}),
+          ...(swap ? { swappedWithReservationId: swap.withReservationId } : {}),
+          previousAllocationIds: previousAllocations.map((allocation) => Number(allocation.id)),
+          previousTableIds,
+          holdId: holdResult.insertId,
+          groupId: group?.id ?? null,
+          newAllocationIds,
+          newTableIds: requestedTableIds,
+        },
+      ]),
+      previousAllocations.length ? 'STAFF_REASSIGNED' : 'INITIAL_ASSIGNMENT',
+      // Hoán đổi chạm hai booking cùng lúc, hoàn tác một nửa sẽ đụng bàn của booking kia —
+      // muốn đổi lại thì hoán đổi thêm một lần nữa.
+      !swap && previousAllocations.length > 0 && actor.authSessionId ? 1 : 0,
+    ],
+  )
+}
+
 export async function assignBookingTables(
   actor: AuthenticatedActor,
   id: number,
@@ -1270,22 +1406,7 @@ export async function assignBookingTables(
     const { tableIds: uniqueTableIds, layoutGroupId } = await resolveLayoutExpansion(
       connection, actor, tableIds,
     )
-    const tableRows = uniqueTableIds.length > 1
-      ? await lockAndValidateSameKindTables(connection, actor, uniqueTableIds)
-      : await lockAndValidateAssignableTables(connection, actor, uniqueTableIds)
-    const capacityOverride = acknowledgeCapacity({
-      partySize: Number(reservation.party_size),
-      tables: tableRows.map((table) => ({ code: table.code, capacity: Number(table.capacity) })),
-      confirmed: capacityOverrideConfirmed,
-    })
-    const [previousAllocations] = await connection.execute<(RowDataPacket & { id: number; table_id: number; group_id: number | null })[]>(
-      `SELECT a.id, a.table_id, a.group_id FROM table_allocations AS a
-       JOIN table_holds AS h ON h.venue_id = a.venue_id AND h.id = a.hold_id
-       WHERE h.organization_id = ? AND h.venue_id = ? AND h.reservation_id = ?
-         AND h.status = 'ACTIVE' AND a.kind = 'HOLD' AND a.released_at IS NULL
-       ORDER BY a.table_id, a.id FOR UPDATE`,
-      [actor.organizationId, actor.venueId, id],
-    )
+    const previousAllocations = await lockActiveHoldAllocations(connection, actor, id)
     const previousTableIds = previousAllocations.map((allocation) => Number(allocation.table_id))
     const requestedTableIds = [...uniqueTableIds].sort((left, right) => left - right)
     if (
@@ -1296,89 +1417,9 @@ export async function assignBookingTables(
     }
     await releaseActiveHold(connection, actor, id, previousAllocations.length ? 'MOVED' : 'HOLD_RELEASED')
     await dissolveUnusedGroups(connection, actor, previousAllocations.map((allocation) => allocation.group_id))
-    // Phiên của booking đi theo booking, Lễ tân không chọn lại khi gán bàn.
-    const sessionNo = Number(reservation.session_no) as SessionNo
-    const conflicts = await lockOccupancyConflicts(
-      connection, actor, 'HOLD', uniqueTableIds, dateOnly(reservation.business_date), [], undefined, sessionNo,
-    )
-    if (conflicts.length)
-      throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một hoặc nhiều bàn đã được giữ hoặc đang sử dụng.')
-    await assertSessionTimesDiffer(
-      connection, actor, uniqueTableIds, dateOnly(reservation.business_date),
-      new Date(reservation.expected_at), id,
-    )
-    const [holdResult] = await connection.execute<ResultSetHeader>(
-      `INSERT INTO table_holds
-        (organization_id, venue_id, hold_kind, reservation_id, starts_at, created_by_user_id)
-       VALUES (?, ?, 'RESERVATION', ?, ?, ?)`,
-      [actor.organizationId, actor.venueId, id, reservation.expected_at, actor.userId],
-    )
-    const group = requestedTableIds.length > 1
-      ? layoutGroupId !== null
-        ? { id: layoutGroupId, symbolNo: 0 }
-        : await createTableGroup(connection, actor, { businessDate: dateOnly(reservation.business_date) })
-      : null
-    const newAllocationIds: number[] = []
-    for (const tableId of requestedTableIds) {
-      const [allocationResult] = await connection.execute<ResultSetHeader>(
-        `INSERT INTO table_allocations
-          (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date,
-           session_no, created_by_user_id)
-         VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?, ?)`,
-        [
-          actor.organizationId,
-          actor.venueId,
-          tableId,
-          holdResult.insertId,
-          group?.id ?? null,
-          reservation.expected_at,
-          dateOnly(reservation.business_date),
-          sessionNo,
-          actor.userId,
-        ],
-      )
-      newAllocationIds.push(allocationResult.insertId)
-    }
-    const [reservationUpdate] = await connection.execute<ResultSetHeader>(
-      `UPDATE reservations SET version = version + 1, updated_by_user_id = ?, updated_at = UTC_TIMESTAMP(3)
-       WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ? AND status = 'BOOKED'`,
-      [actor.userId, actor.organizationId, actor.venueId, id, expectedVersion],
-    )
-    if (reservationUpdate.affectedRows !== 1)
-      throw new AppError(409, 'VERSION_CONFLICT', 'Booking vừa được thay đổi. Vui lòng tải lại.')
-    const changeSequence = await nextVenueChangeSequence(connection, actor)
-    await connection.execute(
-      `INSERT INTO operation_log
-        (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,
-         auth_session_id, action, entity_type, entity_id, entity_version_before,
-         entity_version_after, changes, reason_code, is_undoable)
-        VALUES (?, ?, ?, 'USER', ?, ?, ?, ?, 'reservation', ?, ?, ?, ?, ?, ?)`,
-      [
-        actor.organizationId,
-        actor.venueId,
-        changeSequence,
-        actor.userId,
-        actor.membershipId,
-        actor.authSessionId ?? null,
-        previousAllocations.length ? 'RESERVATION_TABLES_REASSIGNED' : 'RESERVATION_TABLES_ASSIGNED',
-        id,
-        expectedVersion,
-        expectedVersion + 1,
-        JSON.stringify([
-          {
-            type: 'reservation_table_assignment',
-            ...(capacityOverride ? { capacityOverride } : {}),
-            previousAllocationIds: previousAllocations.map((allocation) => Number(allocation.id)),
-            previousTableIds,
-            holdId: holdResult.insertId,
-            groupId: group?.id ?? null,
-            newAllocationIds,
-            newTableIds: requestedTableIds,
-          },
-        ]),
-        previousAllocations.length ? 'STAFF_REASSIGNED' : 'INITIAL_ASSIGNMENT',
-        previousAllocations.length > 0 && actor.authSessionId ? 1 : 0,
-      ],
+    await writeBookingAssignment(
+      connection, actor, reservation, expectedVersion, previousAllocations, uniqueTableIds, layoutGroupId,
+      capacityOverrideConfirmed,
     )
     await connection.commit()
   } catch (error) {
@@ -1388,6 +1429,69 @@ export async function assignBookingTables(
     connection.release()
   }
   return getBookingById(actor, id)
+}
+
+/**
+ * Rule 11/12/2026: hai bàn đang ĐÃ ĐẶT có thể đổi vị trí cho nhau. Booking A nhận đúng các bàn của
+ * booking B và ngược lại, trong MỘT giao dịch — không có lúc nào một bàn bị trống hay bị giữ hai lần.
+ * Hai booking phải cùng ngày, đều đang chờ (BOOKED) và đều đã có bàn.
+ */
+export async function swapBookingTables(
+  actor: AuthenticatedActor,
+  first: { id: number; version: number },
+  second: { id: number; version: number },
+  capacityOverrideConfirmed?: boolean,
+): Promise<{ first: BookingView; second: BookingView }> {
+  if (first.id === second.id)
+    throw new AppError(400, 'SWAP_SAME_BOOKING', 'Chọn hai booking khác nhau để đổi bàn.')
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    // Khoá theo thứ tự id để hai Lễ tân hoán đổi chéo cùng lúc không khoá chết nhau.
+    const ordered = [first, second].sort((left, right) => left.id - right.id)
+    const locked = new Map<number, LockedReservation>()
+    for (const item of ordered) locked.set(item.id, await lockReservation(connection, actor, item.id, item.version))
+    const a = locked.get(first.id)!
+    const b = locked.get(second.id)!
+    if (a.status !== 'BOOKED' || b.status !== 'BOOKED')
+      throw new AppError(409, 'BOOKING_NOT_ASSIGNABLE', 'Chỉ đặt bàn đang chờ mới được đổi bàn.')
+    if (dateOnly(a.business_date) !== dateOnly(b.business_date))
+      throw new AppError(409, 'SWAP_DIFFERENT_DATE', 'Chỉ đổi bàn giữa hai đặt bàn cùng ngày.')
+    const allocations = new Map<number, ActiveHoldAllocation[]>()
+    for (const item of ordered) allocations.set(item.id, await lockActiveHoldAllocations(connection, actor, item.id))
+    const aAllocations = allocations.get(first.id)!
+    const bAllocations = allocations.get(second.id)!
+    if (!aAllocations.length || !bAllocations.length)
+      throw new AppError(409, 'SWAP_NEEDS_TABLES', 'Cả hai đặt bàn phải đang giữ bàn mới đổi được.')
+    const aTableIds = aAllocations.map((allocation) => Number(allocation.table_id))
+    const bTableIds = bAllocations.map((allocation) => Number(allocation.table_id))
+    if (aTableIds.some((tableId) => bTableIds.includes(tableId)))
+      throw new AppError(409, 'SWAP_SHARED_TABLE', 'Hai đặt bàn đang dùng chung bàn, không đổi được.')
+    // Nhả CẢ HAI trước rồi mới ghi, để bàn của bên này trống khi bên kia nhận.
+    for (const item of ordered) {
+      await releaseActiveHold(connection, actor, item.id, 'MOVED')
+      await dissolveUnusedGroups(
+        connection, actor, allocations.get(item.id)!.map((allocation) => allocation.group_id),
+      )
+    }
+    const aTarget = await resolveLayoutExpansion(connection, actor, bTableIds)
+    await writeBookingAssignment(
+      connection, actor, a, first.version, aAllocations, aTarget.tableIds, aTarget.layoutGroupId,
+      capacityOverrideConfirmed, { withReservationId: second.id },
+    )
+    const bTarget = await resolveLayoutExpansion(connection, actor, aTableIds)
+    await writeBookingAssignment(
+      connection, actor, b, second.version, bAllocations, bTarget.tableIds, bTarget.layoutGroupId,
+      capacityOverrideConfirmed, { withReservationId: first.id },
+    )
+    await connection.commit()
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+  return { first: await getBookingById(actor, first.id), second: await getBookingById(actor, second.id) }
 }
 
 export async function mergeBookingTables(
