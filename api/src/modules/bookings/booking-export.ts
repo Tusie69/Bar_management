@@ -147,6 +147,17 @@ export interface DailyBookingTextInput {
   guestCount: ExportGuestCount
   /** Feedback 08/12/2026: ba số hệ thống tự đếm, đếm theo tốp khách — xem `getLiveTableCounts`. */
   liveCounts: ExportLiveCounts
+  /**
+   * Kế hoạch 3 cơ sở, Task 7: thứ tự khu từ `venue_settings.export_zone_order`. Dòng
+   * "-BC (Bàn Chờ +n):" nằm ở khu đầu tiên. Không có (cơ sở 1) thì giữ nguyên mẫu 21Gam: khu
+   * A, B, C, Quầy Bar, thứ tự bàn cố định và nhãn "(sofa)" — hai thứ đó chỉ đúng với sơ đồ
+   * cơ sở 1, nên cơ sở có cấu hình xếp bàn theo số (ghế quầy theo số ghế) và không có sofa.
+   */
+  zoneOrder?: string[]
+  /** Tên khu theo mã, cho tiêu đề khu ngoài A/B/C/BAR: in `name` viết hoa. */
+  zoneNames?: Record<string, string>
+  /** Tên cơ sở trên dòng tiêu đề; không có thì "21Gam" như cũ. */
+  venueName?: string
 }
 
 export interface ExportGuestCount {
@@ -192,7 +203,7 @@ function safeText(value: string): string {
   return value.replace(/[\r\n\t]+/g, ' ').replace(PHONE_LIKE, '[đã ẩn SĐT]').replace(/\s{2,}/g, ' ').trim()
 }
 
-function dateTitle(businessDate: string): string {
+function dateTitle(businessDate: string, venueName: string): string {
   const parts = businessDate.split('-')
   const year = Number(parts[0] ?? Number.NaN)
   const month = Number(parts[1] ?? Number.NaN)
@@ -203,7 +214,7 @@ function dateTitle(businessDate: string): string {
   const weekday = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][
     new Date(Date.UTC(year, month - 1, day, 12)).getUTCDay()
   ]
-  return `Danh sách bàn đặt 21Gam ${weekday}, ${day}/${month}`
+  return `Danh sách bàn đặt ${venueName} ${weekday}, ${day}/${month}`
 }
 
 function venueTime(value: Date): string {
@@ -265,8 +276,17 @@ function unitsOf(layout: ExportLayoutTable[]): TableUnit[] {
   return [...units.values()]
 }
 
-function tableRank(zone: string, unit: TableUnit): number {
+/** Thứ tự khu và luật riêng của sơ đồ cơ sở 1 (thứ tự bàn cố định, sofa). */
+interface ZoneRules {
+  order: readonly string[]
+  venueOneLayout: boolean
+}
+
+function tableRank(zone: string, unit: TableUnit, rules: ZoneRules): number {
   if (zone === 'BAR') return unit.barSeat ?? Number.MAX_SAFE_INTEGER
+  // Cơ sở khác: không có thứ tự cố định, bàn xếp theo mã so sánh tự nhiên (V2 trước V10) ở
+  // bước so nhãn của `linesOf`.
+  if (!rules.venueOneLayout) return Number.MAX_SAFE_INTEGER
   const order = FIXED_TABLE_ORDER[zone as Exclude<KnownZone, 'BAR'>] as string[] | undefined
   if (!order) return Number.MAX_SAFE_INTEGER
   const exact = order.indexOf(unit.label)
@@ -277,9 +297,11 @@ function tableRank(zone: string, unit: TableUnit): number {
   return numeric ? order.length + Number(numeric[1]) : order.length + 1_000
 }
 
-function unitRank(unit: TableUnit): number {
-  const zoneIndex = ZONE_ORDER.indexOf(unit.zoneCode as KnownZone)
-  return (zoneIndex < 0 ? ZONE_ORDER.length : zoneIndex) * 100_000 + tableRank(unit.zoneCode, unit)
+function unitRank(unit: TableUnit, rules: ZoneRules): number {
+  const zoneIndex = rules.order.indexOf(unit.zoneCode)
+  // Nhân với một số lớn hơn mọi hạng bàn (kể cả MAX_SAFE_INTEGER của bàn không xếp) thì cộng
+  // dồn sẽ tràn; khu chỉ cần so trước, nên dùng hạng bàn đã chặn trần.
+  return (zoneIndex < 0 ? rules.order.length : zoneIndex) * 100_000 + Math.min(tableRank(unit.zoneCode, unit, rules), 99_999)
 }
 
 /** Một dòng bàn trong text: một cụm ghép đang hiệu lực, hoặc một bàn đơn. */
@@ -303,7 +325,7 @@ const SOFA_SLOT = /^(A[1-6]|B11|B12|B21|B22)$/
  * hoạt động — `uq_group_member_active` trong database bảo đảm điều đó — nên gom theo
  * `groupId` là đủ.
  */
-function linesOf(layout: ExportLayoutTable[]): TableLine[] {
+function linesOf(layout: ExportLayoutTable[], rules: ZoneRules): TableLine[] {
   const units = unitsOf(layout)
   const groups = new Map<string, TableUnit[]>()
   for (const unit of units) {
@@ -313,7 +335,7 @@ function linesOf(layout: ExportLayoutTable[]): TableLine[] {
     else groups.set(key, [unit])
   }
   const lines = [...groups.values()].map((members) => {
-    const ordered = [...members].sort((left, right) => unitRank(left) - unitRank(right)
+    const ordered = [...members].sort((left, right) => unitRank(left, rules) - unitRank(right, rules)
       || left.label.localeCompare(right.label, 'vi', { numeric: true }))
     const zones = [...new Set(ordered.map((unit) => unit.zoneCode))]
     const first = ordered[0]!
@@ -322,8 +344,8 @@ function linesOf(layout: ExportLayoutTable[]): TableLine[] {
       zone: zones.length === 1 ? zones[0]! : 'MULTI_ZONE',
       zoneName: first.zoneName,
       codes: ordered.flatMap((unit) => unit.codes),
-      rank: unitRank(first),
-      sofa: ordered.length === 1 && SOFA_SLOT.test(first.label),
+      rank: unitRank(first, rules),
+      sofa: rules.venueOneLayout && ordered.length === 1 && SOFA_SLOT.test(first.label),
     }
   })
   return lines.sort((left, right) => left.rank - right.rank
@@ -413,9 +435,12 @@ function lineLabel(line: TableLine): string {
  * `Tổng bàn Đang sử dụng` do hệ thống tự đếm theo tốp khách.
  */
 export function formatDailyBookingText(input: DailyBookingTextInput): string {
-  const title = dateTitle(input.businessDate)
+  const title = dateTitle(input.businessDate, input.venueName ?? '21Gam')
   const sections: string[] = [title]
-  const lines = linesOf(input.layout)
+  const rules: ZoneRules = input.zoneOrder === undefined
+    ? { order: ZONE_ORDER, venueOneLayout: true }
+    : { order: input.zoneOrder.map((zone) => zone.toUpperCase()), venueOneLayout: false }
+  const lines = linesOf(input.layout, rules)
   const occupants = occupantsOf(input)
 
   const byCode = new Map<string, TableLine[]>()
@@ -448,17 +473,22 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     return `-${lineLabel(line)}:${details ? ` ${details}` : ''}`
   }
 
-  for (const zone of ZONE_ORDER) {
+  const zoneLabel = (zone: string, fallbackName: string | undefined): string => {
+    const known = ZONE_LABEL[zone as KnownZone] as string | undefined
+    return known ?? safeText(input.zoneNames?.[zone] ?? fallbackName ?? zone).toUpperCase()
+  }
+  const waitingZone = rules.order[0]
+  for (const zone of rules.order) {
     const zoneLines = lines.filter((line) => line.zone === zone)
-    // Khu không có bàn nào trên sơ đồ thì không in tiêu đề rỗng.
-    if (!zoneLines.length && zone !== 'A') continue
-    const rows = zone === 'A' ? [`-BC (Bàn Chờ +${input.waitlistCount}):`] : []
+    // Khu không có bàn nào trên sơ đồ thì không in tiêu đề rỗng — trừ khu mang dòng Bàn Chờ.
+    if (!zoneLines.length && zone !== waitingZone) continue
+    const rows = zone === waitingZone ? [`-BC (Bàn Chờ +${input.waitlistCount}):`] : []
     rows.push(...zoneLines.map(renderLine))
-    sections.push([ZONE_LABEL[zone], ...rows].join('\n\n'))
+    sections.push([zoneLabel(zone, zoneLines[0]?.zoneName), ...rows].join('\n\n'))
   }
 
   const extraZones = [...new Set(lines.map((line) => line.zone))]
-    .filter((zone) => !ZONE_ORDER.includes(zone as KnownZone) && zone !== 'MULTI_ZONE')
+    .filter((zone) => !rules.order.includes(zone) && zone !== 'MULTI_ZONE')
     .sort((left, right) => left.localeCompare(right, 'vi', { numeric: true }))
   for (const zone of extraZones) {
     const zoneLines = lines.filter((line) => line.zone === zone)
@@ -657,6 +687,36 @@ function exportGuestCount(record: GuestCountValues): ExportGuestCount {
   }
 }
 
+/**
+ * Kế hoạch 3 cơ sở, Task 7: cơ sở mới khai `export_zone_order` khi provisioning. Cơ sở 1 không
+ * có khoá này, nên không trả gì và formatter giữ nguyên mẫu 21Gam.
+ */
+async function loadZoneSettings(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+): Promise<Pick<DailyBookingTextInput, 'zoneOrder' | 'zoneNames' | 'venueName'>> {
+  const [settings] = await connection.execute<(RowDataPacket & { value: unknown })[]>(
+    "SELECT `value` FROM venue_settings WHERE organization_id = ? AND venue_id = ? AND `key` = 'export_zone_order'",
+    [actor.organizationId, actor.venueId],
+  )
+  const raw = settings[0]?.value
+  const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw
+  if (!Array.isArray(parsed) || !parsed.every((zone): zone is string => typeof zone === 'string')) return {}
+  const [zones] = await connection.execute<(RowDataPacket & { code: string; name: string })[]>(
+    'SELECT code, name FROM zones WHERE organization_id = ? AND venue_id = ?',
+    [actor.organizationId, actor.venueId],
+  )
+  const [venues] = await connection.execute<(RowDataPacket & { name: string })[]>(
+    'SELECT name FROM venues WHERE organization_id = ? AND id = ?',
+    [actor.organizationId, actor.venueId],
+  )
+  return {
+    zoneOrder: parsed,
+    zoneNames: Object.fromEntries(zones.map((zone) => [zone.code.toUpperCase(), zone.name])),
+    ...(venues[0] ? { venueName: venues[0].name } : {}),
+  }
+}
+
 export async function getDailyBookingTextInput(
   actor: AuthenticatedActor,
   businessDate: string,
@@ -678,6 +738,7 @@ export async function getDailyBookingTextInput(
     const liveCounts = await getLiveTableCounts(actor, businessDate, connection)
     // Yêu cầu 10/12/2026: bốn ô khách đặt tự đếm trong cùng ảnh chụp dữ liệu với danh sách booking.
     const guestCount = await getReceptionGuestCount(actor, businessDate, connection)
+    const zoneSettings = await loadZoneSettings(connection, actor)
     await connection.commit()
     // TU-51: không còn đọc bàn OUT_OF_SERVICE cho `Bàn Out` và không còn tính mốc 21:30 —
     // các ô đó Lễ tân tự điền, nên truy vấn tương ứng bị bỏ hẳn thay vì bỏ qua kết quả.
@@ -689,6 +750,7 @@ export async function getDailyBookingTextInput(
       waitlistCount: Number(waitlistRows[0]?.waiting_count ?? 0),
       guestCount: exportGuestCount(guestCount),
       liveCounts,
+      ...zoneSettings,
     }
   } catch (error) {
     await connection.rollback()

@@ -214,3 +214,48 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain('⭐️Bàn sếp\nO Khách từng đặt bàn\nN Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n✅bàn đã tới\n1️⃣ bàn đặt phiên 1\n2️⃣ bàn đặt phiên 2\n3️⃣ bàn đặt phiên 3')
   })
 })
+
+/**
+ * Kế hoạch 3 cơ sở, Task 7: cơ sở có `venue_settings.export_zone_order` in khu
+ * theo đúng thứ tự đó. Cơ sở 1 không có cấu hình nên giữ nguyên mọi dòng cũ
+ * (các test ở trên không sửa).
+ */
+describe('Export text theo thứ tự khu của cơ sở mới', () => {
+  const ZONES: Record<string, string> = { V: 'Khu V', D: 'Khu D', BAR: 'Quầy Bar', E: 'Khu E', G: 'Khu G' }
+  const table = (code: string, zoneCode: string) => ({ code, zoneCode, zoneName: ZONES[zoneCode]!, barSeat: null, groupId: null })
+  const seat = (no: number) => ({ code: `BAR${String(no).padStart(2, '0')}`, zoneCode: 'BAR', zoneName: 'Quầy Bar', barSeat: no, groupId: null })
+  const mid9 = (bookings: DailyBookingTextItem[], waitlistCount = 0) => input(bookings, {
+    venueName: 'MID9',
+    zoneOrder: ['V', 'D', 'BAR', 'E', 'G'],
+    zoneNames: ZONES,
+    waitlistCount,
+    layout: [table('V10', 'V'), table('V2', 'V'), table('V1', 'V'), table('D1', 'D'), seat(10), seat(2), seat(1),
+      table('E1', 'E'), table('G1', 'G')],
+  })
+
+  it('Bàn Chờ đứng ở khu đầu tiên, khu xếp theo cấu hình, bàn xếp tự nhiên', () => {
+    const text = formatDailyBookingText(mid9([booking(1, ['V2'])], 3))
+    expect(text).toMatch(/^Danh sách bàn đặt MID9 T7, 31\/10\n/)
+    expect(text).toContain('KHU V\n\n-BC (Bàn Chờ +3):\n\n-V1:\n\n-V2: Khách 1 2p 20h00 (hotline)\n\n-V10:')
+    const order = ['KHU V', 'KHU D', 'QUẦY BAR', 'KHU E', 'KHU G'].map((label) => text.indexOf(`\n${label}\n`))
+    expect(order.every((at) => at > 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(text).toContain('QUẦY BAR\n\n-1:\n\n-2:\n\n-10:')
+    expect(text).not.toContain('KHU A')
+  })
+
+  it('khu mang tên riêng in đúng tên, không thêm "KHU" lần nữa; khu A của cơ sở khác không có "(sofa)"', () => {
+    const text = formatDailyBookingText(input([], {
+      venueName: 'Blank',
+      zoneOrder: ['VIP', 'A', 'DUNG'],
+      zoneNames: { VIP: 'VIP', A: 'Khu A', DUNG: 'Bàn Đứng' },
+      layout: [
+        { code: 'VIP', zoneCode: 'VIP', zoneName: 'VIP', barSeat: null, groupId: null },
+        { code: 'A1', zoneCode: 'A', zoneName: 'Khu A', barSeat: null, groupId: null },
+        { code: 'DUNG', zoneCode: 'DUNG', zoneName: 'Bàn Đứng', barSeat: null, groupId: null },
+      ],
+    }))
+    expect(text).toContain('VIP\n\n-BC (Bàn Chờ +0):\n\n-VIP:\n\nKHU A\n\n-A1:\n\nBÀN ĐỨNG\n\n-DUNG:')
+    expect(text).not.toContain('(sofa)')
+  })
+})

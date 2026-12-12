@@ -9,9 +9,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { databasePool } from '../src/database/pool.js'
 import { provisionVenue, type VenueData } from '../src/database/provision-venue.js'
+import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
 import { createBooking } from '../src/modules/bookings/booking.repository.js'
 import { lookupCustomers } from '../src/modules/visits/receptionist-customer-lookup.repository.js'
-import { businessDate, clearFixture, initializeFixture, resetFixture } from './support/integration-fixture.js'
+import { actor, businessDate, clearFixture, initializeFixture, resetFixture } from './support/integration-fixture.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
   ? describe
@@ -90,5 +91,22 @@ mysqlDescribe('3 cơ sở — khách tách theo tổ chức (DB _test)', () => {
     const atBlank = JSON.stringify(await lookupCustomers(blank, '567'))
     expect(atBlank).toContain('Chị Lan Blank')
     expect(atBlank).not.toContain('Anh Minh MID9')
+  })
+
+  it('Task 7: text Zalo của MID9 theo tên và thứ tự khu của MID9; cơ sở 1 giữ mẫu 21Gam', async () => {
+    const mid9 = await receptionistAt(11)
+    await createBooking(mid9, booking('Anh Minh MID9'), now)
+    const input = await getDailyBookingTextInput(mid9, businessDate)
+    expect(input.zoneOrder).toEqual(['V', 'D', 'BAR', 'E', 'G'])
+    const text = formatDailyBookingText(input)
+    expect(text).toMatch(/^Danh sách bàn đặt MID9 /)
+    expect(text).toContain('KHU V\n\n-BC (Bàn Chờ +0):\n\n-V1:')
+    expect(text.indexOf('\nKHU D\n')).toBeLessThan(text.indexOf('\nQUẦY BAR\n'))
+    expect(text.indexOf('\nQUẦY BAR\n')).toBeLessThan(text.indexOf('\nKHU G\n'))
+    expect(text).toContain('QUẦY BAR\n\n-1:\n\n-2:')
+
+    const home = await getDailyBookingTextInput({ ...actor, userId: 9801, membershipId: 9801 }, businessDate)
+    expect(home).not.toHaveProperty('zoneOrder')
+    expect(formatDailyBookingText(home)).toMatch(/^Danh sách bàn đặt 21Gam /)
   })
 })
