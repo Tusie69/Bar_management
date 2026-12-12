@@ -5,7 +5,7 @@ import { EmptyState, Stepper } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
-import type { ZoneCode } from "@/domain/venue-layout"
+import { type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import { useAvailability, useBusinessShift, useNow, useWaitlist } from "@/hooks/use-data"
 import { useReceptionSearch } from "@/hooks/use-reception-search"
 import { useMediaQuery } from "@/hooks/use-media"
@@ -37,10 +37,7 @@ import { isWaitingForTable } from "./reception-rules"
 
 const ZONE_TABS: { value: ZoneCode | "ALL"; label: string }[] = [
   { value: "ALL", label: "Tất cả" },
-  { value: "A", label: "Khu A" },
-  { value: "B", label: "Khu B" },
-  { value: "C", label: "Khu C" },
-  { value: "BAR", label: "Bar" },
+  ...zoneOptions(undefined, "Bar").map((z) => ({ value: z.code, label: z.label })),
 ]
 
 function Segmented<T extends string>({

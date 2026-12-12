@@ -268,6 +268,7 @@ export const venue1: VenueLayout = {
   tables: TABLES,
   barSeats: BAR_SEATS,
   zones: ZONES,
+  displayOrder: ["A", "B", "C", "BAR"],
   combinations: COMBINATIONS,
   fixtures: FIXTURES,
   outerWallPath,

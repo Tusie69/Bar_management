@@ -3,7 +3,7 @@ import { EmptyState, GroupSymbolIcon } from "@/components/common"
 import { STATE_META } from "@/components/status-meta"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { AllocationView, TableView } from "@/domain/models"
-import type { ZoneCode } from "@/domain/venue-layout"
+import { type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import { useBusinessShift, useDayAllocations } from "@/hooks/use-data"
 import {
   atBusinessTime,
@@ -23,7 +23,7 @@ import type { FloorModel } from "./use-floor-model"
 // shortcut: reservations-page.tsx keeps its own older Timeline; point it here once that page gets the v2 look.
 const HW = 112
 const LW = 104
-const ZONES: ZoneCode[] = ["A", "B", "C", "BAR"]
+const ZONES: ZoneCode[] = zoneOptions().map((z) => z.code)
 const GRID =
   "repeating-linear-gradient(90deg,var(--border) 0 1px,transparent 1px 112px),repeating-linear-gradient(90deg,var(--surface-2) 0 1px,transparent 1px 56px)"
 

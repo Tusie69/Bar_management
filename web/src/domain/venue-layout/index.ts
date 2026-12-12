@@ -38,6 +38,23 @@ export const BAR_GUEST_LIST_BOUNDS = venueLayout.barGuestListBounds
 export const outerWallPath = venueLayout.outerWallPath
 export const entrancePath = venueLayout.entrancePath
 
+/**
+ * Danh sách khu theo thứ tự hiển thị của cơ sở, cho tab và bộ lọc.
+ * `barLabel` thay nhãn của khu `BAR` (tab sơ đồ gọi ngắn là "Bar").
+ */
+export function zoneOptions(
+  layout: VenueLayout = venueLayout,
+  barLabel?: string,
+): { code: ZoneCode; label: string }[] {
+  const byCode = new Map(layout.zones.map((z) => [z.code, z]))
+  const order = layout.displayOrder ?? layout.zones.map((z) => z.code)
+  return order.flatMap((code) => {
+    const zone = byCode.get(code)
+    if (!zone) return []
+    return [{ code, label: code === "BAR" && barLabel ? barLabel : zone.name }]
+  })
+}
+
 /** Bounding box of a zone for zoom-to-zone. */
 export function zoneBounds(code: ZoneCode) {
   const z = ZONES.find((zone) => zone.code === code)

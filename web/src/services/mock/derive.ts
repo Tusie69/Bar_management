@@ -37,7 +37,7 @@ import type {
   WaitlistEntryView,
 } from "@/domain/models"
 import type { ReservationRow, TableHoldRow, VenueRow, VisitRow, WaitlistEntryRow } from "@/domain/schema"
-import type { ZoneCode } from "@/domain/venue-layout"
+import { type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import {
   VENUE_ID,
   type MockAllocation,
@@ -73,7 +73,7 @@ export function venueConfig(db: MockDb): VenueConfig {
 }
 
 export function zoneCodeOf(db: MockDb, t: MockTable): ZoneCode {
-  return (db.zones.get(t.zoneId)?.code ?? "A") as ZoneCode
+  return db.zones.get(t.zoneId)?.code ?? zoneOptions()[0]?.code ?? ""
 }
 
 export function tableView(db: MockDb, t: MockTable): TableView {
@@ -1099,7 +1099,7 @@ export function shiftOverview(db: MockDb, now: Date): ShiftOverview {
         .reduce((s, v) => s + v.guestCount, 0),
     }
   })
-  const zoneCodes: ZoneCode[] = ["A", "B", "C", "BAR"]
+  const zoneCodes: ZoneCode[] = zoneOptions().map((z) => z.code)
   return {
     businessDate: bd,
     reservationsTotal: reservations.filter((r) => r.status !== "CANCELLED").length,

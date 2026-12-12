@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmAction } from "@/components/dialogs"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
-import { WALL_BOUNDS, type ZoneCode } from "@/domain/venue-layout"
+import { WALL_BOUNDS, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import { planUiScale } from "@/features/floor/phone-plan-fit"
 import { useAvailability } from "@/hooks/use-data"
 import {
@@ -58,10 +58,7 @@ import { MenuUnreadDot, PlainHeader, UndoRedoButtons } from "./ui"
 
 const ZONE_TABS: [ZoneCode | "ALL", string][] = [
   ["ALL", "Tất cả"],
-  ["A", "Khu A"],
-  ["B", "Khu B"],
-  ["C", "Khu C"],
-  ["BAR", "Bar"],
+  ...zoneOptions(undefined, "Bar").map((z): [ZoneCode, string] => [z.code, z.label]),
 ]
 
 function isQuickFormDirty(container: HTMLElement | null): boolean {

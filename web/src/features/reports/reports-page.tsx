@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { ReportQuery } from "@/domain/models"
-import type { ZoneCode } from "@/domain/venue-layout"
+import { type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import { useBusinessDate, useReport } from "@/hooks/use-data"
 import { addDays, fmtBusinessDate, fmtDayMonth } from "@/lib/time"
 import { api } from "@/services"
@@ -86,10 +86,11 @@ function ReportsContent() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Mọi khu</SelectItem>
-                <SelectItem value="A">Khu A</SelectItem>
-                <SelectItem value="B">Khu B</SelectItem>
-                <SelectItem value="C">Khu C</SelectItem>
-                <SelectItem value="BAR">Quầy Bar</SelectItem>
+                {zoneOptions().map((z) => (
+                  <SelectItem key={z.code} value={z.code}>
+                    {z.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

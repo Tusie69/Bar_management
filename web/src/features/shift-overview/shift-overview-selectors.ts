@@ -7,7 +7,7 @@ import type {
   TableView,
   WaitlistEntryView,
 } from "@/domain/models"
-import type { ZoneCode } from "@/domain/venue-layout"
+import { type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import type { Alert } from "@/features/floor/alerts"
 import { isBarSeat } from "@/features/floor/bar-guest-rows"
 import { isWaitingForTable } from "@/features/floor/reception-rules"
@@ -21,14 +21,11 @@ import {
   shiftHour,
 } from "@/lib/time"
 
-export const OVERVIEW_ZONE_ORDER: readonly ZoneCode[] = ["A", "B", "C", "BAR"]
+export const OVERVIEW_ZONE_ORDER: readonly ZoneCode[] = zoneOptions().map((z) => z.code)
 
-export const OCCUPANCY_ZONE_NAMES: Record<ZoneCode, string> = {
-  A: "Khu A",
-  B: "Khu B",
-  C: "Khu C",
-  BAR: "Quầy Bar",
-}
+export const OCCUPANCY_ZONE_NAMES: Record<ZoneCode, string> = Object.fromEntries(
+  zoneOptions().map((z) => [z.code, z.label]),
+)
 
 export const MANUAL_UNENTERED_LABEL = "Chưa nhập"
 export const NEW_GUEST_MISMATCH_TOOLTIP = "Số Lễ tân nhập chưa khớp"

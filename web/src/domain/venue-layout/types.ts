@@ -97,6 +97,8 @@ export interface VenueLayout {
   barSeats: BarSeatSpec[]
   /** Thứ tự mảng = thứ tự khai báo; xem `displayOrder` cho thứ tự hiện trên màn hình. */
   zones: ZoneSpec[]
+  /** Thứ tự khu trên tab/bộ lọc/báo cáo; bỏ trống = thứ tự `zones`. */
+  displayOrder?: ZoneCode[]
   combinations: CombinationSpec[]
   fixtures: FixtureSpec[]
   outerWallPath: (s?: number) => string
