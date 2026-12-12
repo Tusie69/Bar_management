@@ -28,6 +28,12 @@
 #      ra .dist-next rồi publish-web.sh hợp nhất và đổi index.html bằng một
 #      lệnh rename duy nhất, sau khi api mới trả health 200. Hoàn tác vì vậy
 #      cũng không phải build lại gì.
+#   5. Nhiều cơ sở (docs/deploy.md mục 13): mỗi file /etc/21gam/venues/<slug>.env
+#      là một cơ sở phụ chạy 21gam-api@<slug>, dùng chung mã nguồn, api/dist và
+#      database. Cổng kiểm thử và migration vẫn chạy MỘT lần; web build thêm
+#      một bản cho mỗi cơ sở; API của MỌI cơ sở phải health 200 thì mới
+#      publish web của bất kỳ cơ sở nào. Một cơ sở hỏng là lùi cả code lẫn web
+#      của tất cả, vì chúng dùng chung một bản build api.
 set -uo pipefail
 
 REPO=/srv/21gam
@@ -35,6 +41,7 @@ APP_USER=gam21
 BRANCH="${DEPLOY_BRANCH:-develop}"
 SERVICE=21gam-api
 HEALTH_URL=http://127.0.0.1:3000/api/v1/health
+VENUE_DIR="${DEPLOY_VENUE_DIR:-/etc/21gam/venues}"
 # Giờ mở cửa: không tự triển khai trong khoảng này, đợi tới sáng.
 QUIET_FROM="${DEPLOY_QUIET_FROM:-17}"
 QUIET_UNTIL="${DEPLOY_QUIET_UNTIL:-5}"
@@ -67,6 +74,27 @@ in_quiet_window() {
 
 cd "$REPO" || die "không vào được $REPO"
 
+# Đọc một khoá của file cơ sở bằng grep, không `source`: file nằm ngoài repo và
+# chạy bằng root, nên không thực thi gì trong nó.
+venue_value() { grep -E "^$2=" "$1" | tail -n 1 | cut -d= -f2- | tr -d '\r'; }
+
+# Kiểm tra mọi file cơ sở TRƯỚC khi làm gì: một file thiếu khoá phát hiện ở
+# giữa chừng là một lần lùi bản không cần thiết.
+VENUES=()
+for file in "$VENUE_DIR"/*.env; do
+  [ -f "$file" ] || continue
+  slug=$(basename "$file" .env)
+  case "$slug" in *[!a-z0-9-]*|'') die "tên file cơ sở không hợp lệ: $file" ;; esac
+  port=$(venue_value "$file" PORT)
+  venue_id=$(venue_value "$file" VITE_VENUE_ID)
+  api_base=$(venue_value "$file" VITE_API_BASE_URL)
+  case "$port" in ''|*[!0-9]*) die "$file thiếu PORT là số" ;; esac
+  case "$venue_id" in ''|*[!0-9]*) die "$file thiếu VITE_VENUE_ID là số" ;; esac
+  [ -n "$api_base" ] || die "$file thiếu VITE_API_BASE_URL"
+  VENUES+=("$slug")
+done
+venue_file() { printf '%s/%s.env' "$VENUE_DIR" "$1"; }
+
 as_app git fetch -q origin "$BRANCH" || die "git fetch hỏng"
 current=$(as_app git rev-parse HEAD)
 target=$(as_app git rev-parse "origin/$BRANCH")
@@ -94,6 +122,10 @@ fi
 # index.html cũ của web nằm trong dist/.releases cùng với asset mà nó trỏ tới
 # — trả về chỗ cũ mất một giây. Build lại mất vài phút, và đó là vài phút
 # trang trắng ngay giữa lúc đang chữa cháy.
+# Web chỉ lùi ở những cơ sở mà lần này đã publish: `prev-index.html` còn lại từ
+# lần triển khai trước, nên lùi vô điều kiện khi cổng kiểm thử chặn sẽ đưa web
+# về bản cũ hơn cả bản đang chạy.
+PUBLISHED=()
 rollback() {
   log "hoàn tác về ${current:0:7}"
   as_app git reset -q --hard "$current"
@@ -105,11 +137,17 @@ rollback() {
     as_app mv "$REPO/api/dist" "$REPO/api/dist.broken"
     as_app mv "$REPO/api/dist.prev" "$REPO/api/dist" || log "CẢNH BÁO: không trả được api/dist cũ về chỗ"
   fi
-  if [ -f "$REPO/web/dist/.releases/prev-index.html" ]; then
-    as_app "$REPO/deploy/scripts/publish-web.sh" rollback "$REPO" | sed 's/^/    /'
-  fi
+  for published in "${PUBLISHED[@]}"; do
+    if [ "$published" = 1 ]; then
+      as_app "$REPO/deploy/scripts/publish-web.sh" rollback "$REPO" | sed 's/^/    /'
+    else
+      as_app "$REPO/deploy/scripts/publish-web.sh" rollback "$REPO" "$published" | sed 's/^/    /'
+    fi
+  done
   as_app rm -rf "$REPO/web/.dist-next" "$REPO/api/dist.next"
+  for slug in "${VENUES[@]}"; do as_app rm -rf "$REPO/web/.dist-next-$slug"; done
   systemctl restart "$SERVICE"
+  for slug in "${VENUES[@]}"; do systemctl restart "21gam-api@$slug"; done
   log "đã quay lại bản cũ"
 }
 
@@ -124,6 +162,7 @@ as_app pnpm install --frozen-lockfile >/dev/null || { rollback; die "pnpm instal
 # chặn vẫn kịp xoá sạch frontend, và quán chỉ còn trang trắng cho tới khi
 # rollback build xong. Dựng ở thư mục tạm thì build hỏng không ai nhìn thấy.
 as_app rm -rf "$REPO/api/dist.next" "$REPO/api/dist.prev" "$REPO/web/.dist-next"
+for slug in "${VENUES[@]}"; do as_app rm -rf "$REPO/web/.dist-next-$slug"; done
 for part in api web; do
   for step in typecheck lint build:staged; do
     if ! (cd "$REPO/$part" && as_app pnpm "$step" >"/tmp/21gam-deploy-$part-${step%%:*}.log" 2>&1); then
@@ -133,6 +172,19 @@ for part in api web; do
       die "cổng kiểm thử chặn bản này"
     fi
   done
+done
+# Web của từng cơ sở phụ: `tsc -b` đã chạy ở build:staged, chỉ còn vite với sơ
+# đồ và origin API của cơ sở đó. Biến môi trường thắng web/.env.production.
+for slug in "${VENUES[@]}"; do
+  file=$(venue_file "$slug")
+  if ! (cd "$REPO/web" && as_app env VITE_VENUE_ID="$(venue_value "$file" VITE_VENUE_ID)" \
+      VITE_API_BASE_URL="$(venue_value "$file" VITE_API_BASE_URL)" \
+      pnpm exec vite build --outDir ".dist-next-$slug" >"/tmp/21gam-deploy-web-$slug.log" 2>&1); then
+    log "web build cho $slug hỏng:"
+    tail -15 "/tmp/21gam-deploy-web-$slug.log" | sed 's/^/    /'
+    rollback
+    die "cổng kiểm thử chặn bản này"
+  fi
 done
 # Database test phải được migrate TRƯỚC khi chạy test. Thiếu bước này thì bất
 # kỳ commit nào kèm migration mới cũng rớt cổng kiểm thử: code mới ghi giá trị
@@ -179,29 +231,50 @@ as_app mv "$REPO/api/dist" "$REPO/api/dist.prev" || { rollback; die "không đ�
 as_app mv "$REPO/api/dist.next" "$REPO/api/dist" || { rollback; die "không đưa được bản build mới của api vào chỗ"; }
 
 systemctl restart "$SERVICE"
+for slug in "${VENUES[@]}"; do systemctl restart "21gam-api@$slug"; done
 
-healthy=0
-for _ in $(seq 1 15); do
-  sleep 2
-  if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$HEALTH_URL")" = "200" ]; then
-    healthy=1; break
-  fi
-done
-if [ "$healthy" != "1" ]; then
+wait_healthy() {
+  local url=$1
+  for _ in $(seq 1 15); do
+    sleep 2
+    if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$url")" = "200" ]; then return 0; fi
+  done
+  return 1
+}
+# Chỉ lùi code khi hỏng. Schema mới tương thích ngược, còn khôi phục database
+# sẽ xoá mất booking vừa ghi.
+if ! wait_healthy "$HEALTH_URL"; then
   log "health check không lên sau 30 giây"
   journalctl -u "$SERVICE" -n 15 --no-pager | sed 's/^/    /'
-  # Chỉ lùi code. Schema mới tương thích ngược, còn khôi phục database sẽ xoá
-  # mất booking vừa ghi.
   rollback
   die "bản mới không chạy được, đã quay lại ${current:0:7}"
 fi
+for slug in "${VENUES[@]}"; do
+  port=$(venue_value "$(venue_file "$slug")" PORT)
+  if ! wait_healthy "http://127.0.0.1:$port/api/v1/health"; then
+    log "health check của $slug (cổng $port) không lên sau 30 giây"
+    journalctl -u "21gam-api@$slug" -n 15 --no-pager | sed 's/^/    /'
+    rollback
+    die "bản mới không chạy được ở $slug, đã quay lại ${current:0:7} cho mọi cơ sở"
+  fi
+done
 
 # Frontend lên SAU KHI api mới đã trả health 200. Đảo thứ tự lại là có một
 # khoảng bản web mới gọi API chưa tồn tại. Cả lần triển khai này chỉ có duy
 # nhất một bước khách nhìn thấy: một lần đổi index.html, nguyên tử.
+#
+# `| sed` nuốt mã thoát của publish-web.sh nếu không có pipefail; script này
+# bật pipefail ở đầu file nên `||` vẫn bắt được lỗi.
+PUBLISHED+=(1)
 as_app "$REPO/deploy/scripts/publish-web.sh" publish "$REPO" | sed 's/^/    /' || {
   rollback; die "không đưa được bản web mới vào chỗ"
 }
+for slug in "${VENUES[@]}"; do
+  PUBLISHED+=("$slug")
+  as_app "$REPO/deploy/scripts/publish-web.sh" publish "$REPO" "$slug" | sed 's/^/    /' || {
+    rollback; die "không đưa được bản web mới của $slug vào chỗ"
+  }
+done
 as_app rm -rf "$REPO/api/dist.prev"
 
-log "xong: ${target:0:7} đang chạy, health 200"
+log "xong: ${target:0:7} đang chạy, health 200${VENUES[*]:+ (kèm ${VENUES[*]})}"

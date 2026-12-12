@@ -311,7 +311,8 @@ khi VPS khởi động lại. Xem log: `sudo journalctl -u 21gam-api -f`.
 
 ```bash
 sudo cp /srv/21gam/deploy/nginx/21gam.conf.example /etc/nginx/sites-available/21gam.conf
-sudo sed -i 's/APP_DOMAIN/ten-mien-that/g' /etc/nginx/sites-available/21gam.conf
+sudo sed -i -e 's/APP_DOMAIN/ten-mien-that/g' -e 's/API_PORT/3000/g' \
+  -e 's#WEB_ROOT#/srv/21gam/web/dist#g' /etc/nginx/sites-available/21gam.conf
 sudo ln -sf /etc/nginx/sites-available/21gam.conf /etc/nginx/sites-enabled/
 sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
@@ -341,7 +342,8 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot certonly --webroot -w /var/www/html -d ten-mien-that   --agree-tos --register-unsafely-without-email --non-interactive
 
 # gio moi nap cau hinh that
-sudo sed 's/APP_DOMAIN/ten-mien-that/g' /srv/21gam/deploy/nginx/21gam.conf.example   | sudo tee /etc/nginx/sites-available/21gam.conf >/dev/null
+sudo sed -e 's/APP_DOMAIN/ten-mien-that/g' -e 's/API_PORT/3000/g' -e 's#WEB_ROOT#/srv/21gam/web/dist#g' \
+  /srv/21gam/deploy/nginx/21gam.conf.example | sudo tee /etc/nginx/sites-available/21gam.conf >/dev/null
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
@@ -748,6 +750,11 @@ Khi có bản mới:
    `web/.dist-next` vào `web/dist` rồi đổi `index.html` bằng một lệnh
    `rename()` duy nhất.
 
+Có cơ sở phụ trong `/etc/21gam/venues` (mục 13) thì bước 2 build thêm web cho
+từng cơ sở, bước 4 khởi động lại và health check thêm `21gam-api@<slug>`, bước 6
+publish thêm `web/dist-<slug>`; một cơ sở hỏng là lùi cả 3. Khi lùi, web chỉ
+quay lại ở những cơ sở mà lần này đã kịp publish.
+
 ### Vì sao sắp xếp như vậy
 
 Migration của dự án này chỉ thêm bảng và cột, **không có `DOWN`**. Nên cách
@@ -950,3 +957,68 @@ thành viên" nếu chạy lần hai, "Không tìm thấy tài khoản" nếu us
 
 Cookie phiên là host-only và phiên gắn với tổ chức của API đã cấp nó: đăng nhập
 ở `mid9.` không vào được `blank.` hay cơ sở 1, phải đăng nhập riêng từng nơi.
+
+### 13.3 API, web và nginx cho từng cơ sở
+
+Mỗi cơ sở phụ là một file `/etc/21gam/venues/<slug>.env` (mẫu và giải thích
+từng khoá: `deploy/venues/`). Tên file là `slug`: `mid9`, `blank`.
+
+1. **DNS**: bản ghi A cho `mid9.gam21ofhanoi.com` và `blank.gam21ofhanoi.com`
+   trỏ về IP của VPS. Đợi `dig +short mid9.gam21ofhanoi.com` ra đúng IP.
+2. **Dữ liệu và tài khoản**: mục 13.1 và 13.2.
+3. **File cơ sở**:
+
+   ```bash
+   sudo install -d -m 755 /etc/21gam/venues
+   sudo install -m 644 /srv/21gam/deploy/venues/mid9.env.example /etc/21gam/venues/mid9.env
+   sudo install -m 644 /srv/21gam/deploy/venues/blank.env.example /etc/21gam/venues/blank.env
+   ```
+
+4. **API**: unit template, cơ sở 1 (`21gam-api.service`) giữ nguyên.
+
+   ```bash
+   sudo cp /srv/21gam/deploy/systemd/21gam-api@.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now 21gam-api@mid9 21gam-api@blank
+   curl -s http://127.0.0.1:3001/api/v1/health; curl -s http://127.0.0.1:3002/api/v1/health
+   ```
+
+   `journalctl -u 21gam-api@mid9 -n 5` phải thấy cổng 3001: biến của file cơ
+   sở thắng `/srv/21gam/api/.env` vì dotenv không ghi đè biến đã có.
+
+5. **Nginx + HTTPS**: làm như mục 6 cho từng subdomain, mỗi cơ sở một file
+   site riêng (`21gam-mid9.conf`, `21gam-blank.conf`) — vhost HTTP tạm, lấy
+   chứng chỉ, rồi nạp cấu hình thật với `API_PORT`/`WEB_ROOT` của cơ sở đó:
+
+   ```bash
+   sudo certbot certonly --webroot -w /var/www/html -d mid9.gam21ofhanoi.com \
+     --agree-tos --register-unsafely-without-email --non-interactive
+   sudo sed -e 's/APP_DOMAIN/mid9.gam21ofhanoi.com/g' -e 's/API_PORT/3001/g' \
+     -e 's#WEB_ROOT#/srv/21gam/web/dist-mid9#g' /srv/21gam/deploy/nginx/21gam.conf.example \
+     | sudo tee /etc/nginx/sites-available/21gam-mid9.conf >/dev/null
+   sudo ln -sf /etc/nginx/sites-available/21gam-mid9.conf /etc/nginx/sites-enabled/
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+   Blank: `blank.gam21ofhanoi.com`, cổng 3002, `/srv/21gam/web/dist-blank`.
+
+6. **Build và đưa web lên lần đầu**:
+
+   ```bash
+   sudo DEPLOY_REBUILD=1 DEPLOY_FORCE=1 /srv/21gam/deploy/scripts/auto-deploy.sh
+   ```
+
+   Từ đây mỗi lần `develop` đổi, `auto-deploy.sh` tự làm cho cả 3 cơ sở (mục
+   9): cổng kiểm thử và migration chạy một lần; web build thêm một bản cho mỗi
+   file trong `/etc/21gam/venues` (ra `web/.dist-next-<slug>`); khởi động lại
+   `21gam-api` và mọi `21gam-api@<slug>`; chỉ khi **mọi** API health 200 mới
+   publish web của từng cơ sở vào `web/dist-<slug>`. Một cơ sở hỏng là lùi
+   code và web của cả 3, vì chúng dùng chung một bản build api.
+
+7. **Nghiệm thu từng subdomain**: đăng nhập, sơ đồ đúng cơ sở (MID9 có quầy
+   bar 10 ghế, Blank không có quầy bar), tạo một booking thử rồi huỷ, Xuất
+   text ra đúng thứ tự khu (MID9: V, D, Quầy Bar, E, G). Đăng nhập ở `mid9.`
+   rồi mở `blank.`: phải bị đòi đăng nhập lại.
+
+Backup (mục 7) đã gồm cả 3 cơ sở vì dùng chung database. Cổng 3001/3002, như
+3000, không mở ở tường lửa (mục 2): chỉ nginx trên chính máy gọi tới.

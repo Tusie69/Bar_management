@@ -5,6 +5,9 @@
 #   publish  <repo>   hợp nhất web/.dist-next vào web/dist rồi đổi index.html
 #   rollback <repo>   trả index.html về bản ngay trước đó
 #
+#   publish  <repo> <slug>   cùng việc đó cho một cơ sở phụ (deploy/venues):
+#   rollback <repo> <slug>   web/.dist-next-<slug> vào web/dist-<slug>
+#
 # VẤN ĐỀ script này giải quyết
 #
 # nginx trỏ root thẳng vào web/dist, còn `vite build` mặc định XOÁ TRẮNG thư
@@ -31,14 +34,25 @@ set -uo pipefail
 
 CMD="${1:-publish}"
 REPO="${2:-/srv/21gam}"
+SLUG="${3:-}"
 WEB="$REPO/web"
-STAGE="$WEB/.dist-next"
-LIVE="$WEB/dist"
+# Không có slug: cơ sở 1, đúng hành vi cũ. Có slug: thư mục riêng của cơ sở đó,
+# cùng cách đổi index.html nguyên tử và cùng sổ giữ bản, nhưng không đụng dist/.
+if [ -n "$SLUG" ]; then
+  case "$SLUG" in
+    *[!a-z0-9-]*) printf 'slug chỉ gồm a-z, 0-9, -: %s\n' "$SLUG"; exit 1 ;;
+  esac
+  STAGE="$WEB/.dist-next-$SLUG"
+  LIVE="$WEB/dist-$SLUG"
+else
+  STAGE="$WEB/.dist-next"
+  LIVE="$WEB/dist"
+fi
 RELDIR="$LIVE/.releases"
 PREV_INDEX="$RELDIR/prev-index.html"
 KEEP="${WEB_KEEP_RELEASES:-5}"
 
-log() { printf '%s [publish-web] %s\n' "$(date '+%H:%M:%S')" "$*"; }
+log() { printf '%s [publish-web%s] %s\n' "$(date '+%H:%M:%S')" "${SLUG:+ $SLUG}" "$*"; }
 die() { log "THẤT BẠI: $*"; exit 1; }
 
 case "$CMD" in

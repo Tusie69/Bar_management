@@ -1,0 +1,50 @@
+# Unit template chạy API cho một cơ sở phụ (MID9, Blank…) trên cùng VPS.
+# Cơ sở 1 vẫn chạy bằng 21gam-api.service, không đổi gì.
+#
+# Mỗi instance đọc /etc/21gam/venues/<slug>.env (xem deploy/venues/README.md):
+# ORGANIZATION_ID, VENUE_ID, PORT, WEB_ORIGIN của riêng cơ sở đó. Secret (DB,
+# khoá điện thoại, CSRF) vẫn nạp từ /srv/21gam/api/.env dùng chung, qua dotenv.
+# dotenv KHÔNG ghi đè biến đã có, nên biến của EnvironmentFile thắng .env —
+# kiểm tra bằng `journalctl -u 21gam-api@mid9 -n 5` thấy đúng cổng.
+#
+# Cài đặt:
+#   sudo cp deploy/systemd/21gam-api@.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now 21gam-api@mid9 21gam-api@blank
+
+[Unit]
+Description=21GAM Bar Management API (%i)
+Documentation=https://github.com/21gam/bar-management
+After=network-online.target mysql.service
+Wants=network-online.target
+Requires=mysql.service
+
+[Service]
+Type=simple
+User=gam21
+Group=gam21
+WorkingDirectory=/srv/21gam/api
+EnvironmentFile=/etc/21gam/venues/%i.env
+ExecStart=/usr/bin/node dist/server.js
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=21gam-api-%i
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+
+[Install]
+WantedBy=multi-user.target
