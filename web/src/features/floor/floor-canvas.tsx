@@ -81,7 +81,7 @@ import { resolveReceptionCellLayout } from "./reception-cell-layout"
 import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
-import { DEFAULT_BAR_GUEST_LIST_BOUNDS } from "./bar-guest-rows"
+import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
 
 export type CanvasMode = "live" | "availability"
 
@@ -1210,7 +1210,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
       </svg>
 
       {/* Danh sách khách quầy bar: lớp HTML phủ NGOÀI SVG (Safari vẽ sai HTML trong foreignObject). */}
-      <BarGuestList
+      {HAS_BAR_GUEST_LIST ? <BarGuestList
         ariaLabel={ariaLabel ? `Khách quầy bar - ${ariaLabel}` : undefined}
         tables={tables}
         states={states}
@@ -1239,7 +1239,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
                 if (table) handleTable(table.id)
               }
         }
-      />
+      /> : null}
 
       {allowPlanOverlay && planOverlay
         ? planOverlay({
@@ -1314,7 +1314,7 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
             return (
               <g key={f.id}>
                 <path
-                  d={entrancePath(stretchY)}
+                  d={entrancePath ? entrancePath(stretchY) : f.d}
                   fill="none"
                   stroke="var(--floor-wall)"
                   strokeWidth={0.9}

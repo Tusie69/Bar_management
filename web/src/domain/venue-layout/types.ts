@@ -1,0 +1,109 @@
+/** Kiểu và hằng số dùng chung cho sơ đồ bàn của mọi cơ sở. */
+
+export type ZoneCode = string
+
+/** How chairs are drawn around a table top. "none" = no chairs, as the mockup shows. */
+export type SeatingStyle = "none" | "banquette" | "pairs-tb" | "pairs-lr" | "four-sides"
+
+/** x/y are the CENTRE of the box, as the renderer and the database expect. */
+export interface TableSpec {
+  code: string
+  zone: ZoneCode
+  x: number
+  y: number
+  w: number
+  h: number
+  capacity: number
+  isSpare: boolean
+  seating: SeatingStyle
+  /**
+   * Bàn đã bỏ khỏi sơ đồ (máy chủ: `status = 'RETIRED'`). Giữ trong danh sách để id của các bàn
+   * khác trong dữ liệu mock không xê dịch; mọi chỗ vẽ sơ đồ đều bỏ qua bàn này.
+   */
+  retired?: boolean
+}
+
+export interface BarSeatSpec {
+  no: number
+  x: number
+  y: number
+}
+
+/** Seat diameter as drawn in the mockup. Vertical pitch is 24, so a 4-unit gap. */
+export const BAR_SEAT_SIZE = 20
+
+export interface ZoneSpec {
+  code: ZoneCode
+  name: string
+  /** One or more rectangles [x, y, w, h]. */
+  rects: [number, number, number, number][]
+  /** Null = no floating label (the bar counter carries its own). */
+  label: { x: number; y: number; anchor?: "start" | "end" } | null
+  isBookable: boolean
+  isWaitingArea: boolean
+}
+
+export interface CombinationSpec {
+  code: string
+  displayName: string
+  members: string[]
+  /** Pending confirmation of the physical catalogue (BL-04 / BQ3). */
+  pendingConfirmation: boolean
+}
+
+export type FixtureKind = "wall" | "bar-counter" | "back-bar" | "block" | "entrance" | "sofa"
+
+export interface FixtureSpec {
+  id: string
+  kind: FixtureKind
+  d: string // SVG path in floor units
+  label?: string
+  labelAt?: { x: number; y: number; rotate?: number }
+  estimated: boolean
+}
+
+export const barSeatCode = (no: number) => `BAR${String(no).padStart(2, "0")}`
+
+/**
+ * Neo của phép kéo giãn chiều dọc: viền tường TRÊN. Giãn quanh nó nên mép trên không bao giờ
+ * nhúc nhích, chỉ phần dưới dài ra.
+ */
+export const PLAN_STRETCH_ANCHOR_Y = 2 // = WALL_BOUNDS.y, chung cho mọi cơ sở
+
+/**
+ * Dịch một toạ độ y của bản vẽ theo hệ số kéo giãn dọc `s` (1 = bản vẽ gốc).
+ * Xem `phonePlanFit`: trên máy cao sơ đồ giãn dọc để lấp kín màn hình mà không phải phóng to ngang.
+ */
+export function stretchPlanY(y: number, s = 1): number {
+  return s === 1 ? y : PLAN_STRETCH_ANCHOR_Y + (y - PLAN_STRETCH_ANCHOR_Y) * s
+}
+
+
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Toàn bộ sơ đồ của một cơ sở. Renderer chỉ vẽ những gì khai báo ở đây. */
+export interface VenueLayout {
+  venueId: number
+  floorW: number
+  floorH: number
+  wallBounds: { x: number; y: number; w: number; h: number }
+  waitlistMarker: { x: number; y: number; width: number; height: number; touchHeight: number }
+  tables: TableSpec[]
+  barSeats: BarSeatSpec[]
+  /** Thứ tự mảng = thứ tự khai báo; xem `displayOrder` cho thứ tự hiện trên màn hình. */
+  zones: ZoneSpec[]
+  combinations: CombinationSpec[]
+  fixtures: FixtureSpec[]
+  outerWallPath: (s?: number) => string
+  /** Null = cơ sở không vẽ cửa đôi kiểu cơ sở 1. */
+  entrancePath: ((s?: number) => string) | null
+  /** Vùng dải quầy bar mà nhãn tên khách phải tránh; null = không có quầy. */
+  barObstacle: Rect | null
+  /** Khung danh sách "Khách quầy bar"; null = cơ sở không có danh sách này. */
+  barGuestListBounds: Rect | null
+}

@@ -22,6 +22,16 @@
  * Edit this file only: the renderer draws whatever is declared here.
  */
 
+import {
+  type BarSeatSpec,
+  type CombinationSpec,
+  type FixtureSpec,
+  type TableSpec,
+  type VenueLayout,
+  type ZoneSpec,
+  stretchPlanY,
+} from "./types"
+
 export const FLOOR_W = 374
 export const FLOOR_H = 732
 
@@ -40,68 +50,6 @@ export const WALL_BOUNDS = { x: 2, y: 2, w: 370, h: 702 } as const
  * inside a foreignObject.
  */
 export const WAITLIST_MARKER = { x: 304, y: 105, width: 120, height: 34, touchHeight: 44 } as const
-
-export type ZoneCode = "A" | "B" | "C" | "BAR"
-
-/** How chairs are drawn around a table top. "none" = no chairs, as the mockup shows. */
-export type SeatingStyle = "none" | "banquette" | "pairs-tb" | "pairs-lr" | "four-sides"
-
-/** x/y are the CENTRE of the box, as the renderer and the database expect. */
-export interface TableSpec {
-  code: string
-  zone: ZoneCode
-  x: number
-  y: number
-  w: number
-  h: number
-  capacity: number
-  isSpare: boolean
-  seating: SeatingStyle
-  /**
-   * Bàn đã bỏ khỏi sơ đồ (máy chủ: `status = 'RETIRED'`). Giữ trong danh sách để id của các bàn
-   * khác trong dữ liệu mock không xê dịch; mọi chỗ vẽ sơ đồ đều bỏ qua bàn này.
-   */
-  retired?: boolean
-}
-
-export interface BarSeatSpec {
-  no: number
-  x: number
-  y: number
-}
-
-/** Seat diameter as drawn in the mockup. Vertical pitch is 24, so a 4-unit gap. */
-export const BAR_SEAT_SIZE = 20
-
-export interface ZoneSpec {
-  code: ZoneCode
-  name: string
-  /** One or more rectangles [x, y, w, h]. */
-  rects: [number, number, number, number][]
-  /** Null = no floating label (the bar counter carries its own). */
-  label: { x: number; y: number; anchor?: "start" | "end" } | null
-  isBookable: boolean
-  isWaitingArea: boolean
-}
-
-export interface CombinationSpec {
-  code: string
-  displayName: string
-  members: string[]
-  /** Pending confirmation of the physical catalogue (BL-04 / BQ3). */
-  pendingConfirmation: boolean
-}
-
-export type FixtureKind = "wall" | "bar-counter" | "back-bar" | "block" | "entrance" | "sofa"
-
-export interface FixtureSpec {
-  id: string
-  kind: FixtureKind
-  d: string // SVG path in floor units
-  label?: string
-  labelAt?: { x: number; y: number; rotate?: number }
-  estimated: boolean
-}
 
 /** Khu A is one banquette run down the west wall; every table is the same box. */
 const A = (code: string, y: number, isSpare = false): TableSpec => ({
@@ -204,8 +152,6 @@ export const BAR_SEATS: BarSeatSpec[] = [
   { no: 21, x: 356, y: 326 },
 ]
 
-export const barSeatCode = (no: number) => `BAR${String(no).padStart(2, "0")}`
-
 /**
  * Zones. `rects` is the zone's extent, used for zoom-to-zone and for dimming
  * the other zones; it is NO LONGER painted as a tinted block, because the
@@ -254,20 +200,6 @@ export const COMBINATIONS: CombinationSpec[] = [
   // 08/12/2026: A7 đã bỏ nên cấu hình này tắt (isActive = false trong dữ liệu).
   { code: "A6L", displayName: "A6 dài (A6 + A7)", members: ["A6", "A7"], pendingConfirmation: true },
 ]
-
-/**
- * Neo của phép kéo giãn chiều dọc: viền tường TRÊN. Giãn quanh nó nên mép trên không bao giờ
- * nhúc nhích, chỉ phần dưới dài ra.
- */
-export const PLAN_STRETCH_ANCHOR_Y = WALL_BOUNDS.y
-
-/**
- * Dịch một toạ độ y của bản vẽ theo hệ số kéo giãn dọc `s` (1 = bản vẽ gốc).
- * Xem `phonePlanFit`: trên máy cao sơ đồ giãn dọc để lấp kín màn hình mà không phải phóng to ngang.
- */
-export function stretchPlanY(y: number, s = 1): number {
-  return s === 1 ? y : PLAN_STRETCH_ANCHOR_Y + (y - PLAN_STRETCH_ANCHOR_Y) * s
-}
 
 /** Viền tường ngoài, với cửa vào chừa ở đáy. `s` = hệ số kéo giãn dọc. */
 export function outerWallPath(s = 1): string {
@@ -324,16 +256,23 @@ export const FIXTURES: FixtureSpec[] = [
   },
 ]
 
-/** Bounding box of a zone for zoom-to-zone. */
-export function zoneBounds(code: ZoneCode) {
-  const z = ZONES.find((zone) => zone.code === code)
-  if (!z) return { x: 0, y: 0, w: FLOOR_W, h: FLOOR_H }
-  const xs = z.rects.flatMap(([x, , w]) => [x, x + w])
-  const ys = z.rects.flatMap(([, y, , h]) => [y, y + h])
-  const x = Math.min(...xs)
-  const y = Math.min(...ys)
-  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
-}
+/** Khung "Khách quầy bar": bên phải dãy ghế 1–14, cao đúng dải quầy. */
+export const BAR_GUEST_LIST_BOUNDS = { x: 170, y: 340, width: 196, height: 334 } as const
 
-/** 23 tables + 21 bar seats = 44 positions. Asserted in tests/layout check. */
-export const POSITION_COUNT = TABLES.length + BAR_SEATS.length
+export const venue1: VenueLayout = {
+  venueId: 1,
+  floorW: FLOOR_W,
+  floorH: FLOOR_H,
+  wallBounds: WALL_BOUNDS,
+  waitlistMarker: WAITLIST_MARKER,
+  tables: TABLES,
+  barSeats: BAR_SEATS,
+  zones: ZONES,
+  combinations: COMBINATIONS,
+  fixtures: FIXTURES,
+  outerWallPath,
+  entrancePath,
+  // Dải quầy bar (170, 340, 26 x 334) — vật cản cho nhãn tên khách.
+  barObstacle: { x: 170, y: 340, width: 26, height: 334 },
+  barGuestListBounds: BAR_GUEST_LIST_BOUNDS,
+}

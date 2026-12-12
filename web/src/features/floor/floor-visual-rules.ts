@@ -9,8 +9,17 @@ import type {
   TableSessionView,
   TableView,
 } from "@/domain/models"
-import { FIXTURES, FLOOR_H, FLOOR_W, WAITLIST_MARKER, WALL_BOUNDS, ZONES, type ZoneCode } from "@/domain/venue-layout"
-import { DEFAULT_BAR_GUEST_LIST_BOUNDS, isPhoneLikeGuestName } from "./bar-guest-rows"
+import {
+  BAR_OBSTACLE,
+  FIXTURES,
+  FLOOR_H,
+  FLOOR_W,
+  WAITLIST_MARKER,
+  WALL_BOUNDS,
+  ZONES,
+  type ZoneCode,
+} from "@/domain/venue-layout"
+import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST, isPhoneLikeGuestName } from "./bar-guest-rows"
 export { isPhoneLikeGuestName }
 
 /**
@@ -2143,8 +2152,15 @@ export function computeClusterDecorations({
       baseObstacles.push({ left: z.label.x - 2, top: z.label.y - 9, right: z.label.x + 42, bottom: z.label.y + 3 })
     }
   }
-  baseObstacles.push({ left: 170, top: 340, right: 196, bottom: 674 })
-  baseObstacles.push({
+  if (BAR_OBSTACLE) {
+    baseObstacles.push({
+      left: BAR_OBSTACLE.x,
+      top: BAR_OBSTACLE.y,
+      right: BAR_OBSTACLE.x + BAR_OBSTACLE.width,
+      bottom: BAR_OBSTACLE.y + BAR_OBSTACLE.height,
+    })
+  }
+  if (HAS_BAR_GUEST_LIST) baseObstacles.push({
     left: DEFAULT_BAR_GUEST_LIST_BOUNDS.x,
     top: DEFAULT_BAR_GUEST_LIST_BOUNDS.y,
     right: DEFAULT_BAR_GUEST_LIST_BOUNDS.x + DEFAULT_BAR_GUEST_LIST_BOUNDS.width,

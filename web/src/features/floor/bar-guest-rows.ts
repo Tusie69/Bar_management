@@ -1,4 +1,5 @@
 import type { ClaimView, FloorGroup, FloorTableState, TableLiveState, TableView } from "@/domain/models"
+import { BAR_GUEST_LIST_BOUNDS } from "@/domain/venue-layout"
 import { countPhoneDigits } from "@/domain/phone-shape"
 import { fmtTime } from "@/lib/time"
 
@@ -52,12 +53,10 @@ export interface BuildBarGuestRowsOptions {
  * 30 đơn vị (166 → 196, +18%), tên khách đỡ bị cắt. Mép trái vẫn hở 4 đơn vị với dãy ghế 1–14
  * (tâm x = 156, đường kính 20, nên mép phải ở 166), đúng khoảng hở dải quầy vẫn chừa trước đây.
  */
-export const DEFAULT_BAR_GUEST_LIST_BOUNDS = {
-  x: 170,
-  y: 340,
-  width: 196,
-  height: 334,
-} as const
+export const DEFAULT_BAR_GUEST_LIST_BOUNDS = BAR_GUEST_LIST_BOUNDS ?? { x: 0, y: 0, width: 0, height: 0 }
+
+/** Cơ sở đang build có danh sách "Khách quầy bar" không (cơ sở không có quầy bar thì không). */
+export const HAS_BAR_GUEST_LIST = BAR_GUEST_LIST_BOUNDS !== null
 
 /**
  * Feedback 05/12/2026 (a Hưng): dòng "Khách quầy bar" nằm ngay dưới dãy ghế 15–21, cách khoảng 2 mm.
