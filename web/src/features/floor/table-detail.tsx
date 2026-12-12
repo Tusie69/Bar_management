@@ -441,29 +441,40 @@ function ClaimCard({ claim, children, model }: { claim: ClaimView; children?: Re
   )
 }
 
-function usePickActions(_tableId: number, claim: ClaimView, model: FloorModel) {
-  const ui = useUi()
-  const { run } = useAction()
+/**
+ * Luồng "Đổi bàn" của một claim. `preselected` (12/12/2026): kéo thả bàn mở luồng này với bàn đích
+ * chọn sẵn, Lễ tân vẫn bấm "Đổi bàn" để xác nhận.
+ */
+export function startClaimMovePick(
+  claim: ClaimView,
+  model: FloorModel,
+  run: ReturnType<typeof useAction>["run"],
+  preselected?: number[],
+) {
+  const ui = useUi.getState()
   const claimRef = claim.visitId
     ? { visitId: claim.visitId, version: claim.version }
     : { reservationId: claim.reservationId!, version: claim.version }
   const codes = claim.tableIds.map((id) => model.label(id)).join(" + ")
-  return {
-    move: () =>
-      ui.startPick({
-        intent: "move",
-        title: `Đổi ${codes} sang bàn mới`,
-        hint: `Chạm một hoặc nhiều bàn trống cho đoàn ${claim.partySize} khách. Lịch sử bàn cũ được giữ nguyên.`,
-        multi: true,
-        excludeIds: claim.tableIds,
-        confirmLabel: "Đổi bàn",
-        onConfirm: async (toIds) => {
-          const r = await run((o) => api.moveClaim({ claim: claimRef, tableIds: toIds, overrideReason: o }))
-          if (r && toIds.length) ui.selectTable(toIds[0])
-          return !!r
-        },
-      }),
-  }
+  ui.startPick({
+    intent: "move",
+    title: `Đổi ${codes} sang bàn mới`,
+    hint: `Chạm một hoặc nhiều bàn trống cho đoàn ${claim.partySize} khách. Lịch sử bàn cũ được giữ nguyên.`,
+    multi: true,
+    excludeIds: claim.tableIds,
+    ...(preselected ? { preselected } : {}),
+    confirmLabel: "Đổi bàn",
+    onConfirm: async (toIds) => {
+      const r = await run((o) => api.moveClaim({ claim: claimRef, tableIds: toIds, overrideReason: o }))
+      if (r && toIds.length) useUi.getState().selectTable(toIds[0])
+      return !!r
+    },
+  })
+}
+
+function usePickActions(_tableId: number, claim: ClaimView, model: FloorModel) {
+  const { run } = useAction()
+  return { move: () => startClaimMovePick(claim, model, run) }
 }
 
 function SeatedSection({

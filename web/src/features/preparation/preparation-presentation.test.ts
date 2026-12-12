@@ -144,7 +144,7 @@ describe("L3 — metadata đầu phiếu", () => {
 describe("L3 — cờ vận hành", () => {
   it("mỗi cờ true cho đúng một badge có chữ", () => {
     expect(preparationGuestFlagBadges({ vip: true, birthday: false, designated: false })).toEqual([
-      { key: "vip", glyph: "⭐", label: "VIP" },
+      { key: "vip", glyph: "⭐", label: "Sếp đặt" },
     ])
     expect(preparationGuestFlagBadges({ vip: false, birthday: true, designated: false })).toEqual([
       { key: "birthday", glyph: "🎂", label: "Sinh nhật" },
@@ -379,7 +379,7 @@ describe("BT-07 — bộ lọc nhanh", () => {
 
   it("nhãn filter và empty-filter là nội dung sản phẩm đã chốt", () => {
     expect(preparationQueueFilterLabel("all")).toBe("Tất cả")
-    expect(preparationQueueFilterLabel("vip")).toBe("VIP")
+    expect(preparationQueueFilterLabel("vip")).toBe("Sếp đặt")
     expect(preparationQueueFilterLabel("designated")).toBe("Chỉ định")
     expect(PREPARATION_FILTER_EMPTY_TEXT).toBe("Không có phiếu nào khớp bộ lọc.")
   })

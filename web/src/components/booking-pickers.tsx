@@ -22,6 +22,7 @@ import {
 } from "@/domain/booking-rules"
 import { fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { EVENT_GUEST_EMOJI, EVENT_GUEST_LABEL, EventStickerIcon } from "@/features/floor/event-sticker"
 
 const chip = (on: boolean) =>
   cn(
@@ -654,9 +655,11 @@ export interface IconPickerProps {
 
 export function formatBookingIcons(isBirthday?: boolean, iconKeys?: string[]): string {
   const parts: string[] = []
-  if (iconKeys?.includes("star")) parts.push("⭐ Bàn sếp")
+  if (iconKeys?.includes("star")) parts.push("⭐ Sếp đặt")
+  if (iconKeys?.includes("shareholder")) parts.push("💎 Khách cổ đông")
   if (iconKeys?.includes("pin")) parts.push("📌 Chỉ định")
   if (isBirthday) parts.push("🎂 Sinh nhật")
+  if (iconKeys?.includes("event")) parts.push(`${EVENT_GUEST_EMOJI} ${EVENT_GUEST_LABEL}`)
   return parts.length ? parts.join(" · ") : "Không có"
 }
 
@@ -670,10 +673,22 @@ export function IconPicker({
 }: IconPickerProps) {
   const hasStar = iconKeys.includes("star")
   const hasPin = iconKeys.includes("pin")
+  const hasShareholder = iconKeys.includes("shareholder")
+  const hasEvent = iconKeys.includes("event")
 
   const toggleStar = () => {
     if (!supported) return
     onIconKeysChange(hasStar ? iconKeys.filter((k) => k !== "star") : [...iconKeys, "star"])
+  }
+
+  const toggleShareholder = () => {
+    if (!supported) return
+    onIconKeysChange(hasShareholder ? iconKeys.filter((k) => k !== "shareholder") : [...iconKeys, "shareholder"])
+  }
+
+  const toggleEvent = () => {
+    if (!supported) return
+    onIconKeysChange(hasEvent ? iconKeys.filter((k) => k !== "event") : [...iconKeys, "event"])
   }
 
   const togglePin = () => {
@@ -682,13 +697,14 @@ export function IconPicker({
   }
 
   return (
-    <div className={cn("grid grid-cols-3 gap-1.5", className)} role="group" aria-label="Icon">
+    // 12/12/2026: thêm 💎 Cổ đông và Khách sự kiện — nút xếp 2 cột để chữ không bị cắt trên điện thoại.
+    <div className={cn("grid grid-cols-2 gap-1.5", className)} role="group" aria-label="Icon">
       <button
         type="button"
         role="checkbox"
         aria-checked={hasStar}
         disabled={!supported}
-        title={!supported ? "Chưa hỗ trợ Bàn sếp trên HTTP" : "Bàn sếp"}
+        title={!supported ? "Chưa hỗ trợ Sếp đặt trên HTTP" : "Sếp đặt"}
         className={cn(
           chip(hasStar),
           "flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
@@ -698,7 +714,7 @@ export function IconPicker({
         onClick={toggleStar}
       >
         <span aria-hidden>⭐</span>
-        <span className="truncate">Bàn sếp</span>
+        <span className="truncate">Sếp đặt</span>
       </button>
 
       <button
@@ -722,6 +738,24 @@ export function IconPicker({
       <button
         type="button"
         role="checkbox"
+        aria-checked={hasShareholder}
+        disabled={!supported}
+        title="Khách cổ đông"
+        className={cn(
+          chip(hasShareholder),
+          "flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
+          hasShareholder && "border-sky-500 bg-sky-500/15 font-semibold text-sky-900 dark:text-sky-200",
+          !supported && "cursor-not-allowed border-dashed opacity-50",
+        )}
+        onClick={toggleShareholder}
+      >
+        <span aria-hidden>💎</span>
+        <span className="truncate">Khách cổ đông</span>
+      </button>
+
+      <button
+        type="button"
+        role="checkbox"
         aria-checked={isBirthday}
         aria-label="Sinh nhật"
         className={cn(
@@ -733,6 +767,25 @@ export function IconPicker({
       >
         <span aria-hidden>🎂</span>
         <span className="truncate">Sinh nhật</span>
+      </button>
+
+      {/* 12/12/2026: Khách sự kiện — khách được áp dụng sự kiện; nút thứ năm trải hết hàng cuối. */}
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={hasEvent}
+        disabled={!supported}
+        title={EVENT_GUEST_LABEL}
+        className={cn(
+          chip(hasEvent),
+          "col-span-2 flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
+          hasEvent && "border-violet-500 bg-violet-500/15 font-semibold text-violet-900 dark:text-violet-200",
+          !supported && "cursor-not-allowed border-dashed opacity-50",
+        )}
+        onClick={toggleEvent}
+      >
+        <EventStickerIcon className="size-5" />
+        <span className="truncate">{EVENT_GUEST_LABEL}</span>
       </button>
     </div>
   )

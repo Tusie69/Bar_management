@@ -300,7 +300,8 @@ export default function MobileApp() {
       setPickReturnEdit(null)
       if (isReceptionist) {
         if (f.mode === "walkin") ui.openWalkIn(f.tableIds)
-        else ui.openBooking({
+        else
+          ui.openBooking({
             tableIds: f.tableIds,
             date: f.date ?? selectedDate,
             toWaitlist: f.toWaitlist,
@@ -344,8 +345,7 @@ export default function MobileApp() {
     ? { home: isOwner ? "Tổng quan" : "Tiếp đón", list: "Danh sách", map: "Sơ đồ bàn", wait: "Đơn chờ" }[tab]
     : ""
   const other = NAV.find((n) => loc.pathname.startsWith(n.to))
-  const otherTitle =
-    isReceptionist && other?.to === "/cancel-payment" ? "Huỷ thanh toán" : (other?.label ?? "21GAM")
+  const otherTitle = isReceptionist && other?.to === "/cancel-payment" ? "Huỷ thanh toán" : (other?.label ?? "21GAM")
   const tableSheetSuperseded = Boolean(
     detail || bookingEdit || entryDetail || form || ui.draft || ui.pick?.intent === "layout",
   )
@@ -382,7 +382,8 @@ export default function MobileApp() {
                 handle(`l${toast15.id}`)
                 const target = notificationTarget(toast15.tableIds[0], toast15.id, toast15.businessDate)
                 if (target?.kind === "table") ctx.openTable(target.tableId)
-                else if (target?.kind === "reservation") setDetail({ id: target.reservationId, bd: target.businessDate })
+                else if (target?.kind === "reservation")
+                  setDetail({ id: target.reservationId, bd: target.businessDate })
               }}
               onClose={() => {
                 if (toast15) handle(`l${toast15.id}`)
@@ -407,11 +408,7 @@ export default function MobileApp() {
               }}
               pick={pick}
               pickSel={pickSel}
-              onPickToggle={(id) =>
-                setPickSel((s) =>
-                  pick?.multi ? (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]) : s[0] === id ? [] : [id],
-                )
-              }
+              onPickSelectionChange={setPickSel}
               onPickCancel={() => {
                 setPick(null)
                 if (pickReturnEdit) {

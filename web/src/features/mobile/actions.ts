@@ -250,14 +250,18 @@ export function useMobileActions() {
     return null
   }
 
-  const assign = (r: ReservationView) => {
+  /**
+   * `preselected` (12/12/2026, kéo thả bàn): mở luồng Đổi bàn với bàn đích đã chọn sẵn.
+   * Trả `false` khi không mở được (thiếu quyền, đơn chờ đang khoá…).
+   */
+  const assign = (r: ReservationView, preselected?: number[]): boolean => {
     const state = held.bookingPolicy(r)
-    if (!state.canReassign) return
+    if (!state.canReassign) return false
     const entry = state.entry
     if (entry) {
       const pick = held.picker(entry, r)
-      if (pick) m.startPick(pick)
-      return
+      if (pick) m.startPick(preselected ? { ...pick, preselected } : pick)
+      return !!pick
     }
     // Rule 11/12/2026: bàn của booking đã đặt khác cùng ngày cũng chạm được, để đổi chỗ cho nhau.
     const swaps = swapCandidates(r, m.reservations, (other) => held.bookingPolicy(other).kind === "direct")
@@ -274,6 +278,7 @@ export function useMobileActions() {
       targetTime: fmtTime(r.expectedAt),
       targetExpectedAt: r.expectedAt,
       targetParty: r.partySize,
+      ...(preselected ? { preselected } : {}),
       confirmLabel: r.tableIds.length ? "Đổi bàn" : "Xếp bàn",
       onConfirm: async (ids) => {
         const kinds = new Set(ids.map((id) => m.model.byId.get(id)?.kind).filter(Boolean))
@@ -304,15 +309,17 @@ export function useMobileActions() {
         }))
       },
     })
+    return true
   }
 
-  const moveVisit = (claim: ClaimView, _fromTableId: number) =>
+  const moveVisit = (claim: ClaimView, _fromTableId: number, preselected?: number[]) =>
     m.startPick({
       title: `Đổi ${codesOf(claim.tableIds, m.model)} sang bàn mới`,
       hint: `Chạm một hoặc nhiều bàn trống cho đoàn ${claim.partySize} khách. Lịch sử bàn cũ được giữ nguyên.`,
       multi: true,
       exclude: claim.tableIds,
       targetParty: claim.partySize,
+      ...(preselected ? { preselected } : {}),
       confirmLabel: "Đổi bàn",
       onConfirm: async (toIds) => {
         return !!(await run((o) =>

@@ -34,6 +34,8 @@ import type {
   ChangeEvent,
   CustomerSummary,
   LookupCustomersResult,
+  CustomerProfileUpdateInput,
+  LookupCustomer,
   LookupHistoryResult,
   MutationResult,
   PhoneReveal,
@@ -488,7 +490,8 @@ export class MockGamApi implements GamApi, DemoControls {
         businessDate: input.businessDate,
         arrivedBefore: input.arrivedBefore,
         arrivedAfter: input.arrivedAfter,
-        arrivedTotal: input.arrivedTotal,
+        // Yêu cầu 12/12/2026: Tổng đã tới luôn = Trước 21:30 + Sau 21:30, không lấy số máy gửi lên.
+        arrivedTotal: input.arrivedBefore + input.arrivedAfter,
         ...this.bookingCounts(input.businessDate),
         version: current.version + 1,
         updatedAt: this.now,
@@ -1504,6 +1507,8 @@ export class MockGamApi implements GamApi, DemoControls {
         tableCodes: cat.tables.filter((table) => row.tableIds.includes(table.id)).map((table) => table.code),
         metadata: {
           bossTable: row.iconKeys?.includes("star") ?? false,
+          shareholder: row.iconKeys?.includes("shareholder") ?? false,
+          eventGuest: row.iconKeys?.includes("event") ?? false,
           designated: row.iconKeys?.includes("pin") ?? false,
           birthday: row.isBirthday,
           // Phiên 1 không in ký hiệu, nên chỉ phiên 2/3 mới thành `round`.
@@ -1584,7 +1589,13 @@ export class MockGamApi implements GamApi, DemoControls {
     const matched = [...this.db.customers.values()]
       .filter((c) => c.status === "ACTIVE")
       .filter((c) =>
-        !q ? true : byLast3 ? c.phoneLast3 === digits : byFullPhone ? c.phoneE164 === e164 : !!c.nameSearch?.includes(folded),
+        !q
+          ? true
+          : byLast3
+            ? c.phoneLast3 === digits
+            : byFullPhone
+              ? c.phoneE164 === e164
+              : !!c.nameSearch?.includes(folded),
       )
       .filter((c) => !date || lookupHistory(this.db, c.id).some((entry) => entry.businessDate === date))
       .map((c) => lookupCustomer(this.db, c))
@@ -1593,6 +1604,47 @@ export class MockGamApi implements GamApi, DemoControls {
     const offset = (page - 1) * pageSize
     const items = matched.slice(offset, offset + pageSize)
     return { page, pageSize, total: matched.length, hasMore: offset + items.length < matched.length, items }
+  }
+
+  /** 12/12/2026: cùng luật với `updateCustomerProfile` của backend. */
+  async updateCustomerProfile(id: number, input: CustomerProfileUpdateInput): Promise<LookupCustomer> {
+    return this.runSerializedMutation("m", () => {
+      this.require("customer.profile.update")
+      const c = this.db.customers.get(id)
+      if (!c || c.status !== "ACTIVE") throw new ApiError(404, "CUSTOMER_NOT_FOUND", "Không tìm thấy khách.")
+      if (c.version !== input.version) {
+        throw new ApiError(
+          409,
+          "CUSTOMER_VERSION_CONFLICT",
+          "Hồ sơ khách vừa được sửa trên máy khác. Vui lòng tải lại.",
+        )
+      }
+      const name = input.name?.trim() ? input.name.trim().slice(0, 120) : null
+      let phoneE164 = c.phoneE164
+      if (input.phoneNumber !== undefined) {
+        if (input.phoneNumber === null || input.phoneNumber.trim() === "") phoneE164 = null
+        else {
+          const digits = input.phoneNumber.replace(/[\s().-]/g, "")
+          if (!/^0\d{9}$/.test(digits)) {
+            throw new ApiError(422, "INVALID_PHONE_NUMBER", "Số điện thoại phải gồm 10 số và bắt đầu bằng 0.")
+          }
+          phoneE164 = `+84${digits.slice(1)}`
+        }
+      }
+      if (!name && !phoneE164) {
+        throw new ApiError(400, "CUSTOMER_CONTACT_REQUIRED", "Hồ sơ khách cần ít nhất tên hoặc số điện thoại.")
+      }
+      if (phoneE164 && [...this.db.customers.values()].some((o) => o.id !== id && o.phoneE164 === phoneE164)) {
+        throw new ApiError(409, "CUSTOMER_PHONE_TAKEN", "Số điện thoại này đã thuộc hồ sơ khách khác.")
+      }
+      c.displayName = name
+      c.nameSearch = name ? foldVietnamese(name) : null
+      c.phoneE164 = phoneE164
+      c.phoneLast3 = phoneE164 ? phoneE164.slice(-3) : null
+      c.isShareholder = input.isShareholder
+      c.version += 1
+      return lookupCustomer(this.db, c)
+    })
   }
 
   async getCustomerLookupHistory(id: number): Promise<LookupHistoryResult> {
@@ -1878,8 +1930,7 @@ export class MockGamApi implements GamApi, DemoControls {
       this.checkVersion("reservations", b, second.version, "Booking")
       if (a.status !== "BOOKED" || b.status !== "BOOKED")
         this.fail("Chỉ đặt bàn đang chờ mới được đổi bàn.", "INVALID_STATE")
-      if (a.businessDate !== b.businessDate)
-        this.fail("Chỉ đổi bàn giữa hai đặt bàn cùng ngày.", "VALIDATION_FAILED")
+      if (a.businessDate !== b.businessDate) this.fail("Chỉ đổi bàn giữa hai đặt bàn cùng ngày.", "VALIDATION_FAILED")
       const holdA = activeReservationHold(this.db, a.id)
       const holdB = activeReservationHold(this.db, b.id)
       const oldA = holdA ? activeAllocations(this.db).filter((x) => x.holdId === holdA.id) : []

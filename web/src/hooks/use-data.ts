@@ -6,6 +6,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import type {
+  CustomerProfileUpdateInput,
+  LookupCustomersResult,
+  LookupHistoryResult,
   ReceptionGuestCountManualValues,
   ReportQuery,
   SessionNo,
@@ -249,6 +252,28 @@ export function useCustomerLookup(query: string, page: number, date: BusinessDat
     refetchOnWindowFocus: false,
     staleTime: 5 * 60_000,
     placeholderData: keepPreviousData,
+  })
+}
+
+/**
+ * 12/12/2026: Lễ tân sửa hồ sơ khách. Lưu xong thì đặt thẳng hồ sơ mới vào lịch sử đang mở (không
+ * gọi lại — mỗi lần gọi là một dòng nhật ký xem số) và đánh dấu danh sách kết quả cũ để lần tra
+ * cứu sau lấy tên/SĐT mới.
+ */
+export function useUpdateCustomerProfile() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...input }: CustomerProfileUpdateInput & { id: number }) => api.updateCustomerProfile(id, input),
+    onSuccess: (customer) => {
+      client.setQueryData<LookupHistoryResult>(qk.customerLookupHistory(customer.id), (current) =>
+        current ? { ...current, customer } : current,
+      )
+      client.setQueriesData<LookupCustomersResult>({ queryKey: ["customer-lookup"] }, (current) =>
+        current
+          ? { ...current, items: current.items.map((item) => (item.id === customer.id ? customer : item)) }
+          : current,
+      )
+    },
   })
 }
 

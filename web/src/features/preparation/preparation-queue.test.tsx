@@ -249,7 +249,7 @@ describe("L3 — metadata trên card", () => {
 describe("L3 — cờ vận hành trên card", () => {
   it("cờ true render badge có chữ", () => {
     const html = renderTicket(ticket({ guestFlags: { vip: true, birthday: false, designated: true } }), NOW)
-    expect(html).toContain("VIP")
+    expect(html).toContain("Sếp đặt")
     expect(html).toContain("Chỉ định")
     expect(html).not.toContain("Sinh nhật")
     expect(html).toContain('data-flag="vip"')
@@ -435,7 +435,7 @@ describe("BT-07 — controls bộ lọc", () => {
     expect(html).toContain('aria-label="Lọc hàng đợi"')
     expect(html).not.toContain('aria-label="Bộ lọc hàng đợi"')
     expect(html).toContain('aria-pressed="true">Tất cả')
-    expect(html).toContain('aria-pressed="false">VIP')
+    expect(html).toContain('aria-pressed="false">Sếp đặt')
     expect(html).toContain('aria-pressed="false">Chỉ định')
     expect(html).not.toContain("phiếu bị ẩn")
   })
@@ -448,7 +448,7 @@ describe("BT-07 — controls bộ lọc", () => {
       hiddenCount: 3,
       hiddenCriticalCount: 1,
     })
-    expect(html).toContain("Đang lọc VIP — 3 phiếu bị ẩn.")
+    expect(html).toContain("Đang lọc Sếp đặt — 3 phiếu bị ẩn.")
     expect(html).toContain("1 phiếu bị ẩn đã chờ quá lâu.")
     expect(html).toContain("Xem tất cả")
     expect(html).toContain("flex-col")

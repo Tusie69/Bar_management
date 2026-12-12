@@ -47,6 +47,7 @@ const payload = {
   version: 0,
   arrivedBefore: 2,
   arrivedAfter: 3,
+  // Bản web cũ còn gửi tổng gõ tay; máy chủ bỏ qua và tự cộng (12/12/2026).
   arrivedTotal: 99,
 }
 
@@ -101,14 +102,14 @@ mysqlDescribe('reception guest counts MySQL integration', () => {
 
     const saved = await agent.put('/api/v1/reception/guest-counts').set('Origin', origin).set('X-CSRF-Token', csrf).send(payload)
     expect(saved.status).toBe(200)
-    expect((saved.body as GuestCountResponse).guestCount).toMatchObject({ ...payload, version: 1 })
+    expect((saved.body as GuestCountResponse).guestCount).toMatchObject({ ...payload, arrivedTotal: 5, version: 1 })
     // 08/12/2026: kèm ba số bàn tự đếm (chỉ đọc) cho cửa sổ Đếm khách.
     const live = (saved.body as { guestCount: { live: Record<string, unknown> } }).guestCount.live
     expect(Object.keys(live).sort()).toEqual(['bookedTables', 'inUseTables', 'walkInTables'])
     expect(Object.values(live).every((value) => typeof value === 'number')).toBe(true)
     const reloaded = await agent.get(`/api/v1/reception/guest-counts?date=${date}`)
     const reloadedCount = (reloaded.body as GuestCountResponse).guestCount
-    expect(reloadedCount).toMatchObject({ arrivedBefore: 2, arrivedAfter: 3, arrivedTotal: 99, version: 1 })
+    expect(reloadedCount).toMatchObject({ arrivedBefore: 2, arrivedAfter: 3, arrivedTotal: 5, version: 1 })
     // 10/12/2026: bốn ô khách đặt do hệ thống tự đếm, PUT trả cùng số với GET.
     for (const key of ['bookedTables', 'bookedGuests', 'returningGuests', 'newGuests'] as const) {
       expect(typeof reloadedCount[key]).toBe('number')

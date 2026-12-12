@@ -13,6 +13,7 @@
  * - Configurable empty state ("title-only" or "hidden").
  */
 
+import { EVENT_GUEST_EMOJI, EVENT_GUEST_LABEL, EventStickerIcon } from "./event-sticker"
 import { barGuestListPixelScale, planUiScale } from "./phone-plan-fit"
 import { Maximize2, Users } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react"
@@ -78,6 +79,12 @@ export interface BarGuestListProps {
   as?: "svg" | "html" | "overlay"
   /** Camera of the floor SVG (translate x/y, scale k). Required for `as="overlay"`. */
   view?: { x: number; y: number; k: number }
+  /**
+   * `as="overlay"`: CSS transition của khung (left/top/width/height) và của lớp co giãn bên trong,
+   * phải trùng hiệu ứng của nhóm SVG sơ đồ để hai lớp luôn khớp (xem `cameraTransition`).
+   */
+  overlayTransition?: string
+  overlayContentTransition?: string
   /** Empty state behavior when no rows are active: "title-only" (default) or "hidden" */
   emptyState?: "title-only" | "hidden"
   /**
@@ -138,10 +145,12 @@ function BarGuestRowItem({
   // Collect active metadata icons in standard priority order
   const activeIcons: { key: string; emoji: string; label: string }[] = []
   if (row.icons.cake) activeIcons.push({ key: "cake", emoji: "🎂", label: "Sinh nhật" })
-  if (row.icons.vip) activeIcons.push({ key: "vip", emoji: "⭐", label: "VIP" })
+  if (row.icons.vip) activeIcons.push({ key: "vip", emoji: "⭐", label: "Sếp đặt" })
+  if (row.icons.shareholder) activeIcons.push({ key: "shareholder", emoji: "💎", label: "Khách cổ đông" })
   if (row.icons.returning) activeIcons.push({ key: "returning", emoji: "O", label: "Đã từng đặt bàn" })
   if (row.icons.newGuest) activeIcons.push({ key: "newGuest", emoji: "N", label: "Chưa từng đặt bàn" })
   if (row.icons.pin) activeIcons.push({ key: "pin", emoji: "📌", label: "Chỉ định" })
+  if (row.icons.event) activeIcons.push({ key: "event", emoji: EVENT_GUEST_EMOJI, label: EVENT_GUEST_LABEL })
 
   // Cửa sổ "xem tất cả" rộng rãi nên hiện đủ ký hiệu; dòng trên sơ đồ chỉ hiện 2 + (+N).
   const maxVisibleIcons = full ? activeIcons.length : 2
@@ -219,8 +228,8 @@ function BarGuestRowItem({
                   {icon.key === "returning" ? "O" : "N"}
                 </span>
               ) : (
-                <span key={icon.key} title={icon.label} aria-label={icon.label}>
-                  {icon.emoji}
+                <span key={icon.key} title={icon.label} aria-label={icon.label} data-icon={icon.key}>
+                  {icon.key === "event" ? <EventStickerIcon /> : icon.emoji}
                 </span>
               ),
             )}
@@ -296,6 +305,8 @@ export function BarGuestList({
   height = DEFAULT_BAR_GUEST_LIST_BOUNDS.height,
   as = "svg",
   view,
+  overlayTransition,
+  overlayContentTransition,
   emptyState = "title-only",
   fitToRows = false,
   title = "Khách quầy bar",
@@ -569,11 +580,16 @@ export function BarGuestList({
           top: `${cam.y + effectiveY * cam.k}px`,
           width: `${width * cam.k}px`,
           height: `${effectiveHeight * cam.k}px`,
+          transition: overlayTransition,
         }}
       >
         {/* Ngoài SVG nên phải tự nhân thêm k của sơ đồ (việc SVG cha làm ở chế độ "svg"). Cộng với
             scale(1 / scale) của khung bên trong, danh sách hiện đúng cỡ uiScale như trước. */}
-        <div style={{ transform: `scale(${cam.k})`, transformOrigin: "top left" }}>{content}</div>
+        <div
+          style={{ transform: `scale(${cam.k})`, transformOrigin: "top left", transition: overlayContentTransition }}
+        >
+          {content}
+        </div>
       </div>
     )
   }

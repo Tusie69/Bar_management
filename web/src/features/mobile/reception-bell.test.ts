@@ -157,7 +157,7 @@ describe("Notification bell removal for RECEPTIONIST", () => {
         onSelect: vi.fn(),
         pick: null,
         pickSel: [],
-        onPickToggle: vi.fn(),
+        onPickSelectionChange: vi.fn(),
         onPickCancel: vi.fn(),
         onPickConfirm: vi.fn(),
         pickBusy: false,

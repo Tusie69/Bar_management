@@ -87,7 +87,7 @@ mysqlDescribe('Đếm khách 08/12/2026: ô N, ba số tự đếm, text, bàn R
 
     // Lễ tân lưu ba số gõ tay không đụng tới bốn số tự đếm.
     const { guestCount } = await updateReceptionGuestCount({ ...actor, authSessionId: null } as never, {
-      businessDate, expectedVersion: 0, arrivedBefore: 1, arrivedAfter: 2, arrivedTotal: 3,
+      businessDate, expectedVersion: 0, arrivedBefore: 1, arrivedAfter: 2,
     })
     expect(guestCount).toMatchObject({
       arrivedBefore: 1, arrivedAfter: 2, arrivedTotal: 3, version: 1,
@@ -114,7 +114,7 @@ mysqlDescribe('Đếm khách 08/12/2026: ô N, ba số tự đếm, text, bàn R
     await book('Khach dat', [secondTableId], 6, 'NEW')
     await createWalkIn(actor, { tableIds: [tableId], partySize: 3, businessDate })
     await updateReceptionGuestCount({ ...actor, authSessionId: null } as never, {
-      businessDate, expectedVersion: 0, arrivedBefore: 8, arrivedAfter: 0, arrivedTotal: 8,
+      businessDate, expectedVersion: 0, arrivedBefore: 8, arrivedAfter: 0,
     })
     const text = formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
     expect(text).toContain([

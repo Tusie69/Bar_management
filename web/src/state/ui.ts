@@ -139,7 +139,6 @@ interface UiState {
   refitZone: () => void
   selectTable: (id: number | null) => void
   startPick: (req: PickRequest) => void
-  togglePick: (id: number) => void
   cancelPick: () => void
 
   showConflict: (info: ConflictInfo) => void
@@ -217,15 +216,6 @@ export const useUi = create<UiState>((set, get) => ({
           ? "availability"
           : s.floorMode,
     })),
-  togglePick: (id) => {
-    const { pick, pickSelection } = get()
-    if (!pick) return
-    if (pick.multi)
-      set({
-        pickSelection: pickSelection.includes(id) ? pickSelection.filter((x) => x !== id) : [...pickSelection, id],
-      })
-    else set({ pickSelection: pickSelection[0] === id ? [] : [id] })
-  },
   cancelPick: () => set({ pick: null, pickSelection: [] }),
 
   showConflict: (conflict) => set({ conflict }),

@@ -36,6 +36,8 @@ export type Permission =
   // ngày). CỐ Ý tách khỏi "customer.phone.reveal": mã đó mở số ở booking
   // phone:reveal, đơn chờ và lượt ghé, nên Lễ tân không được nhận nó.
   | "customer.directory.lookup"
+  // 12/12/2026: Lễ tân sửa hồ sơ khách cũ (tên, SĐT, cổ đông) ở màn Tìm khách.
+  | "customer.profile.update"
   | "booking.phone.call"
   | "booking.phone.reveal"
   | "customer.anonymize"
@@ -107,6 +109,7 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "customer.view_masked": [...M, R, CC, C],
   "customer.phone.reveal": M,
   "customer.directory.lookup": [...M, R],
+  "customer.profile.update": [...M, R],
   "booking.phone.call": [...M, R],
   "booking.phone.reveal": M,
   "customer.anonymize": [O],
@@ -161,6 +164,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "customer.view_masked": "Xem khách (SĐT che)",
   "customer.phone.reveal": "Xem SĐT đầy đủ",
   "customer.directory.lookup": "Tra cứu khách (SĐT đầy đủ + lịch sử)",
+  "customer.profile.update": "Sửa hồ sơ khách (tên, SĐT, cổ đông)",
   "booking.phone.call": "Gọi khách qua trình gọi điện",
   "booking.phone.reveal": "Xem SĐT đầy đủ của booking",
   "customer.anonymize": "Ẩn danh khách",
@@ -233,6 +237,7 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "customer.view_masked",
       "customer.phone.reveal",
       "customer.directory.lookup",
+      "customer.profile.update",
       "booking.phone.call",
       "booking.phone.reveal",
       "customer.anonymize",

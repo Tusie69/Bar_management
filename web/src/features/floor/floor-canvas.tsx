@@ -155,7 +155,22 @@ type InteractiveProps = BaseProps & {
    * touch targets never shrink with the map.
    */
   planOverlay?: (rect: { left: number; top: number; width: number; height: number }) => ReactNode
+  /**
+   * 12/12/2026: nhấn giữ một bàn đang có khách/booking rồi kéo thả sang bàn khác để Đổi bàn.
+   * Canvas chỉ lo cử chỉ (giữ ~0,45 giây, kéo, thả lên bàn nào); việc đổi bàn là của màn gọi.
+   */
+  tableDrag?: TableDragHandlers
 }
+
+export interface TableDragHandlers {
+  /** Bàn này có kéo đi được không (đang có booking/khách và Lễ tân có quyền đổi bàn). */
+  canStart: (tableId: number) => boolean
+  /** Thả `fromTableId` lên `toTableId` (khác bàn đang kéo). */
+  onDrop: (fromTableId: number, toTableId: number) => void
+}
+
+/** Giữ bao lâu thì bắt đầu kéo bàn; ngắn hơn là chạm thường, kéo sớm hơn là cuộn/di sơ đồ. */
+export const TABLE_DRAG_HOLD_MS = 450
 
 type ReadOnlyProps = BaseProps & {
   readOnly: true
@@ -165,6 +180,7 @@ type ReadOnlyProps = BaseProps & {
   waitingCount?: never
   onOpenWaitlist?: never
   planOverlay?: never
+  tableDrag?: never
 }
 
 export type FloorCanvasProps = InteractiveProps | ReadOnlyProps
@@ -342,6 +358,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const waitingCount = isReadOnly ? undefined : props.waitingCount
   const onOpenWaitlist = isReadOnly ? undefined : props.onOpenWaitlist
   const planOverlay = isReadOnly ? undefined : props.planOverlay
+  const tableDrag = isReadOnly ? undefined : props.tableDrag
   const allowWaitlist = !isReadOnly && Boolean(onOpenWaitlist)
   const allowPlanOverlay = !isReadOnly && Boolean(planOverlay)
 
@@ -407,6 +424,18 @@ export function FloorCanvas(props: FloorCanvasProps) {
     pinchMid?: { x: number; y: number }
   } | null>(null)
   const suppressNextClick = useRef(false)
+  /** Nhấn giữ đang chờ đủ thời gian để thành kéo bàn. */
+  const dragHold = useRef<{ pointerId: number; fromId: number; timer: number } | null>(null)
+  /** Đang kéo một bàn: thả lên `overId` thì Đổi bàn. */
+  const dragActive = useRef<{ pointerId: number; fromId: number; overId: number | null } | null>(null)
+  const lastClient = useRef<{ x: number; y: number } | null>(null)
+  const [dragUi, setDragUi] = useState<{ fromId: number; overId: number | null; x: number; y: number } | null>(null)
+  useEffect(
+    () => () => {
+      if (dragHold.current) clearTimeout(dragHold.current.timer)
+    },
+    [],
+  )
 
   // Listen to zoneRefitTick from useUi to support re-clicking active zone tab (disabled in readOnly mode)
   const zoneRefitTick = useUi((s) => (isReadOnly ? 0 : s.zoneRefitTick))
@@ -669,6 +698,56 @@ export function FloorCanvas(props: FloorCanvasProps) {
     }
   }
 
+  const tableAtClient = (clientX: number, clientY: number): number | null => {
+    const svgEl = svgRef.current
+    if (!svgEl || view.k <= 0) return null
+    const rect = svgEl.getBoundingClientRect()
+    const svgX = (clientX - rect.left - view.x) / view.k
+    const svgY = (clientY - rect.top - view.y) / view.k
+    return findNearestTableInHitArea(tables, svgX, svgY, minHitSvg, focusZone)?.id ?? null
+  }
+
+  /** Toạ độ trong khung cuộn của canvas, cho nhãn kéo (absolute) bám đúng ngón tay. */
+  const overlayPoint = (clientX: number, clientY: number) => {
+    const el = wrapRef.current
+    if (!el) return { x: 0, y: 0 }
+    const rect = el.getBoundingClientRect()
+    return { x: clientX - rect.left + el.scrollLeft, y: clientY - rect.top + el.scrollTop }
+  }
+
+  const cancelDragHold = () => {
+    if (!dragHold.current) return
+    clearTimeout(dragHold.current.timer)
+    dragHold.current = null
+  }
+
+  const endTableDrag = () => {
+    cancelDragHold()
+    if (!dragActive.current) return
+    dragActive.current = null
+    setDragUi(null)
+  }
+
+  const armTableDrag = (pointerId: number, clientX: number, clientY: number) => {
+    if (!tableDrag) return
+    const fromId = tableAtClient(clientX, clientY)
+    if (fromId === null || !tableDrag.canStart(fromId)) return
+    lastClient.current = { x: clientX, y: clientY }
+    const timer = window.setTimeout(() => {
+      dragHold.current = null
+      const entry = pointers.current.get(pointerId)
+      if (!entry || entry.dragged || gesture.current?.dragging || pointers.current.size !== 1) return
+      // Từ đây ngón tay kéo bàn, không di sơ đồ; nhả tay cũng không tính là chạm.
+      entry.dragged = true
+      dragActive.current = { pointerId, fromId, overId: null }
+      capturePointer(pointerId)
+      navigator.vibrate?.(12)
+      const at = lastClient.current ?? { x: clientX, y: clientY }
+      setDragUi({ fromId, overId: null, ...overlayPoint(at.x, at.y) })
+    }, TABLE_DRAG_HOLD_MS)
+    dragHold.current = { pointerId, fromId, timer }
+  }
+
   const onPointerDownCapture = () => {
     if (isReadOnly) return
     if (pointers.current.size === 0) {
@@ -691,7 +770,10 @@ export function FloorCanvas(props: FloorCanvasProps) {
     const pts = [...pointers.current.values()]
     if (pts.length === 1) {
       gesture.current = { startX: pt.x, startY: pt.y, view, dragging: false }
+      armTableDrag(e.pointerId, e.clientX, e.clientY)
     } else if (pts.length === 2) {
+      // Ngón thứ hai: là chụm/zoom, không kéo bàn nữa.
+      endTableDrag()
       for (const [id, entry] of pointers.current) {
         entry.dragged = true
         capturePointer(id)
@@ -712,6 +794,14 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const onPointerMove = (e: React.PointerEvent) => {
     const entry = pointers.current.get(e.pointerId)
     if (!entry || !gesture.current) return
+    lastClient.current = { x: e.clientX, y: e.clientY }
+    const drag = dragActive.current
+    if (drag && drag.pointerId === e.pointerId) {
+      const hovered = tableAtClient(e.clientX, e.clientY)
+      drag.overId = hovered !== null && hovered !== drag.fromId ? hovered : null
+      setDragUi({ fromId: drag.fromId, overId: drag.overId, ...overlayPoint(e.clientX, e.clientY) })
+      return
+    }
     const pt = local(e)
     entry.x = pt.x
     entry.y = pt.y
@@ -730,6 +820,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
     const dx = pt.x - g.startX
     const dy = pt.y - g.startY
     if (!g.dragging && Math.hypot(dx, dy) > 6) {
+      // Di tay trước khi giữ đủ lâu: đây là cuộn/di sơ đồ, không phải kéo bàn.
+      cancelDragHold()
       g.dragging = true
       entry.dragged = true
       if (canMoveCamera) setIsInteracting(true)
@@ -741,15 +833,27 @@ export function FloorCanvas(props: FloorCanvasProps) {
   }
 
   const onPointerUpCapture = (e: React.PointerEvent) => {
+    const drag = dragActive.current
+    if (drag && drag.pointerId === e.pointerId) {
+      const hovered = tableAtClient(e.clientX, e.clientY)
+      const overId = hovered !== null && hovered !== drag.fromId ? hovered : null
+      endTableDrag()
+      suppressNextClick.current = true
+      if (overId !== null) tableDrag?.onDrop(drag.fromId, overId)
+    } else if (dragHold.current?.pointerId === e.pointerId) {
+      cancelDragHold()
+    }
     removePointer(e.pointerId, true, e)
   }
 
   const onPointerCancelCapture = (e: React.PointerEvent) => {
+    endTableDrag()
     removePointer(e.pointerId, false)
   }
 
   const onLostPointerCapture = (e: React.PointerEvent) => {
     if (e.target !== e.currentTarget) return
+    endTableDrag()
     removePointer(e.pointerId, false)
   }
 
@@ -918,13 +1022,31 @@ export function FloorCanvas(props: FloorCanvasProps) {
   // any extra height brings the vertical scrollbar straight back.
   const neededHeight = isAllZone ? Math.ceil(FLOOR_H * view.k + (isPhone ? 4 : CANVAS_BOTTOM_GAP)) : size.h
   const svgHeight = planLocked || view.contained ? size.h : Math.max(size.h, neededHeight)
+  /**
+   * Hiệu ứng trượt khi đổi khung nhìn. 12/12/2026 (iPhone 13 Pro Max, iPhone X): danh sách khách
+   * quầy bar là lớp HTML phủ NGOÀI SVG, đặt theo `view`. Trước đây chỉ nhóm SVG có hiệu ứng 320ms,
+   * lớp HTML thì nhảy ngay — mỗi lần thanh địa chỉ Safari co/giãn (đổi `100dvh` → đổi `view`), hai
+   * lớp lệch nhau, và Safari có lúc kẹt hiệu ứng của SVG giữa chừng nên danh sách nằm theo tỷ lệ mới
+   * còn sơ đồ vẫn vẽ theo tỷ lệ cũ: danh sách to ra, tràn qua tường phải.
+   * - Sơ đồ khoá (điện thoại, chế độ chỉ xem): khung nhìn chỉ đổi do màn hình đổi cỡ, không ai
+   *   kéo/zoom, nên không có hiệu ứng — SVG và lớp HTML luôn cùng một khung hình.
+   * - Còn lại: lớp HTML chạy CÙNG hiệu ứng (cùng thời gian, cùng đường cong) với SVG.
+   */
+  const cameraTransition = (properties: string): string =>
+    isInteracting || prefersReducedMotion || planLocked
+      ? "none"
+      : properties
+          .split(",")
+          .map((property) => `${property.trim()} ${CAMERA_TRANSITION}`)
+          .join(", ")
 
   return (
     <div
       ref={wrapRef}
       data-readonly={isReadOnly ? "true" : undefined}
       className={cn(
-        "relative h-full w-full overflow-x-hidden bg-floor select-none",
+        // [-webkit-touch-callout:none]: nhấn giữ để kéo bàn trên iPhone không bật menu của Safari.
+        "relative h-full w-full overflow-x-hidden bg-floor select-none [-webkit-touch-callout:none]",
         isReadOnly
           ? "touch-pan-y overflow-y-hidden"
           : cn("touch-none-pan", planLocked ? "overflow-y-hidden" : "overflow-y-auto"),
@@ -937,6 +1059,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
       onPointerCancelCapture={isReadOnly ? undefined : onPointerCancelCapture}
       onPointerLeave={isReadOnly ? undefined : onPointerLeave}
       onLostPointerCapture={isReadOnly ? undefined : onLostPointerCapture}
+      // Nhấn giữ để kéo bàn: chặn menu ngữ cảnh của Android/chuột phải khi canvas cho kéo bàn.
+      onContextMenu={tableDrag ? (e) => e.preventDefault() : undefined}
       onClickCapture={
         isReadOnly
           ? undefined
@@ -1003,10 +1127,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
         </defs>
         <g
           transform={`translate(${view.x} ${view.y}) scale(${view.k})`}
-          style={{
-            transition:
-              isInteracting || prefersReducedMotion ? "none" : "transform 320ms cubic-bezier(0.16, 1, 0.3, 1)",
-          }}
+          style={{ transition: cameraTransition("transform") }}
         >
           <rect
             data-bg="1"
@@ -1206,8 +1327,27 @@ export function FloorCanvas(props: FloorCanvasProps) {
               </g>
             )
           })}
+          {dragUi ? (
+            <TableDragHighlight
+              fromIds={states?.get(dragUi.fromId)?.claim?.tableIds ?? [dragUi.fromId]}
+              overIds={dragUi.overId === null ? [] : (tableGroupMap.get(dragUi.overId)?.tableIds ?? [dragUi.overId])}
+              tableById={tableById}
+            />
+          ) : null}
         </g>
       </svg>
+
+      {dragUi ? (
+        <div
+          className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-[calc(100%+18px)] rounded-full bg-primary px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-primary-foreground shadow-lg"
+          style={{ left: dragUi.x, top: dragUi.y }}
+          role="status"
+          aria-live="polite"
+          data-testid="table-drag-label"
+        >
+          {tableDragLabel(dragUi, states, tableById, tableGroupMap)}
+        </div>
+      ) : null}
 
       {/* Danh sách khách quầy bar: lớp HTML phủ NGOÀI SVG (Safari vẽ sai HTML trong foreignObject). */}
       <BarGuestList
@@ -1217,6 +1357,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
         groups={groups}
         as="overlay"
         view={view}
+        overlayTransition={cameraTransition("left, top, width, height")}
+        overlayContentTransition={cameraTransition("transform")}
         mapScale={view.k}
         // Khung nằm trong không gian sơ đồ nên phải giãn dọc theo bản vẽ, nếu không nó sẽ đè
         // lên dãy ghế 15–21 vốn đã tụt xuống.
@@ -1285,6 +1427,67 @@ export function FloorCanvas(props: FloorCanvasProps) {
         </div>
       ) : null}
     </div>
+  )
+}
+
+/* ---------------- kéo bàn (12/12/2026) ---------------- */
+
+function tableCode(t: TableView | undefined): string {
+  if (!t) return "?"
+  return t.kind === "BAR_SEAT" && t.seqNo != null ? `Bar ${t.seqNo}` : t.code
+}
+
+export function tableDragLabel(
+  drag: { fromId: number; overId: number | null },
+  states: ReadonlyMap<number, FloorTableState> | undefined,
+  tableById: ReadonlyMap<number, TableView>,
+  tableGroupMap: ReadonlyMap<number, FloorGroup>,
+): string {
+  const fromIds = states?.get(drag.fromId)?.claim?.tableIds ?? [drag.fromId]
+  const from = fromIds.map((id) => tableCode(tableById.get(id))).join(" + ")
+  if (drag.overId === null) return `Kéo ${from} sang bàn khác`
+  const overIds = tableGroupMap.get(drag.overId)?.tableIds ?? [drag.overId]
+  return `${from} → ${overIds.map((id) => tableCode(tableById.get(id))).join(" + ")}`
+}
+
+function TableDragHighlight({
+  fromIds,
+  overIds,
+  tableById,
+}: {
+  fromIds: number[]
+  overIds: number[]
+  tableById: ReadonlyMap<number, TableView>
+}) {
+  const box = (id: number, tone: "from" | "over") => {
+    const t = tableById.get(id)
+    if (!t) return null
+    const pad = tone === "over" ? 4 : 2.5
+    const w = (t.w || 20) + pad * 2
+    const h = (t.h || 20) + pad * 2
+    return (
+      <rect
+        key={`${tone}-${id}`}
+        data-drag-tone={tone}
+        data-table-id={id}
+        x={t.x - w / 2}
+        y={t.y - h / 2}
+        width={w}
+        height={h}
+        rx={t.kind === "BAR_SEAT" ? w / 2 : 6}
+        fill={tone === "over" ? "var(--primary)" : "none"}
+        fillOpacity={tone === "over" ? 0.14 : 0}
+        stroke={tone === "over" ? "var(--primary)" : "var(--st-late, #d97706)"}
+        strokeWidth={tone === "over" ? 2.4 : 1.8}
+        strokeDasharray={tone === "from" ? "4 3" : undefined}
+      />
+    )
+  }
+  return (
+    <g aria-hidden pointerEvents="none" data-testid="table-drag-highlight">
+      {fromIds.map((id) => box(id, "from"))}
+      {overIds.map((id) => box(id, "over"))}
+    </g>
   )
 }
 
@@ -1461,6 +1664,9 @@ function describe(
  * - Number only (e.g. `7`), centered inside status-colored pill, thin white border
  * - No people icon, no "7 khach", never multiplied by tables
  */
+/** Thời gian + đường cong trượt khung nhìn, dùng chung cho SVG và các lớp HTML phủ theo sơ đồ. */
+const CAMERA_TRANSITION = "320ms cubic-bezier(0.16, 1, 0.3, 1)"
+
 const GUEST_BADGE_TEXT_HALO = "rgba(7, 20, 38, 0.45)"
 
 function GuestCountBadge({

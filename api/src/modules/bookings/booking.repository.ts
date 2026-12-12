@@ -28,7 +28,7 @@ import {
 } from './booking-flags.js'
 import { protectPhoneNumber, revealPhoneNumber, type PhoneKeyRing, type ProtectedPhone } from './phone-security.js'
 import {
-  customerHasPhone, enteredGuestName, renameNameOnlyCustomer, resolveCustomerIdentity,
+  customerHasPhone, enteredGuestName, markCustomerShareholder, renameNameOnlyCustomer, resolveCustomerIdentity,
 } from '../visits/customer-identity.js'
 import {
   findSameTimeSessionConflicts, lockOccupancyConflicts, pickFreeWalkInSession, type SessionNo,
@@ -109,6 +109,8 @@ interface BookingRow extends RowDataPacket {
   guest_type: GuestType | null
   is_birthday: number
   is_boss_table: number
+  is_shareholder: number
+  is_event_guest: number
   is_designated: number
   social_platform: string | null
   honorific: string | null
@@ -183,7 +185,7 @@ function toBooking(row: BookingRow, now = applicationNow()): BookingView {
     classification: row.customer_classification ?? 'UNCLASSIFIED',
     guestType: row.guest_type,
     isBirthday: Boolean(row.is_birthday),
-    iconKeys: iconKeysFrom(row.is_boss_table, row.is_designated),
+    iconKeys: iconKeysFrom(row.is_boss_table, row.is_designated, row.is_shareholder, row.is_event_guest),
     honorific: honorificFrom(row.honorific),
     socialPlatform: socialPlatformFrom(row.social_platform),
     status: row.status,
@@ -204,7 +206,7 @@ const bookingSelect = `SELECT
   (c.display_name IS NOT NULL OR r.contact_name IS NOT NULL) AS has_guest_name,
   COALESCE(r.phone_last3, c.phone_last3) AS phone_last3, r.party_size, r.expected_at, r.business_date,
   r.customer_classification, r.guest_type, r.is_birthday, r.status,
-  r.is_boss_table, r.is_designated, r.social_platform, r.honorific,
+  r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific,
   bs.name AS source_name, bs.code AS source_code, r.note, r.version, r.late_confirmed_at, r.session_no,
   v.upcoming_warning_minutes, v.late_warning_minutes, v.no_show_warning_minutes,
   GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.id SEPARATOR ',') AS table_codes
@@ -223,7 +225,7 @@ export async function listBookings(actor: AuthenticatedActor, businessDate: stri
      WHERE r.organization_id = ? AND r.venue_id = ? AND r.business_date = ?
      GROUP BY r.id, c.display_name, r.contact_name, r.phone_last3, c.phone_last3, r.party_size, r.expected_at,
        r.business_date, r.customer_classification, r.guest_type, r.is_birthday,
-       r.is_boss_table, r.is_designated, r.social_platform, r.honorific, r.status, bs.name, bs.code, r.note, r.version,
+       r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific, r.status, bs.name, bs.code, r.note, r.version,
        v.upcoming_warning_minutes, v.late_warning_minutes, v.no_show_warning_minutes
      ORDER BY r.expected_at, r.id`,
     [actor.organizationId, actor.venueId, businessDate],
@@ -247,7 +249,7 @@ export async function searchBookings(
        )
      GROUP BY r.id, c.display_name, r.contact_name, r.phone_last3, c.phone_last3, r.party_size, r.expected_at,
        r.business_date, r.customer_classification, r.guest_type, r.is_birthday,
-       r.is_boss_table, r.is_designated, r.social_platform, r.honorific, r.status, bs.name, bs.code, r.note, r.version,
+       r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific, r.status, bs.name, bs.code, r.note, r.version,
        v.upcoming_warning_minutes, v.late_warning_minutes, v.no_show_warning_minutes
      ORDER BY r.expected_at, r.id
      LIMIT 100`,
@@ -276,7 +278,7 @@ export async function listBookingsByCustomer(
      WHERE r.organization_id = ? AND r.venue_id = ? AND r.customer_id = ?
      GROUP BY r.id, c.display_name, r.contact_name, r.phone_last3, c.phone_last3, r.party_size, r.expected_at,
        r.business_date, r.customer_classification, r.guest_type, r.is_birthday,
-       r.is_boss_table, r.is_designated, r.social_platform, r.honorific, r.status, bs.name, bs.code, r.note, r.version,
+       r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific, r.status, bs.name, bs.code, r.note, r.version,
        v.upcoming_warning_minutes, v.late_warning_minutes, v.no_show_warning_minutes
      ORDER BY r.expected_at DESC, r.id DESC
      LIMIT ${limit}`,
@@ -295,7 +297,7 @@ export async function getBookingById(
      WHERE r.organization_id = ? AND r.venue_id = ? AND r.id = ?
      GROUP BY r.id, c.display_name, r.contact_name, r.phone_last3, c.phone_last3, r.party_size, r.expected_at,
        r.business_date, r.customer_classification, r.guest_type, r.is_birthday,
-       r.is_boss_table, r.is_designated, r.social_platform, r.honorific, r.status, bs.name, bs.code, r.note, r.version,
+       r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific, r.status, bs.name, bs.code, r.note, r.version,
        v.upcoming_warning_minutes, v.late_warning_minutes, v.no_show_warning_minutes`,
     [actor.organizationId, actor.venueId, id],
   )
@@ -415,14 +417,15 @@ export async function createBooking(
     if (!source) throw new AppError(400, 'BOOKING_SOURCE_NOT_FOUND', 'Nguồn đặt bàn không hợp lệ.')
     // Yêu cầu 11/12: tên hay SĐT đều thành hồ sơ khách; tên trên booking vẫn ở contact_name.
     const customerId = await resolveCustomerIdentity(connection, actor, { name: input.guestName, phone })
+    await markCustomerShareholder(connection, actor, customerId, input.iconFlags?.isShareholder)
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO reservations
         (organization_id, venue_id, customer_id, contact_name, contact_name_search,
          phone_ciphertext, phone_key_id, phone_hmac, phone_hmac_key_id, phone_last3,
          source_id, party_size, expected_at, business_date, customer_classification,
-         guest_type, is_birthday, is_boss_table, is_designated, social_platform, honorific,
+         guest_type, is_birthday, is_boss_table, is_designated, is_shareholder, is_event_guest, social_platform, honorific,
          note, session_no, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
@@ -439,6 +442,8 @@ export async function createBooking(
         input.isBirthday ?? false,
         input.iconFlags?.isBossTable ?? false,
         input.iconFlags?.isDesignated ?? false,
+        input.iconFlags?.isShareholder ?? false,
+        input.iconFlags?.isEventGuest ?? false,
         resolveSocialPlatform(input.sourceCode, input.socialPlatform),
         input.honorific ?? null,
         input.note ?? null,
@@ -502,14 +507,15 @@ export async function createAndAssignBooking(
 
     // Yêu cầu 11/12: tên hay SĐT đều thành hồ sơ khách; tên trên booking vẫn ở contact_name.
     const customerId = await resolveCustomerIdentity(connection, actor, { name: input.guestName, phone })
+    await markCustomerShareholder(connection, actor, customerId, input.iconFlags?.isShareholder)
     const [reservation] = await connection.execute<ResultSetHeader>(
       `INSERT INTO reservations
         (organization_id, venue_id, customer_id, contact_name, contact_name_search,
          phone_ciphertext, phone_key_id, phone_hmac, phone_hmac_key_id, phone_last3,
          source_id, party_size, expected_at, business_date, customer_classification,
-         guest_type, is_birthday, is_boss_table, is_designated, social_platform, honorific,
+         guest_type, is_birthday, is_boss_table, is_designated, is_shareholder, is_event_guest, social_platform, honorific,
          note, session_no, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
@@ -526,6 +532,8 @@ export async function createAndAssignBooking(
         input.isBirthday ?? false,
         input.iconFlags?.isBossTable ?? false,
         input.iconFlags?.isDesignated ?? false,
+        input.iconFlags?.isShareholder ?? false,
+        input.iconFlags?.isEventGuest ?? false,
         resolveSocialPlatform(input.sourceCode, input.socialPlatform),
         input.honorific ?? null,
         input.note ?? null,
@@ -608,6 +616,8 @@ interface LockedReservation extends RowDataPacket {
   guest_type: GuestType | null
   is_birthday: number
   is_boss_table: number
+  is_shareholder: number
+  is_event_guest: number
   is_designated: number
   social_platform: string | null
   honorific: string | null
@@ -628,7 +638,7 @@ async function lockReservation(
 ): Promise<LockedReservation> {
   const [rows] = await connection.execute<LockedReservation[]>(
     `SELECT id, organization_id, venue_id, status, version, expected_at, business_date,
-       customer_classification, guest_type, is_birthday, is_boss_table, is_designated,
+       customer_classification, guest_type, is_birthday, is_boss_table, is_designated, is_shareholder, is_event_guest,
        social_platform, honorific, customer_id, contact_name, party_size, source_id, note, phone_hmac,
        session_no
      FROM reservations
@@ -785,9 +795,13 @@ export async function updateBooking(
     const iconFlags = input.iconFlags ?? {
       isBossTable: Boolean(reservation.is_boss_table),
       isDesignated: Boolean(reservation.is_designated),
+      isShareholder: Boolean(reservation.is_shareholder),
+      isEventGuest: Boolean(reservation.is_event_guest),
     }
     if (iconFlags.isBossTable !== Boolean(reservation.is_boss_table)
-      || iconFlags.isDesignated !== Boolean(reservation.is_designated)) changedFields.push('iconKeys')
+      || iconFlags.isDesignated !== Boolean(reservation.is_designated)
+      || iconFlags.isShareholder !== Boolean(reservation.is_shareholder)
+      || iconFlags.isEventGuest !== Boolean(reservation.is_event_guest)) changedFields.push('iconKeys')
     const honorific = input.honorific === undefined ? honorificFrom(reservation.honorific) : input.honorific
     if (honorific !== honorificFrom(reservation.honorific)) changedFields.push('honorific')
     const socialPlatform = resolveSocialPlatform(
@@ -874,7 +888,8 @@ export async function updateBooking(
       `UPDATE reservations
        SET customer_id = ?, contact_name = ?, contact_name_search = ?, party_size = ?, source_id = ?,
            expected_at = ?, business_date = ?, customer_classification = ?, guest_type = ?, is_birthday = ?,
-           is_boss_table = ?, is_designated = ?, social_platform = ?, honorific = ?, note = ?, updated_by_user_id = ?,
+           is_boss_table = ?, is_designated = ?, is_shareholder = ?, is_event_guest = ?, social_platform = ?, honorific = ?, note = ?,
+           updated_by_user_id = ?,
            updated_at = UTC_TIMESTAMP(3), version = version + 1${phoneSql}
        WHERE organization_id = ? AND venue_id = ? AND id = ? AND status = 'BOOKED' AND version = ?`,
       [
@@ -890,6 +905,8 @@ export async function updateBooking(
         isBirthday,
         iconFlags.isBossTable,
         iconFlags.isDesignated,
+        iconFlags.isShareholder,
+        iconFlags.isEventGuest,
         socialPlatform,
         honorific,
         resolvedNote ?? null,
@@ -904,6 +921,7 @@ export async function updateBooking(
     if (updateResult.affectedRows !== 1) {
       throw new AppError(409, 'VERSION_CONFLICT', 'Booking vừa được thay đổi. Vui lòng tải lại.')
     }
+    await markCustomerShareholder(connection, actor, customerId, iconFlags.isShareholder)
 
     const changeSequence = await nextVenueChangeSequence(connection, actor)
     await connection.execute(

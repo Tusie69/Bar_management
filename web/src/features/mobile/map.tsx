@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react"
 import { AlertTriangle, Menu, MessageSquareText, Search, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { toast } from "sonner"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,10 +31,17 @@ import { fmtBusinessDate, fmtTime, type BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { useUi } from "@/state/ui"
 import { useReceptionSearch } from "@/hooks/use-reception-search"
-import { FloorCanvas } from "../floor/floor-canvas"
+import { FloorCanvas, type TableDragHandlers } from "../floor/floor-canvas"
+import { draggableClaim, planTableDrop } from "../floor/table-drag"
 import { SpareButton } from "../floor/spare-button"
 import { LayoutActions, LayoutMergeControls } from "../floor/layout-merge-controls"
-import { clusterMembersForDisplay, independentLayoutEnabled, toggleLayoutTable } from "../floor/layout-merge"
+import {
+  clusterMembersForDisplay,
+  independentLayoutEnabled,
+  layoutMembers,
+  toggleLayoutTable,
+  togglePickGroup,
+} from "../floor/layout-merge"
 import { GuestCountCard } from "../floor/guest-count-card"
 import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
@@ -80,7 +88,7 @@ export function MapScreen({
   onSelect,
   pick,
   pickSel,
-  onPickToggle,
+  onPickSelectionChange,
   onPickCancel,
   onPickConfirm,
   pickBusy,
@@ -90,13 +98,15 @@ export function MapScreen({
   onSelect: (id: number | null) => void
   pick: TablePick | null
   pickSel: number[]
-  onPickToggle: (id: number) => void
+  /** 12/12/2026: chạm một bàn chọn cả nhóm (togglePickGroup), nên trả cả danh sách đã chọn mới. */
+  onPickSelectionChange: (selection: number[]) => void
   onPickCancel: () => void
   onPickConfirm: () => void
   pickBusy: boolean
   keyboardSafeHeight?: number | null
 }) {
   const m = useM()
+  const actions = useMobileActions()
   const receptionist = m.role === "RECEPTIONIST"
   const search = useReceptionSearch(m.businessDate, receptionist)
   /**
@@ -158,6 +168,57 @@ export function MapScreen({
     for (const id of pick.exclude ?? []) ids.delete(id)
     return ids
   }, [pick, isAssignPick, pickSnapshot, m.model.freeIds])
+
+  /**
+   * 12/12/2026: nhấn giữ bàn đã đặt / đang có khách rồi kéo sang bàn khác. Thả xong mở luồng Đổi bàn
+   * với bàn đích chọn sẵn, Lễ tân bấm "Đổi bàn" để xác nhận — kiểm tra y như chạm chọn bàn.
+   */
+  const dragEnabled = !pick && !draft && !layoutPick
+  const tableDrag = useMemo<TableDragHandlers | undefined>(() => {
+    if (!dragEnabled) return undefined
+    return {
+      canStart: (tableId) => {
+        const claim = draggableClaim(m.model, tableId)
+        if (!claim) return false
+        return claim.visitId ? m.can("visit.move") : m.can("table.assign")
+      },
+      onDrop: (fromId, toId) => {
+        const plan = planTableDrop(m.model, fromId, toId)
+        if (plan.kind === "none") return
+        if (plan.kind === "blocked") {
+          toast.info(plan.message)
+          return
+        }
+        if (plan.claim.visitId) {
+          actions.moveVisit(plan.claim, fromId, plan.target)
+          return
+        }
+        const reservation = (m.reservations ?? []).find((r) => r.id === plan.claim.reservationId)
+        if (!reservation) {
+          toast.info("Bàn này giữ từ Bàn chờ: đổi bàn trong chi tiết bàn.")
+          return
+        }
+        if (!actions.assign(reservation, plan.target)) toast.info("Chưa đổi được bàn của đặt bàn này lúc này.")
+      },
+    }
+  }, [dragEnabled, m, actions])
+
+  const onPickTap = (id: number) => {
+    if (!pick) return
+    const { selection, skipped } = togglePickGroup({
+      selection: pickSel,
+      tappedId: id,
+      members: layoutMembers(m.model, id),
+      canAdd: (memberId) => !pickable || pickable.has(memberId),
+      single: !pick.multi,
+    })
+    onPickSelectionChange(selection)
+    if (skipped.length) {
+      toast.info(
+        `Chỉ chọn ${m.model.label(id)}: ${skipped.map((i) => m.model.label(i)).join(", ")} trong nhóm không trống`,
+      )
+    }
+  }
 
   const [draftOverlayEl, draftOverlayRef] = useStableNodeRef<HTMLDivElement>()
   const [draftContentEl, draftContentRef] = useStableNodeRef<HTMLElement>()
@@ -533,10 +594,11 @@ export function MapScreen({
                   : draft
                     ? d.onTableClick(id)
                     : pick
-                      ? onPickToggle(id)
+                      ? onPickTap(id)
                       : onSelect(id)
               }
               onBlockedTableClick={draft ? d.onTableClick : undefined}
+              tableDrag={tableDrag}
               onBackgroundClick={() => (pick || draft || layoutPick ? undefined : onSelect(null))}
               ariaLabel={
                 d.bookingDraft
