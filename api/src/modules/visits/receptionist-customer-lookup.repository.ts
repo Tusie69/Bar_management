@@ -20,7 +20,7 @@
  * `visits` cho lượt thực sự đến. Một booking chưa check-in KHÔNG được coi là đã
  * đến, nên hàm này không suy ra lượt đến từ booking.
  */
-import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { env } from '../../config/env.js'
@@ -613,6 +613,203 @@ export async function updateCustomerProfile(
     await recordPhoneDisclosure(connection, actor, disclosedCustomerIds(savedRows))
     await connection.commit()
     return toCustomerView(saved, keys)
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+/* ---------------- 12/12/2026: màn Cổ đông ---------------- */
+
+/** Trần số cổ đông trả về một lần. Danh sách cổ đông nhỏ; trần chỉ giữ truy vấn khỏi quét vô hạn. */
+const SHAREHOLDER_LIMIT = 1000
+
+/**
+ * Danh sách mọi khách cổ đông của tổ chức, xếp theo tên. Trả SĐT đầy đủ như tra cứu, nên cũng ghi
+ * audit mở số cho từng khách có số, trong cùng transaction, trước khi giải mã.
+ */
+export async function listShareholders(actor: AuthenticatedActor): Promise<LookupCustomerView[]> {
+  const keys = phoneKeyRing()
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [rows] = await connection.execute<LookupRow[]>(
+      `${lookupSelect}
+       WHERE ${activeCustomer} AND c.is_shareholder = 1
+       ORDER BY COALESCE(c.name_search, '') ASC, c.id ASC
+       LIMIT ${SHAREHOLDER_LIMIT}`,
+      [actor.organizationId],
+    )
+    await recordPhoneDisclosure(connection, actor, disclosedCustomerIds(rows))
+    await connection.commit()
+    return rows.map((row) => toCustomerView(row, keys))
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+export interface ShareholderCreate {
+  name: string
+  phoneNumber: string | null
+}
+
+async function logShareholderChange(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  customerId: number,
+  versionBefore: number | null,
+  isShareholder: boolean,
+): Promise<void> {
+  await connection.execute(
+    `INSERT INTO operation_log
+      (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
+       action, entity_type, entity_id, entity_version_before, entity_version_after, changes,
+       reason_code, is_undoable)
+     VALUES (?, ?, 'USER', ?, ?, ?, 'CUSTOMER_PROFILE_UPDATED', 'customer', ?, ?, ?, ?, 'MANUAL', 0)`,
+    [
+      actor.organizationId,
+      actor.venueId,
+      actor.userId,
+      actor.membershipId,
+      actor.authSessionId ?? null,
+      customerId,
+      versionBefore,
+      versionBefore === null ? 1 : versionBefore + 1,
+      JSON.stringify([{ type: 'customer_profile', fields: ['isShareholder'], isShareholder, surface: 'SHAREHOLDERS' }]),
+    ],
+  )
+}
+
+async function readLookupCustomer(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  customerId: number,
+  keys: PhoneKeyRing,
+): Promise<LookupCustomerView> {
+  const [rows] = await connection.execute<LookupRow[]>(
+    `${lookupSelect} WHERE ${activeCustomer} AND c.id = ?`,
+    [actor.organizationId, customerId],
+  )
+  const saved = rows[0]
+  if (!saved) throw new AppError(500, 'CUSTOMER_SAVE_FAILED', 'Không đọc lại được hồ sơ khách vừa lưu.')
+  await recordPhoneDisclosure(connection, actor, disclosedCustomerIds(rows))
+  return toCustomerView(saved, keys)
+}
+
+/**
+ * Thêm cổ đông bằng tên + SĐT. SĐT đã thuộc một hồ sơ thì bật cờ trên chính hồ sơ đó (tên trống
+ * thì điền tên mới, tên có sẵn giữ nguyên); chưa có thì tạo hồ sơ mới. Không SĐT thì tạo hồ sơ chỉ
+ * có tên. Đã là cổ đông rồi thì trả lại hồ sơ, không ghi gì thêm.
+ */
+export async function addShareholder(actor: AuthenticatedActor, input: ShareholderCreate): Promise<LookupCustomerView> {
+  const keys = phoneKeyRing()
+  const name = input.name.trim().slice(0, 120)
+  if (!name) throw new AppError(422, 'VALIDATION_FAILED', 'Cần nhập tên cổ đông.')
+  const phone = input.phoneNumber ? protectPhoneNumber(input.phoneNumber, keys) : null
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    let customerId: number
+    let versionBefore: number | null = null
+    let alreadyShareholder = false
+    const [existing] = phone
+      ? await connection.execute<ProfileRow[]>(
+        `SELECT id, display_name, phone_hmac, is_shareholder, version FROM customers
+         WHERE organization_id = ? AND phone_hmac = ? AND status = 'ACTIVE' FOR UPDATE`,
+        [actor.organizationId, phone.hmac],
+      )
+      : [[] as ProfileRow[]]
+    const found = existing[0]
+    if (found) {
+      customerId = Number(found.id)
+      versionBefore = Number(found.version)
+      alreadyShareholder = Number(found.is_shareholder) !== 0
+      if (!alreadyShareholder || !found.display_name) {
+        await connection.execute(
+          `UPDATE customers
+           SET is_shareholder = 1,
+             display_name = COALESCE(display_name, ?), name_search = COALESCE(name_search, ?),
+             updated_at = UTC_TIMESTAMP(3), version = version + 1
+           WHERE organization_id = ? AND id = ?`,
+          [name, normalizeSearchText(name), actor.organizationId, customerId],
+        )
+      }
+    } else {
+      const [created] = await connection.execute<ResultSetHeader>(
+        `INSERT INTO customers
+          (organization_id, display_name, name_search, phone_ciphertext, phone_key_id,
+           phone_hmac, phone_hmac_key_id, phone_last3, is_shareholder, created_by_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+        [
+          actor.organizationId,
+          name,
+          normalizeSearchText(name),
+          phone?.ciphertext ?? null,
+          phone?.encryptionKeyId ?? null,
+          phone?.hmac ?? null,
+          phone?.hmacKeyId ?? null,
+          phone?.last3 ?? null,
+          actor.userId,
+        ],
+      ).catch((error: unknown) => {
+        // Máy khác vừa tạo hồ sơ với đúng số này: thử lại sẽ bật cờ trên hồ sơ đó.
+        if ((error as { code?: unknown } | null)?.code === 'ER_DUP_ENTRY') {
+          throw new AppError(409, 'CUSTOMER_PHONE_TAKEN', 'Số điện thoại vừa được lưu trên máy khác. Vui lòng thử lại.')
+        }
+        throw error
+      })
+      customerId = Number(created.insertId)
+    }
+    if (!alreadyShareholder) await logShareholderChange(connection, actor, customerId, versionBefore, true)
+    const view = await readLookupCustomer(connection, actor, customerId, keys)
+    await connection.commit()
+    return view
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+/** Bỏ cờ cổ đông của một hồ sơ. Hồ sơ khách và lịch sử giữ nguyên. Chặn ghi đè bằng `version`. */
+export async function removeShareholder(
+  actor: AuthenticatedActor,
+  customerId: number,
+  version: number,
+): Promise<LookupCustomerView> {
+  const keys = phoneKeyRing()
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [rows] = await connection.execute<ProfileRow[]>(
+      `SELECT id, display_name, phone_hmac, is_shareholder, version FROM customers
+       WHERE organization_id = ? AND id = ? AND status = 'ACTIVE' FOR UPDATE`,
+      [actor.organizationId, customerId],
+    )
+    const current = rows[0]
+    if (!current) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách.')
+    if (Number(current.version) !== version) {
+      throw new AppError(409, 'CUSTOMER_VERSION_CONFLICT', 'Hồ sơ khách vừa được sửa trên máy khác. Vui lòng tải lại.', {
+        currentVersion: Number(current.version),
+      })
+    }
+    if (Number(current.is_shareholder) !== 0) {
+      await connection.execute(
+        `UPDATE customers SET is_shareholder = 0, updated_at = UTC_TIMESTAMP(3), version = version + 1
+         WHERE organization_id = ? AND id = ? AND version = ?`,
+        [actor.organizationId, customerId, version],
+      )
+      await logShareholderChange(connection, actor, customerId, version, false)
+    }
+    const view = await readLookupCustomer(connection, actor, customerId, keys)
+    await connection.commit()
+    return view
   } catch (error) {
     await connection.rollback()
     throw error

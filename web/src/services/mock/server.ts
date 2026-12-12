@@ -35,6 +35,7 @@ import type {
   CustomerSummary,
   LookupCustomersResult,
   CustomerProfileUpdateInput,
+  ShareholderCreateInput,
   LookupCustomer,
   LookupHistoryResult,
   MutationResult,
@@ -1638,7 +1639,9 @@ export class MockGamApi implements GamApi, DemoControls {
         throw new ApiError(409, "CUSTOMER_PHONE_TAKEN", "Số điện thoại này đã thuộc hồ sơ khách khác.")
       }
       const unchanged =
-        (c.displayName ?? null) === name && c.phoneE164 === phoneE164 && (c.isShareholder ?? false) === input.isShareholder
+        (c.displayName ?? null) === name &&
+        c.phoneE164 === phoneE164 &&
+        (c.isShareholder ?? false) === input.isShareholder
       // Như backend: không đổi gì thì không tăng version, không ghi nhật ký.
       if (unchanged) return lookupCustomer(this.db, c)
       this.commit({ action: "CUSTOMER_PROFILE_UPDATED", entityType: "customer", undoable: false }, (tx) => {
@@ -1649,6 +1652,82 @@ export class MockGamApi implements GamApi, DemoControls {
         row.phoneLast3 = phoneE164 ? phoneE164.slice(-3) : null
         row.isShareholder = input.isShareholder
         return { entityId: c.id, summary: `Sửa hồ sơ khách #${c.id}` }
+      })
+      return lookupCustomer(this.db, c)
+    })
+  }
+
+  /** 12/12/2026: màn Cổ đông, cùng luật với backend. */
+  async listShareholders(): Promise<LookupCustomer[]> {
+    await this.latency("q")
+    this.require("customer.directory.lookup")
+    return [...this.db.customers.values()]
+      .filter((c) => c.status === "ACTIVE" && c.isShareholder)
+      .map((c) => lookupCustomer(this.db, c))
+      .sort((a, b) => foldVietnamese(a.name).localeCompare(foldVietnamese(b.name)) || a.id - b.id)
+  }
+
+  async addShareholder(input: ShareholderCreateInput): Promise<LookupCustomer> {
+    return this.runSerializedMutation("m", () => {
+      this.require("customer.profile.update")
+      const name = input.name.trim().slice(0, 120)
+      if (!name) throw new ApiError(422, "VALIDATION_FAILED", "Cần nhập tên cổ đông.")
+      const digits = input.phoneNumber?.replace(/[\s().-]/g, "") ?? ""
+      if (digits && !/^0\d{9}$/.test(digits)) {
+        throw new ApiError(422, "INVALID_PHONE_NUMBER", "Số điện thoại phải gồm 10 số và bắt đầu bằng 0.")
+      }
+      const e164 = digits ? `+84${digits.slice(1)}` : null
+      const found = e164
+        ? [...this.db.customers.values()].find((c) => c.status === "ACTIVE" && c.phoneE164 === e164)
+        : undefined
+      if (found?.isShareholder && found.displayName) return lookupCustomer(this.db, found)
+      let id = found?.id ?? 0
+      this.commit({ action: "CUSTOMER_PROFILE_UPDATED", entityType: "customer", undoable: false }, (tx) => {
+        if (found) {
+          const row = tx.edit("customers", found.id)
+          row.isShareholder = true
+          if (!row.displayName) {
+            row.displayName = name
+            row.nameSearch = foldVietnamese(name)
+          }
+          return { entityId: found.id, summary: `Thêm cổ đông #${found.id}` }
+        }
+        const created = tx.insert("customers", {
+          organizationId: ORG_ID,
+          displayName: name,
+          nameSearch: foldVietnamese(name),
+          phoneLast3: e164 ? e164.slice(-3) : null,
+          status: "ACTIVE",
+          mergedIntoCustomerId: null,
+          anonymizedAt: null,
+          createdAt: this.now,
+          phoneE164: e164,
+          notes: null,
+          isShareholder: true,
+        })
+        id = created.id
+        return { entityId: created.id, summary: `Thêm cổ đông #${created.id}` }
+      })
+      return lookupCustomer(this.db, this.db.customers.get(id)!)
+    })
+  }
+
+  async removeShareholder(id: number, version: number): Promise<LookupCustomer> {
+    return this.runSerializedMutation("m", () => {
+      this.require("customer.profile.update")
+      const c = this.db.customers.get(id)
+      if (!c || c.status !== "ACTIVE") throw new ApiError(404, "CUSTOMER_NOT_FOUND", "Không tìm thấy khách.")
+      if (c.version !== version) {
+        throw new ApiError(
+          409,
+          "CUSTOMER_VERSION_CONFLICT",
+          "Hồ sơ khách vừa được sửa trên máy khác. Vui lòng tải lại.",
+        )
+      }
+      if (!c.isShareholder) return lookupCustomer(this.db, c)
+      this.commit({ action: "CUSTOMER_PROFILE_UPDATED", entityType: "customer", undoable: false }, (tx) => {
+        tx.edit("customers", c.id).isShareholder = false
+        return { entityId: c.id, summary: `Bỏ cổ đông #${c.id}` }
       })
       return lookupCustomer(this.db, c)
     })

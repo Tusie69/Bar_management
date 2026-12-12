@@ -31,6 +31,7 @@ import type {
   CustomerProfile,
   CustomerSummary,
   CustomerProfileUpdateInput,
+  ShareholderCreateInput,
   LookupCustomer,
   LookupCustomersResult,
   LookupHistoryResult,
@@ -612,6 +613,12 @@ export interface GamApi {
    * thuộc hồ sơ khác.
    */
   updateCustomerProfile(id: number, input: CustomerProfileUpdateInput): Promise<LookupCustomer>
+  /** 12/12/2026: mọi khách cổ đông (SĐT đầy đủ; server ghi nhật ký mở số). */
+  listShareholders(): Promise<LookupCustomer[]>
+  /** 12/12/2026: thêm cổ đông. SĐT đã có hồ sơ thì bật cờ trên hồ sơ đó. */
+  addShareholder(input: ShareholderCreateInput): Promise<LookupCustomer>
+  /** 12/12/2026: bỏ cờ cổ đông, giữ hồ sơ khách. 409 khi máy khác vừa sửa hồ sơ. */
+  removeShareholder(id: number, version: number): Promise<LookupCustomer>
   listOperations(limit: number): Promise<OperationView[]>
   listAccounts(): Promise<AccountsView>
   createAccount(input: CreateAccountInput): Promise<AccountCredentialResult>
@@ -782,6 +789,9 @@ export const REST_ENDPOINTS = {
   revealCustomerPhone: "POST /customers/:id/phone:reveal",
   letanCustomerLookup: "GET /le-tan/khach-hang?q=<tên hoặc số>&ngay=<YYYY-MM-DD>&page=1",
   letanCustomerHistory: "GET /le-tan/khach-hang/:id/lich-su",
+  letanShareholders: "GET /le-tan/co-dong",
+  letanAddShareholder: "POST /le-tan/co-dong",
+  letanRemoveShareholder: "DELETE /le-tan/co-dong/:id?version=",
   undoState: "GET /operations/undo-state",
   undo: "POST /operations/undo",
   redo: "POST /operations/redo",

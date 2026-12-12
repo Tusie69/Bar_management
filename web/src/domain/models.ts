@@ -693,6 +693,12 @@ export interface CustomerProfileUpdateInput {
   isShareholder: boolean
 }
 
+/** 12/12/2026: thêm cổ đông ở màn Cổ đông. SĐT 10 số bắt đầu bằng 0, hoặc `null`. */
+export interface ShareholderCreateInput {
+  name: string
+  phoneNumber: string | null
+}
+
 /** Bàn của một lượt trong lịch sử. Chỉ mã bàn, không trạng thái, không sơ đồ. */
 export interface LookupTable {
   id: number

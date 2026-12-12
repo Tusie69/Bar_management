@@ -192,6 +192,24 @@ function StatCell({ field, value }: { field: FieldMeta; value: number }): ReactE
   )
 }
 
+const WIDE_EXPANDED_KEY = "gm.guestCountCard.wideExpanded"
+
+function readWideExpanded(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(WIDE_EXPANDED_KEY) !== "0"
+  } catch {
+    return true
+  }
+}
+
+function writeWideExpanded(next: boolean) {
+  try {
+    globalThis.localStorage?.setItem(WIDE_EXPANDED_KEY, next ? "1" : "0")
+  } catch {
+    // Trình duyệt chặn localStorage: vẫn thu gọn được trong phiên này.
+  }
+}
+
 export function GuestCountCard({
   businessDate,
   onOpen,
@@ -209,9 +227,17 @@ export function GuestCountCard({
   const canEdit = useCan("reservation.update")
   const isWide = useMediaQuery("(min-width: 768px)")
   const [phoneExpanded, setPhoneExpanded] = useState(defaultExpanded)
+  // Feedback 12/12/2026: màn rộng trước đây luôn mở thẻ, không có chỗ tắt. Giờ thu gọn được như
+  // điện thoại; mặc định vẫn mở, và máy nhớ lựa chọn cho lần sau.
+  const [wideExpanded, setWideExpandedState] = useState(readWideExpanded)
+  const setWideExpanded = (next: boolean) => {
+    setWideExpandedState(next)
+    writeWideExpanded(next)
+  }
   const toggleRef = useRef<HTMLButtonElement>(null)
   const collapseRef = useRef<HTMLButtonElement>(null)
-  const expanded = isWide || phoneExpanded
+  const expanded = isWide ? wideExpanded : phoneExpanded
+  const setExpanded = isWide ? setWideExpanded : setPhoneExpanded
   const count = query.data ?? emptyCount(businessDate)
   const shell = "rounded-xl border border-border bg-surface-1 shadow-xs"
 
@@ -222,7 +248,7 @@ export function GuestCountCard({
           ref={toggleRef}
           type="button"
           onClick={() => {
-            setPhoneExpanded(true)
+            setExpanded(true)
             window.requestAnimationFrame(() => collapseRef.current?.focus({ preventScroll: true }))
           }}
           aria-expanded={false}
@@ -270,21 +296,19 @@ export function GuestCountCard({
               Sửa
             </button>
           ) : null}
-          {!isWide ? (
-            <button
-              ref={collapseRef}
-              type="button"
-              onClick={() => {
-                setPhoneExpanded(false)
-                window.requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }))
-              }}
-              aria-label="Thu gọn đếm khách"
-              data-testid="guest-count-collapse"
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-tx-2 transition-colors hover:bg-surface-2 hover:text-tx-strong focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none active:scale-95"
-            >
-              <ChevronUp className="size-4" aria-hidden />
-            </button>
-          ) : null}
+          <button
+            ref={collapseRef}
+            type="button"
+            onClick={() => {
+              setExpanded(false)
+              window.requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }))
+            }}
+            aria-label="Thu gọn đếm khách"
+            data-testid="guest-count-collapse"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-tx-2 transition-colors hover:bg-surface-2 hover:text-tx-strong focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none active:scale-95"
+          >
+            <ChevronUp className="size-4" aria-hidden />
+          </button>
         </div>
       </div>
       <button

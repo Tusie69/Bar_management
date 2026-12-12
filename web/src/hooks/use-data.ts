@@ -7,6 +7,8 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import type {
   CustomerProfileUpdateInput,
+  LookupCustomer,
+  ShareholderCreateInput,
   LookupCustomersResult,
   LookupHistoryResult,
   ReceptionGuestCountManualValues,
@@ -40,6 +42,7 @@ export const qk = {
   customer: (id: number) => ["customer", id] as const,
   customerLookup: (q: string, page: number, date: string | null = null) => ["customer-lookup", q, page, date] as const,
   customerLookupHistory: (id: number) => ["customer-lookup-history", id] as const,
+  shareholders: () => ["shareholders"] as const,
   operations: (limit: number) => ["operations", limit] as const,
   allocations: (bd: string, tableId: number | null) => ["allocations", bd, tableId] as const,
   report: (q: ReportQuery) => ["report", q.from, q.to, q.zone] as const,
@@ -273,7 +276,53 @@ export function useUpdateCustomerProfile() {
           ? { ...current, items: current.items.map((item) => (item.id === customer.id ? customer : item)) }
           : current,
       )
+      // Bật/tắt cổ đông ở màn Tìm khách thì danh sách Cổ đông lấy lại ở lần mở sau.
+      void client.invalidateQueries({ queryKey: qk.shareholders(), refetchType: "none" })
     },
+  })
+}
+
+/**
+ * 12/12/2026: danh sách cổ đông. Cùng lý do với tra cứu: có SĐT đầy đủ nên mỗi lần gọi là một dòng
+ * nhật ký — không tự gọi lại theo chu kỳ hay khi quay lại cửa sổ.
+ */
+export function useShareholders() {
+  return useQuery({
+    queryKey: qk.shareholders(),
+    queryFn: () => api.listShareholders(),
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 5 * 60_000,
+  })
+}
+
+function patchShareholders(client: ReturnType<typeof useQueryClient>, customer: LookupCustomer) {
+  client.setQueryData<LookupCustomer[]>(qk.shareholders(), (current) => {
+    if (!current) return current
+    const rest = current.filter((item) => item.id !== customer.id)
+    return customer.isShareholder ? [customer, ...rest] : rest
+  })
+  client.setQueriesData<LookupCustomersResult>({ queryKey: ["customer-lookup"] }, (current) =>
+    current ? { ...current, items: current.items.map((item) => (item.id === customer.id ? customer : item)) } : current,
+  )
+  client.setQueryData<LookupHistoryResult>(qk.customerLookupHistory(customer.id), (current) =>
+    current ? { ...current, customer } : current,
+  )
+}
+
+export function useAddShareholder() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: ShareholderCreateInput) => api.addShareholder(input),
+    onSuccess: (customer) => patchShareholders(client, customer),
+  })
+}
+
+export function useRemoveShareholder() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, version }: { id: number; version: number }) => api.removeShareholder(id, version),
+    onSuccess: (customer) => patchShareholders(client, customer),
   })
 }
 

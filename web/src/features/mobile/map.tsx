@@ -1033,7 +1033,7 @@ export function TableSheet({
   } else {
     info = zone?.isWaitingArea ? `${zone.name} là khu chờ, không nhận đặt trước.` : "Bàn đang trống lúc này."
     actions = [
-      { label: "Mở bàn Walk-in", primary: true, go: () => m.openForm({ mode: "walkin", tableIds: members }) },
+      { label: "Walk-in", primary: true, go: () => m.openForm({ mode: "walkin", tableIds: members }) },
       {
         label: "Đặt bàn",
         go: () => m.openForm({ mode: "booking", tableIds: zone?.isBookable ? members : [] }),
@@ -1073,7 +1073,10 @@ export function TableSheet({
   }
   for (const x of pairActions) cells.push(actionButton(x))
   if (t) {
-    cells.push(<SpareButton key="spare" table={t} state={st} hasClaim={Boolean(c)} inGroup={isGroup} />)
+    // Feedback 12/12/2026: bỏ dòng lý do dưới nút Sơ cua (quá dài); lý do vẫn ở tooltip của nút.
+    cells.push(
+      <SpareButton key="spare" table={t} state={st} hasClaim={Boolean(c)} inGroup={isGroup} showReason={false} />,
+    )
   }
 
   return (
@@ -1101,13 +1104,20 @@ export function TableSheet({
                 {groupTitle}
               </h2>
               <span className="rounded-full px-2.5 py-0.5 text-xs leading-5 font-semibold" style={toneStyle(tone)}>
-                {isGroup ? `${chip} - ghép ${members.length} bàn` : chip}
+                {chip}
               </span>
             </div>
             <span className="text-[13px] font-medium text-[var(--text-muted)]">
               {zone?.name}, {isBar && !isGroup ? "1 ghế" : `${totalCapacity} chỗ`}
               {t.isSpare ? ", bàn sơ cua" : ""}
             </span>
+            {/* Feedback 12/12/2026: nói rõ nhóm ghép gồm những bàn nào thay vì chỉ "ghép 2 bàn". Bàn có
+                khách/booking thì khung bên dưới đã ghi "Nhóm …: …", nên chỉ hiện khi chưa có ai. */}
+            {isGroup && !c ? (
+              <span className="text-[13px] font-semibold text-tx-1" data-testid="group-members">
+                Ghép {members.length} bàn: <span className="tnum">{codesOf(members, m.model)}</span>
+              </span>
+            ) : null}
           </div>
           <SessionDots
             sessions={fs?.sessions}

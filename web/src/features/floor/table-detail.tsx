@@ -231,7 +231,7 @@ export function TableDetail({ tableId, model, onBack }: { tableId: number; model
                 variant="outline"
                 onClick={() => useUi.getState().openWalkIn(layoutMembers(model, tableId))}
               >
-                <UserPlus /> Mở bàn Walk-in
+                <UserPlus /> Walk-in
               </GuardedButton>
             </div>
           ) : !claim && (state === "free" || state === "spare") ? (

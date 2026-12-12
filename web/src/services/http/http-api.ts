@@ -683,6 +683,16 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     updateCustomerProfile: async (id, input) =>
       (await client.patch<{ customer: LookupCustomer }>(`/le-tan/khach-hang/${id}`, input, { reviver: revive }))
         .customer,
+    listShareholders: async () =>
+      (await client.get<{ items: LookupCustomer[] }>("/le-tan/co-dong", { reviver: revive })).items,
+    addShareholder: async (input) =>
+      (await client.post<{ customer: LookupCustomer }>("/le-tan/co-dong", input, { reviver: revive })).customer,
+    removeShareholder: async (id, version) =>
+      (
+        await client.delete<{ customer: LookupCustomer }>(`/le-tan/co-dong/${id}?version=${version}`, undefined, {
+          reviver: revive,
+        })
+      ).customer,
     listOperations: rejectUnsupported("nhật ký thao tác"),
     listAllocations: rejectUnsupported("lịch sử sử dụng bàn"),
     getReport: rejectUnsupported("báo cáo"),
