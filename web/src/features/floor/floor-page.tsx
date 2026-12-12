@@ -510,6 +510,7 @@ export function FloorPage() {
                   }
                   selectedIds={selectedIds}
                   searchHighlightedIds={!ui.pick && !draft ? search.tableIds : []}
+                  moveFromIds={ui.pick?.intent === "move" ? ui.pick.excludeIds : undefined}
                   pickable={bookingDraft ? draftBookingPickable : draft ? null : pickable}
                   zoneFocus={receptionist ? "ALL" : ui.zone}
                   now={now}

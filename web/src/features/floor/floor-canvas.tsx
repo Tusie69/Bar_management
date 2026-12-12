@@ -82,7 +82,7 @@ import { resolveReceptionCellLayout } from "./reception-cell-layout"
 import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
-import { shouldDropStalePointers } from "./table-drag"
+import { moveHighlightPlan, shouldDropStalePointers } from "./table-drag"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
 
 export type CanvasMode = "live" | "availability"
@@ -112,6 +112,11 @@ interface BaseProps {
   selectedIds?: number[]
   /** Visual-only reception search overlay; never participates in selection or group derivation. */
   searchHighlightedIds?: number[]
+  /**
+   * 12/12/2026: đang Đổi bàn — bàn cũ (đổi đi). Khi có, sơ đồ nhấp nháy bàn cũ (cam) và các bàn mới
+   * trong `selectedIds` (xanh), nối bằng mũi tên chạy từ bàn cũ sang bàn mới.
+   */
+  moveFromIds?: number[]
   /** When set, only these tables accept taps (pick mode). */
   pickable?: Set<number> | null
   zoneFocus?: ZoneCode | "ALL"
@@ -352,6 +357,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const availability = isReadOnly ? undefined : props.availability
   const selectedIds = isReadOnly ? EMPTY_IDS : (props.selectedIds ?? EMPTY_IDS)
   const searchHighlightedIds = isReadOnly ? EMPTY_IDS : (props.searchHighlightedIds ?? EMPTY_IDS)
+  const moveFromIds = isReadOnly ? EMPTY_IDS : (props.moveFromIds ?? EMPTY_IDS)
   const pickable = isReadOnly ? null : props.pickable
   const zoneFocus: ZoneCode | "ALL" = isReadOnly ? "ALL" : (props.zoneFocus ?? "ALL")
   const onTableClick = isReadOnly ? undefined : props.onTableClick
@@ -1381,6 +1387,9 @@ export function FloorCanvas(props: FloorCanvasProps) {
               </g>
             )
           })}
+          {moveFromIds.length && !dragUi ? (
+            <MoveHighlight fromIds={moveFromIds} toIds={selectedIds} tableById={tableById} />
+          ) : null}
           {dragUi ? (
             <TableDragHighlight
               fromIds={states?.get(dragUi.fromId)?.claim?.tableIds ?? [dragUi.fromId]}
@@ -1541,6 +1550,68 @@ function TableDragHighlight({
     <g aria-hidden pointerEvents="none" data-testid="table-drag-highlight">
       {fromIds.map((id) => box(id, "from"))}
       {overIds.map((id) => box(id, "over"))}
+    </g>
+  )
+}
+
+function MoveHighlight({
+  fromIds,
+  toIds,
+  tableById,
+}: {
+  fromIds: number[]
+  toIds: number[]
+  tableById: ReadonlyMap<number, TableView>
+}) {
+  const plan = moveHighlightPlan(fromIds, toIds, tableById)
+  const box = (id: number, tone: "from" | "to") => {
+    const t = tableById.get(id)!
+    const pad = 4
+    const w = (t.w || 20) + pad * 2
+    const h = (t.h || 20) + pad * 2
+    const color = tone === "to" ? "var(--primary)" : "var(--st-late, #d97706)"
+    return (
+      <rect
+        key={`${tone}-${id}`}
+        className="gm-move-blink"
+        data-move-tone={tone}
+        data-table-id={id}
+        x={t.x - w / 2}
+        y={t.y - h / 2}
+        width={w}
+        height={h}
+        rx={t.kind === "BAR_SEAT" ? w / 2 : 7}
+        fill={color}
+        fillOpacity={0.16}
+        stroke={color}
+        strokeWidth={2.6}
+        strokeDasharray={tone === "from" ? "5 3" : undefined}
+      />
+    )
+  }
+  const arrow = plan.arrow
+  return (
+    <g aria-hidden pointerEvents="none" data-testid="move-highlight">
+      <defs>
+        <marker id="gm-move-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="var(--primary)" />
+        </marker>
+      </defs>
+      {plan.from.map((id) => box(id, "from"))}
+      {plan.to.map((id) => box(id, "to"))}
+      {arrow ? (
+        <line
+          className="gm-move-flow"
+          x1={arrow.x1}
+          y1={arrow.y1}
+          x2={arrow.x2}
+          y2={arrow.y2}
+          stroke="var(--primary)"
+          strokeWidth={2}
+          strokeLinecap="round"
+          markerEnd="url(#gm-move-arrow)"
+        />
+      ) : null}
     </g>
   )
 }

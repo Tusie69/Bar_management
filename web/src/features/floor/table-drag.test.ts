@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 vi.mock("@/services", () => ({ api: { mode: "mock" }, clock: { now: () => new Date("2026-12-12T12:00:00Z") } }))
 import type { ClaimView } from "@/domain/models"
 import { tableDragLabel } from "./floor-canvas"
-import { draggableClaim, planTableDrop, shouldDropStalePointers } from "./table-drag"
+import { draggableClaim, moveHighlightPlan, planTableDrop, shouldDropStalePointers } from "./table-drag"
 import type { FloorModel } from "./use-floor-model"
 
 const claim = (over: Partial<ClaimView>): ClaimView =>
@@ -93,5 +93,29 @@ describe("shouldDropStalePointers (lỗi kéo được 2 bàn rồi thôi)", () 
 
   it("chưa giữ ngón nào thì không có gì để bỏ", () => {
     expect(shouldDropStalePointers(0, { isPrimary: true, pointerType: "touch" })).toBe(false)
+  })
+})
+
+describe("moveHighlightPlan (nhấp nháy khi Đổi bàn)", () => {
+  const byId = new Map([
+    [1, { x: 0, y: 0 }],
+    [2, { x: 20, y: 0 }],
+    [3, { x: 100, y: 40 }],
+  ])
+
+  it("bàn cũ và bàn mới, mũi tên từ tâm bàn cũ sang tâm bàn mới", () => {
+    expect(moveHighlightPlan([1, 2], [3], byId)).toEqual({
+      from: [1, 2],
+      to: [3],
+      arrow: { x1: 10, y1: 0, x2: 100, y2: 40 },
+    })
+  })
+
+  it("bàn cũ được chạm lại để giữ thì tính là bàn mới", () => {
+    expect(moveHighlightPlan([1, 2], [2, 3], byId)).toMatchObject({ from: [1], to: [2, 3] })
+  })
+
+  it("chưa chọn bàn mới: chỉ nhấp nháy bàn cũ, không mũi tên", () => {
+    expect(moveHighlightPlan([1], [], byId)).toEqual({ from: [1], to: [], arrow: null })
   })
 })

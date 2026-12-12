@@ -466,6 +466,7 @@ export function MapScreen({
                 draft ? draft.tableIds : layoutPick ? layoutIds : pick ? pickSel : selected ? [selected] : []
               }
               searchHighlightedIds={searchPanelOpen ? search.tableIds : []}
+              moveFromIds={pick?.sourceIds}
               pickable={layoutPick ? null : d.bookingDraft ? d.pickable : draft ? null : pickable}
               zoneFocus={receptionist ? (draftZone ?? "ALL") : zone}
               preserveWidthFit={!!draft}

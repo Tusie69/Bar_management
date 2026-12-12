@@ -362,6 +362,29 @@
   }
 }
 
+/* 12/12/2026: Đổi bàn — bàn cũ/bàn mới nhấp nháy, mũi tên chạy từ bàn cũ sang bàn mới. */
+@keyframes gm-move-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+@keyframes gm-move-flow {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+.gm-move-blink {
+  animation: gm-move-blink 1s ease-in-out infinite;
+}
+.gm-move-flow {
+  stroke-dasharray: 7 4;
+  animation: gm-move-flow 0.9s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *:not(.gam-pop-surface),
   *:not(.gam-pop-surface)::before,

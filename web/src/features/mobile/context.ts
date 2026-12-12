@@ -31,6 +31,8 @@ export interface TablePick {
   preselected?: number[]
   /** Thêm các bàn này vào danh sách chạm được, không chọn sẵn (đổi bàn: bàn cũ vẫn chạm lại được để giữ). */
   allowIds?: number[]
+  /** 12/12/2026: bàn đang đổi ĐI — sơ đồ nhấp nháy bàn này và bàn mới đang chọn để dễ thấy đổi từ đâu sang đâu. */
+  sourceIds?: number[]
   targetDate?: BusinessDate
   targetTime?: string
   targetExpectedAt?: Date

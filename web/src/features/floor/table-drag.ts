@@ -7,7 +7,7 @@
  *
  * File này chỉ quyết định thả vào đâu thì chọn sẵn những bàn nào.
  */
-import type { ClaimView } from "@/domain/models"
+import type { ClaimView, TableView } from "@/domain/models"
 import { layoutMembers } from "./layout-merge"
 import type { FloorModel } from "./use-floor-model"
 
@@ -73,4 +73,26 @@ export function shouldDropStalePointers(
 ): boolean {
   if (trackedCount === 0) return false
   return down.pointerType === "mouse" || down.isPrimary
+}
+
+/**
+ * 12/12/2026: nhấp nháy bàn cũ và bàn mới trong lúc Đổi bàn. Bàn Lễ tân chạm lại để giữ (vừa là bàn
+ * cũ vừa được chọn) tính là bàn mới. Mũi tên nối tâm nhóm bàn cũ sang tâm nhóm bàn mới.
+ */
+export function moveHighlightPlan(
+  fromIds: readonly number[],
+  toIds: readonly number[],
+  tableById: ReadonlyMap<number, Pick<TableView, "x" | "y">>,
+): { from: number[]; to: number[]; arrow: { x1: number; y1: number; x2: number; y2: number } | null } {
+  const to = toIds.filter((id) => tableById.has(id))
+  const kept = new Set(to)
+  const from = fromIds.filter((id) => tableById.has(id) && !kept.has(id))
+  const center = (ids: number[]) => {
+    const pts = ids.map((id) => tableById.get(id)!)
+    return { x: pts.reduce((s, t) => s + t.x, 0) / pts.length, y: pts.reduce((s, t) => s + t.y, 0) / pts.length }
+  }
+  if (!from.length || !to.length) return { from, to, arrow: null }
+  const a = center(from)
+  const b = center(to)
+  return { from, to, arrow: { x1: a.x, y1: a.y, x2: b.x, y2: b.y } }
 }
