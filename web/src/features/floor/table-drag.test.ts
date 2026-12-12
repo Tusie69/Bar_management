@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 vi.mock("@/services", () => ({ api: { mode: "mock" }, clock: { now: () => new Date("2026-12-12T12:00:00Z") } }))
 import type { ClaimView } from "@/domain/models"
 import { tableDragLabel } from "./floor-canvas"
-import { draggableClaim, planTableDrop } from "./table-drag"
+import { draggableClaim, planTableDrop, shouldDropStalePointers } from "./table-drag"
 import type { FloorModel } from "./use-floor-model"
 
 const claim = (over: Partial<ClaimView>): ClaimView =>
@@ -74,5 +74,24 @@ describe("12/12/2026 — giữ bàn rồi kéo sang bàn khác", () => {
     ]) as never
     expect(tableDragLabel({ fromId: 4, overId: null }, m.states, tables, groups)).toBe("Kéo B4 sang bàn khác")
     expect(tableDragLabel({ fromId: 4, overId: 20 }, m.states, tables, groups)).toBe("B4 → Bar 19 + Bar 20")
+  })
+})
+
+describe("shouldDropStalePointers (lỗi kéo được 2 bàn rồi thôi)", () => {
+  it("lượt chạm mới bỏ các ngón cũ canvas còn giữ", () => {
+    expect(shouldDropStalePointers(1, { isPrimary: true, pointerType: "touch" })).toBe(true)
+    expect(shouldDropStalePointers(2, { isPrimary: true, pointerType: "pen" })).toBe(true)
+  })
+
+  it("chuột chỉ có một con trỏ: luôn bỏ con trỏ cũ", () => {
+    expect(shouldDropStalePointers(1, { isPrimary: false, pointerType: "mouse" })).toBe(true)
+  })
+
+  it("ngón thứ hai của thao tác chụm giữ nguyên ngón đầu", () => {
+    expect(shouldDropStalePointers(1, { isPrimary: false, pointerType: "touch" })).toBe(false)
+  })
+
+  it("chưa giữ ngón nào thì không có gì để bỏ", () => {
+    expect(shouldDropStalePointers(0, { isPrimary: true, pointerType: "touch" })).toBe(false)
   })
 })

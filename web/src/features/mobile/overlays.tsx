@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   CalendarPlus,
   Check,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Gem,
@@ -9,6 +10,7 @@ import {
   LogOut,
   Moon,
   Search,
+  Settings,
   Sun,
   UserPlus,
   X,
@@ -72,6 +74,75 @@ function SheetCloseFooter({ onClose }: { onClose: () => void }) {
         Đóng
       </Button>
     </SheetFooter>
+  )
+}
+
+/**
+ * Màn con "Cài đặt" của sheet Tài khoản (12/12/2026): phiên đăng nhập + Đăng xuất, giao diện Sáng/Tối,
+ * và — với vai được mở — dòng dẫn sang trang cấu hình quán đầy đủ.
+ */
+function SettingsView({
+  name,
+  role,
+  theme,
+  onTheme,
+  loggingOut,
+  onLogout,
+  onOpenVenueSettings,
+}: {
+  name: string | null
+  role: string
+  theme: "light" | "dark"
+  onTheme: (value: "light" | "dark") => void
+  loggingOut: boolean
+  onLogout: (() => void) | null
+  onOpenVenueSettings: (() => void) | null
+}) {
+  return (
+    <>
+      <div className="flex shrink-0 flex-col gap-1.5">
+        <span className="eyebrow px-0.5 pt-1">Giao diện</span>
+        <div className="flex min-h-12 shrink-0 items-center gap-3 rounded-2xl border border-border bg-background px-3.5 py-1.5">
+          <span className="flex-1 text-[14px] font-medium text-tx-1">Chế độ hiển thị</span>
+          <ThemeToggle value={theme} onChange={onTheme} />
+        </div>
+      </div>
+      {onOpenVenueSettings ? (
+        <div className="shrink-0 overflow-hidden rounded-2xl border border-border bg-background">
+          <MenuRow icon={Settings} label="Cấu hình quán" onClick={onOpenVenueSettings} />
+        </div>
+      ) : null}
+      {name !== null ? (
+        <div className="flex shrink-0 flex-col gap-1.5">
+          <span className="eyebrow px-0.5 pt-1">Tài khoản</span>
+          <div className="shrink-0 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
+            <div className="flex min-h-14 items-center gap-3 px-3.5 py-2">
+              <span
+                aria-hidden
+                className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-tint text-[14px] font-bold text-primary-ink"
+              >
+                {name.trim().charAt(0).toUpperCase() || "?"}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[15px] font-semibold text-tx-strong">{name}</span>
+                <span className="text-[12px] text-[var(--text-muted)]">{role}</span>
+              </span>
+            </div>
+            {onLogout ? (
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={onLogout}
+                className="gm-press-card flex min-h-12 w-full items-center gap-3 px-3.5 py-2 text-left text-[15px] font-semibold text-[var(--st-late-ink)] hover:bg-[var(--destructive-tint)] disabled:opacity-60"
+              >
+                <LogOut className="size-4 shrink-0" aria-hidden />
+                {loggingOut ? "Đang đăng xuất…" : "Đăng xuất"}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
   )
 }
 
@@ -298,7 +369,7 @@ export function AccountSheet({
     api.mode === "http" ? permissions.includes(permission) : roleCan(user.role, permission)
   // NA-53: `/guests` có mục riêng bên dưới (tên và mô tả nói đúng việc nó làm,
   // và nó phụ thuộc một quyền), nên bỏ khỏi danh sách "mở trang đầy đủ" chung.
-  const more = NAV.filter((n) => ["/payment", "/reports", "/settings"].includes(n.to)).filter(
+  const more = NAV.filter((n) => ["/payment", "/reports"].includes(n.to)).filter(
     (n) => n.available !== false && (!n.permission || allows(n.permission)),
   )
   // Chỉ hiện khi tài khoản tra cứu được. Không có quyền mà vẫn hiện thì bấm vào
@@ -315,6 +386,17 @@ export function AccountSheet({
       : []),
     ...more.map((n) => ({ to: n.to, label: n.label, icon: n.icon })),
   ]
+  // Feedback 12/12/2026 (lần 2): Sáng/Tối và Đăng xuất chuyển vào "Cài đặt" — một màn con ngay trong
+  // sheet này. Trang /settings đầy đủ là cấu hình quán của Chủ quán/Admin (Lễ tân không vào được),
+  // nên chỉ hiện thành một dòng trong màn con với vai được mở nó.
+  const [view, setView] = useState<"main" | "settings">("main")
+  if (!open && view !== "main") setView("main")
+  const settingsNav = NAV.find((n) => n.to === "/settings")
+  const canOpenVenueSettings =
+    !isReceptionist &&
+    !!settingsNav &&
+    settingsNav.available !== false &&
+    (!settingsNav.permission || allows(settingsNav.permission))
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent
@@ -329,112 +411,114 @@ export function AccountSheet({
         className={sheetContentClass(isReceptionist)}
       >
         <SheetHeader className="px-4 pt-5 pb-2 text-left">
-          <SheetTitle className="pr-10 text-[19px] font-bold tracking-[-0.015em] text-tx-strong">Tài khoản</SheetTitle>
+          <SheetTitle className="flex items-center gap-1 pr-10 text-[19px] font-bold tracking-[-0.015em] text-tx-strong">
+            {view === "settings" ? (
+              <button
+                type="button"
+                onClick={() => setView("main")}
+                aria-label="Quay lại Tài khoản"
+                className="gm-press -ml-2 grid size-9 place-items-center rounded-lg text-tx-2 hover:bg-surface-2"
+              >
+                <ChevronLeft className="size-5" aria-hidden />
+              </button>
+            ) : null}
+            {view === "settings" ? "Cài đặt" : "Tài khoản"}
+          </SheetTitle>
           <SheetDescription className="sr-only">
             {isReceptionist
               ? "Xem thông báo trong ca và quản lý tài khoản, giao diện"
               : "Chọn giao diện sáng tối, tài khoản và trang mở rộng"}
           </SheetDescription>
         </SheetHeader>
-        <SheetBody className="gap-3 pb-3">
-          {isReceptionist ? (
-            <details
-              className="group rounded-2xl border border-border bg-background"
-              onToggle={(event) => {
-                if (open && event.currentTarget.open) onOpenNotifications()
-              }}
-            >
-              <summary className="gm-press-card flex min-h-11 cursor-pointer list-none items-center justify-between rounded-2xl px-4 text-[15px] font-semibold text-tx-strong hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
-                {alertSectionTitle(alerts.length)}
-                <ChevronRight className="size-4 shrink-0 text-subtle group-open:rotate-90" aria-hidden />
-              </summary>
-              <div className="grid gap-2 px-2 pb-2">
-                <AlertList alerts={alerts} onOpen={onOpenAlert} />
-              </div>
-            </details>
-          ) : null}
-          {/* Bộ đổi vai trò là công cụ của bản mock: nó bấm một phát là thành
+        {view === "settings" ? (
+          <SheetBody className="gap-3 pb-4">
+            <SettingsView
+              name={principal?.displayName ?? user.displayName}
+              role={ROLE_LABEL[user.role]}
+              theme={theme}
+              onTheme={setTheme}
+              loggingOut={loggingOut}
+              onLogout={
+                principal
+                  ? () => {
+                      setLoggingOut(true)
+                      void logout().finally(() => {
+                        setLoggingOut(false)
+                        onClose()
+                      })
+                    }
+                  : null
+              }
+              onOpenVenueSettings={
+                canOpenVenueSettings
+                  ? () => {
+                      onClose()
+                      navigate("/settings")
+                    }
+                  : null
+              }
+            />
+          </SheetBody>
+        ) : (
+          <SheetBody className="gap-3 pb-3">
+            {isReceptionist ? (
+              <details
+                className="group rounded-2xl border border-border bg-background"
+                onToggle={(event) => {
+                  if (open && event.currentTarget.open) onOpenNotifications()
+                }}
+              >
+                <summary className="gm-press-card flex min-h-11 cursor-pointer list-none items-center justify-between rounded-2xl px-4 text-[15px] font-semibold text-tx-strong hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
+                  {alertSectionTitle(alerts.length)}
+                  <ChevronRight className="size-4 shrink-0 text-subtle group-open:rotate-90" aria-hidden />
+                </summary>
+                <div className="grid gap-2 px-2 pb-2">
+                  <AlertList alerts={alerts} onOpen={onOpenAlert} />
+                </div>
+              </details>
+            ) : null}
+            {/* Bộ đổi vai trò là công cụ của bản mock: nó bấm một phát là thành
               người khác, nên trên bản đã deploy nó vừa vô nghĩa vừa gây hiểu nhầm
               rằng tài khoản thật đổi được vai ngay tại đây. Bản HTTP chỉ hiện khối
               "Phiên đăng nhập" bên dưới, là phiên thật do server cấp. */}
-          {api.mode === "mock" ? (
-            <div className="flex flex-col gap-1.5">
-              <span className="eyebrow px-0.5 pt-1">Đổi vai trò để thử</span>
-              <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
-                {users.map((u) => {
-                  const active = u.id === user.id
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        setUser(u.id)
-                        onClose()
-                      }}
-                      className={cn(
-                        "gm-press-card flex min-h-12 w-full items-center justify-between gap-3 px-4 py-2.5 text-left",
-                        active ? "bg-primary-tint" : "bg-background hover:bg-surface-2",
-                      )}
-                    >
-                      <span
+            {api.mode === "mock" ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="eyebrow px-0.5 pt-1">Đổi vai trò để thử</span>
+                <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
+                  {users.map((u) => {
+                    const active = u.id === user.id
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setUser(u.id)
+                          onClose()
+                        }}
                         className={cn(
-                          "text-[15px] font-medium",
-                          active ? "font-semibold text-primary-ink" : "text-tx-strong",
+                          "gm-press-card flex min-h-12 w-full items-center justify-between gap-3 px-4 py-2.5 text-left",
+                          active ? "bg-primary-tint" : "bg-background hover:bg-surface-2",
                         )}
                       >
-                        {u.displayName}
-                      </span>
-                      <span className="flex items-center gap-2 text-[13px] text-[var(--text-muted)]">
-                        <span>{ROLE_LABEL[u.role]}</span>
-                        {active ? <Check className="size-4 text-primary-ink" aria-hidden /> : null}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          ) : null}
-          {/* Máy lễ tân chạy cả ca trên một tài khoản và trước đây không có chỗ nào
-              thoát ra: đăng xuất chỉ có trong menu của bản desktop.
-              Feedback 12/12/2026: Phiên đăng nhập + Giao diện gom vào một thẻ gọn,
-              Đăng xuất là nút nhỏ cạnh tên thay vì một khối đỏ to cả hàng. */}
-          <div className="shrink-0 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
-            {principal ? (
-              <div className="flex min-h-14 items-center gap-3 px-3.5 py-2">
-                <span
-                  aria-hidden
-                  className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-tint text-[14px] font-bold text-primary-ink"
-                >
-                  {principal.displayName.trim().charAt(0).toUpperCase() || "?"}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[15px] font-semibold text-tx-strong">{principal.displayName}</span>
-                  <span className="text-[12px] text-[var(--text-muted)]">{ROLE_LABEL[user.role]}</span>
-                </span>
-                <button
-                  type="button"
-                  disabled={loggingOut}
-                  onClick={() => {
-                    setLoggingOut(true)
-                    void logout().finally(() => {
-                      setLoggingOut(false)
-                      onClose()
-                    })
-                  }}
-                  className="gm-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-[var(--st-late-ink)] hover:bg-[var(--destructive-tint)] disabled:opacity-60"
-                >
-                  <LogOut className="size-4" aria-hidden />
-                  {loggingOut ? "Đang thoát…" : "Đăng xuất"}
-                </button>
+                        <span
+                          className={cn(
+                            "text-[15px] font-medium",
+                            active ? "font-semibold text-primary-ink" : "text-tx-strong",
+                          )}
+                        >
+                          {u.displayName}
+                        </span>
+                        <span className="flex items-center gap-2 text-[13px] text-[var(--text-muted)]">
+                          <span>{ROLE_LABEL[u.role]}</span>
+                          {active ? <Check className="size-4 text-primary-ink" aria-hidden /> : null}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             ) : null}
-            <div className="flex min-h-12 items-center gap-3 px-3.5 py-1.5">
-              <span className="flex-1 text-[14px] font-medium text-tx-1">Giao diện</span>
-              <ThemeToggle value={theme} onChange={setTheme} />
-            </div>
-          </div>
-          {pages.length ? (
             <div className="flex shrink-0 flex-col gap-1.5">
               <span className="eyebrow px-0.5 pt-1">Trang khác</span>
               <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
@@ -449,10 +533,11 @@ export function AccountSheet({
                     }}
                   />
                 ))}
+                <MenuRow icon={Settings} label="Cài đặt" onClick={() => setView("settings")} />
               </div>
             </div>
-          ) : null}
-        </SheetBody>
+          </SheetBody>
+        )}
       </SheetContent>
     </Sheet>
   )

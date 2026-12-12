@@ -82,6 +82,7 @@ import { resolveReceptionCellLayout } from "./reception-cell-layout"
 import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
+import { shouldDropStalePointers } from "./table-drag"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
 
 export type CanvasMode = "live" | "availability"
@@ -738,26 +739,43 @@ export function FloorCanvas(props: FloorCanvasProps) {
       dragHold.current = null
       const entry = pointers.current.get(pointerId)
       if (!entry || entry.dragged || gesture.current?.dragging || pointers.current.size !== 1) return
-      // Từ đây ngón tay kéo bàn, không di sơ đồ; nhả tay cũng không tính là chạm.
-      entry.dragged = true
-      dragActive.current = { pointerId, fromId, overId: null }
-      capturePointer(pointerId)
-      navigator.vibrate?.(12)
-      const at = lastClient.current ?? { x: clientX, y: clientY }
-      setDragUi({ fromId, overId: null, ...overlayPoint(at.x, at.y) })
+      beginTableDrag(pointerId, fromId)
     }, TABLE_DRAG_HOLD_MS)
     dragHold.current = { pointerId, fromId, timer }
   }
 
-  const onPointerDownCapture = () => {
+  /** Từ đây con trỏ kéo bàn, không di sơ đồ; nhả ra cũng không tính là chạm. */
+  const beginTableDrag = (pointerId: number, fromId: number) => {
+    const entry = pointers.current.get(pointerId)
+    if (!entry) return
+    cancelDragHold()
+    entry.dragged = true
+    if (gesture.current) gesture.current.dragging = false
+    dragActive.current = { pointerId, fromId, overId: null }
+    capturePointer(pointerId)
+    navigator.vibrate?.(12)
+    const at = lastClient.current ?? { x: entry.x, y: entry.y }
+    setDragUi({ fromId, overId: null, ...overlayPoint(at.x, at.y) })
+  }
+
+  const onPointerDownCapture = (e: React.PointerEvent) => {
     if (isReadOnly) return
-    if (pointers.current.size === 0) {
+    if (pointers.current.size === 0 || shouldDropStalePointers(pointers.current.size, e)) {
       suppressNextClick.current = false
     }
   }
 
+  /** Bỏ mọi ngón canvas còn giữ (kèm kéo bàn đang chờ/đang kéo) — xem `shouldDropStalePointers`. */
+  const resetPointers = () => {
+    endTableDrag()
+    pointers.current.clear()
+    gesture.current = null
+    setIsInteracting(false)
+  }
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (isReadOnly) return
+    if (shouldDropStalePointers(pointers.current.size, e)) resetPointers()
     const pt = local(e)
     const multiTouch = pointers.current.size >= 1
     pointers.current.set(e.pointerId, {
@@ -821,6 +839,17 @@ export function FloorCanvas(props: FloorCanvasProps) {
     const dx = pt.x - g.startX
     const dy = pt.y - g.startY
     if (!g.dragging && Math.hypot(dx, dy) > 6) {
+      // Feedback 12/12/2026: chuột không cần giữ chờ. Nhấn lên bàn có khách/booking rồi di chuột là kéo
+      // bàn ngay (muốn di sơ đồ thì kéo chỗ trống). Cảm ứng vẫn phải giữ, vì một ngón còn dùng để cuộn.
+      const hold = dragHold.current
+      if (e.pointerType === "mouse" && hold && hold.pointerId === e.pointerId && pts.length === 1) {
+        beginTableDrag(e.pointerId, hold.fromId)
+        const hovered = tableAtClient(e.clientX, e.clientY)
+        const overId = hovered !== null && hovered !== hold.fromId ? hovered : null
+        if (dragActive.current) dragActive.current.overId = overId
+        setDragUi({ fromId: hold.fromId, overId, ...overlayPoint(e.clientX, e.clientY) })
+        return
+      }
       // Di tay trước khi giữ đủ lâu: đây là cuộn/di sơ đồ, không phải kéo bàn.
       cancelDragHold()
       g.dragging = true
@@ -832,6 +861,30 @@ export function FloorCanvas(props: FloorCanvasProps) {
       setView({ k: g.view.k, x: g.view.x + dx, y: g.view.y + dy })
     }
   }
+
+  /**
+   * Lưới an toàn: nhả tay ở chỗ khác (sự kiện không tới canvas) vẫn dọn ngón đó khỏi bộ đếm, để
+   * canvas không tưởng còn một ngón đang chạm. Canvas tự xử lý trước (React nghe ở gốc ứng dụng,
+   * trước `window`), nên ở đây chỉ còn những ngón nó bỏ sót.
+   */
+  const releaseElsewhere = useRef<(pointerId: number) => void>(() => {})
+  useEffect(() => {
+    releaseElsewhere.current = (pointerId) => {
+      if (!pointers.current.has(pointerId)) return
+      if (dragActive.current?.pointerId === pointerId || dragHold.current?.pointerId === pointerId) endTableDrag()
+      removePointer(pointerId, false)
+    }
+  })
+  useEffect(() => {
+    if (isReadOnly) return
+    const release = (event: PointerEvent) => releaseElsewhere.current(event.pointerId)
+    window.addEventListener("pointerup", release)
+    window.addEventListener("pointercancel", release)
+    return () => {
+      window.removeEventListener("pointerup", release)
+      window.removeEventListener("pointercancel", release)
+    }
+  }, [isReadOnly])
 
   const onPointerUpCapture = (e: React.PointerEvent) => {
     const drag = dragActive.current
