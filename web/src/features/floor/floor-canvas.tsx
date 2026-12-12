@@ -918,6 +918,23 @@ export function FloorCanvas(props: FloorCanvasProps) {
   // any extra height brings the vertical scrollbar straight back.
   const neededHeight = isAllZone ? Math.ceil(FLOOR_H * view.k + (isPhone ? 4 : CANVAS_BOTTOM_GAP)) : size.h
   const svgHeight = planLocked || view.contained ? size.h : Math.max(size.h, neededHeight)
+  /**
+   * Hiệu ứng trượt khi đổi khung nhìn. 12/12/2026 (iPhone 13 Pro Max, iPhone X): danh sách khách
+   * quầy bar là lớp HTML phủ NGOÀI SVG, đặt theo `view`. Trước đây chỉ nhóm SVG có hiệu ứng 320ms,
+   * lớp HTML thì nhảy ngay — mỗi lần thanh địa chỉ Safari co/giãn (đổi `100dvh` → đổi `view`), hai
+   * lớp lệch nhau, và Safari có lúc kẹt hiệu ứng của SVG giữa chừng nên danh sách nằm theo tỷ lệ mới
+   * còn sơ đồ vẫn vẽ theo tỷ lệ cũ: danh sách to ra, tràn qua tường phải.
+   * - Sơ đồ khoá (điện thoại, chế độ chỉ xem): khung nhìn chỉ đổi do màn hình đổi cỡ, không ai
+   *   kéo/zoom, nên không có hiệu ứng — SVG và lớp HTML luôn cùng một khung hình.
+   * - Còn lại: lớp HTML chạy CÙNG hiệu ứng (cùng thời gian, cùng đường cong) với SVG.
+   */
+  const cameraTransition = (properties: string): string =>
+    isInteracting || prefersReducedMotion || planLocked
+      ? "none"
+      : properties
+          .split(",")
+          .map((property) => `${property.trim()} ${CAMERA_TRANSITION}`)
+          .join(", ")
 
   return (
     <div
@@ -1003,10 +1020,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
         </defs>
         <g
           transform={`translate(${view.x} ${view.y}) scale(${view.k})`}
-          style={{
-            transition:
-              isInteracting || prefersReducedMotion ? "none" : "transform 320ms cubic-bezier(0.16, 1, 0.3, 1)",
-          }}
+          style={{ transition: cameraTransition("transform") }}
         >
           <rect
             data-bg="1"
@@ -1217,6 +1231,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
         groups={groups}
         as="overlay"
         view={view}
+        overlayTransition={cameraTransition("left, top, width, height")}
+        overlayContentTransition={cameraTransition("transform")}
         mapScale={view.k}
         // Khung nằm trong không gian sơ đồ nên phải giãn dọc theo bản vẽ, nếu không nó sẽ đè
         // lên dãy ghế 15–21 vốn đã tụt xuống.
@@ -1461,6 +1477,9 @@ function describe(
  * - Number only (e.g. `7`), centered inside status-colored pill, thin white border
  * - No people icon, no "7 khach", never multiplied by tables
  */
+/** Thời gian + đường cong trượt khung nhìn, dùng chung cho SVG và các lớp HTML phủ theo sơ đồ. */
+const CAMERA_TRANSITION = "320ms cubic-bezier(0.16, 1, 0.3, 1)"
+
 const GUEST_BADGE_TEXT_HALO = "rgba(7, 20, 38, 0.45)"
 
 function GuestCountBadge({

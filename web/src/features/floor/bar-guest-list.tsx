@@ -78,6 +78,12 @@ export interface BarGuestListProps {
   as?: "svg" | "html" | "overlay"
   /** Camera of the floor SVG (translate x/y, scale k). Required for `as="overlay"`. */
   view?: { x: number; y: number; k: number }
+  /**
+   * `as="overlay"`: CSS transition của khung (left/top/width/height) và của lớp co giãn bên trong,
+   * phải trùng hiệu ứng của nhóm SVG sơ đồ để hai lớp luôn khớp (xem `cameraTransition`).
+   */
+  overlayTransition?: string
+  overlayContentTransition?: string
   /** Empty state behavior when no rows are active: "title-only" (default) or "hidden" */
   emptyState?: "title-only" | "hidden"
   /**
@@ -296,6 +302,8 @@ export function BarGuestList({
   height = DEFAULT_BAR_GUEST_LIST_BOUNDS.height,
   as = "svg",
   view,
+  overlayTransition,
+  overlayContentTransition,
   emptyState = "title-only",
   fitToRows = false,
   title = "Khách quầy bar",
@@ -569,11 +577,16 @@ export function BarGuestList({
           top: `${cam.y + effectiveY * cam.k}px`,
           width: `${width * cam.k}px`,
           height: `${effectiveHeight * cam.k}px`,
+          transition: overlayTransition,
         }}
       >
         {/* Ngoài SVG nên phải tự nhân thêm k của sơ đồ (việc SVG cha làm ở chế độ "svg"). Cộng với
             scale(1 / scale) của khung bên trong, danh sách hiện đúng cỡ uiScale như trước. */}
-        <div style={{ transform: `scale(${cam.k})`, transformOrigin: "top left" }}>{content}</div>
+        <div
+          style={{ transform: `scale(${cam.k})`, transformOrigin: "top left", transition: overlayContentTransition }}
+        >
+          {content}
+        </div>
       </div>
     )
   }
