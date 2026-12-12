@@ -90,6 +90,7 @@ import { claimCallTarget } from "@/domain/call-target"
 import { CallCustomerControl } from "../bookings/call-customer"
 import { CallHistory } from "../bookings/call-history"
 import type { FloorModel } from "./use-floor-model"
+import { startClaimMovePick } from "./claim-move-pick"
 import { useHeldOrderActions } from "../mobile/actions"
 import { TABLE_ACTIVE_REASONS, TABLE_OOS_REASONS } from "./table-service-reasons"
 
@@ -442,28 +443,8 @@ function ClaimCard({ claim, children, model }: { claim: ClaimView; children?: Re
 }
 
 function usePickActions(_tableId: number, claim: ClaimView, model: FloorModel) {
-  const ui = useUi()
   const { run } = useAction()
-  const claimRef = claim.visitId
-    ? { visitId: claim.visitId, version: claim.version }
-    : { reservationId: claim.reservationId!, version: claim.version }
-  const codes = claim.tableIds.map((id) => model.label(id)).join(" + ")
-  return {
-    move: () =>
-      ui.startPick({
-        intent: "move",
-        title: `Đổi ${codes} sang bàn mới`,
-        hint: `Chạm một hoặc nhiều bàn trống cho đoàn ${claim.partySize} khách. Lịch sử bàn cũ được giữ nguyên.`,
-        multi: true,
-        excludeIds: claim.tableIds,
-        confirmLabel: "Đổi bàn",
-        onConfirm: async (toIds) => {
-          const r = await run((o) => api.moveClaim({ claim: claimRef, tableIds: toIds, overrideReason: o }))
-          if (r && toIds.length) ui.selectTable(toIds[0])
-          return !!r
-        },
-      }),
-  }
+  return { move: () => startClaimMovePick(claim, model, run) }
 }
 
 function SeatedSection({

@@ -31,7 +31,8 @@ import { fmtBusinessDate, fmtTime, type BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { useUi } from "@/state/ui"
 import { useReceptionSearch } from "@/hooks/use-reception-search"
-import { FloorCanvas } from "../floor/floor-canvas"
+import { FloorCanvas, type TableDragHandlers } from "../floor/floor-canvas"
+import { draggableClaim, planTableDrop } from "../floor/table-drag"
 import { SpareButton } from "../floor/spare-button"
 import { LayoutActions, LayoutMergeControls } from "../floor/layout-merge-controls"
 import {
@@ -105,6 +106,7 @@ export function MapScreen({
   keyboardSafeHeight?: number | null
 }) {
   const m = useM()
+  const actions = useMobileActions()
   const receptionist = m.role === "RECEPTIONIST"
   const search = useReceptionSearch(m.businessDate, receptionist)
   /**
@@ -166,6 +168,40 @@ export function MapScreen({
     for (const id of pick.exclude ?? []) ids.delete(id)
     return ids
   }, [pick, isAssignPick, pickSnapshot, m.model.freeIds])
+
+  /**
+   * 12/12/2026: nhấn giữ bàn đã đặt / đang có khách rồi kéo sang bàn khác. Thả xong mở luồng Đổi bàn
+   * với bàn đích chọn sẵn, Lễ tân bấm "Đổi bàn" để xác nhận — kiểm tra y như chạm chọn bàn.
+   */
+  const dragEnabled = !pick && !draft && !layoutPick
+  const tableDrag = useMemo<TableDragHandlers | undefined>(() => {
+    if (!dragEnabled) return undefined
+    return {
+      canStart: (tableId) => {
+        const claim = draggableClaim(m.model, tableId)
+        if (!claim) return false
+        return claim.visitId ? m.can("visit.move") : m.can("table.assign")
+      },
+      onDrop: (fromId, toId) => {
+        const plan = planTableDrop(m.model, fromId, toId)
+        if (plan.kind === "none") return
+        if (plan.kind === "blocked") {
+          toast.info(plan.message)
+          return
+        }
+        if (plan.claim.visitId) {
+          actions.moveVisit(plan.claim, fromId, plan.target)
+          return
+        }
+        const reservation = (m.reservations ?? []).find((r) => r.id === plan.claim.reservationId)
+        if (!reservation) {
+          toast.info("Bàn này giữ từ Bàn chờ: đổi bàn trong chi tiết bàn.")
+          return
+        }
+        if (!actions.assign(reservation, plan.target)) toast.info("Chưa đổi được bàn của đặt bàn này lúc này.")
+      },
+    }
+  }, [dragEnabled, m, actions])
 
   const onPickTap = (id: number) => {
     if (!pick) return
@@ -562,6 +598,7 @@ export function MapScreen({
                       : onSelect(id)
               }
               onBlockedTableClick={draft ? d.onTableClick : undefined}
+              tableDrag={tableDrag}
               onBackgroundClick={() => (pick || draft || layoutPick ? undefined : onSelect(null))}
               ariaLabel={
                 d.bookingDraft
