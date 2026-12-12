@@ -116,7 +116,7 @@ mysqlDescribe('Lễ tân sửa hồ sơ khách + khách cổ đông (gam21_platf
     const booking = await createBooking(actor, {
       guestName: 'Ong Co Dong', phoneNumber: '0907777888', partySize: 2,
       expectedAt: '2030-10-24T21:00:00+07:00', businessDate: '2030-10-24', sourceCode: 'HOTLINE',
-      iconFlags: { isBossTable: false, isDesignated: false, isShareholder: true },
+      iconFlags: { isBossTable: false, isDesignated: false, isShareholder: true, isEventGuest: false },
     })
     expect(booking.iconKeys).toEqual(['shareholder'])
     const [rows] = await databasePool.execute<RowDataPacket[]>(
@@ -129,7 +129,7 @@ mysqlDescribe('Lễ tân sửa hồ sơ khách + khách cổ đông (gam21_platf
     const updated = await updateBooking(actor, booking.id, {
       guestName: 'Ong Co Dong', partySize: 2, expectedAt: '2030-10-24T21:00:00+07:00',
       businessDate: '2030-10-24', sourceCode: 'HOTLINE', expectedVersion: current.version,
-      iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false },
+      iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false, isEventGuest: false },
     })
     expect(updated.iconKeys).toEqual(['star'])
     const [after] = await databasePool.execute<RowDataPacket[]>(

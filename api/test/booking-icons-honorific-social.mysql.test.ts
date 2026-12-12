@@ -43,13 +43,14 @@ const expectedAt = `${businessDate}T21:00:00+07:00`
 interface FlagRow extends RowDataPacket {
   is_boss_table: number
   is_designated: number
+  is_event_guest: number
   social_platform: string | null
   honorific: string | null
 }
 
 async function storedFlags(id: number): Promise<FlagRow> {
   const [rows] = await databasePool.execute<FlagRow[]>(
-    'SELECT is_boss_table, is_designated, social_platform, honorific FROM reservations WHERE id = ?',
+    'SELECT is_boss_table, is_designated, is_event_guest, social_platform, honorific FROM reservations WHERE id = ?',
     [id],
   )
   return rows[0]!
@@ -100,27 +101,28 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         sourceCode: 'SOCIAL',
         socialPlatform: 'IG',
         honorific: 'MR',
-        iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false },
+        iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false, isEventGuest: true },
       }),
       now,
     )
-    expect(booking.iconKeys).toEqual(['star'])
+    expect(booking.iconKeys).toEqual(['star', 'event'])
     expect(booking.honorific).toBe('MR')
     expect(booking.socialPlatform).toBe('IG')
     expect(await storedFlags(booking.id)).toMatchObject({
       is_boss_table: 1,
       is_designated: 0,
+      is_event_guest: 1,
       social_platform: 'IG',
       honorific: 'MR',
     })
     // The same values come back through detail and list, not just the create reply.
     expect(await getBookingById(actor, booking.id)).toMatchObject({
-      iconKeys: ['star'],
+      iconKeys: ['star', 'event'],
       honorific: 'MR',
       socialPlatform: 'IG',
     })
     const listed = (await listBookings(actor, businessDate)).find((row) => row.id === booking.id)
-    expect(listed).toMatchObject({ iconKeys: ['star'], honorific: 'MR', socialPlatform: 'IG' })
+    expect(listed).toMatchObject({ iconKeys: ['star', 'event'], honorific: 'MR', socialPlatform: 'IG' })
   })
 
   it('stores the three fields on create-and-assign too', async () => {
@@ -131,7 +133,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         sourceCode: 'SOCIAL',
         socialPlatform: 'GG_REVIEW',
         honorific: 'MS',
-        iconFlags: { isBossTable: true, isDesignated: true, isShareholder: false },
+        iconFlags: { isBossTable: true, isDesignated: true, isShareholder: false, isEventGuest: false },
       }),
       now,
     )
@@ -153,7 +155,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         sourceCode: 'SOCIAL',
         socialPlatform: 'FB',
         honorific: 'MR',
-        iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false },
+        iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false, isEventGuest: false },
       }),
       now,
     )
@@ -164,7 +166,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         ...input({ sourceCode: 'SOCIAL' }),
         socialPlatform: 'TIKTOK',
         honorific: 'MS',
-        iconFlags: { isBossTable: false, isDesignated: true, isShareholder: false },
+        iconFlags: { isBossTable: false, isDesignated: true, isShareholder: false, isEventGuest: false },
         expectedVersion: created.version,
       },
       now,
@@ -178,7 +180,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         ...input({ sourceCode: 'SOCIAL' }),
         socialPlatform: null,
         honorific: null,
-        iconFlags: { isBossTable: false, isDesignated: false, isShareholder: false },
+        iconFlags: { isBossTable: false, isDesignated: false, isShareholder: false, isEventGuest: false },
         expectedVersion: edited.version,
       },
       now,
@@ -193,7 +195,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         sourceCode: 'SOCIAL',
         socialPlatform: 'IG',
         honorific: 'MR',
-        iconFlags: { isBossTable: true, isDesignated: true, isShareholder: false },
+        iconFlags: { isBossTable: true, isDesignated: true, isShareholder: false, isEventGuest: false },
       }),
       now,
     )
@@ -236,7 +238,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
     const edited = await updateBooking(
       actor,
       created.id,
-      { ...input(), iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false }, expectedVersion: created.version },
+      { ...input(), iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false, isEventGuest: false }, expectedVersion: created.version },
       now,
     )
     expect(edited.iconKeys).toEqual(['star'])
@@ -261,17 +263,17 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
   it('carries the honorific and icons into the floor claim, before and after check-in', async () => {
     const booking = await createAndAssignBooking(
       actor,
-      input({ tableIds: [tableId], honorific: 'MS', iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false } }),
+      input({ tableIds: [tableId], honorific: 'MS', iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false, isEventGuest: true } }),
       now,
     )
     const reserved = (await getFloorProjection(actor, businessDate, now)).tables
       .find((entry) => Number(entry.tableId) === tableId)?.claim
-    expect(reserved).toMatchObject({ kind: 'RESERVATION', honorific: 'MS', iconKeys: ['star'] })
+    expect(reserved).toMatchObject({ kind: 'RESERVATION', honorific: 'MS', iconKeys: ['star', 'event'] })
 
     await checkInBooking(actor, booking.id, booking.version, now)
     const seated = (await getFloorProjection(actor, businessDate, now)).tables
       .find((entry) => Number(entry.tableId) === tableId)?.claim
-    expect(seated).toMatchObject({ kind: 'VISIT', honorific: 'MS', iconKeys: ['star'] })
+    expect(seated).toMatchObject({ kind: 'VISIT', honorific: 'MS', iconKeys: ['star', 'event'] })
   })
 
   it('refuses a bad value over HTTP with a 400 and its own code', async () => {

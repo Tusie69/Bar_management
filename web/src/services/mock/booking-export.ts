@@ -10,6 +10,7 @@ import type { ReservationStatus as BookingStatus } from "@/domain/enums"
 export interface BookingExportMetadata {
   bossTable: boolean
   shareholder?: boolean
+  eventGuest?: boolean
   returningCustomer: boolean | null
   designated: boolean
   birthday: boolean
@@ -295,6 +296,7 @@ function icons(item: DailyBookingTextItem): string {
     item.metadata.returningCustomer === false ? "N" : "",
     item.metadata.designated ? "📌" : "",
     item.metadata.birthday ? "🎂" : "",
+    item.metadata.eventGuest ? "📝" : "",
     item.status === "CHECKED_IN" ? "✅" : "",
     item.metadata.round === 1 ? "1️⃣" : "",
     item.metadata.round === 2 ? "2️⃣" : "",
@@ -448,6 +450,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     "N Khách chưa từng đặt",
     "📌Chỉ định",
     "🎂Sinh nhật",
+    "📝Khách sự kiện",
     "✅bàn đã tới",
     "1️⃣ bàn đặt phiên 1",
     "2️⃣ bàn đặt phiên 2",

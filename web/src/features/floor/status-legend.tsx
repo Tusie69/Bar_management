@@ -7,6 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { useMediaQuery } from "@/hooks/use-media"
 import { prewarmMotionController } from "@/lib/motion"
 import { cn } from "@/lib/utils"
+import { EVENT_GUEST_LABEL, EventStickerIcon } from "./event-sticker"
 import {
   buildLegendChips,
   calculateStatusCounts,
@@ -128,7 +129,7 @@ function StatusLegendContent({
               <span className="font-semibold text-foreground">Khách quen / mới</span> · góc dưới trái
             </li>
             <li>
-              <span className="font-semibold text-foreground">Sếp đặt / Cổ đông / Chỉ định / Sinh nhật</span>{" "}
+              <span className="font-semibold text-foreground">Sếp đặt / Cổ đông / Chỉ định / Sinh nhật / Sự kiện</span>{" "}
               · góc dưới phải
             </li>
           </ul>
@@ -182,6 +183,10 @@ function StatusLegendContent({
               📌
             </span>
             <span>Chỉ định</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <EventStickerIcon className="size-4" />
+            <span>{EVENT_GUEST_LABEL}</span>
           </div>
         </div>
       </div>

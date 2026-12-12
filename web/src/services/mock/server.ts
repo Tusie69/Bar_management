@@ -1508,6 +1508,7 @@ export class MockGamApi implements GamApi, DemoControls {
         metadata: {
           bossTable: row.iconKeys?.includes("star") ?? false,
           shareholder: row.iconKeys?.includes("shareholder") ?? false,
+          eventGuest: row.iconKeys?.includes("event") ?? false,
           designated: row.iconKeys?.includes("pin") ?? false,
           birthday: row.isBirthday,
           // Phiên 1 không in ký hiệu, nên chỉ phiên 2/3 mới thành `round`.

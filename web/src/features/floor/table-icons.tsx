@@ -21,6 +21,7 @@
 
 import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
+import { EVENT_GUEST_LABEL, EVENT_STICKER_SRC } from "./event-sticker"
 import {
   normalizeIconKey,
   TABLE_ICON_MAX_STEP,
@@ -32,6 +33,7 @@ import {
 export type TableIconKey =
   | "star"
   | "shareholder"
+  | "event"
   | "fire"
   | "pin"
   | "cake"
@@ -52,6 +54,8 @@ export interface TableIconMeta {
    * vòng tròn, không làm thành icon.
    */
   badgeLetter?: string
+  /** 12/12/2026: icon là ảnh (sticker Khách sự kiện) thay cho ký tự emoji. */
+  imageSrc?: string
 }
 
 const TABLE_ICON_DEFS: Record<TableIconCanonicalKey, TableIconMeta> = {
@@ -61,6 +65,8 @@ const TABLE_ICON_DEFS: Record<TableIconCanonicalKey, TableIconMeta> = {
   fire: { key: "fire", glyph: "O", label: "Đã từng đặt bàn", badgeLetter: "O" },
   pin: { key: "pin", glyph: "📌", label: "Chỉ định" },
   cake: { key: "cake", glyph: "🎂", label: "Sinh nhật" },
+  // 12/12/2026: khách được áp dụng sự kiện — sticker tờ giấy + bút chì.
+  event: { key: "event", glyph: "📝", label: EVENT_GUEST_LABEL, imageSrc: EVENT_STICKER_SRC },
   new: { key: "new", glyph: "N", label: "Chưa từng đặt bàn", badgeLetter: "N" },
 }
 
@@ -122,7 +128,8 @@ export function TableIcons({
 
   // Desired ordering: star > fire > new > pin > cake
   // 12/12/2026: 💎 Cổ đông ngay sau ⭐ Sếp đặt.
-  const priorityOrder: TableIconCanonicalKey[] = ["star", "shareholder", "fire", "new", "pin", "cake"]
+  // 12/12/2026: 📝 Khách sự kiện đứng cuối.
+  const priorityOrder: TableIconCanonicalKey[] = ["star", "shareholder", "fire", "new", "pin", "cake", "event"]
   const activeItems: TableIconMeta[] = []
   for (const k of priorityOrder) {
     if (resolvedKeys.has(k)) {
@@ -156,7 +163,11 @@ export function TableIcons({
             aria-label={item.label}
             data-icon={item.key}
           >
-            {item.badgeLetter ?? item.glyph}
+            {item.imageSrc ? (
+              <img src={item.imageSrc} alt="" aria-hidden draggable={false} className="size-[80%] object-contain" />
+            ) : (
+              (item.badgeLetter ?? item.glyph)
+            )}
           </span>
         ))}
       </div>
@@ -207,6 +218,15 @@ export function TableIcons({
               >
                 {item.badgeLetter}
               </text>
+            ) : item.imageSrc ? (
+              <image
+                href={item.imageSrc}
+                x={-radius * 0.78}
+                y={-radius * 0.78}
+                width={radius * 1.56}
+                height={radius * 1.56}
+                preserveAspectRatio="xMidYMid meet"
+              />
             ) : (
               <text
                 y={radius * 0.48}

@@ -10,7 +10,7 @@ import type {
   TableView,
 } from "@/domain/models"
 import { FIXTURES, FLOOR_H, FLOOR_W, WAITLIST_MARKER, WALL_BOUNDS, ZONES, type ZoneCode } from "@/domain/venue-layout"
-import { DEFAULT_BAR_GUEST_LIST_BOUNDS, isPhoneLikeGuestName } from "./bar-guest-rows"
+import { DEFAULT_BAR_GUEST_LIST_BOUNDS, isEventGuestToken, isPhoneLikeGuestName } from "./bar-guest-rows"
 export { isPhoneLikeGuestName }
 
 /**
@@ -1090,7 +1090,7 @@ export interface CellCornerIcons {
    */
   topRight: never[]
   bottomLeft: Array<"fire" | "new">
-  bottomRight: Array<"star" | "shareholder" | "pin" | "cake">
+  bottomRight: Array<"star" | "shareholder" | "pin" | "cake" | "event">
 }
 
 /**
@@ -1099,7 +1099,7 @@ export interface CellCornerIcons {
  *   that corner would sit on top of it.
  * - Bottom left: new or regular guest icon. Never both (RETURNING > NEW). UNCLASSIFIED shows none.
  * - Bottom right: table flags - Sếp đặt (star), Khách cổ đông (shareholder),
- *   Chỉ định (pin), Sinh nhật (cake).
+ *   Chỉ định (pin), Sinh nhật (cake), Khách sự kiện (event).
  */
 export function resolveCellCornerIcons(
   claim?: { flags?: string[] | null; iconKeys?: string[] | null } | null,
@@ -1141,6 +1141,8 @@ export function resolveCellCornerIcons(
     result.bottomRight.push("shareholder")
   if (hasPin) result.bottomRight.push("pin")
   if (hasBirthday) result.bottomRight.push("cake")
+  // 12/12/2026: Khách sự kiện đứng cuối góc này.
+  if (tokens.some(isEventGuestToken)) result.bottomRight.push("event")
 
   return result
 }
@@ -1626,7 +1628,7 @@ export function getTableCornerObstacleBoxes(
   return { guestBadge, turnBadge, bottomLeftIcons, bottomRightIcons, paidDot, staleMark }
 }
 
-export type TableIconCanonicalKey = "star" | "shareholder" | "fire" | "pin" | "cake" | "new"
+export type TableIconCanonicalKey = "star" | "shareholder" | "fire" | "pin" | "cake" | "new" | "event"
 
 export function normalizeIconKey(raw: string): TableIconCanonicalKey | null {
   const k = raw.trim().toLowerCase()
@@ -1636,6 +1638,7 @@ export function normalizeIconKey(raw: string): TableIconCanonicalKey | null {
   if (k === "pin" || k === "designated" || k === "chỉ định" || k === "chi dinh") return "pin"
   if (k === "cake" || k === "birthday" || k === "is_birthday" || k === "sinh nhật" || k === "sinh nhat") return "cake"
   if (k === "new" || k === "khách mới" || k === "khach moi") return "new"
+  if (isEventGuestToken(k)) return "event"
   return null
 }
 

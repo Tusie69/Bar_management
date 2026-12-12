@@ -2,11 +2,26 @@ import type { ClaimView, FloorGroup, FloorTableState, TableLiveState, TableView 
 import { countPhoneDigits } from "@/domain/phone-shape"
 import { fmtTime } from "@/lib/time"
 
+/** 12/12/2026: Khách sự kiện — icon key `event` của booking (cột `is_event_guest`). */
+export function isEventGuestToken(raw: string): boolean {
+  const k = raw.trim().toLowerCase()
+  return (
+    k === "event" ||
+    k === "event_guest" ||
+    k === "khách sự kiện" ||
+    k === "khach su kien" ||
+    k === "sự kiện" ||
+    k === "su kien"
+  )
+}
+
 export interface BarGuestRowIcons {
   cake?: boolean
   vip?: boolean
   /** 12/12/2026: khách cổ đông. */
   shareholder?: boolean
+  /** 12/12/2026: khách được áp dụng sự kiện. */
+  event?: boolean
   returning?: boolean
   newGuest?: boolean
   pin?: boolean
@@ -256,6 +271,10 @@ export function extractBarGuestIcons(claim: ClaimView | null | undefined): BarGu
 
   if (tokens.some((k) => k === "shareholder" || k === "cổ đông" || k === "co dong")) {
     icons.shareholder = true
+  }
+
+  if (tokens.some(isEventGuestToken)) {
+    icons.event = true
   }
 
   const hasReturning = tokens.some(

@@ -13,6 +13,7 @@
  * - Configurable empty state ("title-only" or "hidden").
  */
 
+import { EVENT_GUEST_EMOJI, EVENT_GUEST_LABEL, EventStickerIcon } from "./event-sticker"
 import { barGuestListPixelScale, planUiScale } from "./phone-plan-fit"
 import { Maximize2, Users } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react"
@@ -149,6 +150,7 @@ function BarGuestRowItem({
   if (row.icons.returning) activeIcons.push({ key: "returning", emoji: "O", label: "Đã từng đặt bàn" })
   if (row.icons.newGuest) activeIcons.push({ key: "newGuest", emoji: "N", label: "Chưa từng đặt bàn" })
   if (row.icons.pin) activeIcons.push({ key: "pin", emoji: "📌", label: "Chỉ định" })
+  if (row.icons.event) activeIcons.push({ key: "event", emoji: EVENT_GUEST_EMOJI, label: EVENT_GUEST_LABEL })
 
   // Cửa sổ "xem tất cả" rộng rãi nên hiện đủ ký hiệu; dòng trên sơ đồ chỉ hiện 2 + (+N).
   const maxVisibleIcons = full ? activeIcons.length : 2
@@ -227,7 +229,7 @@ function BarGuestRowItem({
                 </span>
               ) : (
                 <span key={icon.key} title={icon.label} aria-label={icon.label} data-icon={icon.key}>
-                  {icon.emoji}
+                  {icon.key === "event" ? <EventStickerIcon /> : icon.emoji}
                 </span>
               ),
             )}

@@ -146,3 +146,21 @@ describe("12/12/2026 — 💎 Cổ đông", () => {
     expect(extractBarGuestIcons({ iconKeys: ["shareholder"] } as never)).toEqual({ shareholder: true })
   })
 })
+
+describe("12/12/2026 — Khách sự kiện", () => {
+  it("ô bàn vẽ sticker (ảnh) đứng cuối góc dưới phải, nhãn Khách sự kiện", () => {
+    const html = renderToString(createElement("svg", null, createElement(TableIcons, { iconKeys: ["event", "star"] })))
+    expect(html).toContain('aria-label="Sếp đặt, Khách sự kiện"')
+    expect(html).toMatch(/data-icon="event"[^]*<image/)
+    expect(resolveCellCornerIcons({ iconKeys: ["event", "pin", "star"], flags: ["BIRTHDAY"] }).bottomRight).toEqual([
+      "star",
+      "pin",
+      "cake",
+      "event",
+    ])
+  })
+
+  it("danh sách quầy bar nhận cờ Khách sự kiện", () => {
+    expect(extractBarGuestIcons({ iconKeys: ["event"] } as never)).toEqual({ event: true })
+  })
+})

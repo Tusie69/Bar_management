@@ -22,6 +22,7 @@ import {
 } from "@/domain/booking-rules"
 import { fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { EVENT_GUEST_EMOJI, EVENT_GUEST_LABEL, EventStickerIcon } from "@/features/floor/event-sticker"
 
 const chip = (on: boolean) =>
   cn(
@@ -658,6 +659,7 @@ export function formatBookingIcons(isBirthday?: boolean, iconKeys?: string[]): s
   if (iconKeys?.includes("shareholder")) parts.push("💎 Khách cổ đông")
   if (iconKeys?.includes("pin")) parts.push("📌 Chỉ định")
   if (isBirthday) parts.push("🎂 Sinh nhật")
+  if (iconKeys?.includes("event")) parts.push(`${EVENT_GUEST_EMOJI} ${EVENT_GUEST_LABEL}`)
   return parts.length ? parts.join(" · ") : "Không có"
 }
 
@@ -672,6 +674,7 @@ export function IconPicker({
   const hasStar = iconKeys.includes("star")
   const hasPin = iconKeys.includes("pin")
   const hasShareholder = iconKeys.includes("shareholder")
+  const hasEvent = iconKeys.includes("event")
 
   const toggleStar = () => {
     if (!supported) return
@@ -683,13 +686,18 @@ export function IconPicker({
     onIconKeysChange(hasShareholder ? iconKeys.filter((k) => k !== "shareholder") : [...iconKeys, "shareholder"])
   }
 
+  const toggleEvent = () => {
+    if (!supported) return
+    onIconKeysChange(hasEvent ? iconKeys.filter((k) => k !== "event") : [...iconKeys, "event"])
+  }
+
   const togglePin = () => {
     if (!supported) return
     onIconKeysChange(hasPin ? iconKeys.filter((k) => k !== "pin") : [...iconKeys, "pin"])
   }
 
   return (
-    // 12/12/2026: thêm 💎 Cổ đông — nút xếp 2 cột để chữ không bị cắt trên điện thoại.
+    // 12/12/2026: thêm 💎 Cổ đông và Khách sự kiện — nút xếp 2 cột để chữ không bị cắt trên điện thoại.
     <div className={cn("grid grid-cols-2 gap-1.5", className)} role="group" aria-label="Icon">
       <button
         type="button"
@@ -759,6 +767,25 @@ export function IconPicker({
       >
         <span aria-hidden>🎂</span>
         <span className="truncate">Sinh nhật</span>
+      </button>
+
+      {/* 12/12/2026: Khách sự kiện — khách được áp dụng sự kiện; nút thứ năm trải hết hàng cuối. */}
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={hasEvent}
+        disabled={!supported}
+        title={EVENT_GUEST_LABEL}
+        className={cn(
+          chip(hasEvent),
+          "col-span-2 flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
+          hasEvent && "border-violet-500 bg-violet-500/15 font-semibold text-violet-900 dark:text-violet-200",
+          !supported && "cursor-not-allowed border-dashed opacity-50",
+        )}
+        onClick={toggleEvent}
+      >
+        <EventStickerIcon className="size-5" />
+        <span className="truncate">{EVENT_GUEST_LABEL}</span>
       </button>
     </div>
   )

@@ -254,6 +254,25 @@ describe("IconPicker and icon row rules (HU-32 H7)", () => {
     expect(html).toContain("grid grid-cols-2")
   })
 
+  it("12/12/2026: Khách sự kiện là nút thứ năm, icon key `event`, trải hết hàng cuối", () => {
+    const toggled: string[][] = []
+    const html = renderToString(
+      React.createElement(IconPicker, {
+        isBirthday: false,
+        onBirthdayChange: () => {},
+        iconKeys: ["event"],
+        onIconKeysChange: (keys: string[]) => toggled.push(keys),
+        supported: true,
+      }),
+    )
+    expect(html).toContain("Khách sự kiện")
+    expect(html.indexOf("Sinh nhật")).toBeLessThan(html.indexOf("Khách sự kiện"))
+    expect(html).toMatch(/aria-checked="true"[^>]*title="Khách sự kiện"/)
+    expect(html).toContain("col-span-2")
+    expect(html).toContain('data-icon="event"')
+    expect(formatBookingIcons(false, ["event"])).toBe("📝 Khách sự kiện")
+    expect(formatBookingIcons(true, ["star", "event"])).toBe("⭐ Sếp đặt · 🎂 Sinh nhật · 📝 Khách sự kiện")
+  })
 
   it("12/12/2026: Cổ đông là icon key `shareholder`, hiện 💎 trong tóm tắt", () => {
     expect(formatBookingIcons(false, ["shareholder"])).toBe("💎 Khách cổ đông")
