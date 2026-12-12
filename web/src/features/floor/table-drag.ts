@@ -54,3 +54,23 @@ export function planTableDrop(model: DropModel, fromId: number, toId: number): T
   const target = members.every((id) => model.freeIds.has(id)) ? members : [toId]
   return { kind: "move", claim, target }
 }
+
+/**
+ * 12/12/2026 — sửa lỗi "kéo được 2 bàn rồi không kéo được bàn nào nữa".
+ *
+ * Canvas đếm số ngón đang chạm bằng pointerdown/pointerup. Chỉ cần MỘT lần nhả tay không tới được
+ * canvas (máy cảm ứng thật bỏ sự kiện khi giao diện đổi ngay lúc thả: mở luồng Đổi bàn, bật sheet…)
+ * là canvas tưởng vẫn còn một ngón đang chạm: mọi lần chạm sau bị coi là chụm hai ngón, không bao
+ * giờ kéo bàn được nữa.
+ *
+ * Một pointerdown là ngón chính (`isPrimary`) nghĩa là trình duyệt đang bắt đầu một lượt chạm mới —
+ * mọi ngón cũ chắc chắn đã nhấc lên. Chuột chỉ có một con trỏ. Hai trường hợp đó thì bỏ hết ngón cũ
+ * canvas còn giữ.
+ */
+export function shouldDropStalePointers(
+  trackedCount: number,
+  down: { isPrimary: boolean; pointerType: string },
+): boolean {
+  if (trackedCount === 0) return false
+  return down.pointerType === "mouse" || down.isPrimary
+}
