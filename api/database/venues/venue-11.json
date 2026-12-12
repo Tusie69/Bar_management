@@ -1,0 +1,389 @@
+{
+  "organization": {
+    "id": 11,
+    "code": "MID9",
+    "name": "MID9"
+  },
+  "venue": {
+    "id": 11,
+    "code": "MID9",
+    "name": "MID9"
+  },
+  "exportZoneOrder": [
+    "V",
+    "D",
+    "BAR",
+    "E",
+    "G"
+  ],
+  "zones": [
+    {
+      "code": "V",
+      "name": "Khu V",
+      "sortOrder": 0,
+      "isBookable": true
+    },
+    {
+      "code": "D",
+      "name": "Khu D",
+      "sortOrder": 1,
+      "isBookable": true
+    },
+    {
+      "code": "BAR",
+      "name": "Quầy Bar",
+      "sortOrder": 2,
+      "isBookable": true
+    },
+    {
+      "code": "E",
+      "name": "Khu E",
+      "sortOrder": 3,
+      "isBookable": true
+    },
+    {
+      "code": "G",
+      "name": "Khu G",
+      "sortOrder": 4,
+      "isBookable": true
+    }
+  ],
+  "tables": [
+    {
+      "code": "V7",
+      "displayName": "Bàn V7",
+      "zone": "V",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 260,
+      "posY": 136,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "V6",
+      "displayName": "Bàn V6",
+      "zone": "V",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 201,
+      "posY": 114,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "V5",
+      "displayName": "Bàn V5",
+      "zone": "V",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 156,
+      "posY": 114,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "V4",
+      "displayName": "Bàn V4",
+      "zone": "V",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 103,
+      "posY": 113,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "V3",
+      "displayName": "Bàn V3",
+      "zone": "V",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 106,
+      "posY": 155,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "V2",
+      "displayName": "Bàn V2",
+      "zone": "V",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 106,
+      "posY": 195,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "V1",
+      "displayName": "Bàn V1",
+      "zone": "V",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 105,
+      "posY": 237,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "D6",
+      "displayName": "Bàn D6",
+      "zone": "D",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 106,
+      "posY": 302,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "D5",
+      "displayName": "Bàn D5",
+      "zone": "D",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 106,
+      "posY": 345,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "D4",
+      "displayName": "Bàn D4",
+      "zone": "D",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 106,
+      "posY": 386,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "D3",
+      "displayName": "Bàn D3",
+      "zone": "D",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 105,
+      "posY": 431,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "D2",
+      "displayName": "Bàn D2",
+      "zone": "D",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 105,
+      "posY": 492,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "D1",
+      "displayName": "Bàn D1",
+      "zone": "D",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 105,
+      "posY": 531,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "E2",
+      "displayName": "Bàn E2",
+      "zone": "E",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 175,
+      "posY": 571,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "E1",
+      "displayName": "Bàn E1",
+      "zone": "E",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 136,
+      "posY": 571,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "G3",
+      "displayName": "Bàn G3",
+      "zone": "G",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 194,
+      "posY": 665,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "G2",
+      "displayName": "Bàn G2",
+      "zone": "G",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 149,
+      "posY": 665,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "G1",
+      "displayName": "Bàn G1",
+      "zone": "G",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 102,
+      "posY": 665,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "code": "BAR01",
+      "displayName": "Ghế Bar 1",
+      "zone": "BAR",
+      "kind": "BAR_SEAT",
+      "capacity": 1,
+      "seqNo": 1,
+      "posX": 202,
+      "posY": 510,
+      "width": 20,
+      "height": 20
+    },
+    {
+      "code": "BAR02",
+      "displayName": "Ghế Bar 2",
+      "zone": "BAR",
+      "kind": "BAR_SEAT",
+      "capacity": 1,
+      "seqNo": 2,
+      "posX": 200,
+      "posY": 479,
+      "width": 20,
+      "height": 20
+    },
+    {
+      "code": "BAR03",
+      "displayName": "Ghế Bar 3",
+      "zone": "BAR",
+      "kind": "BAR_SEAT",
+      "capacity": 1,
+      "seqNo": 3,
+      "posX": 200,
+      "posY": 454,
+      "width": 20,
+      "height": 20
+    },
+    {
+      "code": "BAR04",
+      "displayName": "Ghế Bar 4",
+      "zone": "BAR",
+      "kind": "BAR_SEAT",
+      "capacity": 1,
+      "seqNo": 4,
+      "posX": 199,
+      "posY": 428,
+      "width": 20,
+      "height": 20
+    },
+    {
+      "code": "BAR05",
+      "displayName": "Ghế Bar 5",
+      "zone": "BAR",
+      "kind": "BAR_SEAT",
+      "capacity": 1,
+      "seqNo": 5,
+      "posX": 199,
+      "posY": 394,
+      "width": 20,
+      "height": 20
+    },
+    {
+      "code": "BAR06",
+      "displayName": "Ghế Bar 6",
+      "zone": "BAR",
+      "kind": "BAR_SEAT",
+      "capacity": 1,
+      "seqNo": 6,
+      "posX": 199,
+      "posY": 364,
+      "width": 20,
+      "height": 20
+    },
+    {
+      "code": "BAR07",
+      "displayName": "Ghế Bar 7",
+      "zone": "BAR",
+      "kind": "BAR_SEAT",
+      "capacity": 1,
+      "seqNo": 7,
+      "posX": 199,
+      "posY": 332,
+      "width": 20,
+      "height": 20
+    },
+    {
+      "code": "BAR08",
+      "displayName": "Ghế Bar 8",
+      "zone": "BAR",
+      "kind": "BAR_SEAT",
+      "capacity": 1,
+      "seqNo": 8,
+      "posX": 199,
+      "posY": 302,
+      "width": 20,
+      "height": 20
+    },
+    {
+      "code": "BAR09",
+      "displayName": "Ghế Bar 9",
+      "zone": "BAR",
+      "kind": "BAR_SEAT",
+      "capacity": 1,
+      "seqNo": 9,
+      "posX": 199,
+      "posY": 270,
+      "width": 20,
+      "height": 20
+    },
+    {
+      "code": "BAR10",
+      "displayName": "Ghế Bar 10",
+      "zone": "BAR",
+      "kind": "BAR_SEAT",
+      "capacity": 1,
+      "seqNo": 10,
+      "posX": 217,
+      "posY": 224,
+      "width": 20,
+      "height": 20
+    }
+  ]
+}

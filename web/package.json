@@ -29,7 +29,8 @@
     "e2e:preparation": "node e2e/preparation-queue.mjs",
     "e2e:preparation-routes": "node e2e/preparation-queue-routes.mjs",
     "e2e:tu50": "node e2e/tu50-tu51-export.mjs",
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
+    "venues:export": "pnpm --dir ../api exec tsx ../web/scripts/export-venue-data.ts"
   },
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.3.0",

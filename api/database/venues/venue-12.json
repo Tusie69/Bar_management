@@ -1,0 +1,240 @@
+{
+  "organization": {
+    "id": 12,
+    "code": "BLANK",
+    "name": "Blank"
+  },
+  "venue": {
+    "id": 12,
+    "code": "BLANK",
+    "name": "Blank"
+  },
+  "exportZoneOrder": [
+    "VIP",
+    "B",
+    "S",
+    "A",
+    "DUNG",
+    "N"
+  ],
+  "zones": [
+    {
+      "code": "VIP",
+      "name": "VIP",
+      "sortOrder": 0,
+      "isBookable": true
+    },
+    {
+      "code": "B",
+      "name": "Khu B",
+      "sortOrder": 1,
+      "isBookable": true
+    },
+    {
+      "code": "S",
+      "name": "Khu S",
+      "sortOrder": 2,
+      "isBookable": true
+    },
+    {
+      "code": "A",
+      "name": "Khu A",
+      "sortOrder": 3,
+      "isBookable": true
+    },
+    {
+      "code": "DUNG",
+      "name": "Bàn Đứng",
+      "sortOrder": 4,
+      "isBookable": true
+    },
+    {
+      "code": "N",
+      "name": "Khu N",
+      "sortOrder": 5,
+      "isBookable": true
+    }
+  ],
+  "tables": [
+    {
+      "code": "VIP",
+      "displayName": "Bàn VIP",
+      "zone": "VIP",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 158,
+      "posY": 115,
+      "width": 34,
+      "height": 34
+    },
+    {
+      "code": "B1",
+      "displayName": "Bàn B1",
+      "zone": "B",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 198,
+      "posY": 211,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "B2",
+      "displayName": "Bàn B2",
+      "zone": "B",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 198,
+      "posY": 260,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "S6",
+      "displayName": "Bàn S6",
+      "zone": "S",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 118,
+      "posY": 188,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "S5",
+      "displayName": "Bàn S5",
+      "zone": "S",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 118,
+      "posY": 230,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "S4",
+      "displayName": "Bàn S4",
+      "zone": "S",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 118,
+      "posY": 274,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "S3",
+      "displayName": "Bàn S3",
+      "zone": "S",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 118,
+      "posY": 315,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "S2",
+      "displayName": "Bàn S2",
+      "zone": "S",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 118,
+      "posY": 355,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "S1",
+      "displayName": "Bàn S1",
+      "zone": "S",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 118,
+      "posY": 396,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "A1",
+      "displayName": "Bàn A1",
+      "zone": "A",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 184,
+      "posY": 487,
+      "width": 34,
+      "height": 47
+    },
+    {
+      "code": "DUNG",
+      "displayName": "Bàn Đứng",
+      "zone": "DUNG",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 120,
+      "posY": 485,
+      "width": 37,
+      "height": 86
+    },
+    {
+      "code": "N2",
+      "displayName": "Bàn N2",
+      "zone": "N",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 184,
+      "posY": 594,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "N4",
+      "displayName": "Bàn N4",
+      "zone": "N",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 185,
+      "posY": 666,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "N1",
+      "displayName": "Bàn N1",
+      "zone": "N",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 124,
+      "posY": 593,
+      "width": 34,
+      "height": 32
+    },
+    {
+      "code": "N3",
+      "displayName": "Bàn N3",
+      "zone": "N",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 124,
+      "posY": 666,
+      "width": 34,
+      "height": 32
+    }
+  ]
+}
