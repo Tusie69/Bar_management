@@ -1,0 +1,162 @@
+/**
+ * Kế hoạch 3 cơ sở, Task 5: nạp dữ liệu nền cho một cơ sở mới.
+ *
+ * Dữ liệu đọc từ `database/venues/venue-<id>.json`, file sinh từ chính sơ đồ
+ * bàn của web (`pnpm --dir web venues:export`), nên toạ độ trong DB và hình vẽ
+ * trên web cùng một nguồn — không lệch như sự cố migration 0020/0021.
+ *
+ * Mọi lệnh ghi đều `ON DUPLICATE KEY UPDATE` theo khoá duy nhất, trong một
+ * transaction: chạy lại sau khi sửa sơ đồ chỉ cập nhật đúng các dòng đó. Không
+ * xoá bàn/khu nào (bàn cũ có thể đã có booking, visit tham chiếu tới).
+ *
+ * Không bao giờ đụng cơ sở 1: dữ liệu thật đang chạy.
+ */
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+
+/** Cùng dạng với `VenueData` của web (`web/src/domain/venue-layout/venue-data.ts`). */
+export interface VenueData {
+  organization: { id: number; code: string; name: string }
+  venue: { id: number; code: string; name: string }
+  exportZoneOrder: string[]
+  zones: { code: string; name: string; sortOrder: number; isBookable: boolean }[]
+  tables: {
+    code: string
+    displayName: string
+    zone: string
+    kind: 'TABLE' | 'BAR_SEAT'
+    capacity: number
+    seqNo: number | null
+    posX: number
+    posY: number
+    width: number
+    height: number
+  }[]
+}
+
+/** Như mục "Dữ liệu nền" của `docs/deploy.md`: tập mã cố định web biết. */
+export const STANDARD_BOOKING_SOURCES: readonly (readonly [code: string, name: string])[] = [
+  ['HOTLINE', 'Hotline'],
+  ['FANPAGE', 'Fanpage'],
+  ['ZALO', 'Zalo'],
+  ['SHAREHOLDER', 'Cổ đông'],
+  ['STAFF', 'Nhân viên'],
+  ['SOCIAL', 'Social'],
+  ['OTHER', 'Khác'],
+]
+
+const QUICK_TIMES = ['21:00', '21:30', '22:00', '22:30']
+const FLOOR_CODE = 'MAIN'
+
+function assertShape(data: VenueData): void {
+  if (data.organization.id === 1 || data.venue.id === 1) {
+    throw new Error('Provisioning không được ghi đè cơ sở 1.')
+  }
+  const zoneCodes = new Set(data.zones.map((zone) => zone.code))
+  if (zoneCodes.size !== data.zones.length) throw new Error('File sơ đồ có mã khu trùng.')
+  const tableCodes = new Set(data.tables.map((table) => table.code))
+  if (tableCodes.size !== data.tables.length) throw new Error('File sơ đồ có mã bàn trùng.')
+  for (const table of data.tables) {
+    if (!zoneCodes.has(table.zone)) throw new Error(`Bàn ${table.code} thuộc khu ${table.zone} không có trong file.`)
+  }
+  for (const code of data.exportZoneOrder) {
+    if (!zoneCodes.has(code)) throw new Error(`Thứ tự khu export có khu ${code} không có trong file.`)
+  }
+}
+
+export async function provisionVenue(connection: PoolConnection, data: VenueData): Promise<{ created: boolean }> {
+  assertShape(data)
+  const organizationId = data.organization.id
+  const venueId = data.venue.id
+
+  await connection.beginTransaction()
+  try {
+    const [organizations] = await connection.execute<RowDataPacket[]>(
+      'SELECT code FROM organizations WHERE id = ? FOR UPDATE',
+      [organizationId],
+    )
+    const existingOrganization = organizations[0] as { code: string } | undefined
+    if (existingOrganization && existingOrganization.code !== data.organization.code) {
+      throw new Error(`Tổ chức ${organizationId} đã có với mã ${existingOrganization.code}, không phải ${data.organization.code}.`)
+    }
+    const [venues] = await connection.execute<RowDataPacket[]>(
+      'SELECT organization_id, code FROM venues WHERE id = ? FOR UPDATE',
+      [venueId],
+    )
+    const existingVenue = venues[0] as { organization_id: number; code: string } | undefined
+    if (existingVenue && Number(existingVenue.organization_id) !== organizationId) {
+      throw new Error(`Cơ sở ${venueId} đã thuộc tổ chức ${existingVenue.organization_id}.`)
+    }
+    if (existingVenue && existingVenue.code !== data.venue.code) {
+      throw new Error(`Cơ sở ${venueId} đã có với mã ${existingVenue.code}, không phải ${data.venue.code}.`)
+    }
+
+    await connection.execute(
+      'INSERT INTO organizations (id, code, name) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)',
+      [organizationId, data.organization.code, data.organization.name],
+    )
+    await connection.execute(
+      `INSERT INTO venues (id, organization_id, code, name) VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE name = VALUES(name)`,
+      [venueId, organizationId, data.venue.code, data.venue.name],
+    )
+    for (const [key, value] of [['quick_times', QUICK_TIMES], ['export_zone_order', data.exportZoneOrder]] as const) {
+      await connection.execute(
+        `INSERT INTO venue_settings (organization_id, venue_id, \`key\`, \`value\`) VALUES (?, ?, ?, CAST(? AS JSON))
+         ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)`,
+        [organizationId, venueId, key, JSON.stringify(value)],
+      )
+    }
+    for (const [index, [code, name]] of STANDARD_BOOKING_SOURCES.entries()) {
+      await connection.execute(
+        `INSERT INTO booking_sources (organization_id, code, name, sort_order) VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE name = VALUES(name), sort_order = VALUES(sort_order)`,
+        [organizationId, code, name, index],
+      )
+    }
+
+    await connection.execute(
+      `INSERT INTO floors (organization_id, venue_id, code, name) VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE name = VALUES(name)`,
+      [organizationId, venueId, FLOOR_CODE, data.venue.name],
+    )
+    const [floors] = await connection.execute<RowDataPacket[]>(
+      'SELECT id FROM floors WHERE venue_id = ? AND code = ?',
+      [venueId, FLOOR_CODE],
+    )
+    const floorId = Number(floors[0]!.id)
+
+    for (const zone of data.zones) {
+      await connection.execute(
+        `INSERT INTO zones (organization_id, venue_id, floor_id, code, name, is_bookable, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE floor_id = VALUES(floor_id), name = VALUES(name),
+           is_bookable = VALUES(is_bookable), sort_order = VALUES(sort_order)`,
+        [organizationId, venueId, floorId, zone.code, zone.name, zone.isBookable ? 1 : 0, zone.sortOrder],
+      )
+    }
+    const [zoneRows] = await connection.execute<RowDataPacket[]>(
+      'SELECT id, code FROM zones WHERE venue_id = ?',
+      [venueId],
+    )
+    const zoneIds = new Map(zoneRows.map((row) => [String(row.code), Number(row.id)]))
+
+    for (const table of data.tables) {
+      await connection.execute<ResultSetHeader>(
+        `INSERT INTO dining_tables
+           (organization_id, venue_id, zone_id, code, display_name, kind, capacity, seq_no, pos_x, pos_y, width, height)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE zone_id = VALUES(zone_id), display_name = VALUES(display_name), kind = VALUES(kind),
+           capacity = VALUES(capacity), seq_no = VALUES(seq_no), pos_x = VALUES(pos_x), pos_y = VALUES(pos_y),
+           width = VALUES(width), height = VALUES(height)`,
+        [organizationId, venueId, zoneIds.get(table.zone)!, table.code, table.displayName, table.kind, table.capacity,
+          table.seqNo, table.posX, table.posY, table.width, table.height],
+      )
+    }
+
+    await connection.commit()
+    return { created: existingVenue === undefined }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  }
+}

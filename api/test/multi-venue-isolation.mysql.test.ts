@@ -1,0 +1,94 @@
+/**
+ * Kế hoạch 3 cơ sở, Task 5 — Review Focus 3: mỗi cơ sở là một tổ chức riêng,
+ * nên cùng một SĐT đặt bàn ở 2 cơ sở thành 2 hồ sơ khách riêng, và Lễ tân cơ
+ * sở này tra cứu không thấy tên khách của cơ sở kia.
+ */
+import { readFileSync } from 'node:fs'
+import type { RowDataPacket } from 'mysql2/promise'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+import { databasePool } from '../src/database/pool.js'
+import { provisionVenue, type VenueData } from '../src/database/provision-venue.js'
+import { createBooking } from '../src/modules/bookings/booking.repository.js'
+import { lookupCustomers } from '../src/modules/visits/receptionist-customer-lookup.repository.js'
+import { businessDate, clearFixture, initializeFixture, resetFixture } from './support/integration-fixture.js'
+
+const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
+  ? describe
+  : describe.skip
+
+const PHONE = '0901234567'
+const now = new Date(`${businessDate}T19:00:00+07:00`)
+
+function venueData(id: 11 | 12): VenueData {
+  return JSON.parse(readFileSync(new URL(`../database/venues/venue-${id}.json`, import.meta.url), 'utf8')) as VenueData
+}
+
+/** Lễ tân fixture (user 9801) có thêm membership ở tổ chức `id`, như chủ quán gắn vào cơ sở mới. */
+async function receptionistAt(id: 11 | 12) {
+  const membershipId = 9800 + id * 10
+  await databasePool.execute('INSERT INTO memberships (id, organization_id, user_id) VALUES (?, ?, 9801)', [membershipId, id])
+  await databasePool.execute(
+    `INSERT INTO membership_roles (organization_id, membership_id, role_id, venue_id)
+     SELECT ?, ?, id, ? FROM roles WHERE code = 'RECEPTIONIST'`,
+    [id, membershipId, id],
+  )
+  return { organizationId: id, venueId: id, userId: 9801, membershipId, portal: 'receptionist' as const }
+}
+
+function booking(guestName: string) {
+  return {
+    guestName,
+    phoneNumber: PHONE,
+    partySize: 2,
+    businessDate,
+    expectedAt: `${businessDate}T21:00:00+07:00`,
+    sourceCode: 'HOTLINE',
+  }
+}
+
+mysqlDescribe('3 cơ sở — khách tách theo tổ chức (DB _test)', () => {
+  beforeAll(initializeFixture)
+  beforeEach(async () => {
+    await resetFixture()
+    for (const id of [11, 12] as const) {
+      const connection = await databasePool.getConnection()
+      try {
+        await provisionVenue(connection, venueData(id))
+      } finally {
+        connection.release()
+      }
+    }
+  })
+  afterAll(async () => { await clearFixture(); await databasePool.end() })
+
+  it('cùng SĐT ở MID9 và Blank thành 2 hồ sơ, tra cứu không lẫn tên', async () => {
+    const mid9 = await receptionistAt(11)
+    const blank = await receptionistAt(12)
+    await createBooking(mid9, booking('Anh Minh MID9'), now)
+    await createBooking(blank, booking('Chị Lan Blank'), now)
+
+    const [rows] = await databasePool.execute<RowDataPacket[]>(
+      'SELECT organization_id, display_name, phone_hmac FROM customers WHERE phone_last3 = ? ORDER BY organization_id',
+      ['567'],
+    )
+    expect(rows.map((row) => [Number(row.organization_id), String(row.display_name)])).toEqual([
+      [11, 'Anh Minh MID9'],
+      [12, 'Chị Lan Blank'],
+    ])
+    // Cùng khoá HMAC dùng chung giữa 3 instance: cùng SĐT ra cùng phone_hmac,
+    // nên chỉ khoá (organization_id, phone_hmac) giữ hai hồ sơ tách nhau.
+    const [same] = await databasePool.execute<RowDataPacket[]>(
+      'SELECT COUNT(*) AS n FROM customers WHERE phone_hmac = ?',
+      [rows[0]!.phone_hmac],
+    )
+    expect(Number(same[0]!.n)).toBe(2)
+
+    const atMid9 = JSON.stringify(await lookupCustomers(mid9, '567'))
+    expect(atMid9).toContain('Anh Minh MID9')
+    expect(atMid9).not.toContain('Chị Lan Blank')
+    const atBlank = JSON.stringify(await lookupCustomers(blank, '567'))
+    expect(atBlank).toContain('Chị Lan Blank')
+    expect(atBlank).not.toContain('Anh Minh MID9')
+  })
+})

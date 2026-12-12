@@ -881,3 +881,53 @@ mới ở lần tải lại sau, vì `index.html` được gửi kèm `Cache-Con
 | 403 ở mọi thao tác ghi | Cũng là `WEB_ORIGIN`: middleware so sánh header `Origin` |
 | Sàn không tự cập nhật | Kiểm tra `location = /api/v1/tables/stream` còn `proxy_buffering off` |
 | Chứng chỉ sắp hết hạn | `sudo certbot renew --dry-run` |
+
+## 13. Thêm một cơ sở
+
+Mỗi cơ sở (21GAM, MID9, Blank) là một **tổ chức riêng** trong cùng database:
+khách, tài khoản, booking, nhật ký tách hẳn. Một bộ code, một lần migrate; mỗi
+cơ sở chạy một tiến trình API riêng (`ORGANIZATION_ID`/`VENUE_ID`/`PORT`) và
+một bản build web riêng (`VITE_VENUE_ID`).
+
+| Cơ sở | Tổ chức / venue | Subdomain | Cổng API | File sơ đồ |
+|---|---|---|---|---|
+| 21GAM | 1 / 1 | (hiện tại) | 3000 | — (dữ liệu nền mục 4) |
+| MID9 | 11 / 11 | `mid9.gam21ofhanoi.com` | 3001 | `api/database/venues/venue-11.json` |
+| Blank | 12 / 12 | `blank.gam21ofhanoi.com` | 3002 | `api/database/venues/venue-12.json` |
+
+Id 2 bị bỏ qua vì `database/seeds/demo.sql` dùng tổ chức 2 làm cơ sở giả cho
+test cách ly.
+
+### 13.1 Dữ liệu nền cơ sở mới
+
+File sơ đồ sinh từ sơ đồ bàn của web (`web/src/domain/venue-layout/`), nên toạ
+độ trong DB và hình trên màn hình cùng một nguồn. Sửa sơ đồ thì sinh lại file
+rồi nạp lại:
+
+```bash
+pnpm --dir web venues:export          # trên máy dev, commit 2 file JSON
+```
+
+Trên máy chủ, **sau khi backup** (mục 7.5):
+
+```bash
+cd /srv/21gam/api && sudo -u gam21 env HOME=/home/gam21 pnpm venue:provision --file database/venues/venue-11.json
+cd /srv/21gam/api && sudo -u gam21 env HOME=/home/gam21 pnpm venue:provision --file database/venues/venue-12.json
+```
+
+Lệnh in database, cơ sở, số khu/bàn sẽ ghi, rồi bắt gõ đúng mã cơ sở (`MID9`,
+`BLANK`). Nó ghi trong một transaction: tổ chức, venue, `venue_settings`
+(`quick_times`, `export_zone_order` — thứ tự khu trong bản text Zalo), 7 nguồn
+đặt bàn như mục "Dữ liệu nền", một tầng, các khu và bàn. Chạy lại an toàn: chỉ
+cập nhật dòng có trong file, **không xoá** khu/bàn nào (bàn cũ có thể đã có
+booking). Bàn bỏ khỏi sơ đồ vẫn nằm trong DB; muốn ẩn thì chuyển `status` sang
+`RETIRED`, không `DELETE`.
+
+Lệnh từ chối và không ghi gì khi: file trỏ vào tổ chức/venue 1; tổ chức id đó
+đã có với mã khác; venue id đó đã thuộc tổ chức khác.
+
+Tài khoản nhận tiền VietQR (`venue_settings` khoá `payment.vietqr.*`, xem
+`api/src/modules/bills/qr-config.ts`) không nạp ở đây: mỗi cơ sở có tài khoản
+riêng, khai cùng cách như cơ sở 1 với `venue_id` của cơ sở đó. Chưa khai thì
+màn thu tiền báo thiếu QR; thiếu cờ `payment.vietqr.is_demo` thì QR mang nhãn
+DEMO.

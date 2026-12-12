@@ -15,6 +15,7 @@
     "auth:bootstrap": "tsx src/auth/bootstrap-admin.ts",
     "auth:reset-password": "tsx src/auth/reset-superadmin-password.ts",
     "menu:import": "tsx scripts/import-menu-catalog.ts",
+    "venue:provision": "tsx scripts/provision-venue.ts",
     "menu:verify": "tsx scripts/verify-menu-catalog.ts",
     "dev:accounts": "tsx src/modules/dev/dev-accounts.cli.ts",
     "build": "tsc -p tsconfig.build.json",
