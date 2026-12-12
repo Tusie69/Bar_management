@@ -4,12 +4,18 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 
-/** Ba số Lễ tân còn gõ tay trong cửa sổ Đếm khách. */
+/**
+ * Số khách đã tới. Lễ tân gõ tay Trước/Sau 21:30; yêu cầu 12/12/2026: `arrivedTotal` luôn là tổng
+ * hai số đó (tự cộng), không còn gõ tay. Cột `arrived_total` vẫn ghi tổng để báo cáo cũ đọc đúng.
+ */
 export interface ManualGuestCountValues {
   arrivedBefore: number
   arrivedAfter: number
   arrivedTotal: number
 }
+
+/** Hai số Lễ tân gõ tay. */
+export type EnteredGuestCountValues = Pick<ManualGuestCountValues, 'arrivedBefore' | 'arrivedAfter'>
 
 /**
  * Yêu cầu 10/12/2026 (Đức): bốn ô khách đặt chuyển từ gõ tay sang hệ thống tự đếm, chỉ đọc —
@@ -30,7 +36,7 @@ export interface GuestCountRecord extends GuestCountValues {
   updatedAt: string | null
 }
 
-export interface GuestCountUpdate extends ManualGuestCountValues {
+export interface GuestCountUpdate extends EnteredGuestCountValues {
   businessDate: string
   expectedVersion: number
 }
@@ -67,11 +73,10 @@ function isoDateTime(value: Date | string): string {
 }
 
 function manualValues(row: GuestCountRow): ManualGuestCountValues {
-  return {
-    arrivedBefore: Number(row.arrived_before),
-    arrivedAfter: Number(row.arrived_after),
-    arrivedTotal: Number(row.arrived_total),
-  }
+  const arrivedBefore = Number(row.arrived_before)
+  const arrivedAfter = Number(row.arrived_after)
+  // Dòng lưu trước 12/12/2026 có thể có tổng gõ tay lệch; tổng luôn đọc lại từ hai số.
+  return { arrivedBefore, arrivedAfter, arrivedTotal: arrivedBefore + arrivedAfter }
 }
 
 function publicRecord(row: GuestCountRow, booking: BookingCountValues): GuestCountRecord {
@@ -135,6 +140,7 @@ export async function updateReceptionGuestCount(
 
     let entityId: number
     const nextVersion = currentVersion + 1
+    const arrivedTotal = input.arrivedBefore + input.arrivedAfter
     if (current) {
       const [updated] = await connection.execute<ResultSetHeader>(
         `UPDATE reception_guest_counts
@@ -144,7 +150,7 @@ export async function updateReceptionGuestCount(
         [
           input.arrivedBefore,
           input.arrivedAfter,
-          input.arrivedTotal,
+          arrivedTotal,
           actor.userId,
           actor.organizationId,
           actor.venueId,
@@ -168,7 +174,7 @@ export async function updateReceptionGuestCount(
           input.businessDate,
           input.arrivedBefore,
           input.arrivedAfter,
-          input.arrivedTotal,
+          arrivedTotal,
           actor.userId,
           actor.userId,
         ],
@@ -206,7 +212,7 @@ export async function updateReceptionGuestCount(
             after: {
               arrivedBefore: input.arrivedBefore,
               arrivedAfter: input.arrivedAfter,
-              arrivedTotal: input.arrivedTotal,
+              arrivedTotal,
             },
           },
         ]),

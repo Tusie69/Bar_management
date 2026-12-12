@@ -7,7 +7,6 @@ const valid = {
   version: 3,
   arrivedBefore: 2,
   arrivedAfter: 0,
-  arrivedTotal: 99,
 }
 
 describe('reception guest-count payload', () => {
@@ -16,26 +15,28 @@ describe('reception guest-count payload', () => {
     expectedVersion: 3,
     arrivedBefore: 2,
     arrivedAfter: 0,
-    arrivedTotal: 99,
   }
 
-  it('accepts the three hand-typed non-negative integers', () => {
+  it('accepts the two hand-typed non-negative integers (total is computed, 12/12/2026)', () => {
     expect(parseGuestCountUpdate(valid)).toEqual(parsed)
   })
 
-  it('ignores the four booking counts an older web build still sends (now counted by the system)', () => {
+  it('ignores the total and four booking counts an older web build still sends', () => {
     expect(
-      parseGuestCountUpdate({ ...valid, bookedTables: 6, bookedGuests: 8, returningGuests: 1, newGuests: 7 }),
+      parseGuestCountUpdate({
+        ...valid, arrivedTotal: 99, bookedTables: 6, bookedGuests: 8, returningGuests: 1, newGuests: 7,
+      }),
     ).toEqual(parsed)
   })
 
   it.each([
-    { ...valid, arrivedTotal: -1 },
+    { ...valid, arrivedBefore: -1 },
     { ...valid, arrivedBefore: 1.5 },
     { ...valid, arrivedAfter: '' },
     { ...valid, version: '3' },
-    { ...valid, arrivedTotal: undefined },
-    { businessDate: valid.businessDate, version: 3, arrivedBefore: 2, arrivedAfter: 0 },
+    { ...valid, arrivedAfter: undefined },
+    { businessDate: valid.businessDate, version: 3, arrivedBefore: 2 },
+    { ...valid, arrivedBefore: 4_294_967_295, arrivedAfter: 1 },
   ])('rejects invalid or missing values', (payload) => {
     expect(() => parseGuestCountUpdate(payload)).toThrow()
   })

@@ -12,8 +12,10 @@ import { cn } from "@/lib/utils"
 import { ApiError } from "@/services/contracts"
 import { useCan } from "@/state/session"
 import {
+  draftGuestCountTotal,
   guestCountDraft,
   guestCountKeys,
+  guestCountTotal,
   parseGuestCountDraft,
   stepGuestCountValue,
   type GuestCountDraft,
@@ -53,6 +55,7 @@ const FIELDS: FieldMeta[] = [
   { key: "bookedTables", label: "Tổng bàn đặt", shortLabel: "Bàn đặt" },
   { key: "arrivedAfter", label: "Sau 21:30", shortLabel: "Sau 21:30" },
   { key: "bookedGuests", label: "Tổng khách đặt", shortLabel: "Khách đặt" },
+  // Yêu cầu 12/12/2026: tự cộng = Trước 21:30 + Sau 21:30.
   { key: "arrivedTotal", label: "Tổng đã tới", shortLabel: "Tổng đã tới", highlighted: true },
   { key: "returningGuests", label: "Đã từng đặt bàn (O)", shortLabel: "Từng đặt (O)", cardLabel: "Từng đặt (O)" },
   { key: "newGuests", label: "Chưa từng đặt bàn (N)", shortLabel: "Chưa đặt (N)", cardLabel: "Chưa đặt (N)" },
@@ -60,7 +63,7 @@ const FIELDS: FieldMeta[] = [
 
 const fieldOf = (key: keyof ReceptionGuestCountValues) => FIELDS.find((field) => field.key === key)!
 
-/** Ba ô Lễ tân gõ tay, theo thứ tự trong ô sửa. */
+/** Hai ô Lễ tân gõ tay, theo thứ tự trong ô sửa. Tổng đã tới tự cộng, không sửa được. */
 const EDIT_FIELDS = guestCountKeys.map(fieldOf) as (FieldMeta & { key: GuestCountKey })[]
 
 /**
@@ -141,6 +144,24 @@ function LiveRow({ live, size }: { live: ReceptionLiveCounts; size: "card" | "sh
   )
 }
 
+/** Tổng đã tới: chỉ đọc, luôn = Trước 21:30 + Sau 21:30 (yêu cầu 12/12/2026). */
+function TotalTile({ value }: { value: number }): ReactElement {
+  return (
+    <div
+      data-testid="guest-count-total"
+      className="col-span-2 flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5"
+    >
+      <span className="text-xs leading-snug">
+        <span className="block font-semibold text-tx-strong">Tổng đã tới</span>
+        <span className="block text-tx-2">Tự cộng: Trước 21:30 + Sau 21:30</span>
+      </span>
+      <span data-testid="guest-count-total-value" className="tnum text-2xl leading-tight font-bold text-tx-strong">
+        {value}
+      </span>
+    </div>
+  )
+}
+
 function StatCell({ field, value }: { field: FieldMeta; value: number }): ReactElement {
   return (
     // Ô N nằm ở cột phải, ngay dưới ô O (cột khách đặt).
@@ -205,7 +226,7 @@ export function GuestCountCard({
             window.requestAnimationFrame(() => collapseRef.current?.focus({ preventScroll: true }))
           }}
           aria-expanded={false}
-          aria-label={`Đếm khách, ${count.arrivedTotal} đã tới. Chạm để mở rộng`}
+          aria-label={`Đếm khách, ${guestCountTotal(count)} đã tới. Chạm để mở rộng`}
           data-testid="guest-count-toggle"
           className={cn(
             shell,
@@ -215,7 +236,7 @@ export function GuestCountCard({
           <Users className="size-3.5 shrink-0" aria-hidden />
           <span className="flex flex-col leading-[1.2]">
             <span className="font-semibold whitespace-nowrap">Đếm khách</span>
-            <span className="tnum font-bold whitespace-nowrap text-tx-2">{count.arrivedTotal} đã tới</span>
+            <span className="tnum font-bold whitespace-nowrap text-tx-2">{guestCountTotal(count)} đã tới</span>
           </span>
         </button>
       </div>
@@ -273,7 +294,11 @@ export function GuestCountCard({
       >
         <span className="sr-only">Đếm khách chi tiết. Chạm để mở bảng: </span>
         {FIELDS.map((field) => (
-          <StatCell key={field.key} field={field} value={count[field.key]} />
+          <StatCell
+            key={field.key}
+            field={field}
+            value={field.key === "arrivedTotal" ? guestCountTotal(count) : count[field.key]}
+          />
         ))}
       </button>
       <LiveRow live={count.live} size="card" />
@@ -320,6 +345,7 @@ export function GuestCountSheetPanel({
               </div>
             </div>
           ))}
+          <TotalTile value={guestCountTotal(count)} />
         </div>
         <div className="mt-3">
           <BookedRow count={count} />
@@ -425,9 +451,12 @@ export function GuestCountSheetPanel({
           )
         })}
       </div>
+      <div className="mt-2.5">
+        <TotalTile value={draft ? draftGuestCountTotal(draft) : guestCountTotal(count)} />
+      </div>
       {!valid ? (
         <p role="status" className="mt-2.5 text-xs font-medium text-destructive">
-          Nhập số nguyên không âm (≥ 0) cho cả 3 mục.
+          Nhập số nguyên không âm (≥ 0) cho cả 2 mục.
         </p>
       ) : null}
       <div className="mt-3">

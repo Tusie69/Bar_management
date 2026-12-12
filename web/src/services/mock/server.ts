@@ -488,7 +488,8 @@ export class MockGamApi implements GamApi, DemoControls {
         businessDate: input.businessDate,
         arrivedBefore: input.arrivedBefore,
         arrivedAfter: input.arrivedAfter,
-        arrivedTotal: input.arrivedTotal,
+        // Yêu cầu 12/12/2026: Tổng đã tới luôn = Trước 21:30 + Sau 21:30, không lấy số máy gửi lên.
+        arrivedTotal: input.arrivedBefore + input.arrivedAfter,
         ...this.bookingCounts(input.businessDate),
         version: current.version + 1,
         updatedAt: this.now,
