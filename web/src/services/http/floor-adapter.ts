@@ -8,10 +8,10 @@ import type {
   TableSessionView,
   WaiterVisitPhase,
 } from "@/domain/models"
+import { ZONES } from "@/domain/venue-layout"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { ApiError } from "../contracts"
 
-const zoneCodes = ["A", "B", "C", "BAR"] as const
 const sourceCodes = ["HOTLINE", "FANPAGE", "ZALO", "SHAREHOLDER", "STAFF", "SOCIAL", "OTHER"] as const
 const visitOrigins = ["RESERVATION", "WALK_IN", "WAITLIST"] as const
 
@@ -218,16 +218,24 @@ function validDate(value: Date, field: string): Date {
   return value
 }
 
-export function mapCatalog(payload: BackendCatalog, sources: BackendSource[]): Catalog {
+/**
+ * `knownZones`: mã khu có trên sơ đồ của cơ sở đang build (kế hoạch 3 cơ sở). Catalog
+ * mang khu ngoài sơ đồ nghĩa là bản web và API lệch cơ sở — báo lỗi rõ thay vì vẽ sai.
+ */
+export function mapCatalog(
+  payload: BackendCatalog,
+  sources: BackendSource[],
+  knownZones: readonly string[] = ZONES.map((zone) => zone.code),
+): Catalog {
   const zones = payload.zones.map((zone) => {
-    if (!includes(zoneCodes, zone.code)) {
+    if (!knownZones.includes(zone.code)) {
       contractError("UNSUPPORTED_ZONE_CODE", `Floor Map chưa hỗ trợ mã khu '${zone.code}'.`)
     }
     return { ...zone, code: zone.code }
   })
 
   const tables = payload.tables.map((table) => {
-    if (!includes(zoneCodes, table.zoneCode)) {
+    if (!knownZones.includes(table.zoneCode)) {
       contractError("UNSUPPORTED_ZONE_CODE", `Bàn ${table.code} thuộc mã khu chưa được hỗ trợ '${table.zoneCode}'.`)
     }
     if (table.x === null || table.y === null || table.width === null || table.height === null) {

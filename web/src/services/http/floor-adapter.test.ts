@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { ApiError } from "../contracts"
+import { getVenueLayout } from "@/domain/venue-layout"
 import { deriveAvailability } from "./canonical-adapter"
 import {
   mapCatalog,
@@ -301,6 +302,17 @@ describe("Phase 2A floor adapter", () => {
 
     expect(() => mapCatalog(payload, sources)).toThrowError(ApiError)
     expect(() => mapCatalog(payload, sources)).toThrowError(/thiếu vị trí hoặc kích thước/)
+  })
+
+  it("kế hoạch 3 cơ sở: nhận mã khu theo sơ đồ của cơ sở đang build, từ chối khu lạ", () => {
+    const mid9 = structuredClone(catalogPayload)
+    mid9.zones[0] = { ...mid9.zones[0]!, code: "V", name: "Khu V" }
+    mid9.tables = [{ ...mid9.tables[0]!, code: "V1", zoneCode: "V" }]
+    const mid9Zones = getVenueLayout(11).zones.map((zone) => zone.code)
+
+    expect(mapCatalog(mid9, sources, mid9Zones).tables[0]).toMatchObject({ code: "V1", zoneCode: "V" })
+    // Bản build cơ sở 1 nhận catalog MID9 (sai subdomain/API) thì báo lỗi rõ, không vẽ sai.
+    expect(() => mapCatalog(mid9, sources)).toThrowError(/chưa hỗ trợ mã khu 'V'/)
   })
 
   it("maps available, spare, reserved, occupied and out-of-service states from backend", () => {

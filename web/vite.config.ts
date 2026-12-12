@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import path from "node:path"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
@@ -14,6 +15,12 @@ export default defineConfig(({ command, mode }) => {
     }
     const venueId = Number(env.VITE_VENUE_ID ?? 1)
     if (!Number.isSafeInteger(venueId) || venueId <= 0) throw new Error("VITE_VENUE_ID phải là số nguyên dương.")
+    // Kế hoạch 3 cơ sở: id chưa có sơ đồ thì hỏng ngay lúc build, không đợi tới khi
+    // trình duyệt tải trang rồi mới trắng màn hình (`getVenueLayout` ném lỗi lúc chạy).
+    const layoutFile = path.resolve(import.meta.dirname, `src/domain/venue-layout/venue-${venueId}.ts`)
+    if (!existsSync(layoutFile)) {
+      throw new Error(`VITE_VENUE_ID=${venueId} chưa có sơ đồ bàn (src/domain/venue-layout/venue-${venueId}.ts).`)
+    }
     const appEnv = env.VITE_APP_ENV?.trim()
     if (appEnv && !["production", "dev", "local"].includes(appEnv)) {
       throw new Error("VITE_APP_ENV phải là production, dev hoặc local.")

@@ -17,6 +17,8 @@ import {
   WAITLIST_MARKER,
   WALL_BOUNDS,
   ZONES,
+  getVenueLayout,
+  venueLayout,
   type ZoneCode,
 } from "@/domain/venue-layout"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST, isPhoneLikeGuestName } from "./bar-guest-rows"
@@ -1793,8 +1795,21 @@ export function computeZoneBounds(tables: TableView[], zone: ZoneCode | "ALL", p
     maxY = Math.max(maxY, t.y + hh)
   }
 
-  // Include zone fixtures and labels
-  if (zone === "BAR") {
+  // Include zone fixtures and labels. Các toạ độ cứng dưới đây là của sơ đồ cơ sở 1; cơ sở
+  // khác (kế hoạch 3 cơ sở) chỉ bọc thêm khối quầy "BAR" của chính nó khi zoom khu Bar.
+  if (venueLayout !== getVenueLayout(1)) {
+    if (zone === "BAR") {
+      for (const f of FIXTURES) {
+        if (f.label !== "BAR") continue
+        for (const [px, py] of fixturePathPoints(f.d)) {
+          minX = Math.min(minX, px)
+          maxX = Math.max(maxX, px)
+          minY = Math.min(minY, py)
+          maxY = Math.max(maxY, py)
+        }
+      }
+    }
+  } else if (zone === "BAR") {
     minX = Math.min(minX, 396 - 0.6)
     maxX = Math.max(maxX, 552 + 0.6)
     minY = Math.min(minY, 404 - 0.6)

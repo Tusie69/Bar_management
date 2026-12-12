@@ -55,3 +55,21 @@ describe("sơ đồ màn Thanh toán của cơ sở mới", () => {
     expect(html).not.toContain("QUẦY BAR")
   })
 })
+
+describe("zoom theo khu ở cơ sở mới", () => {
+  test("khung khu Bar của MID9 bọc ghế bar MID9, không kéo theo toạ độ quầy cơ sở 1", async () => {
+    vi.stubEnv("VITE_VENUE_ID", "11")
+    vi.resetModules()
+    const { MockGamApi } = await import("@/services/mock/server")
+    const { computeZoneBounds } = await import("./floor-visual-rules")
+    const { FLOOR_W, FLOOR_H } = await import("@/domain/venue-layout")
+    const catalog = await new MockGamApi({ businessDayWorkerEnabled: false }).getCatalog()
+    const seats = catalog.tables.filter((t) => t.zoneCode === "BAR")
+    expect(seats).toHaveLength(10)
+    const bar = computeZoneBounds(catalog.tables, "BAR", 12)!
+    expect(bar.x + bar.w).toBeLessThanOrEqual(FLOOR_W + 12)
+    expect(bar.y + bar.h).toBeLessThanOrEqual(FLOOR_H + 12)
+    const seatTop = Math.min(...seats.map((s) => s.y - s.h / 2))
+    expect(bar.y).toBeGreaterThanOrEqual(seatTop - 12 - 60)
+  })
+})

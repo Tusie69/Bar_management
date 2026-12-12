@@ -21,6 +21,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { SOURCE_LABEL, type BookingSourceCode } from "@/domain/enums"
 import type { AllocationView, ReservationView, TableView } from "@/domain/models"
+import { zoneOptions } from "@/domain/venue-layout"
+import { timelineRows } from "./timeline-rows"
 import { validateBookingCheckInDate } from "@/domain/booking-rules"
 import { useAction } from "@/hooks/use-action"
 import { useDragScroll } from "@/hooks/use-drag-scroll"
@@ -542,12 +544,7 @@ function Timeline({
   const end = start + shiftSpanHours(shift) * MS.HOUR
   const x = (t: Date) => LABEL_W + ((Math.min(Math.max(t.getTime(), start), end) - start) / MS.HOUR) * hourW
   const width = LABEL_W + hours.length * hourW
-  const zones = ["A", "B", "C", "BAR"] as const
-  const rows = zones.flatMap((z) =>
-    tables
-      .filter((t) => t.zoneCode === z)
-      .sort((a, b) => (a.seqNo ?? 0) - (b.seqNo ?? 0) || a.code.localeCompare(b.code, "vi", { numeric: true })),
-  )
+  const rows = timelineRows(tables, zoneOptions().map((zone) => zone.code))
   const nowX = now.getTime() >= start && now.getTime() <= end ? x(now) : null
   const label = (t: TableView) => (t.kind === "BAR_SEAT" ? `Bar ${t.seqNo}` : t.code)
 
