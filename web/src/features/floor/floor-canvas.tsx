@@ -36,6 +36,7 @@ import {
   entrancePath,
   outerWallPath,
   stretchPlanY,
+  stretchRectPath,
   WALL_BOUNDS,
   ZONES,
   type ZoneCode,
@@ -1358,8 +1359,36 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
                 </text>
               </g>
             )
-          case "block":
-            return null
+          case "block": {
+            // Khối có nhãn của sơ đồ cơ sở mới (BAR, Bếp mở, Cửa). Cơ sở 1 không có khối nào.
+            if (!f.label || !f.labelAt) return null
+            // Giãn dọc cùng bàn ghế trên điện thoại cao, nếu không khối lệch khỏi chỗ của nó.
+            const { x, rotate } = f.labelAt
+            const y = stretchPlanY(f.labelAt.y, stretchY)
+            return (
+              <g key={f.id}>
+                <path
+                  d={stretchRectPath(f.d, stretchY)}
+                  fill="var(--floor-fixture)"
+                  stroke="var(--border-strong)"
+                  strokeWidth={0.8}
+                />
+                <text
+                  x={x}
+                  y={y}
+                  transform={rotate ? `rotate(${rotate} ${x} ${y})` : undefined}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize={8}
+                  fontWeight={700}
+                  letterSpacing={1}
+                  fill="var(--text-subtle)"
+                >
+                  {f.label}
+                </text>
+              </g>
+            )
+          }
           default:
             return null
         }

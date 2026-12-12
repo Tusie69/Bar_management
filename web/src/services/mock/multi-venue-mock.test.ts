@@ -1,4 +1,33 @@
-import { test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 
-// Bật ở Task 3 khi đã có layout cơ sở 11.
-test.todo("mock chạy được với layout không có khu A")
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.resetModules()
+})
+
+async function mockApiFor(venueId: number) {
+  vi.stubEnv("VITE_VENUE_ID", String(venueId))
+  vi.resetModules()
+  const { MockGamApi } = await import("@/services/mock/server")
+  return new MockGamApi({ businessDayWorkerEnabled: false })
+}
+
+describe("mock theo cơ sở", () => {
+  test("MID9: catalog có bàn V1 và ghế BAR01, không có A1", async () => {
+    const api = await mockApiFor(11)
+    const catalog = await api.getCatalog()
+    const codes = catalog.tables.map((t) => t.code)
+    expect(codes).toContain("V1")
+    expect(codes).toContain("BAR01")
+    expect(codes).not.toContain("A1")
+    await expect(api.getFloorState(new Date())).resolves.toBeTruthy()
+  })
+
+  test("Blank: catalog có DUNG và không có ghế bar", async () => {
+    const api = await mockApiFor(12)
+    const catalog = await api.getCatalog()
+    expect(catalog.tables.map((t) => t.code)).toContain("DUNG")
+    expect(catalog.tables.some((t) => t.kind === "BAR_SEAT")).toBe(false)
+    await expect(api.getFloorState(new Date())).resolves.toBeTruthy()
+  })
+})

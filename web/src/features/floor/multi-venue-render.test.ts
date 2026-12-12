@@ -1,0 +1,57 @@
+import { createElement } from "react"
+import { renderToString } from "react-dom/server"
+import { afterEach, describe, expect, test, vi } from "vitest"
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.resetModules()
+})
+
+async function renderFloorFor(venueId: number) {
+  vi.stubEnv("VITE_VENUE_ID", String(venueId))
+  vi.resetModules()
+  const { MockGamApi } = await import("@/services/mock/server")
+  const { FloorCanvas } = await import("./floor-canvas")
+  const catalog = await new MockGamApi({ businessDayWorkerEnabled: false }).getCatalog()
+  return renderToString(
+    createElement(FloorCanvas, {
+      tables: catalog.tables,
+      zones: catalog.zones,
+      mode: "live",
+      selectedIds: [],
+      zoneFocus: "ALL",
+      now: new Date("2026-12-12T13:00:00Z"),
+      onTableClick: () => {},
+      waitingCount: 2,
+      onOpenWaitlist: () => {},
+    }),
+  )
+}
+
+describe("sơ đồ lễ tân của cơ sở mới", () => {
+  test("MID9 vẽ bàn V1 và khối BAR", async () => {
+    const html = await renderFloorFor(11)
+    expect(html).toContain("Bàn V1")
+    expect(html).toContain(">BAR<")
+  })
+
+  test("Blank vẽ bàn S1, khối Bếp mở và Cửa", async () => {
+    const html = await renderFloorFor(12)
+    expect(html).toContain("Bàn S1")
+    expect(html).toContain(">Bếp mở<")
+    expect(html).toContain(">Cửa<")
+  })
+})
+
+describe("sơ đồ màn Thanh toán của cơ sở mới", () => {
+  test("Blank vẽ khối Bếp mở, không vẽ quầy bar kiểu cơ sở 1", async () => {
+    vi.stubEnv("VITE_VENUE_ID", "12")
+    vi.resetModules()
+    const { PaymentFloorMap } = await import("@/features/payment/payment-floor-map")
+    const html = renderToString(
+      createElement(PaymentFloorMap, { sessions: [], selectedId: null, onSelectSession: () => {}, onClearSelection: () => {} }),
+    )
+    expect(html).toContain("Bếp mở")
+    expect(html).not.toContain("QUẦY BAR")
+  })
+})

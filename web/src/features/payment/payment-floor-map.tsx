@@ -375,6 +375,31 @@ export function PaymentFloorMap({
                     </span>
                   </div>
                 ) : null}
+                {FIXTURES.filter((f) => f.kind === "block" && f.label).map((f) => {
+                  // Khối có nhãn của sơ đồ cơ sở mới (BAR, Bếp mở, Cửa): path chữ nhật "Mx y Hx2 Vy2 …".
+                  const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = [...f.d.matchAll(/-?\d+/g)].map((m) => Number(m[0]))
+                  const vertical = f.labelAt?.rotate !== undefined
+                  return (
+                    <div
+                      key={f.id}
+                      className="pointer-events-none absolute grid place-items-center bg-surface-3"
+                      style={{
+                        ...boxStyle({ x: x1, y: y1, w: x2 - x1, h: y2 - y1 }),
+                        border: "calc(1 * var(--u)) solid var(--border-strong)",
+                      }}
+                    >
+                      <span
+                        className="font-bold tracking-[0.12em] text-[var(--text-muted)]"
+                        style={{
+                          ...(vertical ? { writingMode: "vertical-rl", transform: "rotate(180deg)" } : {}),
+                          fontSize: "calc(7 * var(--u))",
+                        }}
+                      >
+                        {f.label}
+                      </span>
+                    </div>
+                  )
+                })}
                 {ZONES.map((z) =>
                   z.label ? (
                     <div

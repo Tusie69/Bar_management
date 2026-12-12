@@ -8,7 +8,7 @@
 import { foldVietnamese } from "@/lib/text"
 import { addDays, atBusinessTime, businessDateOf, MS, type BusinessDate } from "@/lib/time"
 import type { AllocationReleaseReason, BookingSourceCode, VisitOrigin } from "@/domain/enums"
-import { BAR_SEATS, BAR_SEAT_SIZE, COMBINATIONS, TABLES, ZONES, barSeatCode } from "@/domain/venue-layout"
+import { BAR_SEATS, BAR_SEAT_SIZE, COMBINATIONS, TABLES, ZONES, barSeatCode, venueLayout } from "@/domain/venue-layout"
 import type { ReservationRow, VisitRow, WaitlistEntryRow } from "@/domain/schema"
 import { emptyDb, allocId, ORG_ID, VENUE_ID, type MockDb, type MockUser } from "./db"
 
@@ -499,12 +499,14 @@ export function seedDb(now: Date): MockDb {
       const cid = origin === "WALK_IN" && rng() < 0.7 ? null : pickCustomer()
       let tables: number[]
       let guests: number
-      if (atBar) {
+      // Cơ sở không có ghế bar / bàn ghép thì rơi xuống nhánh bàn thường. Điều kiện phụ đặt SAU
+      // lời gọi rng() nên chuỗi ngẫu nhiên của cơ sở 1 không đổi.
+      if (atBar && barSeatIds.length > 0) {
         const n = 1 + Math.floor(rng() * 3)
         const start = Math.floor(rng() * (barSeatIds.length - n))
         tables = barSeatIds.slice(start, start + n)
         guests = n
-      } else if (rng() < 0.12) {
+      } else if (rng() < 0.12 && db.combinations.size > 0) {
         const combo = pick([...db.combinations.values()])
         tables = combo.members
         guests = 5 + Math.floor(rng() * 4)
@@ -620,6 +622,9 @@ export function seedDb(now: Date): MockDb {
       })
     }
   }
+
+  // Kịch bản "tối nay" bên dưới viết theo mã bàn của cơ sở 1. Cơ sở khác chỉ có lịch sử.
+  if (venueLayout.venueId !== 1) return db
 
   /* ---------- tonight ---------- */
   const T = (code: string) => tableId[code]

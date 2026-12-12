@@ -79,6 +79,14 @@ export function stretchPlanY(y: number, s = 1): number {
 }
 
 
+/** Giãn dọc một path chữ nhật "Mx1 y1 Hx2 Vy2 Hx1 Z" (khối có nhãn của sơ đồ mới) theo `s`. */
+export function stretchRectPath(d: string, s = 1): string {
+  if (s === 1) return d
+  return d.replace(/^M(-?[\d.]+) (-?[\d.]+) H(-?[\d.]+) V(-?[\d.]+) H(-?[\d.]+) Z$/, (_m, x1, y1, x2, y2, x3) =>
+    `M${x1} ${stretchPlanY(Number(y1), s)} H${x2} V${stretchPlanY(Number(y2), s)} H${x3} Z`,
+  )
+}
+
 export interface Rect {
   x: number
   y: number

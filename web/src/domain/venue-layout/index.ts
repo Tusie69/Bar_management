@@ -8,12 +8,16 @@
 import { runtimeConfig } from "@/config/runtime"
 import type { VenueLayout, ZoneCode } from "./types"
 import { barCounterPath, venue1 } from "./venue-1"
+import { venue11 } from "./venue-11"
+import { venue12 } from "./venue-12"
 
 export * from "./types"
 export { barCounterPath }
 
 const LAYOUTS: Record<number, VenueLayout> = {
   1: venue1,
+  11: venue11,
+  12: venue12,
 }
 
 export function getVenueLayout(venueId: number): VenueLayout {

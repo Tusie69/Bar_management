@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { type VenueLayout, getVenueLayout, zoneOptions } from "@/domain/venue-layout"
+import { type VenueLayout, getVenueLayout, stretchRectPath, zoneOptions } from "@/domain/venue-layout"
 
 describe("zoneOptions", () => {
   test("venue 1 giữ đúng thứ tự và nhãn cũ", () => {
@@ -26,5 +26,14 @@ describe("zoneOptions", () => {
       ],
     }
     expect(zoneOptions(layout).map((o) => o.code)).toEqual(["V", "D"])
+  })
+})
+
+describe("stretchRectPath", () => {
+  test("giãn dọc khối chữ nhật quanh mép tường trên, không đổi chiều ngang", () => {
+    expect(stretchRectPath("M10 102 H20 V202 H10 Z", 2)).toBe("M10 202 H20 V402 H10 Z")
+  })
+  test("s = 1 giữ nguyên", () => {
+    expect(stretchRectPath("M10 102 H20 V202 H10 Z", 1)).toBe("M10 102 H20 V202 H10 Z")
   })
 })
