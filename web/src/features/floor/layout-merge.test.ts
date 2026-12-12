@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 vi.mock("@/services", () => ({ api: { mode: "http" }, clock: { now: () => new Date("2026-11-09T12:00:00Z") } }))
-import { layoutSelection } from "./layout-merge"
+import { layoutSelection, togglePickGroup } from "./layout-merge"
 import type { FloorModel } from "./use-floor-model"
 
 const model = {
@@ -35,5 +35,48 @@ describe("P1 merge eligibility on HTTP", () => {
       claim: { kind: "waitlist_hold", reservationId: 9, tableIds: [1] },
     } as never)
     expect(layoutSelection(m, [1, 2]).reason).toContain("Bàn chờ")
+  })
+})
+
+describe("12/12/2026 — Đổi bàn: chạm một bàn chọn cả nhóm", () => {
+  const all = () => true
+  const group = [16, 17]
+
+  it("chạm một bàn trong nhóm thì chọn cả nhóm; chạm lại thì bỏ cả nhóm", () => {
+    const picked = togglePickGroup({ selection: [], tappedId: 17, members: group, canAdd: all })
+    expect(picked).toEqual({ selection: [16, 17], skipped: [] })
+    expect(togglePickGroup({ selection: picked.selection, tappedId: 16, members: group, canAdd: all })).toEqual({
+      selection: [],
+      skipped: [],
+    })
+  })
+
+  it("bàn lẻ vẫn chọn từng bàn và cộng thêm vào lựa chọn đang có", () => {
+    expect(togglePickGroup({ selection: [16, 17], tappedId: 5, members: [5], canAdd: all }).selection).toEqual([
+      16, 17, 5,
+    ])
+    expect(togglePickGroup({ selection: [16, 17, 5], tappedId: 5, members: [5], canAdd: all }).selection).toEqual([
+      16, 17,
+    ])
+  })
+
+  it("nhóm có bàn không trống: không tự chọn nửa nhóm, chỉ chọn bàn được chạm và báo bàn bị bỏ qua", () => {
+    expect(togglePickGroup({ selection: [], tappedId: 16, members: [16, 17, 18], canAdd: (id) => id !== 18 })).toEqual({
+      selection: [16],
+      skipped: [18],
+    })
+  })
+
+  it("nhóm mới chọn một phần: chạm bàn đã chọn bỏ đúng bàn đó, chạm bàn chưa chọn thêm phần còn lại", () => {
+    expect(togglePickGroup({ selection: [16], tappedId: 16, members: [16, 17, 18], canAdd: all }).selection).toEqual([])
+    expect(togglePickGroup({ selection: [16], tappedId: 17, members: [16, 17, 18], canAdd: all }).selection).toEqual([
+      16, 17, 18,
+    ])
+  })
+
+  it("chế độ chọn đúng một bàn giữ như cũ", () => {
+    expect(
+      togglePickGroup({ selection: [], tappedId: 16, members: group, canAdd: all, single: true }).selection,
+    ).toEqual([16])
   })
 })

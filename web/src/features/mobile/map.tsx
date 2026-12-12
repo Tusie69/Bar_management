@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react"
 import { AlertTriangle, Menu, MessageSquareText, Search, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { toast } from "sonner"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,7 +34,13 @@ import { useReceptionSearch } from "@/hooks/use-reception-search"
 import { FloorCanvas } from "../floor/floor-canvas"
 import { SpareButton } from "../floor/spare-button"
 import { LayoutActions, LayoutMergeControls } from "../floor/layout-merge-controls"
-import { clusterMembersForDisplay, independentLayoutEnabled, toggleLayoutTable } from "../floor/layout-merge"
+import {
+  clusterMembersForDisplay,
+  independentLayoutEnabled,
+  layoutMembers,
+  toggleLayoutTable,
+  togglePickGroup,
+} from "../floor/layout-merge"
 import { GuestCountCard } from "../floor/guest-count-card"
 import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
@@ -80,7 +87,7 @@ export function MapScreen({
   onSelect,
   pick,
   pickSel,
-  onPickToggle,
+  onPickSelectionChange,
   onPickCancel,
   onPickConfirm,
   pickBusy,
@@ -90,7 +97,8 @@ export function MapScreen({
   onSelect: (id: number | null) => void
   pick: TablePick | null
   pickSel: number[]
-  onPickToggle: (id: number) => void
+  /** 12/12/2026: chạm một bàn chọn cả nhóm (togglePickGroup), nên trả cả danh sách đã chọn mới. */
+  onPickSelectionChange: (selection: number[]) => void
   onPickCancel: () => void
   onPickConfirm: () => void
   pickBusy: boolean
@@ -158,6 +166,23 @@ export function MapScreen({
     for (const id of pick.exclude ?? []) ids.delete(id)
     return ids
   }, [pick, isAssignPick, pickSnapshot, m.model.freeIds])
+
+  const onPickTap = (id: number) => {
+    if (!pick) return
+    const { selection, skipped } = togglePickGroup({
+      selection: pickSel,
+      tappedId: id,
+      members: layoutMembers(m.model, id),
+      canAdd: (memberId) => !pickable || pickable.has(memberId),
+      single: !pick.multi,
+    })
+    onPickSelectionChange(selection)
+    if (skipped.length) {
+      toast.info(
+        `Chỉ chọn ${m.model.label(id)}: ${skipped.map((i) => m.model.label(i)).join(", ")} trong nhóm không trống`,
+      )
+    }
+  }
 
   const [draftOverlayEl, draftOverlayRef] = useStableNodeRef<HTMLDivElement>()
   const [draftContentEl, draftContentRef] = useStableNodeRef<HTMLElement>()
@@ -533,7 +558,7 @@ export function MapScreen({
                   : draft
                     ? d.onTableClick(id)
                     : pick
-                      ? onPickToggle(id)
+                      ? onPickTap(id)
                       : onSelect(id)
               }
               onBlockedTableClick={draft ? d.onTableClick : undefined}

@@ -23,7 +23,7 @@ import { INITIAL_BOTTOM_PANEL_STATE, nextBottomPanelState } from "./bottom-panel
 import { FloorCanvas } from "./floor-canvas"
 import { SESSION_NUMBERS } from "./floor-visual-rules"
 import { LayoutMergeControls } from "./layout-merge-controls"
-import { independentLayoutEnabled, toggleLayoutTable } from "./layout-merge"
+import { independentLayoutEnabled, layoutMembers, toggleLayoutTable, togglePickGroup } from "./layout-merge"
 import { StatusLegend } from "./status-legend"
 import { FloorTimeline } from "./floor-timeline"
 import { FloorToolbar, TimeField } from "./floor-toolbar"
@@ -188,7 +188,20 @@ export function FloorPage() {
       if (pickable && !pickable.has(id) && !ui.pickSelection.includes(id)) {
         return toast.info(`${model.label(id)}: không khả dụng vào giờ đã chọn`)
       }
-      return ui.togglePick(id)
+      const { selection, skipped } = togglePickGroup({
+        selection: ui.pickSelection,
+        tappedId: id,
+        members: layoutMembers(model, id),
+        canAdd: (memberId) => !pickable || pickable.has(memberId),
+        single: !ui.pick.multi,
+      })
+      useUi.setState({ pickSelection: selection })
+      if (skipped.length) {
+        toast.info(
+          `Chỉ chọn ${model.label(id)}: ${skipped.map((i) => model.label(i)).join(", ")} trong nhóm không trống`,
+        )
+      }
+      return
     }
     if (!live) {
       const status = availMap.get(id)?.status

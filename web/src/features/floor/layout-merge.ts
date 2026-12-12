@@ -53,6 +53,41 @@ export function startLayoutMerge(model: FloorModel, tableId?: number) {
   })
 }
 
+/**
+ * 12/12/2026: chạm một bàn khi đang chọn bàn đích (Đổi bàn, xếp bàn cho booking/đơn chờ/walk-in)
+ * thì chọn CẢ nhóm bàn chứa nó, giống màn đặt bàn mới. Trước đây chỉ bật/tắt đúng bàn được chạm,
+ * nên Lễ tân phải chạm đủ từng bàn trong nhóm; quên một bàn là khách bị tách khỏi nhóm.
+ *
+ * - Cả nhóm đã được chọn: chạm bàn nào trong nhóm cũng bỏ chọn cả nhóm.
+ * - Bàn được chạm đang được chọn (nhóm mới chọn một phần): chỉ bỏ bàn đó.
+ * - Còn lại: thêm cả nhóm. Nếu có bàn trong nhóm không chọn được (đang bận, là bàn cũ của khách…)
+ *   thì KHÔNG tự chọn nửa nhóm: chỉ thêm bàn được chạm và trả các bàn bị bỏ qua để báo Lễ tân.
+ * - `single` (chọn đúng một bàn): giữ như cũ, không mở rộng theo nhóm.
+ */
+export function togglePickGroup({
+  selection,
+  tappedId,
+  members,
+  canAdd,
+  single = false,
+}: {
+  selection: number[]
+  tappedId: number
+  members: number[]
+  canAdd: (id: number) => boolean
+  single?: boolean
+}): { selection: number[]; skipped: number[] } {
+  if (single) return { selection: selection[0] === tappedId ? [] : [tappedId], skipped: [] }
+  const group = members.length > 1 && members.includes(tappedId) ? members : [tappedId]
+  if (group.every((id) => selection.includes(id))) {
+    return { selection: selection.filter((id) => !group.includes(id)), skipped: [] }
+  }
+  if (selection.includes(tappedId)) return { selection: selection.filter((id) => id !== tappedId), skipped: [] }
+  const skipped = group.filter((id) => id !== tappedId && !selection.includes(id) && !canAdd(id))
+  const added = skipped.length ? [tappedId] : group
+  return { selection: [...new Set([...selection, ...added])], skipped }
+}
+
 export function toggleLayoutTable(model: FloorModel, id: number) {
   const selection = useUi.getState().pickSelection
   const members = layoutMembers(model, id)
