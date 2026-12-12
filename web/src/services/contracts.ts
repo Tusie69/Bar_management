@@ -429,6 +429,14 @@ export interface AddTableGroupMembersInput {
   idempotencyKey?: string
 }
 
+/** 13/12/2026: bỏ riêng bàn khỏi cụm trống; còn dưới hai bàn thì cụm giải tán. */
+export interface RemoveTableGroupMembersInput {
+  groupId: number
+  version: number
+  tableIds: number[]
+  idempotencyKey?: string
+}
+
 export interface AddWaitlistInput {
   kind: WaitlistKind
   businessDate?: BusinessDate
@@ -688,6 +696,8 @@ export interface GamApi {
   splitGroup(input: SplitInput): Promise<MutationResult>
   /** Tách bàn: ends a layout cluster and returns every member to a single table. */
   dissolveTableGroup(input: DissolveTableGroupInput): Promise<MutationResult>
+  /** Bỏ riêng các bàn này khỏi cụm trống, cụm còn lại giữ ký hiệu (còn dưới 2 bàn thì giải tán). */
+  removeTableGroupMembers(input: RemoveTableGroupMembersInput): Promise<MutationResult>
   endVisit(visitId: number, version: number): Promise<MutationResult>
   markPaid(visitId: number, version: number): Promise<MutationResult>
   setTableStatus(

@@ -132,6 +132,32 @@ describe("Tu contract mock preview", () => {
     await api.splitGroup({ groupId: group.id, version: group.version!, mode: "ALL_TO_SINGLE" })
     expect((await api.getFloorState(clock.now())).groups.find((g) => g.id === group.id)).toBeUndefined()
   })
+  it("13/12/2026: removes one table from an idle cluster, keeps the cluster, dissolves below two", async () => {
+    await api.createTableGroup({ tableIds: ids(["C1", "C2", "C4"]), name: "Bỏ bớt" })
+    let group = (await api.getFloorState(clock.now())).groups.find((g) => g.name === "Bỏ bớt")!
+    await api.removeTableGroupMembers({ groupId: group.id, version: group.version!, tableIds: ids(["C4"]) })
+    const after = (await api.getFloorState(clock.now())).groups.find((g) => g.id === group.id)!
+    expect(after.tableIds).toEqual(ids(["C1", "C2"]))
+    expect(after.symbolNo).toBe(group.symbolNo)
+    expect(after.version).toBe(group.version! + 1)
+    await expect(
+      api.removeTableGroupMembers({ groupId: group.id, version: group.version!, tableIds: ids(["C2"]) }),
+    ).rejects.toMatchObject({ code: "TABLE_GROUP_VERSION_CONFLICT" })
+    await expect(
+      api.removeTableGroupMembers({ groupId: group.id, version: after.version!, tableIds: ids(["C5"]) }),
+    ).rejects.toMatchObject({ code: "TABLE_NOT_IN_GROUP" })
+    group = after
+    await api.removeTableGroupMembers({ groupId: group.id, version: group.version!, tableIds: ids(["C2"]) })
+    expect((await api.getFloorState(clock.now())).groups.find((g) => g.id === group.id)).toBeUndefined()
+  })
+  it("13/12/2026: refuses to remove a table from a cluster with a guest", async () => {
+    await api.createTableGroup({ tableIds: ids(["C1", "C2", "C4"]) })
+    const group = (await api.getFloorState(clock.now())).groups.find((g) => g.tableIds.includes(ids(["C1"])[0]))!
+    await api.seatWalkIn({ tableIds: [ids(["C1"])[0]], guestCount: 4 })
+    await expect(
+      api.removeTableGroupMembers({ groupId: group.id, version: group.version!, tableIds: ids(["C4"]) }),
+    ).rejects.toMatchObject({ code: "TABLE_GROUP_IN_USE" })
+  })
   it.each(["booking", "assignment", "check-in", "walk-in", "move"])(
     "expands a single group member for %s without accepting a group version",
     async (operation) => {
@@ -231,6 +257,9 @@ describe("Tu contract mock preview", () => {
     ).rejects.toMatchObject(denied)
     await expect(
       api.splitGroup({ groupId: group.id, version: group.version!, mode: "ALL_TO_SINGLE" }),
+    ).rejects.toMatchObject(denied)
+    await expect(
+      api.removeTableGroupMembers({ groupId: group.id, version: group.version!, tableIds: ids(["C1"]) }),
     ).rejects.toMatchObject(denied)
   })
   it("counts seated visits once per day and group, including the current visit and retaining checkout", async () => {

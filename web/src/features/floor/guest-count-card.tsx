@@ -21,6 +21,7 @@ import {
   type GuestCountDraft,
   type GuestCountKey,
 } from "./guest-count-values"
+import { useGuestCountStep } from "./use-guest-count-step"
 
 const emptyCount = (businessDate: BusinessDate): ReceptionGuestCount => ({
   businessDate,
@@ -210,6 +211,8 @@ function writeWideExpanded(next: boolean) {
   }
 }
 
+const CARD_DOUBLE_TAP_MS = 250
+
 export function GuestCountCard({
   businessDate,
   onOpen,
@@ -238,12 +241,81 @@ export function GuestCountCard({
   const collapseRef = useRef<HTMLButtonElement>(null)
   const expanded = isWide ? wideExpanded : phoneExpanded
   const setExpanded = isWide ? setWideExpanded : setPhoneExpanded
-  const count = query.data ?? emptyCount(businessDate)
+  const serverCount = query.data ?? emptyCount(businessDate)
+  const quick = useGuestCountStep(businessDate)
+  const count = { ...serverCount, ...quick.shown(serverCount) }
   const shell = "rounded-xl border border-border bg-surface-1 shadow-xs"
+  // 13/12/2026: nút + − ngay trên sơ đồ, cộng vào Trước/Sau 21:30 theo giờ thật lúc bấm.
+  const stepButtons = (pos: "before" | "after") =>
+    canEdit && query.data ? (
+      pos === "before" ? (
+        <button
+          type="button"
+          onClick={() => quick.step(-1)}
+          disabled={guestCountTotal(count) === 0}
+          aria-label="Bớt 1 khách đã tới"
+          data-testid="guest-count-minus"
+          className={cn(
+            shell,
+            "gm-press grid min-h-[44px] min-w-[44px] place-items-center text-tx-strong disabled:opacity-40",
+          )}
+        >
+          <Minus className="size-4" aria-hidden />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => quick.step(1)}
+          aria-label="Thêm 1 khách đã tới"
+          data-testid="guest-count-plus"
+          className={cn(shell, "gm-press grid min-h-[44px] min-w-[44px] place-items-center text-tx-strong")}
+        >
+          <Plus className="size-4" aria-hidden />
+        </button>
+      )
+    ) : null
+  // 13/12/2026: chạm đúp vào thẻ đang mở để thu gọn. Chạm một lần vẫn mở bảng chi tiết, nhưng chờ
+  // 250 ms để biết có chạm lần hai hay không.
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const collapse = () => {
+    setExpanded(false)
+    window.requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }))
+  }
+  const onCardTap = () => {
+    if (openTimer.current) {
+      clearTimeout(openTimer.current)
+      openTimer.current = null
+      collapse()
+      return
+    }
+    openTimer.current = setTimeout(() => {
+      openTimer.current = null
+      onOpen?.()
+    }, CARD_DOUBLE_TAP_MS)
+  }
+
+  // Feedback 13/12/2026: thẻ đang mở thì bấm bất kì chỗ nào ngoài thẻ (và ngoài nút + −) cũng thu
+  // gọn. Nghe ở pha capture để sơ đồ bàn có chặn sự kiện cũng vẫn bắt được.
+  const expandedRef = useRef<HTMLDivElement>(null)
+  const collapseOnOutside = useRef(setExpanded)
+  useEffect(() => {
+    collapseOnOutside.current = setExpanded
+  })
+  useEffect(() => {
+    if (!expanded) return
+    const onPointerDown = (event: PointerEvent) => {
+      const root = expandedRef.current
+      if (!root || !(event.target instanceof Node) || root.contains(event.target)) return
+      collapseOnOutside.current(false)
+    }
+    document.addEventListener("pointerdown", onPointerDown, true)
+    return () => document.removeEventListener("pointerdown", onPointerDown, true)
+  }, [expanded])
 
   if (!expanded) {
     return (
-      <div data-testid="guest-count-card" className={cn(className)}>
+      <div data-testid="guest-count-card" className={cn("flex items-center gap-1.5", className)}>
+        {stepButtons("before")}
         <button
           ref={toggleRef}
           type="button"
@@ -256,76 +328,85 @@ export function GuestCountCard({
           data-testid="guest-count-toggle"
           className={cn(
             shell,
-            "gm-press inline-flex min-h-[44px] items-center gap-1.5 px-2.5 py-1 text-left text-xs text-tx-strong",
+            // 13/12/2026: thu gọn chỉ còn icon + số khách đã tới; chữ nằm trong aria-label.
+            "gm-press inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 px-2.5 py-1 text-sm text-tx-strong",
+            "animate-in duration-150 fade-in motion-reduce:animate-none",
           )}
         >
-          <Users className="size-3.5 shrink-0" aria-hidden />
-          <span className="flex flex-col leading-[1.2]">
-            <span className="font-semibold whitespace-nowrap">Đếm khách</span>
-            <span className="tnum font-bold whitespace-nowrap text-tx-2">{guestCountTotal(count)} đã tới</span>
-          </span>
+          <Users className="size-4 shrink-0" aria-hidden />
+          <span className="tnum font-bold whitespace-nowrap">{guestCountTotal(count)}</span>
         </button>
+        {stepButtons("after")}
       </div>
     )
   }
 
   return (
-    <div
-      data-testid="guest-count-card"
-      className={cn(
-        shell,
-        "flex w-[268px] max-w-[calc(100vw-16px)] flex-col gap-1 px-2.5 py-1.5 text-left md:w-[296px] md:px-3 md:py-2",
-        className,
-      )}
-    >
-      <div className="flex items-center justify-between gap-1">
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <Users className="size-3.5 shrink-0" aria-hidden />
-          <span className="text-xs leading-tight font-bold whitespace-nowrap text-tx-strong">Đếm khách</span>
-        </span>
-        <div className="flex items-center gap-1">
-          {canEdit ? (
-            <button
-              type="button"
-              onClick={onEdit ?? onOpen}
-              aria-label="Sửa bộ đếm khách"
-              title="Sửa"
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold text-tx-2 transition-colors hover:bg-surface-2 hover:text-tx-strong focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none active:scale-95"
-            >
-              <Pencil className="size-3" aria-hidden />
-              Sửa
-            </button>
-          ) : null}
-          <button
-            ref={collapseRef}
-            type="button"
-            onClick={() => {
-              setExpanded(false)
-              window.requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }))
-            }}
-            aria-label="Thu gọn đếm khách"
-            data-testid="guest-count-collapse"
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-tx-2 transition-colors hover:bg-surface-2 hover:text-tx-strong focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none active:scale-95"
-          >
-            <ChevronUp className="size-4" aria-hidden />
-          </button>
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="grid min-h-[44px] grid-cols-2 gap-x-2.5 gap-y-1 text-left active:scale-[0.98] md:gap-x-3"
+    <div ref={expandedRef} className={cn("flex items-start gap-1.5", className)}>
+      <div
+        data-testid="guest-count-card"
+        className={cn(
+          shell,
+          "flex w-[268px] max-w-[calc(100vw-16px)] flex-col gap-1 px-2.5 py-1.5 text-left md:w-[296px] md:px-3 md:py-2",
+          // Mở ra mượt từ góc nút thu gọn (13/12/2026).
+          "origin-top-left animate-in duration-200 ease-out zoom-in-90 fade-in slide-in-from-top-1 motion-reduce:animate-none",
+        )}
       >
-        <span className="sr-only">Đếm khách chi tiết. Chạm để mở bảng: </span>
-        {FIELDS.map((field) => (
-          <StatCell
-            key={field.key}
-            field={field}
-            value={field.key === "arrivedTotal" ? guestCountTotal(count) : count[field.key]}
-          />
-        ))}
-      </button>
-      <LiveRow live={count.live} size="card" />
+        <div className="flex items-center justify-between gap-1">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <Users className="size-3.5 shrink-0" aria-hidden />
+            <span className="text-xs leading-tight font-bold whitespace-nowrap text-tx-strong">Đếm khách</span>
+          </span>
+          <div className="flex items-center gap-1">
+            {canEdit ? (
+              <button
+                type="button"
+                onClick={onEdit ?? onOpen}
+                aria-label="Sửa bộ đếm khách"
+                title="Sửa"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold text-tx-2 transition-colors hover:bg-surface-2 hover:text-tx-strong focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none active:scale-95"
+              >
+                <Pencil className="size-3" aria-hidden />
+                Sửa
+              </button>
+            ) : null}
+            <button
+              ref={collapseRef}
+              type="button"
+              onClick={() => {
+                setExpanded(false)
+                window.requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }))
+              }}
+              aria-label="Thu gọn đếm khách"
+              data-testid="guest-count-collapse"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-tx-2 transition-colors hover:bg-surface-2 hover:text-tx-strong focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none active:scale-95"
+            >
+              <ChevronUp className="size-4" aria-hidden />
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onCardTap}
+          title="Chạm để mở bảng, chạm đúp để thu gọn"
+          className="grid min-h-[44px] grid-cols-2 gap-x-2.5 gap-y-1 text-left active:scale-[0.98] md:gap-x-3"
+        >
+          <span className="sr-only">Đếm khách chi tiết. Chạm để mở bảng: </span>
+          {FIELDS.map((field) => (
+            <StatCell
+              key={field.key}
+              field={field}
+              value={field.key === "arrivedTotal" ? guestCountTotal(count) : count[field.key]}
+            />
+          ))}
+        </button>
+        <LiveRow live={count.live} size="card" />
+      </div>
+      {/* Thẻ mở rộng đã kín bề ngang: + − đứng thành cột ngay bên phải thẻ. */}
+      <div className="flex flex-col gap-1.5">
+        {stepButtons("after")}
+        {stepButtons("before")}
+      </div>
     </div>
   )
 }

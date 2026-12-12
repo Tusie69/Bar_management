@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest"
+import type { ClaimView } from "@/domain/models"
+import { DOUBLE_TAP_MS, isDoubleTap, planDoubleTap, resolveTableTap } from "./table-gestures"
+import type { FloorModel } from "./use-floor-model"
+
+const claim = (over: Partial<ClaimView>): ClaimView =>
+  ({
+    kind: "reservation",
+    visitId: null,
+    reservationId: null,
+    waitlistEntryId: null,
+    tableIds: [],
+    partySize: 2,
+    version: 1,
+    displayName: "Nam",
+    ...over,
+  }) as ClaimView
+
+/** B4 booking hôm nay, B6 booking giữ từ Bàn chờ, A2 đang ngồi, B5 trống. */
+function model(businessDate = "2026-12-13") {
+  const claims = new Map<number, ClaimView>([
+    [4, claim({ reservationId: 1, tableIds: [4] })],
+    [6, claim({ reservationId: 2, waitlistEntryId: 7, tableIds: [6] })],
+    [2, claim({ kind: "visit", visitId: 9, reservationId: 3, tableIds: [2] })],
+  ])
+  const ids = [2, 4, 5, 6]
+  return {
+    states: new Map(ids.map((id) => [id, { tableId: id, claim: claims.get(id) ?? null }])),
+    freeIds: new Set(ids.filter((id) => !claims.has(id))),
+    floor: { businessDate, groups: [] },
+  } as unknown as FloorModel
+}
+
+const TODAY = "2026-12-13" as never
+const none = new Set<number>()
+
+describe("13/12/2026 — chạm đúp trên sơ đồ", () => {
+  it("hai lần chạm cùng bàn trong 300 ms là chạm đúp", () => {
+    expect(DOUBLE_TAP_MS).toBe(300)
+    expect(isDoubleTap(null, 3, 1000)).toBe(false)
+    expect(isDoubleTap({ id: 3, at: 1000 }, 3, 1300)).toBe(true)
+    expect(isDoubleTap({ id: 3, at: 1000 }, 3, 1301)).toBe(false)
+    expect(isDoubleTap({ id: 3, at: 1000 }, 4, 1100)).toBe(false)
+  })
+
+  it("bàn trống: bật chế độ Ghép", () => {
+    expect(planDoubleTap(model(), 5, TODAY, none)).toEqual({ kind: "merge", tableId: 5 })
+  })
+
+  it("booking hôm nay: check-in", () => {
+    expect(planDoubleTap(model(), 4, TODAY, none)).toMatchObject({ kind: "checkin", claim: { reservationId: 1 } })
+  })
+
+  it("booking ngày khác: báo chỉ check-in được hôm nay", () => {
+    expect(planDoubleTap(model("2026-12-14"), 4, TODAY, none)).toEqual({
+      kind: "blocked",
+      message: "Chỉ check-in được đặt bàn của hôm nay.",
+    })
+  })
+
+  it("booking giữ từ Bàn chờ, khách đang ngồi, bàn đang chờ gửi check-in: không làm gì", () => {
+    expect(planDoubleTap(model(), 6, TODAY, none)).toEqual({ kind: "none" })
+    expect(planDoubleTap(model(), 2, TODAY, none)).toEqual({ kind: "none" })
+    expect(planDoubleTap(model(), 4, TODAY, new Set([4]))).toEqual({ kind: "none" })
+  })
+})
+
+describe("13/12/2026 — canvas phân biệt chạm thường và chạm đúp", () => {
+  it("chạm đầu là chạm thường; chạm lại cùng bàn trong 300 ms là chạm đúp và xoá mốc", () => {
+    const first = resolveTableTap(null, 3, 1000, true)
+    expect(first).toEqual({ action: "click", last: { id: 3, at: 1000 } })
+    expect(resolveTableTap(first.last, 3, 1200, true)).toEqual({ action: "double", last: null })
+  })
+
+  it("quá 300 ms hoặc khác bàn: chạm thường", () => {
+    expect(resolveTableTap({ id: 3, at: 1000 }, 3, 1400, true).action).toBe("click")
+    expect(resolveTableTap({ id: 3, at: 1000 }, 4, 1100, true)).toEqual({ action: "click", last: { id: 4, at: 1100 } })
+  })
+
+  it("màn không nhận chạm đúp: luôn là chạm thường", () => {
+    expect(resolveTableTap({ id: 3, at: 1000 }, 3, 1100, false).action).toBe("click")
+  })
+})

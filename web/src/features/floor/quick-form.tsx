@@ -7,13 +7,15 @@ import { guestCount, guestError, guestValueFrom, type GuestValue } from "@/domai
  * waitlist entry; walk-in with tables -> seatWalkIn; walk-in without tables -> WALK_IN waitlist.
  * The backend stays the final check against double booking (one active allocation per table per business date).
  */
-import { AlertCircle, AlertTriangle, Check, ChevronDown, LoaderCircle, MousePointerClick, X } from "lucide-react"
+import { AlertCircle, Check, LoaderCircle, MousePointerClick, X } from "lucide-react"
 import { useRef, useState, type KeyboardEvent } from "react"
 import {
-  BookingTimePicker,
+  BookingTimeStrip,
   GuestPicker,
   IconPicker,
-  SourcePicker,
+  MAIN_SOURCE_BUTTONS,
+  SOCIAL_PLATFORMS,
+  handleSourceChange,
   HonorificPicker,
   honorificSupported,
   iconKeysSupported,
@@ -40,17 +42,18 @@ import { bookingInstant, validateBookingTime } from "@/domain/booking-rules"
 import { type BookingClassification, type BookingSourceCode, type WaitlistChannel } from "@/domain/enums"
 import type { AvailabilityResult, FloorGroup, SessionNo } from "@/domain/models"
 import { useAction } from "@/hooks/use-action"
-import { useBusinessShift, useNow, useVenueSettings } from "@/hooks/use-data"
+import { useNow } from "@/hooks/use-data"
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
+import { bookingExportLine } from "@/domain/booking-export-line"
 import { NOTE_PHONE_ERROR, isPlausibleVnPhone, noteHasPhoneNumber } from "@/lib/text"
-import { addDays, businessDateOf, fmtBusinessDate, fmtDayMonth, fmtTime, MS, shiftHour } from "@/lib/time"
+import { fmtDayMonth, fmtTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
 import { useSession } from "@/state/session"
 import { useUi, type QuickDraft } from "@/state/ui"
 import type { TableView } from "@/domain/models"
 import { sessionChoices } from "./floor-visual-rules"
-import { capacityWarningText, selectedTablesCapacity } from "./reception-rules"
+import { selectedTablesCapacity } from "./reception-rules"
 import { findVisibleFloorCreateControl, resolveLeaveConfirmFocusTarget } from "./quick-form-focus"
 import type { FloorModel } from "./use-floor-model"
 
@@ -158,6 +161,8 @@ const chip = (on: boolean) =>
   )
 // 16px on phones stops iOS focus zoom.
 const inputCls = "h-11 text-base md:text-sm"
+const selectCls =
+  "h-10 w-full min-w-0 rounded-md border border-input bg-surface-1 px-2.5 text-base font-medium shadow-xs outline-none focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/20 aria-[invalid=true]:border-st-noshow md:text-sm"
 
 function FieldError({ children }: { children?: string }) {
   return children ? (
@@ -199,10 +204,6 @@ export function QuickForm({
   const ui = useUi()
   const draft = draftProp ?? ui.draft!
   const now = useNow(30_000)
-  // TU-38: mốc cắt ca lấy từ cấu hình địa điểm, không mặc định 05:00.
-  const shiftCutoff = shiftHour(useBusinessShift().cutoffLocal)
-  const quickTimes = useVenueSettings().data?.quickTimes ?? []
-  const today = businessDateOf(now, shiftCutoff)
   const receptionist = useSession((s) => s.user.role === "RECEPTIONIST")
   const { run, pending } = useAction()
   const [phone, setPhone] = useState("")
@@ -213,8 +214,6 @@ export function QuickForm({
   const [classification, setClassification] = useState<BookingClassification>("UNCLASSIFIED")
   const [isBirthday, setIsBirthday] = useState(false)
   const [iconKeys, setIconKeys] = useState<string[]>([])
-  /** Phone only: the seven date chips stay folded until the night changes. */
-  const [dateOpen, setDateOpen] = useState(false)
   const [honorific, setHonorific] = useState<Honorific | null>(null)
   const [tried, setTried] = useState(false)
   const [guest, setGuest] = useState<GuestValue>(() => guestValueFrom(draft.party))
@@ -255,7 +254,6 @@ export function QuickForm({
   const timeError = isB ? validateBookingTime(draft.date, draft.time, now) : null
   const at = isB && !timeError ? bookingInstant(draft.date, draft.time) : null
   const party = guestCount(guest)
-  const venue = model.catalog?.venue
 
   const errors: { name?: string; phone?: string; note?: string; time?: string; party?: string; platform?: string } = {}
   if (isB && !name.trim() && !phone.trim()) errors.name = "Cần ít nhất tên hoặc số điện thoại"
@@ -275,15 +273,6 @@ export function QuickForm({
     if (n !== null) ui.setDraft({ party: n })
   }
 
-  const dates = Array.from({ length: 7 }, (_, i) => addDays(today, i))
-  if (!dates.includes(draft.date)) dates.push(draft.date)
-  const dateLabel = (bd: string, i: number) =>
-    i === 0
-      ? `Hôm nay · ${fmtDayMonth(bd)}`
-      : i === 1
-        ? `Ngày mai · ${fmtDayMonth(bd)}`
-        : fmtBusinessDate(bd).replace(", ", " · ")
-
   const tables = toWaitlist ? [] : draft.tableIds
   const codes = tables.map((id) => model.label(id)).join(" + ")
   // Phiên 1/2/3 (feedback 04/12/2026): một bàn nhận tối đa ba phiên, mỗi phiên
@@ -298,10 +287,6 @@ export function QuickForm({
   const blocked =
     checking || timeError ? [] : tables.filter((id) => !draftPickable(draft.kind, id, model, availability, tables))
   const cap = selectedTablesCapacity(tables, model.byId)
-  const capWarn =
-    !blocked.length && !timeError && !compatError && !checking && availabilityStatus !== "error"
-      ? capacityWarningText(tables.length, cap, party)
-      : null
   // Receptionist flow A is table-first: no table never silently becomes an unassigned booking.
   const needsTable = receptionist && isB && !toWaitlist && tables.length === 0
   const choosing = !!draft.replacing || addingFrom === draft.tableIds.join()
@@ -375,6 +360,8 @@ export function QuickForm({
       if (r) {
         renewIdempotencyKey()
         close()
+        // 13/12/2026: form đóng, sơ đồ hiện lại và bàn vừa đặt nhấp nháy (vào Bàn chờ thì không có bàn).
+        if (!toWaitlist && tables.length) ui.flashTables(tables)
       }
       return
     }
@@ -393,7 +380,7 @@ export function QuickForm({
       if (r) {
         renewIdempotencyKey()
         close()
-        ui.selectTable(ids[0])
+        ui.flashTables(ids)
       }
       return
     }
@@ -460,6 +447,100 @@ export function QuickForm({
     }
   }
 
+  const footerBody = (
+    <>
+      {blocked.length ? (
+        <p role="alert" className="m-0 flex items-start gap-2 text-sm text-st-noshow-ink">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {blocked.map((id) => draftBlockReason(draft.kind, id, model, availability, draft.date, sessionNo)).join(" ")}
+        </p>
+      ) : timeError ? (
+        <p role="alert" className="m-0 flex items-start gap-2 text-sm text-st-noshow-ink">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {timeError}
+        </p>
+      ) : compatError ? (
+        <FieldError>{compatError}</FieldError>
+      ) : availabilityStatus === "error" && tables.length ? (
+        <div role="alert" className="m-0 flex flex-col gap-1 text-sm text-st-noshow-ink">
+          <p className="m-0 flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0" aria-hidden />
+            Không kiểm tra được bàn.
+            <button type="button" className="min-h-11 font-medium underline" onClick={onRetryAvailability}>
+              Thử lại
+            </button>
+          </p>
+          {availabilityErrorText ? (
+            <details className="pl-6 text-xs text-tx-2">
+              <summary className="min-h-8 cursor-pointer py-1">Chi tiết lỗi</summary>
+              <p className="m-0 break-words">{availabilityErrorText}</p>
+            </details>
+          ) : null}
+        </div>
+      ) : checking ? (
+        <p role="status" className="m-0 flex items-center gap-2 text-sm text-tx-2">
+          <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
+          Đang kiểm tra {codes} ngày {fmtDayMonth(draft.date)}…
+        </p>
+      ) : tables.length ? (
+        // 13/12/2026: đọc lại booking đúng như dòng của nó trong Xuất Text; không ghi tên bàn, chữ
+        // "trống" hay cảnh báo sức chứa.
+        <p role="status" className="m-0 flex items-start gap-2 text-sm text-st-seated-ink">
+          <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {isB
+            ? bookingExportLine({
+                name,
+                honorific,
+                party,
+                time: draft.time,
+                source,
+                platform,
+                classification,
+                iconKeys,
+                isBirthday,
+                sessionNo,
+              })
+            : party === null || cap >= party
+              ? `${codes} đang trống · ${cap} chỗ${party === null ? "" : `, đủ ${party} khách`}`
+              : `${codes} đang trống · ${cap} chỗ`}
+        </p>
+      ) : toWaitlist ? (
+        <p role="status" className="m-0 text-sm text-tx-2">
+          Lưu vào Bàn chờ ngày {fmtDayMonth(draft.date)}. Chưa giữ bàn cho đến khi chuyển bàn.
+        </p>
+      ) : null}
+      {needsTable ? (
+        <button
+          type="button"
+          className="min-h-11 self-start text-sm font-medium text-primary-ink"
+          onClick={() => ui.setDraft({ toWaitlist: true })}
+        >
+          Chưa xếp được bàn? Lưu vào Bàn chờ
+        </button>
+      ) : null}
+      <div className={cn("grid gap-2", !compact && "grid-cols-[1fr_2fr]")}>
+        {compact ? null : (
+          <Button
+            variant="outline"
+            className="h-11 border-strong bg-transparent"
+            onClick={(e) => requestClose(e.currentTarget)}
+          >
+            Hủy
+          </Button>
+        )}
+        <GuardedButton
+          permission={permission}
+          className={cn("font-semibold", compact ? "h-[52px] text-base" : "h-11")}
+          disabled={!!cta.disabled}
+          aria-busy={pending}
+          onClick={cta.go}
+        >
+          {cta.label}
+        </GuardedButton>
+      </div>
+    </>
+  )
+
   return (
     <div
       className="relative flex h-full min-h-0 flex-col"
@@ -512,7 +593,7 @@ export function QuickForm({
 
       <div
         className={cn(
-          "flex min-h-0 flex-1 scrollbar-thin flex-col overflow-x-hidden overflow-y-auto overscroll-contain pt-3 pb-4",
+          "flex min-h-0 flex-1 scrollbar-thin flex-col overflow-x-hidden overflow-y-auto overscroll-contain pt-3 pb-[calc(16px+env(safe-area-inset-bottom))]",
           // Eight sections at gap-4 spend 112px on air alone. On the phone the
           // sheet is only ~440px tall, so that air is a quarter of what the
           // receptionist can see.
@@ -524,66 +605,95 @@ export function QuickForm({
           <GuestPicker value={guest} onChange={onGuest} showErrors={tried} />
         </section>
 
-        <section className="flex shrink-0 flex-col gap-3" aria-label="Khách">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <label htmlFor="qf-name" className={label12}>
+        {/* Tên và SĐT chung một hàng, không nhãn riêng (12/12/2026): chữ gợi ý trong ô đã đủ nói. */}
+        <section className="flex shrink-0 flex-col gap-1.5" aria-label="Khách">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <label htmlFor="qf-name" className="sr-only">
               {isB ? "Tên khách" : "Tên hoặc đặc điểm (tùy chọn)"}
             </label>
-            <div className="flex items-center gap-1.5">
-              <Input
-                id="qf-name"
-                className={cn(inputCls, "min-w-0 flex-1")}
-                autoComplete="off"
-                placeholder={isB ? "Tên người đặt" : "Khách Walk-in"}
-                value={name}
-                aria-invalid={!!shown.name}
-                onChange={(e) => setName(e.target.value)}
-              />
-              {isB ? <HonorificPicker value={honorific} onChange={setHonorific} disabled={pending} /> : null}
-            </div>
-            <FieldError>{shown.name}</FieldError>
-          </div>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <label htmlFor="qf-phone" className={label12}>
-              Số điện thoại (không bắt buộc)
+            <Input
+              id="qf-name"
+              className={cn(inputCls, "min-w-0 flex-1 px-2.5")}
+              autoComplete="off"
+              placeholder={isB ? "Tên khách" : "Tên / đặc điểm"}
+              value={name}
+              aria-invalid={!!shown.name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <label htmlFor="qf-phone" className="sr-only">
+              {isB ? "Số điện thoại" : "Số điện thoại (không bắt buộc)"}
             </label>
             <Input
               id="qf-phone"
-              className={cn(inputCls, "tnum")}
+              className={cn(inputCls, "tnum min-w-0 flex-1 px-2.5")}
               inputMode="tel"
               autoComplete="tel"
               maxLength={20}
-              placeholder="0xxx xxx xxx"
+              placeholder="Số điện thoại"
               value={phone}
               aria-invalid={!!shown.phone}
               onChange={(e) => setPhone(e.target.value)}
             />
-            <FieldError>{shown.phone}</FieldError>
+            {isB ? (
+              <HonorificPicker
+                value={honorific}
+                onChange={setHonorific}
+                disabled={pending}
+                className="gap-1 [&>button]:min-w-10 [&>button]:px-2"
+              />
+            ) : null}
           </div>
+          <FieldError>{shown.name}</FieldError>
+          <FieldError>{shown.phone}</FieldError>
         </section>
 
         {isB ? (
-          <section className="flex shrink-0 flex-col gap-1.5" aria-label="Khách đã từng / chưa từng đặt bàn">
-            <span className={label12}>Khách đã từng / chưa từng đặt bàn</span>
-            <div role="radiogroup" aria-label="Khách đã từng / chưa từng đặt bàn" className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={classification === "RETURNING"}
-                className={cn(chip(classification === "RETURNING"), "px-1.5 text-[13px] whitespace-normal")}
-                onClick={() => setClassification((c) => (c === "RETURNING" ? "UNCLASSIFIED" : "RETURNING"))}
-              >
-                Đã từng đặt bàn
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={classification === "NEW"}
-                className={cn(chip(classification === "NEW"), "px-1.5 text-[13px] whitespace-normal")}
-                onClick={() => setClassification((c) => (c === "NEW" ? "UNCLASSIFIED" : "NEW"))}
-              >
-                Chưa từng đặt bàn
-              </button>
+          // Hai cột có tiêu đề riêng, mỗi cột một hàng chỉ có ký hiệu (13/12/2026): trái là Loại khách
+          // (O / N, chọn một), phải là Icon (chọn nhiều). Tên đầy đủ nằm ở aria-label và title.
+          <section className="grid shrink-0 grid-cols-[auto_1fr] gap-2.5" aria-label="Loại khách và icon">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <span id="qf-kind-label" className={label12}>
+                Loại khách
+              </span>
+              <div role="radiogroup" aria-labelledby="qf-kind-label" className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    ["RETURNING", "O", "Đã từng đặt bàn"],
+                    ["NEW", "N", "Chưa từng đặt bàn"],
+                  ] as const
+                ).map(([value, glyph, full]) => {
+                  const on = classification === value
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      aria-label={full}
+                      title={full}
+                      className={cn(chip(on), "grid h-10 w-11 place-items-center px-0")}
+                      onClick={() => setClassification((c) => (c === value ? "UNCLASSIFIED" : value))}
+                    >
+                      <span
+                        aria-hidden
+                        className="grid size-6 place-items-center rounded-full border-[1.5px] border-current text-xs font-bold"
+                      >
+                        {glyph}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5 border-l border-border pl-2.5">
+              <span className={label12}>Icon</span>
+              <IconPicker
+                compact
+                isBirthday={isBirthday}
+                onBirthdayChange={setIsBirthday}
+                iconKeys={iconKeys}
+                onIconKeysChange={setIconKeys}
+              />
             </div>
           </section>
         ) : null}
@@ -591,102 +701,14 @@ export function QuickForm({
         <section className="flex shrink-0 flex-col gap-3" aria-label="Thời gian">
           {isB ? (
             <>
-              <div className="flex flex-col gap-1.5">
-                {/* Seven date chips wrap to three rows and cost 166px. On the
-                    phone the date is almost always the one already showing on
-                    the plan, so it collapses to a single row that opens the
-                    chips when the booking really is for another night. */}
-                {compact && !dateOpen ? (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={label12}>Ngày</span>
-                    <button
-                      type="button"
-                      onClick={() => setDateOpen(true)}
-                      aria-expanded={false}
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-sm border border-strong bg-background px-3 text-sm font-medium"
-                    >
-                      {dateLabel(draft.date, dates.indexOf(draft.date))}
-                      <ChevronDown className="size-4 text-tx-2" aria-hidden />
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={label12}>Ngày</span>
-                      {/* Mở ra được thì phải thu lại được: trước đây khối ngày
-                          chỉ gập lại khi chọn xong một ngày. */}
-                      {compact ? (
-                        <button
-                          type="button"
-                          onClick={() => setDateOpen(false)}
-                          aria-expanded
-                          aria-label="Thu gọn danh sách ngày"
-                          className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-xs text-tx-2"
-                        >
-                          Thu gọn
-                          <ChevronDown className="size-3.5 rotate-180" aria-hidden />
-                        </button>
-                      ) : null}
-                    </div>
-                    <div role="radiogroup" aria-label="Ngày" className="flex flex-wrap gap-1.5">
-                      {dates.map((bd, i) => {
-                        const on = draft.date === bd
-                        return (
-                          <button
-                            key={bd}
-                            type="button"
-                            role="radio"
-                            aria-checked={on}
-                            aria-label={dateLabel(bd, i)}
-                            className={chip(on)}
-                            onClick={() => {
-                              ui.setDraft({ date: bd })
-                              if (compact) setDateOpen(false)
-                            }}
-                          >
-                            {dateLabel(bd, i)}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </>
-                )}
-              </div>
-              <BookingTimePicker
-                compact={compact}
+              {/* Không còn khối Ngày (13/12/2026): ngày đặt là ngày đang xem trên sơ đồ, và dòng xác nhận
+                  cạnh nút Đặt bàn đọc lại ngày đó. */}
+              <BookingTimeStrip
                 date={draft.date}
                 value={draft.time}
                 now={now}
                 onChange={(time) => ui.setDraft({ time })}
-                quickTimes={quickTimes}
               />
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className={label12}>Phiên</span>
-                  <span className="text-xs text-tx-2">1, 2, 3 là tên phiên, không phải thứ tự vào</span>
-                </div>
-                <div role="radiogroup" aria-label="Phiên" className="flex flex-wrap gap-1.5">
-                  {sessionOptions.map((option) => {
-                    const on = sessionNo === option.sessionNo
-                    return (
-                      <button
-                        key={option.sessionNo}
-                        type="button"
-                        role="radio"
-                        aria-checked={on}
-                        disabled={option.disabled && !on}
-                        aria-label={`Phiên ${option.sessionNo} · ${option.label}`}
-                        title={option.label}
-                        className={cn(chip(on), "disabled:opacity-45")}
-                        onClick={() => ui.setDraft({ sessionNo: option.sessionNo })}
-                      >
-                        {option.sessionNo}
-                        <span className="ml-1 text-[11px] font-normal">{option.label}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
             </>
           ) : (
             <div className="flex items-baseline justify-between gap-2">
@@ -755,153 +777,108 @@ export function QuickForm({
 
         {isB ? (
           <>
+            {/* Phiên và Nguồn chung một hàng, hai cột có tiêu đề như Loại khách | Icon (13/12/2026).
+                Nguồn thành ô chọn để vừa một cột; Social thì hiện thêm ô chọn nền tảng ngay dưới. */}
+            <section className="grid shrink-0 grid-cols-[auto_1fr] gap-2" aria-label="Phiên và nguồn">
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <span id="qf-session-label" className={label12}>
+                  Phiên
+                </span>
+                <div role="radiogroup" aria-labelledby="qf-session-label" className="flex gap-1">
+                  {sessionOptions.map((option) => {
+                    const on = sessionNo === option.sessionNo
+                    return (
+                      <button
+                        key={option.sessionNo}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        disabled={option.disabled && !on}
+                        aria-label={`Phiên ${option.sessionNo} · ${option.label}`}
+                        title={option.label}
+                        className={cn(chip(on), "h-10 w-8 px-0 disabled:opacity-45")}
+                        onClick={() => ui.setDraft({ sessionNo: option.sessionNo })}
+                      >
+                        {option.sessionNo}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              <div className="flex min-w-0 flex-col gap-1.5 border-l border-border pl-2">
+                <span id="qf-source-label" className={label12}>
+                  Nguồn
+                </span>
+                {/* 13/12/2026: ô chọn nhỏ trên một dòng thay cho dropdown, chạm một lần là chọn. */}
+                <div role="radiogroup" aria-labelledby="qf-source-label" className="grid grid-cols-4 gap-1">
+                  {MAIN_SOURCE_BUTTONS.filter((b) => b.code).map((b) => {
+                    const on = source === b.code
+                    return (
+                      <button
+                        key={b.code}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        className={cn(chip(on), "h-10 min-w-0 px-0 text-[11px] leading-none tracking-tight whitespace-nowrap")}
+                        onClick={() => handleSourceChange(b.code!, source, setSource, setPlatform)}
+                      >
+                        {b.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                {socialPlatformSupported && source === "SOCIAL" ? (
+                  <select
+                    aria-label="Chọn nền tảng"
+                    aria-invalid={!!shown.platform}
+                    value={platform}
+                    onChange={(e) => setPlatform((e.target.value || "") as SocialPlatform | "")}
+                    className={cn(selectCls, !platform && "text-tx-3")}
+                  >
+                    <option value="" disabled>
+                      Chọn nền tảng
+                    </option>
+                    {SOCIAL_PLATFORMS.map((p) => (
+                      <option key={p.value} value={p.value} className="text-foreground">
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+                <FieldError>{shown.platform}</FieldError>
+              </div>
+            </section>
+
+            {/* Yêu cầu của khách xuống cuối form (13/12/2026), ngay trên dòng xác nhận và nút Đặt bàn. */}
             <section className="flex shrink-0 flex-col gap-1.5" aria-label="Yêu cầu">
-              <label htmlFor="qf-note" className={label12}>
+              <label htmlFor="qf-note" className="sr-only">
                 Yêu cầu của khách
               </label>
               <Textarea
                 id="qf-note"
                 aria-label="Ghi chú"
-                rows={2}
-                className="min-h-[68px] resize-none text-base md:text-sm"
-                placeholder="Yêu cầu của khách (ghi chú)..."
+                rows={1}
+                className="field-sizing-content min-h-11 resize-none text-base md:text-sm"
+                placeholder="Yêu cầu của khách"
                 value={note}
                 aria-invalid={!!shown.note}
                 onChange={(e) => setNote(e.target.value)}
               />
               <FieldError>{shown.note}</FieldError>
-              {at && venue ? (
-                <span className="tnum text-xs text-pretty text-tx-2">
-                  {`Cảnh báo đến muộn lúc ${fmtTime(new Date(at.getTime() + venue.lateWarningMinutes * MS.MIN))} · tới muộn lúc ${fmtTime(new Date(at.getTime() + venue.noShowWarningMinutes * MS.MIN))}`}
-                </span>
-              ) : null}
-            </section>
-
-            <section className="flex shrink-0 flex-col gap-1.5" aria-label="Nguồn">
-              <span className={label12}>Nguồn</span>
-              <SourcePicker
-                source={source}
-                onSourceChange={setSource}
-                platform={platform}
-                onPlatformChange={setPlatform}
-                error={shown.platform}
-              />
-            </section>
-
-            <section className="flex shrink-0 flex-col gap-1.5" aria-label="Icon">
-              <span className={label12}>Icon</span>
-              <IconPicker
-                isBirthday={isBirthday}
-                onBirthdayChange={setIsBirthday}
-                iconKeys={iconKeys}
-                onIconKeysChange={setIconKeys}
-              />
             </section>
           </>
         ) : null}
+
+        {/* 13/12/2026: nút Đặt bàn không còn ghim dưới đáy; nó nằm cuối form, sau mục cuối cùng. */}
+        <div className="flex shrink-0 flex-col gap-2 pt-1">{footerBody}</div>
       </div>
 
-      <div
-        className={cn(
-          "flex shrink-0 flex-col gap-2 border-t bg-popover px-4 pt-2.5 pb-[calc(12px+env(safe-area-inset-bottom))]",
-          compact && choosing && !needsTable && "hidden",
-        )}
-      >
-        {blocked.length ? (
-          <p role="alert" className="m-0 flex items-start gap-2 text-sm text-st-noshow-ink">
-            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-            {blocked
-              .map((id) => draftBlockReason(draft.kind, id, model, availability, draft.date, sessionNo))
-              .join(" ")}
-          </p>
-        ) : timeError ? (
-          <p role="alert" className="m-0 flex items-start gap-2 text-sm text-st-noshow-ink">
-            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-            {timeError}
-          </p>
-        ) : compatError ? (
-          <FieldError>{compatError}</FieldError>
-        ) : availabilityStatus === "error" && tables.length ? (
-          <div role="alert" className="m-0 flex flex-col gap-1 text-sm text-st-noshow-ink">
-            <p className="m-0 flex items-center gap-2">
-              <AlertCircle className="size-4 shrink-0" aria-hidden />
-              Không kiểm tra được bàn.
-              <button type="button" className="min-h-11 font-medium underline" onClick={onRetryAvailability}>
-                Thử lại
-              </button>
-            </p>
-            {availabilityErrorText ? (
-              <details className="pl-6 text-xs text-tx-2">
-                <summary className="min-h-8 cursor-pointer py-1">Chi tiết lỗi</summary>
-                <p className="m-0 break-words">{availabilityErrorText}</p>
-              </details>
-            ) : null}
-          </div>
-        ) : checking ? (
-          <p role="status" className="m-0 flex items-center gap-2 text-sm text-tx-2">
-            <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
-            Đang kiểm tra {codes} ngày {fmtDayMonth(draft.date)}…
-          </p>
-        ) : tables.length ? (
-          <>
-            <p role="status" className="tnum m-0 flex items-start gap-2 text-sm text-st-seated-ink">
-              <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
-              {party === null
-                ? `${codes} còn trống · ${cap} chỗ`
-                : cap >= party
-                  ? isB
-                    ? `${codes} còn trống ngày ${fmtDayMonth(draft.date)} · ${cap} chỗ, đủ ${party} khách`
-                    : `${codes} đang trống · ${cap} chỗ, đủ ${party} khách`
-                  : isB
-                    ? `${codes} còn trống ngày ${fmtDayMonth(draft.date)} · ${cap} chỗ`
-                    : `${codes} đang trống · ${cap} chỗ`}
-            </p>
-            {capWarn ? (
-              <p
-                role="status"
-                data-testid="capacity-warning"
-                className="tnum m-0 flex items-start gap-2 rounded-lg border border-st-late/30 bg-st-late-tint px-2.5 py-1.5 text-sm font-medium text-st-late-ink"
-              >
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <span>{capWarn}</span>
-              </p>
-            ) : null}
-          </>
-        ) : toWaitlist ? (
-          <p role="status" className="m-0 text-sm text-tx-2">
-            Lưu vào Bàn chờ ngày {fmtDayMonth(draft.date)}. Chưa giữ bàn cho đến khi chuyển bàn.
-          </p>
-        ) : null}
-        {needsTable ? (
-          <button
-            type="button"
-            className="min-h-11 self-start text-sm font-medium text-primary-ink"
-            onClick={() => ui.setDraft({ toWaitlist: true })}
-          >
-            Chưa xếp được bàn? Lưu vào Bàn chờ
-          </button>
-        ) : null}
-        <div className={cn("grid gap-2", !compact && "grid-cols-[1fr_2fr]")}>
-          {compact ? null : (
-            <Button
-              variant="outline"
-              className="h-11 border-strong bg-transparent"
-              onClick={(e) => requestClose(e.currentTarget)}
-            >
-              Hủy
-            </Button>
-          )}
-          <GuardedButton
-            permission={permission}
-            className={cn("font-semibold", compact ? "h-[52px] text-base" : "h-11")}
-            disabled={!!cta.disabled}
-            aria-busy={pending}
-            onClick={cta.go}
-          >
-            {cta.label}
-          </GuardedButton>
+      {/* Khi đang chọn bàn trên sơ đồ (form thu gọn) khối nút vẫn nằm dưới cùng khung để còn bấm được. */}
+      {collapsed ? (
+        <div className="flex shrink-0 flex-col gap-2 border-t bg-popover px-4 pt-2.5 pb-[calc(12px+env(safe-area-inset-bottom))]">
+          {footerBody}
         </div>
-      </div>
+      ) : null}
 
       <AlertDialog open={confirmLeave} onOpenChange={setConfirmLeave}>
         <AlertDialogContent

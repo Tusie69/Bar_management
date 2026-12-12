@@ -1,11 +1,20 @@
 /**
  * Shared booking pickers for every booking form (Điều phối inline form, Đặt bàn sheet, mobile).
  * Rules live in domain/booking-rules.ts:
- * - GuestPicker: 1–6 in one tap, "số khác..." input for whole numbers above 6. 6 columns.
+ * - GuestPicker: 1–7 in one tap, "8+" opens the input for whole numbers above 7. One row of 8.
  * - BookingTimePicker: venue quick times + hour/minute wheels (19:00 → 01:00, 5-minute step). R6, NA-13, TU-16.
  */
-import { ChevronDown, Clock } from "lucide-react"
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
+import { ChevronDown, ChevronLeft, ChevronRight, Clock } from "lucide-react"
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react"
 import { SOURCE_LABEL, type BookingSourceCode } from "@/domain/enums"
 import {
   BOOKING_HOURS,
@@ -17,6 +26,8 @@ import {
   isAfterMidnight,
   isBookingTime,
   parseOtherGuests,
+  snapToStrip,
+  stripSlots,
   type GuestValue,
   usableQuickTimes,
 } from "@/domain/booking-rules"
@@ -101,6 +112,7 @@ export function GuestPicker({
   const id = useId()
   const parsed = value.mode === "other" ? parseOtherGuests(value.otherText) : null
   const error = parsed && !parsed.ok && (showErrors || value.otherText.trim()) ? parsed.error : null
+  const other = value.mode === "other"
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
@@ -108,7 +120,7 @@ export function GuestPicker({
           Số khách
         </span>
       </div>
-      <div role="radiogroup" aria-labelledby={`${id}-label`} className="grid grid-cols-6 gap-1 sm:gap-1.5">
+      <div role="radiogroup" aria-labelledby={`${id}-label`} className="grid grid-cols-8 gap-1 sm:gap-1.5">
         {GUEST_QUICK.map((n) => {
           const on = value.mode === "quick" && value.party === n
           return (
@@ -125,35 +137,52 @@ export function GuestPicker({
             </button>
           )
         })}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <input
-          id={`${id}-other`}
-          className="tnum h-11 w-full rounded-md border border-input bg-surface-1 px-3 text-base shadow-xs transition-[border-color,box-shadow] outline-none placeholder:text-tx-3 focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/20 aria-[invalid=true]:border-st-noshow md:text-sm"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          enterKeyHint="done"
-          autoComplete="off"
-          placeholder="số khác..."
-          value={value.mode === "other" ? value.otherText : ""}
-          aria-invalid={!!error}
-          aria-describedby={error ? `${id}-err` : undefined}
-          onChange={(e) => {
-            const text = e.target.value
-            const p = parseOtherGuests(text)
-            onChange({
-              mode: "other",
-              otherText: text,
-              party: p.ok ? p.value : value.party,
-            })
+        {/* "8+" giữ cả hàng số khách trên một dòng; ô nhập chỉ hiện khi cần. */}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={other}
+          aria-label="8 khách trở lên"
+          className={chip(other)}
+          onClick={() => {
+            if (!other) onChange({ mode: "other", party: value.party, otherText: "" })
+            requestAnimationFrame(() => document.getElementById(`${id}-other`)?.focus())
           }}
-        />
-        {error ? (
-          <span id={`${id}-err`} role="alert" className="text-xs text-st-noshow-ink">
-            {error}
-          </span>
-        ) : null}
+        >
+          8+
+        </button>
       </div>
+      {other ? (
+        <div className="flex flex-col gap-1.5">
+          <input
+            id={`${id}-other`}
+            aria-label="Số khách (8 trở lên)"
+            className="tnum h-11 w-full rounded-md border border-input bg-surface-1 px-3 text-base shadow-xs transition-[border-color,box-shadow] outline-none placeholder:text-tx-3 focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/20 aria-[invalid=true]:border-st-noshow md:text-sm"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            enterKeyHint="done"
+            autoComplete="off"
+            placeholder="Nhập số khách, từ 8 trở lên"
+            value={value.mode === "other" ? value.otherText : ""}
+            aria-invalid={!!error}
+            aria-describedby={error ? `${id}-err` : undefined}
+            onChange={(e) => {
+              const text = e.target.value
+              const p = parseOtherGuests(text)
+              onChange({
+                mode: "other",
+                otherText: text,
+                party: p.ok ? p.value : value.party,
+              })
+            }}
+          />
+          {error ? (
+            <span id={`${id}-err`} role="alert" className="text-xs text-st-noshow-ink">
+              {error}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -304,12 +333,14 @@ export function BookingTimePicker({
   return (
     <div className={cn("flex flex-col", compact ? "gap-1.5" : "gap-2")}>
       <div className="flex items-baseline justify-between gap-2">
+        {/* Bản gọn (khung đặt bàn trên điện thoại, 13/12/2026): chỉ nhãn "Giờ". Khung 19:00–01:00 đã do
+            nút và con lăn tự giới hạn, còn ngày · giờ được đọc lại ở dòng xác nhận cạnh nút Đặt bàn. */}
         <span id={`${id}-label`} className="text-xs text-tx-2">
-          Giờ khách dự kiến đến
+          {compact ? "Giờ" : "Giờ khách dự kiến đến"}
         </span>
-        <span className="tnum text-xs text-tx-2">
-          {compact ? "19:00 - 01:00" : `19:00 đến 01:00 · phút cách ${BOOKING_MINUTE_STEP}`}
-        </span>
+        {compact ? null : (
+          <span className="tnum text-xs text-tx-2">{`19:00 đến 01:00 · phút cách ${BOOKING_MINUTE_STEP}`}</span>
+        )}
       </div>
       {legacyValue ? (
         <p className="rounded-sm border border-st-late/40 bg-st-late-tint px-3 py-2 text-xs text-st-late-ink">
@@ -343,7 +374,12 @@ export function BookingTimePicker({
               onClick={() => setOpen((v) => !v)}
               className="flex h-11 items-center justify-center gap-1 rounded-md border border-border bg-surface-1 text-sm font-medium shadow-xs transition-[transform,background-color,border-color] duration-[var(--duration-hover)] hover:border-border-strong hover:bg-surface-2 focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/25 focus-visible:outline-none active:scale-[0.97]"
             >
-              <Clock className="size-4 text-tx-2" aria-hidden />
+              {/* Giờ chọn bằng con lăn không có nút nhanh nào sáng: hiện ngay trên nút này. */}
+              {valid && !quick.includes(value) ? (
+                <span className="tnum font-semibold text-primary-ink">{value}</span>
+              ) : (
+                <Clock className="size-4 text-tx-2" aria-hidden />
+              )}
               <ChevronDown
                 className={cn("size-3.5 text-tx-2 transition-transform", open && "rotate-180")}
                 aria-hidden
@@ -386,11 +422,14 @@ export function BookingTimePicker({
           />
         </div>
       ) : null}
-      {valid && !error ? (
+      {/* Bản gọn chỉ nhắc khi qua nửa đêm, lúc ngày trên lịch khác ngày kinh doanh. */}
+      {valid && !error && (!compact || isAfterMidnight(value)) ? (
         <p className="tnum text-xs text-pretty text-tx-2" aria-live="polite">
-          {isAfterMidnight(value)
-            ? `${value} là sáng ${fmtDayMonth(bookingCalendarDate(date, value))}, vẫn thuộc ngày kinh doanh ${fmtDayMonth(date)}.`
-            : `${value} tối ${fmtDayMonth(date)}.`}
+          {compact
+            ? `Sáng ${fmtDayMonth(bookingCalendarDate(date, value))}, vẫn tính ca ${fmtDayMonth(date)}`
+            : isAfterMidnight(value)
+              ? `${value} là sáng ${fmtDayMonth(bookingCalendarDate(date, value))}, vẫn thuộc ngày kinh doanh ${fmtDayMonth(date)}.`
+              : `${value} tối ${fmtDayMonth(date)}.`}
         </p>
       ) : null}
       {error && value ? (
@@ -398,6 +437,253 @@ export function BookingTimePicker({
           {error}
         </span>
       ) : null}
+    </div>
+  )
+}
+
+/** Số mốc nhìn thấy cùng lúc: mốc giữa + 2 mốc mỗi bên (13/12/2026). */
+const STRIP_VISIBLE = 5
+
+/**
+ * Dải giờ vuốt ngang của form đặt bàn trên sơ đồ (13/12/2026), thay cho nút giờ nhanh và con lăn.
+ *
+ * Mốc 15 phút từ 19:00 tới 01:00, giờ đã qua bị ẩn. Mốc nằm giữa khung là giờ được chọn: vuốt rồi
+ * thả, dải hít vào mốc gần nhất (scroll-snap) và chọn mốc đó; chạm một mốc thì mốc ấy trượt vào
+ * giữa. Mũi tên trái/phải lùi/tiến 15 phút. Giờ không rơi đúng mốc (21:35, hay đã qua) được đưa
+ * về mốc kế tiếp, để giờ trong form luôn là giờ đang nằm giữa dải.
+ */
+export function BookingTimeStrip({
+  date,
+  value,
+  now,
+  onChange,
+}: {
+  date: BusinessDate
+  value: string
+  now: Date
+  onChange: (time: string) => void
+}) {
+  const id = useId()
+  const ref = useRef<HTMLDivElement>(null)
+  const settle = useRef<number | undefined>(undefined)
+  const placed = useRef(false)
+  /** Đích của lần trượt do máy (chạm mốc, phím): chưa tới đích thì chưa chốt giờ theo vị trí cuộn. */
+  const target = useRef<number | null>(null)
+  const slots = useMemo(() => stripSlots(date, now), [date, now])
+  const index = slots.indexOf(value)
+  const [center, setCenter] = useState(Math.max(0, index))
+  const clamp = (i: number) => Math.min(slots.length - 1, Math.max(0, i))
+  // Bề rộng một mốc = khung chia 5, để luôn thấy đúng 5 mốc dù khung rộng hay hẹp.
+  const frame = useRef<HTMLDivElement>(null)
+  const [itemW, setItemW] = useState(48)
+  const hasSlots = slots.length > 0
+  useLayoutEffect(() => {
+    const el = frame.current
+    if (!el) return
+    const measure = () => setItemW(Math.max(40, Math.floor(el.clientWidth / STRIP_VISIBLE)))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasSlots])
+
+  useEffect(() => {
+    if (index >= 0) return
+    const next = snapToStrip(value, slots)
+    if (next && next !== value) onChange(next)
+  }, [index, value, slots, onChange])
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || index < 0) return
+    const left = index * itemW
+    // Lần đầu đặt thẳng vào chỗ, những lần sau (chạm mốc, phím mũi tên) trượt mượt.
+    if (Math.abs(el.scrollLeft - left) > 1) {
+      target.current = left
+      el.scrollTo({ left, behavior: placed.current ? "smooth" : "instant" })
+    }
+    placed.current = true
+  }, [index, itemW])
+  useEffect(() => () => window.clearTimeout(settle.current), [])
+
+  // Lăn chuột (13/12/2026): bánh xe chuột chỉ cuộn dọc, nên mỗi nấc lăn được đổi thành một mốc
+  // sang trái/phải. Gắn tay vì React gắn `wheel` ở chế độ passive, không chặn được trang cuộn theo.
+  const latest = useRef({ index, slots, value, onChange })
+  useLayoutEffect(() => {
+    latest.current = { index, slots, value, onChange }
+  })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let acc = 0
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return // touchpad vuốt ngang: để trình duyệt cuộn
+      event.preventDefault()
+      target.current = null
+      acc += event.deltaY
+      if (Math.abs(acc) < 40) return
+      const { index: at, slots: list, value: current, onChange: pick } = latest.current
+      const next = list[Math.min(list.length - 1, Math.max(0, at + Math.sign(acc)))]
+      acc = 0
+      if (next && next !== current) pick(next)
+    }
+    el.addEventListener("wheel", onWheel, { passive: false })
+    return () => el.removeEventListener("wheel", onWheel)
+  }, [slots.length])
+
+  // Kéo bằng chuột (13/12/2026): trình duyệt chỉ tự cuộn ngang khi vuốt tay/touchpad, nhấn giữ chuột
+  // rồi kéo thì không. Kéo quá 4px mới tính là kéo, để một cú bấm thường vẫn chọn mốc như cũ.
+  const drag = useRef<{ x: number; left: number; moved: boolean; pointer: number } | null>(null)
+  const justDragged = useRef(false)
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    target.current = null
+    if (event.pointerType !== "mouse" || event.button !== 0 || !ref.current) return
+    drag.current = { x: event.clientX, left: ref.current.scrollLeft, moved: false, pointer: event.pointerId }
+  }
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current
+    const el = ref.current
+    if (!d || !el) return
+    const dx = event.clientX - d.x
+    if (!d.moved) {
+      if (Math.abs(dx) < 4) return
+      d.moved = true
+      el.setPointerCapture(d.pointer)
+      el.style.scrollSnapType = "none"
+    }
+    el.scrollLeft = d.left - dx
+  }
+  const endDrag = () => {
+    const d = drag.current
+    const el = ref.current
+    drag.current = null
+    if (!d?.moved || !el) return
+    justDragged.current = true
+    el.style.scrollSnapType = ""
+    el.scrollTo({ left: clamp(Math.round(el.scrollLeft / itemW)) * itemW, behavior: "smooth" })
+  }
+
+  const onScroll = () => {
+    const el = ref.current
+    if (!el || !slots.length) return
+    setCenter(clamp(Math.round(el.scrollLeft / itemW)))
+    window.clearTimeout(settle.current)
+    settle.current = window.setTimeout(() => {
+      if (target.current !== null) {
+        if (Math.abs(el.scrollLeft - target.current) > 1) return
+        target.current = null
+      }
+      const slot = slots[clamp(Math.round(el.scrollLeft / itemW))]
+      if (slot && slot !== value) onChange(slot)
+    }, 120)
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const next =
+      event.key === "ArrowRight"
+        ? slots[index + 1]
+        : event.key === "ArrowLeft"
+          ? slots[index - 1]
+          : event.key === "Home"
+            ? slots[0]
+            : event.key === "End"
+              ? slots[slots.length - 1]
+              : undefined
+    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return
+    event.preventDefault()
+    if (next && next !== value) onChange(next)
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span id={`${id}-label`} className="text-xs text-tx-2">
+        Giờ
+      </span>
+      {slots.length === 0 ? (
+        <p className="m-0 text-sm text-tx-2">Ngày này đã hết giờ nhận đặt (đến 01:00).</p>
+      ) : (
+        // 13/12/2026: chỉ hiện 3 mốc (giữa + hai bên); hai mép là nút ‹ › to, để người tay to không
+        // chạm nhầm vào mốc sát mép.
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Lùi 15 phút"
+            disabled={index <= 0}
+            onClick={() => index > 0 && onChange(slots[index - 1])}
+            className={cn(chip(false), "grid h-12 w-11 shrink-0 place-items-center px-0")}
+          >
+            <ChevronLeft className="size-5" aria-hidden />
+          </button>
+          <div ref={frame} className="relative min-w-0 flex-1">
+            <span
+              aria-hidden
+              style={{ width: itemW }}
+              className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 rounded-md border border-primary bg-primary-tint"
+            />
+            <div
+              ref={ref}
+              role="slider"
+              tabIndex={0}
+              aria-labelledby={`${id}-label`}
+              aria-valuemin={0}
+              aria-valuemax={slots.length - 1}
+              aria-valuenow={Math.max(0, index)}
+              aria-valuetext={value}
+              onScroll={onScroll}
+              onKeyDown={onKeyDown}
+              // Người dùng tự vuốt thì bỏ đích trượt cũ: vị trí họ thả tay mới là giờ được chọn.
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onClickCapture={(event) => {
+                // Thả chuột sau khi kéo không được tính là bấm vào mốc nằm dưới con trỏ.
+                if (!justDragged.current) return
+                justDragged.current = false
+                event.preventDefault()
+                event.stopPropagation()
+              }}
+              onTouchStart={() => (target.current = null)}
+              className="relative no-scrollbar flex cursor-grab snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-md outline-none select-none focus-visible:ring-[3px] focus-visible:ring-primary/25 active:cursor-grabbing"
+              style={{
+                paddingInline: `calc(50% - ${itemW / 2}px)`,
+              }}
+            >
+              {slots.map((slot, i) => {
+                const on = i === center
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`Chọn ${slot}`}
+                    onClick={() => slot !== value && onChange(slot)}
+                    style={{ width: itemW }}
+                    className={cn(
+                      "tnum flex h-12 shrink-0 snap-center flex-col items-center justify-center leading-none transition-[color,font-size,opacity] duration-150",
+                      on ? "text-[15px] font-semibold text-primary-ink" : "text-[13px] text-tx-2",
+                      // Hai mốc ngoài cùng mờ một nửa để dải trông như còn lăn tiếp được (13/12/2026).
+                      Math.abs(i - center) >= 2 && "opacity-50",
+                    )}
+                  >
+                    {slot}
+                    {isAfterMidnight(slot) ? <span className="mt-0.5 text-[10px] font-normal">sáng</span> : null}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Tiến 15 phút"
+            disabled={index < 0 || index >= slots.length - 1}
+            onClick={() => index >= 0 && index < slots.length - 1 && onChange(slots[index + 1])}
+            className={cn(chip(false), "grid h-12 w-11 shrink-0 place-items-center px-0")}
+          >
+            <ChevronRight className="size-5" aria-hidden />
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -651,6 +937,11 @@ export interface IconPickerProps {
   onIconKeysChange: (keys: string[]) => void
   supported?: boolean
   className?: string
+  /**
+   * Một hàng nút chỉ có ký hiệu (form đặt bàn trên sơ đồ, 13/12/2026) thay cho lưới 2 cột có chữ:
+   * 5 nút cao 44px chiếm 3 hàng, bản gọn chỉ còn 1 hàng.
+   */
+  compact?: boolean
 }
 
 export function formatBookingIcons(isBirthday?: boolean, iconKeys?: string[]): string {
@@ -670,7 +961,11 @@ export function IconPicker({
   onIconKeysChange,
   supported = iconKeysSupported,
   className,
+  compact = false,
 }: IconPickerProps) {
+  // Bản gọn chỉ còn ký hiệu (13/12/2026): chữ vẫn có cho trình đọc màn hình và hiện khi rê chuột (title).
+  const size = compact ? "h-10 px-0 text-lg" : "h-11 gap-1.5 px-2 text-sm"
+  const labelCls = compact ? "sr-only" : "truncate"
   const hasStar = iconKeys.includes("star")
   const hasPin = iconKeys.includes("pin")
   const hasShareholder = iconKeys.includes("shareholder")
@@ -698,7 +993,11 @@ export function IconPicker({
 
   return (
     // 12/12/2026: thêm 💎 Cổ đông và Khách sự kiện — nút xếp 2 cột để chữ không bị cắt trên điện thoại.
-    <div className={cn("grid grid-cols-2 gap-1.5", className)} role="group" aria-label="Icon">
+    <div
+      className={cn(compact ? "grid grid-cols-5 gap-1.5" : "grid grid-cols-2 gap-1.5", className)}
+      role="group"
+      aria-label="Icon"
+    >
       <button
         type="button"
         role="checkbox"
@@ -707,14 +1006,15 @@ export function IconPicker({
         title={!supported ? "Chưa hỗ trợ Sếp đặt trên HTTP" : "Sếp đặt"}
         className={cn(
           chip(hasStar),
-          "flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
+          "flex items-center justify-center font-medium",
+          size,
           hasStar && "border-amber-500 bg-amber-500/15 font-semibold text-amber-900 dark:text-amber-200",
           !supported && "cursor-not-allowed border-dashed opacity-50",
         )}
         onClick={toggleStar}
       >
         <span aria-hidden>⭐</span>
-        <span className="truncate">Sếp đặt</span>
+        <span className={labelCls}>Sếp đặt</span>
       </button>
 
       <button
@@ -725,14 +1025,15 @@ export function IconPicker({
         title={!supported ? "Chưa hỗ trợ Chỉ định trên HTTP" : "Chỉ định"}
         className={cn(
           chip(hasPin),
-          "flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
+          "flex items-center justify-center font-medium",
+          size,
           hasPin && "border-blue-500 bg-blue-500/15 font-semibold text-blue-900 dark:text-blue-200",
           !supported && "cursor-not-allowed border-dashed opacity-50",
         )}
         onClick={togglePin}
       >
         <span aria-hidden>📌</span>
-        <span className="truncate">Chỉ định</span>
+        <span className={labelCls}>Chỉ định</span>
       </button>
 
       <button
@@ -741,16 +1042,18 @@ export function IconPicker({
         aria-checked={hasShareholder}
         disabled={!supported}
         title="Khách cổ đông"
+        aria-label={compact ? "Khách cổ đông" : undefined}
         className={cn(
           chip(hasShareholder),
-          "flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
+          "flex items-center justify-center font-medium",
+          size,
           hasShareholder && "border-sky-500 bg-sky-500/15 font-semibold text-sky-900 dark:text-sky-200",
           !supported && "cursor-not-allowed border-dashed opacity-50",
         )}
         onClick={toggleShareholder}
       >
         <span aria-hidden>💎</span>
-        <span className="truncate">Khách cổ đông</span>
+        <span className={labelCls}>{compact ? "Cổ đông" : "Khách cổ đông"}</span>
       </button>
 
       <button
@@ -758,15 +1061,17 @@ export function IconPicker({
         role="checkbox"
         aria-checked={isBirthday}
         aria-label="Sinh nhật"
+        title="Sinh nhật"
         className={cn(
           chip(isBirthday),
-          "flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
+          "flex items-center justify-center font-medium",
+          size,
           isBirthday && "border-amber-500 bg-amber-500/15 font-semibold text-amber-900 dark:text-amber-200",
         )}
         onClick={() => onBirthdayChange(!isBirthday)}
       >
         <span aria-hidden>🎂</span>
-        <span className="truncate">Sinh nhật</span>
+        <span className={labelCls}>Sinh nhật</span>
       </button>
 
       {/* 12/12/2026: Khách sự kiện — khách được áp dụng sự kiện; nút thứ năm trải hết hàng cuối. */}
@@ -776,16 +1081,19 @@ export function IconPicker({
         aria-checked={hasEvent}
         disabled={!supported}
         title={EVENT_GUEST_LABEL}
+        aria-label={compact ? EVENT_GUEST_LABEL : undefined}
         className={cn(
           chip(hasEvent),
-          "col-span-2 flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
+          "flex items-center justify-center font-medium",
+          size,
+          !compact && "col-span-2",
           hasEvent && "border-violet-500 bg-violet-500/15 font-semibold text-violet-900 dark:text-violet-200",
           !supported && "cursor-not-allowed border-dashed opacity-50",
         )}
         onClick={toggleEvent}
       >
-        <EventStickerIcon className="size-5" />
-        <span className="truncate">{EVENT_GUEST_LABEL}</span>
+        <EventStickerIcon className={compact ? "size-4" : "size-5"} />
+        <span className={labelCls}>{compact ? "Sự kiện" : EVENT_GUEST_LABEL}</span>
       </button>
     </div>
   )

@@ -1090,7 +1090,8 @@ function FreeSection({
       <GuardedButton
         permission="reservation.create"
         variant="outline"
-        onClick={() => ui.openBooking({ tableIds: [tableId] })}
+        // Form không còn chọn ngày: mở đúng ngày đang xem trên sơ đồ.
+        onClick={() => ui.openBooking({ tableIds: [tableId], date: model.floor?.businessDate })}
       >
         <CalendarPlus /> Đặt trước
       </GuardedButton>

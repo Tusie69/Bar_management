@@ -93,6 +93,27 @@ export interface AddLayoutGroupMembersInput {
   spareOverrideConfirmed?: boolean
 }
 
+/** 13/12/2026: bỏ riêng một số bàn khỏi cụm, cụm còn lại giữ nguyên danh tính. */
+export interface RemoveLayoutGroupMembersInput {
+  groupId: number
+  version: number
+  tableIds?: number[]
+  tableCodes?: string[]
+}
+
+export interface RemoveLayoutGroupMembersResult {
+  operationId: number
+  changeSeq: number
+  summary: string
+  undoable: false
+  groupId: number
+  /** ACTIVE: cụm còn ≥ 2 bàn. DISSOLVED: còn dưới 2 bàn nên cụm đã giải tán. */
+  status: 'ACTIVE' | 'DISSOLVED'
+  group: LayoutGroupView | null
+  /** Bàn trở thành bàn đơn: chỉ các bàn bỏ ra, hoặc mọi bàn khi cụm giải tán. */
+  releasedTableIds: number[]
+}
+
 export interface DissolveLayoutGroupInput {
   groupId: number
   /** Optional: when sent, the cluster must still be at this version. */
@@ -721,6 +742,133 @@ export async function addLayoutGroupMembers(
       summary: `Đã thêm bàn vào cụm ${view.displayCode}; cụm nay có ${view.totalCapacity} chỗ.`,
       undoable: false,
       group: view,
+    }
+  } catch (error) {
+    if (ownsTransaction) await connection.rollback()
+    throw error
+  } finally {
+    if (ownsTransaction) connection.release()
+  }
+}
+
+/**
+ * 13/12/2026 — bỏ riêng bàn khỏi cụm (Lễ tân: "tách một bàn ra, đừng tách hết").
+ *
+ * Cụm giữ id, ký hiệu và lịch sử; bàn bỏ ra nhận left_at với lý do MEMBER_REMOVED. Còn dưới hai bàn
+ * thì không còn là cụm: đi đúng đường Tách bàn trong cùng transaction. Cụm đang có khách hay đang giữ
+ * cho booking thì từ chối như Tách bàn — tách bàn của khách đi qua /split, nơi chọn bàn giữ lại.
+ */
+export async function removeLayoutGroupMembers(
+  actor: AuthenticatedActor,
+  input: RemoveLayoutGroupMembersInput,
+  transaction?: PoolConnection,
+): Promise<RemoveLayoutGroupMembersResult> {
+  const connection = transaction ?? await databasePool.getConnection()
+  const ownsTransaction = transaction === undefined
+  try {
+    if (ownsTransaction) await connection.beginTransaction()
+    const requested = await resolveTableIds(connection, actor, input)
+    if (!requested.length) {
+      throw new AppError(400, 'INVALID_TABLE_CODES', 'Cần chọn ít nhất một bàn để tách khỏi cụm.')
+    }
+
+    const group = await loadGroup(connection, actor, input.groupId, true)
+    if (group.dissolved_at !== null) {
+      throw new AppError(409, 'TABLE_GROUP_ALREADY_DISSOLVED', 'Cụm bàn đã được tách trước đó.')
+    }
+    if (Number(group.version) !== input.version) {
+      throw new AppError(409, 'TABLE_GROUP_VERSION_CONFLICT', 'Cụm bàn vừa được thay đổi trên máy khác.', {
+        currentVersion: Number(group.version),
+      })
+    }
+
+    const existing = await activeMembers(connection, actor, input.groupId, true)
+    const existingIds = existing.map((row) => Number(row.table_id))
+    if (requested.some((id) => !existingIds.includes(id))) {
+      throw new AppError(409, 'TABLE_NOT_IN_GROUP', 'Bàn đã chọn không thuộc cụm này.')
+    }
+
+    const remaining = existingIds.filter((id) => !requested.includes(id))
+    if (remaining.length < 2) {
+      const dissolved = await dissolveLayoutGroup(actor, { groupId: input.groupId, version: input.version }, connection)
+      if (ownsTransaction) await connection.commit()
+      return {
+        operationId: dissolved.operationId,
+        changeSeq: dissolved.changeSeq,
+        summary: dissolved.summary,
+        undoable: false,
+        groupId: input.groupId,
+        status: 'DISSOLVED',
+        group: null,
+        releasedTableIds: dissolved.releasedTableIds,
+      }
+    }
+
+    const claim = await currentClaim(connection, actor, existingIds)
+    if (claim) {
+      throw new AppError(
+        409,
+        'TABLE_GROUP_IN_USE',
+        'Cụm bàn đang có khách hoặc đang được giữ cho một booking. Dùng Tách bàn để chọn bàn giữ lại.',
+        {
+          holdId: claim.hold_id === null ? null : Number(claim.hold_id),
+          visitId: claim.visit_id === null ? null : Number(claim.visit_id),
+        },
+      )
+    }
+    // Phần còn lại vẫn phải là một cụm hợp lệ: bỏ bàn ở giữa không được làm cụm đứt đôi.
+    await assertAdjacency(connection, actor, remaining)
+
+    const placeholders = requested.map(() => '?').join(',')
+    await connection.execute(
+      `UPDATE table_group_members
+       SET left_at = UTC_TIMESTAMP(3), left_by_user_id = ?, left_reason = 'MEMBER_REMOVED'
+       WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND left_at IS NULL
+         AND table_id IN (${placeholders})`,
+      [actor.userId, actor.organizationId, actor.venueId, input.groupId, ...requested],
+    )
+    const [bumped] = await connection.execute<ResultSetHeader>(
+      `UPDATE table_groups SET version = version + 1
+       WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ? AND dissolved_at IS NULL`,
+      [actor.organizationId, actor.venueId, input.groupId, input.version],
+    )
+    if (bumped.affectedRows !== 1) {
+      throw new AppError(409, 'TABLE_GROUP_VERSION_CONFLICT', 'Cụm bàn vừa được thay đổi trên máy khác.')
+    }
+
+    const updated = await loadGroup(connection, actor, input.groupId, false)
+    const view = await buildView(connection, actor, updated, await activeMembers(connection, actor, input.groupId, false))
+    const removedCodes = existing.filter((row) => requested.includes(Number(row.table_id))).map((row) => row.table_code)
+    const changeSeq = await nextVenueChangeSequence(connection, actor)
+    const [logged] = await connection.execute<ResultSetHeader>(
+      `INSERT INTO operation_log
+        (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
+         action, entity_type, entity_id, entity_version_before, entity_version_after, changes, reason_code, is_undoable)
+       VALUES (?, ?, ?, 'USER', ?, ?, ?, 'TABLE_GROUP_MEMBERS_REMOVED', 'table_group', ?, ?, ?, CAST(? AS JSON), 'MANUAL', 0)`,
+      [actor.organizationId, actor.venueId, changeSeq, actor.userId, actor.membershipId,
+        actor.authSessionId ?? null, input.groupId, input.version, view.version,
+        JSON.stringify([{
+          type: 'table_group_members_removed',
+          groupId: input.groupId,
+          groupCode: view.groupCode,
+          removedTableIds: requested,
+          removedTableCodes: removedCodes,
+          previousTableIds: existingIds,
+          memberTableIds: view.tableIds,
+          totalCapacity: view.totalCapacity,
+        }])],
+    )
+
+    if (ownsTransaction) await connection.commit()
+    return {
+      operationId: logged.insertId,
+      changeSeq: Number(changeSeq),
+      summary: `Đã tách ${removedCodes.join(', ')} khỏi cụm ${view.displayCode}; cụm còn ${view.totalCapacity} chỗ.`,
+      undoable: false,
+      groupId: input.groupId,
+      status: 'ACTIVE',
+      group: view,
+      releasedTableIds: requested,
     }
   } catch (error) {
     if (ownsTransaction) await connection.rollback()

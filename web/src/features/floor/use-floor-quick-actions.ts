@@ -1,0 +1,243 @@
+/**
+ * 13/12/2026 — thao tác nhanh trên sơ đồ, dùng chung cho màn Sơ đồ bàn và sơ đồ điện thoại.
+ *
+ * - Kéo khách/booking sang bàn trống: đổi ngay (máy chủ hoàn tác được, `useAction` hiện nút Hoàn tác).
+ * - Kéo booking lên booking khác: đổi chỗ ngay; Hoàn tác = đổi chỗ lần nữa.
+ * - Kéo bàn trống sang bàn trống: ghép ngay; Hoàn tác = tách cụm vừa ghép.
+ * - Chạm đúp bàn trống: bật chế độ Ghép. Chạm đúp booking hôm nay: check-in sau 5 giây, Hoàn tác = huỷ.
+ */
+import { useQueryClient } from "@tanstack/react-query"
+import { useEffect, useRef } from "react"
+import { toast } from "sonner"
+import type { ClaimView } from "@/domain/models"
+import { reportError, useAction } from "@/hooks/use-action"
+import type { BusinessDate } from "@/lib/time"
+import { api } from "@/services"
+import { useCan } from "@/state/session"
+import { useUi } from "@/state/ui"
+import { CHECK_IN_DELAY_MS, deferredCheckIns } from "./deferred-check-in"
+import { groupCode, startLayoutMerge } from "./layout-merge"
+import { mergeIdleTables } from "./layout-merge-run"
+import { canDragTable, dropTargetPending, planDropOutside, planTableDrop, type TableDropPlan } from "./table-drag"
+import { planDoubleTap } from "./table-gestures"
+import type { FloorModel } from "./use-floor-model"
+
+/** Thông báo đổi chỗ/ghép giữ nút Hoàn tác khoảng 6 giây (thiết kế 13/12/2026). */
+const UNDO_TOAST_MS = 6000
+
+export interface FloorQuickActionsOptions {
+  /** Ngày làm việc hiện tại (không phải ngày đang xem): chỉ booking của ngày này check-in được. */
+  today: BusinessDate
+  /** Booking giữ từ Bàn chờ: đi luồng Đổi bàn cũ với bàn đích chọn sẵn. */
+  fallbackMove: (plan: Extract<TableDropPlan, { kind: "move" }>) => void
+  /** Đóng cửa sổ bàn mà chạm đầu tiên vừa mở. */
+  closeSheet: () => void
+}
+
+export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsOptions) {
+  const { run } = useAction()
+  const qc = useQueryClient()
+  const canMoveVisit = useCan("visit.move")
+  const canAssign = useCan("table.assign")
+  const canGroup = useCan("table.group.manage")
+  const canCheckIn = useCan("visit.checkin")
+  // Hoàn tác bấm sau vài giây: phải đọc phiên bản mới nhất của sơ đồ lúc bấm, không phải lúc thả.
+  const latest = useRef(model)
+  useEffect(() => {
+    latest.current = model
+  }, [model])
+
+  const codes = (ids: readonly number[]) => ids.map((id) => model.label(id)).join(" + ")
+
+  const claimOfReservation = (reservationId: number): ClaimView | null => {
+    for (const state of latest.current.states.values()) {
+      if (state.claim?.reservationId === reservationId) return state.claim
+    }
+    return null
+  }
+
+  const swapBack = (firstId: number, secondId: number) => {
+    const first = claimOfReservation(firstId)
+    const second = claimOfReservation(secondId)
+    if (!first || !second) {
+      toast.error("Không hoàn tác được: một trong hai đặt bàn đã thay đổi.")
+      return
+    }
+    void run(() =>
+      api.swapReservationTables(
+        { id: first.reservationId!, version: first.version },
+        { id: second.reservationId!, version: second.version },
+      ),
+    )
+  }
+
+  const dissolve = (tableId: number) => {
+    const group = latest.current.floor?.groups.find((g) => g.tableIds.includes(tableId))
+    if (!group || group.version === undefined) {
+      toast.error("Không hoàn tác được: cụm bàn đã thay đổi.")
+      return
+    }
+    void run(() => api.dissolveTableGroup({ groupId: group.id, version: group.version! }))
+  }
+
+  const canStart = (tableId: number): boolean => {
+    if (useUi.getState().pendingCheckInTables.includes(tableId)) return false
+    const kind = canDragTable(model, tableId)
+    if (kind === "free") return canGroup
+    if (kind !== "claim") return false
+    const claim = model.states.get(tableId)?.claim
+    return claim?.visitId ? canMoveVisit : canAssign
+  }
+
+  const onDrop = (fromId: number, toId: number) => {
+    // Bàn đang chờ gửi check-in: đổi chỗ lên đó sẽ làm check-in gửi đi với phiên bản cũ và bị từ chối.
+    if (dropTargetPending(model, toId, useUi.getState().pendingCheckInTables)) {
+      toast.info(`${model.label(toId)} đang chờ check-in. Đợi vài giây rồi kéo lại.`)
+      return
+    }
+    const plan = planTableDrop(model, fromId, toId)
+    switch (plan.kind) {
+      case "none":
+        return
+      case "blocked":
+        toast.info(plan.message)
+        return
+      case "move": {
+        const { claim, target } = plan
+        if (claim.visitId) {
+          void run((o) =>
+            api.moveClaim({
+              claim: { visitId: claim.visitId!, version: claim.version },
+              tableIds: target,
+              overrideReason: o,
+            }),
+          )
+          return
+        }
+        if (claim.reservationId && !claim.waitlistEntryId && claim.kind !== "waitlist_hold") {
+          void run((o) => api.assignTables(claim.reservationId!, claim.version, target, o))
+          return
+        }
+        opts.fallbackMove(plan)
+        return
+      }
+      case "swap": {
+        const { claim, partner } = plan
+        const label = `${codes(claim.tableIds)} ↔ ${codes(plan.target)}`
+        void run(
+          () =>
+            api.swapReservationTables(
+              { id: claim.reservationId!, version: claim.version },
+              { id: partner.reservationId!, version: partner.version },
+            ),
+          { silent: true },
+        ).then((r) => {
+          if (!r) return
+          toast.success(`Đã đổi chỗ ${label}`, {
+            duration: UNDO_TOAST_MS,
+            action: { label: "Hoàn tác", onClick: () => swapBack(claim.reservationId!, partner.reservationId!) },
+          })
+        })
+        return
+      }
+      case "merge": {
+        const { tableIds } = plan
+        // Thêm bàn vào cụm sẵn có: Hoàn tác chỉ bỏ các bàn vừa thêm, cụm cũ giữ nguyên.
+        const existing = model.floor?.groups.find(
+          (g) => g.version !== undefined && g.tableIds.some((id) => tableIds.includes(id)),
+        )
+        void run((_o, c) => mergeIdleTables(latest.current, tableIds, c), { silent: true }).then((r) => {
+          if (!r) return
+          if (existing) {
+            const added = tableIds.filter((id) => !existing.tableIds.includes(id))
+            toast.success(`Đã ghép ${codes(tableIds)}`, {
+              duration: UNDO_TOAST_MS,
+              action: { label: "Hoàn tác", onClick: () => removeFromGroup(existing.id, added) },
+            })
+            return
+          }
+          toast.success(`Đã ghép ${codes(tableIds)}`, {
+            duration: UNDO_TOAST_MS,
+            action: { label: "Hoàn tác", onClick: () => dissolve(tableIds[0]) },
+          })
+        })
+        return
+      }
+    }
+  }
+
+  /**
+   * Gửi check-in khi hết 5 giây. Không đi qua `run`: `run` từ chối khi đang có thao tác khác chạy,
+   * mà check-in đến hạn lúc nào không biết trước — bị từ chối là mất lượt check-in.
+   */
+  const sendCheckIn = async (claim: ClaimView) => {
+    try {
+      await api.checkIn({ reservationId: claim.reservationId!, version: claim.version, guestCount: claim.partySize })
+    } catch (e) {
+      reportError(e)
+    } finally {
+      useUi.getState().setPendingCheckIn(claim.tableIds, false)
+      void qc.invalidateQueries()
+    }
+  }
+
+  const onDoubleTap = (tableId: number) => {
+    const ui = useUi.getState()
+    const plan = planDoubleTap(model, tableId, opts.today, new Set(ui.pendingCheckInTables))
+    if (plan.kind === "none") return
+    opts.closeSheet()
+    if (plan.kind === "blocked") {
+      toast.info(plan.message)
+      return
+    }
+    if (plan.kind === "merge") {
+      if (canGroup) startLayoutMerge(model, plan.tableId)
+      return
+    }
+    if (!canCheckIn) return
+    const { claim } = plan
+    const key = `res-${claim.reservationId}`
+    if (!deferredCheckIns.schedule(key, () => void sendCheckIn(claim))) return
+    ui.setPendingCheckIn(claim.tableIds, true)
+    toast.success(`Đã check-in ${claim.displayName}`, {
+      duration: CHECK_IN_DELAY_MS,
+      action: {
+        label: "Hoàn tác",
+        onClick: () => {
+          if (deferredCheckIns.cancel(key)) useUi.getState().setPendingCheckIn(claim.tableIds, false)
+          else toast.error("Đã gửi check-in, không hoàn tác được nữa.")
+        },
+      },
+    })
+  }
+
+  /** Bỏ các bàn này khỏi cụm (phiên bản mới nhất của cụm). Dùng cho Hoàn tác ghép thêm. */
+  const removeFromGroup = (groupId: number, tableIds: number[]) => {
+    const group = latest.current.floor?.groups.find((g) => g.id === groupId)
+    const ids = tableIds.filter((id) => group?.tableIds.includes(id))
+    if (!group || group.version === undefined || !ids.length) return
+    void run(() => api.removeTableGroupMembers({ groupId, version: group.version!, tableIds: ids }))
+  }
+
+  /** 13/12/2026: kéo bàn của cụm trống ra chỗ trống là tách riêng bàn đó khỏi cụm. Hoàn tác ghép lại. */
+  const onDropOutside = (fromId: number) => {
+    const plan = planDropOutside(model, fromId)
+    if (plan.kind === "none") return
+    const group = model.floor?.groups.find((g) => g.id === plan.groupId)
+    const code = group ? groupCode(group) : ""
+    void run(() => api.removeTableGroupMembers({ groupId: plan.groupId, version: plan.version, tableIds: [fromId] }), {
+      silent: true,
+    }).then((r) => {
+      if (!r) return
+      toast.success(`Đã tách ${model.label(fromId)} khỏi cụm ${code}`, {
+        duration: UNDO_TOAST_MS,
+        action: {
+          label: "Hoàn tác",
+          onClick: () => void run((_o, c) => mergeIdleTables(latest.current, plan.tableIds, c)),
+        },
+      })
+    })
+  }
+
+  return { canStart, onDrop, onDropOutside, onDoubleTap }
+}

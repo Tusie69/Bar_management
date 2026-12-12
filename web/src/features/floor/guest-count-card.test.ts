@@ -2,6 +2,7 @@ import { createElement } from "react"
 import { renderToString } from "react-dom/server"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
+import { guestCountSlotAt, stepGuestCount } from "./guest-count-values"
 
 vi.hoisted(() => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined })
@@ -223,5 +224,23 @@ describe("GuestCountCard", () => {
     expect(html).not.toMatch(/[ⓄⓃ🔥🆕]/u)
     for (const label of ["Walk-in", "Đã đặt", "Đang dùng"]) expect(html).toContain(label)
     expect(html).toContain('data-testid="guest-count-live-inUseTables"')
+  })
+})
+
+describe("13/12/2026 — nút + − đếm khách theo giờ thật", () => {
+  it("trước 21:30 cộng vào Trước 21:30; từ 21:30 và sau nửa đêm cộng vào Sau 21:30", () => {
+    expect(guestCountSlotAt("19:00")).toBe("arrivedBefore")
+    expect(guestCountSlotAt("21:29")).toBe("arrivedBefore")
+    expect(guestCountSlotAt("21:30")).toBe("arrivedAfter")
+    expect(guestCountSlotAt("23:59")).toBe("arrivedAfter")
+    expect(guestCountSlotAt("00:15")).toBe("arrivedAfter")
+    expect(guestCountSlotAt("04:59")).toBe("arrivedAfter")
+  })
+
+  it("bước + − giữ tổng đúng và không xuống dưới 0", () => {
+    const base = { arrivedBefore: 3, arrivedAfter: 0 }
+    expect(stepGuestCount(base, "arrivedBefore", 1)).toEqual({ arrivedBefore: 4, arrivedAfter: 0, arrivedTotal: 4 })
+    expect(stepGuestCount(base, "arrivedAfter", -1)).toEqual({ arrivedBefore: 3, arrivedAfter: 0, arrivedTotal: 3 })
+    expect(stepGuestCount(base, "arrivedAfter", 2)).toEqual({ arrivedBefore: 3, arrivedAfter: 2, arrivedTotal: 5 })
   })
 })

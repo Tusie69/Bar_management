@@ -520,6 +520,12 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       )
       return result("Đã thêm bàn vào nhóm.")
     },
+    removeTableGroupMembers: (input) =>
+      post<MutationResult>(
+        `/tables/groups/${input.groupId}/members/remove`,
+        { version: input.version, tableIds: input.tableIds },
+        input.idempotencyKey,
+      ),
     // Tách bàn: the only thing that ends a layout cluster.
     dissolveTableGroup: (input) =>
       post<MutationResult>(

@@ -1,14 +1,15 @@
 /**
  * 12/12/2026 — Lễ tân nhấn giữ một bàn đã đặt / đang có khách rồi kéo thả sang bàn khác để Đổi bàn.
  *
- * Thả xong KHÔNG đổi ngay: màn gọi mở đúng luồng "Đổi bàn" sẵn có với bàn đích đã được chọn,
- * Lễ tân xem lại rồi bấm Đổi bàn. Vậy kéo nhầm không làm hỏng gì, và mọi kiểm tra cũ (bàn còn
- * trống vào giờ hẹn, sức chứa, đơn chờ đang giữ, quyền, override) vẫn chạy y như khi chạm chọn.
+ * 13/12/2026: thả là đổi luôn (kèm Hoàn tác), và kéo bàn trống sang bàn trống là ghép bàn.
+ * Máy chủ vẫn kiểm tra mọi thứ (bàn còn trống vào giờ hẹn, sức chứa, quyền, override) khi thả.
+ * Booking đang giữ từ Bàn chờ vẫn đi luồng Đổi bàn cũ.
  *
- * File này chỉ quyết định thả vào đâu thì chọn sẵn những bàn nào.
+ * File này chỉ quyết định thả vào đâu thì làm gì với những bàn nào.
  */
 import type { ClaimView, TableView } from "@/domain/models"
 import { layoutMembers } from "./layout-merge"
+import { editableLayoutGroup } from "./layout-merge"
 import type { FloorModel } from "./use-floor-model"
 
 export type TableDropPlan =
@@ -18,6 +19,8 @@ export type TableDropPlan =
   | { kind: "move"; claim: ClaimView; target: number[] }
   /** Thả booking đã đặt lên bàn của booking đã đặt khác: chọn sẵn đủ bàn kia để đổi chỗ hai booking. */
   | { kind: "swap"; claim: ClaimView; partner: ClaimView; target: number[] }
+  /** 13/12/2026: kéo bàn trống sang bàn trống: ghép cả nhóm của hai bàn (sắp theo id). */
+  | { kind: "merge"; tableIds: number[] }
 
 type DropModel = Pick<FloorModel, "states" | "freeIds" | "label" | "floor">
 
@@ -28,9 +31,26 @@ export function draggableClaim(model: Pick<FloorModel, "states">, tableId: numbe
   return claim.visitId || claim.reservationId || claim.waitlistEntryId ? claim : null
 }
 
+/** Bàn kéo được không, và kéo theo kiểu gì: đổi bàn cho khách/booking, hay ghép bàn trống. */
+export function canDragTable(model: Pick<FloorModel, "states" | "freeIds">, tableId: number): "claim" | "free" | null {
+  if (draggableClaim(model, tableId)) return "claim"
+  return model.freeIds.has(tableId) ? "free" : null
+}
+
+const membersOf = (model: DropModel, id: number) => (model.floor ? layoutMembers(model as FloorModel, id) : [id])
+
 export function planTableDrop(model: DropModel, fromId: number, toId: number): TableDropPlan {
   const claim = draggableClaim(model, fromId)
-  if (!claim) return { kind: "none" }
+  if (!claim) {
+    if (fromId === toId || !model.freeIds.has(fromId)) return { kind: "none" }
+    const from = membersOf(model, fromId)
+    if (from.includes(toId)) return { kind: "none" }
+    const to = membersOf(model, toId)
+    const busy = [...from, ...to].find((id) => !model.freeIds.has(id))
+    if (busy !== undefined)
+      return { kind: "blocked", message: `${model.label(to.includes(busy) ? toId : fromId)} không trống.` }
+    return { kind: "merge", tableIds: [...new Set([...from, ...to])].sort((a, b) => a - b) }
+  }
   if (fromId === toId || claim.tableIds.includes(toId)) return { kind: "none" }
 
   const targetClaim = model.states.get(toId)?.claim
@@ -50,7 +70,7 @@ export function planTableDrop(model: DropModel, fromId: number, toId: number): T
   if (!model.freeIds.has(toId)) return { kind: "blocked", message: `${model.label(toId)} không trống.` }
 
   // Thả vào một bàn của nhóm: chọn cả nhóm nếu cả nhóm trống (giống chạm chọn khi Đổi bàn).
-  const members = model.floor ? layoutMembers(model as FloorModel, toId) : [toId]
+  const members = membersOf(model, toId)
   const target = members.every((id) => model.freeIds.has(id)) ? members : [toId]
   return { kind: "move", claim, target }
 }
@@ -95,4 +115,27 @@ export function moveHighlightPlan(
   const a = center(from)
   const b = center(to)
   return { from, to, arrow: { x1: a.x, y1: a.y, x2: b.x, y2: b.y } }
+}
+
+/**
+ * 13/12/2026: bàn đích (hoặc nhóm / các bàn của khách ở bàn đích) đang chờ gửi check-in. Đổi chỗ lên
+ * đó sẽ làm check-in gửi đi với phiên bản cũ của booking và bị máy chủ từ chối.
+ */
+export function dropTargetPending(model: DropModel, toId: number, pending: readonly number[]): boolean {
+  if (!pending.length) return false
+  const ids = new Set([...membersOf(model, toId), ...(model.states.get(toId)?.claim?.tableIds ?? [])])
+  return [...ids].some((id) => pending.includes(id))
+}
+
+export type DropOutsidePlan =
+  { kind: "none" } | { kind: "split"; groupId: number; version: number; tableId: number; tableIds: number[] }
+
+/**
+ * 13/12/2026: kéo một bàn của cụm trống rồi thả vào chỗ trống trên sơ đồ là tách riêng bàn đó khỏi cụm.
+ * Bàn lẻ, bàn có khách/booking hay cụm có khách: thả ra chỗ trống không làm gì.
+ */
+export function planDropOutside(model: Pick<FloorModel, "floor" | "states">, fromId: number): DropOutsidePlan {
+  const group = editableLayoutGroup(model, fromId)
+  if (!group || group.version === undefined) return { kind: "none" }
+  return { kind: "split", groupId: group.id, version: group.version, tableId: fromId, tableIds: [...group.tableIds] }
 }

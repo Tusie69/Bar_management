@@ -31,7 +31,9 @@ import {
   type BusinessShift,
 } from "@/lib/time"
 
-export const GUEST_QUICK = [1, 2, 3, 4, 5, 6] as const
+/** 13/12/2026: nút nhanh 1–7, ô nhập "8+" cho từ 8 khách (trước là 1–6 và "7+"). */
+export const GUEST_QUICK = [1, 2, 3, 4, 5, 6, 7] as const
+const GUEST_QUICK_MAX = GUEST_QUICK[GUEST_QUICK.length - 1]
 /**
  * Bước 5 phút (06/12/2026, a Tú nhờ a Hưng; khớp tài liệu nguồn S2/S3/S4 và quyết định bánh xe của a Nam).
  *
@@ -213,6 +215,25 @@ export const defaultBookingSlot = (bd: BusinessDate, now: Date): string | null =
   bookingSlots(bd, now).find((s) => !s.disabled)?.time ?? null
 
 /**
+ * Dải giờ vuốt ngang của form đặt bàn trên sơ đồ (13/12/2026): mốc 15 phút từ 19:00 tới 01:00,
+ * bỏ các mốc đã qua. Máy chủ vẫn nhận bước 5 phút; dải chỉ thưa hơn cho dễ vuốt.
+ */
+export const STRIP_STEP_MIN = 15
+
+export const stripSlots = (bd: BusinessDate, now: Date): string[] =>
+  bookingSlots(bd, now)
+    .filter((s) => !s.disabled && toMin(s.time) % STRIP_STEP_MIN === 0)
+    .map((s) => s.time)
+
+/** Mốc đầu tiên không sớm hơn `value`; giờ trống hoặc đã qua thì về mốc đầu. `null` khi dải rỗng. */
+export function snapToStrip(value: string, slots: readonly string[]): string | null {
+  if (!slots.length) return null
+  if (!isWithinBookingReceptionWindow(value)) return slots[0]
+  const target = businessMinute(value)
+  return slots.find((slot) => businessMinute(slot) >= target) ?? slots[slots.length - 1]
+}
+
+/**
  * Null only when the booking belongs to the venue's active shift.
  *
  * Mirrors `assertCheckInBusinessDate` on the API, including the hours it names, so the form
@@ -245,7 +266,7 @@ export function parseOtherGuests(text: string): GuestParse {
   if (!/^\d+$/.test(t)) return { ok: false, value: null, error: "Chỉ nhập chữ số." }
   const v = Number(t)
   if (v === 0) return { ok: false, value: 0, error: "Số khách phải lớn hơn 0." }
-  if (v <= 6) return { ok: false, value: v, error: `${v} khách: chạm nút ${v} ở trên.` }
+  if (v <= GUEST_QUICK_MAX) return { ok: false, value: v, error: `${v} khách: chạm nút ${v} ở trên.` }
   return { ok: true, value: v, error: null }
 }
 
@@ -258,7 +279,7 @@ export interface GuestValue {
 }
 
 export const guestValueFrom = (party: number): GuestValue =>
-  party > 6 ? { mode: "other", party, otherText: String(party) } : { mode: "quick", party, otherText: "" }
+  party > GUEST_QUICK_MAX ? { mode: "other", party, otherText: String(party) } : { mode: "quick", party, otherText: "" }
 
 /** Effective guest count, or null while "số khác..." is invalid. */
 export function guestCount(v: GuestValue): number | null {

@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils"
 import { useUi } from "@/state/ui"
 import { useReceptionSearch } from "@/hooks/use-reception-search"
 import { FloorCanvas, type TableDragHandlers } from "../floor/floor-canvas"
-import { draggableClaim, planTableDrop } from "../floor/table-drag"
+import { useFloorQuickActions } from "../floor/use-floor-quick-actions"
 import { SpareButton } from "../floor/spare-button"
 import { LayoutActions, LayoutMergeControls } from "../floor/layout-merge-controls"
 import {
@@ -41,6 +41,7 @@ import {
   layoutMembers,
   toggleLayoutTable,
   togglePickGroup,
+  removedFromEditGroup,
 } from "../floor/layout-merge"
 import { GuestCountCard } from "../floor/guest-count-card"
 import { StatusLegend } from "../floor/status-legend"
@@ -167,38 +168,34 @@ export function MapScreen({
   }, [pick, isAssignPick, pickSnapshot, m.model.freeIds])
 
   /**
-   * 12/12/2026: nhấn giữ bàn đã đặt / đang có khách rồi kéo sang bàn khác. Thả xong mở luồng Đổi bàn
-   * với bàn đích chọn sẵn, Lễ tân bấm "Đổi bàn" để xác nhận — kiểm tra y như chạm chọn bàn.
+   * 13/12/2026: thao tác nhanh trên sơ đồ (dùng chung với màn Sơ đồ bàn). Kéo là đổi/ghép luôn, chạm đúp
+   * bàn trống bật Ghép bàn, chạm đúp booking hôm nay là check-in; kèm Hoàn tác. Booking giữ từ Bàn chờ
+   * vẫn đi luồng Đổi bàn cũ.
    */
   const dragEnabled = !pick && !draft && !layoutPick
-  const tableDrag = useMemo<TableDragHandlers | undefined>(() => {
-    if (!dragEnabled) return undefined
-    return {
-      canStart: (tableId) => {
-        const claim = draggableClaim(m.model, tableId)
-        if (!claim) return false
-        return claim.visitId ? m.can("visit.move") : m.can("table.assign")
-      },
-      onDrop: (fromId, toId) => {
-        const plan = planTableDrop(m.model, fromId, toId)
-        if (plan.kind === "none") return
-        if (plan.kind === "blocked") {
-          toast.info(plan.message)
-          return
-        }
-        if (plan.claim.visitId) {
-          actions.moveVisit(plan.claim, fromId, plan.target)
-          return
-        }
-        const reservation = (m.reservations ?? []).find((r) => r.id === plan.claim.reservationId)
-        if (!reservation) {
-          toast.info("Bàn này giữ từ Bàn chờ: đổi bàn trong chi tiết bàn.")
-          return
-        }
-        if (!actions.assign(reservation, plan.target)) toast.info("Chưa đổi được bàn của đặt bàn này lúc này.")
-      },
-    }
-  }, [dragEnabled, m, actions])
+  const quick = useFloorQuickActions(m.model, {
+    today: m.today,
+    fallbackMove: (plan) => {
+      const reservation = (m.reservations ?? []).find((r) => r.id === plan.claim.reservationId)
+      if (!reservation) {
+        toast.info("Bàn này giữ từ Bàn chờ: đổi bàn trong chi tiết bàn.")
+        return
+      }
+      if (!actions.assign(reservation, plan.target)) toast.info("Chưa đổi được bàn của đặt bàn này lúc này.")
+    },
+    closeSheet: () => onSelect(null),
+  })
+  const tableDrag: TableDragHandlers | undefined = dragEnabled
+    ? { canStart: quick.canStart, onDrop: quick.onDrop, onDropOutside: quick.onDropOutside }
+    : undefined
+  const flashIds = useUi((s) => s.flashTableIds)
+  // 13/12/2026: Sửa cụm — bàn của cụm đang bị bỏ chọn sẽ tách ra, vẽ viền đỏ đứt.
+  const editGroupId = useUi((s) => (s.pick?.intent === "layout" ? s.pick.editGroupId : undefined))
+  const removedFromGroup = useMemo(
+    () => removedFromEditGroup(m.model.floor?.groups, editGroupId, layoutIds),
+    [m.model.floor?.groups, editGroupId, layoutIds],
+  )
+  const pendingCheckInIds = useUi((s) => s.pendingCheckInTables)
 
   const onPickTap = (id: number) => {
     if (!pick) return
@@ -467,6 +464,10 @@ export function MapScreen({
               }
               searchHighlightedIds={searchPanelOpen ? search.tableIds : []}
               moveFromIds={pick?.sourceIds}
+              onTableDoubleTap={dragEnabled ? quick.onDoubleTap : undefined}
+              flashIds={flashIds}
+              pendingIds={pendingCheckInIds}
+              removedIds={removedFromGroup}
               pickable={layoutPick ? null : d.bookingDraft ? d.pickable : draft ? null : pickable}
               zoneFocus={receptionist ? (draftZone ?? "ALL") : zone}
               preserveWidthFit={!!draft}

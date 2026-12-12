@@ -7,7 +7,8 @@ import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
 import { api } from "@/services"
 import { cn } from "@/lib/utils"
 import { useUi } from "@/state/ui"
-import { startLayoutMerge, layoutSelection } from "./layout-merge"
+import { groupCode, layoutEditLabel, layoutEditPlan, layoutSelection, startLayoutMerge } from "./layout-merge"
+import { mergeIdleTables, saveLayoutEdit } from "./layout-merge-run"
 import { SplitDialog } from "./floor-dialogs"
 import type { FloorModel } from "./use-floor-model"
 
@@ -77,14 +78,30 @@ export function LayoutMergeControls({ model, overlay = false }: { model: FloorMo
         <Combine /> Ghép bàn
       </GuardedButton>
     )
-  const { reason, owner } = layoutSelection(model, ids)
+  // 13/12/2026: Sửa cụm — bàn của cụm bị bỏ chọn là bàn sẽ tách ra.
+  const editGroup =
+    pick.editGroupId === undefined ? undefined : model.floor?.groups.find((g) => g.id === pick.editGroupId)
+  const edit = editGroup ? layoutEditPlan(editGroup.tableIds, ids) : null
+  const editing = !!edit && edit.removed.length > 0
+  const merged = layoutSelection(model, ids)
+  const owner = merged.owner
+  const reason = !edit
+    ? merged.reason
+    : !edit.removed.length && !edit.added.length
+      ? "Chạm bàn trong cụm để bỏ ra, chạm bàn trống để thêm."
+      : edit.added.length && edit.kept.length + edit.added.length >= 2
+        ? layoutSelection(model, [...edit.kept, ...edit.added]).reason
+        : ""
+  const title = editGroup ? `Sửa cụm ${groupCode(editGroup)}` : "Ghép bàn"
   const total = ids.reduce((n, id) => n + (model.byId.get(id)?.capacity ?? 0), 0)
   // Adding to a cluster the selection already touches keeps one cluster identity
   // instead of dissolving and re-forming it.
-  const existingGroup = owner
-    ? undefined
-    : model.floor?.groups.find((g) => g.version !== undefined && g.tableIds.some((id) => ids.includes(id)))
+  const existingGroup =
+    owner || editGroup
+      ? undefined
+      : model.floor?.groups.find((g) => g.version !== undefined && g.tableIds.some((id) => ids.includes(id)))
   const canBook =
+    !editing &&
     ids.length > 0 &&
     !owner &&
     ids.every((id) => {
@@ -115,11 +132,21 @@ export function LayoutMergeControls({ model, overlay = false }: { model: FloorMo
         // the chips and Hủy sit on one row and the hint shares the next with
         // the reason.
         <div className="flex min-w-0 items-center gap-1.5">
-          <strong className="shrink-0 text-[13px]">Ghép bàn</strong>
+          <strong className="shrink-0 text-[13px]">{title}</strong>
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1" aria-live="polite">
             <span className="sr-only">Đang chọn {ids.length} vị trí:</span>
             {ids.map((id) => (
               <span key={id} className="rounded-md bg-surface-3 px-1.5 py-0.5 text-[13px] font-semibold text-tx-strong">
+                {model.label(id)}
+              </span>
+            ))}
+            {edit?.removed.map((id) => (
+              <span
+                key={`out-${id}`}
+                data-testid="layout-removed-chip"
+                className="rounded-md border border-dashed border-destructive px-1.5 py-0.5 text-[13px] font-semibold text-destructive line-through"
+              >
+                <span className="sr-only">Tách ra: </span>
                 {model.label(id)}
               </span>
             ))}
@@ -146,7 +173,7 @@ export function LayoutMergeControls({ model, overlay = false }: { model: FloorMo
         </div>
       ) : (
         <div className="flex items-center justify-between gap-2">
-          <strong>Đang ghép bàn</strong>
+          <strong>{editGroup ? title : "Đang ghép bàn"}</strong>
           <Button variant="ghost" aria-label="Hủy" className="min-w-11" onClick={useUi.getState().cancelPick}>
             Hủy
           </Button>
@@ -157,12 +184,15 @@ export function LayoutMergeControls({ model, overlay = false }: { model: FloorMo
           {reason ?? `Chạm ${ids.length ? "tiếp " : ""}các bàn cần ghép trên sơ đồ.`}
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">Chạm các bàn cần ghép trên sơ đồ.</p>
+        <p className="text-xs text-muted-foreground">
+          {editGroup ? "Chạm bàn trong cụm để bỏ ra, chạm bàn trống để thêm." : "Chạm các bàn cần ghép trên sơ đồ."}
+        </p>
       )}
       {!overlay && ids.length ? (
         <p aria-live="polite">
           Đang chọn ({ids.length} vị trí): {ids.map((id) => model.label(id)).join(" - ")} · tổng {total} chỗ
           {existingGroup ? ` · thêm vào cụm ${existingGroup.displayCode ?? "#" + existingGroup.id}` : ""}
+          {edit?.removed.length ? ` · tách ra: ${edit.removed.map((id) => model.label(id)).join(", ")}` : ""}
         </p>
       ) : null}
       {reason && !overlay ? (
@@ -183,30 +213,30 @@ export function LayoutMergeControls({ model, overlay = false }: { model: FloorMo
             const result = await run((_reason, confirmations) =>
               // No guest involved: this is a layout cluster of its own, so it goes
               // to the cluster endpoint rather than through a booking merge.
-              owner
-                ? api.combineTables({
-                    claim: owner.visitId
-                      ? { visitId: owner.visitId, version: owner.version }
-                      : { reservationId: owner.reservationId!, version: owner.version },
-                    addTableIds: ids.filter((id) => !owner.tableIds.includes(id)),
-                    ...confirmations,
-                  })
-                : existingGroup
-                  ? api.addTableGroupMembers({
-                      groupId: existingGroup.id,
-                      version: existingGroup.version!,
-                      tableIds: ids.filter((id) => !existingGroup.tableIds.includes(id)),
+              editing && editGroup
+                ? saveLayoutEdit(model, editGroup, ids, confirmations)
+                : owner
+                  ? api.combineTables({
+                      claim: owner.visitId
+                        ? { visitId: owner.visitId, version: owner.version }
+                        : { reservationId: owner.reservationId!, version: owner.version },
+                      addTableIds: ids.filter((id) => !owner.tableIds.includes(id)),
                       ...confirmations,
                     })
-                  : api.createTableGroup({ tableIds: ids, ...confirmations }),
+                  : mergeIdleTables(model, ids, confirmations),
             )
             if (result) {
               useUi.getState().cancelPick()
-              useUi.getState().selectTable(ids[0])
+              if (editing) useUi.getState().flashTables(ids)
+              else useUi.getState().selectTable(ids[0])
             }
           }}
         >
-          {ids.length ? `Ghép ${ids.length} bàn` : "Ghép bàn"}
+          {edit && (edit.removed.length || edit.added.length)
+            ? layoutEditLabel(edit, (id) => model.label(id))
+            : ids.length
+              ? `Ghép ${ids.length} bàn`
+              : "Ghép bàn"}
         </GuardedButton>
         {canBook ? (
           <GuardedButton

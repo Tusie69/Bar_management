@@ -12,9 +12,9 @@ import { useMediaQuery } from "@/hooks/use-media"
 import { atBusinessTime, businessDateOf, fmtBusinessDate, MS, shiftHour } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { OverlayMotionMount, useAwaitingMotionController, usePresenceController, useStableNodeRef } from "@/lib/motion"
-import { api, isApiError } from "@/services"
+import { isApiError } from "@/services"
 import { useUi } from "@/state/ui"
-import { useCan, useSession } from "@/state/session"
+import { useSession } from "@/state/session"
 import { useAction } from "@/hooks/use-action"
 import { ZaloBookingExport } from "../reservations/zalo-booking-export"
 import WaitlistPage from "../waitlist/waitlist-page"
@@ -22,10 +22,15 @@ import { AvailabilityPanel } from "./availability-panel"
 import { BookingList, BookingTable, LIST_TABS, useBookingItems, type ListTab } from "./booking-list"
 import { INITIAL_BOTTOM_PANEL_STATE, nextBottomPanelState } from "./bottom-panel-snapshot"
 import { FloorCanvas, type TableDragHandlers } from "./floor-canvas"
-import { draggableClaim, planTableDrop } from "./table-drag"
 import { SESSION_NUMBERS } from "./floor-visual-rules"
 import { LayoutMergeControls } from "./layout-merge-controls"
-import { independentLayoutEnabled, layoutMembers, toggleLayoutTable, togglePickGroup } from "./layout-merge"
+import {
+  independentLayoutEnabled,
+  layoutMembers,
+  toggleLayoutTable,
+  togglePickGroup,
+  removedFromEditGroup,
+} from "./layout-merge"
 import { StatusLegend } from "./status-legend"
 import { FloorTimeline } from "./floor-timeline"
 import { FloorToolbar, TimeField } from "./floor-toolbar"
@@ -33,6 +38,7 @@ import { QuickForm } from "./quick-form"
 import { useBookingDraft } from "./use-booking-draft"
 import { ShiftPanel } from "./shift-panel"
 import { startClaimMovePick } from "./claim-move-pick"
+import { useFloorQuickActions } from "./use-floor-quick-actions"
 import { TableDetail } from "./table-detail"
 import { useFloorModel } from "./use-floor-model"
 import { ReceptionControls } from "./reception-controls"
@@ -182,52 +188,28 @@ export function FloorPage() {
           : []
 
   /**
-   * 12/12/2026: nhấn giữ bàn đã đặt / đang có khách rồi kéo sang bàn khác. Thả vào bàn trống mở luồng
-   * Đổi bàn với bàn đích chọn sẵn; thả lên bàn đã đặt của khách khác thì hỏi đổi chỗ hai booking.
+   * 13/12/2026: thao tác nhanh trên sơ đồ. Kéo khách/booking sang bàn khác là đổi luôn, kéo bàn trống
+   * sang bàn trống là ghép; chạm đúp bàn trống bật Ghép bàn, chạm đúp booking hôm nay là check-in.
+   * Mọi thao tác kèm Hoàn tác. Booking giữ từ Bàn chờ vẫn đi luồng Đổi bàn cũ.
    */
-  const canMoveVisit = useCan("visit.move")
-  const canAssignTables = useCan("table.assign")
   const { run: runDrop } = useAction()
-  const tableDrag: TableDragHandlers | undefined =
-    live && !ui.pick && !draft
-      ? {
-          canStart: (tableId) => {
-            const claim = draggableClaim(model, tableId)
-            if (!claim || (!claim.visitId && !claim.reservationId)) return false
-            return claim.visitId ? canMoveVisit : canAssignTables
-          },
-          onDrop: (fromId, toId) => {
-            const plan = planTableDrop(model, fromId, toId)
-            if (plan.kind === "none") return
-            if (plan.kind === "blocked") {
-              toast.info(plan.message)
-              return
-            }
-            if (plan.kind === "swap") {
-              const from = plan.claim.tableIds.map((id) => model.label(id)).join(" + ")
-              const to = plan.target.map((id) => model.label(id)).join(" + ")
-              void useUi
-                .getState()
-                .askConfirm({
-                  title: `Đổi chỗ ${from} ↔ ${to}?`,
-                  message: `Hai đặt bàn đổi bàn cho nhau: khách ở ${from} sang ${to}, khách ở ${to} sang ${from}.`,
-                  confirmLabel: "Đổi chỗ",
-                })
-                .then((ok) => {
-                  if (!ok) return
-                  void runDrop(() =>
-                    api.swapReservationTables(
-                      { id: plan.claim.reservationId!, version: plan.claim.version },
-                      { id: plan.partner.reservationId!, version: plan.partner.version },
-                    ),
-                  )
-                })
-              return
-            }
-            startClaimMovePick(plan.claim, model, runDrop, plan.target)
-          },
-        }
-      : undefined
+  const quick = useFloorQuickActions(model, {
+    today: currentDate,
+    fallbackMove: (plan) => startClaimMovePick(plan.claim, model, runDrop, plan.target),
+    closeSheet: () => ui.selectTable(null),
+  })
+  const quickEnabled = live && !ui.pick && !draft
+  const tableDrag: TableDragHandlers | undefined = quickEnabled
+    ? { canStart: quick.canStart, onDrop: quick.onDrop, onDropOutside: quick.onDropOutside }
+    : undefined
+  const flashIds = useUi((s) => s.flashTableIds)
+  // 13/12/2026: Sửa cụm — bàn của cụm đang bị bỏ chọn sẽ tách ra, vẽ viền đỏ đứt.
+  const editGroupId = useUi((s) => (s.pick?.intent === "layout" ? s.pick.editGroupId : undefined))
+  const removedFromGroup = useMemo(
+    () => removedFromEditGroup(model.floor?.groups, editGroupId, ui.pickSelection),
+    [model.floor?.groups, editGroupId, ui.pickSelection],
+  )
+  const pendingCheckInIds = useUi((s) => s.pendingCheckInTables)
 
   const onTableClick = (id: number) => {
     if (draft) return onDraftTableClick(id)
@@ -517,6 +499,10 @@ export function FloorPage() {
                   onTableClick={onTableClick}
                   onBlockedTableClick={draft ? onDraftTableClick : undefined}
                   tableDrag={tableDrag}
+                  onTableDoubleTap={quickEnabled ? quick.onDoubleTap : undefined}
+                  flashIds={flashIds}
+                  pendingIds={pendingCheckInIds}
+                  removedIds={removedFromGroup}
                   onBackgroundClick={() => !ui.pick && !draft && live && ui.selectTable(null)}
                   ariaLabel={
                     bookingDraft

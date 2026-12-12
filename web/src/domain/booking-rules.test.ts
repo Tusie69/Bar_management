@@ -27,15 +27,19 @@ import {
   type BookingClassification,
   validateBookingCheckInDate,
   validateBookingTime,
+  stripSlots,
+  snapToStrip,
 } from "./booking-rules"
 
 const BD = "2026-10-27"
 const NOON = fromVenueLocal(BD, "12:00")
 
 describe("guest count", () => {
-  it("TC-01 quick picks are exactly 1..6", () => expect([...GUEST_QUICK]).toEqual([1, 2, 3, 4, 5, 6]))
-  it("TC-02/03 Số khác accepts 7, 11, 12 and 20", () => {
-    expect(parseOtherGuests("7")).toMatchObject({ ok: true, value: 7 })
+  // 13/12/2026: nút nhanh 1–7, "8+" nhận từ 8 khách.
+  it("TC-01 quick picks are exactly 1..7", () => expect([...GUEST_QUICK]).toEqual([1, 2, 3, 4, 5, 6, 7]))
+  it("TC-02/03 Số khác accepts 8, 11, 12 and 20; 7 goes to its quick button", () => {
+    expect(parseOtherGuests("7").ok).toBe(false)
+    expect(parseOtherGuests("8")).toMatchObject({ ok: true, value: 8 })
     expect(parseOtherGuests("11")).toMatchObject({ ok: true, value: 11 })
     expect(parseOtherGuests("12")).toMatchObject({ ok: true, value: 12 })
     expect(parseOtherGuests(" 20 ")).toMatchObject({ ok: true, value: 20 })
@@ -191,8 +195,11 @@ describe("booking slots", () => {
     ["2026-10-31T17:30:00.000Z", 66],
   ])("disables exactly the 5-minute slots before %s", (instant, disabled) => {
     const now = new Date(instant)
-    expect(bookingSlots("2026-10-31", now).filter((slot) => slot.disabled).map((slot) => slot.time))
-      .toEqual(BOOKING_SLOTS.slice(0, disabled))
+    expect(
+      bookingSlots("2026-10-31", now)
+        .filter((slot) => slot.disabled)
+        .map((slot) => slot.time),
+    ).toEqual(BOOKING_SLOTS.slice(0, disabled))
     expect(bookingSlots("2026-11-01", now).some((slot) => slot.disabled)).toBe(false)
   })
   it("keeps all slots enabled for a future business date", () => {
@@ -252,8 +259,7 @@ describe("5-minute wheel (Nam decision; máy chủ nhận bước 5 từ 06/12/2
     expect(validateBookingTime(BD, "20:05", NOON)).toBeNull()
   })
   it("rejects off-step and out-of-window values", () => {
-    for (const time of ["20:03", "22:17", "18:55", "01:05", "05:00", "", null])
-      expect(isBookingTime(time)).toBe(false)
+    for (const time of ["20:03", "22:17", "18:55", "01:05", "05:00", "", null]) expect(isBookingTime(time)).toBe(false)
     expect(validateBookingTime(BD, "20:03", NOON)).not.toBeNull()
     expect(validateBookingTime(BD, "22:17", NOON)).not.toBeNull()
     expect(validateBookingTime(BD, "01:05", NOON)).not.toBeNull()
@@ -320,5 +326,33 @@ describe("TU-38 shift boundaries and the booking window", () => {
     expect(shiftServesBookingWindow("17:00:00", "00:30:00")).toBe(false)
     // A zero-length shift serves nothing.
     expect(shiftServesBookingWindow("17:00:00", "17:00:00")).toBe(false)
+  })
+})
+
+describe("dải giờ vuốt ngang 15 phút (13/12/2026)", () => {
+  it("cả 25 mốc 19:00 → 01:00 khi ngày đặt còn ở phía trước", () => {
+    const slots = stripSlots(BD, NOON)
+    expect(slots).toHaveLength(25)
+    expect(slots[0]).toBe("19:00")
+    expect(slots[1]).toBe("19:15")
+    expect(slots.at(-1)).toBe("01:00")
+    expect(slots).toContain("00:45")
+    expect(slots).not.toContain("19:05")
+  })
+  it("ẩn các mốc đã qua của hôm nay, kể cả qua nửa đêm", () => {
+    expect(stripSlots(BD, fromVenueLocal(BD, "21:47"))[0]).toBe("22:00")
+    expect(stripSlots(BD, fromVenueLocal(BD, "22:00"))[0]).toBe("22:00")
+    const afterMidnight = stripSlots(BD, bookingInstant(BD, "00:20"))
+    expect(afterMidnight).toEqual(["00:30", "00:45", "01:00"])
+    expect(stripSlots(BD, bookingInstant(BD, "01:01"))).toEqual([])
+  })
+  it("làm tròn lên mốc kế tiếp, giờ đã qua về mốc đầu", () => {
+    const slots = stripSlots(BD, fromVenueLocal(BD, "21:47"))
+    expect(snapToStrip("22:30", slots)).toBe("22:30")
+    expect(snapToStrip("22:35", slots)).toBe("22:45")
+    expect(snapToStrip("23:50", slots)).toBe("00:00")
+    expect(snapToStrip("21:35", slots)).toBe("22:00")
+    expect(snapToStrip("", slots)).toBe("22:00")
+    expect(snapToStrip("22:00", [])).toBeNull()
   })
 })

@@ -49,3 +49,25 @@ export function stepGuestCountValue(current: string, delta: number): string {
   const next = Math.min(GUEST_COUNT_MAX, Math.max(0, base + delta))
   return String(next)
 }
+
+/**
+ * 13/12/2026: nút + − ngoài sơ đồ cộng vào ô theo giờ thật lúc bấm. Trước 21:30 là "Trước 21:30";
+ * từ 21:30, và cả sau nửa đêm (ca vẫn tính cho tối hôm trước), là "Sau 21:30".
+ * `hhmm` là giờ địa phương của quán, dạng "HH:MM".
+ */
+export function guestCountSlotAt(hhmm: string): GuestCountKey {
+  const [h, m] = hhmm.split(":").map(Number)
+  if (h < 12) return "arrivedAfter"
+  return h * 60 + m < 21 * 60 + 30 ? "arrivedBefore" : "arrivedAfter"
+}
+
+/** Cộng/trừ một ô, kẹp trong [0, trần], tổng luôn = Trước + Sau. */
+export function stepGuestCount(
+  value: Pick<ReceptionGuestCountManualValues, GuestCountKey>,
+  key: GuestCountKey,
+  delta: number,
+): ReceptionGuestCountManualValues {
+  const next = { arrivedBefore: value.arrivedBefore, arrivedAfter: value.arrivedAfter }
+  next[key] = Math.min(GUEST_COUNT_MAX, Math.max(0, next[key] + delta))
+  return { ...next, arrivedTotal: guestCountTotal(next) }
+}

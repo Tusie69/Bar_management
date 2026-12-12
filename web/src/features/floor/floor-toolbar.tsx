@@ -120,6 +120,8 @@ function DayNav({ today }: { today: BusinessDate }) {
   const [open, setOpen] = useState(false)
   const date = ui.floorMode === "live" ? today : ui.availDate
   const go = (d: BusinessDate) => {
+    // Form đặt bàn không còn khối Ngày (13/12/2026): đổi ngày trên sơ đồ là đổi luôn ngày của đơn đang nhập.
+    if (ui.draft?.kind === "booking") ui.setDraft({ date: d <= today ? today : d })
     if (d <= today) return ui.setFloorMode("live")
     ui.setAvailability({ date: d })
     if (ui.floorMode === "live") ui.setFloorMode("availability")

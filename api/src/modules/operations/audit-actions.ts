@@ -52,6 +52,7 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   TABLES_SPLIT: { type: 'table_move', label: 'Tách bàn' },
   TABLE_GROUP_FORMED: { type: 'table_move', label: 'Ghép cụm bàn' },
   TABLE_GROUP_MEMBERS_ADDED: { type: 'table_move', label: 'Thêm bàn vào cụm' },
+  TABLE_GROUP_MEMBERS_REMOVED: { type: 'table_move', label: 'Bỏ bàn khỏi cụm' },
   TABLE_GROUP_DISSOLVED: { type: 'table_move', label: 'Tách cụm bàn' },
 
   CUSTOMER_PHONE_REVEAL: { type: 'phone_reveal', label: 'Xem SĐT đầy đủ' },

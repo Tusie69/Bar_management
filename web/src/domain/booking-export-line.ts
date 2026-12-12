@@ -1,0 +1,68 @@
+/**
+ * Dòng xác nhận cạnh nút Đặt bàn (13/12/2026): đọc lại booking đang nhập ĐÚNG như dòng của nó
+ * trong "Xuất Text" gửi nhóm Zalo, để Lễ tân thấy trước text sẽ ra sao.
+ *
+ * Bản sao phía máy khách của `bookingDetails` + `icons` + `sourceLabel` trong
+ * api/src/modules/bookings/booking-export.ts — đổi định dạng ở đó thì đổi cả ở đây.
+ * Bỏ phần mã bàn đầu dòng và dấu ✅ (booking mới chưa tới).
+ */
+import type { BookingClassification, BookingSourceCode } from "./enums"
+
+export interface BookingExportLineInput {
+  name: string
+  honorific: "MR" | "MS" | null
+  party: number | null
+  /** "HH:mm" */
+  time: string
+  source: BookingSourceCode | string
+  platform: string
+  classification: BookingClassification | string
+  iconKeys: readonly string[]
+  isBirthday: boolean
+  sessionNo: 1 | 2 | 3 | number
+}
+
+const PHONE_LIKE = /(?:\+?84|0)(?:[\s().-]*\d){8,10}/g
+
+const safeText = (value: string) =>
+  value
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(PHONE_LIKE, "[đã ẩn SĐT]")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+
+const SOURCE_SHORT: Record<string, string> = {
+  HOTLINE: "hotline",
+  FANPAGE: "FB",
+  ZALO: "Zalo",
+  SHAREHOLDER: "CĐ",
+  STAFF: "NV",
+  OTHER: "khác",
+}
+
+const ROUND = ["", "1️⃣", "2️⃣", "3️⃣"]
+
+export function bookingExportLine(input: BookingExportLineInput): string {
+  const source =
+    input.source === "SOCIAL" ? safeText(input.platform || "Social") : (SOURCE_SHORT[input.source] ?? input.source)
+  const icons = [
+    input.iconKeys.includes("star") ? "⭐️" : "",
+    input.iconKeys.includes("shareholder") ? "💎" : "",
+    input.classification === "RETURNING" ? "O" : "",
+    input.classification === "NEW" ? "N" : "",
+    input.iconKeys.includes("pin") ? "📌" : "",
+    input.isBirthday ? "🎂" : "",
+    input.iconKeys.includes("event") ? "📝" : "",
+    ROUND[input.sessionNo] ?? "",
+  ].filter(Boolean)
+  return [
+    input.honorific === "MR" ? "Mr" : input.honorific === "MS" ? "Ms" : "",
+    safeText(input.name),
+    input.party === null ? "" : `${input.party}p`,
+    input.time.replace(":", "h"),
+    `(${source})`,
+    ...icons,
+  ]
+    .filter(Boolean)
+    .join(" ")
+}

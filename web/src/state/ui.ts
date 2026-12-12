@@ -29,6 +29,8 @@ export interface PickRequest {
   targetTime?: string
   targetExpectedAt?: Date
   targetParty?: number
+  /** 13/12/2026: chế độ Ghép đang sửa cụm trống này — chạm bàn của cụm thì bỏ/chọn riêng bàn đó. */
+  editGroupId?: number
   /** Return true to close pick mode. */
   onConfirm: (tableIds: number[]) => Promise<boolean> | boolean
 }
@@ -132,6 +134,11 @@ interface UiState {
   undoStack: UndoItem[]
   redoStack: UndoItem[]
 
+  /** 13/12/2026: bàn vừa đặt/mở, nhấp nháy ~2 giây trên sơ đồ. */
+  flashTableIds: number[]
+  /** 13/12/2026: bàn đã chạm đúp check-in, đang chờ 5 giây trước khi gửi. */
+  pendingCheckInTables: number[]
+
   setFloorMode: (mode: FloorMode) => void
   setView: (view: FloorView) => void
   setAvailability: (patch: Partial<{ date: BusinessDate; time: string; party: number; sessionNo: SessionNo }>) => void
@@ -162,7 +169,14 @@ interface UiState {
   pushRedo: (item: UndoItem) => void
   popRedo: () => UndoItem | undefined
   clearHistory: () => void
+
+  flashTables: (ids: number[]) => void
+  setPendingCheckIn: (tableIds: number[], on: boolean) => void
 }
+
+/** Bàn vừa đặt nhấp nháy bao lâu. */
+export const FLASH_MS = 2000
+let flashTimer: ReturnType<typeof setTimeout> | null = null
 
 const activeQuickDraft = (s: Pick<UiState, "bookingOpen" | "walkInOpen" | "draft">): QuickDraft | null =>
   s.bookingOpen || s.walkInOpen ? s.draft : null
@@ -189,6 +203,8 @@ export const useUi = create<UiState>((set, get) => ({
   reservationDetail: null,
   draft: null,
   undoStack: [],
+  flashTableIds: [],
+  pendingCheckInTables: [],
   redoStack: [],
 
   setFloorMode: (floorMode) => set({ floorMode, pick: null, pickSelection: [] }),
@@ -336,4 +352,19 @@ export const useUi = create<UiState>((set, get) => ({
     return item
   },
   clearHistory: () => set({ undoStack: [], redoStack: [] }),
+
+  flashTables: (ids) => {
+    if (flashTimer) clearTimeout(flashTimer)
+    set({ flashTableIds: ids })
+    flashTimer = setTimeout(() => {
+      flashTimer = null
+      set({ flashTableIds: [] })
+    }, FLASH_MS)
+  },
+  setPendingCheckIn: (tableIds, on) =>
+    set((s) => ({
+      pendingCheckInTables: on
+        ? [...new Set([...s.pendingCheckInTables, ...tableIds])]
+        : s.pendingCheckInTables.filter((id) => !tableIds.includes(id)),
+    })),
 }))

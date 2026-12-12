@@ -16,6 +16,7 @@ import {
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type SVGProps,
 } from "react"
 import type {
   AvailabilityStatus,
@@ -83,6 +84,7 @@ import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
 import { moveHighlightPlan, shouldDropStalePointers } from "./table-drag"
+import { resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
 
 export type CanvasMode = "live" | "availability"
@@ -167,6 +169,14 @@ type InteractiveProps = BaseProps & {
    * Canvas chỉ lo cử chỉ (giữ ~0,45 giây, kéo, thả lên bàn nào); việc đổi bàn là của màn gọi.
    */
   tableDrag?: TableDragHandlers
+  /** 13/12/2026: chạm đúp một bàn (chạm đầu vẫn gọi `onTableClick` như thường). */
+  onTableDoubleTap?: (tableId: number) => void
+  /** 13/12/2026: bàn vừa đặt/mở, nhấp nháy ~2 giây. */
+  flashIds?: number[]
+  /** 13/12/2026: bàn đã chạm đúp check-in, đang chờ gửi. */
+  pendingIds?: number[]
+  /** 13/12/2026: Sửa cụm — bàn của cụm đang bị bỏ chọn, sẽ tách ra khi lưu. */
+  removedIds?: number[]
 }
 
 export interface TableDragHandlers {
@@ -174,10 +184,12 @@ export interface TableDragHandlers {
   canStart: (tableId: number) => boolean
   /** Thả `fromTableId` lên `toTableId` (khác bàn đang kéo). */
   onDrop: (fromTableId: number, toTableId: number) => void
+  /** 13/12/2026: thả vào chỗ trống trên sơ đồ (không trúng bàn nào). */
+  onDropOutside?: (fromTableId: number) => void
 }
 
 /** Giữ bao lâu thì bắt đầu kéo bàn; ngắn hơn là chạm thường, kéo sớm hơn là cuộn/di sơ đồ. */
-export const TABLE_DRAG_HOLD_MS = 450
+export const TABLE_DRAG_HOLD_MS = 300
 
 type ReadOnlyProps = BaseProps & {
   readOnly: true
@@ -362,6 +374,10 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const zoneFocus: ZoneCode | "ALL" = isReadOnly ? "ALL" : (props.zoneFocus ?? "ALL")
   const onTableClick = isReadOnly ? undefined : props.onTableClick
   const onBlockedTableClick = isReadOnly ? undefined : props.onBlockedTableClick
+  const onTableDoubleTap = isReadOnly ? undefined : props.onTableDoubleTap
+  const flashIds = isReadOnly ? EMPTY_IDS : (props.flashIds ?? EMPTY_IDS)
+  const pendingIds = isReadOnly ? EMPTY_IDS : (props.pendingIds ?? EMPTY_IDS)
+  const removedIds = isReadOnly ? EMPTY_IDS : (props.removedIds ?? EMPTY_IDS)
   const onBackgroundClick = isReadOnly ? undefined : props.onBackgroundClick
   const waitingCount = isReadOnly ? undefined : props.waitingCount
   const onOpenWaitlist = isReadOnly ? undefined : props.onOpenWaitlist
@@ -706,6 +722,12 @@ export function FloorCanvas(props: FloorCanvasProps) {
     }
   }
 
+  /** Điểm nằm trên vùng sơ đồ (thả ra ngoài, lên thanh công cụ, không tính là thả vào chỗ trống). */
+  const insideCanvas = (clientX: number, clientY: number): boolean => {
+    const r = wrapRef.current?.getBoundingClientRect()
+    return !!r && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
+  }
+
   const tableAtClient = (clientX: number, clientY: number): number | null => {
     const svgEl = svgRef.current
     if (!svgEl || view.k <= 0) return null
@@ -900,6 +922,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
       endTableDrag()
       suppressNextClick.current = true
       if (overId !== null) tableDrag?.onDrop(drag.fromId, overId)
+      else if (hovered === null && insideCanvas(e.clientX, e.clientY)) tableDrag?.onDropOutside?.(drag.fromId)
     } else if (dragHold.current?.pointerId === e.pointerId) {
       cancelDragHold()
     }
@@ -953,13 +976,17 @@ export function FloorCanvas(props: FloorCanvasProps) {
   }, [groups])
   const tableById = useMemo(() => new Map(tables.map((t) => [t.id, t])), [tables])
 
+  const lastTap = useRef<LastTap>(null)
   const handleTable = (id: number) => {
     if (isReadOnly || !onTableClick) return
     if (!tableCanActivate(id, pickable, selected)) {
       onBlockedTableClick?.(id)
       return
     }
-    onTableClick(id)
+    const tap = resolveTableTap(lastTap.current, id, performance.now(), !!onTableDoubleTap)
+    lastTap.current = tap.last
+    if (tap.action === "double") onTableDoubleTap!(id)
+    else onTableClick(id)
   }
 
   const zoneOf = useMemo(() => new Map(zones.map((z) => [z.code, z])), [zones])
@@ -1387,6 +1414,9 @@ export function FloorCanvas(props: FloorCanvasProps) {
               </g>
             )
           })}
+          {pendingIds.length ? <PendingCheckInOutline ids={pendingIds} tableById={tableById} /> : null}
+          {removedIds.length ? <RemovedFromGroupOutline ids={removedIds} tableById={tableById} /> : null}
+          {flashIds.length ? <FlashHighlight ids={flashIds} tableById={tableById} /> : null}
           {moveFromIds.length && !dragUi ? (
             <MoveHighlight fromIds={moveFromIds} toIds={selectedIds} tableById={tableById} />
           ) : null}
@@ -1413,38 +1443,40 @@ export function FloorCanvas(props: FloorCanvasProps) {
       ) : null}
 
       {/* Danh sách khách quầy bar: lớp HTML phủ NGOÀI SVG (Safari vẽ sai HTML trong foreignObject). */}
-      {HAS_BAR_GUEST_LIST ? <BarGuestList
-        ariaLabel={ariaLabel ? `Khách quầy bar - ${ariaLabel}` : undefined}
-        tables={tables}
-        states={states}
-        groups={groups}
-        as="overlay"
-        view={view}
-        overlayTransition={cameraTransition("left, top, width, height")}
-        overlayContentTransition={cameraTransition("transform")}
-        mapScale={view.k}
-        // Khung nằm trong không gian sơ đồ nên phải giãn dọc theo bản vẽ, nếu không nó sẽ đè
-        // lên dãy ghế 15–21 vốn đã tụt xuống.
-        y={sy(DEFAULT_BAR_GUEST_LIST_BOUNDS.y)}
-        height={DEFAULT_BAR_GUEST_LIST_BOUNDS.height * planStretchY}
-        // Điện thoại: khung mặc định che 44% x 46% bản vẽ. Chưa có khách
-        // thì không vẽ gì, có khách thì cao vừa số dòng. Màn to vẫn giữ
-        // nguyên khung trong khu pha chế như mockup đã duyệt.
-        emptyState={isPhone ? "hidden" : "title-only"}
-        fitToRows={isPhone}
-        readOnly={isReadOnly}
-        hideGuestNames={hideGuestNames}
-        onRowClick={
-          isReadOnly
-            ? undefined
-            : (row) => {
-                const table = tables.find(
-                  (t) => (t.kind === "BAR_SEAT" || t.zoneCode === "BAR") && row.seatNumbers.includes(t.seqNo ?? -1),
-                )
-                if (table) handleTable(table.id)
-              }
-        }
-      /> : null}
+      {HAS_BAR_GUEST_LIST ? (
+        <BarGuestList
+          ariaLabel={ariaLabel ? `Khách quầy bar - ${ariaLabel}` : undefined}
+          tables={tables}
+          states={states}
+          groups={groups}
+          as="overlay"
+          view={view}
+          overlayTransition={cameraTransition("left, top, width, height")}
+          overlayContentTransition={cameraTransition("transform")}
+          mapScale={view.k}
+          // Khung nằm trong không gian sơ đồ nên phải giãn dọc theo bản vẽ, nếu không nó sẽ đè
+          // lên dãy ghế 15–21 vốn đã tụt xuống.
+          y={sy(DEFAULT_BAR_GUEST_LIST_BOUNDS.y)}
+          height={DEFAULT_BAR_GUEST_LIST_BOUNDS.height * planStretchY}
+          // Điện thoại: khung mặc định che 44% x 46% bản vẽ. Chưa có khách
+          // thì không vẽ gì, có khách thì cao vừa số dòng. Màn to vẫn giữ
+          // nguyên khung trong khu pha chế như mockup đã duyệt.
+          emptyState={isPhone ? "hidden" : "title-only"}
+          fitToRows={isPhone}
+          readOnly={isReadOnly}
+          hideGuestNames={hideGuestNames}
+          onRowClick={
+            isReadOnly
+              ? undefined
+              : (row) => {
+                  const table = tables.find(
+                    (t) => (t.kind === "BAR_SEAT" || t.zoneCode === "BAR") && row.seatNumbers.includes(t.seqNo ?? -1),
+                  )
+                  if (table) handleTable(table.id)
+                }
+          }
+        />
+      ) : null}
 
       {allowPlanOverlay && planOverlay
         ? planOverlay({
@@ -1508,7 +1540,15 @@ export function tableDragLabel(
 ): string {
   const fromIds = states?.get(drag.fromId)?.claim?.tableIds ?? [drag.fromId]
   const from = fromIds.map((id) => tableCode(tableById.get(id))).join(" + ")
-  if (drag.overId === null) return `Kéo ${from} sang bàn khác`
+  if (drag.overId === null) {
+    const group = tableGroupMap.get(drag.fromId)
+    const idleGroup =
+      !states?.get(drag.fromId)?.claim &&
+      group?.version !== undefined &&
+      group.tableIds.length > 1 &&
+      !group.tableIds.some((id) => states?.get(id)?.claim)
+    return idleGroup ? `Thả ra chỗ trống để tách ${from}` : `Kéo ${from} sang bàn khác`
+  }
   const overIds = tableGroupMap.get(drag.overId)?.tableIds ?? [drag.overId]
   return `${from} → ${overIds.map((id) => tableCode(tableById.get(id))).join(" + ")}`
 }
@@ -1550,6 +1590,88 @@ function TableDragHighlight({
     <g aria-hidden pointerEvents="none" data-testid="table-drag-highlight">
       {fromIds.map((id) => box(id, "from"))}
       {overIds.map((id) => box(id, "over"))}
+    </g>
+  )
+}
+
+/** Ô viền quanh một bàn, cùng hình với lớp nhấp nháy Đổi bàn. */
+function highlightBox(t: TableView, color: string, extra: SVGProps<SVGRectElement>) {
+  const pad = 4
+  const w = (t.w || 20) + pad * 2
+  const h = (t.h || 20) + pad * 2
+  return (
+    <rect
+      key={t.id}
+      data-table-id={t.id}
+      x={t.x - w / 2}
+      y={t.y - h / 2}
+      width={w}
+      height={h}
+      rx={t.kind === "BAR_SEAT" ? w / 2 : 7}
+      stroke={color}
+      {...extra}
+    />
+  )
+}
+
+/** 13/12/2026: bàn vừa đặt/mở nhấp nháy để Lễ tân thấy ngay đã đặt vào đâu. */
+function FlashHighlight({ ids, tableById }: { ids: number[]; tableById: ReadonlyMap<number, TableView> }) {
+  return (
+    <g aria-hidden pointerEvents="none" data-testid="flash-highlight">
+      {ids.flatMap((id) => {
+        const t = tableById.get(id)
+        return t
+          ? [
+              highlightBox(t, "var(--primary)", {
+                className: "gm-move-blink",
+                fill: "var(--primary)",
+                fillOpacity: 0.16,
+                strokeWidth: 2.6,
+              }),
+            ]
+          : []
+      })}
+    </g>
+  )
+}
+
+/** 13/12/2026: bàn đã chạm đúp check-in, đang chờ 5 giây trước khi gửi: viền đứt màu "đã có khách". */
+function RemovedFromGroupOutline({ ids, tableById }: { ids: number[]; tableById: ReadonlyMap<number, TableView> }) {
+  return (
+    <g aria-hidden pointerEvents="none" data-testid="removed-from-group">
+      {ids.flatMap((id) => {
+        const t = tableById.get(id)
+        return t
+          ? [
+              highlightBox(t, "var(--destructive, #dc2626)", {
+                fill: "var(--destructive, #dc2626)",
+                fillOpacity: 0.1,
+                strokeWidth: 2.4,
+                strokeDasharray: "5 3",
+              }),
+            ]
+          : []
+      })}
+    </g>
+  )
+}
+
+function PendingCheckInOutline({ ids, tableById }: { ids: number[]; tableById: ReadonlyMap<number, TableView> }) {
+  return (
+    <g aria-hidden pointerEvents="none" data-testid="pending-checkin">
+      {ids.flatMap((id) => {
+        const t = tableById.get(id)
+        return t
+          ? [
+              highlightBox(t, "var(--st-seated, #16a34a)", {
+                fill: "var(--st-seated, #16a34a)",
+                fillOpacity: 0.18,
+                strokeWidth: 2.6,
+                strokeDasharray: "5 3",
+              }),
+            ]
+          : []
+      })}
     </g>
   )
 }

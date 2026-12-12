@@ -2,7 +2,15 @@ import { describe, expect, it, vi } from "vitest"
 vi.mock("@/services", () => ({ api: { mode: "mock" }, clock: { now: () => new Date("2026-12-12T12:00:00Z") } }))
 import type { ClaimView } from "@/domain/models"
 import { tableDragLabel } from "./floor-canvas"
-import { draggableClaim, moveHighlightPlan, planTableDrop, shouldDropStalePointers } from "./table-drag"
+import {
+  canDragTable,
+  draggableClaim,
+  dropTargetPending,
+  moveHighlightPlan,
+  planDropOutside,
+  planTableDrop,
+  shouldDropStalePointers,
+} from "./table-drag"
 import type { FloorModel } from "./use-floor-model"
 
 const claim = (over: Partial<ClaimView>): ClaimView =>
@@ -56,9 +64,9 @@ describe("12/12/2026 — giữ bàn rồi kéo sang bàn khác", () => {
     expect(planTableDrop(model(), 2, 4)).toMatchObject({ kind: "blocked" })
   })
 
-  it("thả lại chính bàn đang kéo, hoặc kéo bàn trống: bỏ qua", () => {
+  it("thả lại chính bàn đang kéo: bỏ qua", () => {
     expect(planTableDrop(model(), 4, 4)).toEqual({ kind: "none" })
-    expect(planTableDrop(model(), 5, 4)).toEqual({ kind: "none" })
+    expect(planTableDrop(model(), 5, 5)).toEqual({ kind: "none" })
   })
 
   it("nhãn nổi khi kéo cho biết đang kéo bàn nào sang đâu", () => {
@@ -117,5 +125,87 @@ describe("moveHighlightPlan (nhấp nháy khi Đổi bàn)", () => {
 
   it("chưa chọn bàn mới: chỉ nhấp nháy bàn cũ, không mũi tên", () => {
     expect(moveHighlightPlan([1], [], byId)).toEqual({ from: [1], to: [], arrow: null })
+  })
+})
+
+describe("13/12/2026 — kéo bàn trống sang bàn trống để ghép", () => {
+  it("bàn lẻ thả lên một bàn của nhóm trống: ghép bàn lẻ với cả nhóm", () => {
+    expect(planTableDrop(model(), 5, 19)).toEqual({ kind: "merge", tableIds: [5, 19, 20] })
+  })
+
+  it("bàn nguồn thuộc nhóm trống: ghép cả nhóm với bàn đích, sắp theo id", () => {
+    expect(planTableDrop(model(), 20, 5)).toEqual({ kind: "merge", tableIds: [5, 19, 20] })
+  })
+
+  it("bàn trống thả lên bàn đã đặt hoặc đang có khách: báo không trống", () => {
+    expect(planTableDrop(model(), 5, 4)).toEqual({ kind: "blocked", message: "B4 không trống." })
+    expect(planTableDrop(model(), 5, 2)).toEqual({ kind: "blocked", message: "A2 không trống." })
+  })
+
+  it("nhóm đích có bàn bận: không ghép", () => {
+    expect(planTableDrop(model({ busyMember: true }), 5, 19)).toEqual({
+      kind: "blocked",
+      message: "Bar 19 không trống.",
+    })
+  })
+
+  it("canDragTable: bàn trống, bàn có khách/booking, bàn không dùng được", () => {
+    const m = model()
+    expect(canDragTable(m, 5)).toBe("free")
+    expect(canDragTable(m, 4)).toBe("claim")
+    expect(canDragTable(m, 2)).toBe("claim")
+    expect(canDragTable(m, 99)).toBeNull()
+  })
+})
+
+describe("13/12/2026 — soát lại: bàn đang chờ check-in", () => {
+  it("thả lên bàn đang chờ gửi check-in (hoặc nhóm của nó) bị chặn", () => {
+    expect(dropTargetPending(model(), 6, [6])).toBe(true)
+    expect(dropTargetPending(model(), 19, [20])).toBe(true)
+    expect(dropTargetPending(model(), 5, [6])).toBe(false)
+  })
+})
+
+describe("13/12/2026 — kéo bàn của cụm trống ra chỗ trống để tách khỏi cụm", () => {
+  const withVersion = () => {
+    const m = model()
+    ;(m.floor as { groups: unknown[] }).groups = [
+      { id: 1, symbolNo: 1, version: 4, displayCode: "G01", tableIds: [19, 20] },
+    ]
+    return m
+  }
+
+  it("bàn của cụm trống có phiên bản: tách đúng bàn đó", () => {
+    expect(planDropOutside(withVersion(), 20)).toEqual({
+      kind: "split",
+      groupId: 1,
+      version: 4,
+      tableId: 20,
+      tableIds: [19, 20],
+    })
+  })
+
+  it("bàn lẻ, booking, cụm chưa có phiên bản hay cụm có khách: không làm gì", () => {
+    expect(planDropOutside(withVersion(), 5)).toEqual({ kind: "none" })
+    expect(planDropOutside(withVersion(), 4)).toEqual({ kind: "none" })
+    expect(planDropOutside(model(), 20)).toEqual({ kind: "none" })
+    const busy = model({ busyMember: true })
+    ;(busy.floor as { groups: unknown[] }).groups = [{ id: 1, symbolNo: 1, version: 4, tableIds: [19, 20] }]
+    expect(planDropOutside(busy, 19)).toEqual({ kind: "none" })
+  })
+
+  it("nhãn nổi nói thả ra chỗ trống để tách", () => {
+    const tables = new Map([
+      [19, { id: 19, code: "19", kind: "BAR_SEAT", seqNo: 19 }],
+      [20, { id: 20, code: "20", kind: "BAR_SEAT", seqNo: 20 }],
+    ]) as never
+    const g = { id: 1, symbolNo: 1, version: 4, tableIds: [19, 20] }
+    const groups = new Map([
+      [19, g],
+      [20, g],
+    ]) as never
+    expect(tableDragLabel({ fromId: 20, overId: null }, model().states, tables, groups)).toBe(
+      "Thả ra chỗ trống để tách Bar 20",
+    )
   })
 })

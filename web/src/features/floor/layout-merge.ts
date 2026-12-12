@@ -40,17 +40,73 @@ export function clusterMembersForDisplay(
   return extra.length === 0 ? members : [...members, ...extra]
 }
 
+/**
+ * 13/12/2026: cụm trống (cụm mặt bằng có phiên bản, không bàn nào có khách/booking) chứa bàn này.
+ * Chỉ cụm như vậy mới sửa được trên sơ đồ; cụm có khách đi qua hộp Tách bàn để chọn bàn giữ lại.
+ */
+export function editableLayoutGroup(model: Pick<FloorModel, "floor" | "states">, tableId: number) {
+  const group = model.floor?.groups.find((g) => g.tableIds.includes(tableId))
+  if (!group || group.version === undefined || group.tableIds.length < 2) return undefined
+  return group.tableIds.some((id) => model.states.get(id)?.claim) ? undefined : group
+}
+
+export const groupCode = (g: { id: number; displayCode?: string }) => g.displayCode ?? `#${g.id}`
+
 export function startLayoutMerge(model: FloorModel, tableId?: number) {
   useUi.setState({ draft: null, bookingOpen: false, walkInOpen: false, selectedTableId: null })
+  const edit = tableId === undefined ? undefined : editableLayoutGroup(model, tableId)
   useUi.getState().startPick({
     intent: "layout",
-    title: "Ghép bàn",
-    hint: "Chọn các vị trí muốn ghép trên sơ đồ.",
+    title: edit ? `Sửa cụm ${groupCode(edit)}` : "Ghép bàn",
+    hint: edit ? "Chạm bàn trong cụm để bỏ ra, chạm bàn trống để thêm." : "Chọn các vị trí muốn ghép trên sơ đồ.",
     multi: true,
     preselected: tableId ? layoutMembers(model, tableId) : [],
     confirmLabel: "Xác nhận ghép",
+    editGroupId: edit?.id,
     onConfirm: () => false,
   })
+}
+
+/**
+ * Chạm một bàn trong chế độ Ghép. Bàn thuộc cụm đang sửa: bỏ/chọn lại riêng bàn đó (để tách từng bàn).
+ * Bàn khác: chọn/bỏ cả nhóm của nó như trước.
+ */
+export function toggleLayoutSelection({
+  selection,
+  tappedId,
+  members,
+  editMembers,
+}: {
+  selection: number[]
+  tappedId: number
+  members: number[]
+  editMembers?: readonly number[]
+}): number[] {
+  if (editMembers?.includes(tappedId))
+    return selection.includes(tappedId) ? selection.filter((i) => i !== tappedId) : [...selection, tappedId]
+  return members.every((i) => selection.includes(i))
+    ? selection.filter((i) => !members.includes(i))
+    : [...new Set([...selection, ...members])]
+}
+
+export interface LayoutEditPlan {
+  kept: number[]
+  removed: number[]
+  added: number[]
+}
+
+export function layoutEditPlan(groupTableIds: readonly number[], selection: readonly number[]): LayoutEditPlan {
+  return {
+    kept: groupTableIds.filter((id) => selection.includes(id)),
+    removed: groupTableIds.filter((id) => !selection.includes(id)),
+    added: selection.filter((id) => !groupTableIds.includes(id)),
+  }
+}
+
+export function layoutEditLabel(plan: LayoutEditPlan, label: (id: number) => string): string {
+  if (!plan.removed.length) return `Ghép ${plan.kept.length + plan.added.length} bàn`
+  if (plan.added.length) return "Cập nhật cụm"
+  return plan.kept.length < 2 ? "Tách cụm" : `Tách ${plan.removed.map(label).join(", ")}`
 }
 
 /**
@@ -89,12 +145,15 @@ export function togglePickGroup({
 }
 
 export function toggleLayoutTable(model: FloorModel, id: number) {
-  const selection = useUi.getState().pickSelection
-  const members = layoutMembers(model, id)
+  const { pickSelection, pick } = useUi.getState()
+  const editMembers = model.floor?.groups.find((g) => g.id === pick?.editGroupId)?.tableIds
   useUi.setState({
-    pickSelection: members.every((i) => selection.includes(i))
-      ? selection.filter((i) => !members.includes(i))
-      : [...new Set([...selection, ...members])],
+    pickSelection: toggleLayoutSelection({
+      selection: pickSelection,
+      tappedId: id,
+      members: layoutMembers(model, id),
+      editMembers,
+    }),
   })
 }
 
@@ -124,4 +183,14 @@ export function layoutSelection(model: FloorModel, ids: number[]) {
   else if (owner && ids.every((id) => owner.tableIds.includes(id)))
     reason = "Chọn thêm ít nhất một bàn trống ngoài nhóm hiện tại."
   return { reason, owner }
+}
+
+/** Bàn của cụm đang sửa mà lựa chọn hiện tại đã bỏ ra (sẽ tách khỏi cụm khi lưu). */
+export function removedFromEditGroup(
+  groups: readonly { id: number; tableIds: number[] }[] | undefined,
+  editGroupId: number | undefined,
+  selection: readonly number[],
+): number[] {
+  if (editGroupId === undefined) return []
+  return groups?.find((g) => g.id === editGroupId)?.tableIds.filter((id) => !selection.includes(id)) ?? []
 }

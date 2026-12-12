@@ -61,6 +61,7 @@ import {
   type CreateTableGroupInput,
   type DissolveTableGroupInput,
   type AddTableGroupMembersInput,
+  type RemoveTableGroupMembersInput,
   type CreateReservationInput,
   type GamApi,
   type MoveInput,
@@ -2798,6 +2799,37 @@ export class MockGamApi implements GamApi, DemoControls {
         return { entityId: entity.id, summary: `Ghép ${this.codes(all)} · ký hiệu ${sym?.name ?? "?"}` }
       },
     )
+  }
+
+  /** 13/12/2026: bỏ riêng bàn khỏi cụm trống, như POST /tables/groups/:id/members/remove. */
+  async removeTableGroupMembers(input: RemoveTableGroupMembersInput) {
+    return this.runSerializedMutation("m", () => {
+      this.requireGroupManage()
+      const group = this.groupVersion(input.groupId, input.version)
+      if (!input.tableIds.length)
+        throw new ApiError(400, "INVALID_TABLE_CODES", "Cần chọn ít nhất một bàn để tách khỏi cụm.")
+      const members = group.layoutTableIds ?? []
+      if (input.tableIds.some((id) => !members.includes(id)))
+        throw new ApiError(409, "TABLE_NOT_IN_GROUP", "Bàn đã chọn không thuộc cụm này.")
+      const claims = activeAllocations(this.db).filter((a) => a.groupId === group.id || members.includes(a.tableId))
+      if (claims.length)
+        throw new ApiError(
+          409,
+          "TABLE_GROUP_IN_USE",
+          "Cụm bàn đang có khách hoặc đang được giữ cho một booking. Dùng Tách bàn để chọn bàn giữ lại.",
+        )
+      const remaining = members.filter((id) => !input.tableIds.includes(id))
+      return this.commit({ action: "TABLES_SPLIT", entityType: "table_group", undoable: false }, (tx) => {
+        const row = tx.edit("groups", group.id)
+        if (remaining.length < 2) {
+          row.dissolvedAt = this.now
+          row.dissolvedByUserId = this.session.id
+          return { entityId: group.id, summary: `Đã tách cụm, trả lại ${this.codes(members)}` }
+        }
+        row.layoutTableIds = remaining
+        return { entityId: group.id, summary: `Đã tách ${this.codes(input.tableIds)} khỏi cụm` }
+      })
+    })
   }
 
   /** Tách bàn: the same operation as splitGroup with mode ALL_TO_SINGLE. */

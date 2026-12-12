@@ -20,6 +20,7 @@ import {
   addLayoutGroupMembers,
   createLayoutGroup,
   dissolveLayoutGroup,
+  removeLayoutGroupMembers,
   getLayoutGroup,
   listLayoutGroups,
 } from './table-layout-group.repository.js'
@@ -352,6 +353,30 @@ tableRouter.post(
         version: parseGroupVersion(body.version),
         ...parseTableSelection(body),
         ...parseSpareOverride(body),
+      },
+      idempotencyTransaction(response),
+    )
+    announce(response, actor, result.changeSeq)
+    response.json(result)
+  },
+)
+
+/** 13/12/2026: bỏ riêng bàn khỏi cụm; còn dưới hai bàn thì cụm giải tán như Tách bàn. */
+tableRouter.post(
+  '/groups/:id/members/remove',
+  requireAuthentication,
+  requireCsrfProtection,
+  requireGroupManage,
+  idempotent('table.group.remove_members'),
+  async (request, response) => {
+    const body = parseBody(request.body)
+    const actor = requireAuthenticatedActor(request)
+    const result = await removeLayoutGroupMembers(
+      actor,
+      {
+        groupId: parseGroupId(request.params.id),
+        version: parseGroupVersion(body.version),
+        ...parseTableSelection(body),
       },
       idempotencyTransaction(response),
     )

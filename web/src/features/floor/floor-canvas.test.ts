@@ -6,7 +6,7 @@ import type { FloorTableState, TableView, ZoneView } from "@/domain/models"
 import { BAR_SEATS, FIXTURES, FLOOR_H, FLOOR_W, TABLES, WALL_BOUNDS, ZONES } from "@/domain/venue-layout"
 import { STATE_META } from "@/components/status-meta"
 import { BarGuestList } from "./bar-guest-list"
-import { FloorCanvas, ReadOnlyFloorMap } from "./floor-canvas"
+import { FloorCanvas, ReadOnlyFloorMap, TABLE_DRAG_HOLD_MS } from "./floor-canvas"
 import {
   AVAIL_SUB_FONT_SIZE,
   AVAIL_TIME_FONT_SIZE,
@@ -3414,5 +3414,41 @@ describe("NA-50 floor-plan readability & WCAG AA contrast", () => {
     expect(html).toContain('stroke="rgba(7, 20, 38, 0.45)"')
     expect(html).toContain('fill="var(--destructive-foreground)"')
     expect(html).toContain('paint-order="stroke"')
+  })
+})
+
+describe("13/12/2026 — thao tác nhanh trên sơ đồ", () => {
+  const tables = [createTable(3, 300, 400, 50, 40, "B"), createTable(4, 320, 450, 50, 40, "B")]
+  const zones = [{ code: "B", name: "Khu B" }] as unknown as ZoneView[]
+  const html = (extra: Record<string, unknown>) =>
+    renderToString(
+      createElement(FloorCanvas, {
+        tables,
+        zones,
+        mode: "live",
+        selectedIds: [],
+        now: new Date("2026-12-13T14:30:00Z"),
+        onTableClick: () => {},
+        ...extra,
+      }),
+    )
+
+  it("giữ 0,3 giây để kéo bàn", () => expect(TABLE_DRAG_HOLD_MS).toBe(300))
+
+  it("vẽ lớp nhấp nháy cho bàn vừa đặt và viền chờ cho bàn đang chờ check-in", () => {
+    const out = html({ flashIds: [3], pendingIds: [4] })
+    expect(out).toMatch(/data-testid="flash-highlight"[\s\S]*data-table-id="3"/)
+    expect(out).toMatch(/data-testid="pending-checkin"[\s\S]*data-table-id="4"/)
+  })
+
+  it("Sửa cụm: vẽ viền đỏ đứt cho bàn sẽ tách khỏi cụm", () => {
+    expect(html({ removedIds: [4] })).toMatch(/data-testid="removed-from-group"[\s\S]*data-table-id="4"/)
+    expect(html({})).not.toContain("removed-from-group")
+  })
+
+  it("không có gì để nhấp nháy thì không vẽ lớp nào", () => {
+    const out = html({})
+    expect(out).not.toContain("flash-highlight")
+    expect(out).not.toContain("pending-checkin")
   })
 })

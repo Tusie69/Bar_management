@@ -31,6 +31,7 @@ import {
   dissolveLayoutGroup,
   getLayoutGroup,
   listLayoutGroups,
+  removeLayoutGroupMembers,
 } from '../src/modules/tables/table-layout-group.repository.js'
 import { closeVisit } from '../src/modules/visits/visit.repository.js'
 import { runBusinessDayEndSweep } from '../src/modules/visits/business-day.worker.js'
@@ -231,6 +232,84 @@ mysqlDescribe('C1 layout table groups', () => {
       tableIds: [b5],
     })).rejects.toMatchObject({ code: 'TABLE_GROUP_VERSION_CONFLICT', status: 409 })
     expect(await activeMemberTableIds(created.group.groupId)).toEqual([b3, b4])
+  })
+
+  /* ------------- 13/12/2026: bỏ riêng bàn khỏi cụm, cụm còn lại giữ nguyên ------------- */
+
+  it('removes one table from a live cluster and keeps the cluster, its symbol and history', async () => {
+    const created = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4', 'B5'] })
+    const groupId = created.group.groupId
+    const before = await venueChangeSeq()
+
+    const outcome = await removeLayoutGroupMembers(deviceActor, {
+      groupId, version: created.group.version, tableCodes: ['B5'],
+    })
+
+    expect(outcome.status).toBe('ACTIVE')
+    expect(outcome.releasedTableIds).toEqual([b5])
+    expect(outcome.group?.groupId).toBe(groupId)
+    expect(outcome.group?.symbolNo).toBe(created.group.symbolNo)
+    expect(outcome.group?.tableIds).toEqual([b3, b4])
+    expect(outcome.group?.version).toBe(created.group.version + 1)
+    expect(await activeMemberTableIds(groupId)).toEqual([b3, b4])
+    expect((await groupRow(groupId))?.dissolvedAt).toBeNull()
+    expect(await memberHistoryCount(groupId)).toBe(3)
+    expect(await venueChangeSeq()).toBe(before + 1n)
+    const [left] = await databasePool.execute<(RowDataPacket & { left_reason: string })[]>(
+      'SELECT left_reason FROM table_group_members WHERE group_id = ? AND table_id = ?', [groupId, b5],
+    )
+    expect(left[0]?.left_reason).toBe('MEMBER_REMOVED')
+    expect(await auditChanges('TABLE_GROUP_MEMBERS_REMOVED')).toMatchObject({
+      groupId, removedTableIds: [b5], previousTableIds: [b3, b4, b5], memberTableIds: [b3, b4],
+    })
+    // The released table is free to join another cluster.
+    expect((await createLayoutGroup(deviceActor, { tableIds: [b5, spare], spareOverrideConfirmed: true })).group.tableIds)
+      .toEqual([b5, spare])
+  })
+
+  it('dissolves the cluster when fewer than two tables would remain', async () => {
+    const created = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    const outcome = await removeLayoutGroupMembers(deviceActor, {
+      groupId: created.group.groupId, version: created.group.version, tableIds: [b4],
+    })
+    expect(outcome.status).toBe('DISSOLVED')
+    expect(outcome.group).toBeNull()
+    expect(outcome.releasedTableIds).toEqual([b3, b4])
+    expect((await groupRow(created.group.groupId))?.dissolvedAt).not.toBeNull()
+    expect(await activeMemberTableIds(created.group.groupId)).toEqual([])
+  })
+
+  it('refuses a stale version, a table outside the cluster, an empty list and a cluster in use', async () => {
+    const created = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4', 'B5'] })
+    const groupId = created.group.groupId
+    const version = created.group.version
+    await expect(removeLayoutGroupMembers(deviceActor, { groupId, version: version + 3, tableIds: [b5] }))
+      .rejects.toMatchObject({ code: 'TABLE_GROUP_VERSION_CONFLICT', status: 409 })
+    await expect(removeLayoutGroupMembers(deviceActor, { groupId, version, tableIds: [spare] }))
+      .rejects.toMatchObject({ code: 'TABLE_NOT_IN_GROUP', status: 409 })
+    await expect(removeLayoutGroupMembers(deviceActor, { groupId, version, tableIds: [] }))
+      .rejects.toMatchObject({ status: 400 })
+    await createWalkIn(actor, { guestName: 'Đang ngồi', partySize: 6, businessDate, tableIds: [b3] })
+    await expect(removeLayoutGroupMembers(deviceActor, { groupId, version, tableIds: [b5] }))
+      .rejects.toMatchObject({ code: 'TABLE_GROUP_IN_USE', status: 409 })
+    expect(await activeMemberTableIds(groupId)).toEqual([b3, b4, b5])
+  })
+
+  it('serves POST /tables/groups/:id/members/remove to table.group.manage and refuses CSKH', async () => {
+    const created = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4', 'B5'] })
+    const path = `/api/v1/tables/groups/${created.group.groupId}/members/remove`
+    const care = await login('integration_care')
+    const refused = await care.agent.post(path)
+      .set('Origin', env.webOrigin).set('X-CSRF-Token', care.csrfToken)
+      .send({ version: created.group.version, tableIds: [b5] })
+    expect(refused.status).toBe(403)
+
+    const receptionist = await login()
+    const allowed = await receptionist.agent.post(path)
+      .set('Origin', env.webOrigin).set('X-CSRF-Token', receptionist.csrfToken)
+      .send({ version: created.group.version, tableIds: [b5] })
+    expect(allowed.status).toBe(200)
+    expect(allowed.body).toMatchObject({ status: 'ACTIVE', releasedTableIds: [b5], group: { tableIds: [b3, b4] } })
   })
 
   /* ---------------- AC05: permission and spare tables ---------------- */
