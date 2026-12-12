@@ -1,6 +1,6 @@
 # Mở rộng 21GAM cho 3 cơ sở — thiết kế
 
-> Ngày: 12/12/2026 · Trạng thái: chờ duyệt
+> Ngày: 12/12/2026 · Trạng thái: đã chốt các quyết định mở (mục 7)
 
 ## 1. Mục đích
 
@@ -13,7 +13,7 @@ chỉ hiện ở cơ sở đó**. Sửa lỗi hay thêm tính năng một lần 
 
 **Mục tiêu**
 - 2 subdomain mới, mỗi subdomain là một cơ sở đầy đủ chức năng như hiện tại.
-- Sơ đồ bàn của cơ sở 2 ("Map MID9") và cơ sở 3 ("Map Blank") theo hình người
+- Sơ đồ bàn của cơ sở 2 (MID9) và cơ sở 3 (Blank) theo hình người
   dùng cung cấp ngày 12/12/2026.
 - Khách, đặt bàn, lượt khách, hoá đơn, báo cáo, nhật ký, tài khoản nhân viên
   tách riêng theo cơ sở.
@@ -123,13 +123,13 @@ Id cố định 2 và 3 để env và file layout tham chiếu rõ ràng.
   trúc; test cho từng layout mới (không bàn chồng nhau, bàn nằm trong khung,
   mọi mã bàn trong layout có trong dữ liệu provisioning và ngược lại).
 
-**Bàn của cơ sở 2 (Map MID9)** — theo ảnh:
+**Bàn của cơ sở 2 (MID9)** — theo ảnh, B1–B10 là ghế bar sức chứa 1, còn lại sức chứa 4:
 - Quầy BAR (fixture); B1–B10 trước quầy (B10 lệch trái-dưới).
 - Khu V: V1–V7 (V4–V7 cột trái, V1–V3 hàng dưới).
 - Khu D: D1–D6 hàng dưới giữa. Khu E: E1–E2. Khu G: G1–G3 cột phải.
 - CỬA (fixture) góc dưới phải.
 
-**Bàn của cơ sở 3 (Map Blank)** — theo ảnh:
+**Bàn của cơ sở 3 (Blank)** — theo ảnh, mọi bàn sức chứa 4:
 - B1, B2; BẾP MỞ (fixture); CỬA (fixture).
 - Khu S: S1–S6. Khu N: N1–N4. A1. VIP. Bàn Đứng (mã ASCII, vd. `DUNG`).
 
@@ -159,14 +159,20 @@ Id cố định 2 và 3 để env và file layout tham chiếu rõ ràng.
 5. Chạy trên VPS: DNS, certbot, provisioning, tài khoản, nghiệm thu từng
    subdomain.
 
-## 7. Còn phải chốt với người dùng trước khi vẽ sơ đồ
+## 7. Quyết định của người dùng (12/12/2026)
 
-1. Sức chứa từng bàn của cơ sở 2 và 3.
-2. Cơ sở 2: B1–B10 là ghế bar (tính theo ghế) hay bàn?
-3. Tên chính thức 2 cơ sở và 2 subdomain.
-4. Ảnh sơ đồ nằm ngang, còn sơ đồ hiện tại được vẽ dọc cho điện thoại. Trên
-   điện thoại sơ đồ ngang sẽ nhỏ. Xoay dọc sơ đồ cho điện thoại (đề xuất), hay
-   giữ ngang?
+1. **Tên cơ sở:** cơ sở 2 là **MID9**, cơ sở 3 là **Blank** (đúng như trên sơ đồ).
+2. **Subdomain:** `mid9.gam21ofhanoi.com` và `blank.gam21ofhanoi.com` (tên miền
+   không phân biệt hoa thường; người dùng viết `Blank`, cấu hình dùng chữ thường).
+3. **Sức chứa:** chỗ ngồi ở quầy bar = 1, mọi bàn khác = 4. Sức chứa không quan
+   trọng, sửa sau được.
+   - MID9: B1–B10 trước quầy BAR là **ghế bar** (`BAR_SEAT`, sức chứa 1).
+     *(Claude suy ra từ "quầy bar là 1".)*
+   - Blank: không có quầy bar; B1, B2, A1, VIP, Bàn Đứng, S*, N* đều là bàn,
+     sức chứa 4.
+4. **Hướng sơ đồ:** **xoay dọc** cả hai sơ đồ (khung dọc kiểu 374×732 như cơ sở
+   1), đọc từ trên xuống trên điện thoại. Vị trí tương đối giữa các bàn giữ như
+   ảnh sau khi xoay.
 
 ## 8. Để người làm tự quyết
 
