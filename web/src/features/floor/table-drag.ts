@@ -1,0 +1,56 @@
+/**
+ * 12/12/2026 — Lễ tân nhấn giữ một bàn đã đặt / đang có khách rồi kéo thả sang bàn khác để Đổi bàn.
+ *
+ * Thả xong KHÔNG đổi ngay: màn gọi mở đúng luồng "Đổi bàn" sẵn có với bàn đích đã được chọn,
+ * Lễ tân xem lại rồi bấm Đổi bàn. Vậy kéo nhầm không làm hỏng gì, và mọi kiểm tra cũ (bàn còn
+ * trống vào giờ hẹn, sức chứa, đơn chờ đang giữ, quyền, override) vẫn chạy y như khi chạm chọn.
+ *
+ * File này chỉ quyết định thả vào đâu thì chọn sẵn những bàn nào.
+ */
+import type { ClaimView } from "@/domain/models"
+import { layoutMembers } from "./layout-merge"
+import type { FloorModel } from "./use-floor-model"
+
+export type TableDropPlan =
+  | { kind: "none" }
+  | { kind: "blocked"; message: string }
+  /** Thả vào bàn trống: chọn sẵn bàn đó, hoặc cả nhóm nếu cả nhóm cùng trống. */
+  | { kind: "move"; claim: ClaimView; target: number[] }
+  /** Thả booking đã đặt lên bàn của booking đã đặt khác: chọn sẵn đủ bàn kia để đổi chỗ hai booking. */
+  | { kind: "swap"; claim: ClaimView; partner: ClaimView; target: number[] }
+
+type DropModel = Pick<FloorModel, "states" | "freeIds" | "label" | "floor">
+
+/** Bàn có booking hoặc khách đang ngồi — thứ kéo đi được. */
+export function draggableClaim(model: Pick<FloorModel, "states">, tableId: number): ClaimView | null {
+  const claim = model.states.get(tableId)?.claim
+  if (!claim) return null
+  return claim.visitId || claim.reservationId || claim.waitlistEntryId ? claim : null
+}
+
+export function planTableDrop(model: DropModel, fromId: number, toId: number): TableDropPlan {
+  const claim = draggableClaim(model, fromId)
+  if (!claim) return { kind: "none" }
+  if (fromId === toId || claim.tableIds.includes(toId)) return { kind: "none" }
+
+  const targetClaim = model.states.get(toId)?.claim
+  if (targetClaim) {
+    const bothBooked = !claim.visitId && !targetClaim.visitId && !!claim.reservationId && !!targetClaim.reservationId
+    if (bothBooked && targetClaim.reservationId !== claim.reservationId) {
+      return { kind: "swap", claim, partner: targetClaim, target: [...targetClaim.tableIds] }
+    }
+    return {
+      kind: "blocked",
+      message: targetClaim.visitId
+        ? `${model.label(toId)} đang có khách. Kéo sang bàn trống.`
+        : `${model.label(toId)} đang giữ cho khách khác. Chỉ đổi chỗ được giữa hai bàn đã đặt.`,
+    }
+  }
+
+  if (!model.freeIds.has(toId)) return { kind: "blocked", message: `${model.label(toId)} không trống.` }
+
+  // Thả vào một bàn của nhóm: chọn cả nhóm nếu cả nhóm trống (giống chạm chọn khi Đổi bàn).
+  const members = model.floor ? layoutMembers(model as FloorModel, toId) : [toId]
+  const target = members.every((id) => model.freeIds.has(id)) ? members : [toId]
+  return { kind: "move", claim, target }
+}

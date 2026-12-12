@@ -4,10 +4,12 @@ import {
   Check,
   ChevronRight,
   Clock,
-  FileX2,
+  Gem,
   ListPlus,
   LogOut,
+  Moon,
   Search,
+  Sun,
   UserPlus,
   X,
   type LucideIcon,
@@ -35,7 +37,6 @@ import { usePresenceController } from "@/lib/motion"
 import { fmtTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
-import { isPaymentAvailable } from "@/services/payment"
 import { useSession } from "@/state/session"
 import { NAV } from "@/app/nav"
 import type { Alert } from "../floor/alerts"
@@ -44,7 +45,7 @@ import { useM, type Confirm } from "./context"
 import { alertSectionTitle } from "./menu-alerts"
 import { tableText } from "./model"
 import { useRestoreTriggerFocus } from "./overlay-focus"
-import { EmptyBox, Seg } from "./ui"
+import { EmptyBox } from "./ui"
 
 function sheetContentClass(isReceptionist: boolean, className?: string) {
   return cn(
@@ -71,6 +72,54 @@ function SheetCloseFooter({ onClose }: { onClose: () => void }) {
         Đóng
       </Button>
     </SheetFooter>
+  )
+}
+
+/** Một dòng trong danh sách trang của sheet Tài khoản: icon nhỏ, tên, mũi tên. */
+function MenuRow({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="gm-press-card flex min-h-12 w-full items-center gap-3 px-3.5 py-2 text-left hover:bg-surface-2"
+    >
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-tint text-primary-ink">
+        <Icon className="size-4" strokeWidth={1.9} aria-hidden />
+      </span>
+      <span className="flex-1 text-[15px] font-medium text-tx-strong">{label}</span>
+      <ChevronRight className="size-4 shrink-0 text-subtle" aria-hidden />
+    </button>
+  )
+}
+
+/** Bộ chọn Sáng/Tối cỡ nhỏ, nằm gọn bên phải một dòng. */
+function ThemeToggle({ value, onChange }: { value: "light" | "dark"; onChange: (v: "light" | "dark") => void }) {
+  const opts: ["light" | "dark", string, LucideIcon][] = [
+    ["light", "Sáng", Sun],
+    ["dark", "Tối", Moon],
+  ]
+  return (
+    <div role="radiogroup" aria-label="Giao diện" className="flex gap-0.5 rounded-lg bg-surface-3/85 p-0.5">
+      {opts.map(([key, label, Icon]) => {
+        const on = key === value
+        return (
+          <button
+            key={key}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(key)}
+            className={cn(
+              "gm-press inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[13px] transition-[background-color,color]",
+              on ? "bg-surface-1 font-semibold text-tx-strong shadow-[var(--shadow-xs)]" : "font-medium text-tx-2",
+            )}
+          >
+            <Icon className="size-3.5" aria-hidden />
+            {label}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -255,6 +304,17 @@ export function AccountSheet({
   // Chỉ hiện khi tài khoản tra cứu được. Không có quyền mà vẫn hiện thì bấm vào
   // chỉ gặp một màn báo "không được tra cứu khách" — một nút dẫn tới ngõ cụt.
   const canLookup = allows("customer.directory.lookup")
+  // Feedback 12/12/2026: bỏ dòng mô tả dưới mỗi trang, ẩn "Huỷ thanh toán" (chưa dùng tới), thêm
+  // "Cổ đông" (cùng quyền đọc với Tra cứu khách).
+  const pages: { to: string; label: string; icon: LucideIcon }[] = [
+    ...(canLookup
+      ? [
+          { to: "/guests", label: "Tra cứu khách", icon: Search },
+          { to: "/shareholders", label: "Cổ đông", icon: Gem },
+        ]
+      : []),
+    ...more.map((n) => ({ to: n.to, label: n.label, icon: n.icon })),
+  ]
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent
@@ -269,7 +329,7 @@ export function AccountSheet({
         className={sheetContentClass(isReceptionist)}
       >
         <SheetHeader className="px-4 pt-5 pb-2 text-left">
-          <SheetTitle className="text-[19px] font-bold tracking-[-0.015em] text-tx-strong">Tài khoản</SheetTitle>
+          <SheetTitle className="pr-10 text-[19px] font-bold tracking-[-0.015em] text-tx-strong">Tài khoản</SheetTitle>
           <SheetDescription className="sr-only">
             {isReceptionist
               ? "Xem thông báo trong ca và quản lý tài khoản, giao diện"
@@ -293,15 +353,6 @@ export function AccountSheet({
               </div>
             </details>
           ) : null}
-          <Seg
-            label="Giao diện"
-            value={theme}
-            onChange={setTheme}
-            opts={[
-              ["light", "Sáng"],
-              ["dark", "Tối"],
-            ]}
-          />
           {/* Bộ đổi vai trò là công cụ của bản mock: nó bấm một phát là thành
               người khác, nên trên bản đã deploy nó vừa vô nghĩa vừa gây hiểu nhầm
               rằng tài khoản thật đổi được vai ngay tại đây. Bản HTTP chỉ hiện khối
@@ -345,69 +396,56 @@ export function AccountSheet({
             </div>
           ) : null}
           {/* Máy lễ tân chạy cả ca trên một tài khoản và trước đây không có chỗ nào
-              thoát ra: đăng xuất chỉ có trong menu của bản desktop. */}
-          {principal ? (
-            <div className="flex flex-col gap-2">
-              <span className="eyebrow px-0.5 pt-1">Phiên đăng nhập</span>
-              <div className="flex min-h-12 items-center justify-between rounded-2xl border border-border bg-background px-4">
-                <span className="min-w-0 truncate text-[15px] font-semibold text-tx-strong">
-                  {principal.displayName}
+              thoát ra: đăng xuất chỉ có trong menu của bản desktop.
+              Feedback 12/12/2026: Phiên đăng nhập + Giao diện gom vào một thẻ gọn,
+              Đăng xuất là nút nhỏ cạnh tên thay vì một khối đỏ to cả hàng. */}
+          <div className="shrink-0 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
+            {principal ? (
+              <div className="flex min-h-14 items-center gap-3 px-3.5 py-2">
+                <span
+                  aria-hidden
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-tint text-[14px] font-bold text-primary-ink"
+                >
+                  {principal.displayName.trim().charAt(0).toUpperCase() || "?"}
                 </span>
-                <span className="shrink-0 text-[13px] text-[var(--text-muted)]">{ROLE_LABEL[user.role]}</span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-[15px] font-semibold text-tx-strong">{principal.displayName}</span>
+                  <span className="text-[12px] text-[var(--text-muted)]">{ROLE_LABEL[user.role]}</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={loggingOut}
+                  onClick={() => {
+                    setLoggingOut(true)
+                    void logout().finally(() => {
+                      setLoggingOut(false)
+                      onClose()
+                    })
+                  }}
+                  className="gm-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-[var(--st-late-ink)] hover:bg-[var(--destructive-tint)] disabled:opacity-60"
+                >
+                  <LogOut className="size-4" aria-hidden />
+                  {loggingOut ? "Đang thoát…" : "Đăng xuất"}
+                </button>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={loggingOut}
-                onClick={() => {
-                  setLoggingOut(true)
-                  void logout().finally(() => {
-                    setLoggingOut(false)
-                    onClose()
-                  })
-                }}
-                className="h-12 w-full justify-start gap-2.5 rounded-2xl border-destructive/40 bg-[var(--destructive-tint)] px-4 text-[15px] font-semibold text-[var(--st-late-ink)] hover:border-destructive/60 hover:bg-[var(--destructive-tint)]"
-              >
-                <LogOut className="size-4 shrink-0" aria-hidden />
-                {loggingOut ? "Đang đăng xuất…" : "Đăng xuất"}
-              </Button>
+            ) : null}
+            <div className="flex min-h-12 items-center gap-3 px-3.5 py-1.5">
+              <span className="flex-1 text-[14px] font-medium text-tx-1">Giao diện</span>
+              <ThemeToggle value={theme} onChange={setTheme} />
             </div>
-          ) : null}
-          {more.length || canLookup || (isReceptionist && isPaymentAvailable) ? (
-            <div className="flex flex-col gap-1.5">
+          </div>
+          {pages.length ? (
+            <div className="flex shrink-0 flex-col gap-1.5">
               <span className="eyebrow px-0.5 pt-1">Trang khác</span>
-              <div className="flex flex-col gap-2">
-                {isReceptionist && isPaymentAvailable ? (
-                  <SheetItem
-                    icon={FileX2}
-                    label="Huỷ thanh toán"
-                    sub="Xem bill đã thu trong ca và huỷ thanh toán"
+              <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
+                {pages.map((item) => (
+                  <MenuRow
+                    key={item.to}
+                    icon={item.icon}
+                    label={item.label}
                     onClick={() => {
                       onClose()
-                      navigate("/cancel-payment")
-                    }}
-                  />
-                ) : null}
-                {canLookup ? (
-                  <SheetItem
-                    icon={Search}
-                    label="Tra cứu khách"
-                    sub="Tên, 3 số cuối hoặc cả 10 số · lịch sử đặt và đến của mọi ngày trước"
-                    onClick={() => {
-                      onClose()
-                      navigate("/guests")
-                    }}
-                  />
-                ) : null}
-                {more.map((n) => (
-                  <SheetItem
-                    key={n.to}
-                    icon={n.icon}
-                    label={n.label}
-                    sub="Mở trang đầy đủ"
-                    onClick={() => {
-                      onClose()
-                      navigate(n.to)
+                      navigate(item.to)
                     }}
                   />
                 ))}
@@ -415,7 +453,6 @@ export function AccountSheet({
             </div>
           ) : null}
         </SheetBody>
-        <SheetCloseFooter onClose={onClose} />
       </SheetContent>
     </Sheet>
   )

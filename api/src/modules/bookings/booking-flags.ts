@@ -17,13 +17,17 @@ import { AppError } from '../../errors/app-error.js'
 export type Honorific = 'MR' | 'MS'
 export type SocialPlatform = 'FB' | 'IG' | 'TIKTOK' | 'THREADS' | 'GG_REVIEW'
 /** Icon keys a client may send; `cake` stays `isBirthday`, 🔥/🆕 stay derived. */
-export type BookingIconKey = 'star' | 'pin'
+export type BookingIconKey = 'star' | 'pin' | 'shareholder' | 'event'
 
 /** Verbatim from `ck_reservations_honorific`. */
 export const HONORIFICS: readonly Honorific[] = ['MR', 'MS']
 /** Verbatim from `ck_reservations_social_platform`. */
 export const SOCIAL_PLATFORMS: readonly SocialPlatform[] = ['FB', 'IG', 'TIKTOK', 'THREADS', 'GG_REVIEW']
-export const BOOKING_ICON_KEYS: readonly BookingIconKey[] = ['star', 'pin']
+/**
+ * 12/12/2026: `shareholder` (Khách cổ đông) — cột `is_shareholder` của migration 0059;
+ * `event` (Khách sự kiện) — cột `is_event_guest` của migration 0060.
+ */
+export const BOOKING_ICON_KEYS: readonly BookingIconKey[] = ['star', 'pin', 'shareholder', 'event']
 /** The only `booking_sources.code` that may carry a platform. */
 export const SOCIAL_SOURCE_CODE = 'SOCIAL'
 
@@ -31,6 +35,8 @@ export const SOCIAL_SOURCE_CODE = 'SOCIAL'
 export interface BookingIconFlags {
   isBossTable: boolean
   isDesignated: boolean
+  isShareholder: boolean
+  isEventGuest: boolean
 }
 
 function isHonorific(value: string): value is Honorific {
@@ -74,7 +80,7 @@ export function parseSocialPlatform(value: unknown): SocialPlatform | null | und
 /** `undefined` when the field was absent; `null` and `[]` both clear every icon. */
 export function parseIconKeys(value: unknown): BookingIconFlags | undefined {
   if (value === undefined) return undefined
-  if (value === null) return { isBossTable: false, isDesignated: false }
+  if (value === null) return { isBossTable: false, isDesignated: false, isShareholder: false, isEventGuest: false }
   if (!Array.isArray(value) || value.length > BOOKING_ICON_KEYS.length) {
     throw new AppError(400, 'INVALID_ICON_KEYS', 'Danh sách icon không hợp lệ.')
   }
@@ -87,16 +93,29 @@ export function parseIconKeys(value: unknown): BookingIconFlags | undefined {
         `Icon chỉ nhận ${BOOKING_ICON_KEYS.join(', ')}; sinh nhật dùng isBirthday.`,
       )
     }
+    if (keys.has(entry)) throw new AppError(400, 'INVALID_ICON_KEYS', 'Danh sách icon bị lặp.')
     keys.add(entry)
   }
-  return { isBossTable: keys.has('star'), isDesignated: keys.has('pin') }
+  return {
+    isBossTable: keys.has('star'),
+    isDesignated: keys.has('pin'),
+    isShareholder: keys.has('shareholder'),
+    isEventGuest: keys.has('event'),
+  }
 }
 
 /** The stored booleans, read back as the icon keys the clients speak. */
-export function iconKeysFrom(isBossTable: unknown, isDesignated: unknown): BookingIconKey[] {
+export function iconKeysFrom(
+  isBossTable: unknown,
+  isDesignated: unknown,
+  isShareholder?: unknown,
+  isEventGuest?: unknown,
+): BookingIconKey[] {
   const keys: BookingIconKey[] = []
   if (Number(isBossTable ?? 0) !== 0) keys.push('star')
   if (Number(isDesignated ?? 0) !== 0) keys.push('pin')
+  if (Number(isShareholder ?? 0) !== 0) keys.push('shareholder')
+  if (Number(isEventGuest ?? 0) !== 0) keys.push('event')
   return keys
 }
 

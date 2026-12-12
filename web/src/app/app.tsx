@@ -22,6 +22,7 @@ const OverviewPage = lazy(() => import("@/features/overview/overview-page"))
 const ReservationsPage = lazy(() => import("@/features/reservations/reservations-page"))
 const WaitlistPage = lazy(() => import("@/features/waitlist/waitlist-page"))
 const GuestsPage = lazy(() => import("@/features/guests/guests-page"))
+const ShareholdersPage = lazy(() => import("@/features/guests/shareholders-page"))
 const ReportsPage = lazy(() => import("@/features/reports/reports-page"))
 const SettingsPage = lazy(() => import("@/features/settings/settings-page"))
 // Phone (< 768px) gets its own app: Mobile V1. Desktop/Tablet keep AppShell.
@@ -138,6 +139,7 @@ const router = createBrowserRouter([
           { path: "reservations", element: page(<ReservationsPage />) },
           { path: "waitlist", element: page(<WaitlistPage />) },
           { path: "guests", element: page(<GuestsPage />) },
+          { path: "shareholders", element: page(<ShareholdersPage />) },
           { path: "reports", element: page(<ReportsPage />) },
           { path: "settings", element: page(<SettingsPage />) },
           { path: "*", element: <Navigate to="/floor" replace /> },

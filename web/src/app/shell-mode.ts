@@ -17,7 +17,12 @@ export function shouldUseMobileShell(role: RoleCode, isMobile: boolean): boolean
  * được cấp `customer.directory.lookup` lại là vai duy nhất không vào được màn
  * đó — mở `/guests` sẽ bị đẩy về `/floor`.
  */
-export const RECEPTIONIST_PATHS: ReadonlySet<string> = new Set(["/floor", "/cancel-payment", "/guests"])
+export const RECEPTIONIST_PATHS: ReadonlySet<string> = new Set([
+  "/floor",
+  "/cancel-payment",
+  "/guests",
+  "/shareholders",
+])
 
 export function receptionistCanOpen(pathname: string): boolean {
   return RECEPTIONIST_PATHS.has(pathname)

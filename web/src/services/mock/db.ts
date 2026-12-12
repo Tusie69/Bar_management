@@ -34,7 +34,7 @@ export interface MockUser {
 
 export type MockTable = DiningTableRow & { seating: SeatingStyle | "bar" }
 export type MockCombination = TableCombinationRow & { members: number[]; pendingConfirmation: boolean }
-export type MockCustomer = CustomerRow & { phoneE164: string | null; notes: string | null }
+export type MockCustomer = CustomerRow & { phoneE164: string | null; notes: string | null; isShareholder?: boolean }
 // Mock-only independent layout membership, pending C1. Never used by the HTTP adapter.
 export type MockGroup = TableGroupRow & { version: number; layoutTableIds?: number[]; name?: string }
 // Mock-only booking form metadata, pending backend support.

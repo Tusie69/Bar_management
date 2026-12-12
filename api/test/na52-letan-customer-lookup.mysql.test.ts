@@ -40,7 +40,8 @@ const OTHER_PHONE = '0912345111'
 
 /** Allowlist response. Đổi bốn hằng này là đổi hợp đồng dữ liệu của NA-52. */
 const SEARCH_KEYS = ['page', 'pageSize', 'total', 'hasMore', 'items'].sort()
-const CUSTOMER_KEYS = ['id', 'name', 'phoneNumber', 'visitCount', 'lastReservationAt', 'lastVisitAt'].sort()
+// 12/12/2026: thêm cờ cổ đông và phiên bản hồ sơ (để Lễ tân sửa hồ sơ khách).
+const CUSTOMER_KEYS = ['id', 'name', 'phoneNumber', 'visitCount', 'lastReservationAt', 'lastVisitAt', 'isShareholder', 'version'].sort()
 // Yêu cầu 11/12: thêm giờ ra quán (`leftAt`) và lý do ra (`leftReason`).
 const HISTORY_KEYS = ['kind', 'id', 'businessDate', 'occurredAt', 'leftAt', 'leftReason', 'tables'].sort()
 const TABLE_KEYS = ['id', 'code'].sort()
@@ -254,8 +255,10 @@ mysqlDescribe('NA-52 tra cứu khách của Lễ tân (gam21_platform_it_test on
     // Lớp chắn thứ hai, bằng tên thật của các cột và khái niệm đang có trong hệ
     // thống mà task cấm trả: phân hạng, doanh thu, ghi chú, cờ CRM.
     const serialized = `${JSON.stringify(search)}${JSON.stringify(history)}`.toLowerCase()
+    // 12/12/2026: `version` của HỒ SƠ khách được phép (Lễ tân sửa hồ sơ cần nó để chặn ghi đè);
+    // khoá đó nằm trong CUSTOMER_KEYS ở trên, nên ở đây không cấm chuỗi "version" nữa.
     for (const forbidden of ['classification', 'guesttype', 'guest_type', 'revenue', 'doanh thu', 'amount',
-      'note', 'crm', 'birthday', 'boss', 'designated', 'honorific', 'version', 'bill', 'masked', 'last3']) {
+      'note', 'crm', 'birthday', 'boss', 'designated', 'honorific', 'bill', 'masked', 'last3']) {
       expect([forbidden, serialized.includes(forbidden)]).toEqual([forbidden, false])
     }
   })

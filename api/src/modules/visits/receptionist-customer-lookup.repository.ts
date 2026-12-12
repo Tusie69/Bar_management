@@ -20,7 +20,7 @@
  * `visits` cho lượt thực sự đến. Một booking chưa check-in KHÔNG được coi là đã
  * đến, nên hàm này không suy ra lượt đến từ booking.
  */
-import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { env } from '../../config/env.js'
@@ -78,6 +78,10 @@ export interface LookupCustomerView {
   lastReservationAt: string | null
   /** Giờ bắt đầu của lượt ĐẾN gần nhất, `null` nếu khách chưa từng đến. */
   lastVisitAt: string | null
+  /** 12/12/2026: khách cổ đông (`customers.is_shareholder`). */
+  isShareholder: boolean
+  /** 12/12/2026: phiên bản hồ sơ, gửi lại khi Lễ tân sửa hồ sơ (chặn ghi đè máy khác). */
+  version: number
 }
 
 export interface LookupSearchResult {
@@ -137,6 +141,8 @@ interface LookupRow extends RowDataPacket {
   visit_count: number | null
   last_reservation_at: Date | string | null
   last_visit_at: Date | string | null
+  is_shareholder: number
+  version: number
 }
 
 /**
@@ -148,7 +154,7 @@ interface LookupRow extends RowDataPacket {
  * nhánh nào". Lịch sử chi tiết lại gắn với bàn của một venue, nên phần đó lọc
  * theo venue của phiên đang đăng nhập.
  */
-const lookupSelect = `SELECT c.id, c.display_name, c.phone_ciphertext, c.phone_key_id,
+const lookupSelect = `SELECT c.id, c.display_name, c.phone_ciphertext, c.phone_key_id, c.is_shareholder, c.version,
     (SELECT COUNT(*) FROM visits AS v
       WHERE v.organization_id = c.organization_id AND v.customer_id = c.id AND ${countableVisit}) AS visit_count,
     (SELECT MAX(r.expected_at) FROM reservations AS r
@@ -277,6 +283,8 @@ function toCustomerView(row: LookupRow, keys: PhoneKeyRing): LookupCustomerView 
     visitCount: Number(row.visit_count ?? 0),
     lastReservationAt: row.last_reservation_at === null ? null : isoDateTime(row.last_reservation_at),
     lastVisitAt: row.last_visit_at === null ? null : isoDateTime(row.last_visit_at),
+    isShareholder: Number(row.is_shareholder ?? 0) !== 0,
+    version: Number(row.version),
   }
 }
 
@@ -465,6 +473,343 @@ export async function getCustomerLookupHistory(
     ].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt) || right.id - left.id)
 
     return { customer: toCustomerView(row, keys), history }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+/** Lễ tân sửa hồ sơ khách (12/12/2026). `phoneNumber: undefined` = giữ SĐT cũ, `null` = xoá. */
+export interface CustomerProfileUpdate {
+  version: number
+  name: string | null
+  phoneNumber?: string | null
+  isShareholder: boolean
+}
+
+interface ProfileRow extends RowDataPacket {
+  id: number
+  display_name: string | null
+  phone_hmac: Buffer | null
+  is_shareholder: number
+  version: number
+}
+
+/**
+ * Yêu cầu 12/12/2026: Lễ tân sửa thông tin khách cũ ngay ở màn Tìm khách — tên, SĐT và đánh dấu
+ * khách cổ đông.
+ *
+ * - Chỉ sửa HỒ SƠ khách. Tên/SĐT đã chép vào từng booking/lượt cũ (`contact_name`, SĐT mã hoá của
+ *   booking) giữ nguyên: đó là lịch sử Lễ tân đã nhập lúc ấy.
+ * - SĐT là khoá nhận dạng (unique theo tổ chức). Số mới đã thuộc hồ sơ khác thì từ chối — gộp hai
+ *   hồ sơ là việc của màn Khách hàng ở Quản trị, không phải một lần sửa tên.
+ * - Phải còn ít nhất tên hoặc SĐT (`ck_customers_identifiable`).
+ * - Chặn ghi đè bằng `version`; nhật ký `CUSTOMER_PROFILE_UPDATED` chỉ ghi TÊN các trường đã đổi,
+ *   không ghi số điện thoại.
+ * - Response trả lại hồ sơ kèm SĐT đầy đủ như tra cứu, nên cũng ghi audit mở số như tra cứu.
+ */
+export async function updateCustomerProfile(
+  actor: AuthenticatedActor,
+  customerId: number,
+  input: CustomerProfileUpdate,
+): Promise<LookupCustomerView> {
+  const keys = phoneKeyRing()
+  const name = input.name?.trim() ? input.name.trim().slice(0, 120) : null
+  const phone = typeof input.phoneNumber === 'string' ? protectPhoneNumber(input.phoneNumber, keys) : input.phoneNumber
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [rows] = await connection.execute<ProfileRow[]>(
+      `SELECT id, display_name, phone_hmac, is_shareholder, version FROM customers
+       WHERE organization_id = ? AND id = ? AND status = 'ACTIVE' FOR UPDATE`,
+      [actor.organizationId, customerId],
+    )
+    const current = rows[0]
+    if (!current) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách.')
+    if (Number(current.version) !== input.version) {
+      throw new AppError(409, 'CUSTOMER_VERSION_CONFLICT', 'Hồ sơ khách vừa được sửa trên máy khác. Vui lòng tải lại.', {
+        currentVersion: Number(current.version),
+      })
+    }
+    const nextHasPhone = phone === undefined ? current.phone_hmac !== null : phone !== null
+    if (!name && !nextHasPhone) {
+      throw new AppError(400, 'CUSTOMER_CONTACT_REQUIRED', 'Hồ sơ khách cần ít nhất tên hoặc số điện thoại.')
+    }
+    if (phone) {
+      const [taken] = await connection.execute<RowDataPacket[]>(
+        `SELECT id FROM customers WHERE organization_id = ? AND phone_hmac = ? AND id <> ? LIMIT 1`,
+        [actor.organizationId, phone.hmac, customerId],
+      )
+      if (taken[0]) {
+        throw new AppError(409, 'CUSTOMER_PHONE_TAKEN', 'Số điện thoại này đã thuộc hồ sơ khách khác.')
+      }
+    }
+
+    const changedFields: string[] = []
+    if ((current.display_name ?? null) !== name) changedFields.push('name')
+    if (phone === null ? current.phone_hmac !== null : phone !== undefined && !(current.phone_hmac && phone.hmac.equals(current.phone_hmac))) {
+      changedFields.push('phoneNumber')
+    }
+    if ((Number(current.is_shareholder) !== 0) !== input.isShareholder) changedFields.push('isShareholder')
+
+    if (changedFields.length) {
+      const phoneSql = phone === undefined
+        ? ''
+        : ', phone_ciphertext = ?, phone_key_id = ?, phone_hmac = ?, phone_hmac_key_id = ?, phone_last3 = ?'
+      const phoneValues = phone === undefined
+        ? []
+        : phone === null
+          ? [null, null, null, null, null]
+          : [phone.ciphertext, phone.encryptionKeyId, phone.hmac, phone.hmacKeyId, phone.last3]
+      await connection.execute(
+        `UPDATE customers
+         SET display_name = ?, name_search = ?, is_shareholder = ?${phoneSql},
+           updated_at = UTC_TIMESTAMP(3), version = version + 1
+         WHERE organization_id = ? AND id = ? AND version = ?`,
+        [
+          name,
+          name ? normalizeSearchText(name) : null,
+          input.isShareholder ? 1 : 0,
+          ...phoneValues,
+          actor.organizationId,
+          customerId,
+          input.version,
+        ],
+      ).catch((error: unknown) => {
+        // Máy khác vừa tạo hồ sơ với đúng số này giữa lúc kiểm tra và lúc ghi: `uq_customers_org_phone`.
+        if ((error as { code?: unknown } | null)?.code === 'ER_DUP_ENTRY') {
+          throw new AppError(409, 'CUSTOMER_PHONE_TAKEN', 'Số điện thoại này đã thuộc hồ sơ khách khác.')
+        }
+        throw error
+      })
+      await connection.execute(
+        `INSERT INTO operation_log
+          (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
+           action, entity_type, entity_id, entity_version_before, entity_version_after, changes,
+           reason_code, is_undoable)
+         VALUES (?, ?, 'USER', ?, ?, ?, 'CUSTOMER_PROFILE_UPDATED', 'customer', ?, ?, ?, ?, 'MANUAL', 0)`,
+        [
+          actor.organizationId,
+          actor.venueId,
+          actor.userId,
+          actor.membershipId,
+          actor.authSessionId ?? null,
+          customerId,
+          input.version,
+          input.version + 1,
+          JSON.stringify([{ type: 'customer_profile', fields: changedFields, isShareholder: input.isShareholder }]),
+        ],
+      )
+    }
+
+    const [savedRows] = await connection.execute<LookupRow[]>(
+      `${lookupSelect} WHERE ${activeCustomer} AND c.id = ?`,
+      [actor.organizationId, customerId],
+    )
+    const saved = savedRows[0]
+    if (!saved) throw new AppError(500, 'CUSTOMER_SAVE_FAILED', 'Không đọc lại được hồ sơ khách vừa lưu.')
+    await recordPhoneDisclosure(connection, actor, disclosedCustomerIds(savedRows))
+    await connection.commit()
+    return toCustomerView(saved, keys)
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+/* ---------------- 12/12/2026: màn Cổ đông ---------------- */
+
+/** Trần số cổ đông trả về một lần. Danh sách cổ đông nhỏ; trần chỉ giữ truy vấn khỏi quét vô hạn. */
+const SHAREHOLDER_LIMIT = 1000
+
+/**
+ * Danh sách mọi khách cổ đông của tổ chức, xếp theo tên. Trả SĐT đầy đủ như tra cứu, nên cũng ghi
+ * audit mở số cho từng khách có số, trong cùng transaction, trước khi giải mã.
+ */
+export async function listShareholders(actor: AuthenticatedActor): Promise<LookupCustomerView[]> {
+  const keys = phoneKeyRing()
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [rows] = await connection.execute<LookupRow[]>(
+      `${lookupSelect}
+       WHERE ${activeCustomer} AND c.is_shareholder = 1
+       ORDER BY COALESCE(c.name_search, '') ASC, c.id ASC
+       LIMIT ${SHAREHOLDER_LIMIT}`,
+      [actor.organizationId],
+    )
+    await recordPhoneDisclosure(connection, actor, disclosedCustomerIds(rows))
+    await connection.commit()
+    return rows.map((row) => toCustomerView(row, keys))
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+export interface ShareholderCreate {
+  name: string
+  phoneNumber: string | null
+}
+
+async function logShareholderChange(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  customerId: number,
+  versionBefore: number | null,
+  isShareholder: boolean,
+): Promise<void> {
+  await connection.execute(
+    `INSERT INTO operation_log
+      (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
+       action, entity_type, entity_id, entity_version_before, entity_version_after, changes,
+       reason_code, is_undoable)
+     VALUES (?, ?, 'USER', ?, ?, ?, 'CUSTOMER_PROFILE_UPDATED', 'customer', ?, ?, ?, ?, 'MANUAL', 0)`,
+    [
+      actor.organizationId,
+      actor.venueId,
+      actor.userId,
+      actor.membershipId,
+      actor.authSessionId ?? null,
+      customerId,
+      versionBefore,
+      versionBefore === null ? 1 : versionBefore + 1,
+      JSON.stringify([{ type: 'customer_profile', fields: ['isShareholder'], isShareholder, surface: 'SHAREHOLDERS' }]),
+    ],
+  )
+}
+
+async function readLookupCustomer(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  customerId: number,
+  keys: PhoneKeyRing,
+): Promise<LookupCustomerView> {
+  const [rows] = await connection.execute<LookupRow[]>(
+    `${lookupSelect} WHERE ${activeCustomer} AND c.id = ?`,
+    [actor.organizationId, customerId],
+  )
+  const saved = rows[0]
+  if (!saved) throw new AppError(500, 'CUSTOMER_SAVE_FAILED', 'Không đọc lại được hồ sơ khách vừa lưu.')
+  await recordPhoneDisclosure(connection, actor, disclosedCustomerIds(rows))
+  return toCustomerView(saved, keys)
+}
+
+/**
+ * Thêm cổ đông bằng tên + SĐT. SĐT đã thuộc một hồ sơ thì bật cờ trên chính hồ sơ đó (tên trống
+ * thì điền tên mới, tên có sẵn giữ nguyên); chưa có thì tạo hồ sơ mới. Không SĐT thì tạo hồ sơ chỉ
+ * có tên. Đã là cổ đông rồi thì trả lại hồ sơ, không ghi gì thêm.
+ */
+export async function addShareholder(actor: AuthenticatedActor, input: ShareholderCreate): Promise<LookupCustomerView> {
+  const keys = phoneKeyRing()
+  const name = input.name.trim().slice(0, 120)
+  if (!name) throw new AppError(422, 'VALIDATION_FAILED', 'Cần nhập tên cổ đông.')
+  const phone = input.phoneNumber ? protectPhoneNumber(input.phoneNumber, keys) : null
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    let customerId: number
+    let versionBefore: number | null = null
+    let alreadyShareholder = false
+    const [existing] = phone
+      ? await connection.execute<ProfileRow[]>(
+        `SELECT id, display_name, phone_hmac, is_shareholder, version FROM customers
+         WHERE organization_id = ? AND phone_hmac = ? AND status = 'ACTIVE' FOR UPDATE`,
+        [actor.organizationId, phone.hmac],
+      )
+      : [[] as ProfileRow[]]
+    const found = existing[0]
+    if (found) {
+      customerId = Number(found.id)
+      versionBefore = Number(found.version)
+      alreadyShareholder = Number(found.is_shareholder) !== 0
+      if (!alreadyShareholder || !found.display_name) {
+        await connection.execute(
+          `UPDATE customers
+           SET is_shareholder = 1,
+             display_name = COALESCE(display_name, ?), name_search = COALESCE(name_search, ?),
+             updated_at = UTC_TIMESTAMP(3), version = version + 1
+           WHERE organization_id = ? AND id = ?`,
+          [name, normalizeSearchText(name), actor.organizationId, customerId],
+        )
+      }
+    } else {
+      const [created] = await connection.execute<ResultSetHeader>(
+        `INSERT INTO customers
+          (organization_id, display_name, name_search, phone_ciphertext, phone_key_id,
+           phone_hmac, phone_hmac_key_id, phone_last3, is_shareholder, created_by_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+        [
+          actor.organizationId,
+          name,
+          normalizeSearchText(name),
+          phone?.ciphertext ?? null,
+          phone?.encryptionKeyId ?? null,
+          phone?.hmac ?? null,
+          phone?.hmacKeyId ?? null,
+          phone?.last3 ?? null,
+          actor.userId,
+        ],
+      ).catch((error: unknown) => {
+        // Máy khác vừa tạo hồ sơ với đúng số này: thử lại sẽ bật cờ trên hồ sơ đó.
+        if ((error as { code?: unknown } | null)?.code === 'ER_DUP_ENTRY') {
+          throw new AppError(409, 'CUSTOMER_PHONE_TAKEN', 'Số điện thoại vừa được lưu trên máy khác. Vui lòng thử lại.')
+        }
+        throw error
+      })
+      customerId = Number(created.insertId)
+    }
+    if (!alreadyShareholder) await logShareholderChange(connection, actor, customerId, versionBefore, true)
+    const view = await readLookupCustomer(connection, actor, customerId, keys)
+    await connection.commit()
+    return view
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+/** Bỏ cờ cổ đông của một hồ sơ. Hồ sơ khách và lịch sử giữ nguyên. Chặn ghi đè bằng `version`. */
+export async function removeShareholder(
+  actor: AuthenticatedActor,
+  customerId: number,
+  version: number,
+): Promise<LookupCustomerView> {
+  const keys = phoneKeyRing()
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [rows] = await connection.execute<ProfileRow[]>(
+      `SELECT id, display_name, phone_hmac, is_shareholder, version FROM customers
+       WHERE organization_id = ? AND id = ? AND status = 'ACTIVE' FOR UPDATE`,
+      [actor.organizationId, customerId],
+    )
+    const current = rows[0]
+    if (!current) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách.')
+    if (Number(current.version) !== version) {
+      throw new AppError(409, 'CUSTOMER_VERSION_CONFLICT', 'Hồ sơ khách vừa được sửa trên máy khác. Vui lòng tải lại.', {
+        currentVersion: Number(current.version),
+      })
+    }
+    if (Number(current.is_shareholder) !== 0) {
+      await connection.execute(
+        `UPDATE customers SET is_shareholder = 0, updated_at = UTC_TIMESTAMP(3), version = version + 1
+         WHERE organization_id = ? AND id = ? AND version = ?`,
+        [actor.organizationId, customerId, version],
+      )
+      await logShareholderChange(connection, actor, customerId, version, false)
+    }
+    const view = await readLookupCustomer(connection, actor, customerId, keys)
+    await connection.commit()
+    return view
   } catch (error) {
     await connection.rollback()
     throw error

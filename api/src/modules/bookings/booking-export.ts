@@ -37,6 +37,8 @@ interface ExportRow extends RowDataPacket {
   customer_classification: BookingClassification | null
   is_birthday: number
   is_boss_table: number
+  is_shareholder: number
+  is_event_guest: number
   is_designated: number
   social_platform: string | null
   honorific: string | null
@@ -70,6 +72,10 @@ interface WaitlistCountRow extends RowDataPacket {
 
 export interface BookingExportMetadata {
   bossTable: boolean
+  /** 12/12/2026: Cổ đông. Tuỳ chọn để input cũ (test, mock) vẫn hợp lệ. */
+  shareholder?: boolean
+  /** 12/12/2026: Khách sự kiện — icon 📝, cùng hình tờ giấy + bút chì với sticker trên sơ đồ. */
+  eventGuest?: boolean
   returningCustomer: boolean | null
   designated: boolean
   birthday: boolean
@@ -364,12 +370,14 @@ interface Occupant {
 function icons(item: DailyBookingTextItem): string {
   const values = [
     item.metadata.bossTable ? '⭐️' : '',
+    item.metadata.shareholder ? '💎' : '',
     // Feedback 04/12/2026 (a Hưng): ký hiệu chữ thay emoji — khách đã từng đặt bàn là `O`, chưa từng là `N`.
     // `UNCLASSIFIED` (null) cố ý không in gì: Lễ tân chưa chọn thì không đoán hộ.
     item.metadata.returningCustomer === true ? 'O' : '',
     item.metadata.returningCustomer === false ? 'N' : '',
     item.metadata.designated ? '📌' : '',
     item.metadata.birthday ? '🎂' : '',
+    item.metadata.eventGuest ? '📝' : '',
     item.status === 'CHECKED_IN' ? '✅' : '',
     item.metadata.round === 1 ? '1️⃣' : '',
     item.metadata.round === 2 ? '2️⃣' : '',
@@ -516,7 +524,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     `Bàn khách chưa từng đặt bàn N: ${count.newGuests}`,
     `Tổng khách đã đến: ${count.arrivedTotal}`,
   ].join('\n')
-  const legend = ['⭐️Bàn sếp', 'O Khách từng đặt bàn', 'N Khách chưa từng đặt', '📌Chỉ định', '🎂Sinh nhật', '✅bàn đã tới', '1️⃣ bàn đặt phiên 1', '2️⃣ bàn đặt phiên 2', '3️⃣ bàn đặt phiên 3'].join('\n')
+  const legend = ['⭐️Sếp đặt', '💎Khách cổ đông', 'O Khách từng đặt bàn', 'N Khách chưa từng đặt', '📌Chỉ định', '🎂Sinh nhật', '📝Khách sự kiện', '✅bàn đã tới', '1️⃣ bàn đặt phiên 1', '2️⃣ bàn đặt phiên 2', '3️⃣ bàn đặt phiên 3'].join('\n')
   sections.push('_____\nBàn Out:\n\nBàn Huỷ:', title, statistics, legend)
   return `${sections.join('\n\n')}\n`
 }
@@ -573,7 +581,7 @@ async function loadBookingRows(connection: PoolConnection, actor: AuthenticatedA
   const [rows] = await connection.execute<ExportRow[]>(
     `SELECT r.id, COALESCE(r.contact_name, c.display_name, 'Khách') AS guest_name,
        r.party_size, r.expected_at, r.checked_in_at, r.status, r.customer_classification, r.is_birthday,
-       r.is_boss_table, r.is_designated, r.social_platform, r.honorific, bs.code AS source_code,
+       r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific, bs.code AS source_code,
        r.session_no, a.id AS allocation_id, dt.code AS table_code
      FROM reservations AS r
      LEFT JOIN customers AS c ON c.organization_id = r.organization_id AND c.id = r.customer_id
@@ -632,6 +640,8 @@ function normalizeBookings(rows: ExportRow[]): DailyBookingTextItem[] {
         honorific: row.honorific === 'MR' || row.honorific === 'MS' ? row.honorific : null, tableCodes: [],
         metadata: {
           bossTable: Number(row.is_boss_table) !== 0,
+          shareholder: Number(row.is_shareholder) !== 0,
+          eventGuest: Number(row.is_event_guest) !== 0,
           returningCustomer: row.customer_classification === 'RETURNING'
             ? true
             : row.customer_classification === 'NEW' ? false : null,

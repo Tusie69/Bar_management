@@ -240,6 +240,8 @@ interface ProjectionRow extends RowDataPacket {
   reservation_is_birthday: number | null
   reservation_honorific: string | null
   reservation_is_boss_table: number | null
+  reservation_is_shareholder: number | null
+  reservation_is_event_guest: number | null
   reservation_is_designated: number | null
   reservation_source_code: string | null
   reservation_late_confirmed_at: Date | string | null
@@ -260,6 +262,8 @@ interface ProjectionRow extends RowDataPacket {
   offer_reservation_is_birthday: number | null
   offer_reservation_honorific: string | null
   offer_reservation_is_boss_table: number | null
+  offer_reservation_is_shareholder: number | null
+  offer_reservation_is_event_guest: number | null
   offer_reservation_is_designated: number | null
   active_visit_id: number | null
   visit_version: number | null
@@ -277,6 +281,8 @@ interface ProjectionRow extends RowDataPacket {
   visit_reservation_is_birthday: number | null
   visit_reservation_honorific: string | null
   visit_reservation_is_boss_table: number | null
+  visit_reservation_is_shareholder: number | null
+  visit_reservation_is_event_guest: number | null
   visit_reservation_is_designated: number | null
   visit_reservation_source_code: string | null
   visit_reservation_phone_last3: string | null
@@ -392,7 +398,10 @@ function buildClaim(
       turnNo: null,
       flags: customerFlags(row.visit_reservation_classification, row.visit_reservation_is_birthday),
       honorific: honorificFrom(row.visit_reservation_honorific),
-      iconKeys: iconKeysFrom(row.visit_reservation_is_boss_table, row.visit_reservation_is_designated),
+      iconKeys: iconKeysFrom(
+        row.visit_reservation_is_boss_table, row.visit_reservation_is_designated,
+        row.visit_reservation_is_shareholder, row.visit_reservation_is_event_guest,
+      ),
       groupId,
       groupDisplayCode: displayCode,
       groupMemberTableIds: memberIds,
@@ -438,8 +447,14 @@ function buildClaim(
         directOffer ? row.offer_reservation_honorific : row.reservation_honorific,
       ),
       iconKeys: directOffer
-        ? iconKeysFrom(row.offer_reservation_is_boss_table, row.offer_reservation_is_designated)
-        : iconKeysFrom(row.reservation_is_boss_table, row.reservation_is_designated),
+        ? iconKeysFrom(
+          row.offer_reservation_is_boss_table, row.offer_reservation_is_designated, row.offer_reservation_is_shareholder,
+          row.offer_reservation_is_event_guest,
+        )
+        : iconKeysFrom(
+          row.reservation_is_boss_table, row.reservation_is_designated,
+          row.reservation_is_shareholder, row.reservation_is_event_guest,
+        ),
       groupId,
       groupDisplayCode: displayCode,
       groupMemberTableIds: memberIds,
@@ -469,7 +484,10 @@ function buildClaim(
     turnNo: null,
     flags: customerFlags(row.reservation_classification, row.reservation_is_birthday),
     honorific: honorificFrom(row.reservation_honorific),
-    iconKeys: iconKeysFrom(row.reservation_is_boss_table, row.reservation_is_designated),
+    iconKeys: iconKeysFrom(
+          row.reservation_is_boss_table, row.reservation_is_designated,
+          row.reservation_is_shareholder, row.reservation_is_event_guest,
+        ),
     groupId,
     groupDisplayCode: displayCode,
     groupMemberTableIds: memberIds,
@@ -525,6 +543,7 @@ async function readProjection(
        r.customer_classification AS reservation_classification, r.is_birthday AS reservation_is_birthday,
        r.honorific AS reservation_honorific,
        r.is_boss_table AS reservation_is_boss_table, r.is_designated AS reservation_is_designated,
+       r.is_shareholder AS reservation_is_shareholder, r.is_event_guest AS reservation_is_event_guest,
        bs.code AS reservation_source_code,
        r.late_confirmed_at AS reservation_late_confirmed_at,
        lw.id AS linked_waitlist_entry_id, lw.status AS linked_waitlist_status, lw.version AS linked_waitlist_version,
@@ -537,7 +556,8 @@ async function readProjection(
        orr.customer_classification AS offer_reservation_classification,
        orr.is_birthday AS offer_reservation_is_birthday,
        orr.honorific AS offer_reservation_honorific,
-       orr.is_boss_table AS offer_reservation_is_boss_table,
+       orr.is_boss_table AS offer_reservation_is_boss_table, orr.is_shareholder AS offer_reservation_is_shareholder,
+       orr.is_event_guest AS offer_reservation_is_event_guest,
        orr.is_designated AS offer_reservation_is_designated,
        v.id AS active_visit_id, v.version AS visit_version, v.contact_name AS visit_contact_name,
        vc.display_name AS visit_customer_name, vc.phone_last3 AS visit_phone_last3,
@@ -548,7 +568,8 @@ async function readProjection(
        vr.customer_classification AS visit_reservation_classification,
        vr.is_birthday AS visit_reservation_is_birthday,
        vr.honorific AS visit_reservation_honorific,
-       vr.is_boss_table AS visit_reservation_is_boss_table,
+       vr.is_boss_table AS visit_reservation_is_boss_table, vr.is_shareholder AS visit_reservation_is_shareholder,
+       vr.is_event_guest AS visit_reservation_is_event_guest,
        vr.is_designated AS visit_reservation_is_designated,
        vbs.code AS visit_reservation_source_code,
        COALESCE(vr.phone_last3, vrc.phone_last3) AS visit_reservation_phone_last3

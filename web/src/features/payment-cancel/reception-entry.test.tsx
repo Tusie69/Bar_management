@@ -102,13 +102,10 @@ function renderAccountSheetAs(role: RoleCode): string {
 }
 
 describe("W4b Reception AccountSheet menu entry", () => {
-  it("shows one 'Huỷ thanh toán' item for RECEPTIONIST", () => {
-    const html = renderAccountSheetAs("RECEPTIONIST")
-    expect(html).toContain("Huỷ thanh toán")
-  })
-
-  it("hides 'Huỷ thanh toán' reception entry from non-receptionist roles", () => {
-    for (const role of ["OWNER", "ADMIN", "CASHIER", "WAITER", "BAR"] as const) {
+  // Feedback 12/12/2026: mục "Huỷ thanh toán" tạm ẩn khỏi menu ☰ vì quán chưa dùng tới. Route
+  // /cancel-payment vẫn còn; bật lại mục menu thì đổi test này theo.
+  it("hides 'Huỷ thanh toán' from the menu for every role, Lễ tân included", () => {
+    for (const role of ["RECEPTIONIST", "OWNER", "ADMIN", "CASHIER", "WAITER", "BAR"] as const) {
       const html = renderAccountSheetAs(role)
       expect(html).not.toContain("Huỷ thanh toán")
     }

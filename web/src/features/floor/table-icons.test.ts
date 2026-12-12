@@ -1,7 +1,8 @@
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
 import { describe, expect, it } from "vitest"
-import { normalizeIconKey } from "./floor-visual-rules"
+import { normalizeIconKey, resolveCellCornerIcons } from "./floor-visual-rules"
+import { extractBarGuestIcons } from "./bar-guest-rows"
 import { TableIcons } from "./table-icons"
 
 describe("TableIcons", () => {
@@ -28,11 +29,11 @@ describe("TableIcons", () => {
     expect(normalizeIconKey("other")).toBeNull()
   })
 
-  it("renders single star icon (Bàn sếp)", () => {
+  it("renders single star icon (Sếp đặt)", () => {
     const html = renderToString(createElement(TableIcons, { iconKeys: ["star"] }))
     expect(html).toContain("⭐")
     expect(html).toContain('data-icon="star"')
-    expect(html).toContain("Bàn sếp")
+    expect(html).toContain("Sếp đặt")
   })
 
   it("renders single fire icon (Đã từng đặt bàn)", () => {
@@ -73,7 +74,7 @@ describe("TableIcons", () => {
     expect(html).toContain('transform="translate(0 0)"')
     expect(html).toContain('transform="translate(-12 0)"')
     expect(html).toContain('transform="translate(-24 0)"')
-    expect(html).toContain("Bàn sếp, Đã từng đặt bàn, Sinh nhật")
+    expect(html).toContain("Sếp đặt, Đã từng đặt bàn, Sinh nhật")
   })
 
   it("deduplicates identical icon keys", () => {
@@ -97,7 +98,7 @@ describe("TableIcons", () => {
     expect(html).toContain('data-icon="fire"')
     expect(html).toContain("📌")
     expect(html).toContain("🎂")
-    expect(html).toContain("Bàn sếp, Đã từng đặt bàn, Chỉ định, Sinh nhật")
+    expect(html).toContain("Sếp đặt, Đã từng đặt bàn, Chỉ định, Sinh nhật")
   })
 
   it("supports custom step and increased default icon radius", () => {
@@ -128,6 +129,38 @@ describe("TableIcons", () => {
     expect(html).toContain("table-icons-container")
     expect(html).toContain("⭐")
     expect(html).toContain("🎂")
-    expect(html).toContain("Bàn sếp, Sinh nhật")
+    expect(html).toContain("Sếp đặt, Sinh nhật")
+  })
+})
+
+describe("12/12/2026 — 💎 Cổ đông", () => {
+  it("ô bàn hiện 💎 ngay sau ⭐ và có nhãn Cổ đông", () => {
+    const html = renderToString(
+      createElement("svg", null, createElement(TableIcons, { iconKeys: ["pin", "shareholder", "star"] })),
+    )
+    expect(html).toContain('aria-label="Sếp đặt, Khách cổ đông, Chỉ định"')
+    expect(resolveCellCornerIcons({ iconKeys: ["shareholder", "star"] }).bottomRight).toEqual(["star", "shareholder"])
+  })
+
+  it("danh sách quầy bar nhận cờ Cổ đông", () => {
+    expect(extractBarGuestIcons({ iconKeys: ["shareholder"] } as never)).toEqual({ shareholder: true })
+  })
+})
+
+describe("12/12/2026 — Khách sự kiện", () => {
+  it("ô bàn vẽ sticker (ảnh) đứng cuối góc dưới phải, nhãn Khách sự kiện", () => {
+    const html = renderToString(createElement("svg", null, createElement(TableIcons, { iconKeys: ["event", "star"] })))
+    expect(html).toContain('aria-label="Sếp đặt, Khách sự kiện"')
+    expect(html).toMatch(/data-icon="event"[^]*<image/)
+    expect(resolveCellCornerIcons({ iconKeys: ["event", "pin", "star"], flags: ["BIRTHDAY"] }).bottomRight).toEqual([
+      "star",
+      "pin",
+      "cake",
+      "event",
+    ])
+  })
+
+  it("danh sách quầy bar nhận cờ Khách sự kiện", () => {
+    expect(extractBarGuestIcons({ iconKeys: ["event"] } as never)).toEqual({ event: true })
   })
 })

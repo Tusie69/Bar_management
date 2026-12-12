@@ -21,7 +21,12 @@ import {
   venueLayout,
   type ZoneCode,
 } from "@/domain/venue-layout"
-import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST, isPhoneLikeGuestName } from "./bar-guest-rows"
+import {
+  DEFAULT_BAR_GUEST_LIST_BOUNDS,
+  HAS_BAR_GUEST_LIST,
+  isEventGuestToken,
+  isPhoneLikeGuestName,
+} from "./bar-guest-rows"
 export { isPhoneLikeGuestName }
 
 /**
@@ -33,7 +38,7 @@ export const GUEST_ICON_PRIORITY = ["VIP", "DESIGNATED", "BIRTHDAY", "RETURNING"
 export type GuestFlag = (typeof GUEST_ICON_PRIORITY)[number]
 
 export const GUEST_FLAG_META: Record<GuestFlag, { glyph: string; label: string }> = {
-  VIP: { glyph: "⭐", label: "VIP" },
+  VIP: { glyph: "⭐", label: "Sếp đặt" },
   DESIGNATED: { glyph: "📌", label: "Chỉ định" },
   BIRTHDAY: { glyph: "🎂", label: "Sinh nhật" },
   RETURNING: { glyph: "O", label: "Đã từng đặt bàn" },
@@ -110,7 +115,6 @@ const BBOX_OVERHANG_SLACK = 2.6
 export function formatCellPhoneLast3(last3?: string | null): string {
   return typeof last3 === "string" && /^\d{3}$/.test(last3) ? `•${last3}` : ""
 }
-
 
 /**
  * Estimates rendered SVG text width in plan units for Roboto bold/semibold labels
@@ -1102,7 +1106,7 @@ export interface CellCornerIcons {
    */
   topRight: never[]
   bottomLeft: Array<"fire" | "new">
-  bottomRight: Array<"star" | "pin" | "cake">
+  bottomRight: Array<"star" | "shareholder" | "pin" | "cake" | "event">
 }
 
 /**
@@ -1110,8 +1114,8 @@ export interface CellCornerIcons {
  * - Top right: nothing. The mockup puts the turn badge there, so an icon in
  *   that corner would sit on top of it.
  * - Bottom left: new or regular guest icon. Never both (RETURNING > NEW). UNCLASSIFIED shows none.
- * - Bottom right: table flags - Bàn sếp (star), Chỉ định (pin), Sinh nhật
- *   (cake). The mockup lists all three together in that corner.
+ * - Bottom right: table flags - Sếp đặt (star), Khách cổ đông (shareholder),
+ *   Chỉ định (pin), Sinh nhật (cake), Khách sự kiện (event).
  */
 export function resolveCellCornerIcons(
   claim?: { flags?: string[] | null; iconKeys?: string[] | null } | null,
@@ -1148,8 +1152,13 @@ export function resolveCellCornerIcons(
   // Order follows the mockup's own list for this corner: VIP, then Chỉ định,
   // then Sinh nhật.
   if (hasStar) result.bottomRight.push("star")
+  // 12/12/2026: 💎 Cổ đông ngay sau ⭐ Sếp đặt.
+  if (tokens.some((k) => k === "shareholder" || k === "cổ đông" || k === "co dong"))
+    result.bottomRight.push("shareholder")
   if (hasPin) result.bottomRight.push("pin")
   if (hasBirthday) result.bottomRight.push("cake")
+  // 12/12/2026: Khách sự kiện đứng cuối góc này.
+  if (tokens.some(isEventGuestToken)) result.bottomRight.push("event")
 
   return result
 }
@@ -1635,13 +1644,17 @@ export function getTableCornerObstacleBoxes(
   return { guestBadge, turnBadge, bottomLeftIcons, bottomRightIcons, paidDot, staleMark }
 }
 
-export function normalizeIconKey(raw: string): "star" | "fire" | "pin" | "cake" | "new" | null {
+export type TableIconCanonicalKey = "star" | "shareholder" | "fire" | "pin" | "cake" | "new" | "event"
+
+export function normalizeIconKey(raw: string): TableIconCanonicalKey | null {
   const k = raw.trim().toLowerCase()
   if (k === "star" || k === "vip" || k === "boss" || k === "bàn sếp" || k === "ban sep") return "star"
+  if (k === "shareholder" || k === "cổ đông" || k === "co dong") return "shareholder"
   if (k === "fire" || k === "returning" || k === "regular" || k === "khách quen" || k === "khach quen") return "fire"
   if (k === "pin" || k === "designated" || k === "chỉ định" || k === "chi dinh") return "pin"
   if (k === "cake" || k === "birthday" || k === "is_birthday" || k === "sinh nhật" || k === "sinh nhat") return "cake"
   if (k === "new" || k === "khách mới" || k === "khach moi") return "new"
+  if (isEventGuestToken(k)) return "event"
   return null
 }
 
@@ -2419,7 +2432,15 @@ export function otherReservedSessionView(
   sessions: readonly TableSessionView[] | null | undefined,
   shownSessionNo?: SessionNo | null,
 ): TableSessionView | null {
-  const reservedStates: readonly TableLiveState[] = ["reserved", "upcoming", "late", "late_confirmed", "noshow", "hold", "hold_overdue"]
+  const reservedStates: readonly TableLiveState[] = [
+    "reserved",
+    "upcoming",
+    "late",
+    "late_confirmed",
+    "noshow",
+    "hold",
+    "hold_overdue",
+  ]
   const others = (sessions ?? []).filter((s) => s.sessionNo !== shownSessionNo && reservedStates.includes(s.state))
   if (others.length === 0) return null
   const sorted = [...others].sort((l, r) => l.arrivalAt.getTime() - r.arrivalAt.getTime() || l.sessionNo - r.sessionNo)

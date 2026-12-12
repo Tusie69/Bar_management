@@ -19,11 +19,12 @@
  */
 import { Router, type RequestHandler } from 'express'
 
-import { requireAuthentication, requirePermission } from '../../auth/auth.middleware.js'
+import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
 import {
-  getCustomerLookupHistory, lookupCustomers,
+  addShareholder, getCustomerLookupHistory, listShareholders, lookupCustomers, removeShareholder,
+  updateCustomerProfile, type CustomerProfileUpdate, type ShareholderCreate,
 } from './receptionist-customer-lookup.repository.js'
 
 /** Cổng được phép tra cứu: Lễ tân, và Quản trị (SuperAdmin + Admin). */
@@ -85,4 +86,126 @@ receptionistCustomerLookupRouter.get('/khach-hang', ...guards, async (request, r
 
 receptionistCustomerLookupRouter.get('/khach-hang/:id/lich-su', ...guards, async (request, response) => {
   response.json(await getCustomerLookupHistory(requireAuthenticatedActor(request), customerId(request.params.id)))
+})
+
+/**
+ * 12/12/2026: `PATCH /api/v1/le-tan/khach-hang/:id` — Lễ tân sửa hồ sơ khách (tên, SĐT, cổ đông).
+ * Cùng chốt cổng như tra cứu, cộng CSRF và mã quyền riêng `customer.profile.update`.
+ *
+ * Body: `{ version, name, isShareholder, phoneNumber? }`. `phoneNumber` vắng = giữ số cũ, `null` hoặc
+ * chuỗi rỗng = xoá số, chuỗi = số mới (10 số bắt đầu bằng 0).
+ */
+export function parseCustomerProfileUpdate(value: unknown): CustomerProfileUpdate {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Dữ liệu hồ sơ khách không hợp lệ.')
+  }
+  const body = value as Record<string, unknown>
+  const allowed = new Set(['version', 'name', 'phoneNumber', 'isShareholder'])
+  if (Object.keys(body).some((key) => !allowed.has(key))) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Hồ sơ khách chỉ sửa được tên, số điện thoại và cổ đông.')
+  }
+  if (typeof body.version !== 'number' || !Number.isSafeInteger(body.version) || body.version < 1) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Phiên bản hồ sơ khách không hợp lệ.')
+  }
+  if (body.name !== null && typeof body.name !== 'string') {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Tên khách không hợp lệ.')
+  }
+  if (typeof body.name === 'string' && body.name.trim().length > 120) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Tên khách tối đa 120 ký tự.')
+  }
+  if (typeof body.isShareholder !== 'boolean') {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Cần chọn khách có phải cổ đông hay không.')
+  }
+  let phoneNumber: string | null | undefined
+  if ('phoneNumber' in body) {
+    if (body.phoneNumber === null || body.phoneNumber === '') phoneNumber = null
+    else if (typeof body.phoneNumber === 'string') phoneNumber = body.phoneNumber.trim()
+    else throw new AppError(422, 'VALIDATION_FAILED', 'Số điện thoại không hợp lệ.')
+    if (phoneNumber === '') phoneNumber = null
+  }
+  return {
+    version: body.version,
+    name: typeof body.name === 'string' ? body.name : null,
+    isShareholder: body.isShareholder,
+    ...(phoneNumber === undefined ? {} : { phoneNumber }),
+  }
+}
+
+receptionistCustomerLookupRouter.patch(
+  '/khach-hang/:id',
+  requireAuthentication,
+  requireCsrfProtection,
+  requireLookupPortal,
+  requirePermission('customer.profile.update'),
+  async (request, response) => {
+    response.json({
+      customer: await updateCustomerProfile(
+        requireAuthenticatedActor(request),
+        customerId(request.params.id),
+        parseCustomerProfileUpdate(request.body),
+      ),
+    })
+  },
+)
+
+/**
+ * 12/12/2026: màn Cổ đông.
+ *
+ * `GET    /api/v1/le-tan/co-dong`              -> mọi khách cổ đông (SĐT đầy đủ, có audit)
+ * `POST   /api/v1/le-tan/co-dong`              -> `{ name, phoneNumber? }` thêm cổ đông
+ * `DELETE /api/v1/le-tan/co-dong/:id?version=` -> bỏ cờ cổ đông, giữ hồ sơ khách
+ *
+ * Đọc dùng cùng chốt với tra cứu; ghi cần CSRF và quyền `customer.profile.update`.
+ */
+export function parseShareholderCreate(value: unknown): ShareholderCreate {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Dữ liệu cổ đông không hợp lệ.')
+  }
+  const body = value as Record<string, unknown>
+  if (Object.keys(body).some((key) => key !== 'name' && key !== 'phoneNumber')) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Cổ đông chỉ gồm tên và số điện thoại.')
+  }
+  if (typeof body.name !== 'string' || !body.name.trim()) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Cần nhập tên cổ đông.')
+  }
+  if (body.name.trim().length > 120) throw new AppError(422, 'VALIDATION_FAILED', 'Tên cổ đông tối đa 120 ký tự.')
+  let phoneNumber: string | null = null
+  if (body.phoneNumber !== undefined && body.phoneNumber !== null) {
+    if (typeof body.phoneNumber !== 'string') throw new AppError(422, 'VALIDATION_FAILED', 'Số điện thoại không hợp lệ.')
+    phoneNumber = body.phoneNumber.trim() || null
+  }
+  return { name: body.name.trim(), phoneNumber }
+}
+
+function versionQuery(value: unknown): number {
+  const parsed = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : NaN
+  if (!Number.isSafeInteger(parsed)) throw new AppError(422, 'VALIDATION_FAILED', 'Phiên bản hồ sơ khách không hợp lệ.')
+  return parsed
+}
+
+const shareholderWriteGuards = [
+  requireAuthentication,
+  requireCsrfProtection,
+  requireLookupPortal,
+  requirePermission('customer.profile.update'),
+] as const
+
+receptionistCustomerLookupRouter.get('/co-dong', ...guards, async (request, response) => {
+  response.json({ items: await listShareholders(requireAuthenticatedActor(request)) })
+})
+
+receptionistCustomerLookupRouter.post('/co-dong', ...shareholderWriteGuards, async (request, response) => {
+  response.status(201).json({
+    customer: await addShareholder(requireAuthenticatedActor(request), parseShareholderCreate(request.body)),
+  })
+})
+
+receptionistCustomerLookupRouter.delete('/co-dong/:id', ...shareholderWriteGuards, async (request, response) => {
+  response.json({
+    customer: await removeShareholder(
+      requireAuthenticatedActor(request),
+      customerId(request.params.id),
+      versionQuery(request.query.version),
+    ),
+  })
 })

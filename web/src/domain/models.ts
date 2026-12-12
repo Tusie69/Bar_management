@@ -676,6 +676,27 @@ export interface LookupCustomer {
   visitCount: number
   lastReservationAt: Date | null
   lastVisitAt: Date | null
+  /** 12/12/2026: khách cổ đông. */
+  isShareholder: boolean
+  /** 12/12/2026: phiên bản hồ sơ, gửi lại khi sửa hồ sơ để không ghi đè máy khác. */
+  version: number
+}
+
+/**
+ * 12/12/2026: Lễ tân sửa hồ sơ khách ở màn Tìm khách. `phoneNumber` vắng = giữ số cũ, `null` = xoá
+ * số, chuỗi = số mới 10 chữ số bắt đầu bằng 0.
+ */
+export interface CustomerProfileUpdateInput {
+  version: number
+  name: string | null
+  phoneNumber?: string | null
+  isShareholder: boolean
+}
+
+/** 12/12/2026: thêm cổ đông ở màn Cổ đông. SĐT 10 số bắt đầu bằng 0, hoặc `null`. */
+export interface ShareholderCreateInput {
+  name: string
+  phoneNumber: string | null
 }
 
 /** Bàn của một lượt trong lịch sử. Chỉ mã bàn, không trạng thái, không sơ đồ. */

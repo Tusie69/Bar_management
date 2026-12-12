@@ -18,8 +18,8 @@ describe('0016 booking icons, honorific and Social platform', () => {
     expect(parseSocialPlatform(undefined)).toBeUndefined()
     expect(parseSocialPlatform(null)).toBeNull()
     expect(parseIconKeys(undefined)).toBeUndefined()
-    expect(parseIconKeys(null)).toEqual({ isBossTable: false, isDesignated: false })
-    expect(parseIconKeys([])).toEqual({ isBossTable: false, isDesignated: false })
+    expect(parseIconKeys(null)).toEqual({ isBossTable: false, isDesignated: false, isShareholder: false, isEventGuest: false })
+    expect(parseIconKeys([])).toEqual({ isBossTable: false, isDesignated: false, isShareholder: false, isEventGuest: false })
   })
 
   it('accepts exactly the values the CHECK constraints allow', () => {
@@ -31,13 +31,38 @@ describe('0016 booking icons, honorific and Social platform', () => {
   })
 
   it('maps the two icon keys onto their own columns', () => {
-    expect(parseIconKeys(['star'])).toEqual({ isBossTable: true, isDesignated: false })
-    expect(parseIconKeys(['pin'])).toEqual({ isBossTable: false, isDesignated: true })
-    expect(parseIconKeys(['pin', 'star'])).toEqual({ isBossTable: true, isDesignated: true })
+    expect(parseIconKeys(['star'])).toEqual({ isBossTable: true, isDesignated: false, isShareholder: false, isEventGuest: false })
+    expect(parseIconKeys(['pin'])).toEqual({ isBossTable: false, isDesignated: true, isShareholder: false, isEventGuest: false })
+    expect(parseIconKeys(['pin', 'star'])).toEqual({ isBossTable: true, isDesignated: true, isShareholder: false, isEventGuest: false })
     expect(iconKeysFrom(1, 0)).toEqual(['star'])
     expect(iconKeysFrom(0, 1)).toEqual(['pin'])
     expect(iconKeysFrom(1, 1)).toEqual(['star', 'pin'])
     expect(iconKeysFrom(0, 0)).toEqual([])
+  })
+
+  it('12/12/2026: Cổ đông là icon key thứ ba, cột is_shareholder', () => {
+    expect(parseIconKeys(['shareholder'])).toEqual({ isBossTable: false, isDesignated: false, isShareholder: true, isEventGuest: false })
+    expect(parseIconKeys(['star', 'pin', 'shareholder'])).toEqual({
+      isBossTable: true, isDesignated: true, isShareholder: true, isEventGuest: false,
+    })
+    expect(iconKeysFrom(0, 0, 1)).toEqual(['shareholder'])
+    expect(iconKeysFrom(1, 1, 1)).toEqual(['star', 'pin', 'shareholder'])
+    expect(iconKeysFrom(1, 0)).toEqual(['star'])
+    expect(() => parseIconKeys(['shareholder', 'shareholder'])).toThrowError(
+      expect.objectContaining({ code: 'INVALID_ICON_KEYS' }),
+    )
+  })
+
+  it('12/12/2026: Khách sự kiện là icon key thứ tư, cột is_event_guest', () => {
+    expect(parseIconKeys(['event'])).toEqual({ isBossTable: false, isDesignated: false, isShareholder: false, isEventGuest: true })
+    expect(parseIconKeys(['star', 'pin', 'shareholder', 'event'])).toEqual({
+      isBossTable: true, isDesignated: true, isShareholder: true, isEventGuest: true,
+    })
+    expect(iconKeysFrom(0, 0, 0, 1)).toEqual(['event'])
+    expect(iconKeysFrom(1, 1, 1, 1)).toEqual(['star', 'pin', 'shareholder', 'event'])
+    expect(() => parseIconKeys(['event', 'event'])).toThrowError(
+      expect.objectContaining({ code: 'INVALID_ICON_KEYS' }),
+    )
   })
 
   it('rejects a bad value with a 400 of its own code', () => {

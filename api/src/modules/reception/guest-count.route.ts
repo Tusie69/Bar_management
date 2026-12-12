@@ -14,12 +14,15 @@ import {
 
 export const receptionRouter: Router = Router()
 
-const valueKeys = ['arrivedBefore', 'arrivedAfter', 'arrivedTotal'] as const
+const valueKeys = ['arrivedBefore', 'arrivedAfter'] as const
+/** Trần một ô đếm: UNSIGNED INT của MySQL. */
+const GUEST_COUNT_MAX = 4_294_967_295
 /**
- * Yêu cầu 10/12/2026: bốn ô khách đặt nay hệ thống tự đếm. Bản web cũ còn mở trên máy Lễ tân vẫn
- * gửi kèm bốn khoá này; nhận nhưng bỏ qua để không làm hỏng nút Lưu trong lúc chuyển phiên bản.
+ * Yêu cầu 10/12/2026: bốn ô khách đặt nay hệ thống tự đếm. Yêu cầu 12/12/2026: "Tổng đã tới" tự
+ * cộng = Trước 21:30 + Sau 21:30. Bản web cũ còn mở trên máy Lễ tân vẫn gửi kèm các khoá này;
+ * nhận nhưng bỏ qua để không làm hỏng nút Lưu trong lúc chuyển phiên bản.
  */
-const ignoredKeys = ['bookedTables', 'bookedGuests', 'returningGuests', 'newGuests'] as const
+const ignoredKeys = ['arrivedTotal', 'bookedTables', 'bookedGuests', 'returningGuests', 'newGuests'] as const
 
 function businessDate(value: unknown): string {
   if (typeof value !== 'string') throw new AppError(400, 'INVALID_BUSINESS_DATE', 'Ngày kinh doanh không hợp lệ.')
@@ -34,7 +37,7 @@ export function parseGuestCountUpdate(value: unknown): GuestCountUpdate {
   const required = ['businessDate', 'version', ...valueKeys]
   const allowed = new Set<string>([...required, ...ignoredKeys])
   if (Object.keys(body).some((key) => !allowed.has(key)) || required.some((key) => !(key in body))) {
-    throw new AppError(400, 'INVALID_GUEST_COUNT', 'Phải gửi đầy đủ ba chỉ số, ngày và version.')
+    throw new AppError(400, 'INVALID_GUEST_COUNT', 'Phải gửi đủ số khách trước và sau 21:30, ngày và version.')
   }
   const version = body.version
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) {
@@ -43,12 +46,15 @@ export function parseGuestCountUpdate(value: unknown): GuestCountUpdate {
   const values = Object.fromEntries(
     valueKeys.map((key) => {
       const parsed = body[key]
-      if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed < 0 || parsed > 4_294_967_295) {
-        throw new AppError(400, 'INVALID_GUEST_COUNT', 'Ba chỉ số phải là số nguyên không âm hợp lệ.')
+      if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed < 0 || parsed > GUEST_COUNT_MAX) {
+        throw new AppError(400, 'INVALID_GUEST_COUNT', 'Số khách phải là số nguyên không âm hợp lệ.')
       }
       return [key, parsed]
     }),
   ) as unknown as Pick<GuestCountUpdate, (typeof valueKeys)[number]>
+  if (values.arrivedBefore + values.arrivedAfter > GUEST_COUNT_MAX) {
+    throw new AppError(400, 'INVALID_GUEST_COUNT', 'Tổng số khách vượt quá giới hạn.')
+  }
   return { businessDate: businessDate(body.businessDate), expectedVersion: version, ...values }
 }
 

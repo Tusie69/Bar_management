@@ -13,7 +13,13 @@ vi.hoisted(() => {
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 import { qk } from "@/hooks/use-data"
 import { GuestCountCard, GuestCountSheetPanel } from "./guest-count-card"
-import { GUEST_COUNT_MAX, guestCountDraft, parseGuestCountDraft, stepGuestCountValue } from "./guest-count-values"
+import {
+  draftGuestCountTotal,
+  GUEST_COUNT_MAX,
+  guestCountDraft,
+  parseGuestCountDraft,
+  stepGuestCountValue,
+} from "./guest-count-values"
 
 const values = {
   arrivedBefore: 2,
@@ -113,7 +119,9 @@ describe("GuestCountCard", () => {
     expect(editHtml).not.toContain('aria-label="Tổng bàn đặt"')
     expect(editHtml).toContain('data-testid="guest-count-booked"')
     expect(editHtml).toContain('data-testid="guest-count-booked-newGuests"')
-    expect(editHtml.match(/<input/g)).toHaveLength(3)
+    // Hai ô gõ tay; Tổng đã tới tự cộng, chỉ đọc (12/12/2026).
+    expect(editHtml.match(/<input/g)).toHaveLength(2)
+    expect(editHtml).toContain('data-testid="guest-count-total"')
     expect(editHtml).toContain("Hủy")
     expect(editHtml).toContain("Lưu")
     // Mỗi ô có hai nút cộng trừ ngay cạnh, con số đọc từ trái sang.
@@ -127,7 +135,7 @@ describe("GuestCountCard", () => {
         count: sampleCount,
         editing: true,
         canEdit: true,
-        draft: { ...guestCountDraft(values), arrivedTotal: "" },
+        draft: { ...guestCountDraft(values), arrivedAfter: "" },
         valid: false,
         remoteChanged: true,
         pending: false,
@@ -143,13 +151,22 @@ describe("GuestCountCard", () => {
     expect(conflictHtml).toContain("Nhập số nguyên không âm")
   })
 
-  it("accepts the three hand-typed non-negative integers without deriving totals", () => {
+  it("Tổng đã tới luôn tự cộng = Trước 21:30 + Sau 21:30 (12/12/2026)", () => {
     expect(parseGuestCountDraft(guestCountDraft(values))).toEqual({
       arrivedBefore: 2,
       arrivedAfter: 0,
       arrivedTotal: 2,
     })
-    expect(parseGuestCountDraft({ ...guestCountDraft(values), arrivedTotal: "99" })).toMatchObject({ arrivedTotal: 99 })
+    expect(parseGuestCountDraft({ arrivedBefore: "5", arrivedAfter: "7" })).toEqual({
+      arrivedBefore: 5,
+      arrivedAfter: 7,
+      arrivedTotal: 12,
+    })
+    // Ô sửa chỉ còn hai ô gõ tay; tổng đang gõ tính ô trống như 0.
+    expect(guestCountDraft(values)).toEqual({ arrivedBefore: "2", arrivedAfter: "0" })
+    expect(draftGuestCountTotal({ arrivedBefore: "3", arrivedAfter: "" })).toBe(3)
+    // Tổng vượt trần UNSIGNED INT thì không cho lưu.
+    expect(parseGuestCountDraft({ arrivedBefore: String(GUEST_COUNT_MAX), arrivedAfter: "1" })).toBeNull()
   })
 
   it("nút cộng trừ đi từng bước và không bao giờ ra giá trị bị từ chối", () => {
@@ -166,7 +183,7 @@ describe("GuestCountCard", () => {
     const draft = guestCountDraft(values)
     expect(parseGuestCountDraft({ ...draft, arrivedBefore: "" })).toBeNull()
     expect(parseGuestCountDraft({ ...draft, arrivedAfter: "-1" })).toBeNull()
-    expect(parseGuestCountDraft({ ...draft, arrivedTotal: "1.5" })).toBeNull()
+    expect(parseGuestCountDraft({ ...draft, arrivedBefore: "1.5" })).toBeNull()
   })
 
   it("renders full 3-digit and 4-digit populated metrics in two non-truncated columns", () => {
