@@ -931,3 +931,22 @@ Tài khoản nhận tiền VietQR (`venue_settings` khoá `payment.vietqr.*`, xe
 riêng, khai cùng cách như cơ sở 1 với `venue_id` của cơ sở đó. Chưa khai thì
 màn thu tiền báo thiếu QR; thiếu cờ `payment.vietqr.is_demo` thì QR mang nhãn
 DEMO.
+
+### 13.2 Tài khoản ở cơ sở mới
+
+Tên đăng nhập là duy nhất trên cả 3 cơ sở. Chủ quán dùng **một** tài khoản cho
+cả 3: gắn tài khoản đã có vào tổ chức mới bằng `--existing-user` (không hỏi
+mật khẩu, không cần `--display-name`, vẫn bắt gõ chuỗi xác nhận):
+
+```bash
+cd /srv/21gam/api && sudo -u gam21 env HOME=/home/gam21 pnpm auth:bootstrap --existing-user \
+  --username <ten-dang-nhap-chu-quan> --organization-id 11 --venue-id 11 --role-code OWNER
+```
+
+Lặp lại với `--organization-id 12 --venue-id 12` cho Blank. Lệnh báo "đã là
+thành viên" nếu chạy lần hai, "Không tìm thấy tài khoản" nếu username sai hoặc
+đã khoá. Nhân viên từng cơ sở do chủ quán tạo ở trang Quản trị của cơ sở đó;
+đặt tên có tiền tố cho khỏi trùng (`mid9.letan1`, `blank.letan1`).
+
+Cookie phiên là host-only và phiên gắn với tổ chức của API đã cấp nó: đăng nhập
+ở `mid9.` không vào được `blank.` hay cơ sở 1, phải đăng nhập riêng từng nơi.

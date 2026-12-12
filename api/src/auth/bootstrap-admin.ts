@@ -3,6 +3,7 @@ import { stdin, stdout } from 'node:process'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import { databasePool } from '../database/pool.js'
+import { attachExistingUser } from './bootstrap-membership.js'
 import { hiddenQuestion } from './cli-prompt.js'
 import { hashPassword, PASSWORD_MIN, passwordPolicyIssue } from './password.js'
 
@@ -19,8 +20,11 @@ function positiveIntegerArgument(name: string): number {
   return value
 }
 
+// Kế hoạch 3 cơ sở: `--existing-user` gắn tài khoản đã có (chủ quán) vào tổ
+// chức của cơ sở mới. Không hỏi mật khẩu, không cần --display-name.
+const existingUser = process.argv.includes('--existing-user')
 const username = argument('username').trim()
-const displayName = argument('display-name').trim()
+const displayName = existingUser ? '-' : argument('display-name').trim()
 const organizationId = positiveIntegerArgument('organization-id')
 const venueId = positiveIntegerArgument('venue-id')
 const roleCode = argument('role-code').trim()
@@ -46,6 +50,23 @@ const [targetRows] = await databasePool.execute<(RowDataPacket & {
 )
 const target = targetRows[0]
 if (!target) throw new Error('Không tìm thấy organization, venue hoặc role hợp lệ.')
+
+if (existingUser) {
+  const confirmation = `${username}@${target.organization_code}/${target.venue_code}:${roleCode}`
+  const prompts = createInterface({ input: stdin, output: stdout })
+  const supplied = await prompts.question(`Nhập chính xác "${confirmation}" để gắn tài khoản có sẵn vào cơ sở này: `)
+  prompts.close()
+  if (supplied !== confirmation) throw new Error('Xác nhận không khớp. Không có dữ liệu nào được ghi.')
+  const connection = await databasePool.getConnection()
+  try {
+    await attachExistingUser(connection, { username, organizationId, venueId, roleId: target.role_id, accessLevel })
+    stdout.write(`Đã gắn tài khoản ${username} với role ${roleCode} tại venue ${target.venue_code}.\n`)
+  } finally {
+    connection.release()
+    await databasePool.end()
+  }
+  process.exit(0)
+}
 
 const [existingRows] = await databasePool.execute<RowDataPacket[]>(
   'SELECT 1 FROM users WHERE username = ?',
