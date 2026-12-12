@@ -234,7 +234,7 @@ describe("SourcePicker and source rules", () => {
 })
 
 describe("IconPicker and icon row rules (HU-32 H7)", () => {
-  it("renders 3 equal buttons: Bàn sếp, Chỉ định, Sinh nhật in order", () => {
+  it("renders 4 equal buttons (2 × 2): Sếp đặt, Chỉ định, Cổ đông, Sinh nhật in order", () => {
     const html = renderToString(
       React.createElement(IconPicker, {
         isBirthday: false,
@@ -244,10 +244,20 @@ describe("IconPicker and icon row rules (HU-32 H7)", () => {
         supported: true,
       }),
     )
-    expect(html).toContain("Bàn sếp")
+    expect(html).toContain("Sếp đặt")
     expect(html).toContain("Chỉ định")
     expect(html).toContain("Sinh nhật")
-    expect(html).toContain("grid grid-cols-3")
+    expect(html).toContain("Khách cổ đông")
+    expect(html.indexOf("Sếp đặt")).toBeLessThan(html.indexOf("Chỉ định"))
+    expect(html.indexOf("Chỉ định")).toBeLessThan(html.indexOf("Khách cổ đông"))
+    expect(html.indexOf("Khách cổ đông")).toBeLessThan(html.indexOf("Sinh nhật"))
+    expect(html).toContain("grid grid-cols-2")
+  })
+
+
+  it("12/12/2026: Cổ đông là icon key `shareholder`, hiện 💎 trong tóm tắt", () => {
+    expect(formatBookingIcons(false, ["shareholder"])).toBe("💎 Khách cổ đông")
+    expect(formatBookingIcons(false, ["star", "shareholder"])).toBe("⭐ Sếp đặt · 💎 Khách cổ đông")
   })
 
   it("Sinh nhật is always enabled and reflects isBirthday boolean", () => {
@@ -286,7 +296,7 @@ describe("IconPicker and icon row rules (HU-32 H7)", () => {
         supported: false,
       }),
     )
-    expect(htmlHttp).toContain('title="Chưa hỗ trợ Bàn sếp trên HTTP"')
+    expect(htmlHttp).toContain('title="Chưa hỗ trợ Sếp đặt trên HTTP"')
     expect(htmlHttp).toContain('title="Chưa hỗ trợ Chỉ định trên HTTP"')
   })
 
@@ -300,9 +310,9 @@ describe("IconPicker and icon row rules (HU-32 H7)", () => {
         supported: true,
       }),
     )
-    expect(htmlMulti).toContain('title="Bàn sếp"')
+    expect(htmlMulti).toContain('title="Sếp đặt"')
     expect(htmlMulti).toContain('title="Chỉ định"')
-    expect(formatBookingIcons(true, ["star", "pin"])).toBe("⭐ Bàn sếp · 📌 Chỉ định · 🎂 Sinh nhật")
+    expect(formatBookingIcons(true, ["star", "pin"])).toBe("⭐ Sếp đặt · 📌 Chỉ định · 🎂 Sinh nhật")
   })
 
   it("never assigns defaults when editing", () => {

@@ -961,6 +961,8 @@ export function lookupCustomer(db: MockDb, c: MockCustomer): LookupCustomer {
     visitCount: visits.length,
     lastReservationAt: lastReservation,
     lastVisitAt: lastVisit,
+    isShareholder: c.isShareholder ?? false,
+    version: c.version,
   }
 }
 

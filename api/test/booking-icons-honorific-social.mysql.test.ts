@@ -100,7 +100,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         sourceCode: 'SOCIAL',
         socialPlatform: 'IG',
         honorific: 'MR',
-        iconFlags: { isBossTable: true, isDesignated: false },
+        iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false },
       }),
       now,
     )
@@ -131,7 +131,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         sourceCode: 'SOCIAL',
         socialPlatform: 'GG_REVIEW',
         honorific: 'MS',
-        iconFlags: { isBossTable: true, isDesignated: true },
+        iconFlags: { isBossTable: true, isDesignated: true, isShareholder: false },
       }),
       now,
     )
@@ -153,7 +153,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         sourceCode: 'SOCIAL',
         socialPlatform: 'FB',
         honorific: 'MR',
-        iconFlags: { isBossTable: true, isDesignated: false },
+        iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false },
       }),
       now,
     )
@@ -164,7 +164,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         ...input({ sourceCode: 'SOCIAL' }),
         socialPlatform: 'TIKTOK',
         honorific: 'MS',
-        iconFlags: { isBossTable: false, isDesignated: true },
+        iconFlags: { isBossTable: false, isDesignated: true, isShareholder: false },
         expectedVersion: created.version,
       },
       now,
@@ -178,7 +178,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         ...input({ sourceCode: 'SOCIAL' }),
         socialPlatform: null,
         honorific: null,
-        iconFlags: { isBossTable: false, isDesignated: false },
+        iconFlags: { isBossTable: false, isDesignated: false, isShareholder: false },
         expectedVersion: edited.version,
       },
       now,
@@ -193,7 +193,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
         sourceCode: 'SOCIAL',
         socialPlatform: 'IG',
         honorific: 'MR',
-        iconFlags: { isBossTable: true, isDesignated: true },
+        iconFlags: { isBossTable: true, isDesignated: true, isShareholder: false },
       }),
       now,
     )
@@ -236,7 +236,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
     const edited = await updateBooking(
       actor,
       created.id,
-      { ...input(), iconFlags: { isBossTable: true, isDesignated: false }, expectedVersion: created.version },
+      { ...input(), iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false }, expectedVersion: created.version },
       now,
     )
     expect(edited.iconKeys).toEqual(['star'])
@@ -261,7 +261,7 @@ mysqlDescribe('0016 icons, honorific and Social platform through the API', () =>
   it('carries the honorific and icons into the floor claim, before and after check-in', async () => {
     const booking = await createAndAssignBooking(
       actor,
-      input({ tableIds: [tableId], honorific: 'MS', iconFlags: { isBossTable: true, isDesignated: false } }),
+      input({ tableIds: [tableId], honorific: 'MS', iconFlags: { isBossTable: true, isDesignated: false, isShareholder: false } }),
       now,
     )
     const reserved = (await getFloorProjection(actor, businessDate, now)).tables

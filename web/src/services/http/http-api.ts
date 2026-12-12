@@ -19,6 +19,7 @@ import type {
   CustomerSummary,
   CustomerProfile,
   LookupCustomersResult,
+  LookupCustomer,
   LookupHistoryResult,
   VisitView,
 } from "@/domain/models"
@@ -620,10 +621,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       }
     },
     revealCustomerPhone: async (customerId, reason) => {
-      const { phoneNumber } = await post<{ phoneNumber: string }>(
-        `/customers/${customerId}/phone:reveal`,
-        { reason },
-      )
+      const { phoneNumber } = await post<{ phoneNumber: string }>(`/customers/${customerId}/phone:reveal`, { reason })
       return { customerId, phoneE164: phoneNumber, revealedAt: new Date() }
     },
     listVisits: rejectUnsupported("danh sách lượt khách"),
@@ -657,10 +655,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     // Backend trả booking ở dạng thô (`tableCodes`) như mọi endpoint booking
     // khác; danh mục bàn mới biết mã nào là bàn nào, nên map ở đây.
     getCustomer: async (id) => {
-      const [payload, catalog] = await Promise.all([
-        get<CustomerProfilePayload>(`/customers/${id}`),
-        loadCatalog(),
-      ])
+      const [payload, catalog] = await Promise.all([get<CustomerProfilePayload>(`/customers/${id}`), loadCatalog()])
       const { bookings, ...profile } = payload
       return {
         ...profile,
@@ -685,6 +680,9 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       ),
     getCustomerLookupHistory: (id) =>
       client.get<LookupHistoryResult>(`/le-tan/khach-hang/${id}/lich-su`, { reviver: revive }),
+    updateCustomerProfile: async (id, input) =>
+      (await client.patch<{ customer: LookupCustomer }>(`/le-tan/khach-hang/${id}`, input, { reviver: revive }))
+        .customer,
     listOperations: rejectUnsupported("nhật ký thao tác"),
     listAllocations: rejectUnsupported("lịch sử sử dụng bàn"),
     getReport: rejectUnsupported("báo cáo"),

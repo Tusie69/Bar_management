@@ -128,7 +128,8 @@ function StatusLegendContent({
               <span className="font-semibold text-foreground">Khách quen / mới</span> · góc dưới trái
             </li>
             <li>
-              <span className="font-semibold text-foreground">VIP / Sinh nhật / Chỉ định</span> · góc dưới phải
+              <span className="font-semibold text-foreground">Sếp đặt / Cổ đông / Chỉ định / Sinh nhật</span>{" "}
+              · góc dưới phải
             </li>
           </ul>
         </div>
@@ -162,7 +163,13 @@ function StatusLegendContent({
             <span className="text-base" aria-hidden>
               ⭐
             </span>
-            <span>Bàn sếp / VIP</span>
+            <span>Sếp đặt</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-base" aria-hidden>
+              💎
+            </span>
+            <span>Khách cổ đông</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="text-base" aria-hidden>

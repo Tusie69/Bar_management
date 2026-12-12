@@ -5,6 +5,8 @@ import { fmtTime } from "@/lib/time"
 export interface BarGuestRowIcons {
   cake?: boolean
   vip?: boolean
+  /** 12/12/2026: khách cổ đông. */
+  shareholder?: boolean
   returning?: boolean
   newGuest?: boolean
   pin?: boolean
@@ -250,6 +252,10 @@ export function extractBarGuestIcons(claim: ClaimView | null | undefined): BarGu
 
   if (tokens.some((k) => k === "star" || k === "vip" || k === "boss" || k === "bàn sếp" || k === "ban sep")) {
     icons.vip = true
+  }
+
+  if (tokens.some((k) => k === "shareholder" || k === "cổ đông" || k === "co dong")) {
+    icons.shareholder = true
   }
 
   const hasReturning = tokens.some(

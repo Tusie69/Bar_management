@@ -21,13 +21,30 @@
 
 import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import { normalizeIconKey, TABLE_ICON_MAX_STEP, TABLE_ICON_RADIUS, TABLE_ICON_STROKE } from "./floor-visual-rules"
+import {
+  normalizeIconKey,
+  TABLE_ICON_MAX_STEP,
+  TABLE_ICON_RADIUS,
+  TABLE_ICON_STROKE,
+  type TableIconCanonicalKey,
+} from "./floor-visual-rules"
 
 export type TableIconKey =
-  "star" | "fire" | "pin" | "cake" | "new" | "VIP" | "RETURNING" | "DESIGNATED" | "BIRTHDAY" | "NEW" | string
+  | "star"
+  | "shareholder"
+  | "fire"
+  | "pin"
+  | "cake"
+  | "new"
+  | "VIP"
+  | "RETURNING"
+  | "DESIGNATED"
+  | "BIRTHDAY"
+  | "NEW"
+  | string
 
 export interface TableIconMeta {
-  key: "star" | "fire" | "pin" | "cake" | "new"
+  key: TableIconCanonicalKey
   glyph: string
   label: string
   /**
@@ -37,8 +54,10 @@ export interface TableIconMeta {
   badgeLetter?: string
 }
 
-const TABLE_ICON_DEFS: Record<"star" | "fire" | "pin" | "cake" | "new", TableIconMeta> = {
-  star: { key: "star", glyph: "⭐", label: "Bàn sếp" },
+const TABLE_ICON_DEFS: Record<TableIconCanonicalKey, TableIconMeta> = {
+  star: { key: "star", glyph: "⭐", label: "Sếp đặt" },
+  // 12/12/2026: khách cổ đông, Lễ tân chọn khi đặt bàn.
+  shareholder: { key: "shareholder", glyph: "💎", label: "Khách cổ đông" },
   fire: { key: "fire", glyph: "O", label: "Đã từng đặt bàn", badgeLetter: "O" },
   pin: { key: "pin", glyph: "📌", label: "Chỉ định" },
   cake: { key: "cake", glyph: "🎂", label: "Sinh nhật" },
@@ -85,7 +104,7 @@ export function TableIcons({
   }
 
   // Deduplicate and resolve normalized metadata in fixed priority order
-  const resolvedKeys = new Set<"star" | "fire" | "pin" | "cake" | "new">()
+  const resolvedKeys = new Set<TableIconCanonicalKey>()
   for (const item of rawList) {
     if (!item) continue
     const norm = normalizeIconKey(String(item))
@@ -102,7 +121,8 @@ export function TableIcons({
   }
 
   // Desired ordering: star > fire > new > pin > cake
-  const priorityOrder: Array<"star" | "fire" | "new" | "pin" | "cake"> = ["star", "fire", "new", "pin", "cake"]
+  // 12/12/2026: 💎 Cổ đông ngay sau ⭐ Sếp đặt.
+  const priorityOrder: TableIconCanonicalKey[] = ["star", "shareholder", "fire", "new", "pin", "cake"]
   const activeItems: TableIconMeta[] = []
   for (const k of priorityOrder) {
     if (resolvedKeys.has(k)) {
@@ -128,7 +148,9 @@ export function TableIcons({
             key={item.key}
             className={cn(
               "inline-flex size-3.5 items-center justify-center rounded-full border bg-background text-[8.5px] leading-none shadow-2xs",
-              item.badgeLetter ? "border-transparent bg-transparent font-extrabold text-foreground shadow-none" : "border-border",
+              item.badgeLetter
+                ? "border-transparent bg-transparent font-extrabold text-foreground shadow-none"
+                : "border-border",
             )}
             title={item.label}
             aria-label={item.label}

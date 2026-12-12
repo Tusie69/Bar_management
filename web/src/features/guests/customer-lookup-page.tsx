@@ -30,6 +30,7 @@ import {
   Clock3,
   History,
   LogOut,
+  Pencil,
   Phone,
   Repeat2,
   Search,
@@ -37,16 +38,18 @@ import {
   Users,
   X,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { useNavigate } from "react-router"
+import { toast } from "sonner"
 import { EmptyState, GuestAvatar, SectionTitle, TableCodes } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PERMISSION_LABEL } from "@/domain/access"
 import type { LookupCustomer, LookupHistoryEntry } from "@/domain/models"
 import { formatNationalPhone } from "@/domain/phone-shape"
-import { useCustomerLookup, useCustomerLookupHistory } from "@/hooks/use-data"
+import { useCustomerLookup, useCustomerLookupHistory, useUpdateCustomerProfile } from "@/hooks/use-data"
 import { useMediaQuery } from "@/hooks/use-media"
 import { type BusinessDate, fmtBusinessDate, fmtDayMonth, fmtTime, venueDateString } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -99,8 +102,7 @@ export default function CustomerLookupPage({ initialQuery = "" }: { initialQuery
     return (
       <div className="flex h-full min-h-0 items-center justify-center p-6">
         <EmptyState icon={<ShieldAlert />} title="Tài khoản không được tra cứu khách">
-          Chức năng này chỉ dành cho Lễ tân và Quản trị. Cần quyền:{" "}
-          {PERMISSION_LABEL["customer.directory.lookup"]}.
+          Chức năng này chỉ dành cho Lễ tân và Quản trị. Cần quyền: {PERMISSION_LABEL["customer.directory.lookup"]}.
         </EmptyState>
       </div>
     )
@@ -256,8 +258,8 @@ function ResultList({
   if (query === "" && date === null) {
     return (
       <EmptyState icon={<Search />} title="Nhập từ khoá hoặc chọn ngày để tra cứu">
-        Tên không cần dấu, hoặc 3 số cuối, hoặc cả 10 số điện thoại. Chọn ngày để xem khách đã tới hoặc đặt
-        bàn trong ngày đó.
+        Tên không cần dấu, hoặc 3 số cuối, hoặc cả 10 số điện thoại. Chọn ngày để xem khách đã tới hoặc đặt bàn trong
+        ngày đó.
       </EmptyState>
     )
   }
@@ -282,7 +284,9 @@ function ResultList({
   if (items.length === 0) {
     return (
       <EmptyState icon={<Users />} title="Không tìm thấy khách">
-        {query === "" ? "Không có khách nào tới hoặc đặt bàn trong ngày này." : "Thử 3 số cuối, hoặc viết tên không dấu."}
+        {query === ""
+          ? "Không có khách nào tới hoặc đặt bàn trong ngày này."
+          : "Thử 3 số cuối, hoặc viết tên không dấu."}
       </EmptyState>
     )
   }
@@ -302,7 +306,10 @@ function ResultList({
           >
             <GuestAvatar name={customer.name} seed={customer.id} size={38} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-medium">{customer.name}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-[15px] font-medium">{customer.name}</span>
+                {customer.isShareholder ? <ShareholderBadge /> : null}
+              </span>
               <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                 <FullPhone value={customer.phoneNumber} />
                 {customer.lastVisitAt ? (
@@ -414,6 +421,20 @@ function CustomerHistory({ id, onBack }: { id: number; onBack?: () => void }) {
     )
   }
   const { customer, history } = detail.data
+  return <CustomerHistoryView customer={customer} history={history} onBack={onBack} />
+}
+
+function CustomerHistoryView({
+  customer,
+  history,
+  onBack,
+}: {
+  customer: LookupCustomer
+  history: LookupHistoryEntry[]
+  onBack?: (() => void) | undefined
+}) {
+  const canEdit = useCan("customer.profile.update")
+  const [editing, setEditing] = useState(false)
   const reservations = history.filter((entry) => entry.kind === "RESERVATION").length
   const visits = history.filter((entry) => entry.kind === "VISIT").length
   return (
@@ -426,8 +447,11 @@ function CustomerHistory({ id, onBack }: { id: number; onBack?: () => void }) {
 
       <header className="flex flex-wrap items-center gap-4">
         <GuestAvatar name={customer.name} seed={customer.id} size={56} />
-        <div className="grid min-w-0 gap-1.5">
-          <h2 className="truncate text-2xl leading-tight font-bold">{customer.name}</h2>
+        <div className="grid min-w-0 flex-1 gap-1.5">
+          <h2 className="flex min-w-0 flex-wrap items-center gap-2 text-2xl leading-tight font-bold">
+            <span className="truncate">{customer.name}</span>
+            {customer.isShareholder ? <ShareholderBadge /> : null}
+          </h2>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
             <FullPhone value={customer.phoneNumber} />
             <span className="tnum inline-flex items-center gap-1.5">
@@ -436,7 +460,14 @@ function CustomerHistory({ id, onBack }: { id: number; onBack?: () => void }) {
             <span className="text-subtle">#{customer.id}</span>
           </div>
         </div>
+        {canEdit && !editing ? (
+          <Button variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={() => setEditing(true)}>
+            <Pencil className="size-3.5" aria-hidden /> Sửa thông tin
+          </Button>
+        ) : null}
       </header>
+
+      {editing ? <ProfileEditor key={customer.version} customer={customer} onDone={() => setEditing(false)} /> : null}
 
       <section className="grid gap-2.5">
         <SectionTitle
@@ -449,8 +480,8 @@ function CustomerHistory({ id, onBack }: { id: number; onBack?: () => void }) {
           Lịch sử đặt bàn và đến quán
         </SectionTitle>
         <p className="text-xs text-subtle">
-          Mọi ngày trước đó, mới nhất trước. Lượt đặt và lượt đến là hai dòng riêng — một lượt đặt chưa nhận
-          bàn không được tính là đã đến.
+          Mọi ngày trước đó, mới nhất trước. Lượt đặt và lượt đến là hai dòng riêng — một lượt đặt chưa nhận bàn không
+          được tính là đã đến.
         </p>
         {history.length === 0 ? (
           <p className="flex items-center gap-2 rounded-xl border border-dashed p-4 text-sm text-subtle">
@@ -509,9 +540,7 @@ function LeftTime({ entry }: { entry: LookupHistoryEntry }) {
       <LogOut className="size-3.5 text-subtle" aria-hidden />
       Ra {fmtTime(entry.leftAt)}
       {sameDay ? null : <span className="text-xs text-subtle">({fmtDayMonth(leftDay)})</span>}
-      {entry.leftReason === "BUSINESS_DAY_END" ? (
-        <span className="text-xs text-subtle">· tự đóng cuối ca</span>
-      ) : null}
+      {entry.leftReason === "BUSINESS_DAY_END" ? <span className="text-xs text-subtle">· tự đóng cuối ca</span> : null}
     </span>
   )
 }
@@ -541,5 +570,137 @@ function DateBlock({ businessDate }: { businessDate: string }) {
       <span className="tnum text-sm font-semibold">{fmtDayMonth(businessDate)}</span>
       <span className="text-[11px] text-subtle">{weekday}</span>
     </span>
+  )
+}
+
+/** 12/12/2026: nhãn khách cổ đông, cùng ký hiệu 💎 với ô bàn và Xuất text. */
+function ShareholderBadge() {
+  return (
+    <span
+      data-testid="shareholder-badge"
+      className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/10 px-2 text-xs font-semibold text-sky-800 dark:text-sky-200"
+    >
+      <span aria-hidden>💎</span> Cổ đông
+    </span>
+  )
+}
+
+/** SĐT E.164 của server -> dạng Lễ tân gõ (`0901234678`). */
+function nationalDigits(e164: string | null): string {
+  if (!e164) return ""
+  return e164.startsWith("+84") ? `0${e164.slice(3)}` : e164
+}
+
+function profileErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) return "Tài khoản không có quyền sửa hồ sơ khách."
+    if (error.code === "CUSTOMER_VERSION_CONFLICT")
+      return "Hồ sơ vừa được sửa trên máy khác. Mở lại khách để lấy bản mới."
+    return error.message
+  }
+  return "Không gọi được máy chủ. Kiểm tra kết nối rồi thử lại."
+}
+
+/**
+ * Yêu cầu 12/12/2026: Lễ tân sửa thông tin khách cũ — tên, SĐT, khách cổ đông. Chỉ sửa HỒ SƠ;
+ * tên/SĐT đã ghi trên các booking cũ giữ nguyên như lúc nhập.
+ */
+function ProfileEditor({ customer, onDone }: { customer: LookupCustomer; onDone: () => void }) {
+  const update = useUpdateCustomerProfile()
+  const initialPhone = nationalDigits(customer.phoneNumber)
+  const [name, setName] = useState(customer.name === "Khách ẩn danh" ? "" : customer.name)
+  const [phone, setPhone] = useState(initialPhone)
+  const [shareholder, setShareholder] = useState(customer.isShareholder)
+  const [error, setError] = useState<string | null>(null)
+  const phoneDigits = phone.replace(/[\s().-]/g, "")
+  const phoneChanged = phoneDigits !== initialPhone
+  const phoneInvalid = phoneDigits !== "" && !/^0\d{9}$/.test(phoneDigits)
+  const empty = name.trim() === "" && phoneDigits === ""
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (phoneInvalid || empty) return
+    setError(null)
+    try {
+      await update.mutateAsync({
+        id: customer.id,
+        version: customer.version,
+        name: name.trim() || null,
+        isShareholder: shareholder,
+        // Chỉ gửi SĐT khi Lễ tân thật sự đổi số: không đổi thì máy chủ giữ nguyên số cũ.
+        ...(phoneChanged ? { phoneNumber: phoneDigits || null } : {}),
+      })
+      toast.success("Đã lưu thông tin khách")
+      onDone()
+    } catch (caught) {
+      setError(profileErrorMessage(caught))
+    }
+  }
+
+  return (
+    <form
+      onSubmit={(event) => void submit(event)}
+      data-testid="customer-profile-editor"
+      className="grid gap-3 rounded-xl border border-border bg-surface-1 p-4 shadow-xs"
+      aria-label="Sửa thông tin khách"
+    >
+      <div className="grid gap-1.5">
+        <Label htmlFor="customer-edit-name">Tên khách</Label>
+        <Input
+          id="customer-edit-name"
+          value={name}
+          maxLength={120}
+          onChange={(event) => setName(event.target.value)}
+          className="h-11"
+          autoComplete="off"
+        />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="customer-edit-phone">Số điện thoại</Label>
+        <Input
+          id="customer-edit-phone"
+          value={phone}
+          inputMode="tel"
+          onChange={(event) => setPhone(event.target.value)}
+          placeholder="10 số, bắt đầu bằng 0"
+          className="tnum h-11"
+          autoComplete="off"
+          aria-invalid={phoneInvalid}
+        />
+        {phoneInvalid ? (
+          <span role="alert" className="text-xs text-destructive">
+            Số điện thoại phải gồm 10 số và bắt đầu bằng 0.
+          </span>
+        ) : null}
+      </div>
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border px-3">
+        <input
+          type="checkbox"
+          checked={shareholder}
+          onChange={(event) => setShareholder(event.target.checked)}
+          className="size-4 accent-sky-600"
+        />
+        <span className="text-sm font-medium">
+          <span aria-hidden>💎 </span>Khách cổ đông
+        </span>
+      </label>
+      {empty ? <p className="text-xs text-destructive">Cần ít nhất tên hoặc số điện thoại.</p> : null}
+      {error ? (
+        <p role="alert" className="text-xs font-medium text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <p className="text-xs text-subtle">
+        Chỉ sửa hồ sơ khách. Tên và số trên các lần đặt bàn cũ giữ nguyên như lúc nhập.
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="button" variant="outline" onClick={onDone} disabled={update.isPending}>
+          Hủy
+        </Button>
+        <Button type="submit" disabled={update.isPending || phoneInvalid || empty}>
+          Lưu
+        </Button>
+      </div>
+    </form>
   )
 }

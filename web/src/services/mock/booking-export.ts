@@ -9,6 +9,7 @@ import type { ReservationStatus as BookingStatus } from "@/domain/enums"
 
 export interface BookingExportMetadata {
   bossTable: boolean
+  shareholder?: boolean
   returningCustomer: boolean | null
   designated: boolean
   birthday: boolean
@@ -285,6 +286,7 @@ interface Occupant {
 function icons(item: DailyBookingTextItem): string {
   const values = [
     item.metadata.bossTable ? "⭐️" : "",
+    item.metadata.shareholder ? "💎" : "",
     // Feedback 04/12/2026 (a Hưng): ký hiệu chữ thay emoji — khách đã từng đặt bàn là `O`, chưa từng là `N`.
     // a Luân 05/12/2026: chữ O / N trơn, không khoanh tròn — khớp với sơ đồ, và Zalo trên máy cũ
     // không có font cho Ⓞ/Ⓝ nên hay ra ô vuông.
@@ -440,7 +442,8 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     `Tổng khách đã đến: ${count.arrivedTotal}`,
   ].join("\n")
   const legend = [
-    "⭐️Bàn sếp",
+    "⭐️Sếp đặt",
+    "💎Khách cổ đông",
     "O Khách từng đặt bàn",
     "N Khách chưa từng đặt",
     "📌Chỉ định",

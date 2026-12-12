@@ -186,7 +186,7 @@ describe("BarGuestList presentational component", () => {
     const html = renderToString(createElement(BarGuestList, { rows, as: "html" }))
     expect(html).toContain('aria-label="Sinh nhật"')
     expect(html).toContain("🎂")
-    expect(html).toContain('aria-label="VIP"')
+    expect(html).toContain('aria-label="Sếp đặt"')
     expect(html).toContain("⭐")
     expect(html).toContain('aria-label="Đã từng đặt bàn"')
     // a Luân 05/12/2026: chữ O đơn giản, không làm thành icon.
@@ -314,7 +314,7 @@ describe("BarGuestList presentational component", () => {
 
     // Full list in accessible label
     expect(html).toContain(
-      'aria-label="Bar2-4, lúc 22:00, 12 khách, Overflow guest, Sinh nhật, VIP, Đã từng đặt bàn, Chỉ định, Trạng thái: Đã đặt"',
+      'aria-label="Bar2-4, lúc 22:00, 12 khách, Overflow guest, Sinh nhật, Sếp đặt, Đã từng đặt bàn, Chỉ định, Trạng thái: Đã đặt"',
     )
 
     // Guest count 12 must be present and never clipped

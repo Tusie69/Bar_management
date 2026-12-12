@@ -654,7 +654,8 @@ export interface IconPickerProps {
 
 export function formatBookingIcons(isBirthday?: boolean, iconKeys?: string[]): string {
   const parts: string[] = []
-  if (iconKeys?.includes("star")) parts.push("⭐ Bàn sếp")
+  if (iconKeys?.includes("star")) parts.push("⭐ Sếp đặt")
+  if (iconKeys?.includes("shareholder")) parts.push("💎 Khách cổ đông")
   if (iconKeys?.includes("pin")) parts.push("📌 Chỉ định")
   if (isBirthday) parts.push("🎂 Sinh nhật")
   return parts.length ? parts.join(" · ") : "Không có"
@@ -670,10 +671,16 @@ export function IconPicker({
 }: IconPickerProps) {
   const hasStar = iconKeys.includes("star")
   const hasPin = iconKeys.includes("pin")
+  const hasShareholder = iconKeys.includes("shareholder")
 
   const toggleStar = () => {
     if (!supported) return
     onIconKeysChange(hasStar ? iconKeys.filter((k) => k !== "star") : [...iconKeys, "star"])
+  }
+
+  const toggleShareholder = () => {
+    if (!supported) return
+    onIconKeysChange(hasShareholder ? iconKeys.filter((k) => k !== "shareholder") : [...iconKeys, "shareholder"])
   }
 
   const togglePin = () => {
@@ -682,13 +689,14 @@ export function IconPicker({
   }
 
   return (
-    <div className={cn("grid grid-cols-3 gap-1.5", className)} role="group" aria-label="Icon">
+    // 12/12/2026: thêm 💎 Cổ đông — nút xếp 2 cột để chữ không bị cắt trên điện thoại.
+    <div className={cn("grid grid-cols-2 gap-1.5", className)} role="group" aria-label="Icon">
       <button
         type="button"
         role="checkbox"
         aria-checked={hasStar}
         disabled={!supported}
-        title={!supported ? "Chưa hỗ trợ Bàn sếp trên HTTP" : "Bàn sếp"}
+        title={!supported ? "Chưa hỗ trợ Sếp đặt trên HTTP" : "Sếp đặt"}
         className={cn(
           chip(hasStar),
           "flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
@@ -698,7 +706,7 @@ export function IconPicker({
         onClick={toggleStar}
       >
         <span aria-hidden>⭐</span>
-        <span className="truncate">Bàn sếp</span>
+        <span className="truncate">Sếp đặt</span>
       </button>
 
       <button
@@ -717,6 +725,24 @@ export function IconPicker({
       >
         <span aria-hidden>📌</span>
         <span className="truncate">Chỉ định</span>
+      </button>
+
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={hasShareholder}
+        disabled={!supported}
+        title="Khách cổ đông"
+        className={cn(
+          chip(hasShareholder),
+          "flex h-11 items-center justify-center gap-1.5 px-2 text-sm font-medium",
+          hasShareholder && "border-sky-500 bg-sky-500/15 font-semibold text-sky-900 dark:text-sky-200",
+          !supported && "cursor-not-allowed border-dashed opacity-50",
+        )}
+        onClick={toggleShareholder}
+      >
+        <span aria-hidden>💎</span>
+        <span className="truncate">Khách cổ đông</span>
       </button>
 
       <button

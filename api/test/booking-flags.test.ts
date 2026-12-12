@@ -18,8 +18,8 @@ describe('0016 booking icons, honorific and Social platform', () => {
     expect(parseSocialPlatform(undefined)).toBeUndefined()
     expect(parseSocialPlatform(null)).toBeNull()
     expect(parseIconKeys(undefined)).toBeUndefined()
-    expect(parseIconKeys(null)).toEqual({ isBossTable: false, isDesignated: false })
-    expect(parseIconKeys([])).toEqual({ isBossTable: false, isDesignated: false })
+    expect(parseIconKeys(null)).toEqual({ isBossTable: false, isDesignated: false, isShareholder: false })
+    expect(parseIconKeys([])).toEqual({ isBossTable: false, isDesignated: false, isShareholder: false })
   })
 
   it('accepts exactly the values the CHECK constraints allow', () => {
@@ -31,14 +31,28 @@ describe('0016 booking icons, honorific and Social platform', () => {
   })
 
   it('maps the two icon keys onto their own columns', () => {
-    expect(parseIconKeys(['star'])).toEqual({ isBossTable: true, isDesignated: false })
-    expect(parseIconKeys(['pin'])).toEqual({ isBossTable: false, isDesignated: true })
-    expect(parseIconKeys(['pin', 'star'])).toEqual({ isBossTable: true, isDesignated: true })
+    expect(parseIconKeys(['star'])).toEqual({ isBossTable: true, isDesignated: false, isShareholder: false })
+    expect(parseIconKeys(['pin'])).toEqual({ isBossTable: false, isDesignated: true, isShareholder: false })
+    expect(parseIconKeys(['pin', 'star'])).toEqual({ isBossTable: true, isDesignated: true, isShareholder: false })
     expect(iconKeysFrom(1, 0)).toEqual(['star'])
     expect(iconKeysFrom(0, 1)).toEqual(['pin'])
     expect(iconKeysFrom(1, 1)).toEqual(['star', 'pin'])
     expect(iconKeysFrom(0, 0)).toEqual([])
   })
+
+  it('12/12/2026: Cổ đông là icon key thứ ba, cột is_shareholder', () => {
+    expect(parseIconKeys(['shareholder'])).toEqual({ isBossTable: false, isDesignated: false, isShareholder: true })
+    expect(parseIconKeys(['star', 'pin', 'shareholder'])).toEqual({
+      isBossTable: true, isDesignated: true, isShareholder: true,
+    })
+    expect(iconKeysFrom(0, 0, 1)).toEqual(['shareholder'])
+    expect(iconKeysFrom(1, 1, 1)).toEqual(['star', 'pin', 'shareholder'])
+    expect(iconKeysFrom(1, 0)).toEqual(['star'])
+    expect(() => parseIconKeys(['shareholder', 'shareholder'])).toThrowError(
+      expect.objectContaining({ code: 'INVALID_ICON_KEYS' }),
+    )
+  })
+
 
   it('rejects a bad value with a 400 of its own code', () => {
     expect(() => parseHonorific('mr')).toThrowError(

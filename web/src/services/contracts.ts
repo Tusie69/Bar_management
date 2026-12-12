@@ -30,6 +30,8 @@ import type {
   ChangeEvent,
   CustomerProfile,
   CustomerSummary,
+  CustomerProfileUpdateInput,
+  LookupCustomer,
   LookupCustomersResult,
   LookupHistoryResult,
   FloorState,
@@ -604,6 +606,12 @@ export interface GamApi {
   lookupCustomers(query: string, page?: number, date?: BusinessDate | null): Promise<LookupCustomersResult>
   /** NA-52: toàn bộ lịch sử đặt bàn và đến quán của một khách, mọi ngày. */
   getCustomerLookupHistory(id: number): Promise<LookupHistoryResult>
+  /**
+   * 12/12/2026: Lễ tân sửa hồ sơ khách (tên, SĐT, cổ đông). Quyền `customer.profile.update`.
+   * 409 `CUSTOMER_VERSION_CONFLICT` khi máy khác vừa sửa, 409 `CUSTOMER_PHONE_TAKEN` khi số đã
+   * thuộc hồ sơ khác.
+   */
+  updateCustomerProfile(id: number, input: CustomerProfileUpdateInput): Promise<LookupCustomer>
   listOperations(limit: number): Promise<OperationView[]>
   listAccounts(): Promise<AccountsView>
   createAccount(input: CreateAccountInput): Promise<AccountCredentialResult>

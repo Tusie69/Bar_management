@@ -217,7 +217,7 @@ export function preparationGuestFlagBadges(
   flags: { vip?: boolean; birthday?: boolean; designated?: boolean } | null | undefined,
 ): PreparationGuestFlagBadge[] {
   const badges: PreparationGuestFlagBadge[] = []
-  if (flags?.vip) badges.push({ key: "vip", glyph: "⭐", label: "VIP" })
+  if (flags?.vip) badges.push({ key: "vip", glyph: "⭐", label: "Sếp đặt" })
   if (flags?.designated) badges.push({ key: "designated", glyph: "📌", label: "Chỉ định" })
   if (flags?.birthday) badges.push({ key: "birthday", glyph: "🎂", label: "Sinh nhật" })
   return badges
@@ -271,7 +271,7 @@ export const PREPARATION_QUEUE_FILTERS: readonly PreparationQueueFilter[] = ["al
 export const PREPARATION_FILTER_EMPTY_TEXT = "Không có phiếu nào khớp bộ lọc."
 
 export function preparationQueueFilterLabel(filter: PreparationQueueFilter): string {
-  if (filter === "vip") return "VIP"
+  if (filter === "vip") return "Sếp đặt"
   if (filter === "designated") return "Chỉ định"
   return "Tất cả"
 }

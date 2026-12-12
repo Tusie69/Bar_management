@@ -144,7 +144,8 @@ function BarGuestRowItem({
   // Collect active metadata icons in standard priority order
   const activeIcons: { key: string; emoji: string; label: string }[] = []
   if (row.icons.cake) activeIcons.push({ key: "cake", emoji: "🎂", label: "Sinh nhật" })
-  if (row.icons.vip) activeIcons.push({ key: "vip", emoji: "⭐", label: "VIP" })
+  if (row.icons.vip) activeIcons.push({ key: "vip", emoji: "⭐", label: "Sếp đặt" })
+  if (row.icons.shareholder) activeIcons.push({ key: "shareholder", emoji: "💎", label: "Khách cổ đông" })
   if (row.icons.returning) activeIcons.push({ key: "returning", emoji: "O", label: "Đã từng đặt bàn" })
   if (row.icons.newGuest) activeIcons.push({ key: "newGuest", emoji: "N", label: "Chưa từng đặt bàn" })
   if (row.icons.pin) activeIcons.push({ key: "pin", emoji: "📌", label: "Chỉ định" })
@@ -225,7 +226,7 @@ function BarGuestRowItem({
                   {icon.key === "returning" ? "O" : "N"}
                 </span>
               ) : (
-                <span key={icon.key} title={icon.label} aria-label={icon.label}>
+                <span key={icon.key} title={icon.label} aria-label={icon.label} data-icon={icon.key}>
                   {icon.emoji}
                 </span>
               ),

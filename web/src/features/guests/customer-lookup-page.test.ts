@@ -20,6 +20,7 @@ import { ApiError } from "@/services/contracts"
 
 const mockState = vi.hoisted(() => ({
   allowed: true,
+  canEdit: true,
   wide: false,
   navigate: (_to: string) => {},
   lookupCalls: [] as { query: string; page: number }[],
@@ -37,7 +38,7 @@ const mockState = vi.hoisted(() => ({
 }))
 
 vi.mock("@/state/session", () => ({
-  useCan: () => mockState.allowed,
+  useCan: (permission: string) => (permission === "customer.profile.update" ? mockState.canEdit : mockState.allowed),
 }))
 
 // Màn có nút "Sơ đồ bàn"; renderToString không có Router bao ngoài.
@@ -58,6 +59,7 @@ vi.mock("@/hooks/use-data", () => ({
     mockState.historyCalls.push(id)
     return mockState.history
   },
+  useUpdateCustomerProfile: () => ({ mutateAsync: async () => tung, isPending: false }),
 }))
 
 import CustomerLookupPage from "./customer-lookup-page"
@@ -81,12 +83,15 @@ const tung: LookupCustomer = {
   visitCount: 2,
   lastReservationAt: new Date("2026-11-28T13:30:00.000Z"),
   lastVisitAt: new Date("2026-11-25T13:30:00.000Z"),
+  isShareholder: false,
+  version: 1,
 }
 
 const page1: LookupCustomersResult = { page: 1, pageSize: 20, total: 1, hasMore: false, items: [tung] }
 
 beforeEach(() => {
   mockState.allowed = true
+  mockState.canEdit = true
   mockState.wide = false
   mockState.navigate = () => {}
   mockState.lookupCalls = []
@@ -312,6 +317,30 @@ describe("lịch sử một khách", () => {
     expect(html).toContain("Không tìm thấy khách")
     // Danh sách bên cạnh vẫn còn.
     expect(html).toContain("Anh Tùng")
+  })
+})
+
+describe("12/12/2026 — sửa hồ sơ khách và khách cổ đông", () => {
+  it("có nút Sửa thông tin và nhãn 💎 Cổ đông ở danh sách lẫn hồ sơ", () => {
+    mockState.wide = true
+    const vip = { ...tung, isShareholder: true }
+    mockState.list = { data: { ...page1, items: [vip] }, error: null, isLoading: false, isFetching: false }
+    mockState.history = { data: { customer: vip, history: [] }, error: null }
+    const html = render("tung")
+    expect(html).toContain("Sửa thông tin")
+    expect(html.match(/data-testid="shareholder-badge"/g)).toHaveLength(2)
+    // Form sửa chỉ mở khi bấm nút.
+    expect(html).not.toContain('data-testid="customer-profile-editor"')
+  })
+
+  it("không có quyền sửa thì không có nút Sửa", () => {
+    mockState.wide = true
+    mockState.list = { data: page1, error: null, isLoading: false, isFetching: false }
+    mockState.history = { data: { customer: tung, history: [] }, error: null }
+    mockState.canEdit = false
+    const html = render("tung")
+    expect(html).not.toContain("Sửa thông tin")
+    expect(html).not.toContain("shareholder-badge")
   })
 })
 

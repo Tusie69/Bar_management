@@ -164,3 +164,22 @@ export async function customerHasPhone(
   const row = await lockCustomer(connection, actor, customerId)
   return Boolean(row?.phone_hmac)
 }
+
+/**
+ * Yêu cầu 12/12/2026: booking chọn "Cổ đông" thì hồ sơ khách của booking đó cũng là cổ đông, để
+ * lần sau tra cứu thấy ngay. Chỉ BẬT, không bao giờ tắt: bỏ chọn trên một booking không có nghĩa
+ * khách thôi là cổ đông — tắt cờ hồ sơ là việc của màn sửa hồ sơ khách.
+ */
+export async function markCustomerShareholder(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  customerId: number | null,
+  isShareholder: boolean | undefined,
+): Promise<void> {
+  if (!isShareholder || customerId === null) return
+  await connection.execute(
+    `UPDATE customers SET is_shareholder = 1, updated_at = UTC_TIMESTAMP(3), version = version + 1
+     WHERE organization_id = ? AND id = ? AND status = 'ACTIVE' AND is_shareholder = 0`,
+    [actor.organizationId, customerId],
+  )
+}
