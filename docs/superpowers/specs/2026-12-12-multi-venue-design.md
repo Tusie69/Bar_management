@@ -1,0 +1,174 @@
+# Mở rộng 21GAM cho 3 cơ sở — thiết kế
+
+> Ngày: 12/12/2026 · Trạng thái: chờ duyệt
+
+## 1. Mục đích
+
+Quán có 3 cơ sở, cùng nghiệp vụ (đặt bàn, lễ tân, gọi món, thanh toán, báo cáo)
+nhưng mỗi nơi có sơ đồ bàn riêng. Mục tiêu: một bộ code duy nhất phục vụ cả 3,
+mỗi cơ sở một subdomain, dùng chung một database MySQL, và **khách của cơ sở nào
+chỉ hiện ở cơ sở đó**. Sửa lỗi hay thêm tính năng một lần là cả 3 cùng có.
+
+## 2. Mục tiêu / ngoài phạm vi / điều không được xảy ra
+
+**Mục tiêu**
+- 2 subdomain mới, mỗi subdomain là một cơ sở đầy đủ chức năng như hiện tại.
+- Sơ đồ bàn của cơ sở 2 ("Map MID9") và cơ sở 3 ("Map Blank") theo hình người
+  dùng cung cấp ngày 12/12/2026.
+- Khách, đặt bàn, lượt khách, hoá đơn, báo cáo, nhật ký, tài khoản nhân viên
+  tách riêng theo cơ sở.
+- Chủ quán có thể dùng một tài khoản để đăng nhập cả 3 subdomain.
+
+**Ngoài phạm vi (lần này)**
+- Báo cáo gộp 3 cơ sở trên một màn hình.
+- Chuyển khách/booking giữa các cơ sở.
+- Công cụ vẽ sơ đồ bàn trên giao diện quản trị.
+- Đổi phong cách hiển thị (sơ đồ mới dùng đúng kiểu vẽ hiện tại, không chuyển
+  sang ô lục giác nền xanh như ảnh tham khảo).
+
+**Không được xảy ra (dù chạy được vẫn là thất bại)**
+- Cơ sở 1 (đang vận hành) bị đổi dữ liệu, toạ độ, hành vi hay bị gián đoạn
+  trong giờ mở cửa.
+- Lễ tân cơ sở này thấy tên/SĐT/lịch sử khách của cơ sở khác.
+- Một phiên đăng nhập ở subdomain này dùng được ở subdomain khác.
+
+## 3. Hiện trạng liên quan
+
+- Schema đã có `organizations` → `venues`; bàn, khu, booking, visit, menu,
+  hoá đơn, `operation_log` đều mang `organization_id`/`venue_id`.
+- **Khách (`customers`) gắn với tổ chức**, khoá duy nhất `(organization_id,
+  phone_hmac)` — nên phải tách bằng tổ chức, không tách bằng venue.
+- `roles`, `permissions` là toàn cục (dùng chung được). `booking_sources`,
+  `venue_settings` theo tổ chức/venue (phải tạo cho tổ chức mới).
+- `users.username` là duy nhất toàn hệ thống; `memberships` nối user với tổ
+  chức, nên một user có thể thuộc nhiều tổ chức.
+- API đọc `ORGANIZATION_ID` và `VENUE_ID` từ env (`api/src/config/env.ts`), một
+  tiến trình = một cơ sở. Worker no-show/business-day đã lọc theo cặp này.
+- Web đọc `VITE_VENUE_ID` lúc build (`web/src/config/runtime.ts`).
+- Khung sơ đồ viết cứng cho cơ sở 1 trong `web/src/domain/venue-layout.ts`:
+  khung 374×732, tường, quầy, ghế bar, nút waitlist, `ZONES`, `COMBINATIONS`,
+  và kiểu `ZoneCode = "A" | "B" | "C" | "BAR"`. Kiểu này được dùng ở ~18 file
+  (floor, mobile map, payment map, waitlist, reports, shift-overview, mock…).
+- Migration 0020/0021 cập nhật toạ độ `WHERE venue_id = 1` — không ảnh hưởng
+  cơ sở mới.
+- Deploy: 1 VPS, Nginx 1 origin/subdomain, `21gam-api.service` cổng 3000,
+  `auto-deploy.sh` (cổng kiểm thử → backup → migrate → build → health → đổi
+  bản), bản Dev chạy song song cùng cách.
+
+## 4. Các phương án đã cân nhắc
+
+| | Cách | Đánh đổi |
+|---|---|---|
+| **A (đã chọn)** | Mỗi cơ sở là một `organization` + một `venue` trong cùng database | Tách khách/tài khoản/dữ liệu gần như miễn phí, API không phải sửa nghiệp vụ. Tên đăng nhập không trùng được giữa các cơ sở; báo cáo gộp phải làm sau. |
+| B | Một tổ chức, thêm `venue_id` vào `customers` | Sửa khoá, FK, tra cứu, gộp khách trùng, hồ sơ khách — rủi ro cao trên dữ liệu thật. |
+| C | Giữ khách chung, lọc khi hiển thị | Hồ sơ/ghi chú vẫn lẫn giữa cơ sở — không đạt yêu cầu. |
+
+Người dùng chọn **A** ngày 12/12/2026.
+
+Với sơ đồ bàn: chọn **khai báo khung sơ đồ theo từng cơ sở trong code web**,
+chọn theo `VITE_VENUE_ID` lúc build (mỗi subdomain vốn đã cần bản build riêng
+vì `VITE_VENUE_ID` là biến build). Phương án lưu khung sơ đồ trong database và
+trả qua API linh hoạt hơn nhưng phải thêm bảng, endpoint và màn hình sửa — để
+dành khi cần tự vẽ sơ đồ trên giao diện. *(Quyết định của Claude.)*
+
+## 5. Thiết kế
+
+### 5.1 Dữ liệu
+
+Một migration mới (forward-only, idempotent) **không** tạo dữ liệu cơ sở —
+dữ liệu nền làm bằng script provisioning riêng (giống quy trình "Dữ liệu nền"
+trong `docs/deploy.md`), vì migration còn chạy trên database dev/test:
+
+`api/scripts/provision-venue.ts --venue-config <file>` (chỉ chạy tay, có xác
+nhận, idempotent bằng `ON DUPLICATE KEY UPDATE`):
+- `organizations` (id 2, 3), `venues` (id 2, 3) — code/tên lấy từ file config.
+- `venue_settings` (quick_times), 7 `booking_sources` chuẩn cho tổ chức mới.
+- `floors`, `zones`, `dining_tables` (mã, loại TABLE/BAR_SEAT, sức chứa,
+  pos_x/pos_y/width/height) đọc từ file dữ liệu sơ đồ của cơ sở đó.
+- Không đụng tổ chức/venue 1.
+
+Id cố định 2 và 3 để env và file layout tham chiếu rõ ràng.
+
+### 5.2 Tài khoản
+
+- `auth:bootstrap --organization-id 2 --venue-id 2 --role-code OWNER` tạo
+  SuperAdmin cho cơ sở mới. Cần cho phép bootstrap **gắn user đã có** (chủ
+  quán) vào tổ chức mới thay vì báo trùng username — thêm cờ
+  `--existing-user` (vẫn hỏi xác nhận, không hỏi mật khẩu).
+- Nhân viên từng cơ sở do SuperAdmin cơ sở đó tạo ở trang Quản trị như hiện
+  tại; tên đăng nhập phải khác nhau giữa các cơ sở (vd. `mid9.letan1`).
+- Cookie phiên là host-only (không đặt `Domain`) để phiên subdomain này không
+  gửi sang subdomain khác; kiểm tra lại cấu hình cookie và thêm test. Phiên vốn
+  đã gắn `organization_id`, nên kể cả cookie lọt sang cũng bị từ chối.
+
+### 5.3 Sơ đồ bàn trên web
+
+- Tách `venue-layout.ts` thành:
+  - `web/src/domain/venue-layout/types.ts` — `VenueLayout` gồm khung (W×H),
+    `WALL_BOUNDS`, `FIXTURES` (BAR, BẾP MỞ, CỬA…), `ZONES`, ghế bar,
+    `COMBINATIONS`, `WAITLIST_MARKER`, các hằng số vẽ.
+  - `venue-1.ts` (nội dung hiện tại, **không đổi một con số**), `venue-2.ts`,
+    `venue-3.ts`.
+  - `index.ts` chọn layout theo `VITE_VENUE_ID`; id không có layout → lỗi khi
+    build (fail-fast giống `runtime.ts`).
+- `ZoneCode` thành `string`; mọi chỗ đang giả định A/B/C/BAR đọc từ
+  `layout.ZONES` (thứ tự, tên, khu đặt được). Nhận diện ghế bar dựa vào
+  `kind === "BAR_SEAT"` thay vì mã `BAR..` hay zone `BAR`.
+- Toạ độ bàn trên HTTP vẫn lấy từ `dining_tables` như hiện tại; file layout và
+  dữ liệu provisioning của cơ sở mới sinh từ **cùng một nguồn** (file dữ liệu
+  sơ đồ) để không lệch như sự cố 0020/0021.
+- Mock mode chọn seed theo venue để dev xem được cả 3 sơ đồ
+  (`VITE_VENUE_ID=2 pnpm dev:web`).
+- Test hồi quy: snapshot hình học cơ sở 1 phải giữ nguyên trước/sau tái cấu
+  trúc; test cho từng layout mới (không bàn chồng nhau, bàn nằm trong khung,
+  mọi mã bàn trong layout có trong dữ liệu provisioning và ngược lại).
+
+**Bàn của cơ sở 2 (Map MID9)** — theo ảnh:
+- Quầy BAR (fixture); B1–B10 trước quầy (B10 lệch trái-dưới).
+- Khu V: V1–V7 (V4–V7 cột trái, V1–V3 hàng dưới).
+- Khu D: D1–D6 hàng dưới giữa. Khu E: E1–E2. Khu G: G1–G3 cột phải.
+- CỬA (fixture) góc dưới phải.
+
+**Bàn của cơ sở 3 (Map Blank)** — theo ảnh:
+- B1, B2; BẾP MỞ (fixture); CỬA (fixture).
+- Khu S: S1–S6. Khu N: N1–N4. A1. VIP. Bàn Đứng (mã ASCII, vd. `DUNG`).
+
+### 5.4 Triển khai trên VPS
+
+- Mỗi cơ sở: một file env API (`/srv/21gam/api/.env.venue2`, …) với
+  `ORGANIZATION_ID`, `VENUE_ID`, `PORT` (3001, 3002); dùng chung khoá điện
+  thoại và secret DB. Unit systemd dạng template `21gam-api@.service`
+  (giữ `21gam-api.service` của cơ sở 1 nguyên vẹn).
+- Web: build 3 lần với `VITE_VENUE_ID` khác nhau ra
+  `/srv/21gam/web/dist-venue{2,3}`; `publish-web.sh` nhận thư mục đích.
+- Nginx: thêm 2 server block từ `21gam.conf.example` (root + proxy cổng riêng,
+  SSE không buffer), certbot cho 2 subdomain.
+- `auto-deploy.sh`: cổng kiểm thử và migration **chạy một lần**; sau đó build
+  web cho từng cơ sở, khởi động lại từng API, health check từng cổng; một cơ
+  sở hỏng thì lùi code cho cả 3 (cùng commit).
+- Backup: database chung nên backup hiện có đã bao gồm cả 3 cơ sở.
+- Cập nhật `docs/deploy.md` mục "Thêm một cơ sở".
+
+## 6. Thứ tự làm
+
+1. Tái cấu trúc layout web cho nhiều cơ sở, cơ sở 1 giữ nguyên hình (có test
+   hồi quy) — có thể merge và deploy riêng, không đổi gì với người dùng.
+2. File dữ liệu sơ đồ + layout cơ sở 2 và 3, xem trên mock.
+3. Script provisioning + bootstrap gắn user có sẵn + test MySQL.
+4. Deploy nhiều cơ sở (systemd template, nginx, auto-deploy, docs).
+5. Chạy trên VPS: DNS, certbot, provisioning, tài khoản, nghiệm thu từng
+   subdomain.
+
+## 7. Còn phải chốt với người dùng trước khi vẽ sơ đồ
+
+1. Sức chứa từng bàn của cơ sở 2 và 3.
+2. Cơ sở 2: B1–B10 là ghế bar (tính theo ghế) hay bàn?
+3. Tên chính thức 2 cơ sở và 2 subdomain.
+4. Ảnh sơ đồ nằm ngang, còn sơ đồ hiện tại được vẽ dọc cho điện thoại. Trên
+   điện thoại sơ đồ ngang sẽ nhỏ. Xoay dọc sơ đồ cho điện thoại (đề xuất), hay
+   giữ ngang?
+
+## 8. Để người làm tự quyết
+
+Tên file/thư mục cụ thể, cách sinh toạ độ từ ảnh, cấu trúc file dữ liệu sơ
+đồ, chi tiết thay đổi script deploy — miễn giữ các ràng buộc ở mục 2 và 5.
