@@ -1,6 +1,8 @@
 # Mở rộng 21GAM cho 3 cơ sở — thiết kế
 
-> Ngày: 12/12/2026 · Trạng thái: đã chốt các quyết định mở (mục 7)
+> Ngày: 12/12/2026 · Trạng thái: đã chốt các quyết định mở (mục 7); cập nhật
+> theo kế hoạch `docs/superpowers/plans/2026-12-12-multi-venue.md` (id 11/12,
+> mã ghế bar, thứ tự khu export, file env cơ sở).
 
 ## 1. Mục đích
 
@@ -79,19 +81,28 @@ Một migration mới (forward-only, idempotent) **không** tạo dữ liệu c�
 dữ liệu nền làm bằng script provisioning riêng (giống quy trình "Dữ liệu nền"
 trong `docs/deploy.md`), vì migration còn chạy trên database dev/test:
 
-`api/scripts/provision-venue.ts --venue-config <file>` (chỉ chạy tay, có xác
-nhận, idempotent bằng `ON DUPLICATE KEY UPDATE`):
-- `organizations` (id 2, 3), `venues` (id 2, 3) — code/tên lấy từ file config.
-- `venue_settings` (quick_times), 7 `booking_sources` chuẩn cho tổ chức mới.
+`pnpm --dir api venue:provision --file database/venues/venue-<id>.json`
+(`api/scripts/provision-venue.ts`, chỉ chạy tay, có xác nhận, idempotent bằng
+`ON DUPLICATE KEY UPDATE`, một transaction, không xoá dòng nào):
+- `organizations` (id 11, 12), `venues` (id 11, 12) — code/tên lấy từ file.
+- `venue_settings`: `quick_times` và `export_zone_order` (thứ tự khu trong text
+  Zalo, mục 5.5); 7 `booking_sources` chuẩn cho tổ chức mới.
 - `floors`, `zones`, `dining_tables` (mã, loại TABLE/BAR_SEAT, sức chứa,
   pos_x/pos_y/width/height) đọc từ file dữ liệu sơ đồ của cơ sở đó.
 - Không đụng tổ chức/venue 1.
 
-Id cố định 2 và 3 để env và file layout tham chiếu rõ ràng.
+Id cố định **11 và 12** (MID9, Blank) để env và file layout tham chiếu rõ ràng.
+Không dùng 2/3 như bản nháp đầu: `api/database/seeds/demo.sql` đã dùng tổ chức
+và venue 2 làm cơ sở giả cho test cách ly. Từ chối chạy nếu file trỏ vào tổ
+chức/venue 1, tổ chức id đã có với mã khác, hoặc venue id đã thuộc tổ chức khác.
+
+File `api/database/venues/venue-<id>.json` sinh từ layout web bằng
+`pnpm --dir web venues:export`; test `venue-data.test.ts` bắt lệch giữa layout
+và file.
 
 ### 5.2 Tài khoản
 
-- `auth:bootstrap --organization-id 2 --venue-id 2 --role-code OWNER` tạo
+- `auth:bootstrap --organization-id 11 --venue-id 11 --role-code OWNER` tạo
   SuperAdmin cho cơ sở mới. Cần cho phép bootstrap **gắn user đã có** (chủ
   quán) vào tổ chức mới thay vì báo trùng username — thêm cờ
   `--existing-user` (vẫn hỏi xác nhận, không hỏi mật khẩu).
@@ -107,8 +118,8 @@ Id cố định 2 và 3 để env và file layout tham chiếu rõ ràng.
   - `web/src/domain/venue-layout/types.ts` — `VenueLayout` gồm khung (W×H),
     `WALL_BOUNDS`, `FIXTURES` (BAR, BẾP MỞ, CỬA…), `ZONES`, ghế bar,
     `COMBINATIONS`, `WAITLIST_MARKER`, các hằng số vẽ.
-  - `venue-1.ts` (nội dung hiện tại, **không đổi một con số**), `venue-2.ts`,
-    `venue-3.ts`.
+  - `venue-1.ts` (nội dung hiện tại, **không đổi một con số**), `venue-11.ts`
+    (MID9), `venue-12.ts` (Blank).
   - `index.ts` chọn layout theo `VITE_VENUE_ID`; id không có layout → lỗi khi
     build (fail-fast giống `runtime.ts`).
 - `ZoneCode` thành `string`; mọi chỗ đang giả định A/B/C/BAR đọc từ
@@ -118,13 +129,16 @@ Id cố định 2 và 3 để env và file layout tham chiếu rõ ràng.
   dữ liệu provisioning của cơ sở mới sinh từ **cùng một nguồn** (file dữ liệu
   sơ đồ) để không lệch như sự cố 0020/0021.
 - Mock mode chọn seed theo venue để dev xem được cả 3 sơ đồ
-  (`VITE_VENUE_ID=2 pnpm dev:web`).
+  (`VITE_VENUE_ID=11 pnpm dev:web`).
 - Test hồi quy: snapshot hình học cơ sở 1 phải giữ nguyên trước/sau tái cấu
   trúc; test cho từng layout mới (không bàn chồng nhau, bàn nằm trong khung,
   mọi mã bàn trong layout có trong dữ liệu provisioning và ngược lại).
 
 **Bàn của cơ sở 2 (MID9)** — theo ảnh, B1–B10 là ghế bar sức chứa 1, còn lại sức chứa 4:
-- Quầy BAR (fixture); B1–B10 trước quầy (B10 lệch trái-dưới).
+- Quầy BAR (fixture); B1–B10 trước quầy (B10 lệch trái-dưới). Trong DB mã là
+  `BAR01`…`BAR10`, `seq_no` 1…10 (B1 → BAR01), khu `BAR` — giữ quy ước ghế bar
+  của cơ sở 1 để mọi logic sẵn có (`barSeatCode`, `/^BAR/`, "Ghế Bar N") chạy
+  nguyên. Khu chứa ghế bar luôn có mã `BAR` ở mọi cơ sở.
 - Khu V: V1–V7 (V4–V7 cột trái, V1–V3 hàng dưới).
 - Khu D: D1–D6 hàng dưới giữa. Khu E: E1–E2. Khu G: G1–G3 cột phải.
 - CỬA (fixture) góc dưới phải.
@@ -135,19 +149,34 @@ Id cố định 2 và 3 để env và file layout tham chiếu rõ ràng.
 
 ### 5.4 Triển khai trên VPS
 
-- Mỗi cơ sở: một file env API (`/srv/21gam/api/.env.venue2`, …) với
-  `ORGANIZATION_ID`, `VENUE_ID`, `PORT` (3001, 3002); dùng chung khoá điện
-  thoại và secret DB. Unit systemd dạng template `21gam-api@.service`
-  (giữ `21gam-api.service` của cơ sở 1 nguyên vẹn).
-- Web: build 3 lần với `VITE_VENUE_ID` khác nhau ra
-  `/srv/21gam/web/dist-venue{2,3}`; `publish-web.sh` nhận thư mục đích.
+- Mỗi cơ sở: một file `/etc/21gam/venues/<slug>.env` (`mid9`, `blank`) với
+  `ORGANIZATION_ID`, `VENUE_ID`, `PORT` (3001, 3002), `WEB_ORIGIN` và hai biến
+  build web `VITE_VENUE_ID`, `VITE_API_BASE_URL` — không có secret; khoá điện
+  thoại và secret DB dùng chung từ `/srv/21gam/api/.env`. Unit systemd dạng
+  template `21gam-api@.service` nạp file đó qua `EnvironmentFile` (giữ
+  `21gam-api.service` của cơ sở 1 nguyên vẹn). `WEB_ORIGIN` riêng là bắt buộc:
+  CSRF so header `Origin` với nó.
+- Web: build thêm một lần cho mỗi cơ sở ra `web/.dist-next-<slug>`, publish
+  vào `/srv/21gam/web/dist-<slug>`; `publish-web.sh` nhận `slug`.
 - Nginx: thêm 2 server block từ `21gam.conf.example` (root + proxy cổng riêng,
   SSE không buffer), certbot cho 2 subdomain.
 - `auto-deploy.sh`: cổng kiểm thử và migration **chạy một lần**; sau đó build
   web cho từng cơ sở, khởi động lại từng API, health check từng cổng; một cơ
   sở hỏng thì lùi code cho cả 3 (cùng commit).
 - Backup: database chung nên backup hiện có đã bao gồm cả 3 cơ sở.
-- Cập nhật `docs/deploy.md` mục "Thêm một cơ sở".
+- Cập nhật `docs/deploy.md` mục 13 "Thêm một cơ sở".
+
+### 5.5 Text Zalo theo cơ sở
+
+`venue_settings.export_zone_order` của từng cơ sở quyết định thứ tự khu trong
+bản text "Xuất text": MID9 `V, D, BAR, E, G`; Blank `VIP, B, S, A, DUNG, N`.
+Dòng "-BC (Bàn Chờ +n):" nằm ở khu **đầu tiên** của thứ tự đó. Nhãn khu: A/B/C
+giữ "KHU A/B/C", BAR giữ "QUẦY BAR", khu khác là tên khu viết hoa ("KHU V",
+"VIP", "BÀN ĐỨNG"). Bàn xếp theo mã so sánh tự nhiên (V2 trước V10), ghế bar
+theo số ghế; không gắn "(sofa)". Dòng tiêu đề mang tên cơ sở.
+
+Cơ sở 1 không có khoá này nên giữ nguyên mẫu 21Gam (thứ tự bàn cố định, sofa,
+"21Gam") — không đổi một dòng text nào.
 
 ## 6. Thứ tự làm
 
