@@ -45,3 +45,13 @@ describe("14/12/2026 — một thông báo Hoàn tác của sơ đồ", () => {
     expect(toast.success).toHaveBeenCalledWith("Đã ghép A1 + A2", { id: "floor-undo", duration: 10000 })
   })
 })
+
+describe("review 14/12/2026 — thông báo cùng id không mang theo nội dung cũ", () => {
+  it("ghi đè description và action của thông báo trước", () => {
+    showFloorUndo("Đã ghép A1 + A2")
+    const options = vi.mocked(toast.success).mock.calls[0]![1] as Record<string, unknown>
+    expect(Object.keys(options)).toEqual(expect.arrayContaining(["description", "action"]))
+    expect(options.description).toBeUndefined()
+    expect(options.action).toBeUndefined()
+  })
+})

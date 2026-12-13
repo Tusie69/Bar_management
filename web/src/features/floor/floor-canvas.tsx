@@ -1697,11 +1697,12 @@ function DragLabel({
   return (
     <div
       ref={labelRef}
-      className="pointer-events-none absolute z-30 flex max-w-[calc(100%-16px)] items-center gap-1.5 overflow-hidden rounded-full px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-white shadow-lg"
+      className="pointer-events-none absolute z-30 flex max-w-[calc(100%-16px)] items-center gap-1.5 overflow-hidden rounded-full px-3 py-1.5 text-sm font-semibold whitespace-nowrap shadow-lg"
       style={{
         left: place.left + view.sx,
         top: place.top + view.sy,
         background: vocab?.colorVar ?? "var(--primary)",
+        color: vocab?.fgVar ?? "var(--primary-foreground)",
       }}
       role="status"
       aria-live="polite"

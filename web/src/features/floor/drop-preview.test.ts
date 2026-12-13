@@ -158,3 +158,12 @@ describe("14/12/2026 — nhãn kéo chỉ còn mã bàn", () => {
         }
   })
 })
+
+describe("review 14/12/2026 — chữ trên nhãn đọc được ở cả chế độ sáng và tối", () => {
+  it("mỗi loại nhãn có màu chữ riêng", () => {
+    expect(DROP_VOCAB.move.fgVar).toBe("var(--primary-foreground)")
+    expect(DROP_VOCAB.swap.fgVar).toBe("var(--drop-swap-fg)")
+    expect(DROP_VOCAB.merge.fgVar).toBe("var(--drop-merge-fg)")
+    expect(DROP_VOCAB.blocked.fgVar).toBe("var(--destructive-foreground)")
+  })
+})

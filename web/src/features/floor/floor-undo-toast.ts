@@ -23,6 +23,8 @@ export function showFloorUndo(message: string, opts: { onUndo?: () => void; dura
   toast.success(message, {
     id: FLOOR_UNDO_TOAST_ID,
     duration: opts.durationMs ?? FLOOR_UNDO_MS,
-    ...(opts.onUndo ? { action: { label: "Hoàn tác", onClick: opts.onUndo } } : {}),
+    // sonner gộp vào thông báo cùng id còn đang hiện: ghi đè rõ để không giữ lại dòng phụ / nút cũ.
+    description: undefined,
+    action: opts.onUndo ? { label: "Hoàn tác", onClick: opts.onUndo } : undefined,
   })
 }

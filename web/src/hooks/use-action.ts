@@ -104,7 +104,9 @@ export interface ActionToastOptions {
 }
 
 export function useAction(defaults: { toast?: ActionToastOptions } = {}) {
-  const defaultToast = defaults.toast
+  // Phụ thuộc theo giá trị (không theo object): `useAction({ toast: {...} })` tạo object mới mỗi lần vẽ.
+  const defaultToastId = defaults.toast?.id
+  const defaultToastMs = defaults.toast?.durationMs
   const qc = useQueryClient()
   const [pending, setPending] = useState(false)
   const inFlight = useRef(false)
@@ -114,7 +116,11 @@ export function useAction(defaults: { toast?: ActionToastOptions } = {}) {
       fn: (overrideReason?: string, confirmations?: ActionConfirmations) => Promise<T>,
       opts: { silent?: boolean; toast?: ActionToastOptions } = {},
     ): Promise<T | null> => {
-      const toastOptions = opts.toast ?? defaultToast
+      const toastOptions =
+        opts.toast ??
+        (defaultToastId !== undefined && defaultToastMs !== undefined
+          ? { id: defaultToastId, durationMs: defaultToastMs }
+          : undefined)
       if (inFlight.current) return null
       inFlight.current = true
       setPending(true)
@@ -188,7 +194,7 @@ export function useAction(defaults: { toast?: ActionToastOptions } = {}) {
         }
       }
     },
-    [qc],
+    [qc, defaultToastId, defaultToastMs],
   )
 
   return { run, pending }

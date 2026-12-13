@@ -9,12 +9,12 @@ import type { TableDropPlan } from "./table-drag"
 
 export type DropTone = "idle" | "move" | "swap" | "merge" | "blocked" | "cancel"
 
-export const DROP_VOCAB: Record<Exclude<DropTone, "idle">, { verb: string; icon: LucideIcon; colorVar: string }> = {
-  move: { verb: "Đổi bàn", icon: ArrowRight, colorVar: "var(--primary)" },
-  swap: { verb: "Đổi chỗ", icon: ArrowLeftRight, colorVar: "var(--drop-swap)" },
-  merge: { verb: "Ghép", icon: Plus, colorVar: "var(--drop-merge)" },
-  blocked: { verb: "Không thả được", icon: Ban, colorVar: "var(--destructive)" },
-  cancel: { verb: "Tách / Hủy / Trả bàn", icon: Scissors, colorVar: "var(--destructive)" },
+export const DROP_VOCAB: Record<Exclude<DropTone, "idle">, { verb: string; icon: LucideIcon; colorVar: string; fgVar: string }> = {
+  move: { verb: "Đổi bàn", icon: ArrowRight, colorVar: "var(--primary)", fgVar: "var(--primary-foreground)" },
+  swap: { verb: "Đổi chỗ", icon: ArrowLeftRight, colorVar: "var(--drop-swap)", fgVar: "var(--drop-swap-fg)" },
+  merge: { verb: "Ghép", icon: Plus, colorVar: "var(--drop-merge)", fgVar: "var(--drop-merge-fg)" },
+  blocked: { verb: "Không thả được", icon: Ban, colorVar: "var(--destructive)", fgVar: "var(--destructive-foreground)" },
+  cancel: { verb: "Tách / Hủy / Trả bàn", icon: Scissors, colorVar: "var(--destructive)", fgVar: "var(--destructive-foreground)" },
 }
 
 export interface DropPreview {
