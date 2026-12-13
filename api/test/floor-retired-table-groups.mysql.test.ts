@@ -72,7 +72,7 @@ mysqlDescribe('Sơ đồ khi một bàn trong nhóm bị bỏ khỏi sơ đồ (
   })
 
   it('cụm ghép LAYOUT hai bàn, một bàn RETIRED: không còn là cụm, bàn còn lại là bàn đơn', async () => {
-    await createLayoutGroup(actor, { tableIds: [t2, t3] })
+    await createLayoutGroup(actor, { tableIds: [t2, t3], businessDate })
     await retire(t3)
     const projection = await assertConsistent()
     expect(projection.tables.find((table) => table.tableId === t2)?.groupId).toBeNull()
@@ -80,7 +80,7 @@ mysqlDescribe('Sơ đồ khi một bàn trong nhóm bị bỏ khỏi sơ đồ (
   })
 
   it('cụm ghép LAYOUT ba bàn, một bàn RETIRED: vẫn là cụm của hai bàn còn lại', async () => {
-    const { group } = await createLayoutGroup(actor, { tableIds: [t2, t3, t4] })
+    const { group } = await createLayoutGroup(actor, { tableIds: [t2, t3, t4], businessDate })
     await retire(t4)
     const projection = await assertConsistent()
     expect(projection.groups.find((item) => item.id === group.groupId)?.tableIds).toEqual([t2, t3])
@@ -102,7 +102,7 @@ mysqlDescribe('Sơ đồ khi một bàn trong nhóm bị bỏ khỏi sơ đồ (
   })
   it('Walk-in vào bàn còn lại của cụm có bàn RETIRED: nhận khách được, không báo TABLE_NOT_FOUND', async () => {
     // Hotfix 10/12/2026: Walk-in A6 (cụm A6 + A7, A7 RETIRED) bị báo "Có bàn không tồn tại".
-    await createLayoutGroup(actor, { tableIds: [t2, t3] })
+    await createLayoutGroup(actor, { tableIds: [t2, t3], businessDate })
     await retire(t3)
     const { visitId } = await createWalkIn(actor, {
       guestName: 'Hung', partySize: 5, businessDate, tableIds: [t2], capacityOverrideConfirmed: true,

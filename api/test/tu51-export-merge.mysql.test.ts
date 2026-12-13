@@ -113,14 +113,14 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
   })
 
   it('cụm LAYOUT đang hoạt động: một dòng B3+B4', async () => {
-    await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    await createLayoutGroup(deviceActor, { tableIds: [b3, b4], businessDate })
     await bookingOn([b3, b4], 'Khach cum layout')
 
     expect(tableLabels(await exportText())).toEqual(['B3+B4'])
   })
 
   it('cụm LAYOUT đã tách: hai dòng riêng, dù lịch sử thành viên vẫn còn trong database', async () => {
-    const created = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    const created = await createLayoutGroup(deviceActor, { tableIds: [b3, b4], businessDate })
     const held = await bookingOn([b3, b4], 'Khach tren cum')
     expect(tableLabels(await exportText())).toEqual(['B3+B4'])
 
@@ -138,7 +138,7 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
   })
 
   it('nhiều cụm LAYOUT độc lập không bị trộn vào nhau', async () => {
-    await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    await createLayoutGroup(deviceActor, { tableIds: [b3, b4], businessDate })
     await bookingOn([b3, b4], 'Khach cum mot')
     await bookingOn([tableId], 'Khach ban don')
 
@@ -146,7 +146,7 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
   })
 
   it('cụm LAYOUT ba bàn in thành một dòng duy nhất', async () => {
-    await createLayoutGroup(deviceActor, { tableIds: [b3, b4, b5] })
+    await createLayoutGroup(deviceActor, { tableIds: [b3, b4, b5], businessDate })
     await bookingOn([b3, b4, b5], 'Khach cum ba ban', 10)
 
     const text = await exportText()
@@ -163,7 +163,7 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
    * đúng là chỗ đã hỏng một lần, nên khoá lại trên database thật.
    */
   it('cụm ghép vẫn in nguyên khi khách đã check-in và bàn chuyển sang đang sử dụng', async () => {
-    await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    await createLayoutGroup(deviceActor, { tableIds: [b3, b4], businessDate })
     const held = await bookingOn([b3, b4], 'Khach vao ban')
 
     expect(tableLabels(await exportText())).toEqual(['B3+B4'])
@@ -181,7 +181,7 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
    * Feedback 04/12/2026: "ngày chưa có booking nào thì form vẫn phải thể hiện quan hệ ghép bàn".
    */
   it('ngày chưa có booking nào vẫn in quan hệ ghép của sơ đồ', async () => {
-    await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    await createLayoutGroup(deviceActor, { tableIds: [b3, b4], businessDate })
 
     const text = await exportText()
     expect(text).toContain('-B3+B4:')
@@ -193,7 +193,7 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
 
   /** Feedback 04/12/2026: khách walk-in đang ngồi mà không có booking vẫn phải có dòng. */
   it('khách walk-in không có booking vẫn có dòng, và không vào tổng bàn đặt', async () => {
-    await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    await createLayoutGroup(deviceActor, { tableIds: [b3, b4], businessDate })
     await createWalkIn(deviceActor, {
       guestName: 'Khach vang lai',
       partySize: 5,
@@ -221,7 +221,7 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
   })
 
   it('ghép bàn trên sơ đồ rồi gán booking: text khớp đúng cụm mà sơ đồ đang vẽ', async () => {
-    const cluster = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    const cluster = await createLayoutGroup(deviceActor, { tableIds: [b3, b4], businessDate })
     await bookingOn([b3, b4], 'Khach khop so do')
 
     const [rows] = await databasePool.execute<(RowDataPacket & { total: number })[]>(

@@ -466,7 +466,7 @@ mysqlDescribe('C2 table turn ledger', () => {
   /* ---------------- AC06, AC08, AC09 ---------------- */
 
   it('NA-34 shares staff/count filters between list totals and summary, counting groups once', async () => {
-    const cluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'] })
+    const cluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'], businessDate })
     for (const guests of [7, 8]) {
       const seated = await seatBooking('Group', [b3], guests)
       await closeVisit(actor, { visitId: seated.visitId, expectedVersion: seated.version, mode: 'MANUAL', reason: 'GUEST_LEFT' })
@@ -527,7 +527,7 @@ mysqlDescribe('C2 table turn ledger', () => {
   })
   it('NA-34 keeps separate group identities when snapshot codes are reused', async () => {
     for (let index = 0; index < 2; index++) {
-      const group = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'] })
+      const group = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'], businessDate })
       const seated = await seatBooking('Group history', [b3], 6)
       await closeVisit(actor, { visitId: seated.visitId, expectedVersion: seated.version, mode: 'MANUAL', reason: 'GUEST_LEFT' })
       await dissolveLayoutGroup(deviceActor, { groupId: group.group.groupId })
@@ -581,7 +581,7 @@ mysqlDescribe('C2 table turn ledger', () => {
     })
   })
   it('AC06 a cluster of B3+B4+B5 earns one turn, not three', async () => {
-    const cluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4', 'B5'] })
+    const cluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4', 'B5'], businessDate })
     const seated = await seatBooking('Đoàn 12 khách', [b3], 12)
     await closeVisit(actor, {
       visitId: seated.visitId, expectedVersion: seated.version, mode: 'MANUAL', reason: 'GUEST_LEFT',
@@ -604,7 +604,7 @@ mysqlDescribe('C2 table turn ledger', () => {
   })
 
   it('AC09 Close Visit leaves the layout cluster standing, and the next party is turn 2', async () => {
-    const cluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'] })
+    const cluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'], businessDate })
     const first = await seatBooking('Đoàn 1', [b3], 8)
     await closeVisit(actor, {
       visitId: first.visitId, expectedVersion: first.version, mode: 'MANUAL', reason: 'GUEST_LEFT',
@@ -631,7 +631,7 @@ mysqlDescribe('C2 table turn ledger', () => {
   })
 
   it('AC08 a split leaves the old turns on the original cluster', async () => {
-    const cluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'] })
+    const cluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'], businessDate })
     const seated = await seatBooking('Đoàn lịch sử', [b3], 8)
     await closeVisit(actor, {
       visitId: seated.visitId, expectedVersion: seated.version, mode: 'MANUAL', reason: 'GUEST_LEFT',

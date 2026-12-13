@@ -360,12 +360,12 @@ mysqlDescribe('TU-32 — sáu cấp tài khoản', () => {
     })
   })
 
-  describe('5. Lễ tân chỉ nhận 3 số cuối SĐT', () => {
-    it('không có quyền xem SĐT gốc', async () => {
+  describe('5. Lễ tân có quyền xem SĐT gốc (yêu cầu 13/12/2026)', () => {
+    it('được cấp quyền xem SĐT booking và hồ sơ khách', async () => {
       const session = await signIn(find(4))
       expect(session.permissions).toContain('customer.view_masked')
-      expect(session.permissions).not.toContain('booking.phone.reveal')
-      expect(session.permissions).not.toContain('customer.phone.reveal')
+      expect(session.permissions).toContain('booking.phone.reveal')
+      expect(session.permissions).toContain('customer.phone.reveal')
     })
 
     it('danh sách booking không chứa SĐT đầy đủ', async () => {

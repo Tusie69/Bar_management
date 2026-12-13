@@ -112,7 +112,7 @@ mysqlDescribe('TU-38 turn statistics', () => {
   /* ---------------- AC01, AC02, AC03 ---------------- */
 
   it('AC01/AC02/AC03 returns every scope for one day, totals, and both averages', async () => {
-    const cluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'] })
+    const cluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'], businessDate })
     await serve('Cluster 1', [b3], 6)
     await serve('Cluster 2', [b3], 4)
     await serve('Single', [b5], 3)
@@ -159,7 +159,8 @@ mysqlDescribe('TU-38 turn statistics', () => {
   /* ---------------- AC04 ---------------- */
 
   it('AC04 totals each month separately and counts a cluster once per party', async () => {
-    await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'] })
+    const octoberCluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'], businessDate: '2030-10-24' })
+    const novemberCluster = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'], businessDate: '2030-11-01' })
     await serve('Oct cluster', [b3], 5, '2030-10-24')
     await serve('Oct single', [b5], 2, '2030-10-31')
     await serve('Nov cluster', [b3], 7, '2030-11-01')
@@ -170,8 +171,15 @@ mysqlDescribe('TU-38 turn statistics', () => {
       { month: '2030-11', turns: 1, guests: 7 },
     ])
     expect(summary.byMonth.reduce((sum, row) => sum + row.turns, 0)).toBe(summary.completedTotal)
-    // The cluster earned 2 turns across the two months, never 2 per member table.
-    expect(summary.byScope.find((row) => row.scope === 'GROUP')).toMatchObject({ turns: 2, guests: 12 })
+    // Each business date owns its own cluster identity; each one earns one turn.
+    const groupScopes = summary.byScope.filter((row) => row.scope === 'GROUP')
+    expect(groupScopes).toHaveLength(2)
+    expect(groupScopes.find((row) => row.groupId === octoberCluster.group.groupId)).toMatchObject({
+      label: octoberCluster.group.displayCode, turns: 1, guests: 5,
+    })
+    expect(groupScopes.find((row) => row.groupId === novemberCluster.group.groupId)).toMatchObject({
+      label: novemberCluster.group.displayCode, turns: 1, guests: 7,
+    })
   })
 
   /* ---------------- AC05 ---------------- */
