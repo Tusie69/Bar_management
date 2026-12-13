@@ -1366,6 +1366,25 @@ describe("undo check-in (mock)", () => {
     await expectApiError(api.undoCheckIn(paid.visitId!, paid.version), "CHECKIN_UNDO_HAS_BILL")
   })
 
+  it("review 14/12/2026: a check-in undone by mistake is not a visit, guests or a table turn", async () => {
+    api.setSession(owner)
+    const before = await api.getReport({ from: bd, to: bd, zone: "ALL" })
+    api.setSession(receptionist)
+    const { claim } = await checkedInAt("C4")
+    await api.undoCheckIn(claim.visitId!, claim.version)
+    api.setSession(owner)
+    const after = await api.getReport({ from: bd, to: bd, zone: "ALL" })
+    expect([after.visits, after.guests, after.tableTurns]).toEqual([before.visits, before.guests, before.tableTurns])
+    const turns = await api.getTableTurns({ from: bd, to: bd, includeUncounted: true, pageSize: 500 })
+    expect(turns.turns.filter((t) => t.visitId === claim.visitId).every((t) => !t.counted)).toBe(true)
+  })
+
+  it("review 14/12/2026: same error code as the API for a visit already closed", async () => {
+    const { claim } = await checkedInAt("C4")
+    await api.undoCheckIn(claim.visitId!, claim.version)
+    await expectApiError(api.undoCheckIn(claim.visitId!, claim.version), "VISIT_ALREADY_CLOSED")
+  })
+
   it("refuses a walk-in", async () => {
     const catalog = await api.getCatalog()
     const tableIds = [catalog.tables.find((t) => t.code === "C5")!.id]

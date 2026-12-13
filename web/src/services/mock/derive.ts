@@ -1149,7 +1149,13 @@ export function report(db: MockDb, q: ReportQuery): ReportResult {
     return !!t && zoneCodeOf(db, t) === q.zone
   }
   const usage = [...db.allocations.values()].filter(
-    (a) => a.kind === "USAGE" && a.visitId && inRange(a.businessDate) && tableInZone(a.tableId),
+    (a) =>
+      a.kind === "USAGE" &&
+      a.visitId &&
+      // Như API (report.repository): lượt khách mở nhầm không tính vào báo cáo.
+      db.visits.get(a.visitId)?.endReason !== "ENTRY_ERROR" &&
+      inRange(a.businessDate) &&
+      tableInZone(a.tableId),
   )
   const visitIds = new Set(usage.map((a) => a.visitId!))
   const visits = [...visitIds].map((id) => db.visits.get(id)!).filter(Boolean)

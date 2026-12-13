@@ -3136,20 +3136,21 @@ export class MockGamApi implements GamApi, DemoControls {
     return this.runSerializedMutation("m", () => {
       this.require("visit.checkin")
       const v = this.visit(visitId)
-      this.checkVersion("visits", v, version, "Lượt ghé")
-      if (v.endedAt) this.fail("Lượt ghé đã kết thúc.", "INVALID_STATE")
-      const r = [...this.db.reservations.values()].find((row) => row.visitId === v.id && row.status === "CHECKED_IN")
       const reject = (code: string, message: string): never => {
         throw new ApiError(409, code, message)
       }
+      // Cùng thứ tự và mã lỗi với API (undoBookingCheckIn).
+      if (v.endedAt) reject("VISIT_ALREADY_CLOSED", "Lượt khách đã kết thúc trước đó.")
+      this.checkVersion("visits", v, version, "Lượt ghé")
+      const r = [...this.db.reservations.values()].find((row) => row.visitId === v.id && row.status === "CHECKED_IN")
       if (v.origin !== "RESERVATION" || !r) return reject("CHECKIN_UNDO_NOT_BOOKING", "Lượt khách này không đến từ đặt bàn.")
       if (v.paidMarkedAt) return reject("CHECKIN_UNDO_HAS_BILL", "Bàn đã có hoá đơn, không hủy check-in được.")
       if (!r.checkedInAt || this.now.getTime() - r.checkedInAt.getTime() > 15 * MS.MIN)
         return reject("CHECKIN_UNDO_EXPIRED", "Đã check-in quá 15 phút, không hủy được.")
       if (r.businessDate !== businessDateOf(this.now))
-        this.fail(`Booking thuộc ngày ${r.businessDate}, không phải ca hiện tại.`, "INVALID_STATE")
+        reject("BOOKING_BUSINESS_DATE_NOT_CURRENT", "Chỉ được check-in booking thuộc ngày nghiệp vụ hiện tại.")
       const hold = [...this.db.holds.values()].find((h) => h.reservationId === r.id && h.convertedVisitId === v.id)
-      if (!hold) this.fail("Không tìm thấy chỗ giữ cũ của đặt bàn.", "INVALID_STATE")
+      if (!hold) return reject("CHECKIN_UNDO_NO_HOLD", "Không tìm thấy chỗ giữ cũ của đặt bàn.")
       const previous = [...this.db.allocations.values()].find(
         (a) => a.holdId === hold.id && a.releaseReason === "CONVERTED_TO_USAGE",
       )
