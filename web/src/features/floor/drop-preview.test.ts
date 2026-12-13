@@ -1,13 +1,25 @@
 import { describe, expect, it } from "vitest"
 import type { ClaimView } from "@/domain/models"
-import { DROP_VOCAB, joinCodes, previewTableDrop, shortName, type DropTone } from "./drop-preview"
+import { DROP_VOCAB, joinCodes, previewTableDrop, type DropTone } from "./drop-preview"
 import { resolveTableDrop, type DropPermissions, type TableDropPlan } from "./table-drag"
 import type { FloorModel } from "./use-floor-model"
 
 const claim = (over: Partial<ClaimView>): ClaimView =>
   ({ kind: "reservation", tableIds: [], partySize: 2, version: 1, displayName: "Khách", ...over }) as ClaimView
 
-const LABELS: Record<number, string> = { 2: "A2", 3: "B3", 4: "B4", 5: "B5", 6: "B6", 7: "B7", 8: "B8", 11: "A1", 12: "A2b", 13: "A3", 14: "A4" }
+const LABELS: Record<number, string> = {
+  2: "A2",
+  3: "B3",
+  4: "B4",
+  5: "B5",
+  6: "B6",
+  7: "B7",
+  8: "B8",
+  11: "A1",
+  12: "A2b",
+  13: "A3",
+  14: "A4",
+}
 
 /**
  * B7 + B8 booking 1 (Lan, nhóm), B4 booking 2 (Nguyễn Văn An Khang), A2 khách đang ngồi (Minh), B3 trống,
@@ -18,7 +30,13 @@ function model(): FloorModel {
   const an = claim({ reservationId: 2, tableIds: [4], displayName: "Nguyễn Văn An Khang" })
   const minh = claim({ kind: "visit", visitId: 9, tableIds: [2], displayName: "Minh" })
   const hold = claim({ kind: "waitlist_hold", waitlistEntryId: 3, tableIds: [6], displayName: "Chờ" })
-  const claims = new Map<number, ClaimView>([[7, lan], [8, lan], [4, an], [2, minh], [6, hold]])
+  const claims = new Map<number, ClaimView>([
+    [7, lan],
+    [8, lan],
+    [4, an],
+    [2, minh],
+    [6, hold],
+  ])
   const ids = [2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14]
   return {
     states: new Map(ids.map((id) => [id, { tableId: id, claim: claims.get(id) ?? null }])),
@@ -37,59 +55,49 @@ function model(): FloorModel {
 
 const ALL: DropPermissions = { canMoveVisit: true, canAssign: true, canCombine: true, canGroup: true }
 
-function preview(fromId: number, toId: number | null, opts: { pending?: number[]; perms?: DropPermissions; hide?: boolean } = {}) {
+function preview(fromId: number, toId: number | null, opts: { pending?: number[]; perms?: DropPermissions } = {}) {
   const m = model()
   const plan = toId === null ? null : resolveTableDrop(m, fromId, toId, opts.pending ?? [], opts.perms ?? ALL)
   return previewTableDrop(plan, {
     fromIds: m.states.get(fromId)?.claim?.tableIds ?? [fromId],
+    overId: toId,
     label: m.label,
-    nameOf: (c) => (opts.hide ? null : c.displayName),
     groupOf: (id) => m.floor!.groups.find((g) => g.tableIds.includes(id))?.tableIds ?? [id],
     idleGroup: fromId === 11,
   })
 }
 
-describe("14/12/2026 — nhãn kéo nói đúng việc sẽ làm", () => {
+/** Góp ý 14/12/2026: nhãn chỉ nói bàn nào sang bàn nào; loại thao tác do biểu tượng + màu nói. */
+describe("14/12/2026 — nhãn kéo chỉ còn mã bàn", () => {
   it("đổi bàn sang bàn trống", () => {
-    expect(preview(2, 3)).toEqual({ tone: "move", text: "Đổi bàn A2 → B3" })
-    expect(preview(7, 3)).toEqual({ tone: "move", text: "Đổi bàn B7 + B8 → B3" })
+    expect(preview(2, 3)).toEqual({ tone: "move", text: "A2 → B3" })
+    expect(preview(7, 3)).toEqual({ tone: "move", text: "B7 + B8 → B3" })
   })
 
-  it("đổi chỗ hai bên, có tên (cắt 14 ký tự); ẩn tên thì không có tên", () => {
-    expect(preview(7, 4)).toEqual({ tone: "swap", text: "Đổi chỗ B7 + B8 ↔ B4 · Lan ↔ Nguyễn Văn An …" })
-    expect(preview(2, 4)).toEqual({ tone: "swap", text: "Đổi chỗ A2 ↔ B4 · Minh ↔ Nguyễn Văn An …" })
-    expect(preview(2, 4, { hide: true })).toEqual({ tone: "swap", text: "Đổi chỗ A2 ↔ B4" })
+  it("đổi chỗ hai bên, không có tên khách", () => {
+    expect(preview(7, 4)).toEqual({ tone: "swap", text: "B7 + B8 ↔ B4" })
+    expect(preview(2, 4)).toEqual({ tone: "swap", text: "A2 ↔ B4" })
   })
 
   it("ghép bàn trống, gộp hai cụm, thêm bàn cho khách", () => {
-    expect(preview(3, 5)).toEqual({ tone: "merge", text: "Ghép B3 + B5" })
-    expect(preview(11, 13)).toEqual({ tone: "merge", text: "Gộp cụm A1 + A2b với A3 + A4" })
-    expect(preview(3, 2)).toEqual({ tone: "merge", text: "Thêm B3 cho Minh (A2)" })
-    expect(preview(3, 2, { hide: true })).toEqual({ tone: "merge", text: "Thêm B3 cho A2" })
+    expect(preview(3, 5)).toEqual({ tone: "merge", text: "B3 + B5" })
+    expect(preview(11, 13)).toEqual({ tone: "merge", text: "A1 + A2b + A3 + A4" })
+    expect(preview(3, 2)).toEqual({ tone: "merge", text: "B3 + A2" })
   })
 
-  it("bị chặn: lý do từ đúng hàm quyết định", () => {
-    expect(preview(2, 6)).toEqual({ tone: "blocked", text: "Không thả được · B6 đang giữ từ Bàn chờ. Đổi bàn trong chi tiết bàn." })
-    expect(preview(2, 3, { pending: [3] })).toEqual({ tone: "blocked", text: "Không thả được · B3 đang chờ check-in." })
-    expect(preview(2, 4, { perms: { ...ALL, canAssign: false } })).toEqual({
-      tone: "blocked",
-      text: "Không thả được · Chưa có quyền đổi chỗ khách đang ngồi.",
-    })
-    expect(preview(3, 2, { perms: { ...ALL, canCombine: false } })).toEqual({
-      tone: "blocked",
-      text: "Không thả được · Chưa có quyền ghép bàn cho khách.",
-    })
+  it("bị chặn: vẫn chỉ mã bàn (lý do báo khi thả)", () => {
+    expect(preview(2, 6)).toEqual({ tone: "blocked", text: "A2 → B6" })
+    expect(preview(2, 3, { pending: [3] })).toEqual({ tone: "blocked", text: "A2 → B3" })
+    expect(preview(2, 4, { perms: { ...ALL, canAssign: false } })).toEqual({ tone: "blocked", text: "A2 → B4" })
   })
 
   it("chưa chọn bàn đích hoặc thả lên chính mình", () => {
-    expect(preview(2, null)).toEqual({ tone: "idle", text: "Kéo A2 sang bàn khác" })
-    expect(preview(11, null)).toEqual({ tone: "idle", text: "Thả ra chỗ trống để tách A1" })
-    expect(preview(7, 8)).toEqual({ tone: "idle", text: "Kéo B7 + B8 sang bàn khác" })
+    expect(preview(2, null)).toEqual({ tone: "idle", text: "A2 → ?" })
+    expect(preview(11, null)).toEqual({ tone: "idle", text: "Tách A1" })
+    expect(preview(7, 8)).toEqual({ tone: "idle", text: "B7 + B8 → ?" })
   })
 
-  it("rút gọn tên và danh sách bàn", () => {
-    expect(shortName("Lan")).toBe("Lan")
-    expect(shortName("Nguyễn Văn An Khang")).toBe("Nguyễn Văn An …")
+  it("danh sách bàn dài gộp lại", () => {
     expect(joinCodes(["A1", "A2"])).toBe("A1 + A2")
     expect(joinCodes(["A1", "A2", "A3", "A4"])).toBe("A1 + A2 + 2 bàn")
   })
@@ -112,7 +120,12 @@ describe("14/12/2026 — nhãn kéo nói đúng việc sẽ làm", () => {
       combine: "merge",
     }
     const ids = [2, 3, 4, 5, 6, 7, 8, 11, 13]
-    const perms: DropPermissions[] = [ALL, { ...ALL, canAssign: false }, { ...ALL, canCombine: false }, { ...ALL, canMoveVisit: false }]
+    const perms: DropPermissions[] = [
+      ALL,
+      { ...ALL, canAssign: false },
+      { ...ALL, canCombine: false },
+      { ...ALL, canMoveVisit: false },
+    ]
     for (const p of perms)
       for (const from of ids)
         for (const to of ids) {

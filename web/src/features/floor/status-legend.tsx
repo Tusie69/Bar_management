@@ -101,7 +101,7 @@ export function GestureGuide() {
               ? "lên bàn có khách/đặt khác: hai bên đổi chỗ"
               : tone === "merge"
                 ? "bàn trống vào bàn trống, cụm, hoặc thêm bàn cho khách"
-                : "nhãn nói lý do, thả xuống không có gì đổi"}
+                : "thả xuống không có gì đổi, lý do hiện ngay"}
         </span>
       </li>
     )
@@ -128,7 +128,9 @@ export function GestureGuide() {
       {row(
         "Nhấn giữ rồi kéo",
         <>
-          <p className="mb-1.5 text-muted-foreground">Nhãn trên ngón tay nói trước việc sẽ làm:</p>
+          <p className="mb-1.5 text-muted-foreground">
+            Nhãn trên ngón tay ghi bàn nào sang bàn nào; màu cho biết việc sẽ làm:
+          </p>
           <ul className="space-y-1.5">{drop}</ul>
         </>,
       )}

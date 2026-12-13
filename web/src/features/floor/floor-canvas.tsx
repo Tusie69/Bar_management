@@ -191,11 +191,8 @@ export interface TableDragHandlers {
   canStart: (tableId: number) => boolean
   /** Thả `fromTableId` lên `toTableId` (khác bàn đang kéo). */
   onDrop: (fromTableId: number, toTableId: number) => void
-  /**
-   * 14/12/2026: nhãn + màu khi kéo — đúng việc `onDrop` sẽ làm. `overTableId` null = chưa ở trên bàn nào.
-   * `hideNames`: sơ đồ đang ẩn tên khách thì nhãn cũng không có tên.
-   */
-  previewDrop: (fromTableId: number, overTableId: number | null, hideNames: boolean) => DropPreview
+  /** 14/12/2026: nhãn + màu khi kéo — đúng việc `onDrop` sẽ làm. `overTableId` null = chưa ở trên bàn nào. */
+  previewDrop: (fromTableId: number, overTableId: number | null) => DropPreview
   /** 13/12/2026: thả vào chỗ trống trên sơ đồ (không trúng bàn nào). */
   onDropOutside?: (fromTableId: number) => void
   /**
@@ -497,7 +494,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
     ? null
     : dragUi.overCancel
       ? { tone: cancelInfo?.armed ? "cancel" : "blocked", text: cancelInfo?.hint ?? "Thả để huỷ" }
-      : (tableDrag?.previewDrop(dragUi.fromId, dragUi.overId, hideGuestNames) ?? null)
+      : (tableDrag?.previewDrop(dragUi.fromId, dragUi.overId) ?? null)
   useEffect(
     () => () => {
       if (dragHold.current) clearTimeout(dragHold.current.timer)

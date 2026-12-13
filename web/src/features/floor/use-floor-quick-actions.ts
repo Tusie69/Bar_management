@@ -79,14 +79,14 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   const perms = { canMoveVisit, canAssign, canCombine, canGroup }
 
   /** 14/12/2026: nhãn/màu khi kéo — đúng quyết định `onDrop` sẽ làm. `overId` null = chưa ở trên bàn nào. */
-  const previewDrop = (fromId: number, overId: number | null, hideNames: boolean): DropPreview => {
+  const previewDrop = (fromId: number, overId: number | null): DropPreview => {
     const m = latest.current
     const plan = overId === null ? null : resolveTableDrop(m, fromId, overId, useUi.getState().pendingCheckInTables, perms)
     const group = m.floor?.groups.find((g) => g.tableIds.includes(fromId))
     return previewTableDrop(plan, {
       fromIds: m.states.get(fromId)?.claim?.tableIds ?? [fromId],
+      overId,
       label: m.label,
-      nameOf: (c) => (hideNames ? null : c.displayName),
       groupOf: (id) => m.floor?.groups.find((g) => g.tableIds.includes(id))?.tableIds ?? [id],
       idleGroup:
         !m.states.get(fromId)?.claim &&
