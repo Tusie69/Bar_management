@@ -360,6 +360,7 @@ beforeEach(() => {
         })
       if (path === "/operations/undo" || path === "/operations/redo")
         return json({ operationId: 82, changeSeq: 9, summary: "Đã áp dụng.", undoable: true })
+      if (/^\/visits\/\d+\/undo-check-in$/.test(path)) return json({ booking: { ...booking, version: 9 } })
       if (path.startsWith("/visits/"))
         return json({ visit: { id: 31, version: 6 }, group: { id: 1, symbolNo: 1, tableIds: [1, 2] } })
       if (path.startsWith("/tables/")) return json({ table: { id: 1, version: 5 } })
@@ -937,6 +938,20 @@ describe("canonical contract writes", () => {
       code: "TABLE_CONFLICT",
     })
     expect(writes()).toEqual([])
+  })
+})
+
+describe("undo check-in HTTP contract", () => {
+  it("posts the visit version and returns the booking to check in again", async () => {
+    const result = await api.undoCheckIn(31, 5)
+    expect(writes()).toEqual([{ method: "POST", path: "/visits/31/undo-check-in", body: { version: 5 } }])
+    expect(result).toMatchObject({
+      reservationId: booking.id,
+      reservationVersion: 9,
+      partySize: booking.partySize,
+      undoable: false,
+      summary: "Hủy check-in",
+    })
   })
 })
 

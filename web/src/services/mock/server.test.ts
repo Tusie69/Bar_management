@@ -1313,3 +1313,64 @@ describe("MockGamApi", () => {
     expect(sumGuests).toBe(r.guests)
   })
 })
+
+describe("undo check-in (mock)", () => {
+  let api: MockGamApi
+  let bd: string
+
+  beforeEach(() => {
+    clock.resetToScenario()
+    api = new MockGamApi()
+    api.setSession(receptionist)
+    bd = businessDateOf(clock.now())
+  })
+
+  async function checkedInAt(code: string) {
+    const catalog = await api.getCatalog()
+    const tableId = catalog.tables.find((t) => t.code === code)!.id
+    const created = await api.createReservation({
+      tableIds: [tableId],
+      contactName: "Undo guest",
+      partySize: 3,
+      expectedAt: atBusinessTime(bd, "23:00"),
+      sourceCode: "HOTLINE",
+    })
+    const reservation = (await api.listReservations({ businessDate: bd })).find((r) => r.id === created.reservationId)!
+    await api.checkIn({ reservationId: reservation.id, version: reservation.version, guestCount: 3 })
+    const claim = (await api.getFloorState(clock.now())).tables.find((t) => t.tableId === tableId)!.claim!
+    return { tableId, reservationId: reservation.id, claim }
+  }
+
+  it("returns the table to the booking and lets it check in again", async () => {
+    const { tableId, reservationId, claim } = await checkedInAt("C4")
+    const result = await api.undoCheckIn(claim.visitId!, claim.version)
+    expect(result).toMatchObject({ reservationId, partySize: 3, undoable: false })
+    const after = (await api.getFloorState(clock.now())).tables.find((t) => t.tableId === tableId)!.claim!
+    expect(after).toMatchObject({ kind: "reservation", reservationId, visitId: null })
+    await api.checkIn({ reservationId, version: result.reservationVersion, guestCount: result.partySize })
+    expect((await api.getFloorState(clock.now())).tables.find((t) => t.tableId === tableId)!.claim!.kind).toBe("visit")
+  })
+
+  it("refuses after 15 minutes", async () => {
+    const { claim } = await checkedInAt("C4")
+    clock.advance(16)
+    await expectApiError(api.undoCheckIn(claim.visitId!, claim.version), "CHECKIN_UNDO_EXPIRED")
+  })
+
+  it("refuses a paid visit", async () => {
+    const { tableId, claim } = await checkedInAt("C4")
+    api.setSession(owner)
+    await api.markPaid(claim.visitId!, claim.version)
+    const paid = (await api.getFloorState(clock.now())).tables.find((t) => t.tableId === tableId)!.claim!
+    api.setSession(receptionist)
+    await expectApiError(api.undoCheckIn(paid.visitId!, paid.version), "CHECKIN_UNDO_HAS_BILL")
+  })
+
+  it("refuses a walk-in", async () => {
+    const catalog = await api.getCatalog()
+    const tableIds = [catalog.tables.find((t) => t.code === "C5")!.id]
+    const seated = await api.seatWalkIn({ tableIds, guestCount: 2, contactName: "Walk" })
+    const claim = (await api.getFloorState(clock.now())).tables.find((t) => t.tableId === tableIds[0])!.claim!
+    await expectApiError(api.undoCheckIn(seated.visitId, claim.version), "CHECKIN_UNDO_NOT_BOOKING")
+  })
+})

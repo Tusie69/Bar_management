@@ -173,6 +173,12 @@ export interface WalkInInput {
   idempotencyKey?: string
 }
 
+export interface UndoCheckInResult extends MutationResult {
+  reservationId: number
+  reservationVersion: number
+  partySize: number
+}
+
 export interface CheckInInput {
   reservationId: number
   version: number
@@ -732,6 +738,11 @@ export interface GamApi {
   /** Bỏ riêng các bàn này khỏi cụm trống, cụm còn lại giữ ký hiệu (còn dưới 2 bàn thì giải tán). */
   removeTableGroupMembers(input: RemoveTableGroupMembersInput): Promise<MutationResult>
   endVisit(visitId: number, version: number): Promise<MutationResult>
+  /**
+   * 14/12/2026: hủy check-in nhầm — lượt khách (đến từ booking, chưa gọi món, ≤ 15 phút) bị bỏ, booking về
+   * Đã đặt trên đúng các bàn đang ngồi. Trả id/phiên bản/số khách của booking để Hoàn tác check-in lại.
+   */
+  undoCheckIn(visitId: number, version: number): Promise<UndoCheckInResult>
   markPaid(visitId: number, version: number): Promise<MutationResult>
   setTableStatus(
     tableId: number,

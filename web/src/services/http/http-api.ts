@@ -552,6 +552,16 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       const closed = await visits.close(id, version)
       return { ...result("Trả bàn"), operationId: closed.operationId, undoable: closed.undoable }
     },
+    undoCheckIn: async (id, version) => {
+      const booking = await visits.undoCheckIn(id, version)
+      return {
+        ...result("Hủy check-in"),
+        undoable: false,
+        reservationId: booking.id,
+        reservationVersion: booking.version,
+        partySize: booking.partySize,
+      }
+    },
     setTableStatus: async (id, version, patch) => {
       if (!patch.status && patch.isSpare === undefined)
         throw new ApiError(400, "INVALID_TABLE_PATCH", "Chưa chọn thay đổi cho bàn.")

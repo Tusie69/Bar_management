@@ -74,6 +74,7 @@ import {
   type VenueConfigPatch,
   type VenueSettingsUpdate,
   type WaiterVisitTablesInput,
+  type UndoCheckInResult,
   type WalkInInput,
 } from "../contracts"
 import {
@@ -3127,6 +3128,69 @@ export class MockGamApi implements GamApi, DemoControls {
           summary: `Tách nhóm ${this.codes(tables)} · giữ ${this.codes(input.keepTableIds)}${detached.length ? ` · nhả ${this.codes(detached)}` : ""}`,
         }
       })
+    })
+  }
+
+  /** 14/12/2026: hủy check-in nhầm (cùng điều kiện với máy chủ; bản mô phỏng chưa có order/bill nên dựa vào "đã thanh toán"). */
+  async undoCheckIn(visitId: number, version: number): Promise<UndoCheckInResult> {
+    return this.runSerializedMutation("m", () => {
+      this.require("visit.checkin")
+      const v = this.visit(visitId)
+      this.checkVersion("visits", v, version, "Lượt ghé")
+      if (v.endedAt) this.fail("Lượt ghé đã kết thúc.", "INVALID_STATE")
+      const r = [...this.db.reservations.values()].find((row) => row.visitId === v.id && row.status === "CHECKED_IN")
+      const reject = (code: string, message: string): never => {
+        throw new ApiError(409, code, message)
+      }
+      if (v.origin !== "RESERVATION" || !r) return reject("CHECKIN_UNDO_NOT_BOOKING", "Lượt khách này không đến từ đặt bàn.")
+      if (v.paidMarkedAt) return reject("CHECKIN_UNDO_HAS_BILL", "Bàn đã có hoá đơn, không hủy check-in được.")
+      if (!r.checkedInAt || this.now.getTime() - r.checkedInAt.getTime() > 15 * MS.MIN)
+        return reject("CHECKIN_UNDO_EXPIRED", "Đã check-in quá 15 phút, không hủy được.")
+      if (r.businessDate !== businessDateOf(this.now))
+        this.fail(`Booking thuộc ngày ${r.businessDate}, không phải ca hiện tại.`, "INVALID_STATE")
+      const hold = [...this.db.holds.values()].find((h) => h.reservationId === r.id && h.convertedVisitId === v.id)
+      if (!hold) this.fail("Không tìm thấy chỗ giữ cũ của đặt bàn.", "INVALID_STATE")
+      const previous = [...this.db.allocations.values()].find(
+        (a) => a.holdId === hold.id && a.releaseReason === "CONVERTED_TO_USAGE",
+      )
+      const out = this.commit<{ reservationId: number; reservationVersion: number; partySize: number }>(
+        { action: "RESERVATION_CHECKIN_REVERTED", entityType: "reservation", undoable: false },
+        (tx) => {
+          const usage = activeAllocations(this.db).filter((a) => a.visitId === v.id && a.kind === "USAGE")
+          usage.forEach((a) => this.release(tx, a, "ENTRY_ERROR"))
+          const visitRow = tx.edit("visits", v.id)
+          visitRow.endedAt = this.now
+          visitRow.endedByUserId = this.session.id
+          visitRow.endReason = "ENTRY_ERROR"
+          const h = tx.edit("holds", hold.id)
+          h.status = "ACTIVE"
+          h.convertedAt = null
+          h.convertedVisitId = null
+          usage.forEach((a) =>
+            this.newAllocation(tx, {
+              tableId: a.tableId,
+              kind: "HOLD",
+              holdId: hold.id,
+              groupId: a.groupId,
+              startsAt: previous?.startsAt ?? this.now,
+              bd: r.businessDate,
+              holdStart: hold.startsAt,
+              sessionNo: a.sessionNo,
+            }),
+          )
+          const row = tx.edit("reservations", r.id)
+          row.status = "BOOKED"
+          row.visitId = null
+          row.checkedInAt = null
+          row.checkedInByUserId = null
+          return {
+            entityId: r.id,
+            summary: "Hủy check-in",
+            extra: { reservationId: r.id, reservationVersion: row.version, partySize: r.partySize },
+          }
+        },
+      )
+      return { ...out, reservationVersion: this.res(r.id).version }
     })
   }
 

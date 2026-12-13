@@ -41,6 +41,15 @@ export class HttpVisitApi {
       : { operationId: null, undoable: false }
   }
 
+  /** 14/12/2026: hủy check-in; máy chủ trả booking đã về Đã đặt. */
+  async undoCheckIn(id: number, version: number): Promise<{ id: number; version: number; partySize: number }> {
+    const body = await this.client.post<{ booking: { id: number; version: number; partySize: number } }>(
+      `/visits/${id}/undo-check-in`,
+      { version },
+    )
+    return { id: body.booking.id, version: body.booking.version, partySize: body.booking.partySize }
+  }
+
   async move(
     id: number,
     version: number,
