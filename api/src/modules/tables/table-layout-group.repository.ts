@@ -96,6 +96,11 @@ export interface AddLayoutGroupMembersInput {
   tableCodes?: string[]
   /** Explicit go-ahead to pull a spare table into the cluster. */
   spareOverrideConfirmed?: boolean
+  /**
+   * 13/12/2026 — gộp hai cụm đã ghép: bàn thêm vào đang thuộc cụm khác thì cụm đó giải tán và mọi bàn
+   * của nó vào cụm này, trong cùng giao dịch. Phải lấy TRỌN cụm kia; lấy một phần vẫn bị từ chối.
+   */
+  absorbGroups?: boolean
   /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
   now?: Date
 }
@@ -685,6 +690,67 @@ export async function createLayoutGroup(
   }
 }
 
+/**
+ * 13/12/2026 — gộp cụm: giải tán các cụm LAYOUT khác đang chứa bàn thêm vào, để bàn của chúng vào cụm
+ * đích. Chỉ khi lấy TRỌN cụm đó và cụm đó không còn lượt giữ hay khách nào, kể cả booking ngày khác:
+ * lượt giữ ấy trỏ tới mã cụm, giải tán sẽ làm nó mồ côi. Lấy một phần cụm thì bỏ qua, để
+ * `assertNotGroupedElsewhere` từ chối như trước. Không ghi nhật ký riêng: thao tác thêm bàn ghi chung.
+ */
+async function absorbWholeGroups(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  targetGroupId: number,
+  additions: number[],
+): Promise<{ groupId: number; groupCode: string; tableIds: number[] }[]> {
+  const placeholders = additions.map(() => '?').join(',')
+  const [owners] = await connection.execute<(RowDataPacket & { group_id: number })[]>(
+    `SELECT DISTINCT m.group_id
+     FROM table_group_members AS m
+     JOIN table_groups AS g ON g.organization_id = m.organization_id AND g.venue_id = m.venue_id AND g.id = m.group_id
+     WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL AND g.origin = 'LAYOUT'
+       AND g.dissolved_at IS NULL AND m.group_id <> ? AND m.table_id IN (${placeholders})
+     ORDER BY m.group_id`,
+    [actor.organizationId, actor.venueId, targetGroupId, ...additions],
+  )
+  const absorbed: { groupId: number; groupCode: string; tableIds: number[] }[] = []
+  for (const owner of owners) {
+    const groupId = Number(owner.group_id)
+    const group = await loadGroup(connection, actor, groupId, true)
+    const members = await activeMembers(connection, actor, groupId, true)
+    const memberIds = members.map((row) => Number(row.table_id))
+    if (!memberIds.every((id) => additions.includes(id))) continue
+    const [inUse] = await connection.execute<(RowDataPacket & { id: number })[]>(
+      `SELECT id FROM table_allocations
+       WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND released_at IS NULL LIMIT 1`,
+      [actor.organizationId, actor.venueId, groupId],
+    )
+    if (inUse.length) {
+      throw new AppError(
+        409,
+        'TABLE_GROUP_IN_USE',
+        `Cụm ${layoutGroupCode(groupId)} đang có khách hoặc đang giữ cho booking. Nhả bàn hoặc đổi bàn trước khi gộp.`,
+      )
+    }
+    await connection.execute(
+      `UPDATE table_group_members
+       SET left_at = UTC_TIMESTAMP(3), left_by_user_id = ?, left_reason = 'GROUP_MERGED'
+       WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND left_at IS NULL`,
+      [actor.userId, actor.organizationId, actor.venueId, groupId],
+    )
+    const [dissolved] = await connection.execute<ResultSetHeader>(
+      `UPDATE table_groups
+       SET dissolved_at = UTC_TIMESTAMP(3), dissolved_by_user_id = ?, version = version + 1
+       WHERE organization_id = ? AND venue_id = ? AND id = ? AND dissolved_at IS NULL AND version = ?`,
+      [actor.userId, actor.organizationId, actor.venueId, groupId, Number(group.version)],
+    )
+    if (dissolved.affectedRows !== 1) {
+      throw new AppError(409, 'TABLE_GROUP_CONFLICT', 'Cụm bàn vừa được thay đổi trên máy khác.')
+    }
+    absorbed.push({ groupId, groupCode: layoutGroupCode(groupId), tableIds: memberIds })
+  }
+  return absorbed
+}
+
 export async function addLayoutGroupMembers(
   actor: AuthenticatedActor,
   input: AddLayoutGroupMembersInput,
@@ -720,6 +786,9 @@ export async function addLayoutGroupMembers(
     const tables = await lockLayoutTables(connection, actor, combined, input.spareOverrideConfirmed)
     assertZonePolicy(tables)
     await assertAdjacency(connection, actor, combined)
+    const absorbedGroups = input.absorbGroups
+      ? await absorbWholeGroups(connection, actor, input.groupId, additions)
+      : []
     await assertNotGroupedElsewhere(connection, actor, additions, null)
     await assertSingleClaim(connection, actor, combined, await todayBusinessDate(connection, actor, input.now))
 
@@ -760,6 +829,7 @@ export async function addLayoutGroupMembers(
           totalCapacity: view.totalCapacity,
           spareTableCodes: tables.filter((table) => Boolean(table.is_spare)).map((table) => table.code),
           spareOverrideConfirmed: Boolean(input.spareOverrideConfirmed),
+          ...(absorbedGroups.length ? { absorbedGroups } : {}),
         }])],
     )
 
@@ -767,7 +837,9 @@ export async function addLayoutGroupMembers(
     return {
       operationId: logged.insertId,
       changeSeq: Number(changeSeq),
-      summary: `Đã thêm bàn vào cụm ${view.displayCode}; cụm nay có ${view.totalCapacity} chỗ.`,
+      summary: absorbedGroups.length
+        ? `Đã gộp ${absorbedGroups.map((group) => group.groupCode).join(', ')} vào cụm ${view.displayCode}; cụm nay có ${view.totalCapacity} chỗ.`
+        : `Đã thêm bàn vào cụm ${view.displayCode}; cụm nay có ${view.totalCapacity} chỗ.`,
       undoable: false,
       group: view,
     }

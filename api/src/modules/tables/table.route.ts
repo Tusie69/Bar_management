@@ -238,6 +238,16 @@ function parseSpareOverride(body: Record<string, unknown>): { spareOverrideConfi
   return { spareOverrideConfirmed: value }
 }
 
+/** 13/12/2026: gộp hai cụm đã ghép (xem `AddLayoutGroupMembersInput.absorbGroups`). */
+function parseAbsorbGroups(body: Record<string, unknown>): { absorbGroups?: boolean } {
+  const value = body.absorbGroups
+  if (value === undefined || value === null) return {}
+  if (typeof value !== 'boolean') {
+    throw new AppError(400, 'INVALID_ABSORB_GROUPS', 'absorbGroups phải là true hoặc false.')
+  }
+  return { absorbGroups: value }
+}
+
 function parseGroupVersion(value: unknown): number {
   const version = Number(value)
   if (!Number.isSafeInteger(version) || version < 1) {
@@ -353,6 +363,7 @@ tableRouter.post(
         version: parseGroupVersion(body.version),
         ...parseTableSelection(body),
         ...parseSpareOverride(body),
+        ...parseAbsorbGroups(body),
       },
       idempotencyTransaction(response),
     )

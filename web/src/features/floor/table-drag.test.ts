@@ -4,6 +4,7 @@ import type { ClaimView } from "@/domain/models"
 import { tableDragLabel } from "./floor-canvas"
 import {
   canDragTable,
+  dragSourceKey,
   draggableClaim,
   dropTargetPending,
   moveHighlightPlan,
@@ -263,5 +264,25 @@ describe("13/12/2026 — kéo bàn của cụm trống ra chỗ trống để t�
     expect(tableDragLabel({ fromId: 20, overId: null }, model().states, tables, groups)).toBe(
       "Thả ra chỗ trống để tách Bar 20",
     )
+  })
+})
+
+describe("13/12/2026 — dữ liệu đổi giữa lúc nhấn giữ và lúc thả", () => {
+  it("bàn nguồn được chốt theo người đang ngồi/booking và phiên bản lúc bắt đầu kéo", () => {
+    expect(dragSourceKey(model(), 4)).toBe("reservation:1@1")
+    expect(dragSourceKey(model(), 2)).toBe("visit:9@1")
+    expect(dragSourceKey(model(), 5)).toBe("free")
+    expect(dragSourceKey(model(), 99)).toBeNull()
+  })
+
+  it("booking vừa chuyển đi (bàn nguồn thành trống) hoặc vừa đổi phiên bản: khoá khác, lượt kéo bị huỷ", () => {
+    const before = dragSourceKey(model(), 4)
+    const moved = model()
+    moved.states.set(4, { tableId: 4, claim: null } as never)
+    moved.freeIds.add(4)
+    expect(dragSourceKey(moved, 4)).not.toBe(before)
+    const bumped = model()
+    bumped.states.set(4, { tableId: 4, claim: claim({ reservationId: 1, tableIds: [4], version: 2 }) } as never)
+    expect(dragSourceKey(bumped, 4)).not.toBe(before)
   })
 })

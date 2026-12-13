@@ -58,6 +58,31 @@ export function swapSide(claim: ClaimView): { kind: "VISIT" | "RESERVATION"; id:
 const sameClaim = (a: ClaimView, b: ClaimView) =>
   a.visitId ? a.visitId === b.visitId : !b.visitId && a.reservationId === b.reservationId
 
+/**
+ * 13/12/2026 — sửa lỗi "kéo đổi chỗ liên tục thì một booking giữ cả hai cụm".
+ *
+ * Lúc nhấn giữ, bàn nguồn có thể vẫn hiện booking cũ vì dữ liệu chưa tải lại; trong lúc kéo dữ liệu
+ * mới về và bàn nguồn đã trống. Tính lại theo dữ liệu mới thì "kéo booking" thành "kéo bàn trống thả
+ * lên bàn có khách" = ghép thêm bàn — đúng thứ Lễ tân không hề định làm.
+ *
+ * Khoá này chốt bàn nguồn lúc bắt đầu kéo: ai đang ở đó và phiên bản nào. Lúc thả mà khoá khác thì
+ * huỷ lượt kéo. `null` = bàn không có trên sơ đồ.
+ */
+export function dragSourceKey(model: Pick<FloorModel, "states" | "freeIds">, tableId: number): string | null {
+  const state = model.states.get(tableId)
+  if (!state) return null
+  const claim = state.claim
+  if (!claim) return model.freeIds.has(tableId) ? "free" : "busy"
+  const who = claim.visitId
+    ? `visit:${claim.visitId}`
+    : claim.reservationId
+      ? `reservation:${claim.reservationId}`
+      : claim.waitlistEntryId
+        ? `waitlist:${claim.waitlistEntryId}`
+        : "claim"
+  return `${who}@${claim.version}`
+}
+
 const membersOf = (model: DropModel, id: number) => (model.floor ? layoutMembers(model as FloorModel, id) : [id])
 
 export function planTableDrop(model: DropModel, fromId: number, toId: number): TableDropPlan {

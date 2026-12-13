@@ -433,6 +433,8 @@ export interface AddTableGroupMembersInput {
   version: number
   tableIds: number[]
   spareOverrideConfirmed?: boolean
+  /** 13/12/2026: bàn thêm vào là TRỌN một cụm trống khác: cụm đó giải tán, bàn của nó vào cụm này. */
+  absorbGroups?: boolean
   idempotencyKey?: string
 }
 

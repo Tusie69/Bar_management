@@ -2693,7 +2693,12 @@ export class MockGamApi implements GamApi, DemoControls {
     return activeAllocations(this.db).filter((a) => a.kind === "USAGE" || a.businessDate === today)
   }
 
-  private assertGroupTables(ids: number[], ownGroupId?: number, spareOverrideConfirmed?: boolean) {
+  private assertGroupTables(
+    ids: number[],
+    ownGroupId?: number,
+    spareOverrideConfirmed?: boolean,
+    absorbedGroupIds: number[] = [],
+  ) {
     const reject = (code: string, conflictingTableIds?: number[]): never => {
       const details = conflictingTableIds ? { conflictingTableIds } : {}
       throw new ApiError(
@@ -2728,7 +2733,11 @@ export class MockGamApi implements GamApi, DemoControls {
     // Như máy chủ: "đã thuộc cụm khác" chỉ tính cụm mặt bằng lễ tân dựng, không tính nhóm bàn của booking.
     const live = this.layoutBlockingClaims()
     const grouped = [...this.db.groups.values()].some(
-      (g) => !g.dissolvedAt && g.id !== ownGroupId && g.layoutTableIds?.some((id) => ids.includes(id)),
+      (g) =>
+        !g.dissolvedAt &&
+        g.id !== ownGroupId &&
+        !absorbedGroupIds.includes(g.id) &&
+        g.layoutTableIds?.some((id) => ids.includes(id)),
     )
     if (grouped) reject("TABLE_ALREADY_GROUPED")
     const claims = live.filter((a) => ids.includes(a.tableId))
@@ -2771,8 +2780,26 @@ export class MockGamApi implements GamApi, DemoControls {
         .filter((a) => a.groupId === group.id)
         .map((a) => a.tableId)
     const ids = [...members, ...input.tableIds]
-    const claims = this.assertGroupTables(ids, group.id, input.spareOverrideConfirmed)
+    // 13/12/2026 — như máy chủ: gộp cụm chỉ khi lấy TRỌN cụm kia; lấy một phần vẫn "đã thuộc cụm khác".
+    const absorbed = input.absorbGroups
+      ? [...this.db.groups.values()].filter(
+          (g) =>
+            !g.dissolvedAt &&
+            g.id !== group.id &&
+            g.layoutTableIds?.length &&
+            g.layoutTableIds.every((id) => input.tableIds.includes(id)),
+        )
+      : []
+    const claims = this.assertGroupTables(
+      ids,
+      group.id,
+      input.spareOverrideConfirmed,
+      absorbed.map((g) => g.id),
+    )
     return this.commit({ action: "TABLES_COMBINED", entityType: "table_group", undoable: true }, (tx) => {
+      absorbed.forEach((g) => {
+        tx.edit("groups", g.id).dissolvedAt = this.now
+      })
       tx.edit("groups", group.id).layoutTableIds = ids
       claims.forEach((a) => {
         if (a.groupId !== group.id) tx.edit("allocations", a.id).groupId = group.id

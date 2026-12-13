@@ -519,10 +519,15 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     addTableGroupMembers: async (input) => {
       await post(
         `/tables/groups/${input.groupId}/members`,
-        { version: input.version, tableIds: input.tableIds, ...spareConfirmation(input) },
+        {
+          version: input.version,
+          tableIds: input.tableIds,
+          ...spareConfirmation(input),
+          ...(input.absorbGroups ? { absorbGroups: true } : {}),
+        },
         input.idempotencyKey,
       )
-      return result("Đã thêm bàn vào nhóm.")
+      return result(input.absorbGroups ? "Đã gộp hai cụm bàn." : "Đã thêm bàn vào nhóm.")
     },
     removeTableGroupMembers: (input) =>
       post<MutationResult>(

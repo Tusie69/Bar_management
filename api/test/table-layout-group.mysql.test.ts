@@ -224,6 +224,85 @@ mysqlDescribe('C1 layout table groups', () => {
     expect((await groupRow(created.group.groupId))?.dissolvedAt).toBeNull()
   })
 
+  describe('13/12/2026: gộp hai cụm đã ghép thành một cụm', () => {
+    const b6 = 9839
+    beforeEach(async () => {
+      await databasePool.execute(
+        `INSERT INTO dining_tables
+          (id, organization_id, venue_id, zone_id, code, display_name, kind, capacity, is_spare, pos_x, pos_y)
+         VALUES (?, ?, ?, ?, 'B6', 'B6', 'TABLE', 4, 0, 60, 20)`,
+        [b6, actor.organizationId, actor.venueId, tableId],
+      )
+    })
+
+    it('cụm được thả lên giữ mã cụm, cụm kia giải tán trong cùng giao dịch', async () => {
+      const target = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+      const absorbed = await createLayoutGroup(deviceActor, { tableIds: [b5, b6] })
+      const before = await venueChangeSeq()
+      const merged = await addLayoutGroupMembers(deviceActor, {
+        groupId: target.group.groupId,
+        version: target.group.version,
+        tableIds: [b5, b6],
+        absorbGroups: true,
+      })
+      expect(merged.group.groupId).toBe(target.group.groupId)
+      expect(merged.group.tableIds).toEqual([b3, b4, b5, b6])
+      expect(merged.group.totalCapacity).toBe(16)
+      expect(await activeMemberTableIds(absorbed.group.groupId)).toEqual([])
+      expect((await groupRow(absorbed.group.groupId))?.dissolvedAt).not.toBeNull()
+      const [left] = await databasePool.execute<(RowDataPacket & { left_reason: string })[]>(
+        'SELECT left_reason FROM table_group_members WHERE group_id = ? ORDER BY table_id',
+        [absorbed.group.groupId],
+      )
+      expect(left.map((row) => row.left_reason)).toEqual(['GROUP_MERGED', 'GROUP_MERGED'])
+      const audit = await auditChanges('TABLE_GROUP_MEMBERS_ADDED')
+      expect(audit.absorbedGroups).toEqual([
+        { groupId: absorbed.group.groupId, groupCode: absorbed.group.groupCode, tableIds: [b5, b6] },
+      ])
+      expect(await venueChangeSeq()).toBe(before + 1n)
+    })
+
+    it('không có tuỳ chọn gộp, hoặc chỉ lấy một phần cụm kia: vẫn từ chối như cũ', async () => {
+      const target = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+      const other = await createLayoutGroup(deviceActor, { tableIds: [b5, b6] })
+      await expect(addLayoutGroupMembers(deviceActor, {
+        groupId: target.group.groupId, version: target.group.version, tableIds: [b5, b6],
+      })).rejects.toMatchObject({ code: 'TABLE_ALREADY_GROUPED', status: 409 })
+      await expect(addLayoutGroupMembers(deviceActor, {
+        groupId: target.group.groupId, version: target.group.version, tableIds: [b5], absorbGroups: true,
+      })).rejects.toMatchObject({ code: 'TABLE_ALREADY_GROUPED', status: 409 })
+      expect(await activeMemberTableIds(other.group.groupId)).toEqual([b5, b6])
+      expect(await activeMemberTableIds(target.group.groupId)).toEqual([b3, b4])
+    })
+
+    it('cụm kia đang có khách: không gộp, không cụm nào bị đổi', async () => {
+      const target = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+      const other = await createLayoutGroup(deviceActor, { tableIds: [b5, b6] })
+      await createWalkIn(actor, { guestName: 'Khách B5', partySize: 4, businessDate, tableIds: [b5] })
+      await expect(addLayoutGroupMembers(deviceActor, {
+        groupId: target.group.groupId, version: target.group.version, tableIds: [b5, b6], absorbGroups: true,
+      })).rejects.toMatchObject({ status: 409 })
+      expect(await activeMemberTableIds(other.group.groupId)).toEqual([b5, b6])
+      expect((await groupRow(other.group.groupId))?.dissolvedAt).toBeNull()
+    })
+
+    it('route nhận absorbGroups', async () => {
+      const target = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+      await createLayoutGroup(deviceActor, { tableIds: [b5, b6] })
+      const receptionist = await login()
+      const path = `/api/v1/tables/groups/${target.group.groupId}/members`
+      const invalid = await receptionist.agent.post(path)
+        .set('Origin', env.webOrigin).set('X-CSRF-Token', receptionist.csrfToken)
+        .send({ version: target.group.version, tableIds: [b5, b6], absorbGroups: 'yes' })
+      expect(invalid.status).toBe(400)
+      const response = await receptionist.agent.post(path)
+        .set('Origin', env.webOrigin).set('X-CSRF-Token', receptionist.csrfToken)
+        .send({ version: target.group.version, tableIds: [b5, b6], absorbGroups: true })
+      expect(response.status).toBe(200)
+      expect(response.body).toMatchObject({ group: { tableIds: [b3, b4, b5, b6] } })
+    })
+  })
+
   it('AC06 refuses an add at a stale version and leaves the cluster untouched', async () => {
     const created = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
     await expect(addLayoutGroupMembers(deviceActor, {

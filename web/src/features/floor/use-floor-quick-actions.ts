@@ -20,9 +20,10 @@ import { useCan } from "@/state/session"
 import { useUi } from "@/state/ui"
 import { CHECK_IN_DELAY_MS, deferredCheckIns } from "./deferred-check-in"
 import { groupCode, startLayoutMerge } from "./layout-merge"
-import { mergeIdleTables } from "./layout-merge-run"
+import { absorbedGroups, mergeIdleTables, mergeTargetGroup } from "./layout-merge-run"
 import {
   canDragTable,
+  dragSourceKey,
   dropTargetPending,
   planDropOutside,
   planTableDrop,
@@ -45,7 +46,7 @@ export interface FloorQuickActionsOptions {
 }
 
 export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsOptions) {
-  const { run } = useAction()
+  const { run, pending } = useAction()
   const qc = useQueryClient()
   const canMoveVisit = useCan("visit.move")
   const canAssign = useCan("table.assign")
@@ -57,6 +58,11 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   useEffect(() => {
     latest.current = model
   }, [model])
+  // Canvas có thể giữ hàm thả của lần vẽ trước: đọc trạng thái "đang lưu" qua ref, không qua closure.
+  const saving = useRef(pending)
+  useEffect(() => {
+    saving.current = pending
+  }, [pending])
 
   const codes = (ids: readonly number[]) => ids.map((id) => model.label(id)).join(" + ")
 
@@ -140,17 +146,39 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     void run(() => api.dissolveTableGroup({ groupId: group.id, version: group.version! }))
   }
 
+  // Bàn nguồn lúc bắt đầu kéo (xem `dragSourceKey`).
+  const dragStart = useRef<{ tableId: number; key: string | null } | null>(null)
+
+  /**
+   * Thả được không: thao tác trước đã lưu xong và sơ đồ đã tải lại, và bàn nguồn còn đúng như lúc
+   * bắt đầu kéo. Không thì báo và huỷ lượt kéo, không gửi gì lên máy chủ.
+   */
+  const sourceUnchanged = (fromId: number): boolean => {
+    const start = dragStart.current
+    dragStart.current = null
+    if (saving.current) {
+      toast.info("Đang lưu thao tác trước. Đợi một chút rồi kéo lại.")
+      return false
+    }
+    if (!start || start.tableId !== fromId) return true
+    if (dragSourceKey(latest.current, fromId) === start.key) return true
+    toast.info(`${model.label(fromId)} vừa thay đổi trong lúc kéo. Kiểm tra lại sơ đồ rồi kéo lại.`)
+    return false
+  }
+
   const canStart = (tableId: number): boolean => {
     if (useUi.getState().pendingCheckInTables.includes(tableId)) return false
     const kind = canDragTable(model, tableId)
-    if (kind === "free") return canGroup
-    if (kind !== "claim") return false
     const claim = model.states.get(tableId)?.claim
-    return claim?.visitId ? canMoveVisit : canAssign
+    const allowed = kind === "free" ? canGroup : kind === "claim" ? (claim?.visitId ? canMoveVisit : canAssign) : false
+    dragStart.current = allowed ? { tableId, key: dragSourceKey(model, tableId) } : null
+    return allowed
   }
 
   const onDrop = (fromId: number, toId: number) => {
+    if (!sourceUnchanged(fromId)) return
     // Bàn đang chờ gửi check-in: đổi chỗ lên đó sẽ làm check-in gửi đi với phiên bản cũ và bị từ chối.
+    const model = latest.current
     if (dropTargetPending(model, toId, useUi.getState().pendingCheckInTables)) {
       toast.info(`${model.label(toId)} đang chờ check-in. Đợi vài giây rồi kéo lại.`)
       return
@@ -251,12 +279,19 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
       }
       case "merge": {
         const { tableIds } = plan
-        // Thêm bàn vào cụm sẵn có: Hoàn tác chỉ bỏ các bàn vừa thêm, cụm cũ giữ nguyên.
-        const existing = model.floor?.groups.find(
-          (g) => g.version !== undefined && g.tableIds.some((id) => tableIds.includes(id)),
-        )
-        void run((_o, c) => mergeIdleTables(latest.current, tableIds, c), { silent: true }).then((r) => {
+        // Thêm bàn vào cụm của bàn được thả lên: Hoàn tác chỉ bỏ các bàn vừa thêm, cụm cũ giữ nguyên.
+        // Gộp hai cụm: Hoàn tác bỏ bàn ra rồi ghép lại cụm kia (cụm kia nhận ký hiệu mới).
+        const existing = mergeTargetGroup(model, tableIds, toId)
+        const absorbed = absorbedGroups(model, tableIds, existing)
+        void run((_o, c) => mergeIdleTables(latest.current, tableIds, c, toId), { silent: true }).then((r) => {
           if (!r) return
+          if (existing && absorbed.length) {
+            toast.success(`Đã gộp ${codes(tableIds)} thành một cụm`, {
+              duration: UNDO_TOAST_MS,
+              action: { label: "Hoàn tác", onClick: () => unmerge(existing.id, absorbed.map((g) => g.tableIds)) },
+            })
+            return
+          }
           if (existing) {
             const added = tableIds.filter((id) => !existing.tableIds.includes(id))
             toast.success(`Đã ghép ${codes(tableIds)}`, {
@@ -336,8 +371,25 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     void run(() => api.removeTableGroupMembers({ groupId, version: group.version!, tableIds: ids }))
   }
 
+  /** Hoàn tác gộp hai cụm: bỏ bàn của cụm kia ra khỏi cụm đích, rồi ghép chúng lại thành cụm riêng. */
+  const unmerge = (groupId: number, parts: number[][]) => {
+    const group = latest.current.floor?.groups.find((g) => g.id === groupId)
+    const ids = parts.flat().filter((id) => group?.tableIds.includes(id))
+    if (!group || group.version === undefined || !ids.length) {
+      toast.error("Không hoàn tác được: cụm bàn đã thay đổi.")
+      return
+    }
+    void run(async () => {
+      let result = await api.removeTableGroupMembers({ groupId, version: group.version!, tableIds: ids })
+      for (const part of parts) if (part.length >= 2) result = await api.createTableGroup({ tableIds: part })
+      return result
+    })
+  }
+
   /** 13/12/2026: kéo bàn của cụm trống ra chỗ trống là tách riêng bàn đó khỏi cụm. Hoàn tác ghép lại. */
   const onDropOutside = (fromId: number) => {
+    if (!sourceUnchanged(fromId)) return
+    const model = latest.current
     const plan = planDropOutside(model, fromId)
     if (plan.kind === "none") return
     const group = model.floor?.groups.find((g) => g.id === plan.groupId)
