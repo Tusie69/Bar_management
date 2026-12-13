@@ -65,6 +65,7 @@ import {
   type CreateReservationInput,
   type GamApi,
   type MoveInput,
+  type SeatedSwapSide,
   type RecordContactInput,
   type ReservationQuery,
   type SeatWaitlistInput,
@@ -2067,6 +2068,61 @@ export class MockGamApi implements GamApi, DemoControls {
         place(a, holdA!.id, idsB)
         place(b, holdB!.id, idsA)
         return { entityId: a.id, summary: `Đổi chỗ ${this.codes(idsA)} ↔ ${this.codes(idsB)}` }
+      })
+    })
+  }
+
+  /**
+   * 13/12/2026: khách đang ngồi đổi chỗ với booking hoặc khách khác (giống POST /bookings/swap-seated).
+   * Bản mô phỏng không tính cảnh báo chỉ định / sát giờ: máy chủ thật mới hỏi xác nhận.
+   */
+  async swapSeatedTables(first: SeatedSwapSide, second: SeatedSwapSide) {
+    return this.runSerializedMutation("m", () => {
+      this.require("visit.move")
+      if (first.kind === "RESERVATION" || second.kind === "RESERVATION") this.require("table.assign")
+      if (first.kind === second.kind && first.id === second.id)
+        this.fail("Chọn hai bàn khác nhau để đổi chỗ.", "VALIDATION_FAILED")
+      if (first.kind === "RESERVATION" && second.kind === "RESERVATION")
+        this.fail("Hai booking đổi chỗ qua swapReservationTables.", "VALIDATION_FAILED")
+      const side = (s: SeatedSwapSide) => {
+        const claim = s.kind === "VISIT" ? { visitId: s.id } : { reservationId: s.id }
+        const { allocs, entity, at } = this.claimAllocations(claim)
+        const current = (this.db[entity.col] as Map<number, { id: number; version: number; status?: string }>).get(
+          entity.id,
+        )!
+        this.checkVersion(entity.col, current, s.version, s.kind === "VISIT" ? "Lượt khách" : "Booking")
+        if (s.kind === "RESERVATION" && current.status !== "BOOKED")
+          this.fail("Chỉ đặt bàn đang chờ mới được đổi bàn.", "INVALID_STATE")
+        if (!allocs.length) this.fail("Cả hai bên phải đang có bàn mới đổi chỗ được.", "INVALID_STATE")
+        return { s, entity, allocs, at, ids: allocs.map((x) => x.tableId).sort((l, r) => l - r) }
+      }
+      const a = side(first)
+      const b = side(second)
+      if (a.allocs[0].businessDate !== b.allocs[0].businessDate)
+        this.fail("Chỉ đổi chỗ giữa hai bên cùng ngày.", "VALIDATION_FAILED")
+      return this.commit({ action: "TABLES_SWAPPED", entityType: "visit", undoable: false }, (tx) => {
+        ;[...a.allocs, ...b.allocs].forEach((x) => this.release(tx, x, "MOVED"))
+        // Cụm đi theo bàn: bên này nhận nguyên mã cụm của bên kia.
+        const place = (from: typeof a, to: typeof a) => {
+          const template = from.allocs[0]
+          to.allocs.forEach((target) =>
+            this.newAllocation(tx, {
+              tableId: target.tableId,
+              kind: template.kind,
+              holdId: template.holdId,
+              visitId: template.visitId,
+              groupId: target.groupId ?? null,
+              startsAt: this.now,
+              bd: template.businessDate,
+              holdStart: from.at,
+              sessionNo: template.sessionNo ?? 1,
+            }),
+          )
+          tx.edit(from.entity.col, from.entity.id)
+        }
+        place(a, b)
+        place(b, a)
+        return { entityId: first.id, summary: `Đổi chỗ ${this.codes(a.ids)} ↔ ${this.codes(b.ids)}` }
       })
     })
   }

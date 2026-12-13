@@ -1304,7 +1304,8 @@ async function writeBookingAssignment(
   uniqueTableIds: number[],
   layoutGroupId: number | null,
   capacityOverrideConfirmed: boolean | undefined,
-  swap?: { withReservationId: number },
+  swap?: { withReservationId?: number; withVisitId?: number },
+  options: { skipSessionTimeCheck?: boolean } = {},
 ): Promise<void> {
   const id = Number(reservation.id)
   const tableRows = uniqueTableIds.length > 1
@@ -1324,10 +1325,13 @@ async function writeBookingAssignment(
   )
   if (conflicts.length)
     throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một hoặc nhiều bàn đã được giữ hoặc đang sử dụng.')
-  await assertSessionTimesDiffer(
-    connection, actor, uniqueTableIds, dateOnly(reservation.business_date),
-    new Date(reservation.expected_at), id,
-  )
+  // Đổi chỗ với khách đang ngồi: trùng giờ chỉ là cảnh báo Lễ tân đã xác nhận, không chặn.
+  if (!options.skipSessionTimeCheck) {
+    await assertSessionTimesDiffer(
+      connection, actor, uniqueTableIds, dateOnly(reservation.business_date),
+      new Date(reservation.expected_at), id,
+    )
+  }
   const [holdResult] = await connection.execute<ResultSetHeader>(
     `INSERT INTO table_holds
       (organization_id, venue_id, hold_kind, reservation_id, starts_at, created_by_user_id)
@@ -1391,7 +1395,8 @@ async function writeBookingAssignment(
         {
           type: 'reservation_table_assignment',
           ...(capacityOverride ? { capacityOverride } : {}),
-          ...(swap ? { swappedWithReservationId: swap.withReservationId } : {}),
+          ...(swap?.withReservationId ? { swappedWithReservationId: swap.withReservationId } : {}),
+          ...(swap?.withVisitId ? { swappedWithVisitId: swap.withVisitId } : {}),
           previousAllocationIds: previousAllocations.map((allocation) => Number(allocation.id)),
           previousTableIds,
           holdId: holdResult.insertId,
@@ -1510,6 +1515,282 @@ export async function swapBookingTables(
     connection.release()
   }
   return { first: await getBookingById(actor, first.id), second: await getBookingById(actor, second.id) }
+}
+
+export type SeatedSwapSide =
+  | { kind: 'VISIT'; id: number; version: number }
+  | { kind: 'RESERVATION'; id: number; version: number }
+
+export interface SeatedSwapSideResult {
+  kind: 'VISIT' | 'RESERVATION'
+  id: number
+  version: number
+  tableCodes: string[]
+}
+
+/** Cảnh báo khi đổi chỗ: không chặn, chỉ bắt Lễ tân xác nhận một lần. */
+export type SeatedSwapWarning = 'DESIGNATED' | 'NEAR_BOOKING'
+
+/** Booking khác trên bàn mới cách giờ hẹn dưới mức này thì cảnh báo. */
+const NEAR_BOOKING_MS = 60 * 60 * 1000
+
+type SeatedAllocation = RowDataPacket & { id: number; table_id: number; group_id: number | null; session_no: number }
+
+interface LockedSwapSide {
+  side: SeatedSwapSide
+  businessDate: string
+  allocations: SeatedAllocation[]
+  tableIds: number[]
+  groupId: number | null
+  reservation?: LockedReservation
+}
+
+async function lockSwapSide(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  side: SeatedSwapSide,
+): Promise<LockedSwapSide> {
+  let businessDate: string
+  let reservation: LockedReservation | undefined
+  let allocations: SeatedAllocation[]
+  if (side.kind === 'RESERVATION') {
+    reservation = await lockReservation(connection, actor, side.id, side.version)
+    if (reservation.status !== 'BOOKED')
+      throw new AppError(409, 'BOOKING_NOT_ASSIGNABLE', 'Chỉ đặt bàn đang chờ mới được đổi bàn.')
+    businessDate = dateOnly(reservation.business_date)
+    const [rows] = await connection.execute<SeatedAllocation[]>(
+      `SELECT a.id, a.table_id, a.group_id, a.session_no FROM table_allocations AS a
+       JOIN table_holds AS h ON h.venue_id = a.venue_id AND h.id = a.hold_id
+       WHERE h.organization_id = ? AND h.venue_id = ? AND h.reservation_id = ?
+         AND h.status = 'ACTIVE' AND a.kind = 'HOLD' AND a.released_at IS NULL
+       ORDER BY a.table_id, a.id FOR UPDATE`,
+      [actor.organizationId, actor.venueId, side.id],
+    )
+    allocations = rows
+  } else {
+    const [visits] = await connection.execute<(RowDataPacket & { business_date: Date | string; ended_at: Date | null; version: number })[]>(
+      `SELECT business_date, ended_at, version FROM visits
+       WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
+      [actor.organizationId, actor.venueId, side.id],
+    )
+    const visit = visits[0]
+    if (!visit) throw new AppError(404, 'VISIT_NOT_FOUND', 'Không tìm thấy lượt khách.')
+    if (visit.ended_at !== null) throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Lượt khách đã kết thúc trước đó.')
+    if (Number(visit.version) !== side.version)
+      throw new AppError(409, 'VERSION_CONFLICT', 'Lượt khách vừa được thay đổi. Vui lòng tải lại.')
+    businessDate = dateOnly(visit.business_date)
+    const [rows] = await connection.execute<SeatedAllocation[]>(
+      `SELECT id, table_id, group_id, session_no FROM table_allocations
+       WHERE organization_id = ? AND venue_id = ? AND visit_id = ? AND kind = 'USAGE' AND released_at IS NULL
+       ORDER BY table_id, id FOR UPDATE`,
+      [actor.organizationId, actor.venueId, side.id],
+    )
+    allocations = rows
+  }
+  if (!allocations.length)
+    throw new AppError(409, 'SWAP_NEEDS_TABLES', 'Cả hai bên phải đang có bàn mới đổi chỗ được.')
+  const groupIds = [...new Set(allocations.map((row) => (row.group_id === null ? null : Number(row.group_id))))]
+  if (groupIds.length > 1) throw new AppError(409, 'GROUP_STATE_INCONSISTENT', 'Một bên đang thuộc nhiều cụm bàn.')
+  return {
+    side,
+    businessDate,
+    allocations,
+    tableIds: allocations.map((row) => Number(row.table_id)),
+    groupId: groupIds[0] ?? null,
+    ...(reservation ? { reservation } : {}),
+  }
+}
+
+/** Booking `reservation` sắp nhận các bàn `tableIds`: cần Lễ tân lưu ý điều gì. */
+async function seatedSwapWarnings(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  reservation: LockedReservation,
+  tableIds: number[],
+): Promise<SeatedSwapWarning[]> {
+  const warnings: SeatedSwapWarning[] = []
+  if (Number(reservation.is_designated)) warnings.push('DESIGNATED')
+  const placeholders = tableIds.map(() => '?').join(',')
+  const [others] = await connection.execute<(RowDataPacket & { expected_at: Date })[]>(
+    `SELECT DISTINCT r.id, r.expected_at FROM table_allocations AS a
+     JOIN table_holds AS h ON h.venue_id = a.venue_id AND h.id = a.hold_id
+     JOIN reservations AS r ON r.id = h.reservation_id
+     WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL AND a.kind = 'HOLD'
+       AND a.business_date = ? AND a.table_id IN (${placeholders})
+       AND r.status = 'BOOKED' AND r.id <> ?`,
+    [actor.organizationId, actor.venueId, dateOnly(reservation.business_date), ...tableIds, Number(reservation.id)],
+  )
+  const expectedAt = new Date(reservation.expected_at).getTime()
+  if (others.some((row) => Math.abs(new Date(row.expected_at).getTime() - expectedAt) < NEAR_BOOKING_MS))
+    warnings.push('NEAR_BOOKING')
+  return warnings
+}
+
+const SWAP_WARNING_TEXT: Record<SeatedSwapWarning, string> = {
+  DESIGNATED: 'khách đã chỉ định bàn này',
+  NEAR_BOOKING: 'bàn mới có booking khác hẹn cách dưới 1 tiếng',
+}
+
+/**
+ * 13/12/2026 (a Tú): khách đã tới quán được ưu tiên. Kéo khách đang ngồi sang bàn của một booking
+ * hôm nay, hoặc sang bàn của khách đang ngồi khác, là hai bên đổi chỗ cho nhau trong MỘT giao dịch.
+ *
+ * - Cụm bàn đứng yên, chỉ người ngồi đổi: bên này nhận nguyên các bàn và mã cụm của bên kia.
+ * - Không hỏi sức chứa (khách có thể ngồi chật, hoặc nhân viên tự ghép thêm bàn).
+ * - Booking phiên sau trên các bàn đó ở lại bàn. Ai nhận bàn thì lấy số phiên còn trống.
+ * - Booking chỉ định bàn, hoặc bàn mới có booking khác sát giờ: chỉ cảnh báo
+ *   (`SWAP_CONFIRMATION_REQUIRED`), xác nhận thì vẫn đổi.
+ * Hai booking đổi cho nhau vẫn đi `swapBookingTables`.
+ */
+export async function swapSeatedTables(
+  actor: AuthenticatedActor,
+  first: SeatedSwapSide,
+  second: SeatedSwapSide,
+  options: { warningsConfirmed?: boolean } = {},
+): Promise<{ first: SeatedSwapSideResult; second: SeatedSwapSideResult }> {
+  if (first.kind === second.kind && first.id === second.id)
+    throw new AppError(400, 'SWAP_SAME_CLAIM', 'Chọn hai bàn khác nhau để đổi chỗ.')
+  if (first.kind === 'RESERVATION' && second.kind === 'RESERVATION')
+    throw new AppError(400, 'SWAP_NEEDS_SEATED_GUEST', 'Hai booking đổi chỗ qua /bookings/swap-tables.')
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    // Khoá theo một thứ tự cố định (booking trước, rồi lượt khách, theo id) để hai Lễ tân đổi chéo
+    // cùng lúc không khoá chết nhau.
+    const ordered = [first, second].sort((left, right) =>
+      left.kind === right.kind ? left.id - right.id : left.kind === 'RESERVATION' ? -1 : 1)
+    const locked = new Map<SeatedSwapSide, LockedSwapSide>()
+    for (const side of ordered) locked.set(side, await lockSwapSide(connection, actor, side))
+    const a = locked.get(first)!
+    const b = locked.get(second)!
+    if (a.businessDate !== b.businessDate)
+      throw new AppError(409, 'SWAP_DIFFERENT_DATE', 'Chỉ đổi chỗ giữa hai bên cùng ngày.')
+    if (a.tableIds.some((tableId) => b.tableIds.includes(tableId)))
+      throw new AppError(409, 'SWAP_SHARED_TABLE', 'Hai bên đang dùng chung bàn, không đổi được.')
+
+    const warnings = [
+      ...(a.reservation ? await seatedSwapWarnings(connection, actor, a.reservation, b.tableIds) : []),
+      ...(b.reservation ? await seatedSwapWarnings(connection, actor, b.reservation, a.tableIds) : []),
+    ]
+    if (warnings.length && !options.warningsConfirmed) {
+      const unique = [...new Set(warnings)]
+      throw new AppError(
+        409,
+        'SWAP_CONFIRMATION_REQUIRED',
+        `Lưu ý: ${unique.map((warning) => SWAP_WARNING_TEXT[warning]).join('; ')}. Vẫn đổi chỗ?`,
+        { warnings: unique },
+      )
+    }
+
+    // Nhả CẢ HAI trước rồi mới ghi. Không giải tán cụm: cụm đi theo bàn, bên kia nhận lại.
+    for (const item of [a, b]) {
+      if (item.side.kind === 'RESERVATION') {
+        await releaseActiveHold(connection, actor, item.side.id, 'MOVED')
+      } else {
+        await connection.execute(
+          `UPDATE table_allocations SET released_at = UTC_TIMESTAMP(3), released_by_user_id = ?, release_reason = 'MOVED'
+           WHERE organization_id = ? AND venue_id = ? AND visit_id = ? AND kind = 'USAGE' AND released_at IS NULL`,
+          [actor.userId, actor.organizationId, actor.venueId, item.side.id],
+        )
+      }
+    }
+
+    const place = async (item: LockedSwapSide, other: LockedSwapSide) => {
+      const partner = other.side.kind === 'VISIT' ? { withVisitId: other.side.id } : { withReservationId: other.side.id }
+      if (item.side.kind === 'VISIT') {
+        const conflicts = await lockOccupancyConflicts(connection, actor, 'USAGE', other.tableIds, item.businessDate)
+        const sessionNo = pickFreeWalkInSession(conflicts)
+        if (sessionNo === null)
+          throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Bàn mới đã có khách đặt cả ba phiên.')
+        const newAllocationIds: number[] = []
+        for (const tableId of other.tableIds) {
+          const [inserted] = await connection.execute<ResultSetHeader>(
+            `INSERT INTO table_allocations
+              (organization_id, venue_id, table_id, kind, session_no, visit_id, group_id,
+               starts_at, business_date, created_by_user_id)
+             VALUES (?, ?, ?, 'USAGE', ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+            [actor.organizationId, actor.venueId, tableId, sessionNo, item.side.id, other.groupId,
+              item.businessDate, actor.userId],
+          )
+          newAllocationIds.push(inserted.insertId)
+        }
+        const [updated] = await connection.execute<ResultSetHeader>(
+          `UPDATE visits SET version = version + 1, updated_at = UTC_TIMESTAMP(3)
+           WHERE organization_id = ? AND venue_id = ? AND id = ? AND ended_at IS NULL AND version = ?`,
+          [actor.organizationId, actor.venueId, item.side.id, item.side.version],
+        )
+        if (updated.affectedRows !== 1)
+          throw new AppError(409, 'VERSION_CONFLICT', 'Lượt khách vừa được thay đổi. Vui lòng tải lại.')
+        const changeSequence = await nextVenueChangeSequence(connection, actor)
+        await connection.execute(
+          `INSERT INTO operation_log
+            (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,
+             auth_session_id, action, entity_type, entity_id, entity_version_before,
+             entity_version_after, changes, reason_code, is_undoable)
+           VALUES (?, ?, ?, 'USER', ?, ?, ?, 'VISIT_TABLES_SWAPPED', 'visit', ?, ?, ?, ?, 'MANUAL', 0)`,
+          [
+            actor.organizationId, actor.venueId, changeSequence, actor.userId, actor.membershipId,
+            actor.authSessionId ?? null, item.side.id, item.side.version, item.side.version + 1,
+            JSON.stringify([{
+              type: 'visit_table_swap',
+              ...(partner.withVisitId ? { swappedWithVisitId: partner.withVisitId } : {}),
+              ...(partner.withReservationId ? { swappedWithReservationId: partner.withReservationId } : {}),
+              previousAllocationIds: item.allocations.map((row) => Number(row.id)),
+              previousTableIds: item.tableIds,
+              newAllocationIds,
+              newTableIds: other.tableIds,
+              groupId: other.groupId,
+              sessionNo,
+            }]),
+          ],
+        )
+        return
+      }
+      const reservation = item.reservation!
+      // Số phiên chỉ là nhãn: trùng với booking khác trên bàn mới thì lấy số còn trống.
+      const conflicts = await lockOccupancyConflicts(connection, actor, 'HOLD', other.tableIds, item.businessDate)
+      const taken = new Set(conflicts.map((conflict) => Number(conflict.session_no)))
+      const current = Number(reservation.session_no) || 1
+      const sessionNo = taken.has(current) ? ([1, 2, 3] as const).find((no) => !taken.has(no)) : current
+      if (sessionNo === undefined)
+        throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Bàn mới đã có khách đặt cả ba phiên.')
+      if (sessionNo !== current) {
+        await connection.execute(
+          'UPDATE reservations SET session_no = ? WHERE organization_id = ? AND venue_id = ? AND id = ?',
+          [sessionNo, actor.organizationId, actor.venueId, item.side.id],
+        )
+        reservation.session_no = sessionNo
+      }
+      await writeBookingAssignment(
+        connection, actor, reservation, item.side.version, item.allocations,
+        other.tableIds, other.groupId, true, partner, { skipSessionTimeCheck: true },
+      )
+    }
+    await place(a, b)
+    await place(b, a)
+    await connection.commit()
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+  const describe = async (side: SeatedSwapSide): Promise<SeatedSwapSideResult> => {
+    if (side.kind === 'RESERVATION') {
+      const booking = await getBookingById(actor, side.id)
+      return { kind: side.kind, id: side.id, version: booking.version, tableCodes: booking.tableCodes }
+    }
+    const [rows] = await databasePool.execute<(RowDataPacket & { code: string; version: number })[]>(
+      `SELECT dt.code, v.version FROM visits AS v
+       JOIN table_allocations AS a ON a.venue_id = v.venue_id AND a.visit_id = v.id
+         AND a.kind = 'USAGE' AND a.released_at IS NULL
+       JOIN dining_tables AS dt ON dt.venue_id = a.venue_id AND dt.id = a.table_id
+       WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ? ORDER BY dt.code`,
+      [actor.organizationId, actor.venueId, side.id],
+    )
+    return { kind: side.kind, id: side.id, version: Number(rows[0]?.version ?? side.version + 1), tableCodes: rows.map((row) => row.code) }
+  }
+  return { first: await describe(first), second: await describe(second) }
 }
 
 export async function mergeBookingTables(

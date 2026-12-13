@@ -40,6 +40,8 @@ describe('các loại thao tác phải ghi vết', () => {
   it.each([
     ['hủy booking', 'RESERVATION_CANCELLED', 'booking_cancel'],
     ['đổi bàn', 'VISIT_TABLES_MOVED', 'table_move'],
+    ['đổi chỗ khách đang ngồi', 'VISIT_TABLES_SWAPPED', 'table_move'],
+    ['đổi chỗ booking', 'RESERVATION_TABLES_SWAPPED', 'table_move'],
     ['ghép bàn', 'VISIT_TABLES_MERGED', 'table_move'],
     ['tách bàn', 'TABLES_SPLIT', 'table_move'],
     ['xem SĐT đầy đủ', 'CUSTOMER_PHONE_REVEAL', 'phone_reveal'],

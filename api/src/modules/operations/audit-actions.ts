@@ -47,6 +47,9 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   WAITLIST_CANCELLED: { type: 'booking_cancel', label: 'Hủy mục chờ' },
 
   VISIT_TABLES_MOVED: { type: 'table_move', label: 'Đổi bàn' },
+  // 13/12/2026: đổi chỗ — mỗi bên một dòng, `changes` ghi bên kia là ai và bàn trước/sau.
+  VISIT_TABLES_SWAPPED: { type: 'table_move', label: 'Đổi chỗ (khách đang ngồi)' },
+  RESERVATION_TABLES_SWAPPED: { type: 'table_move', label: 'Đổi chỗ (booking)' },
   VISIT_TABLES_MERGED: { type: 'table_move', label: 'Ghép bàn' },
   RESERVATION_TABLES_MERGED: { type: 'table_move', label: 'Ghép bàn (booking)' },
   TABLES_SPLIT: { type: 'table_move', label: 'Tách bàn' },

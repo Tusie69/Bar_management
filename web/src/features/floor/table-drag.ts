@@ -19,6 +19,11 @@ export type TableDropPlan =
   | { kind: "move"; claim: ClaimView; target: number[] }
   /** Thả booking đã đặt lên bàn của booking đã đặt khác: chọn sẵn đủ bàn kia để đổi chỗ hai booking. */
   | { kind: "swap"; claim: ClaimView; partner: ClaimView; target: number[] }
+  /**
+   * 13/12/2026: một bên là khách đang ngồi, bên kia là booking hoặc khách đang ngồi khác: hai bên đổi
+   * chỗ. Khách đã tới quán được ưu tiên; cụm bàn đứng yên, chỉ người ngồi đổi.
+   */
+  | { kind: "swapSeated"; claim: ClaimView; partner: ClaimView; target: number[] }
   /** 13/12/2026: kéo bàn trống sang bàn trống: ghép cả nhóm của hai bàn (sắp theo id). */
   | { kind: "merge"; tableIds: number[] }
   /** 13/12/2026: kéo bàn trống thả lên bàn có khách/đã đặt: ghép thêm bàn trống cho khách đó. */
@@ -38,6 +43,20 @@ export function canDragTable(model: Pick<FloorModel, "states" | "freeIds">, tabl
   if (draggableClaim(model, tableId)) return "claim"
   return model.freeIds.has(tableId) ? "free" : null
 }
+
+/**
+ * Bên tham gia đổi chỗ: lượt khách đang ngồi (kể cả khách đến từ booking), hoặc booking đang giữ bàn.
+ * Chỗ giữ từ Bàn chờ không đổi chỗ được bằng kéo thả.
+ */
+export function swapSide(claim: ClaimView): { kind: "VISIT" | "RESERVATION"; id: number; version: number } | null {
+  if (claim.visitId) return { kind: "VISIT", id: claim.visitId, version: claim.version }
+  if (claim.reservationId && !claim.waitlistEntryId && claim.kind !== "waitlist_hold")
+    return { kind: "RESERVATION", id: claim.reservationId, version: claim.version }
+  return null
+}
+
+const sameClaim = (a: ClaimView, b: ClaimView) =>
+  a.visitId ? a.visitId === b.visitId : !b.visitId && a.reservationId === b.reservationId
 
 const membersOf = (model: DropModel, id: number) => (model.floor ? layoutMembers(model as FloorModel, id) : [id])
 
@@ -69,11 +88,12 @@ export function planTableDrop(model: DropModel, fromId: number, toId: number): T
     if (bothBooked && targetClaim.reservationId !== claim.reservationId) {
       return { kind: "swap", claim, partner: targetClaim, target: [...targetClaim.tableIds] }
     }
+    if (swapSide(claim) && swapSide(targetClaim) && (claim.visitId || targetClaim.visitId) && !sameClaim(claim, targetClaim)) {
+      return { kind: "swapSeated", claim, partner: targetClaim, target: [...targetClaim.tableIds] }
+    }
     return {
       kind: "blocked",
-      message: targetClaim.visitId
-        ? `${model.label(toId)} đang có khách. Kéo sang bàn trống.`
-        : `${model.label(toId)} đang giữ cho khách khác. Chỉ đổi chỗ được giữa hai bàn đã đặt.`,
+      message: `${model.label(swapSide(claim) ? toId : fromId)} đang giữ từ Bàn chờ. Đổi bàn trong chi tiết bàn.`,
     }
   }
 

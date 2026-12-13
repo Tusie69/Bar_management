@@ -24,11 +24,18 @@ const CONFIRM_REQUIRED: Record<string, { key: keyof ActionConfirmations; title: 
     title: "Có bàn sơ cua trong cụm",
     confirmLabel: "Vẫn ghép bàn sơ cua",
   },
+  // 13/12/2026: đổi chỗ khách đang ngồi với booking chỉ định bàn / sát giờ: chỉ cảnh báo, không chặn.
+  SWAP_CONFIRMATION_REQUIRED: {
+    key: "swapWarningsConfirmed",
+    title: "Đổi chỗ có lưu ý",
+    confirmLabel: "Vẫn đổi chỗ",
+  },
 }
 
 export interface ActionConfirmations {
   capacityOverrideConfirmed?: boolean
   spareOverrideConfirmed?: boolean
+  swapWarningsConfirmed?: boolean
 }
 
 const CONFLICT_TITLE: Record<string, string> = {

@@ -17,6 +17,7 @@ import {
   createWalkIn,
   mergeBookingTables,
   swapBookingTables,
+  swapSeatedTables,
 } from '../src/modules/bookings/booking.repository.js'
 import { listActiveTableGroups, listTables } from '../src/modules/tables/table.repository.js'
 import { getFloorProjection } from '../src/modules/tables/floor-projection.repository.js'
@@ -264,6 +265,212 @@ mysqlDescribe('booking table assignment MySQL integration', () => {
       actor, { id: second.id, version: secondAssigned.version }, { id: other.id, version: otherAssigned.version },
     )).rejects.toMatchObject({ code: 'SWAP_DIFFERENT_DATE' })
     expect(await activeTableIds(second.id)).toEqual([tableOneId])
+  })
+
+  describe('13/12/2026: đổi chỗ khách đang ngồi với booking hoặc khách đang ngồi khác', () => {
+    const today = '2030-10-24'
+    async function usage(visitId: number) {
+      const [rows] = await databasePool.execute<(RowDataPacket & { table_id: number; group_id: number | null; session_no: number })[]>(
+        `SELECT table_id, group_id, session_no FROM table_allocations
+         WHERE visit_id = ? AND kind = 'USAGE' AND released_at IS NULL ORDER BY table_id`,
+        [visitId],
+      )
+      return rows.map((row) => ({
+        tableId: Number(row.table_id),
+        groupId: row.group_id === null ? null : Number(row.group_id),
+        sessionNo: Number(row.session_no),
+      }))
+    }
+    async function holds(reservationId: number) {
+      const [rows] = await databasePool.execute<(RowDataPacket & { table_id: number; group_id: number | null; session_no: number })[]>(
+        `SELECT a.table_id, a.group_id, a.session_no FROM table_allocations a
+         JOIN table_holds h ON h.id = a.hold_id
+         WHERE h.reservation_id = ? AND h.status = 'ACTIVE' AND a.released_at IS NULL ORDER BY a.table_id`,
+        [reservationId],
+      )
+      return rows.map((row) => ({
+        tableId: Number(row.table_id),
+        groupId: row.group_id === null ? null : Number(row.group_id),
+        sessionNo: Number(row.session_no),
+      }))
+    }
+    async function visitVersion(visitId: number) {
+      const [rows] = await databasePool.execute<(RowDataPacket & { version: number })[]>(
+        'SELECT version FROM visits WHERE id = ?', [visitId],
+      )
+      return Number(rows[0]?.version)
+    }
+
+    it('khách đang ngồi đổi chỗ với booking, giữ nguyên hai cụm, không hỏi sức chứa', async () => {
+      const walkIn = await createWalkIn(actor, {
+        guestName: 'Đoàn đông', partySize: 8, businessDate: today, tableIds: [tableOneId, tableTwoId],
+      })
+      const groupBefore = (await usage(walkIn.visitId))[0]!.groupId
+      expect(groupBefore).not.toBeNull()
+      const created = await createBooking(actor, bookingInput('Booking nhỏ'))
+      const booked = await assignBookingTables(actor, created.id, created.version, [tableB3Id])
+      const version = await visitVersion(walkIn.visitId)
+
+      const swapped = await swapSeatedTables(
+        actor,
+        { kind: 'VISIT', id: walkIn.visitId, version },
+        { kind: 'RESERVATION', id: booked.id, version: booked.version },
+      )
+
+      // 8 khách sang bàn 4 chỗ: không cần xác nhận sức chứa.
+      expect(await usage(walkIn.visitId)).toEqual([{ tableId: tableB3Id, groupId: null, sessionNo: 1 }])
+      // Booking nhận nguyên cụm cũ của đoàn khách, cùng mã cụm.
+      expect((await holds(booked.id)).map((row) => [row.tableId, row.groupId])).toEqual([
+        [tableOneId, groupBefore], [tableTwoId, groupBefore],
+      ])
+      expect(await listActiveTableGroups(actor, today)).toHaveLength(1)
+      expect(swapped.first.tableCodes).toEqual(['B3'])
+      expect(swapped.second.tableCodes).toEqual(['A1', 'A2'])
+      expect(await visitVersion(walkIn.visitId)).toBe(version + 1)
+      expect(swapped.second.version).toBe(booked.version + 1)
+      const [logs] = await databasePool.execute<(RowDataPacket & { action: string; entity_type: string; changes: string })[]>(
+        `SELECT action, entity_type, changes FROM operation_log
+         WHERE action IN ('VISIT_TABLES_SWAPPED', 'RESERVATION_TABLES_SWAPPED') ORDER BY id`,
+      )
+      expect(logs.map((log) => [log.entity_type, log.action])).toEqual([
+        ['visit', 'VISIT_TABLES_SWAPPED'], ['reservation', 'RESERVATION_TABLES_SWAPPED'],
+      ])
+      expect(JSON.stringify(logs[0]?.changes)).toContain(`"swappedWithReservationId":${booked.id}`)
+      expect(JSON.stringify(logs[1]?.changes)).toContain(`"swappedWithVisitId":${walkIn.visitId}`)
+    })
+
+    it('hai khách đang ngồi đổi chỗ cho nhau; đổi thêm lần nữa là về như cũ', async () => {
+      const first = await createWalkIn(actor, { guestName: 'Bàn một', partySize: 2, businessDate: today, tableIds: [tableOneId] })
+      const second = await createWalkIn(actor, { guestName: 'Bàn hai', partySize: 3, businessDate: today, tableIds: [tableC1Id] })
+      const swapped = await swapSeatedTables(
+        actor,
+        { kind: 'VISIT', id: first.visitId, version: await visitVersion(first.visitId) },
+        { kind: 'VISIT', id: second.visitId, version: await visitVersion(second.visitId) },
+      )
+      expect(swapped.first.tableCodes).toEqual(['C1'])
+      expect(swapped.second.tableCodes).toEqual(['A1'])
+      await swapSeatedTables(
+        actor,
+        { kind: 'VISIT', id: first.visitId, version: await visitVersion(first.visitId) },
+        { kind: 'VISIT', id: second.visitId, version: await visitVersion(second.visitId) },
+      )
+      expect((await usage(first.visitId)).map((row) => row.tableId)).toEqual([tableOneId])
+      expect((await usage(second.visitId)).map((row) => row.tableId)).toEqual([tableC1Id])
+    })
+
+    it('booking phiên sau ở lại bàn; khách ngồi nhận phiên còn trống', async () => {
+      const walkIn = await createWalkIn(actor, { guestName: 'Ngồi sớm', partySize: 2, businessDate: today, tableIds: [tableOneId] })
+      const created = await createBooking(actor, bookingInput('Booking B3'))
+      const booked = await assignBookingTables(actor, created.id, created.version, [tableB3Id])
+      // B3 còn một booking phiên 2 lúc 23:30.
+      const later = await createBooking(actor, {
+        ...bookingInput('Phiên sau B3'), expectedAt: '2030-10-24T23:30:00+07:00', sessionNo: 2,
+      })
+      await assignBookingTables(actor, later.id, later.version, [tableB3Id])
+
+      await swapSeatedTables(
+        actor,
+        { kind: 'VISIT', id: walkIn.visitId, version: await visitVersion(walkIn.visitId) },
+        { kind: 'RESERVATION', id: booked.id, version: booked.version },
+      )
+      expect(await usage(walkIn.visitId)).toEqual([{ tableId: tableB3Id, groupId: null, sessionNo: 1 }])
+      expect(await holds(later.id)).toEqual([{ tableId: tableB3Id, groupId: null, sessionNo: 2 }])
+      expect((await holds(booked.id)).map((row) => row.tableId)).toEqual([tableOneId])
+    })
+
+    it('booking đổi sang bàn trùng số phiên thì tự lấy phiên còn trống', async () => {
+      const walkIn = await createWalkIn(actor, { guestName: 'Ngồi A1', partySize: 2, businessDate: today, tableIds: [tableOneId] })
+      // A1 có booking phiên 2 lúc 00:30, booking cần đổi cũng là phiên 2 lúc 21:00.
+      const onA1 = await createBooking(actor, {
+        ...bookingInput('Phiên 2 A1'), expectedAt: '2030-10-25T00:30:00+07:00', sessionNo: 2,
+      })
+      await assignBookingTables(actor, onA1.id, onA1.version, [tableOneId])
+      const created = await createBooking(actor, { ...bookingInput('Phiên 2 B3'), sessionNo: 2 })
+      const booked = await assignBookingTables(actor, created.id, created.version, [tableB3Id])
+
+      await swapSeatedTables(
+        actor,
+        { kind: 'RESERVATION', id: booked.id, version: booked.version },
+        { kind: 'VISIT', id: walkIn.visitId, version: await visitVersion(walkIn.visitId) },
+      )
+      const moved = await holds(booked.id)
+      expect(moved.map((row) => row.tableId)).toEqual([tableOneId])
+      expect(moved[0]!.sessionNo).not.toBe(2)
+      const [rows] = await databasePool.execute<(RowDataPacket & { session_no: number })[]>(
+        'SELECT session_no FROM reservations WHERE id = ?', [booked.id],
+      )
+      expect(Number(rows[0]?.session_no)).toBe(moved[0]!.sessionNo)
+    })
+
+    it('chỉ cảnh báo booking chỉ định hoặc booking khác sát giờ; xác nhận thì vẫn đổi', async () => {
+      const walkIn = await createWalkIn(actor, { guestName: 'Ngồi A1', partySize: 2, businessDate: today, tableIds: [tableOneId] })
+      const near = await createBooking(actor, {
+        ...bookingInput('Sát giờ A1'), expectedAt: '2030-10-24T21:30:00+07:00', sessionNo: 2,
+      })
+      await assignBookingTables(actor, near.id, near.version, [tableOneId])
+      const created = await createBooking(actor, bookingInput('Chỉ định B3'))
+      const booked = await assignBookingTables(actor, created.id, created.version, [tableB3Id])
+      await databasePool.execute('UPDATE reservations SET is_designated = 1 WHERE id = ?', [booked.id])
+      const sides = async () => [
+        { kind: 'VISIT' as const, id: walkIn.visitId, version: await visitVersion(walkIn.visitId) },
+        { kind: 'RESERVATION' as const, id: booked.id, version: booked.version },
+      ] as const
+
+      const [visitSide, reservationSide] = await sides()
+      const refusal = await swapSeatedTables(actor, visitSide, reservationSide).catch((error: unknown) => error)
+      expect(refusal).toMatchObject({ status: 409, code: 'SWAP_CONFIRMATION_REQUIRED' })
+      expect((refusal as { details: { warnings: string[] } }).details.warnings).toEqual(['DESIGNATED', 'NEAR_BOOKING'])
+      expect((await holds(booked.id)).map((row) => row.tableId)).toEqual([tableB3Id])
+
+      await swapSeatedTables(actor, visitSide, reservationSide, { warningsConfirmed: true })
+      expect((await holds(booked.id)).map((row) => row.tableId)).toEqual([tableOneId])
+    })
+
+    it('route POST /bookings/swap-seated: cần đăng nhập, CSRF, và trả cảnh báo cho web xác nhận', async () => {
+      const walkIn = await createWalkIn(actor, { guestName: 'Ngồi A1', partySize: 2, businessDate: today, tableIds: [tableOneId] })
+      const created = await createBooking(actor, bookingInput('Chỉ định B3'))
+      const booked = await assignBookingTables(actor, created.id, created.version, [tableB3Id])
+      await databasePool.execute('UPDATE reservations SET is_designated = 1 WHERE id = ?', [booked.id])
+      const payload = {
+        first: { kind: 'VISIT', id: walkIn.visitId, version: await visitVersion(walkIn.visitId) },
+        second: { kind: 'RESERVATION', id: booked.id, version: booked.version },
+      }
+      expect((await request(app).post('/api/v1/bookings/swap-seated')
+        .set('Origin', env.webOrigin).send(payload)).status).toBe(401)
+      const receptionist = request.agent(app)
+      const auth = JSON.parse((await receptionist.post('/api/v1/auth/login').set('Origin', env.webOrigin).send({
+        username: 'assignment_reception', password, portal: 'receptionist',
+      })).text) as AuthResponse
+      expect((await receptionist.post('/api/v1/bookings/swap-seated')
+        .set('Origin', env.webOrigin).send(payload)).status).toBe(403)
+      const warned = await receptionist.post('/api/v1/bookings/swap-seated')
+        .set('Origin', env.webOrigin).set('X-CSRF-Token', auth.csrfToken).send(payload)
+      expect(warned.status).toBe(409)
+      expect(JSON.parse(warned.text)).toMatchObject({ error: { code: 'SWAP_CONFIRMATION_REQUIRED' } })
+      const done = await receptionist.post('/api/v1/bookings/swap-seated')
+        .set('Origin', env.webOrigin).set('X-CSRF-Token', auth.csrfToken).send({ ...payload, warningsConfirmed: true })
+      expect(done.status).toBe(200)
+      expect(JSON.parse(done.text)).toMatchObject({ first: { tableCodes: ['B3'] }, second: { tableCodes: ['A1'] } })
+    })
+
+    it('từ chối booking khác ngày, cùng một khách, phiên bản cũ và lượt đã kết thúc', async () => {
+      const walkIn = await createWalkIn(actor, { guestName: 'Ngồi A1', partySize: 2, businessDate: today, tableIds: [tableOneId] })
+      const tomorrow = await createBooking(actor, {
+        ...bookingInput('Ngày mai'), expectedAt: '2030-10-25T21:00:00+07:00', businessDate: '2030-10-25',
+      })
+      const tomorrowBooked = await assignBookingTables(actor, tomorrow.id, tomorrow.version, [tableB3Id])
+      const version = await visitVersion(walkIn.visitId)
+      const visitSide = { kind: 'VISIT' as const, id: walkIn.visitId, version }
+      await expect(swapSeatedTables(
+        actor, visitSide, { kind: 'RESERVATION', id: tomorrowBooked.id, version: tomorrowBooked.version },
+      )).rejects.toMatchObject({ code: 'SWAP_DIFFERENT_DATE' })
+      await expect(swapSeatedTables(actor, visitSide, visitSide)).rejects.toMatchObject({ code: 'SWAP_SAME_CLAIM' })
+      const other = await createWalkIn(actor, { guestName: 'Ngồi C1', partySize: 2, businessDate: today, tableIds: [tableC1Id] })
+      await expect(swapSeatedTables(
+        actor, { ...visitSide, version: version + 5 }, { kind: 'VISIT', id: other.visitId, version: await visitVersion(other.visitId) },
+      )).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' })
+      expect((await usage(walkIn.visitId)).map((row) => row.tableId)).toEqual([tableOneId])
+    })
   })
 
   it('creates a direct Bar booking atomically for one seat and preserves classification and business date', async () => {

@@ -182,6 +182,13 @@ export interface CheckInInput {
   capacityOverrideConfirmed?: boolean
 }
 
+/** Một bên của thao tác đổi chỗ: lượt khách đang ngồi hoặc booking đang giữ bàn. */
+export interface SeatedSwapSide {
+  kind: "VISIT" | "RESERVATION"
+  id: number
+  version: number
+}
+
 export type MoveInput = {
   /** Visit or reservation whose claim moves. */
   claim: { visitId?: number; reservationId?: number; waitlistEntryId?: number; version?: number }
@@ -673,6 +680,16 @@ export interface GamApi {
     first: { id: number; version: number },
     second: { id: number; version: number },
   ): Promise<MutationResult>
+  /**
+   * 13/12/2026: khách đang ngồi đổi chỗ với booking hôm nay hoặc với khách đang ngồi khác. Cụm bàn đứng
+   * yên, chỉ người ngồi đổi. Booking chỉ định bàn hoặc sát giờ booking khác: máy chủ trả
+   * `SWAP_CONFIRMATION_REQUIRED`, gửi lại với `swapWarningsConfirmed` để vẫn đổi.
+   */
+  swapSeatedTables(
+    first: SeatedSwapSide,
+    second: SeatedSwapSide,
+    confirmations?: { swapWarningsConfirmed?: boolean },
+  ): Promise<MutationResult>
   cancelReservation(id: number, version: number, reason: ReservationCloseReason, note?: string): Promise<MutationResult>
   markNoShow(id: number, version: number): Promise<MutationResult>
   confirmLate(id: number, version: number): Promise<MutationResult>
@@ -774,6 +791,7 @@ export const REST_ENDPOINTS = {
   updateReservation: "PUT /bookings/:id",
   assignTables: "POST /bookings/:id/assign",
   swapReservationTables: "POST /bookings/swap-tables",
+  swapSeatedTables: "POST /bookings/swap-seated",
   cancelReservation: "POST /bookings/:id/cancel",
   markNoShow: "POST /bookings/:id/no-show",
   startCall: "POST /bookings|waitlist|visits/:id/call",

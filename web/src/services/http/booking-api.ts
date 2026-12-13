@@ -1,4 +1,4 @@
-import { ApiError } from "../contracts"
+import { ApiError, type SeatedSwapSide } from "../contracts"
 import type { BusinessDate } from "@/lib/time"
 import type { BookingCallHistoryEntry, CallOutcome, CallTarget, ReceptionSearchResult } from "@/domain/models"
 import type { HttpClient } from "./http-client"
@@ -24,6 +24,10 @@ function callBase(target: CallTarget): string {
   if (target.kind === "waitlist") return "/waitlist"
   if (target.kind === "visit") return "/visits"
   return "/bookings"
+}
+
+export interface SeatedSwapResultSide extends SeatedSwapSide {
+  tableCodes: string[]
 }
 
 export class HttpBookingApi {
@@ -201,6 +205,18 @@ export class HttpBookingApi {
       { reviver: dateReviver },
     )
     return { first: mapBooking(response.first), second: mapBooking(response.second) }
+  }
+
+  /** 13/12/2026: khách đang ngồi đổi chỗ với booking hoặc khách đang ngồi khác. */
+  async swapSeated(
+    first: SeatedSwapSide,
+    second: SeatedSwapSide,
+    warningsConfirmed = false,
+  ): Promise<{ first: SeatedSwapResultSide; second: SeatedSwapResultSide }> {
+    return this.client.post<{ first: SeatedSwapResultSide; second: SeatedSwapResultSide }>(
+      "/bookings/swap-seated",
+      { first, second, ...(warningsConfirmed ? { warningsConfirmed: true } : {}) },
+    )
   }
 
   async merge(

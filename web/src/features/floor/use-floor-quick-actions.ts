@@ -3,6 +3,8 @@
  *
  * - Kéo khách/booking sang bàn trống: đổi ngay (máy chủ hoàn tác được, `useAction` hiện nút Hoàn tác).
  * - Kéo booking lên booking khác: đổi chỗ ngay; Hoàn tác = đổi chỗ lần nữa.
+ * - Kéo khách đang ngồi lên booking hoặc khách khác (và ngược lại): đổi chỗ ngay, cụm bàn đứng yên;
+ *   booking chỉ định / sát giờ thì hỏi xác nhận trước. Hoàn tác = đổi chỗ lần nữa.
  * - Kéo bàn trống sang bàn trống: ghép ngay; Hoàn tác = tách cụm vừa ghép.
  * - Kéo bàn trống thả lên bàn có khách/đã đặt: ghép thêm bàn cho khách; Hoàn tác = trả khách về bàn cũ.
  * - Chạm đúp bàn trống: bật chế độ Ghép. Chạm đúp booking hôm nay: check-in sau 5 giây, Hoàn tác = huỷ.
@@ -19,7 +21,14 @@ import { useUi } from "@/state/ui"
 import { CHECK_IN_DELAY_MS, deferredCheckIns } from "./deferred-check-in"
 import { groupCode, startLayoutMerge } from "./layout-merge"
 import { mergeIdleTables } from "./layout-merge-run"
-import { canDragTable, dropTargetPending, planDropOutside, planTableDrop, type TableDropPlan } from "./table-drag"
+import {
+  canDragTable,
+  dropTargetPending,
+  planDropOutside,
+  planTableDrop,
+  swapSide,
+  type TableDropPlan,
+} from "./table-drag"
 import { planDoubleTap } from "./table-gestures"
 import type { FloorModel } from "./use-floor-model"
 
@@ -70,6 +79,32 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         { id: first.reservationId!, version: first.version },
         { id: second.reservationId!, version: second.version },
       ),
+    )
+  }
+
+  /** Phiên bản mới nhất của một bên đổi chỗ (lượt khách hoặc booking), đọc lúc bấm Hoàn tác. */
+  const currentSide = (side: { kind: "VISIT" | "RESERVATION"; id: number }) => {
+    for (const state of latest.current.states.values()) {
+      const c = state.claim
+      if (!c) continue
+      const s = swapSide(c)
+      if (s && s.kind === side.kind && s.id === side.id) return s
+    }
+    return null
+  }
+
+  const swapSeatedBack = (
+    first: { kind: "VISIT" | "RESERVATION"; id: number },
+    second: { kind: "VISIT" | "RESERVATION"; id: number },
+  ) => {
+    const a = currentSide(first)
+    const b = currentSide(second)
+    if (!a || !b) {
+      toast.error("Không hoàn tác được: một trong hai bàn đã thay đổi.")
+      return
+    }
+    void run((_o, c) =>
+      api.swapSeatedTables(a, b, c?.swapWarningsConfirmed ? { swapWarningsConfirmed: true } : undefined),
     )
   }
 
@@ -161,6 +196,28 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
           toast.success(`Đã đổi chỗ ${label}`, {
             duration: UNDO_TOAST_MS,
             action: { label: "Hoàn tác", onClick: () => swapBack(claim.reservationId!, partner.reservationId!) },
+          })
+        })
+        return
+      }
+      case "swapSeated": {
+        const a = swapSide(plan.claim)
+        const b = swapSide(plan.partner)
+        if (!a || !b) return
+        if (!canMoveVisit || ((a.kind === "RESERVATION" || b.kind === "RESERVATION") && !canAssign)) {
+          toast.info("Tài khoản này chưa có quyền đổi chỗ khách đang ngồi.")
+          return
+        }
+        const label = `${codes(plan.claim.tableIds)} ↔ ${codes(plan.target)}`
+        void run(
+          (_o, c) =>
+            api.swapSeatedTables(a, b, c?.swapWarningsConfirmed ? { swapWarningsConfirmed: true } : undefined),
+          { silent: true },
+        ).then((r) => {
+          if (!r) return
+          toast.success(`Đã đổi chỗ ${label}`, {
+            duration: UNDO_TOAST_MS,
+            action: { label: "Hoàn tác", onClick: () => swapSeatedBack(a, b) },
           })
         })
         return

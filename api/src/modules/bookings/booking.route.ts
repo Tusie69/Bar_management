@@ -2,6 +2,7 @@ import { Router } from 'express'
 
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
+import { hasPermission } from '../../auth/auth.service.js'
 import { AppError } from '../../errors/app-error.js'
 import { idempotent, idempotencyTransaction } from '../../middleware/idempotency.js'
 import { parseCapacityOverride } from '../tables/table-capacity.js'
@@ -10,6 +11,7 @@ import { applicationNow } from '../../time/application-clock.js'
 import {
   assignBookingTables,
   swapBookingTables,
+  swapSeatedTables,
   checkInBooking,
   confirmBookingLate,
   initiateBookingCall,
@@ -393,6 +395,29 @@ bookingRouter.post('/swap-tables', requireAuthentication, requireCsrfProtection,
     side(body.second, 'thứ hai'),
     parseCapacityOverride(body.capacityOverrideConfirmed),
   ))
+})
+
+// 13/12/2026: khách đang ngồi đổi chỗ với booking hôm nay hoặc với khách đang ngồi khác (một giao dịch).
+bookingRouter.post('/swap-seated', requireAuthentication, requireCsrfProtection, requirePermission('visit.move'), async (request, response) => {
+  const body = objectBody(request.body)
+  const side = (value: unknown, label: string) => {
+    const item = objectBody(value)
+    if (item.kind !== 'VISIT' && item.kind !== 'RESERVATION')
+      throw new AppError(400, 'INVALID_SWAP_SIDE', `Bên ${label} phải là lượt khách hoặc booking.`)
+    return {
+      kind: item.kind,
+      id: positiveInteger(item.id, 'INVALID_SWAP_SIDE', `Mã bên ${label} không hợp lệ.`),
+      version: positiveInteger(item.version, 'INVALID_VERSION', `Phiên bản bên ${label} không hợp lệ.`),
+    } as const
+  }
+  const first = side(body.first, 'thứ nhất')
+  const second = side(body.second, 'thứ hai')
+  const actor = requireAuthenticatedActor(request)
+  if ((first.kind === 'RESERVATION' || second.kind === 'RESERVATION') && !(await hasPermission(actor, 'table.assign')))
+    throw new AppError(403, 'PERMISSION_DENIED', 'Tài khoản không có quyền đổi bàn của booking.')
+  if (body.warningsConfirmed !== undefined && typeof body.warningsConfirmed !== 'boolean')
+    throw new AppError(400, 'INVALID_CONFIRMATION', 'Xác nhận cảnh báo không hợp lệ.')
+  response.json(await swapSeatedTables(actor, first, second, { warningsConfirmed: body.warningsConfirmed === true }))
 })
 
 bookingRouter.post('/:id/assign', requireAuthentication, requireCsrfProtection, requirePermission('table.assign'), async (request, response) => {

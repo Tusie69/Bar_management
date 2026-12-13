@@ -10,6 +10,7 @@ import {
   planDropOutside,
   planTableDrop,
   shouldDropStalePointers,
+  swapSide,
 } from "./table-drag"
 import type { FloorModel } from "./use-floor-model"
 
@@ -59,9 +60,53 @@ describe("12/12/2026 — giữ bàn rồi kéo sang bàn khác", () => {
     })
   })
 
-  it("thả lên bàn đang có khách, hoặc kéo khách đang ngồi lên bàn đã đặt: báo, không làm gì", () => {
-    expect(planTableDrop(model(), 4, 2)).toEqual({ kind: "blocked", message: "A2 đang có khách. Kéo sang bàn trống." })
-    expect(planTableDrop(model(), 2, 4)).toMatchObject({ kind: "blocked" })
+  it("13/12/2026: khách đang ngồi và booking kéo lên nhau theo chiều nào cũng là đổi chỗ", () => {
+    expect(planTableDrop(model(), 2, 4)).toMatchObject({
+      kind: "swapSeated",
+      target: [4],
+      claim: { visitId: 9 },
+      partner: { reservationId: 1 },
+    })
+    expect(planTableDrop(model(), 4, 2)).toMatchObject({
+      kind: "swapSeated",
+      target: [2],
+      claim: { reservationId: 1 },
+      partner: { visitId: 9 },
+    })
+  })
+
+  it("13/12/2026: hai khách đang ngồi đổi chỗ cho nhau", () => {
+    expect(planTableDrop(model({ busyMember: true }), 2, 20)).toMatchObject({
+      kind: "swapSeated",
+      target: [20],
+      claim: { visitId: 9 },
+      partner: { visitId: 10 },
+    })
+  })
+
+  it("khách đến từ booking (có cả booking lẫn lượt ngồi) đổi chỗ theo lượt ngồi", () => {
+    const m = model()
+    m.states.set(5, { tableId: 5, claim: claim({ kind: "visit", visitId: 11, reservationId: 7, tableIds: [5] }) } as never)
+    m.freeIds.delete(5)
+    expect(swapSide(m.states.get(5)!.claim!)).toEqual({ kind: "VISIT", id: 11, version: 1 })
+    expect(planTableDrop(m, 5, 6)).toMatchObject({ kind: "swapSeated", partner: { reservationId: 2 } })
+  })
+
+  it("chỗ giữ từ Bàn chờ: không đổi chỗ bằng kéo thả", () => {
+    const m = model()
+    m.states.set(5, {
+      tableId: 5,
+      claim: claim({ kind: "waitlist_hold", waitlistEntryId: 3, tableIds: [5] }),
+    } as never)
+    m.freeIds.delete(5)
+    expect(planTableDrop(m, 2, 5)).toEqual({
+      kind: "blocked",
+      message: "B5 đang giữ từ Bàn chờ. Đổi bàn trong chi tiết bàn.",
+    })
+    expect(planTableDrop(m, 5, 2)).toEqual({
+      kind: "blocked",
+      message: "B5 đang giữ từ Bàn chờ. Đổi bàn trong chi tiết bàn.",
+    })
   })
 
   it("thả lại chính bàn đang kéo: bỏ qua", () => {

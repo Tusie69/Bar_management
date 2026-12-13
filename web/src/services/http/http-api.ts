@@ -388,6 +388,10 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       const swapped = await bookings.swapTables(first, second)
       return result(`Đã đổi chỗ ${swapped.first.tableCodes.join(" + ")} ↔ ${swapped.second.tableCodes.join(" + ")}.`)
     },
+    swapSeatedTables: async (first, second, confirmations) => {
+      const swapped = await bookings.swapSeated(first, second, confirmations?.swapWarningsConfirmed === true)
+      return result(`Đã đổi chỗ ${swapped.first.tableCodes.join(" + ")} ↔ ${swapped.second.tableCodes.join(" + ")}.`)
+    },
     cancelReservation: async (id, version, reason, note) => {
       await bookings.cancelVersion(id, version, note || reason)
       return result("Đã hủy booking.")
