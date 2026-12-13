@@ -46,7 +46,7 @@ nhận chạm đúp).
 
 ### Máy chủ làm gì (API mới, một giao dịch)
 
-`POST /bookings/:id/undo-check-in` với `version` của booking (khoá lạc quan như check-in).
+`POST /visits/:id/undo-check-in` với `version` của lượt khách (khoá lạc quan). Chốt khi lập kế hoạch: bàn xanh lá trên sơ đồ chỉ mang id và phiên bản của lượt khách, không mang id booking.
 
 1. Khoá booking, lượt khách, các phân bổ bàn `USAGE` đang mở của lượt khách.
 2. Kiểm tra các điều kiện ở trên.
