@@ -2628,6 +2628,15 @@ export class MockGamApi implements GamApi, DemoControls {
     return group
   }
 
+  /**
+   * 13/12/2026, như máy chủ: khi dựng/sửa/tách cụm, chỉ khách đang ngồi và lượt giữ của ngày kinh doanh
+   * hôm nay mới làm bàn bận. Booking ngày khác không hiện trên sơ đồ hôm nay nên không chặn.
+   */
+  private layoutBlockingClaims() {
+    const today = businessDateOf(this.now)
+    return activeAllocations(this.db).filter((a) => a.kind === "USAGE" || a.businessDate === today)
+  }
+
   private assertGroupTables(ids: number[], ownGroupId?: number, spareOverrideConfirmed?: boolean) {
     const reject = (code: string, conflictingTableIds?: number[]): never => {
       const details = conflictingTableIds ? { conflictingTableIds } : {}
@@ -2660,14 +2669,10 @@ export class MockGamApi implements GamApi, DemoControls {
     // Mock-only pending Tu (K1 Section 5): allow cross-zone and table+bar combinations in table groups
     // if (new Set(tables.map((t) => t!.kind)).size > 1) reject("TABLE_KIND_MISMATCH")
     // if (new Set(tables.map((t) => t!.zoneId)).size > 1) reject("TABLE_ZONE_MISMATCH")
-    const live = activeAllocations(this.db)
+    // Như máy chủ: "đã thuộc cụm khác" chỉ tính cụm mặt bằng lễ tân dựng, không tính nhóm bàn của booking.
+    const live = this.layoutBlockingClaims()
     const grouped = [...this.db.groups.values()].some(
-      (g) =>
-        !g.dissolvedAt &&
-        g.id !== ownGroupId &&
-        (g.layoutTableIds ?? live.filter((a) => a.groupId === g.id).map((a) => a.tableId)).some((id) =>
-          ids.includes(id),
-        ),
+      (g) => !g.dissolvedAt && g.id !== ownGroupId && g.layoutTableIds?.some((id) => ids.includes(id)),
     )
     if (grouped) reject("TABLE_ALREADY_GROUPED")
     const claims = live.filter((a) => ids.includes(a.tableId))
@@ -2811,7 +2816,7 @@ export class MockGamApi implements GamApi, DemoControls {
       const members = group.layoutTableIds ?? []
       if (input.tableIds.some((id) => !members.includes(id)))
         throw new ApiError(409, "TABLE_NOT_IN_GROUP", "Bàn đã chọn không thuộc cụm này.")
-      const claims = activeAllocations(this.db).filter((a) => a.groupId === group.id || members.includes(a.tableId))
+      const claims = this.layoutBlockingClaims().filter((a) => a.groupId === group.id || members.includes(a.tableId))
       if (claims.length)
         throw new ApiError(
           409,
@@ -2842,7 +2847,7 @@ export class MockGamApi implements GamApi, DemoControls {
       if (input.mode === "ALL_TO_SINGLE") {
         this.requireGroupManage()
         const group = this.groupVersion(input.groupId, input.version)
-        const claims = activeAllocations(this.db).filter((a) => a.groupId === group.id)
+        const claims = this.layoutBlockingClaims().filter((a) => a.groupId === group.id)
         if (claims.length)
           throw new ApiError(409, "TABLE_GROUP_MIXED_STATE", "Nhóm đang có khách. Dùng Tách bàn và chọn bàn giữ lại.", {
             conflictingTableIds: claims.map((a) => a.tableId),

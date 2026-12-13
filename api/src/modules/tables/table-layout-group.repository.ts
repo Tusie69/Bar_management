@@ -25,6 +25,9 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { env } from '../../config/env.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { applicationNow } from '../../time/application-clock.js'
+import { businessDateAt } from '../bookings/business-date.js'
+import { getVenueShift } from '../venues/venue-shift.js'
 import { groupDisplayCode } from './floor-projection.repository.js'
 import { createTableGroup, type GroupTableRow } from './table-group.repository.js'
 
@@ -82,6 +85,8 @@ export interface CreateLayoutGroupInput {
   name?: string
   /** Explicit go-ahead to pull a spare table into the cluster. */
   spareOverrideConfirmed?: boolean
+  /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
+  now?: Date
 }
 
 export interface AddLayoutGroupMembersInput {
@@ -91,6 +96,8 @@ export interface AddLayoutGroupMembersInput {
   tableCodes?: string[]
   /** Explicit go-ahead to pull a spare table into the cluster. */
   spareOverrideConfirmed?: boolean
+  /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
+  now?: Date
 }
 
 /** 13/12/2026: bỏ riêng một số bàn khỏi cụm, cụm còn lại giữ nguyên danh tính. */
@@ -99,6 +106,8 @@ export interface RemoveLayoutGroupMembersInput {
   version: number
   tableIds?: number[]
   tableCodes?: string[]
+  /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
+  now?: Date
 }
 
 export interface RemoveLayoutGroupMembersResult {
@@ -118,6 +127,8 @@ export interface DissolveLayoutGroupInput {
   groupId: number
   /** Optional: when sent, the cluster must still be at this version. */
   version?: number
+  /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
+  now?: Date
 }
 
 interface LayoutGroupRow extends RowDataPacket {
@@ -375,6 +386,7 @@ async function assertSingleClaim(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   tableIds: number[],
+  today: string,
 ): Promise<ClaimRow | null> {
   const placeholders = tableIds.map(() => '?').join(',')
   const [rows] = await connection.execute<ClaimRow[]>(
@@ -382,8 +394,9 @@ async function assertSingleClaim(
      FROM table_allocations AS a
      WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
        AND a.table_id IN (${placeholders})
+       AND ${claimCountsToday}
      ORDER BY a.table_id, a.id FOR UPDATE`,
-    [actor.organizationId, actor.venueId, ...tableIds],
+    [actor.organizationId, actor.venueId, ...tableIds, today],
   )
   if (!rows.length) return null
 
@@ -431,20 +444,35 @@ async function activeMembers(
   return rows
 }
 
+/**
+ * 13/12/2026 (Lễ tân: "ghép bàn hôm nay mà bị chặn vì booking ngày mai là vô lý"): khi dựng, sửa hay
+ * tách cụm, chỉ khách đang ngồi (USAGE, ngày nào cũng vậy) và lượt giữ của CHÍNH ngày kinh doanh hôm
+ * nay mới tính là bàn bận. Lượt giữ cho booking ngày khác không hiện trên sơ đồ hôm nay, nên không chặn.
+ * Booking đó giữ nhóm bàn riêng của nó; tới ngày, đặt/check-in vào một bàn của cụm sẽ lấy cả cụm như
+ * mọi booking khác.
+ */
+const claimCountsToday = "(a.kind = 'USAGE' OR a.business_date = ?)"
+
+async function todayBusinessDate(connection: PoolConnection, actor: AuthenticatedActor, now?: Date): Promise<string> {
+  return businessDateAt(now ?? applicationNow(), await getVenueShift(actor, connection))
+}
+
 async function currentClaim(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   tableIds: number[],
+  today?: string,
 ): Promise<ClaimRow | null> {
   if (!tableIds.length) return null
   const placeholders = tableIds.map(() => '?').join(',')
   const [rows] = await connection.execute<ClaimRow[]>(
-    `SELECT table_id, kind, hold_id, visit_id FROM table_allocations
-     WHERE organization_id = ? AND venue_id = ? AND released_at IS NULL
-       AND table_id IN (${placeholders})
-     ORDER BY CASE WHEN kind = 'USAGE' THEN 0 ELSE 1 END, id DESC
+    `SELECT a.table_id, a.kind, a.hold_id, a.visit_id FROM table_allocations AS a
+     WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
+       AND a.table_id IN (${placeholders})
+       ${today === undefined ? '' : `AND ${claimCountsToday}`}
+     ORDER BY CASE WHEN a.kind = 'USAGE' THEN 0 ELSE 1 END, a.id DESC
      LIMIT 1`,
-    [actor.organizationId, actor.venueId, ...tableIds],
+    [actor.organizationId, actor.venueId, ...tableIds, ...(today === undefined ? [] : [today])],
   )
   return rows[0] ?? null
 }
@@ -600,7 +628,7 @@ export async function createLayoutGroup(
     assertZonePolicy(tables)
     await assertAdjacency(connection, actor, tableIds)
     await assertNotGroupedElsewhere(connection, actor, tableIds, null)
-    await assertSingleClaim(connection, actor, tableIds)
+    await assertSingleClaim(connection, actor, tableIds, await todayBusinessDate(connection, actor, input.now))
 
     // createTableGroup takes the venue row FOR UPDATE to allocate a symbol, which
     // serialises every cluster creation in this venue: two devices merging at the
@@ -693,7 +721,7 @@ export async function addLayoutGroupMembers(
     assertZonePolicy(tables)
     await assertAdjacency(connection, actor, combined)
     await assertNotGroupedElsewhere(connection, actor, additions, null)
-    await assertSingleClaim(connection, actor, combined)
+    await assertSingleClaim(connection, actor, combined, await todayBusinessDate(connection, actor, input.now))
 
     for (const tableId of additions) {
       await connection.execute(
@@ -790,7 +818,11 @@ export async function removeLayoutGroupMembers(
 
     const remaining = existingIds.filter((id) => !requested.includes(id))
     if (remaining.length < 2) {
-      const dissolved = await dissolveLayoutGroup(actor, { groupId: input.groupId, version: input.version }, connection)
+      const dissolved = await dissolveLayoutGroup(
+        actor,
+        { groupId: input.groupId, version: input.version, ...(input.now ? { now: input.now } : {}) },
+        connection,
+      )
       if (ownsTransaction) await connection.commit()
       return {
         operationId: dissolved.operationId,
@@ -804,7 +836,7 @@ export async function removeLayoutGroupMembers(
       }
     }
 
-    const claim = await currentClaim(connection, actor, existingIds)
+    const claim = await currentClaim(connection, actor, existingIds, await todayBusinessDate(connection, actor, input.now))
     if (claim) {
       throw new AppError(
         409,
@@ -913,7 +945,7 @@ export async function dissolveLayoutGroup(
     // Splitting a cluster that a party is sitting on, or that a booking is holding,
     // would break that claim apart. The receptionist closes or moves the party
     // first; nothing here closes a visit on its own.
-    const claim = await currentClaim(connection, actor, tableIds)
+    const claim = await currentClaim(connection, actor, tableIds, await todayBusinessDate(connection, actor, input.now))
     if (claim) {
       throw new AppError(
         409,

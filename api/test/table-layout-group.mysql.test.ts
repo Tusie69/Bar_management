@@ -312,6 +312,37 @@ mysqlDescribe('C1 layout table groups', () => {
     expect(allowed.body).toMatchObject({ status: 'ACTIVE', releasedTableIds: [b5], group: { tableIds: [b3, b4] } })
   })
 
+  /* ---- 13/12/2026: lượt giữ của ngày khác không chặn ghép, tách hay bỏ bàn khỏi cụm ---- */
+
+  it('merges, extends, removes and splits while a member is held for a booking on another business day', async () => {
+    // Booking tomorrow holds B4+B5; today the receptionist still sees them free on the floor.
+    const tomorrow = '2030-10-25'
+    await createAndAssignBooking(actor, {
+      ...bookingInput('Khách ngày mai'),
+      businessDate: tomorrow,
+      expectedAt: `${tomorrow}T21:00:00+07:00`,
+      tableIds: [b4, b5],
+    })
+    const created = await createLayoutGroup(deviceActor, { tableIds: [b3, b4], now: checkInNow })
+    expect(created.group.tableIds).toEqual([b3, b4])
+    const added = await addLayoutGroupMembers(deviceActor, {
+      groupId: created.group.groupId, version: created.group.version, tableIds: [b5], now: checkInNow,
+    })
+    expect(added.group.tableIds).toEqual([b3, b4, b5])
+    const removed = await removeLayoutGroupMembers(deviceActor, {
+      groupId: created.group.groupId, version: added.group.version, tableIds: [b5], now: checkInNow,
+    })
+    expect(removed.group?.tableIds).toEqual([b3, b4])
+    const dissolved = await dissolveLayoutGroup(deviceActor, { groupId: created.group.groupId, now: checkInNow })
+    expect(dissolved.releasedTableIds).toEqual([b3, b4])
+  })
+
+  it('still refuses a merge with a table held for a booking on the same business day', async () => {
+    await createAndAssignBooking(actor, { ...bookingInput('Khách hôm nay'), tableIds: [b4] })
+    await expect(createLayoutGroup(deviceActor, { tableIds: [b3, b4], now: checkInNow }))
+      .rejects.toMatchObject({ code: 'TABLE_GROUP_MIXED_STATE', status: 409 })
+  })
+
   /* ---------------- AC05: permission and spare tables ---------------- */
 
   it('AC05 lets a receptionist with table.group.manage merge, and refuses CSKH with 403', async () => {
@@ -363,7 +394,8 @@ mysqlDescribe('C1 layout table groups', () => {
   it('AC05 never merges two tables carrying two different bookings', async () => {
     await createAndAssignBooking(actor, { ...bookingInput('Khách B3'), tableIds: [b3] })
     await createAndAssignBooking(actor, { ...bookingInput('Khách B4'), tableIds: [b4] })
-    await expect(createLayoutGroup(deviceActor, { tableIds: [b3, b4] }))
+    // Cùng ngày kinh doanh với hai booking: lượt giữ của ngày khác không còn chặn ghép (13/12/2026).
+    await expect(createLayoutGroup(deviceActor, { tableIds: [b3, b4], now: checkInNow }))
       .rejects.toMatchObject({ code: 'TABLE_GROUP_MULTIPLE_CLAIMS', status: 409 })
   })
 

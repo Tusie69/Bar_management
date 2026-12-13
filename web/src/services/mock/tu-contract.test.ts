@@ -150,6 +150,24 @@ describe("Tu contract mock preview", () => {
     await api.removeTableGroupMembers({ groupId: group.id, version: group.version!, tableIds: ids(["C2"]) })
     expect((await api.getFloorState(clock.now())).groups.find((g) => g.id === group.id)).toBeUndefined()
   })
+  it("13/12/2026: a hold for another business day does not block merging, removing or splitting", async () => {
+    const tomorrow = addDays(bd as never, 1)
+    await api.createReservation(booking(atBusinessTime(tomorrow, "21:00"), ids(["C4", "C5"]), 4))
+    await api.createTableGroup({ tableIds: ids(["C1", "C2", "C4", "C5"]), name: "Hôm nay" })
+    let group = (await api.getFloorState(clock.now())).groups.find((g) => g.name === "Hôm nay")!
+    expect(group.tableIds).toEqual(ids(["C1", "C2", "C4", "C5"]))
+    await api.removeTableGroupMembers({ groupId: group.id, version: group.version!, tableIds: ids(["C5"]) })
+    group = (await api.getFloorState(clock.now())).groups.find((g) => g.id === group.id)!
+    expect(group.tableIds).toEqual(ids(["C1", "C2", "C4"]))
+    await api.dissolveTableGroup({ groupId: group.id, version: group.version! })
+    expect((await api.getFloorState(clock.now())).groups.find((g) => g.id === group.id)).toBeUndefined()
+  })
+  it("13/12/2026: a hold for today still blocks merging with an empty table", async () => {
+    await api.createReservation(booking(atBusinessTime(bd, "23:05"), ids(["C4"]), 2))
+    await expect(api.createTableGroup({ tableIds: ids(["C1", "C4"]) })).rejects.toMatchObject({
+      code: "TABLE_GROUP_MIXED_STATE",
+    })
+  })
   it("13/12/2026: refuses to remove a table from a cluster with a guest", async () => {
     await api.createTableGroup({ tableIds: ids(["C1", "C2", "C4"]) })
     const group = (await api.getFloorState(clock.now())).groups.find((g) => g.tableIds.includes(ids(["C1"])[0]))!
