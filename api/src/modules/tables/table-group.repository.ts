@@ -150,6 +150,11 @@ export interface CreateTableGroupOptions {
   origin?: 'CLAIM' | 'LAYOUT'
   /** Required for CLAIM; LAYOUT records the business date it was formed on. */
   businessDate?: string
+  /**
+   * 13/12/2026: cụm LAYOUT thuộc sơ đồ riêng của một ngày (table_group_day_plans). Ký hiệu chỉ cần khác các cụm
+   * hiện trên sơ đồ ngày đó.
+   */
+  dayBusinessDate?: string
   name?: string
 }
 
@@ -172,24 +177,29 @@ export async function createTableGroup(
     [actor.organizationId, actor.venueId],
   )
   const cutoffLocal = venueRows[0]?.business_day_cutoff_local ?? DEFAULT_VENUE_SHIFT.cutoffLocal
-  const businessDate = options.businessDate ?? businessDateAt(applicationNow(), shiftFromCutoff(cutoffLocal))
+  const businessDate = options.dayBusinessDate ?? options.businessDate
+    ?? businessDateAt(applicationNow(), shiftFromCutoff(cutoffLocal))
+  const dayBusinessDate = origin === 'LAYOUT' ? options.dayBusinessDate ?? null : null
   const maximum = Number(venueRows[0]?.group_symbol_count ?? 0)
-  // A LAYOUT cluster outlives its business date, so its symbol is reserved venue
-  // wide; a CLAIM symbol is only reserved within its own business date.
+  // A default LAYOUT cluster outlives its business date, so its symbol is reserved
+  // venue wide; a CLAIM symbol is only reserved within its own business date.
+  // 13/12/2026: cụm của sơ đồ ngày D chỉ giữ ký hiệu trong ngày D (cụm của ngày khác không tính).
   const [usedRows] = await connection.execute<(RowDataPacket & { symbol_no: number })[]>(
     `SELECT symbol_no FROM table_groups
      WHERE organization_id = ? AND venue_id = ? AND dissolved_at IS NULL
-       AND (origin = 'LAYOUT' OR business_date = ?) FOR UPDATE`,
-    [actor.organizationId, actor.venueId, businessDate],
+       AND ((origin = 'LAYOUT' AND (day_business_date IS NULL OR day_business_date = ?))
+         OR (origin = 'CLAIM' AND business_date = ?)) FOR UPDATE`,
+    [actor.organizationId, actor.venueId, businessDate, businessDate],
   )
   const used = new Set(usedRows.map((row) => Number(row.symbol_no)))
   const symbolNo = Array.from({ length: maximum }, (_, index) => index + 1).find((value) => !used.has(value))
   if (!symbolNo) throw new AppError(409, 'GROUP_SYMBOL_UNAVAILABLE', 'Đã dùng hết ký hiệu nhóm trong ngày nghiệp vụ.')
   const [result] = await connection.execute<ResultSetHeader>(
     `INSERT INTO table_groups
-      (organization_id, venue_id, origin, business_date, symbol_no, name, formed_at, formed_by_user_id)
-     VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
-    [actor.organizationId, actor.venueId, origin, businessDate, symbolNo, options.name ?? null, actor.userId],
+      (organization_id, venue_id, origin, business_date, day_business_date, symbol_no, name, formed_at, formed_by_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
+    [actor.organizationId, actor.venueId, origin, businessDate, dayBusinessDate, symbolNo, options.name ?? null,
+      actor.userId],
   )
   return { id: result.insertId, symbolNo }
 }

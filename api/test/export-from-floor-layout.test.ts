@@ -151,3 +151,39 @@ describe('xuất text đi từ sơ đồ bàn', () => {
     expect(text).toContain('-A1 (sofa): Vãng lai 2 3p 21h00 (walk-in) ✅ / Khách 1 2p 22h00 (hotline)')
   })
 })
+
+describe('fix 13/12/2026: cụm CLAIM và SĐT', () => {
+  it('ghế quầy 15, 16 ghép bằng kéo bàn trống lên khách (cụm CLAIM) in chung một dòng như sơ đồ', () => {
+    const layout = venueLayout({}).map((table) => (
+      table.code === 'BAR15' || table.code === 'BAR16' ? { ...table, claimGroupId: 501 } : table
+    ))
+    const text = formatDailyBookingText(input({
+      layout,
+      walkIns: [walkIn(7, ['BAR15', 'BAR16'], { partySize: 2 })],
+    }))
+    expect(allLabels(text)).toContain('15+16')
+    expect(allLabels(text)).not.toContain('15')
+    expect(allLabels(text)).not.toContain('16')
+    // Khách chỉ in một lần, trên dòng ghép.
+    expect(text.match(/Vãng lai 7/g)).toHaveLength(1)
+  })
+
+  it('cụm CLAIM nối thêm bàn vào cụm LAYOUT thì gộp bắc cầu thành một dòng', () => {
+    const layout = venueLayout({ BAR15: 900, BAR16: 900 }).map((table) => (
+      table.code === 'BAR16' || table.code === 'BAR17' ? { ...table, claimGroupId: 502 } : table
+    ))
+    expect(allLabels(formatDailyBookingText(input({ layout })))).toContain('15+16+17')
+  })
+
+  it('in đủ SĐT ngay sau giờ tới, trước nguồn booking', () => {
+    const text = formatDailyBookingText(input({
+      bookings: [booking(1, ['C4'], { phoneNumber: '0901234567' })],
+    }))
+    expect(text).toContain('-C4: Khách 1 2p 20h00 0901234567 (hotline)')
+  })
+
+  it('booking không có SĐT thì giữ nguyên dòng như cũ', () => {
+    const text = formatDailyBookingText(input({ bookings: [booking(1, ['C4'])] }))
+    expect(text).toContain('-C4: Khách 1 2p 20h00 (hotline)')
+  })
+})

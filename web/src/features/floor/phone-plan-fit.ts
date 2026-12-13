@@ -1,4 +1,5 @@
 import { WALL_BOUNDS } from "@/domain/venue-layout"
+import { BAR_SEAT_SIZE, stretchPlanY } from "@/domain/venue-layout/types"
 
 /**
  * a Hưng 05/12/2026 (yêu cầu cứng): viền sơ đồ cách mép màn hình điện thoại 3 mm trên mọi máy.
@@ -58,6 +59,39 @@ export function planUiScale(mapScale: number | undefined): number {
   const fitScale = Math.max(0.1, mapScale || 1)
   return Math.max(0.75, Math.min(1, fitScale / PLAN_UI_BASE_K))
 }
+/** Không co cột nút dưới mức này: nút 36px còn 24px, đúng ngưỡng chạm tối thiểu. */
+export const PLAN_UI_MIN_FIT_SCALE = 24 / 36
+
+/**
+ * 13/12/2026 — cột nút bên phải (ⓘ, ngày, Chờ, kính lúp, Xuất Text, + −) cao ~330px nhưng chỉ co
+ * theo BỀ NGANG sơ đồ, còn dải ghế quầy bar phía dưới lại dời theo CHIỀU CAO màn hình. Android mở
+ * trong Chrome (thanh địa chỉ chiếm chỗ) giãn dọc ít hơn nên nút − đè lên cụm G13.
+ *
+ * Trả về số px từ viền tường trên tới mép trên của ô bàn/ghế đầu tiên nằm dưới cột (đã trừ chỗ cho
+ * nhãn cụm G.. vẽ phía trên ô), để cột tự co lại vừa khoảng đó. `rect` là khung viền tường đang vẽ.
+ */
+export function rightColumnRoomPx(
+  tables: readonly { x: number; y: number; w: number; h: number }[],
+  rect: { width: number; height: number },
+  columnWidthPx: number,
+  insetPx = 6,
+): number {
+  const k = rect.width / WALL_BOUNDS.w
+  if (!(k > 0) || !tables.length) return Infinity
+  const stretch = rect.height / (WALL_BOUNDS.h * k) || 1
+  const columnLeft = WALL_BOUNDS.x + WALL_BOUNDS.w - (columnWidthPx + insetPx) / k
+  // Nhãn cụm (G13…) nằm ngay trên ô, cao ~14 đơn vị sơ đồ; chừa thêm chút hở.
+  const badgeClearance = 20
+  let top = Infinity
+  for (const t of tables) {
+    if (t.x + t.w / 2 <= columnLeft) continue
+    const h = Math.max(t.h, BAR_SEAT_SIZE) * stretch
+    const y = stretchPlanY(t.y, stretch)
+    top = Math.min(top, y - h / 2 - badgeClearance)
+  }
+  return top === Infinity ? Infinity : (top - WALL_BOUNDS.y) * k
+}
+
 /** Số pixel màn hình trên 1 đơn vị sơ đồ dùng cho khung danh sách (đã chia cho tỷ lệ co). */
 export function barGuestListPixelScale(mapScale: number | undefined): number {
   const fitScale = Math.max(0.1, mapScale || 1)

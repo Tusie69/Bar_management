@@ -275,22 +275,21 @@ mysqlDescribe('BA-021 table group Split', () => {
     expect(await getUndoState(deviceActor)).toEqual({ undo: null, redo: null })
   })
 
-  // SPL-01 (PO 07/11/2026): kept tables must still seat the party.
-  it('refuses a split whose kept tables cannot seat the party', async () => {
+  // Fix 13/12/2026: sức chứa không chặn Tách bàn nữa (SPL-01 bỏ, như gán và ghép bàn).
+  it('allows a split whose kept tables seat fewer than the party', async () => {
     const walkIn = await createWalkIn(actor, {
       guestName: 'BA021 capacity', partySize: 8, businessDate, tableIds: [tableId, tableTwoId],
     })
     const groupId = await visitGroupId(walkIn.visitId)
 
-    // 8 guests on two tables of 4; keeping one table leaves 4 seats.
-    await expect(splitTableGroup(deviceActor, { groupId, keepTableIds: [tableId] }))
-      .rejects.toMatchObject({ code: 'INSUFFICIENT_TABLE_CAPACITY' })
-    expect(await activeVisitTables(walkIn.visitId)).toEqual([tableId, tableTwoId])
-    expect((await groupRow(groupId))?.dissolved).toBe(false)
+    // 8 guests on two tables of 4; keeping one table leaves 4 seats — still allowed.
+    const outcome = await splitTableGroup(deviceActor, { groupId, keepTableIds: [tableId] })
+    expect(outcome.releasedTableIds).toEqual([tableTwoId])
+    expect(await activeVisitTables(walkIn.visitId)).toEqual([tableId])
   })
 
-  // SPL-01 for a booking hold: party_size behind the hold is the limit.
-  it('applies the capacity rule to a booking hold group', async () => {
+  // Fix 13/12/2026: cụm giữ cho booking cũng tách được dù ít chỗ hơn số khách.
+  it('lets a booking hold group split below its party size', async () => {
     const created = await createBooking(actor, {
       guestName: 'BA021 hold capacity',
       partySize: 8,
@@ -303,14 +302,9 @@ mysqlDescribe('BA-021 table group Split', () => {
       deviceActor, assigned.id, assigned.version, [tableId, tableTwoId, tableThreeId],
     )
 
-    await expect(splitTableGroup(deviceActor, { groupId: merged.group.id, keepTableIds: [tableId] }))
-      .rejects.toMatchObject({ code: 'INSUFFICIENT_TABLE_CAPACITY' })
-    // Keeping two of the three tables seats the eight guests, so it is allowed.
-    const outcome = await splitTableGroup(deviceActor, {
-      groupId: merged.group.id, keepTableIds: [tableId, tableTwoId],
-    })
-    expect(outcome.releasedTableIds).toEqual([tableThreeId])
-    expect(await activeReservationTables(created.id)).toEqual([tableId, tableTwoId])
+    const outcome = await splitTableGroup(deviceActor, { groupId: merged.group.id, keepTableIds: [tableId] })
+    expect(outcome.releasedTableIds).toEqual([tableTwoId, tableThreeId])
+    expect(await activeReservationTables(created.id)).toEqual([tableId])
   })
 
   // SPL-02 (PO 07/11/2026): keeping the whole group is not a Split.

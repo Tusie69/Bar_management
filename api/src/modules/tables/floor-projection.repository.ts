@@ -13,6 +13,7 @@ import {
   type Honorific,
 } from '../bookings/booking-flags.js'
 import { completedTurnCounts } from '../visits/table-turn.repository.js'
+import { layoutGroupOnDate } from './layout-day.js'
 import { applicationNow } from '../../time/application-clock.js'
 import {
   deriveTableDisplayState,
@@ -641,9 +642,10 @@ async function readProjection(
      JOIN dining_tables AS mt ON mt.organization_id = m.organization_id
        AND mt.venue_id = m.venue_id AND mt.id = m.table_id AND mt.status <> 'RETIRED'
      WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL
-       AND g.origin = 'LAYOUT' AND g.dissolved_at IS NULL
+       AND ${layoutGroupOnDate('g')}
      ORDER BY m.group_id, m.table_id`,
-    [actor.organizationId, actor.venueId],
+    // 13/12/2026: mỗi ngày một sơ đồ cụm — ngày có sơ đồ riêng thì lấy cụm của ngày đó, không thì cụm mặc định.
+    [actor.organizationId, actor.venueId, businessDate, businessDate],
   )
   const layoutGroups = new Map<number, {
     symbolNo: number

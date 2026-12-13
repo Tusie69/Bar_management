@@ -248,6 +248,16 @@ function parseAbsorbGroups(body: Record<string, unknown>): { absorbGroups?: bool
   return { absorbGroups: value }
 }
 
+/**
+ * 13/12/2026: ngày Lễ tân đang xem khi ghép, thêm, bỏ bàn hay tách cụm. Mỗi ngày một sơ đồ cụm: thay đổi chỉ
+ * áp dụng cho ngày đó. Thiếu thì là hôm nay.
+ */
+function parseViewedBusinessDate(body: Record<string, unknown>): { businessDate?: string } {
+  return body.businessDate === undefined || body.businessDate === null
+    ? {}
+    : { businessDate: parseBusinessDate(body.businessDate) }
+}
+
 function parseGroupVersion(value: unknown): number {
   const version = Number(value)
   if (!Number.isSafeInteger(version) || version < 1) {
@@ -272,6 +282,9 @@ tableRouter.get(
   async (request, response) => {
     response.json(await listLayoutGroups(requireAuthenticatedActor(request), {
       includeDissolved: request.query.includeDissolved === 'true',
+      ...(typeof request.query.businessDate === 'string'
+        ? { businessDate: parseBusinessDate(request.query.businessDate) }
+        : {}),
     }))
   },
 )
@@ -338,6 +351,7 @@ tableRouter.post(
         ...parseTableSelection(body),
         ...(typeof body.name === 'string' ? { name: body.name } : {}),
         ...parseSpareOverride(body),
+        ...parseViewedBusinessDate(body),
       },
       idempotencyTransaction(response),
     )
@@ -364,6 +378,7 @@ tableRouter.post(
         ...parseTableSelection(body),
         ...parseSpareOverride(body),
         ...parseAbsorbGroups(body),
+        ...parseViewedBusinessDate(body),
       },
       idempotencyTransaction(response),
     )
@@ -388,6 +403,7 @@ tableRouter.post(
         groupId: parseGroupId(request.params.id),
         version: parseGroupVersion(body.version),
         ...parseTableSelection(body),
+        ...parseViewedBusinessDate(body),
       },
       idempotencyTransaction(response),
     )
@@ -415,6 +431,7 @@ tableRouter.post(
       {
         groupId: parseGroupId(request.params.id),
         ...(body.version === undefined ? {} : { version: parseGroupVersion(body.version) }),
+        ...parseViewedBusinessDate(body),
       },
       idempotencyTransaction(response),
     )
@@ -458,7 +475,7 @@ tableRouter.post(
       }
       const dissolved = await dissolveLayoutGroup(
         actor,
-        { groupId, version: parseGroupVersion(body.version) },
+        { groupId, version: parseGroupVersion(body.version), ...parseViewedBusinessDate(body) },
         idempotencyTransaction(response),
       )
       announce(response, actor, dissolved.changeSeq)

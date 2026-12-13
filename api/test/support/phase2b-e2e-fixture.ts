@@ -239,6 +239,7 @@ async function cleanup() {
     "DELETE FROM table_turns WHERE organization_id = ?",
     "DELETE FROM table_allocations WHERE organization_id = ?",
     "DELETE FROM table_group_members WHERE organization_id = ?",
+    "DELETE FROM table_group_day_plans WHERE organization_id = ?",
     "DELETE FROM table_groups WHERE organization_id = ?",
     "DELETE FROM table_holds WHERE organization_id = ?",
     "DELETE FROM waitlist_table_preferences WHERE organization_id = ?",

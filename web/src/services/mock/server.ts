@@ -79,6 +79,8 @@ import {
 import {
   ORG_ID,
   VENUE_ID,
+  hasLayoutDayPlan,
+  layoutGroupsOn,
   type CollectionName,
   type MockAllocation,
   type MockDb,
@@ -759,9 +761,15 @@ export class MockGamApi implements GamApi, DemoControls {
   }
 
   /** Booking endpoints and visit moves do not accept the demo walk-in overrides. */
-  private assertBookingTables(tableIds: number[], _partySize: number, _sameZone = false, wholeLayout = true) {
+  private assertBookingTables(
+    tableIds: number[],
+    _partySize: number,
+    _sameZone = false,
+    wholeLayout = true,
+    bd: BusinessDate = businessDateOf(this.now),
+  ) {
     if (!tableIds.length) throw new ApiError(400, "TABLE_REQUIRED", "Cần chọn ít nhất một bàn.")
-    if (wholeLayout) this.layoutGroupFor(tableIds)
+    if (wholeLayout) this.layoutGroupFor(tableIds, bd)
     const tables = tableIds.map((id) => this.db.tables.get(id))
     if (tables.some((table) => !table || table.status !== "ACTIVE")) {
       throw new ApiError(400, "TABLE_NOT_FOUND", "Có bàn không tồn tại hoặc ngừng hoạt động.")
@@ -813,7 +821,7 @@ export class MockGamApi implements GamApi, DemoControls {
     },
   ) {
     if (tableIds.length === 0) this.fail("Chọn ít nhất một bàn.")
-    this.layoutGroupFor(tableIds)
+    this.layoutGroupFor(tableIds, o.bd)
     if (new Set(tableIds).size !== tableIds.length) this.fail("Danh sách bàn bị trùng.")
     const spare: string[] = []
     for (const id of tableIds) {
@@ -926,7 +934,12 @@ export class MockGamApi implements GamApi, DemoControls {
   private newGroup(tx: Tx, bd: BusinessDate): number {
     const used = new Set(
       [...this.db.groups.values()]
-        .filter((g) => (g.businessDate === bd || g.layoutTableIds) && !g.dissolvedAt)
+        // Cụm mặt bằng mặc định giữ ký hiệu mọi ngày; cụm của sơ đồ ngày D và cụm booking chỉ trong ngày D.
+        .filter(
+          (g) =>
+            !g.dissolvedAt &&
+            (g.layoutTableIds ? g.layoutDay === undefined || g.layoutDay === bd : g.businessDate === bd),
+        )
         .map((g) => g.symbolNo),
     )
     for (let s = 1; s <= this.venue.groupSymbolCount; s++) {
@@ -964,23 +977,17 @@ export class MockGamApi implements GamApi, DemoControls {
   }
 
   // Mock-only C1: booking targets the whole independent layout; allocation release never destroys it.
-  private expandLayoutTables(tableIds: number[]) {
+  private expandLayoutTables(tableIds: number[], bd: BusinessDate = businessDateOf(this.now)) {
     if (new Set(tableIds).size !== tableIds.length) this.fail("Danh sách bàn bị trùng.")
-    return [
-      ...new Set(
-        tableIds.flatMap(
-          (id) =>
-            [...this.db.groups.values()].find((g) => !g.dissolvedAt && g.layoutTableIds?.includes(id))
-              ?.layoutTableIds ?? [id],
-        ),
-      ),
-    ]
+    // 13/12/2026: booking ngày `bd` kéo theo cụm trên sơ đồ của chính ngày đó.
+    const dayLayout = layoutGroupsOn(this.db, bd)
+    const membersOn = (id: number) =>
+      dayLayout.map((g) => g.layoutTableIds!).find((members) => members.length > 1 && members.includes(id))
+    return [...new Set(tableIds.flatMap((id) => membersOn(id) ?? [id]))]
   }
 
-  private layoutGroupFor(tableIds: number[]) {
-    const groups = [...this.db.groups.values()].filter(
-      (g) => !g.dissolvedAt && g.layoutTableIds?.some((id) => tableIds.includes(id)),
-    )
+  private layoutGroupFor(tableIds: number[], bd: BusinessDate = businessDateOf(this.now)) {
+    const groups = layoutGroupsOn(this.db, bd).filter((g) => g.layoutTableIds!.some((id) => tableIds.includes(id)))
     if (!groups.length) return null
     const g = groups[0]
     if (
@@ -1024,7 +1031,7 @@ export class MockGamApi implements GamApi, DemoControls {
     })
     const groupId =
       tableIds.length > 1
-        ? (existingGroupId ?? this.layoutGroupFor(tableIds) ?? this.newGroup(tx, r.businessDate))
+        ? (existingGroupId ?? this.layoutGroupFor(tableIds, r.businessDate) ?? this.newGroup(tx, r.businessDate))
         : null
     tableIds.forEach((tableId) =>
       this.newAllocation(tx, {
@@ -1460,11 +1467,19 @@ export class MockGamApi implements GamApi, DemoControls {
     const cat = catalog(this.db)
     // TU-51: cụm ghép ĐANG hoạt động của một bàn là cụm layout chưa bị tách, giống hệt nguồn
     // mà sơ đồ bàn đọc. Cụm đã tách (`dissolvedAt`) là lịch sử và không sinh ra dấu `+`.
+    // 13/12/2026: theo sơ đồ cụm của chính ngày xuất.
+    const dayLayout = layoutGroupsOn(this.db, bd)
     const activeGroupId = (tableId: number) =>
-      [...this.db.groups.values()].find(
-        (group) => group.dissolvedAt === null && (group.layoutTableIds ?? []).includes(tableId),
-      )?.id ?? null
+      dayLayout.find((group) => group.layoutTableIds!.includes(tableId))?.id ?? null
     const codeOf = (tableId: number) => this.db.tables.get(tableId)?.code ?? null
+    // Fix 13/12/2026: cụm CLAIM đang mở (kéo bàn trống thả lên bàn có khách) cũng là ghép trên sơ đồ.
+    const claimGroupId = (tableId: number) =>
+      [...this.db.allocations.values()].find((allocation) => {
+        if (allocation.tableId !== tableId || allocation.releasedAt !== null || allocation.groupId === null) return false
+        const group = this.db.groups.get(allocation.groupId)
+        if (!group || group.dissolvedAt !== null || group.layoutTableIds) return false
+        return allocation.kind === "HOLD" ? allocation.businessDate === bd : allocation.businessDate <= bd
+      })?.groupId ?? null
     // Feedback 04/12/2026: mọi dòng trong text sinh từ sơ đồ bàn, nên mock gửi cả sơ đồ lên
     // formatter — kể cả ngày chưa có booking nào.
     const layout = cat.tables.map((table) => ({
@@ -1473,6 +1488,7 @@ export class MockGamApi implements GamApi, DemoControls {
       zoneName: cat.zones.find((zone) => zone.id === table.zoneId)?.name ?? table.zoneCode,
       barSeat: table.kind === "BAR_SEAT" ? table.seqNo : null,
       groupId: activeGroupId(table.id),
+      claimGroupId: claimGroupId(table.id),
     }))
     // Khách walk-in = visit đang mở mà không reservation nào trỏ tới.
     const bookedVisitIds = new Set(
@@ -1493,6 +1509,12 @@ export class MockGamApi implements GamApi, DemoControls {
       .filter((item) => item.tableCodes.length > 0)
     // Feedback 08/12/2026 (a Hưng): số thống kê lấy từ cửa sổ Đếm khách + ba số tự đếm.
     const { live: liveCounts, ...guestCount } = this.readReceptionGuestCount(bd)
+    // Yêu cầu 13/12/2026: text in đủ SĐT cho ai có quyền xem số gốc, như server.
+    const includePhone = roleCan(this.session.role, "customer.phone.reveal")
+    const phoneOf = (customerId: number | null) => {
+      const e164 = includePhone && customerId !== null ? this.db.customers.get(customerId)?.phoneE164 : null
+      return e164 ? (e164.startsWith("+84") ? `0${e164.slice(3)}` : e164) : null
+    }
     return formatDailyBookingText({
       businessDate: bd,
       layout,
@@ -1507,6 +1529,7 @@ export class MockGamApi implements GamApi, DemoControls {
         sourceCode: row.sourceCode,
         socialPlatform: row.socialPlatform ?? null,
         honorific: row.honorific ?? null,
+        phoneNumber: phoneOf(row.customerId),
         tableCodes: cat.tables.filter((table) => row.tableIds.includes(table.id)).map((table) => table.code),
         metadata: {
           bossTable: row.iconKeys?.includes("star") ?? false,
@@ -1797,7 +1820,10 @@ export class MockGamApi implements GamApi, DemoControls {
   async createReservation(input: CreateReservationInput) {
     return this.runSerializedMutation("m", () => {
       this.require("reservation.create")
-      input = { ...input, tableIds: this.expandLayoutTables(input.tableIds ?? []) }
+      input = {
+        ...input,
+        tableIds: this.expandLayoutTables(input.tableIds ?? [], businessDateOf(input.expectedAt)),
+      }
       const name = input.contactName?.trim() || undefined
       const phone = input.phone?.trim() || undefined
       if (!name && !phone) this.fail("Đặt trước cần ít nhất tên hoặc số điện thoại.")
@@ -1864,7 +1890,7 @@ export class MockGamApi implements GamApi, DemoControls {
           this.markShareholder(tx, customerId, input.iconKeys)
           let summary = `Booking ${fmtTime(input.expectedAt)} · ${input.partySize} khách`
           if (tableIds.length) {
-            this.assertBookingTables(tableIds, input.partySize, true)
+            this.assertBookingTables(tableIds, input.partySize, true, true, bd)
             this.assertClaimable(tableIds, {
               bd,
               at: input.expectedAt,
@@ -1959,14 +1985,14 @@ export class MockGamApi implements GamApi, DemoControls {
   async assignTables(reservationId: number, version: number, tableIds: number[], overrideReason?: string) {
     return this.runSerializedMutation("m", () => {
       this.require("table.assign")
-      tableIds = this.expandLayoutTables(tableIds)
       const r = this.res(reservationId)
+      tableIds = this.expandLayoutTables(tableIds, r.businessDate)
       this.checkVersion("reservations", r, version, "Booking")
       if (r.status !== "BOOKED") this.fail("Chỉ phân bàn cho booking Đã đặt.", "INVALID_STATE")
       if (tableIds.length) this.maybeTriggerConflict(tableIds[0], r.businessDate, r.expectedAt)
       return this.commit({ action: "TABLE_ASSIGNED", entityType: "reservation", undoable: true }, (tx) => {
         const hold = activeReservationHold(this.db, r.id)
-        this.assertBookingTables(tableIds, r.partySize)
+        this.assertBookingTables(tableIds, r.partySize, false, true, r.businessDate)
         this.assertClaimable(tableIds, {
           bd: r.businessDate,
           at: r.expectedAt,
@@ -1984,7 +2010,9 @@ export class MockGamApi implements GamApi, DemoControls {
             old.map((a) => a.groupId),
           )
           const groupId =
-            tableIds.length > 1 ? (this.layoutGroupFor(tableIds) ?? this.newGroup(tx, r.businessDate)) : null
+            tableIds.length > 1
+              ? (this.layoutGroupFor(tableIds, r.businessDate) ?? this.newGroup(tx, r.businessDate))
+              : null
           tableIds.forEach((tableId) =>
             this.newAllocation(tx, {
               tableId,
@@ -2048,7 +2076,9 @@ export class MockGamApi implements GamApi, DemoControls {
         )
         const place = (r: typeof a, holdId: number, tableIds: number[]) => {
           const groupId =
-            tableIds.length > 1 ? (this.layoutGroupFor(tableIds) ?? this.newGroup(tx, r.businessDate)) : null
+            tableIds.length > 1
+              ? (this.layoutGroupFor(tableIds, r.businessDate) ?? this.newGroup(tx, r.businessDate))
+              : null
           tableIds.forEach((tableId) =>
             this.newAllocation(tx, {
               tableId,
@@ -2431,7 +2461,7 @@ export class MockGamApi implements GamApi, DemoControls {
       h.convertedAt = this.now
       h.convertedVisitId = visitId
     }
-    if (!groupId && target.length > 1) groupId = this.layoutGroupFor(target) ?? this.newGroup(tx, bd)
+    if (!groupId && target.length > 1) groupId = this.layoutGroupFor(target, bd) ?? this.newGroup(tx, bd)
     target.forEach((tableId) =>
       this.newAllocation(tx, { tableId, kind: "USAGE", visitId, groupId, startsAt: this.now, bd, sessionNo }),
     )
@@ -2501,7 +2531,7 @@ export class MockGamApi implements GamApi, DemoControls {
             createdAt: this.now,
           })
           const groupId =
-            input.tableIds.length > 1 ? (this.layoutGroupFor(input.tableIds) ?? this.newGroup(tx, bd)) : null
+            input.tableIds.length > 1 ? (this.layoutGroupFor(input.tableIds, bd) ?? this.newGroup(tx, bd)) : null
           input.tableIds.forEach((tableId) =>
             this.newAllocation(tx, {
               tableId,
@@ -2609,9 +2639,10 @@ export class MockGamApi implements GamApi, DemoControls {
       if (!allocs.some((a) => a.tableId === input.fromTableId)) this.fail("Bàn nguồn không thuộc nhóm khách này.")
       if (allocs.some((a) => a.tableId === input.toTableId)) this.fail("Bàn đích đã thuộc nhóm khách này.")
     }
-    const targetIds = this.expandLayoutTables([
-      ...new Set(input.tableIds ?? allocs.map((a) => (a.tableId === input.fromTableId ? input.toTableId : a.tableId))),
-    ])
+    const targetIds = this.expandLayoutTables(
+      [...new Set(input.tableIds ?? allocs.map((a) => (a.tableId === input.fromTableId ? input.toTableId : a.tableId)))],
+      allocs[0]?.businessDate,
+    )
     const first = allocs[0]
     if (targetIds.length) this.maybeTriggerConflict(targetIds[0], first.businessDate, at)
     return this.commit(
@@ -2621,7 +2652,8 @@ export class MockGamApi implements GamApi, DemoControls {
         undoable: true,
       },
       (tx) => {
-        if (input.claim.visitId || input.claim.reservationId) this.assertBookingTables(targetIds, party)
+        if (input.claim.visitId || input.claim.reservationId)
+          this.assertBookingTables(targetIds, party, false, true, first.businessDate)
         this.assertClaimable(targetIds, {
           bd: first.businessDate,
           at,
@@ -2635,7 +2667,7 @@ export class MockGamApi implements GamApi, DemoControls {
         const previousGroup = this.db.groups.get(allocs.find((a) => a.groupId)?.groupId ?? 0)
         const groupId =
           targetIds.length > 1
-            ? (this.layoutGroupFor(targetIds) ??
+            ? (this.layoutGroupFor(targetIds, first.businessDate) ??
               (previousGroup?.layoutTableIds ? null : previousGroup?.id) ??
               this.newGroup(tx, first.businessDate))
             : null
@@ -2688,9 +2720,80 @@ export class MockGamApi implements GamApi, DemoControls {
    * 13/12/2026, như máy chủ: khi dựng/sửa/tách cụm, chỉ khách đang ngồi và lượt giữ của ngày kinh doanh
    * hôm nay mới làm bàn bận. Booking ngày khác không hiện trên sơ đồ hôm nay nên không chặn.
    */
-  private layoutBlockingClaims() {
+  /**
+   * Khách / booking làm cụm "bận" trên sơ đồ ngày `day`. Hôm nay: khách đang ngồi và booking hôm nay.
+   * Ngày khác: chỉ của chính ngày đó (13/12/2026, như API `claimsOnDay`).
+   */
+  private layoutBlockingClaims(day: BusinessDate = businessDateOf(this.now)) {
     const today = businessDateOf(this.now)
-    return activeAllocations(this.db).filter((a) => a.kind === "USAGE" || a.businessDate === today)
+    return activeAllocations(this.db).filter((a) =>
+      day === today ? a.kind === "USAGE" || a.businessDate === today : a.businessDate === day,
+    )
+  }
+
+  /** 13/12/2026, như API `layoutDay`: ngày của sơ đồ đang sửa, mặc định hôm nay; không sửa ngày đã qua. */
+  private layoutDayOf(businessDate: BusinessDate | undefined): BusinessDate {
+    const today = businessDateOf(this.now)
+    if (!businessDate) return today
+    if (businessDate < today)
+      throw new ApiError(409, "LAYOUT_DAY_PASSED", "Không sửa được sơ đồ cụm của ngày đã qua.")
+    return businessDate
+  }
+
+  /**
+   * Như API `ensureDayPlan`: lần đầu sửa cụm trên ngày `day`, chép mọi cụm mặc định thành cụm riêng của ngày
+   * đó (cùng ký hiệu, tên, phiên bản) và chuyển lượt giữ / khách của chính ngày đó sang bản chép.
+   */
+  private ensureLayoutDay(tx: Tx, day: BusinessDate) {
+    if (hasLayoutDayPlan(this.db, day)) return
+    for (const source of layoutGroupsOn(this.db, day)) {
+      if (source.layoutTableIds!.length < 2) continue
+      const copy = tx.insert("groups", {
+        organizationId: ORG_ID,
+        venueId: VENUE_ID,
+        businessDate: day,
+        symbolNo: source.symbolNo,
+        formedAt: this.now,
+        formedByUserId: this.session.id,
+        dissolvedAt: null,
+        dissolvedByUserId: null,
+      })
+      copy.version = source.version
+      copy.layoutTableIds = [...source.layoutTableIds!]
+      copy.name = source.name
+      copy.layoutDay = day
+      copy.layoutSourceId = source.id
+      activeAllocations(this.db)
+        .filter((a) => a.groupId === source.id && a.businessDate === day)
+        .forEach((a) => {
+          tx.edit("allocations", a.id).groupId = copy.id
+        })
+    }
+  }
+
+  /** Như API `groupForDay`: id cụm của sơ đồ ngày `day` ứng với cụm máy khách đang thấy. */
+  private dayGroupId(groupId: number, day: BusinessDate): number {
+    const group = this.db.groups.get(groupId)
+    if (!group || !group.layoutTableIds || group.layoutDay === day) return groupId
+    if (group.layoutDay !== undefined)
+      throw new ApiError(409, "TABLE_GROUP_OTHER_DAY", "Cụm bàn thuộc sơ đồ của ngày khác. Hãy tải lại sơ đồ.")
+    const copy = [...this.db.groups.values()].find((g) => g.layoutDay === day && g.layoutSourceId === groupId)
+    if (!copy) throw new ApiError(409, "TABLE_GROUP_ALREADY_DISSOLVED", "Cụm bàn không còn trên sơ đồ ngày này.")
+    return copy.id
+  }
+
+  /**
+   * Cụm máy khách đang nói tới trên sơ đồ ngày `day`: ngày đã có sơ đồ riêng mà máy khách còn giữ id cụm
+   * mặc định (vd. bước thứ hai của Sửa cụm) thì là bản chép của ngày đó, để kiểm tra đúng phiên bản.
+   */
+  private viewedGroupId(groupId: number, day: BusinessDate): number {
+    const group = this.db.groups.get(groupId)
+    if (!group?.layoutTableIds || group.layoutDay !== undefined || !hasLayoutDayPlan(this.db, day)) return groupId
+    return this.dayGroupId(groupId, day)
+  }
+
+  private dayLabel(day: BusinessDate) {
+    return day === businessDateOf(this.now) ? "" : ` cho ngày ${day.slice(8, 10)}/${day.slice(5, 7)}`
   }
 
   private assertGroupTables(
@@ -2698,6 +2801,7 @@ export class MockGamApi implements GamApi, DemoControls {
     ownGroupId?: number,
     spareOverrideConfirmed?: boolean,
     absorbedGroupIds: number[] = [],
+    day: BusinessDate = businessDateOf(this.now),
   ) {
     const reject = (code: string, conflictingTableIds?: number[]): never => {
       const details = conflictingTableIds ? { conflictingTableIds } : {}
@@ -2731,13 +2835,11 @@ export class MockGamApi implements GamApi, DemoControls {
     // if (new Set(tables.map((t) => t!.kind)).size > 1) reject("TABLE_KIND_MISMATCH")
     // if (new Set(tables.map((t) => t!.zoneId)).size > 1) reject("TABLE_ZONE_MISMATCH")
     // Như máy chủ: "đã thuộc cụm khác" chỉ tính cụm mặt bằng lễ tân dựng, không tính nhóm bàn của booking.
-    const live = this.layoutBlockingClaims()
-    const grouped = [...this.db.groups.values()].some(
+    const live = this.layoutBlockingClaims(day)
+    // 13/12/2026: chỉ xét cụm trên sơ đồ của ngày đang sửa.
+    const grouped = layoutGroupsOn(this.db, day).some(
       (g) =>
-        !g.dissolvedAt &&
-        g.id !== ownGroupId &&
-        !absorbedGroupIds.includes(g.id) &&
-        g.layoutTableIds?.some((id) => ids.includes(id)),
+        g.id !== ownGroupId && !absorbedGroupIds.includes(g.id) && g.layoutTableIds!.some((id) => ids.includes(id)),
     )
     if (grouped) reject("TABLE_ALREADY_GROUPED")
     const claims = live.filter((a) => ids.includes(a.tableId))
@@ -2753,16 +2855,20 @@ export class MockGamApi implements GamApi, DemoControls {
 
   private createTableGroupSynced(input: CreateTableGroupInput) {
     this.requireGroupManage()
-    const claims = this.assertGroupTables(input.tableIds, undefined, input.spareOverrideConfirmed)
+    const day = this.layoutDayOf(input.businessDate)
+    const claims = this.assertGroupTables(input.tableIds, undefined, input.spareOverrideConfirmed, [], day)
     return this.commit({ action: "TABLES_COMBINED", entityType: "table_group", undoable: true }, (tx) => {
-      const gid = this.newGroup(tx, businessDateOf(this.now))
+      // 13/12/2026: ghép trên sơ đồ ngày `day` chỉ áp dụng cho ngày đó.
+      this.ensureLayoutDay(tx, day)
+      const gid = this.newGroup(tx, day)
       const row = tx.edit("groups", gid)
       row.layoutTableIds = [...input.tableIds]
+      row.layoutDay = day
       row.name = input.name?.trim() || undefined
       claims.forEach((a) => {
         tx.edit("allocations", a.id).groupId = gid
       })
-      return { entityId: gid, summary: `Ghép mặt bằng ${this.codes(input.tableIds)} (mô phỏng C1)` }
+      return { entityId: gid, summary: `Ghép mặt bằng ${this.codes(input.tableIds)}${this.dayLabel(day)}` }
     })
   }
 
@@ -2772,7 +2878,8 @@ export class MockGamApi implements GamApi, DemoControls {
 
   private addTableGroupMembersSynced(input: AddTableGroupMembersInput) {
     this.requireGroupManage()
-    const group = this.groupVersion(input.groupId, input.version)
+    const day = this.layoutDayOf(input.businessDate)
+    const group = this.groupVersion(this.viewedGroupId(input.groupId, day), input.version)
     if (!input.tableIds.length) this.fail("Chọn bàn cần thêm vào nhóm.")
     const members =
       group.layoutTableIds ??
@@ -2782,12 +2889,8 @@ export class MockGamApi implements GamApi, DemoControls {
     const ids = [...members, ...input.tableIds]
     // 13/12/2026 — như máy chủ: gộp cụm chỉ khi lấy TRỌN cụm kia; lấy một phần vẫn "đã thuộc cụm khác".
     const absorbed = input.absorbGroups
-      ? [...this.db.groups.values()].filter(
-          (g) =>
-            !g.dissolvedAt &&
-            g.id !== group.id &&
-            g.layoutTableIds?.length &&
-            g.layoutTableIds.every((id) => input.tableIds.includes(id)),
+      ? layoutGroupsOn(this.db, day).filter(
+          (g) => g.id !== group.id && g.layoutTableIds!.every((id) => input.tableIds.includes(id)),
         )
       : []
     const claims = this.assertGroupTables(
@@ -2795,16 +2898,21 @@ export class MockGamApi implements GamApi, DemoControls {
       group.id,
       input.spareOverrideConfirmed,
       absorbed.map((g) => g.id),
+      day,
     )
     return this.commit({ action: "TABLES_COMBINED", entityType: "table_group", undoable: true }, (tx) => {
+      // 13/12/2026: thêm bàn trên sơ đồ ngày `day` chỉ sửa cụm của ngày đó.
+      this.ensureLayoutDay(tx, day)
+      const groupId = group.layoutTableIds ? this.dayGroupId(group.id, day) : group.id
       absorbed.forEach((g) => {
-        tx.edit("groups", g.id).dissolvedAt = this.now
+        tx.edit("groups", g.layoutTableIds ? this.dayGroupId(g.id, day) : g.id).dissolvedAt = this.now
       })
-      tx.edit("groups", group.id).layoutTableIds = ids
+      tx.edit("groups", groupId).layoutTableIds = ids
       claims.forEach((a) => {
-        if (a.groupId !== group.id) tx.edit("allocations", a.id).groupId = group.id
+        const current = this.db.allocations.get(a.id)!
+        if (current.groupId !== groupId) tx.edit("allocations", a.id).groupId = groupId
       })
-      return { entityId: group.id, summary: `Thêm ${this.codes(input.tableIds)} vào nhóm bàn` }
+      return { entityId: groupId, summary: `Thêm ${this.codes(input.tableIds)} vào nhóm bàn${this.dayLabel(day)}` }
     })
   }
 
@@ -2814,8 +2922,8 @@ export class MockGamApi implements GamApi, DemoControls {
 
   private combineTablesSynced(input: CombineInput) {
     if (!input.claim.visitId && !input.claim.reservationId) {
-      const group = [...this.db.groups.values()].find(
-        (g) => !g.dissolvedAt && g.layoutTableIds?.some((id) => input.addTableIds.includes(id)),
+      const group = layoutGroupsOn(this.db, businessDateOf(this.now)).find((g) =>
+        g.layoutTableIds!.some((id) => input.addTableIds.includes(id)),
       )
       return group
         ? this.addTableGroupMembersSynced({
@@ -2896,53 +3004,76 @@ export class MockGamApi implements GamApi, DemoControls {
   async removeTableGroupMembers(input: RemoveTableGroupMembersInput) {
     return this.runSerializedMutation("m", () => {
       this.requireGroupManage()
-      const group = this.groupVersion(input.groupId, input.version)
+      const day = this.layoutDayOf(input.businessDate)
+      const group = this.groupVersion(this.viewedGroupId(input.groupId, day), input.version)
       if (!input.tableIds.length)
         throw new ApiError(400, "INVALID_TABLE_CODES", "Cần chọn ít nhất một bàn để tách khỏi cụm.")
       const members = group.layoutTableIds ?? []
       if (input.tableIds.some((id) => !members.includes(id)))
         throw new ApiError(409, "TABLE_NOT_IN_GROUP", "Bàn đã chọn không thuộc cụm này.")
-      const claims = this.layoutBlockingClaims().filter((a) => a.groupId === group.id || members.includes(a.tableId))
-      if (claims.length)
-        throw new ApiError(
-          409,
-          "TABLE_GROUP_IN_USE",
-          "Cụm bàn đang có khách hoặc đang được giữ cho một booking. Dùng Tách bàn để chọn bàn giữ lại.",
-        )
       const remaining = members.filter((id) => !input.tableIds.includes(id))
+      this.assertLayoutFree(members, day, "Dùng Tách bàn để chọn bàn giữ lại.")
       return this.commit({ action: "TABLES_SPLIT", entityType: "table_group", undoable: false }, (tx) => {
-        const row = tx.edit("groups", group.id)
+        // Chỉ sửa sơ đồ của ngày `day`; các ngày khác vẫn giữ cụm.
+        this.ensureLayoutDay(tx, day)
+        const groupId = this.dayGroupId(group.id, day)
+        const row = tx.edit("groups", groupId)
         if (remaining.length < 2) {
           row.dissolvedAt = this.now
           row.dissolvedByUserId = this.session.id
-          return { entityId: group.id, summary: `Đã tách cụm, trả lại ${this.codes(members)}` }
+          return { entityId: groupId, summary: `Đã tách cụm${this.dayLabel(day)}, trả lại ${this.codes(members)}` }
         }
         row.layoutTableIds = remaining
-        return { entityId: group.id, summary: `Đã tách ${this.codes(input.tableIds)} khỏi cụm` }
+        return { entityId: groupId, summary: `Đã tách ${this.codes(input.tableIds)} khỏi cụm${this.dayLabel(day)}` }
       })
     })
   }
 
   /** Tách bàn: the same operation as splitGroup with mode ALL_TO_SINGLE. */
   async dissolveTableGroup(input: DissolveTableGroupInput) {
-    return this.splitGroup({ groupId: input.groupId, version: input.version, mode: "ALL_TO_SINGLE" })
+    return this.splitGroup({
+      groupId: input.groupId,
+      version: input.version,
+      mode: "ALL_TO_SINGLE",
+      ...(input.businessDate ? { businessDate: input.businessDate } : {}),
+    })
+  }
+
+  /** Cụm có khách / booking trên sơ đồ ngày `day` thì không tách được (như API). */
+  private assertLayoutFree(tableIds: number[], day: BusinessDate, hint: string) {
+    if (!this.layoutBlockingClaims(day).some((a) => tableIds.includes(a.tableId))) return
+    throw new ApiError(
+      409,
+      "TABLE_GROUP_IN_USE",
+      day === businessDateOf(this.now)
+        ? `Cụm bàn đang có khách hoặc đang được giữ cho một booking. ${hint}`
+        : `Ngày ${day.slice(8, 10)}/${day.slice(5, 7)} cụm bàn đang được giữ cho một booking. Đổi bàn cho booking đó trước khi tách.`,
+    )
   }
 
   async splitGroup(input: SplitInput) {
     return this.runSerializedMutation("m", () => {
       if (input.mode === "ALL_TO_SINGLE") {
         this.requireGroupManage()
-        const group = this.groupVersion(input.groupId, input.version)
-        const claims = this.layoutBlockingClaims().filter((a) => a.groupId === group.id)
-        if (claims.length)
+        const day = this.layoutDayOf(input.businessDate)
+        const group = this.groupVersion(this.viewedGroupId(input.groupId, day), input.version)
+        const members = group.layoutTableIds ?? []
+        const claims = this.layoutBlockingClaims(day).filter(
+          (a) => a.groupId === group.id || members.includes(a.tableId),
+        )
+        if (claims.length && day === businessDateOf(this.now))
           throw new ApiError(409, "TABLE_GROUP_MIXED_STATE", "Nhóm đang có khách. Dùng Tách bàn và chọn bàn giữ lại.", {
             conflictingTableIds: claims.map((a) => a.tableId),
           })
+        this.assertLayoutFree(members, day, "Nhả bàn hoặc đổi bàn trước khi tách.")
         return this.commit({ action: "TABLES_SPLIT", entityType: "table_group", undoable: true }, (tx) => {
-          const row = tx.edit("groups", group.id)
+          // 13/12/2026: tách trên sơ đồ ngày `day` chỉ áp dụng cho ngày đó.
+          if (group.layoutTableIds) this.ensureLayoutDay(tx, day)
+          const groupId = group.layoutTableIds ? this.dayGroupId(group.id, day) : group.id
+          const row = tx.edit("groups", groupId)
           row.dissolvedAt = this.now
           row.dissolvedByUserId = this.session.id
-          return { entityId: group.id, summary: "Đã tách nhóm trống thành bàn đơn (mô phỏng C1)" }
+          return { entityId: groupId, summary: `Đã tách nhóm trống thành bàn đơn${this.dayLabel(day)}` }
         })
       }
       this.require("visit.split")
@@ -2958,13 +3089,24 @@ export class MockGamApi implements GamApi, DemoControls {
       if (input.keepTableIds.length === tables.length)
         this.fail("Tách bàn phải nhả ít nhất một bàn. Nhóm ghép giữ nguyên.")
       return this.commit({ action: "TABLES_SPLIT", entityType: "table_group", undoable: true }, (tx) => {
+        // 13/12/2026, như API: tách cụm mặc định đang có khách chỉ sửa sơ đồ ngày của lượt khách đó.
+        let gid = g.id
+        if (g.layoutTableIds && g.layoutDay === undefined && allocs.length) {
+          this.ensureLayoutDay(tx, allocs[0].businessDate)
+          gid = this.db.allocations.get(allocs[0].id)!.groupId ?? g.id
+        }
+        const layoutDay = this.db.groups.get(gid)!.layoutDay
         allocs.forEach((a) => this.release(tx, a, "SPLIT"))
-        const gr = tx.edit("groups", g.id)
+        const gr = tx.edit("groups", gid)
         gr.dissolvedAt = this.now
         gr.dissolvedByUserId = this.session.id
         const keep = allocs.filter((a) => input.keepTableIds.includes(a.tableId))
-        const newGroupId = keep.length > 1 ? this.newGroup(tx, g.businessDate) : null
-        if (newGroupId && g.layoutTableIds) tx.edit("groups", newGroupId).layoutTableIds = [...input.keepTableIds]
+        const newGroupId = keep.length > 1 ? this.newGroup(tx, layoutDay ?? g.businessDate) : null
+        if (newGroupId && g.layoutTableIds) {
+          const kept = tx.edit("groups", newGroupId)
+          kept.layoutTableIds = [...input.keepTableIds]
+          kept.layoutDay = layoutDay
+        }
         keep.forEach((a) =>
           this.newAllocation(tx, {
             tableId: a.tableId,

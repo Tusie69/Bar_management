@@ -18,6 +18,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { createTableGroup } from './table-group.repository.js'
+import { ensureDayPlan } from './table-layout-group.repository.js'
 
 export interface SplitTableGroupInput {
   groupId: number
@@ -56,6 +57,7 @@ interface GroupRow extends RowDataPacket {
   id: number
   origin: 'CLAIM' | 'LAYOUT'
   business_date: Date | string
+  day_business_date?: Date | string | null
   symbol_no: number
   dissolved_at: Date | null
 }
@@ -152,6 +154,37 @@ async function lockOwner(
   return { kind: 'HOLD', id: holdId, version: Number(hold.version), guestCount: Number(hold.party_size ?? 0) }
 }
 
+/**
+ * Cụm mà Tách bàn (khách đang ngồi) thật sự sửa. Cụm LAYOUT mặc định: đổi sang bản chép trên sơ đồ ngày của
+ * lượt khách / lượt giữ (tạo sơ đồ ngày đó nếu chưa có). Cụm của một ngày hoặc cụm CLAIM: giữ nguyên.
+ */
+async function dayGroupForSplit(connection: PoolConnection, actor: AuthenticatedActor, groupId: number): Promise<number> {
+  const [groups] = await connection.execute<(RowDataPacket & { origin: string; day_business_date: Date | string | null })[]>(
+    `SELECT origin, day_business_date FROM table_groups WHERE organization_id = ? AND venue_id = ? AND id = ?`,
+    [actor.organizationId, actor.venueId, groupId],
+  )
+  const group = groups[0]
+  if (!group || group.origin !== 'LAYOUT' || group.day_business_date !== null) return groupId
+  const [claims] = await connection.execute<(RowDataPacket & { business_date: Date | string })[]>(
+    `SELECT business_date FROM table_allocations
+     WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND released_at IS NULL
+     ORDER BY id LIMIT 1`,
+    [actor.organizationId, actor.venueId, groupId],
+  )
+  if (!claims[0]) return groupId
+  const day = dateOnly(claims[0].business_date)
+  await ensureDayPlan(connection, actor, day)
+  const [copies] = await connection.execute<(RowDataPacket & { id: number })[]>(
+    `SELECT id FROM table_groups
+     WHERE organization_id = ? AND venue_id = ? AND day_business_date = ? AND day_source_group_id = ?
+       AND dissolved_at IS NULL
+     ORDER BY id DESC LIMIT 1`,
+    [actor.organizationId, actor.venueId, day, groupId],
+  )
+  // Ngày đó đã có sơ đồ riêng từ trước mà lượt này vẫn trỏ cụm mặc định (dữ liệu cũ): tách như trước.
+  return copies[0] ? Number(copies[0].id) : groupId
+}
+
 export async function splitTableGroup(
   actor: AuthenticatedActor,
   input: SplitTableGroupInput,
@@ -173,6 +206,11 @@ export async function splitTableGroup(
   try {
     if (ownsTransaction) await connection.beginTransaction()
 
+    // 13/12/2026 (mỗi ngày một sơ đồ cụm): tách cụm mặc định đang có khách chỉ sửa sơ đồ của ngày
+    // lượt khách đó — chép sơ đồ ngày đó ra (ensureDayPlan chuyển luôn lượt khách sang bản chép) rồi tách
+    // trên bản chép, để các ngày khác vẫn giữ cụm.
+    input = { ...input, groupId: await dayGroupForSplit(connection, actor, input.groupId) }
+
     // Discovery only: find the owning entity so the locks below are taken in the
     // same order the merge path uses. Everything is re-validated after locking.
     const probe = await groupAllocations(connection, actor, input.groupId, false)
@@ -189,7 +227,7 @@ export async function splitTableGroup(
     }
     const allocations = await groupAllocations(connection, actor, input.groupId, true)
     const [groups] = await connection.execute<GroupRow[]>(
-      `SELECT id, origin, business_date, symbol_no, dissolved_at FROM table_groups
+      `SELECT id, origin, business_date, day_business_date, symbol_no, dissolved_at FROM table_groups
        WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
       [actor.organizationId, actor.venueId, input.groupId],
     )
@@ -218,14 +256,10 @@ export async function splitTableGroup(
       throw new AppError(409, 'SPLIT_RELEASES_NO_TABLE',
         'Tách bàn phải nhả ít nhất một bàn. Nhóm ghép giữ nguyên.')
     }
-    // SPL-01 (PO 07/11/2026): the kept tables must still seat the party. Same
-    // capacity rule as merge and assignment: sum of capacities vs guest count.
-    const keptCapacity = keep.reduce((sum, id) => sum
-      + Number(allocations.find((row) => Number(row.table_id) === id)?.table_capacity ?? 0), 0)
-    if (keptCapacity < owner.guestCount) {
-      throw new AppError(409, 'INSUFFICIENT_TABLE_CAPACITY',
-        'Các bàn giữ lại không đủ sức chứa cho số khách hiện tại.')
-    }
+    // SPL-01 (PO 07/11/2026) từng chặn khi bàn giữ lại ít chỗ hơn số khách. Fix 13/12/2026: sức
+    // chứa chỉ để tham khảo, không chặn (table-capacity.ts) — gán bàn, ghép bàn, walk-in đều đã
+    // theo luật đó, riêng Tách bàn còn sót. Ghế quầy có sức chứa cứng 1 nên khách 2 người ngồi
+    // 2 ghế không bao giờ tách được về 1 ghế.
 
     // Release every allocation of the group, then re-allocate the kept tables.
     // Released rows are kept, so usage history survives the split.
@@ -255,16 +289,19 @@ export async function splitTableGroup(
       )
     }
 
+    const layoutDay = group.day_business_date == null ? null : dateOnly(group.day_business_date)
     const newGroup = keep.length > 1
-      ? await createTableGroup(connection, actor, isLayout ? { origin: 'LAYOUT' } : { businessDate })
+      ? await createTableGroup(connection, actor, isLayout
+        ? { origin: 'LAYOUT', ...(layoutDay ? { dayBusinessDate: layoutDay } : {}) }
+        : { businessDate })
       : null
     if (newGroup && isLayout) {
       for (const tableId of keep) {
         await connection.execute(
           `INSERT INTO table_group_members
-            (organization_id, venue_id, group_id, table_id, joined_at, joined_by_user_id)
-           VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
-          [actor.organizationId, actor.venueId, newGroup.id, tableId, actor.userId],
+            (organization_id, venue_id, group_id, day_business_date, table_id, joined_at, joined_by_user_id)
+           VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
+          [actor.organizationId, actor.venueId, newGroup.id, layoutDay, tableId, actor.userId],
         )
       }
     }

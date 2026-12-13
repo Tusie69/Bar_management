@@ -18,7 +18,7 @@ import { ConfirmAction } from "@/components/dialogs"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
 import { WALL_BOUNDS, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
-import { planUiScale } from "@/features/floor/phone-plan-fit"
+import { PLAN_UI_MIN_FIT_SCALE, planUiScale, rightColumnRoomPx } from "@/features/floor/phone-plan-fit"
 import { useAvailability } from "@/hooks/use-data"
 import {
   OverlayMotionMount,
@@ -33,6 +33,7 @@ import { useUi } from "@/state/ui"
 import { useReceptionSearch } from "@/hooks/use-reception-search"
 import { FloorCanvas, type TableDragHandlers } from "../floor/floor-canvas"
 import { useFloorQuickActions } from "../floor/use-floor-quick-actions"
+import { DropCancelDialog } from "../floor/drop-cancel-dialog"
 import { SpareButton } from "../floor/spare-button"
 import { LayoutActions, LayoutMergeControls } from "../floor/layout-merge-controls"
 import {
@@ -189,7 +190,14 @@ export function MapScreen({
     closeSheet: () => onSelect(null),
   })
   const tableDrag: TableDragHandlers | undefined = dragEnabled
-    ? { canStart: quick.canStart, onDrop: quick.onDrop, onDropOutside: quick.onDropOutside }
+    ? {
+        canStart: quick.canStart,
+        onDrop: quick.onDrop,
+        onDropOutside: quick.onDropOutside,
+        // 13/12/2026: vùng kéo-để-huỷ trên khung danh sách khách quầy bar.
+        cancelZone: quick.cancelZone,
+        onDropCancel: quick.onDropCancel,
+      }
     : undefined
   const flashIds = useUi((s) => s.flashTableIds)
   // 13/12/2026: Sửa cụm — bàn của cụm đang bị bỏ chọn sẽ tách ra, vẽ viền đỏ đứt.
@@ -517,7 +525,11 @@ export function MapScreen({
                             step={guestStep}
                           />
                         </div>
-                        <div className="pointer-events-auto absolute top-1.5 right-1.5 flex origin-top-right scale-[var(--plan-ui-scale)] flex-col items-end gap-1.5">
+                        <RightPlanColumn
+                          tables={m.model.tables}
+                          rect={rect}
+                          baseScale={planUiScale(rect.width / WALL_BOUNDS.w)}
+                        >
                           <StatusLegend
                             variant="badge"
                             tables={m.model.tables}
@@ -578,7 +590,7 @@ export function MapScreen({
                           {/* 13/12/2026: + − đếm khách dọn từ cạnh thẻ Đếm khách sang cột phải, ngay dưới Xuất Text. */}
                           <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={1} />
                           <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={-1} />
-                        </div>
+                        </RightPlanColumn>
                         <div className="pointer-events-auto absolute bottom-1.5 left-1.5 z-10 flex origin-bottom-left scale-[var(--plan-ui-scale)] gap-1.5">
                           <UndoRedoButtons square compact />
                         </div>
@@ -749,6 +761,7 @@ export function MapScreen({
             ) : null}
           </>
         ) : null}
+        <DropCancelDialog request={quick.cancelRequest} onClose={quick.closeCancelRequest} label={m.model.label} />
         <AlertDialog
           open={confirmLeave}
           onOpenChange={(next) => {
@@ -1364,5 +1377,49 @@ function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionVi
           </div>
         ))}
     </section>
+  )
+}
+
+/**
+ * Cột nút nổi bên phải sơ đồ. Co theo bề ngang như các nút khác (`baseScale`), và co THÊM nếu chiều
+ * cao thật của cột không vừa khoảng trống phía trên dải ghế bên dưới (13/12/2026: nút − đè G13 trên
+ * Android mở trong Chrome). Đo `offsetHeight` vì nó không bị `transform: scale` ảnh hưởng.
+ */
+function RightPlanColumn({
+  tables,
+  rect,
+  baseScale,
+  children,
+}: {
+  tables: readonly TableView[]
+  rect: { width: number; height: number }
+  baseScale: number
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [naturalHeight, setNaturalHeight] = useState(0)
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return
+    const measure = () => setNaturalHeight(node.offsetHeight)
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  const inset = 6
+  const room = rightColumnRoomPx(tables, rect, 36 * baseScale, inset) - inset
+  const fitScale = naturalHeight > 0 && Number.isFinite(room) ? room / naturalHeight : Infinity
+  const scale = Math.max(PLAN_UI_MIN_FIT_SCALE, Math.min(baseScale, fitScale))
+  return (
+    <div
+      ref={ref}
+      data-testid="plan-right-column"
+      className="pointer-events-auto absolute top-1.5 right-1.5 flex origin-top-right flex-col items-end gap-1.5"
+      style={{ transform: `scale(${scale})` }}
+    >
+      {children}
+    </div>
   )
 }

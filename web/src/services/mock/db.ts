@@ -23,6 +23,7 @@ import type {
   ZoneRow,
 } from "@/domain/schema"
 import type { RoleCode } from "@/domain/enums"
+import type { BusinessDate } from "@/lib/time"
 import type { SeatingStyle } from "@/domain/venue-layout"
 
 export interface MockUser {
@@ -36,7 +37,30 @@ export type MockTable = DiningTableRow & { seating: SeatingStyle | "bar" }
 export type MockCombination = TableCombinationRow & { members: number[]; pendingConfirmation: boolean }
 export type MockCustomer = CustomerRow & { phoneE164: string | null; notes: string | null; isShareholder?: boolean }
 // Mock-only independent layout membership, pending C1. Never used by the HTTP adapter.
-export type MockGroup = TableGroupRow & { version: number; layoutTableIds?: number[]; name?: string }
+export type MockGroup = TableGroupRow & {
+  version: number
+  layoutTableIds?: number[]
+  name?: string
+  /**
+   * 13/12/2026 — mỗi ngày một sơ đồ cụm (như `table_groups.day_business_date` ở API). Không có: cụm mặc
+   * định. Có: cụm thuộc sơ đồ riêng của ngày đó; `layoutSourceId` là cụm mặc định nó được chép từ.
+   */
+  layoutDay?: BusinessDate
+  layoutSourceId?: number
+}
+
+/** Ngày `bd` đã có sơ đồ cụm riêng chưa (như `table_group_day_plans`): đã có cụm nào, kể cả đã tách, của ngày đó. */
+export function hasLayoutDayPlan(db: Pick<MockDb, "groups">, bd: BusinessDate): boolean {
+  return [...db.groups.values()].some((g) => g.layoutTableIds && g.layoutDay === bd)
+}
+
+/** Cụm mặt bằng hiện trên sơ đồ ngày `bd`: cụm của ngày đó nếu ngày đó có sơ đồ riêng, không thì cụm mặc định. */
+export function layoutGroupsOn(db: Pick<MockDb, "groups">, bd: BusinessDate): MockGroup[] {
+  const own = hasLayoutDayPlan(db, bd)
+  return [...db.groups.values()].filter(
+    (g) => !g.dissolvedAt && g.layoutTableIds && (own ? g.layoutDay === bd : g.layoutDay === undefined),
+  )
+}
 // Mock-only booking form metadata, pending backend support.
 export type MockReservation = ReservationRow & {
   socialPlatform?: string | null

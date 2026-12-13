@@ -337,7 +337,7 @@ export interface CreateAndAssignBookingInput extends CreateBookingInput {
   capacityOverrideConfirmed?: boolean
 }
 
-function phoneKeyRing(): PhoneKeyRing {
+export function phoneKeyRing(): PhoneKeyRing {
   const encryptionKeyId = env.phone.activeEncryptionKeyId
   const hmacKeyId = env.phone.activeHmacKeyId
   if (encryptionKeyId === undefined || hmacKeyId === undefined) {
@@ -481,7 +481,9 @@ export async function createAndAssignBooking(
     // C1: booking one table of an active layout cluster books the whole cluster,
     // so the cluster is never half-booked and the client never has to know its
     // membership. The cluster also supplies the group identity for these rows.
-    const { tableIds, layoutGroupId } = await resolveLayoutExpansion(connection, actor, requestedTableIds)
+    const { tableIds, layoutGroupId } = await resolveLayoutExpansion(
+      connection, actor, requestedTableIds, schedule.businessDate,
+    )
     const [sourceRows] = await connection.execute<(RowDataPacket & { id: number })[]>(
       'SELECT id FROM booking_sources WHERE organization_id = ? AND code = ? AND is_active = 1',
       [actor.organizationId, input.sourceCode],
@@ -1427,7 +1429,7 @@ export async function assignBookingTables(
     if (reservation.status !== 'BOOKED')
       throw new AppError(409, 'BOOKING_NOT_ASSIGNABLE', 'Chỉ đặt bàn đang chờ mới được gán bàn.')
     const { tableIds: uniqueTableIds, layoutGroupId } = await resolveLayoutExpansion(
-      connection, actor, tableIds,
+      connection, actor, tableIds, dateOnly(reservation.business_date),
     )
     const previousAllocations = await lockActiveHoldAllocations(connection, actor, id)
     const previousTableIds = previousAllocations.map((allocation) => Number(allocation.table_id))
@@ -1497,12 +1499,12 @@ export async function swapBookingTables(
         connection, actor, allocations.get(item.id)!.map((allocation) => allocation.group_id),
       )
     }
-    const aTarget = await resolveLayoutExpansion(connection, actor, bTableIds)
+    const aTarget = await resolveLayoutExpansion(connection, actor, bTableIds, dateOnly(a.business_date))
     await writeBookingAssignment(
       connection, actor, a, first.version, aAllocations, aTarget.tableIds, aTarget.layoutGroupId,
       capacityOverrideConfirmed, { withReservationId: second.id },
     )
-    const bTarget = await resolveLayoutExpansion(connection, actor, aTableIds)
+    const bTarget = await resolveLayoutExpansion(connection, actor, aTableIds, dateOnly(b.business_date))
     await writeBookingAssignment(
       connection, actor, b, second.version, bAllocations, bTarget.tableIds, bTarget.layoutGroupId,
       capacityOverrideConfirmed, { withReservationId: first.id },
@@ -2317,7 +2319,7 @@ export async function createWalkIn(
   try {
     if (ownsTransaction) await connection.beginTransaction()
     const { tableIds: uniqueTableIds, layoutGroupId } = await resolveLayoutExpansion(
-      connection, actor, input.tableIds,
+      connection, actor, input.tableIds, input.businessDate,
     )
     if (!uniqueTableIds.length) throw new AppError(400, 'TABLE_REQUIRED', 'Cần chọn ít nhất một bàn cho khách walk-in.')
     const guestName = input.guestName?.trim() || 'Khách Walk-in'

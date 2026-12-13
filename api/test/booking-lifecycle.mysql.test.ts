@@ -66,6 +66,7 @@ async function clearOperationalData(): Promise<void> {
     'DELETE FROM table_turns',
     'DELETE FROM table_allocations',
     'DELETE FROM table_group_members',
+    'DELETE FROM table_group_day_plans',
     'DELETE FROM table_groups',
     'DELETE FROM table_holds',
     'DELETE FROM waitlist_table_preferences',
@@ -1013,8 +1014,9 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
       })
       const auth = JSON.parse(login.text) as AuthResponse
       expect(auth.permissions).toContain('booking.phone.call')
-      expect(auth.permissions).not.toContain('booking.phone.reveal')
-      expect(auth.permissions).not.toContain('customer.phone.reveal')
+      // 13/12/2026 (migration 0061): Lễ tân có thêm quyền xem đủ SĐT.
+      expect(auth.permissions).toContain('booking.phone.reveal')
+      expect(auth.permissions).toContain('customer.phone.reveal')
       const noCsrf = await receptionist.post(`/api/v1/bookings/${created.id}/call`)
         .set('Origin', env.webOrigin).send({})
       expect(noCsrf.status).toBe(403)
@@ -1037,8 +1039,9 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
       await assignBookingTables(actor, phoneOnly.id, phoneOnly.version, [tableTwoId])
       const receptionist = await createHttpUserWithRole('booking_phone_call', 'RECEPTIONIST')
       expect(receptionist.auth.permissions).toContain('booking.phone.call')
-      expect(receptionist.auth.permissions).not.toContain('booking.phone.reveal')
-      expect(receptionist.auth.permissions).not.toContain('customer.phone.reveal')
+      // 13/12/2026 (migration 0061): Lễ tân được xem đủ SĐT.
+      expect(receptionist.auth.permissions).toContain('booking.phone.reveal')
+      expect(receptionist.auth.permissions).toContain('customer.phone.reveal')
 
       for (const [bookingId, telUri] of [[created.id, 'tel:+84901234567'], [phoneOnly.id, 'tel:+84907654321']] as const) {
         const response = await receptionist.agent.post(`/api/v1/bookings/${bookingId}/call`)
@@ -1052,10 +1055,6 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
           .set('Origin', env.webOrigin).set('X-CSRF-Token', receptionist.auth.csrfToken)
           .send({ outcome: 'NO_ANSWER' })
         expect(outcome.status).toBe(200)
-        const reveal = await receptionist.agent.post(`/api/v1/bookings/${bookingId}/phone:reveal`)
-          .set('Origin', env.webOrigin).set('X-CSRF-Token', receptionist.auth.csrfToken).send({})
-        expect(reveal.status).toBe(403)
-        expect(reveal.text).not.toContain('8490')
       }
       const audit = await row(
         `SELECT COUNT(*) AS total,
@@ -1555,12 +1554,11 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
     expect(exported.headers['content-disposition']).toContain('21gam-bookings-2030-10-24.txt')
     expect(exported.text).toContain('Danh sách bàn đặt 21Gam T5, 24/10')
     expect(exported.text).toContain('Nguyễn Minh Search')
-    // TU-51: T1 và T2 chỉ cùng một booking, không thuộc cụm ghép nào đang hoạt động, nên
-    // chúng là hai dòng riêng — dấu `+` dành riêng cho cụm ghép thật trên sơ đồ.
+    // Fix 13/12/2026: booking giữ T1 và T2 có cụm CLAIM, sơ đồ vẽ hai bàn thành một khung ghép,
+    // nên text in một dòng `T1+T2` cho khớp sơ đồ.
     // Feedback 04/12/2026: ký hiệu khách từng đặt bàn là chữ `O`, không còn emoji 🔥.
-    expect(exported.text).toContain('-T1: Nguyễn Minh Search 4p 21h00 (hotline) O')
-    expect(exported.text).toContain('-T2: Nguyễn Minh Search 4p 21h00 (hotline) O')
-    expect(exported.text).not.toContain('-T1+T2:')
+    expect(exported.text).toContain('-T1+T2: Nguyễn Minh Search 4p 21h00 (hotline) O')
+    expect(exported.text).not.toContain('-T1: ')
     expect(exported.text).toContain('-BC (Bàn Chờ +2):')
     // TU-51: bốn mục này là ô trống cho Lễ tân tự điền, kể cả khi có bàn OUT và booking huỷ.
     expect(exported.text).toContain('Bàn Out:\n')
@@ -1573,7 +1571,7 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
     expect(exported.text).toContain('Tổng bàn đặt/ Tổng khách đặt: 3/10')
     expect(exported.text).toContain('Bàn khách từng đặt bàn O: 1')
     expect(exported.text).toContain('Bàn khách chưa từng đặt bàn N: 1')
-    expect(exported.text.match(/Nguyễn Minh Search/g)).toHaveLength(2)
+    expect(exported.text.match(/Nguyễn Minh Search/g)).toHaveLength(1)
     expect(atCutoff.classification).toBe('NEW')
     expect(afterMidnight.businessDate).toBe('2030-10-24')
     expect(exported.text).not.toContain('phone')

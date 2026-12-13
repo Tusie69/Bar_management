@@ -257,7 +257,8 @@ mysqlDescribe('session authentication and RBAC MySQL integration', () => {
     expect(reception.permissions).not.toContain('venue.configure')
     expect(reception.permissions).toContain('table.spare.configure')
     expect(reception.permissions).toContain('booking.phone.call')
-    expect(reception.permissions).not.toContain('customer.phone.reveal')
+    // 13/12/2026 (migration 0061): Lễ tân được xem đủ SĐT.
+    expect(reception.permissions).toContain('customer.phone.reveal')
     // Chốt 05/12/2026 (migration 0053): Lễ tân ngưng/mở lại phục vụ một bàn được, nhưng cấu hình
     // cả quán (`venue.configure`) vẫn chỉ thuộc cổng Quản trị dù cùng tài khoản có vai Chủ quán.
     expect(reception.permissions).toContain('table.service_status')

@@ -10,6 +10,7 @@ import { useUi } from "@/state/ui"
 import { groupCode, layoutEditLabel, layoutEditPlan, layoutSelection, startLayoutMerge } from "./layout-merge"
 import { mergeIdleTables, saveLayoutEdit } from "./layout-merge-run"
 import { SplitDialog } from "./floor-dialogs"
+import { floorViewDay } from "./floor-view-date"
 import type { FloorModel } from "./use-floor-model"
 
 /** Shared by the desktop detail and phone sheet; BA-021 keeps its existing owner/keep rules. */
@@ -52,7 +53,12 @@ export function LayoutActions({ model, tableId }: { model: FloorModel; tableId: 
               if (group.version === undefined)
                 throw new Error("Cụm bàn chưa có phiên bản mặt bằng. Vui lòng tải lại sơ đồ.")
               // Tách bàn on an empty cluster: ends the cluster, keeps the history.
-              return api.dissolveTableGroup({ groupId: group.id, version: group.version, idempotencyKey: key })
+              return api.dissolveTableGroup({
+                groupId: group.id,
+                version: group.version,
+                ...floorViewDay(),
+                idempotencyKey: key,
+              })
             }
             return api.splitGroup({ groupId: group.id, keepTableIds: keep, idempotencyKey: key })
           })

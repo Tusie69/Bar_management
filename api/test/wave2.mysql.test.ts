@@ -42,8 +42,10 @@ mysqlDescribe('Wave 2 owner-approved integration', () => {
       { role: 'RECEPTIONIST', permission: 'booking.phone.call' },
       { role: 'ADMIN', permission: 'booking.phone.reveal' },
       { role: 'OWNER', permission: 'booking.phone.reveal' },
+      { role: 'RECEPTIONIST', permission: 'booking.phone.reveal' },
       { role: 'ADMIN', permission: 'customer.phone.reveal' },
       { role: 'OWNER', permission: 'customer.phone.reveal' },
+      { role: 'RECEPTIONIST', permission: 'customer.phone.reveal' },
       { role: 'ADMIN', permission: 'table.spare.configure' },
       { role: 'OWNER', permission: 'table.spare.configure' },
       { role: 'RECEPTIONIST', permission: 'table.spare.configure' },
@@ -51,8 +53,9 @@ mysqlDescribe('Wave 2 owner-approved integration', () => {
     const receptionist = await login()
     const me = await receptionist.agent.get('/api/v1/auth/me')
     expect((me.body as { permissions: string[] }).permissions).toContain('booking.phone.call')
-    expect((me.body as { permissions: string[] }).permissions).not.toContain('booking.phone.reveal')
-    expect((me.body as { permissions: string[] }).permissions).not.toContain('customer.phone.reveal')
+    // 13/12/2026 (migration 0061): Lễ tân được xem đủ SĐT.
+    expect((me.body as { permissions: string[] }).permissions).toContain('booking.phone.reveal')
+    expect((me.body as { permissions: string[] }).permissions).toContain('customer.phone.reveal')
   })
 
   it('creates advance entries from reservations, prioritizes them over older walk-ins and rejects duplicates', async () => {

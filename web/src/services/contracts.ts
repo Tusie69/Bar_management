@@ -408,6 +408,8 @@ export interface AccountPermissionsView {
 export interface DissolveTableGroupInput {
   groupId: number
   version: number
+  /** Ngày đang xem trên sơ đồ khi khác hôm nay: chỉ tách từ ngày đó (13/12/2026). */
+  businessDate?: BusinessDate
   idempotencyKey?: string
 }
 
@@ -417,7 +419,13 @@ export type SplitInput = {
   idempotencyKey?: string
 } & (
   | { keepTableIds: number[]; mode?: never; version?: never }
-  | { version: number; mode: "ALL_TO_SINGLE"; keepTableIds?: never }
+  | {
+      version: number
+      mode: "ALL_TO_SINGLE"
+      keepTableIds?: never
+      /** 13/12/2026: ngày của sơ đồ cụm đang xem; tách chỉ áp dụng cho ngày đó. Thiếu là hôm nay. */
+      businessDate?: BusinessDate
+    }
 )
 
 export interface CreateTableGroupInput {
@@ -425,6 +433,8 @@ export interface CreateTableGroupInput {
   name?: string
   /** Explicit go-ahead to pull a spare table into the cluster. */
   spareOverrideConfirmed?: boolean
+  /** 13/12/2026: ngày của sơ đồ cụm đang xem; thay đổi chỉ áp dụng cho ngày đó. Thiếu là hôm nay. */
+  businessDate?: BusinessDate
   idempotencyKey?: string
 }
 
@@ -435,6 +445,8 @@ export interface AddTableGroupMembersInput {
   spareOverrideConfirmed?: boolean
   /** 13/12/2026: bàn thêm vào là TRỌN một cụm trống khác: cụm đó giải tán, bàn của nó vào cụm này. */
   absorbGroups?: boolean
+  /** 13/12/2026: ngày của sơ đồ cụm đang xem; thay đổi chỉ áp dụng cho ngày đó. Thiếu là hôm nay. */
+  businessDate?: BusinessDate
   idempotencyKey?: string
 }
 
@@ -443,6 +455,8 @@ export interface RemoveTableGroupMembersInput {
   groupId: number
   version: number
   tableIds: number[]
+  /** Ngày đang xem trên sơ đồ khi khác hôm nay: chỉ bỏ bàn từ ngày đó (13/12/2026). */
+  businessDate?: BusinessDate
   idempotencyKey?: string
 }
 

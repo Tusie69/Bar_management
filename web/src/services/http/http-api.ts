@@ -511,6 +511,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
           tableIds: input.tableIds,
           ...(input.name === undefined ? {} : { name: input.name }),
           ...spareConfirmation(input),
+          ...(input.businessDate ? { businessDate: input.businessDate } : {}),
         },
         input.idempotencyKey,
       )
@@ -524,6 +525,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
           tableIds: input.tableIds,
           ...spareConfirmation(input),
           ...(input.absorbGroups ? { absorbGroups: true } : {}),
+          ...(input.businessDate ? { businessDate: input.businessDate } : {}),
         },
         input.idempotencyKey,
       )
@@ -532,19 +534,23 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     removeTableGroupMembers: (input) =>
       post<MutationResult>(
         `/tables/groups/${input.groupId}/members/remove`,
-        { version: input.version, tableIds: input.tableIds },
+        {
+          version: input.version,
+          tableIds: input.tableIds,
+          ...(input.businessDate ? { businessDate: input.businessDate } : {}),
+        },
         input.idempotencyKey,
       ),
     // Tách bàn: the only thing that ends a layout cluster.
     dissolveTableGroup: (input) =>
       post<MutationResult>(
         `/tables/groups/${input.groupId}/dissolve`,
-        { version: input.version },
+        { version: input.version, ...(input.businessDate ? { businessDate: input.businessDate } : {}) },
         input.idempotencyKey,
       ),
     endVisit: async (id, version) => {
-      await visits.close(id, version)
-      return result("Đã nhả bàn.")
+      const closed = await visits.close(id, version)
+      return { ...result("Trả bàn"), operationId: closed.operationId, undoable: closed.undoable }
     },
     setTableStatus: async (id, version, patch) => {
       if (!patch.status && patch.isSpare === undefined)
@@ -715,7 +721,11 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       post<MutationResult>(
         `/tables/groups/${input.groupId}/split`,
         input.mode === "ALL_TO_SINGLE"
-          ? { version: input.version, mode: input.mode }
+          ? {
+              version: input.version,
+              mode: input.mode,
+              ...(input.businessDate ? { businessDate: input.businessDate } : {}),
+            }
           : { keepTableIds: input.keepTableIds },
         input.idempotencyKey,
       ),

@@ -17,8 +17,11 @@ interface Member { groupId: number; tableId: number; status: 'ACTIVE' | 'OUT_OF_
 function fakeConnection(members: Member[]): PoolConnection {
   return {
     execute: (sql: string, params: unknown[]) => {
-      const ids = (params as number[]).slice(2)
-      if (/SELECT DISTINCT group_id/.test(sql)) {
+      // Tìm cụm: organization, venue, ngày kinh doanh (hai lần, xem layoutGroupOnDate), rồi id bàn.
+      // Đọc thành viên: organization, venue, rồi id cụm.
+      const isGroupLookup = /SELECT DISTINCT m.group_id/.test(sql)
+      const ids = (params as number[]).slice(isGroupLookup ? 4 : 2)
+      if (isGroupLookup) {
         const groupIds = [...new Set(members.filter((m) => ids.includes(m.tableId)).map((m) => m.groupId))]
         return Promise.resolve([groupIds.map((group_id) => ({ group_id })), []])
       }
@@ -40,7 +43,7 @@ describe('resolveLayoutExpansion khi cụm có bàn RETIRED', () => {
       { groupId: 50, tableId: A6, status: 'ACTIVE' },
       { groupId: 50, tableId: A7, status: 'RETIRED' },
     ])
-    await expect(resolveLayoutExpansion(connection, actor, [A6]))
+    await expect(resolveLayoutExpansion(connection, actor, [A6], '2030-10-24'))
       .resolves.toEqual({ tableIds: [A6], layoutGroupId: null })
   })
 
@@ -50,7 +53,7 @@ describe('resolveLayoutExpansion khi cụm có bàn RETIRED', () => {
       { groupId: 50, tableId: A6, status: 'ACTIVE' },
       { groupId: 50, tableId: A7, status: 'RETIRED' },
     ])
-    await expect(resolveLayoutExpansion(connection, actor, [A6]))
+    await expect(resolveLayoutExpansion(connection, actor, [A6], '2030-10-24'))
       .resolves.toEqual({ tableIds: [A5, A6], layoutGroupId: 50 })
   })
 
@@ -59,7 +62,7 @@ describe('resolveLayoutExpansion khi cụm có bàn RETIRED', () => {
       { groupId: 50, tableId: A6, status: 'ACTIVE' },
       { groupId: 50, tableId: A7, status: 'ACTIVE' },
     ])
-    await expect(resolveLayoutExpansion(connection, actor, [A6]))
+    await expect(resolveLayoutExpansion(connection, actor, [A6], '2030-10-24'))
       .resolves.toEqual({ tableIds: [A6, A7], layoutGroupId: 50 })
   })
 })

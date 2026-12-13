@@ -36,6 +36,8 @@ export interface ExportLayoutTable {
   /** Số ghế quầy 1..21; `null` với bàn thường. */
   barSeat: number | null
   groupId: number | null
+  /** Fix 13/12/2026 (Bar 15+16): cụm CLAIM đang mở — sơ đồ vẽ nó là ghép, nên text ghép theo. */
+  claimGroupId?: number | null
 }
 
 /** Một booking của ngày nghiệp vụ. Quyết định cả dòng bàn lẫn các số tự tính. */
@@ -49,6 +51,8 @@ export interface DailyBookingTextItem {
   sourceCode: string
   socialPlatform: string | null
   honorific: "MR" | "MS" | null
+  /** Yêu cầu 13/12/2026: SĐT đầy đủ, in ngay sau giờ tới (bản port của formatter server). */
+  phoneNumber?: string | null
   /** Mã bàn đang giữ hoặc đang dùng. Khu và cụm ghép đọc từ `layout`, không lặp ở đây. */
   tableCodes: string[]
   metadata: BookingExportMetadata
@@ -171,6 +175,7 @@ interface TableUnit {
   /** Số ghế quầy nhỏ nhất của ô, để xếp thứ tự khu BAR. */
   barSeat: number | null
   groupId: number | null
+  claimGroupId: number | null
   codes: string[]
 }
 
@@ -193,6 +198,7 @@ function unitsOf(layout: ExportLayoutTable[]): TableUnit[] {
         zoneName: table.zoneName,
         barSeat: table.barSeat,
         groupId: table.groupId,
+        claimGroupId: table.claimGroupId ?? null,
         codes: [table.code.toUpperCase()],
       })
       continue
@@ -200,6 +206,7 @@ function unitsOf(layout: ExportLayoutTable[]): TableUnit[] {
     if (!existing.codes.includes(table.code.toUpperCase())) existing.codes.push(table.code.toUpperCase())
     // Ghế quầy cùng số: ô coi như đang ghép nếu bất kỳ ghế nào trong ô đang ghép.
     existing.groupId ??= table.groupId
+    existing.claimGroupId ??= table.claimGroupId ?? null
     if (table.barSeat !== null && (existing.barSeat === null || table.barSeat < existing.barSeat)) {
       existing.barSeat = table.barSeat
     }
@@ -247,9 +254,27 @@ const SOFA_SLOT = /^(A[1-6]|B11|B12|B21|B22)$/
  */
 function linesOf(layout: ExportLayoutTable[]): TableLine[] {
   const units = unitsOf(layout)
+  // Cụm LAYOUT và cụm CLAIM có thể chồng nhau: gộp bắc cầu như sơ đồ (bản port của server).
+  const parent = new Map<string, string>()
+  const find = (key: string): string => {
+    let root = key
+    while (parent.get(root) !== undefined && parent.get(root) !== root) root = parent.get(root)!
+    parent.set(key, root)
+    return root
+  }
+  const union = (left: string, right: string) => {
+    const a = find(left)
+    const b = find(right)
+    if (a !== b) parent.set(b, a)
+  }
+  for (const unit of units) {
+    parent.set(unit.key, unit.key)
+    if (unit.groupId !== null) union(`layout:${unit.groupId}`, unit.key)
+    if (unit.claimGroupId !== null) union(`claim:${unit.claimGroupId}`, unit.key)
+  }
   const groups = new Map<string, TableUnit[]>()
   for (const unit of units) {
-    const key = unit.groupId === null ? `solo:${unit.key}` : `group:${unit.groupId}`
+    const key = find(unit.key)
     const bucket = groups.get(key)
     if (bucket) bucket.push(unit)
     else groups.set(key, [unit])
@@ -319,7 +344,8 @@ function sourceLabel(item: DailyBookingTextItem): string {
 
 function bookingDetails(item: DailyBookingTextItem): string {
   const honorific = item.honorific === "MR" ? "Mr " : item.honorific === "MS" ? "Ms " : ""
-  return `${honorific}${safeText(item.guestName)} ${item.partySize}p ${venueTime(item.expectedAt)} (${sourceLabel(item)})${icons(item)}`
+  const phone = item.phoneNumber ? ` ${item.phoneNumber}` : ""
+  return `${honorific}${safeText(item.guestName)} ${item.partySize}p ${venueTime(item.expectedAt)}${phone} (${sourceLabel(item)})${icons(item)}`
 }
 
 /** Walk-in: `(walk-in)` thay nguồn booking, và `✅` vì khách đang ngồi ở bàn. */

@@ -26,6 +26,10 @@ gọi Clipboard API và chỉ báo thành công sau khi trình duyệt hoàn t�
   Booking nhiều bàn chỉ được đếm một lần, và một booking có nhiều cụm bàn cũng chỉ là một bàn đặt.
 - TU-51: nhãn đổi thành `Bàn khách từng đặt bàn O` và `Bàn khách chưa từng đặt bàn N`. Cách xác định
   RETURNING/NEW không đổi — vẫn do Lễ tân chọn trên form.
+- Yêu cầu 13/12/2026: SĐT đầy đủ (`0xxxxxxxxx`) in ngay sau giờ tới, trước nguồn booking:
+  `-C4: Anh Tùng 4p 20h00 0901234567 (hotline) O`. Chỉ in khi người xuất có `customer.phone.reveal` — Lễ tân có quyền
+  này từ migration `0061_receptionist_phone_reveal.sql`. Mỗi booking có số trong text ghi một dòng
+  `CUSTOMER_PHONE_EXPORT` vào `operation_log` (không chứa số). Response mang `Cache-Control: no-store`.
 - Feedback 04/12/2026: trên từng dòng bàn, ký hiệu khách là **chữ** chứ không còn emoji: `O` cho khách đã từng
   đặt bàn (`RETURNING`), `N` cho khách chưa từng (`NEW`). `UNCLASSIFIED` vẫn không in gì. Chú giải thành
   `O Khách từng đặt bàn` và `N Khách chưa từng đặt`; emoji 🔥 bỏ hẳn.
@@ -84,15 +88,18 @@ trước khi có khách và sống đến khi Lễ tân Tách bàn. Đó cũng l
 text và sơ đồ không thể lệch nhau. Điều kiện đọc: `table_groups.dissolved_at IS NULL` và
 `table_group_members.left_at IS NULL`.
 
-Cụm `CLAIM` cố ý **không** được dùng: nó được sinh ra chỉ vì một booking giữ nhiều hơn một bàn, nên suy ra dấu `+`
-từ nó đúng là "suy luận các bàn ghép chỉ vì chúng cùng booking". Hệ quả:
+**Fix 13/12/2026 (Bar 15+16):** cụm `CLAIM` đang mở **cũng** sinh dấu `+`. Kéo bàn trống thả lên bàn có khách
+(`POST /bookings/:id/merge`, `/visits/:id/merge`) tạo cụm CLAIM, và một booking giữ nhiều bàn cũng có cụm CLAIM; sơ đồ
+vẽ cả hai thành khung ghép có mã cụm. Luật cũ bỏ qua CLAIM nên sơ đồ thấy `15+16` mà text in hai dòng rời — trái với
+yêu cầu "text phải ra đúng như sơ đồ". Điều kiện đọc giống sơ đồ: allocation chưa nhả, HOLD của đúng ngày nghiệp vụ,
+USAGE từ ngày đó trở về trước. Cụm LAYOUT và CLAIM chồng nhau thì gộp bắc cầu thành một dòng. Hệ quả:
 
 | Trạng thái | Text |
 | --- | --- |
 | A5, A6 đang ghép trên sơ đồ | `A5+A6`, một dòng |
-| A5, A6 cùng một booking nhưng chưa ghép | `A5` và `A6`, hai dòng riêng |
+| A5, A6 cùng một booking (cụm CLAIM) | `A5+A6`, một dòng — như khung trên sơ đồ |
 | A5, A6 từng ghép nhưng đã Tách bàn | `A5` và `A6`, hai dòng riêng |
-| Một booking vừa có cụm A1+A2 vừa có bàn A5 | `A1+A2` một dòng, `A5` một dòng |
+| Một booking vừa có cụm A1+A2 vừa có bàn A5 | theo đúng khung sơ đồ vẽ: A5 cùng cụm CLAIM với A1+A2 thì `A1+A2+A5`, không thì `A1+A2` và `A5` |
 | Cụm ghép liên khu | một dòng trong mục `LIÊN KHU` |
 
 `table_group_members` là bảng append-only: Tách bàn chỉ đặt `left_at`, không xoá dòng. Lịch sử ghép vì vậy vẫn nằm

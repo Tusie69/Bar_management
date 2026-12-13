@@ -310,11 +310,10 @@ describe("Tu contract mock preview", () => {
         claim: null,
       })
     }
-    expect(
-      (await api.getFloorState(atBusinessTime(addDays(bd, 1), "19:00"), addDays(bd, 1))).groups.find(
-        (g) => g.id === gid,
-      )?.seatedTurnCount,
-    ).toBe(0)
+    // 13/12/2026 — cụm ghép hôm nay chỉ thuộc sơ đồ hôm nay; ngày mai hai bàn là bàn đơn, chưa có lượt nào.
+    const nextDay = await api.getFloorState(atBusinessTime(addDays(bd, 1), "19:00"), addDays(bd, 1))
+    expect(nextDay.groups.find((g) => g.id === gid)).toBeUndefined()
+    expect(nextDay.tables.filter((t) => tableIds.includes(t.tableId)).map((t) => t.seatedTurnCount)).toEqual([0, 0])
     const single = await api.seatWalkIn({ tableIds: ids(["C1"]), guestCount: 12 })
     let table = (await api.getFloorState(clock.now())).tables.find((t) => t.tableId === ids(["C1"])[0])!
     expect(table).toMatchObject({ seatedTurnCount: 1, claimOwner: "TABLE" })

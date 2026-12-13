@@ -40,6 +40,7 @@ async function clearFixture(): Promise<void> {
     'DELETE FROM table_turns',
     'DELETE FROM table_allocations',
     'DELETE FROM table_group_members',
+    'DELETE FROM table_group_day_plans',
     'DELETE FROM table_groups',
     'DELETE FROM table_holds',
     'DELETE FROM waitlist_table_preferences',
@@ -199,11 +200,12 @@ mysqlDescribe('booking phone MySQL integration', () => {
     const created = await createBooking(receptionistActor, input('0987 654 321'))
     expect((await request(app).post(`/api/v1/bookings/${created.id}/phone:reveal`).set('Origin', env.webOrigin)).status).toBe(401)
 
-    const receptionist = await login('phone_reception')
-    expect((await receptionist.agent.post(`/api/v1/bookings/${created.id}/phone:reveal`).set('Origin', env.webOrigin)).status).toBe(403)
-    const deniedReceptionist = await receptionist.agent.post(`/api/v1/bookings/${created.id}/phone:reveal`)
-      .set('Origin', env.webOrigin).set('X-CSRF-Token', receptionist.csrfToken).send({})
-    expect(deniedReceptionist.status).toBe(403)
+    // 13/12/2026 (migration 0061): Lễ tân được mở số, nên vai bị chặn ở đây là Thu ngân.
+    const deniedRole = await login('phone_cashier')
+    expect((await deniedRole.agent.post(`/api/v1/bookings/${created.id}/phone:reveal`).set('Origin', env.webOrigin)).status).toBe(403)
+    const deniedCashier = await deniedRole.agent.post(`/api/v1/bookings/${created.id}/phone:reveal`)
+      .set('Origin', env.webOrigin).set('X-CSRF-Token', deniedRole.csrfToken).send({})
+    expect(deniedCashier.status).toBe(403)
     const [deniedAudit] = await databasePool.execute<RowDataPacket[]>(
       `SELECT id FROM operation_log WHERE action = 'CUSTOMER_PHONE_REVEAL'`,
     )
@@ -318,9 +320,10 @@ mysqlDescribe('booking phone MySQL integration', () => {
       expect(response.text.includes('phone_hash')).toBe(false)
     }
 
-    const denied = await receptionist.agent.post(`/api/v1/bookings/${booking.id}/phone:reveal`)
+    // 13/12/2026 (migration 0061): Lễ tân mở được số qua phone:reveal (có ghi nhật ký).
+    const receptionistReveal = await receptionist.agent.post(`/api/v1/bookings/${booking.id}/phone:reveal`)
       .set('Origin', env.webOrigin).set('X-CSRF-Token', receptionist.csrfToken).send({})
-    expect(denied.status).toBe(403)
+    expect(receptionistReveal.status).toBe(200)
     const owner = await login('phone_owner')
     const revealed = await owner.agent.post(`/api/v1/bookings/${booking.id}/phone:reveal`)
       .set('Origin', env.webOrigin).set('X-CSRF-Token', owner.csrfToken).send({})
@@ -329,8 +332,9 @@ mysqlDescribe('booking phone MySQL integration', () => {
     expect(revealed.headers.pragma).toBe('no-cache')
     expect((revealed.body as RevealBody).phoneNumber === '+84900000123').toBe(true)
     const [audit] = await databasePool.execute<RowDataPacket[]>(
-      `SELECT actor_user_id, changes FROM operation_log WHERE action = 'CUSTOMER_PHONE_REVEAL' AND entity_id = ?`,
-      [booking.id],
+      `SELECT actor_user_id, changes FROM operation_log WHERE action = 'CUSTOMER_PHONE_REVEAL' AND entity_id = ?
+       AND actor_user_id = ?`,
+      [booking.id, ownerId],
     )
     expect(audit).toHaveLength(1)
     expect(Number(audit[0]?.actor_user_id)).toBe(ownerId)

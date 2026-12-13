@@ -16,6 +16,9 @@ const supportedActions = new Set([
   'RESERVATION_TABLES_MERGED',
   'VISIT_TABLES_MOVED',
   'VISIT_TABLES_MERGED',
+  // 13/12/2026: Trả bàn bằng tay. Chỉ hoàn tác (mở lại lượt khách), không làm lại:
+  // dòng UNDO_VISIT_CLOSED ghi is_undoable = 0.
+  'VISIT_CLOSED',
 ])
 
 interface OperationRow extends RowDataPacket {
@@ -92,6 +95,7 @@ function actionSummary(action: string): string {
   if (base === 'RESERVATION_TABLES_REASSIGNED') return 'đổi bàn booking'
   if (base === 'RESERVATION_TABLES_MERGED') return 'ghép bàn booking'
   if (base === 'VISIT_TABLES_MOVED') return 'đổi bàn lượt khách'
+  if (base === 'VISIT_CLOSED') return 'trả bàn'
   return 'ghép bàn lượt khách'
 }
 
@@ -313,6 +317,139 @@ async function compensateVisit(
   return Number(operation.entity_version_after) + 1
 }
 
+interface ClosedVisitRow extends RowDataPacket {
+  id: number
+  version: number
+  business_date: Date | string
+  ended_at: Date | string | null
+  paid_marked_at: Date | string | null
+}
+
+interface ReleasedAllocationRow extends RowDataPacket {
+  id: number
+  table_id: number
+  group_id: number | null
+  starts_at: Date | string
+  business_date: Date | string
+  session_no: number
+  group_dissolved: number | null
+}
+
+/** Đọc mã dòng phân bổ và lượt bàn mà lần Trả bàn đã ghi vào `changes`. */
+function parseCloseChange(value: unknown): { allocationIds: number[]; turnId: number | null } {
+  let decoded = value
+  if (typeof decoded === 'string') decoded = JSON.parse(decoded) as unknown
+  const entries = Array.isArray(decoded) ? decoded as Array<Record<string, unknown>> : []
+  const allocation = entries.find((entry) => entry?.type === 'table_allocation')
+  const turn = entries.find((entry) => entry?.type === 'table_turn')
+  const allocationIds = Array.isArray(allocation?.ids) ? allocation.ids.map(Number) : []
+  if (!allocationIds.length || allocationIds.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+    throw new AppError(409, 'NOT_UNDOABLE', 'Nhật ký trả bàn không đủ dữ liệu để hoàn tác.')
+  }
+  const turnId = turn && Number.isSafeInteger(Number(turn.id)) ? Number(turn.id) : null
+  return { allocationIds, turnId }
+}
+
+/**
+ * 13/12/2026 — hoàn tác Trả bàn: mở lại đúng lượt khách trên đúng các bàn cũ.
+ *
+ * Chỉ khi chưa có gì xảy ra sau đó: lượt khách chưa bị sửa hay thanh toán, chưa ai
+ * ngồi vào các bàn ấy (kể cả ngồi rồi đã đi), và lượt bàn vừa ghi vẫn là lượt mới
+ * nhất của bàn/cụm — để số lượt 1/2/3 không bị thủng. Lượt bàn bị xoá vì lượt khách
+ * lại đang mở; Trả bàn lần sau ghi lượt mới như thường.
+ */
+async function reopenClosedVisit(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  operation: OperationRow,
+): Promise<number> {
+  const conflict = (message: string) => new AppError(409, 'UNDO_CONFLICT_MODIFIED', message)
+  const { allocationIds, turnId } = parseCloseChange(operation.changes)
+  const [visits] = await connection.execute<ClosedVisitRow[]>(
+    `SELECT id, version, business_date, ended_at, paid_marked_at FROM visits
+     WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
+    [actor.organizationId, actor.venueId, operation.entity_id],
+  )
+  const visit = visits[0]
+  if (!visit || visit.ended_at === null || visit.version !== Number(operation.entity_version_after)) {
+    throw conflict('Lượt khách đã được thay đổi sau khi trả bàn.')
+  }
+  if (visit.paid_marked_at !== null) throw conflict('Lượt khách đã thanh toán, không mở lại được.')
+
+  const [released] = await connection.execute<ReleasedAllocationRow[]>(
+    `SELECT a.id, a.table_id, a.group_id, a.starts_at, a.business_date, a.session_no,
+       g.dissolved_at IS NOT NULL AS group_dissolved
+     FROM table_allocations AS a
+     LEFT JOIN table_groups AS g ON g.venue_id = a.venue_id AND g.id = a.group_id
+     WHERE a.organization_id = ? AND a.venue_id = ? AND a.visit_id = ? AND a.kind = 'USAGE'
+       AND a.released_at IS NOT NULL AND a.id IN (${allocationIds.map(() => '?').join(',')})
+     ORDER BY a.table_id, a.id FOR UPDATE`,
+    [actor.organizationId, actor.venueId, operation.entity_id, ...allocationIds],
+  )
+  if (released.length !== allocationIds.length) throw conflict('Bàn của lượt khách đã được thay đổi sau khi trả bàn.')
+  const tableIds = [...new Set(released.map((row) => Number(row.table_id)))].sort((a, b) => a - b)
+  const businessDate = dateOnly(visit.business_date)
+
+  // Bàn vẫn phục vụ được (chưa bị khoá, chưa bỏ khỏi sơ đồ).
+  if (tableIds.length > 1) await lockAndValidateSameKindTables(connection, actor, tableIds)
+  else await lockAndValidateAssignableTables(connection, actor, tableIds)
+
+  // Có ai đã ngồi vào các bàn này sau khi trả — kể cả đã đi — thì không mở lại.
+  const [usedAfter] = await connection.execute<RowDataPacket[]>(
+    `SELECT 1 FROM table_allocations
+     WHERE organization_id = ? AND venue_id = ? AND kind = 'USAGE'
+       AND table_id IN (${tableIds.map(() => '?').join(',')})
+       AND (visit_id IS NULL OR visit_id <> ?) AND created_at >= ?
+     LIMIT 1 FOR UPDATE`,
+    [actor.organizationId, actor.venueId, ...tableIds, operation.entity_id, visit.ended_at],
+  )
+  if (usedAfter.length) throw conflict('Không thể hoàn tác vì bàn đã có khách khác ngồi sau khi trả.')
+  await assertNoConflicts(connection, actor, 'USAGE', businessDate, tableIds, [])
+
+  if (turnId !== null) {
+    const [later] = await connection.execute<RowDataPacket[]>(
+      `SELECT 1 FROM table_turns AS later
+       JOIN table_turns AS t ON t.venue_id = later.venue_id AND t.scope = later.scope
+         AND t.scope_key = later.scope_key AND later.id > t.id
+       WHERE t.venue_id = ? AND t.id = ?
+       LIMIT 1`,
+      [actor.venueId, turnId],
+    )
+    if (later.length) throw conflict('Không thể hoàn tác vì bàn đã có lượt khách mới.')
+    await connection.execute(
+      'DELETE FROM table_turns WHERE organization_id = ? AND venue_id = ? AND id = ? AND visit_id = ?',
+      [actor.organizationId, actor.venueId, turnId, operation.entity_id],
+    )
+  }
+
+  // Cụm cũ còn sống (cụm ghép LAYOUT không bị tan khi trả bàn) thì dùng lại; cụm
+  // tạm của lượt khách đã tan thì lập cụm mới cho đủ bàn.
+  const groupIds = [...new Set(released.map((row) => row.group_id))]
+  const keepGroup = groupIds.length === 1 && groupIds[0] !== null && !Number(released[0]!.group_dissolved)
+    ? Number(groupIds[0])
+    : null
+  const groupId = keepGroup
+    ?? (tableIds.length > 1 ? (await createTableGroup(connection, actor, { businessDate })).id : null)
+  for (const row of released) {
+    await connection.execute(
+      `INSERT INTO table_allocations
+        (organization_id, venue_id, table_id, kind, visit_id, group_id, starts_at, business_date,
+         session_no, created_by_user_id)
+       VALUES (?, ?, ?, 'USAGE', ?, ?, ?, ?, ?, ?)`,
+      [actor.organizationId, actor.venueId, row.table_id, operation.entity_id, groupId,
+        row.starts_at, dateOnly(row.business_date), row.session_no, actor.userId],
+    )
+  }
+  const [update] = await connection.execute<ResultSetHeader>(
+    `UPDATE visits SET ended_at = NULL, ended_by_user_id = NULL, end_reason = NULL,
+       version = version + 1, updated_at = UTC_TIMESTAMP(3)
+     WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ?`,
+    [actor.organizationId, actor.venueId, operation.entity_id, operation.entity_version_after],
+  )
+  if (update.affectedRows !== 1) throw conflict('Lượt khách đã được thay đổi sau khi trả bàn.')
+  return Number(operation.entity_version_after) + 1
+}
+
 export async function compensateOperation(
   actor: AuthenticatedActor,
   operationId: number,
@@ -335,6 +472,24 @@ export async function compensateOperation(
     }
     if (mode === 'redo' && !latest.action.startsWith('UNDO_')) {
       throw new AppError(409, 'UNDO_REQUIRED', 'Không có thao tác hoàn tác nào để làm lại.')
+    }
+    if (baseAction(latest.action) === 'VISIT_CLOSED') {
+      if (mode !== 'undo') throw new AppError(409, 'NOT_UNDOABLE', 'Trả bàn chỉ hoàn tác được, không làm lại.')
+      const nextVersion = await reopenClosedVisit(connection, actor, latest)
+      const changeSeq = await nextVenueChangeSequence(connection, actor)
+      const [insert] = await connection.execute<ResultSetHeader>(
+        `INSERT INTO operation_log
+          (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
+           action, entity_type, entity_id, entity_version_before, entity_version_after, changes, reason_code,
+           is_undoable, compensates_operation_id)
+         VALUES (?, ?, ?, 'USER', ?, ?, ?, 'UNDO_VISIT_CLOSED', 'visit', ?, ?, ?, CAST(? AS JSON), 'UNDO', 0, ?)`,
+        [actor.organizationId, actor.venueId, changeSeq, actor.userId, actor.membershipId, requireSession(actor),
+          latest.entity_id, latest.entity_version_after, nextVersion,
+          JSON.stringify([{ type: 'operation_compensation', reopenedVisitId: latest.entity_id, sourceOperationId: latest.id }]),
+          latest.id],
+      )
+      if (ownsTransaction) await connection.commit()
+      return { operationId: insert.insertId, changeSeq, summary: 'Đã hoàn tác trả bàn.', undoable: true }
     }
     const change = parseChange(latest.changes)
     const nextVersion = latest.entity_type === 'reservation'

@@ -394,7 +394,8 @@ describe("MockGamApi", () => {
     await api.endVisit(claim.visitId!, claim.version)
     expect((await api.getFloorState(clock.now())).groups.find((g) => g.id === gid)?.tableIds).toEqual(ids)
     clock.advance(24 * 60)
-    expect((await api.getFloorState(clock.now())).groups.find((g) => g.id === gid)?.tableIds).toEqual(ids)
+    // 13/12/2026 — mỗi ngày một sơ đồ cụm: cụm ghép hôm nay chỉ cho hôm nay, ngày mới về cụm mặc định.
+    expect((await api.getFloorState(clock.now())).groups.find((g) => g.id === gid)).toBeUndefined()
   })
 
   // Include released rows and operation history so a rejected mutation cannot
@@ -599,7 +600,11 @@ describe("MockGamApi", () => {
       /Tổng bàn đặt\/ Tổng khách đặt: \d+\/\d+\nTổng bàn Walk-in: \d+\nTổng bàn Đã đặt: \d+\nTổng bàn Đang sử dụng: \d+\n/,
     )
     expect(exported).not.toContain("CHƯA GÁN BÀN")
-    expect(exported).not.toContain("0901234567")
+    // 13/12/2026: Lễ tân có quyền xem số gốc, nên text in đủ SĐT ngay sau giờ tới.
+    expect(exported).toMatch(/Export guest \d+p \d{2}h\d{2} 0901234567 \(/)
+    // Vai không có quyền xem số gốc thì text không có SĐT.
+    api.setSession(DEMO_USERS.find((u) => u.role === "CUSTOMER_CARE")!)
+    expect(await api.exportDailyBookingText(bd)).not.toContain("0901234567")
   })
 
   it("10/12/2026: bốn ô khách đặt tự đếm, ba số bàn tự đếm và text lấy số từ cửa sổ Đếm khách", async () => {
@@ -1158,7 +1163,7 @@ describe("MockGamApi", () => {
     )
   })
 
-  it("never returns the raw phone to the receptionist", async () => {
+  it("keeps the raw phone out of lists; reveal is explicit (Lễ tân được mở số từ 13/12/2026)", async () => {
     const res = await api.createReservation({
       contactName: "Khách test",
       phone: "0901234567",
@@ -1172,7 +1177,7 @@ describe("MockGamApi", () => {
     expect(created.phoneLast3).toBe("567")
     const customers = await api.searchCustomers("567")
     expect(JSON.stringify(customers)).not.toContain("0901234567")
-    await expectApiError(api.revealPhone(customers[0].id, "CALLBACK", {}), "PERMISSION_DENIED")
+    expect((await api.revealPhone(customers[0].id, "CALLBACK", {})).phoneE164).toBe("+84901234567")
     api.setSession(owner)
     const reveal = await api.revealPhone(customers[0].id, "CALLBACK", {})
     expect(reveal.phoneE164).toBe("+84901234567")

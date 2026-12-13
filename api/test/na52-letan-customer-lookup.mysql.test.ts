@@ -362,34 +362,33 @@ mysqlDescribe('NA-52 tra cứu khách của Lễ tân (gam21_platform_it_test on
   })
 
   /**
-   * NA-52 nới quyền xem SĐT đầy đủ CHỈ ở hai endpoint của chính nó. Ca này là
-   * chốt chặn hồi quy cho phần còn lại của hệ thống: nếu một ngày nào đó ai đó
-   * cấp `customer.phone.reveal` cho Lễ tân (hoặc nhét số thật vào projection sơ
-   * đồ) để "cho tiện", ca này đỏ.
+   * 13/12/2026 (migration 0061): Lễ tân được cấp `customer.phone.reveal` và
+   * `booking.phone.reveal` để xem đủ SĐT và xuất text có SĐT. Mỗi lần mở số vẫn
+   * ghi nhật ký, và projection sơ đồ vẫn chỉ mang 3 số cuối.
    */
-  it('không nới lỏng phone:reveal cũ và sơ đồ bàn vẫn chỉ 3 số cuối', async () => {
+  it('Lễ tân mở được phone:reveal có ghi nhật ký, sơ đồ bàn vẫn chỉ 3 số cuối', async () => {
     const session = await login('integration_reception')
 
-    // 1. Lễ tân KHÔNG có `customer.phone.reveal` sau migration 0051.
+    // 1. Lễ tân có quyền xem đủ SĐT từ migration 0061.
     const me = await session.agent.get('/api/v1/auth/me').expect(200)
     const permissions = (me.body as { permissions: string[] }).permissions
     expect(permissions).toContain('customer.directory.lookup')
-    expect(permissions).not.toContain('customer.phone.reveal')
-    expect(permissions).not.toContain('booking.phone.reveal')
+    expect(permissions).toContain('customer.phone.reveal')
+    expect(permissions).toContain('booking.phone.reveal')
 
-    // 2. Đường mở số cũ của booking vẫn trả 403 cho Lễ tân, và không ghi audit.
+    // 2. Đường mở số của booking trả số cho Lễ tân và ghi đúng một dòng audit.
     const booking = await createBooking(actor, {
       guestName: 'Anh Tùng', partySize: 4, phoneNumber: TUNG_PHONE,
       expectedAt: `${businessDate}T20:00:00+07:00`, businessDate, sourceCode: 'HOTLINE',
     })
-    const denied = await session.agent.post(`/api/v1/bookings/${booking.id}/phone:reveal`)
+    const revealed = await session.agent.post(`/api/v1/bookings/${booking.id}/phone:reveal`)
       .set('Origin', env.webOrigin).set('X-CSRF-Token', session.csrfToken).send({})
-    expect(denied.status).toBe(403)
-    expect(JSON.stringify(denied.body)).not.toContain('901234678')
+    expect(revealed.status).toBe(200)
+    expect(JSON.stringify(revealed.body)).toContain('901234678')
     const [revealAudit] = await databasePool.execute<RowDataPacket[]>(
       `SELECT id FROM operation_log WHERE action = 'CUSTOMER_PHONE_REVEAL' AND entity_type = 'reservation'`,
     )
-    expect(revealAudit).toHaveLength(0)
+    expect(revealAudit).toHaveLength(1)
 
     // 3. Sơ đồ bàn vẫn chỉ mang `phoneLast3`, không có số thật ở bất kỳ đâu.
     // Cần một bàn đang có khách để projection sinh ra thẻ khách, nếu không câu

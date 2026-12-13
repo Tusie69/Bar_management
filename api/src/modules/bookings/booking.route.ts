@@ -209,12 +209,16 @@ bookingRouter.get('/search', requireAuthentication, requirePermission('customer.
 bookingRouter.get('/export', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
   const actor = requireAuthenticatedActor(request)
   const date = await resolveRequestBusinessDate(request.query.date, actor)
-  const text = formatDailyBookingText(await getDailyBookingTextInput(actor, date))
+  // Yêu cầu 13/12/2026: text in đủ SĐT cho ai có quyền xem số gốc (Lễ tân từ migration 0061).
+  const includePhone = await hasPermission(actor, 'customer.phone.reveal')
+  const text = formatDailyBookingText(await getDailyBookingTextInput(actor, date, { includePhone }))
   response
     .status(200)
     .type('text/plain; charset=utf-8')
     // Lễ tân cần biết text vừa chép là của ngày kinh doanh nào, nhất là khi không truyền `date`.
     .set('X-Business-Date', date)
+    // Text có SĐT đầy đủ: không để trình duyệt hay proxy giữ bản cũ.
+    .set('Cache-Control', 'no-store, private, max-age=0')
     .set('Content-Disposition', `attachment; filename="21gam-bookings-${date}.txt"`)
     .send(text)
 })

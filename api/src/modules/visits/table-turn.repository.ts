@@ -468,11 +468,14 @@ function turnUserJoin(column: 'closed_by_user_id' | 'checked_in_by_user_id', ali
  *
  * `active_table_key` is the generated column behind `uq_group_member_active`, so the
  * membership test is a unique-index lookup rather than a scan of the member history.
+ * 13/12/2026: kho đơn vị là sơ đồ cụm mặc định; cụm chép riêng cho một ngày (day_business_date) không
+ * tính thêm, và `active_table_key` đã chỉ gồm thành viên của cụm mặc định.
  */
 const scopeInventorySql = `SELECT 'GROUP' AS scope, NULL AS table_id, g.id AS group_id,
     g.name AS group_name, g.symbol_no AS group_symbol_no, NULL AS table_code
   FROM table_groups g
   WHERE g.organization_id = ? AND g.venue_id = ? AND g.origin = 'LAYOUT' AND g.dissolved_at IS NULL
+    AND g.day_business_date IS NULL
   UNION ALL
   SELECT 'TABLE' AS scope, d.id AS table_id, NULL AS group_id,
     NULL AS group_name, NULL AS group_symbol_no, d.code AS table_code

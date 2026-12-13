@@ -134,8 +134,10 @@ describe('daily Zalo booking text formatter', () => {
 
   it('K5 uses an explicit privacy allowlist and redacts phone-like guest text', () => {
     const leakedShape = {
+      // 13/12/2026: `phoneNumber` là trường chính thức (server chỉ điền khi người xuất có
+      // `customer.phone.reveal`), nên không còn nằm trong danh sách trường "rò rỉ".
       ...booking(1, ['A1'], { guestName: 'Khách 0987 654 321' }),
-      phoneNumber: '+84987654321',
+      phoneE164: '+84987654321',
       phoneLast3: '321',
       note: 'gọi 0901234567',
     }

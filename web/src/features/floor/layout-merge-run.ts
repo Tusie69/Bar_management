@@ -1,6 +1,7 @@
 import type { FloorGroup, MutationResult } from "@/domain/models"
 import type { ActionConfirmations } from "@/hooks/use-action"
 import { api } from "@/services"
+import { floorViewDay } from "./floor-view-date"
 import { layoutEditPlan } from "./layout-merge"
 import type { FloorModel } from "./use-floor-model"
 
@@ -44,7 +45,8 @@ export function mergeIdleTables(
   intoTableId?: number,
 ): Promise<MutationResult> {
   const existingGroup = mergeTargetGroup(model, ids, intoTableId)
-  if (!existingGroup) return api.createTableGroup({ tableIds: ids, ...confirmations })
+  // 13/12/2026: mọi thay đổi cụm chỉ áp dụng cho sơ đồ của ngày đang xem.
+  if (!existingGroup) return api.createTableGroup({ tableIds: ids, ...confirmations, ...floorViewDay() })
   const absorbing = absorbedGroups(model, ids, existingGroup).length > 0
   return api.addTableGroupMembers({
     groupId: existingGroup.id,
@@ -52,6 +54,7 @@ export function mergeIdleTables(
     tableIds: ids.filter((id) => !existingGroup.tableIds.includes(id)),
     ...(absorbing ? { absorbGroups: true } : {}),
     ...confirmations,
+    ...floorViewDay(),
   })
 }
 
@@ -68,10 +71,12 @@ export async function saveLayoutEdit(
   const { kept, removed, added } = layoutEditPlan(group.tableIds, selection)
   if (!removed.length) return mergeIdleTables(model, selection, confirmations)
   if (group.version === undefined) throw new Error("Cụm bàn chưa có phiên bản mặt bằng. Vui lòng tải lại sơ đồ.")
+  // Sửa cụm chỉ áp dụng cho sơ đồ của ngày đang xem.
   const removedResult = await api.removeTableGroupMembers({
     groupId: group.id,
     version: group.version,
     tableIds: removed,
+    ...floorViewDay(),
   })
   if (!added.length) return removedResult
   if (kept.length >= 2)
@@ -80,7 +85,10 @@ export async function saveLayoutEdit(
       version: group.version + 1,
       tableIds: added,
       ...confirmations,
+      ...floorViewDay(),
     })
   const fresh = [...kept, ...added]
-  return fresh.length >= 2 ? api.createTableGroup({ tableIds: fresh, ...confirmations }) : removedResult
+  return fresh.length >= 2
+    ? api.createTableGroup({ tableIds: fresh, ...confirmations, ...floorViewDay() })
+    : removedResult
 }

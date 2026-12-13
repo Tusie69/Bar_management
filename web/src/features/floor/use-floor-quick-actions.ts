@@ -7,26 +7,33 @@
  *   booking chỉ định / sát giờ thì hỏi xác nhận trước. Hoàn tác = đổi chỗ lần nữa.
  * - Kéo bàn trống sang bàn trống: ghép ngay; Hoàn tác = tách cụm vừa ghép.
  * - Kéo bàn trống thả lên bàn có khách/đã đặt: ghép thêm bàn cho khách; Hoàn tác = trả khách về bàn cũ.
+ * - Kéo bàn vào vùng huỷ (khung danh sách khách quầy bar): tách bàn khỏi nhóm, huỷ booking hoặc trả bàn
+ *   (`planDropOnCancelZone`). Huỷ booking và trả bàn hỏi xác nhận qua `DropCancelDialog`.
  * - Chạm đúp bàn trống: bật chế độ Ghép. Chạm đúp booking hôm nay: check-in sau 5 giây, Hoàn tác = huỷ.
  */
 import { useQueryClient } from "@tanstack/react-query"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import type { ClaimView } from "@/domain/models"
 import { reportError, useAction } from "@/hooks/use-action"
-import type { BusinessDate } from "@/lib/time"
+import { fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { api } from "@/services"
 import { useCan } from "@/state/session"
 import { useUi } from "@/state/ui"
 import { CHECK_IN_DELAY_MS, deferredCheckIns } from "./deferred-check-in"
+import { floorViewDay } from "./floor-view-date"
+import type { DropCancelRequest } from "./drop-cancel-dialog"
 import { groupCode, startLayoutMerge } from "./layout-merge"
 import { absorbedGroups, mergeIdleTables, mergeTargetGroup } from "./layout-merge-run"
 import {
+  cancelZoneHint,
   canDragTable,
   dragSourceKey,
   dropTargetPending,
+  planDropOnCancelZone,
   planDropOutside,
   planTableDrop,
+  type CancelZonePlan,
   swapSide,
   type TableDropPlan,
 } from "./table-drag"
@@ -53,6 +60,10 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   const canGroup = useCan("table.group.manage")
   const canCheckIn = useCan("visit.checkin")
   const canCombine = useCan("visit.combine")
+  const canCancelBooking = useCan("reservation.cancel")
+  const canEndVisit = useCan("visit.end")
+  const canSplitVisit = useCan("visit.split")
+  const [cancelRequest, setCancelRequest] = useState<DropCancelRequest>(null)
   // Hoàn tác bấm sau vài giây: phải đọc phiên bản mới nhất của sơ đồ lúc bấm, không phải lúc thả.
   const latest = useRef(model)
   useEffect(() => {
@@ -143,7 +154,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
       toast.error("Không hoàn tác được: cụm bàn đã thay đổi.")
       return
     }
-    void run(() => api.dissolveTableGroup({ groupId: group.id, version: group.version! }))
+    void run(() => api.dissolveTableGroup({ groupId: group.id, version: group.version!, ...floorViewDay() }))
   }
 
   // Bàn nguồn lúc bắt đầu kéo (xem `dragSourceKey`).
@@ -368,7 +379,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     const group = latest.current.floor?.groups.find((g) => g.id === groupId)
     const ids = tableIds.filter((id) => group?.tableIds.includes(id))
     if (!group || group.version === undefined || !ids.length) return
-    void run(() => api.removeTableGroupMembers({ groupId, version: group.version!, tableIds: ids }))
+    void run(() => api.removeTableGroupMembers({ groupId, version: group.version!, tableIds: ids, ...floorViewDay() }))
   }
 
   /** Hoàn tác gộp hai cụm: bỏ bàn của cụm kia ra khỏi cụm đích, rồi ghép chúng lại thành cụm riêng. */
@@ -380,8 +391,14 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
       return
     }
     void run(async () => {
-      let result = await api.removeTableGroupMembers({ groupId, version: group.version!, tableIds: ids })
-      for (const part of parts) if (part.length >= 2) result = await api.createTableGroup({ tableIds: part })
+      let result = await api.removeTableGroupMembers({
+        groupId,
+        version: group.version!,
+        tableIds: ids,
+        ...floorViewDay(),
+      })
+      for (const part of parts)
+        if (part.length >= 2) result = await api.createTableGroup({ tableIds: part, ...floorViewDay() })
       return result
     })
   }
@@ -389,16 +406,24 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   /** 13/12/2026: kéo bàn của cụm trống ra chỗ trống là tách riêng bàn đó khỏi cụm. Hoàn tác ghép lại. */
   const onDropOutside = (fromId: number) => {
     if (!sourceUnchanged(fromId)) return
-    const model = latest.current
-    const plan = planDropOutside(model, fromId)
+    const plan = planDropOutside(latest.current, fromId)
     if (plan.kind === "none") return
+    splitIdleTable(fromId, plan)
+  }
+
+  const splitIdleTable = (fromId: number, plan: { groupId: number; version: number; tableIds: number[] }) => {
+    const model = latest.current
     const group = model.floor?.groups.find((g) => g.id === plan.groupId)
     const code = group ? groupCode(group) : ""
-    void run(() => api.removeTableGroupMembers({ groupId: plan.groupId, version: plan.version, tableIds: [fromId] }), {
-      silent: true,
-    }).then((r) => {
+    // Mỗi ngày một sơ đồ cụm: tách trên sơ đồ ngày đang xem chỉ áp dụng cho ngày đó.
+    const day = floorViewDay()
+    void run(
+      () => api.removeTableGroupMembers({ groupId: plan.groupId, version: plan.version, tableIds: [fromId], ...day }),
+      { silent: true },
+    ).then((r) => {
       if (!r) return
-      toast.success(`Đã tách ${model.label(fromId)} khỏi cụm ${code}`, {
+      const forDay = day.businessDate ? ` cho ngày ${fmtDayMonth(day.businessDate)}` : ""
+      toast.success(`Đã tách ${model.label(fromId)} khỏi cụm ${code}${forDay}`, {
         duration: UNDO_TOAST_MS,
         action: {
           label: "Hoàn tác",
@@ -408,5 +433,89 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     })
   }
 
-  return { canStart, onDrop, onDropOutside, onDoubleTap, acceptsDoubleTap }
+  /** Quyền của tài khoản cho từng kiểu thả vào vùng huỷ; `null` = được làm. */
+  const cancelZoneDenied = (plan: CancelZonePlan): string | null => {
+    switch (plan.kind) {
+      case "splitLayout":
+        return canGroup ? null : "Tài khoản này chưa có quyền sửa cụm bàn."
+      case "splitClaim":
+        return canSplitVisit ? null : "Tài khoản này chưa có quyền tách bàn."
+      case "cancelBooking":
+        return canCancelBooking ? null : "Tài khoản này chưa có quyền hủy booking."
+      case "endVisit":
+        return canEndVisit ? null : "Tài khoản này chưa có quyền trả bàn."
+      default:
+        return null
+    }
+  }
+
+  /** 13/12/2026 — vùng kéo-để-huỷ: thả vào đây thì làm gì (để khung sáng đỏ hay xám, và nhãn kéo). */
+  const cancelZone = (fromId: number) => {
+    const model = latest.current
+    const plan = planDropOnCancelZone(model, fromId)
+    const denied = cancelZoneDenied(plan)
+    if (denied) return { armed: false, hint: denied }
+    return {
+      armed: plan.kind !== "none" && plan.kind !== "blocked",
+      hint: cancelZoneHint(plan, model.label) ?? `${model.label(fromId)} không có gì để huỷ`,
+    }
+  }
+
+  const onDropCancel = (fromId: number) => {
+    if (!sourceUnchanged(fromId)) return
+    const model = latest.current
+    if (dropTargetPending(model, fromId, useUi.getState().pendingCheckInTables)) {
+      toast.info(`${model.label(fromId)} đang chờ check-in. Đợi vài giây rồi kéo lại.`)
+      return
+    }
+    const plan = planDropOnCancelZone(model, fromId)
+    const denied = cancelZoneDenied(plan)
+    if (denied) {
+      toast.info(denied)
+      return
+    }
+    switch (plan.kind) {
+      case "none":
+        return
+      case "blocked":
+        toast.info(plan.message)
+        return
+      case "splitLayout":
+        splitIdleTable(fromId, plan)
+        return
+      case "splitClaim": {
+        const { claim, groupId, keepTableIds } = plan
+        const before = [...claim.tableIds]
+        void run(() => api.splitGroup({ groupId, keepTableIds }), { silent: true }).then((r) => {
+          if (!r) return
+          toast.success(`Đã tách ${model.label(fromId)} khỏi nhóm của ${claim.displayName}`, {
+            duration: UNDO_TOAST_MS,
+            action: { label: "Hoàn tác", onClick: () => uncombine(claim, before) },
+          })
+        })
+        return
+      }
+      case "cancelBooking":
+        setCancelRequest({ kind: "cancelBooking", claim: plan.claim })
+        return
+      case "endVisit": {
+        // Q3 (13/12/2026): coi là Trả bàn, chạy ngay; toast có Hoàn tác mở lại lượt khách.
+        const { claim } = plan
+        void run(() => api.endVisit(claim.visitId!, claim.version))
+        return
+      }
+    }
+  }
+
+  return {
+    canStart,
+    onDrop,
+    onDropOutside,
+    cancelZone,
+    onDropCancel,
+    cancelRequest,
+    closeCancelRequest: () => setCancelRequest(null),
+    onDoubleTap,
+    acceptsDoubleTap,
+  }
 }

@@ -191,6 +191,12 @@ export interface TableDragHandlers {
   onDrop: (fromTableId: number, toTableId: number) => void
   /** 13/12/2026: thả vào chỗ trống trên sơ đồ (không trúng bàn nào). */
   onDropOutside?: (fromTableId: number) => void
+  /**
+   * 13/12/2026 — vùng kéo-để-huỷ: khung danh sách khách quầy bar. `cancelZone` cho biết thả bàn này
+   * vào đó có làm gì không (`armed`) và lời nhắc; `onDropCancel` chạy khi thả trong khung.
+   */
+  cancelZone?: (fromTableId: number) => { armed: boolean; hint: string | null }
+  onDropCancel?: (fromTableId: number) => void
 }
 
 /** Giữ bao lâu thì bắt đầu kéo bàn; ngắn hơn là chạm thường, kéo sớm hơn là cuộn/di sơ đồ. */
@@ -457,9 +463,19 @@ export function FloorCanvas(props: FloorCanvasProps) {
   /** Nhấn giữ đang chờ đủ thời gian để thành kéo bàn. */
   const dragHold = useRef<{ pointerId: number; fromId: number; timer: number } | null>(null)
   /** Đang kéo một bàn: thả lên `overId` thì Đổi bàn. */
-  const dragActive = useRef<{ pointerId: number; fromId: number; overId: number | null } | null>(null)
+  const dragActive = useRef<{ pointerId: number; fromId: number; overId: number | null; overCancel?: boolean } | null>(
+    null,
+  )
   const lastClient = useRef<{ x: number; y: number } | null>(null)
-  const [dragUi, setDragUi] = useState<{ fromId: number; overId: number | null; x: number; y: number } | null>(null)
+  const [dragUi, setDragUi] = useState<{
+    fromId: number
+    overId: number | null
+    /** 13/12/2026: ngón tay đang ở trong vùng huỷ. */
+    overCancel?: boolean
+    x: number
+    y: number
+  } | null>(null)
+  const cancelInfo = dragUi && tableDrag?.cancelZone ? tableDrag.cancelZone(dragUi.fromId) : null
   useEffect(
     () => () => {
       if (dragHold.current) clearTimeout(dragHold.current.timer)
@@ -734,6 +750,14 @@ export function FloorCanvas(props: FloorCanvasProps) {
     return !!r && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
   }
 
+  /** Ngón tay đang ở trong vùng huỷ (khung danh sách khách quầy bar đang hiện trạng thái thả). */
+  const cancelZoneAtClient = (clientX: number, clientY: number): boolean => {
+    if (!tableDrag?.onDropCancel) return false
+    const zone = wrapRef.current?.querySelector("[data-cancel-zone]")
+    const r = zone?.getBoundingClientRect()
+    return !!r && r.width > 0 && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
+  }
+
   const tableAtClient = (clientX: number, clientY: number): number | null => {
     const svgEl = svgRef.current
     if (!svgEl || view.k <= 0) return null
@@ -850,9 +874,12 @@ export function FloorCanvas(props: FloorCanvasProps) {
     lastClient.current = { x: e.clientX, y: e.clientY }
     const drag = dragActive.current
     if (drag && drag.pointerId === e.pointerId) {
-      const hovered = tableAtClient(e.clientX, e.clientY)
+      // Vùng huỷ nằm đè lên sơ đồ: trong khung thì không tính là đang trỏ vào bàn nào.
+      const overCancel = cancelZoneAtClient(e.clientX, e.clientY)
+      const hovered = overCancel ? null : tableAtClient(e.clientX, e.clientY)
       drag.overId = hovered !== null && hovered !== drag.fromId ? hovered : null
-      setDragUi({ fromId: drag.fromId, overId: drag.overId, ...overlayPoint(e.clientX, e.clientY) })
+      drag.overCancel = overCancel
+      setDragUi({ fromId: drag.fromId, overId: drag.overId, overCancel, ...overlayPoint(e.clientX, e.clientY) })
       return
     }
     const pt = local(e)
@@ -923,11 +950,13 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const onPointerUpCapture = (e: React.PointerEvent) => {
     const drag = dragActive.current
     if (drag && drag.pointerId === e.pointerId) {
-      const hovered = tableAtClient(e.clientX, e.clientY)
+      const overCancel = cancelZoneAtClient(e.clientX, e.clientY)
+      const hovered = overCancel ? null : tableAtClient(e.clientX, e.clientY)
       const overId = hovered !== null && hovered !== drag.fromId ? hovered : null
       endTableDrag()
       suppressNextClick.current = true
-      if (overId !== null) tableDrag?.onDrop(drag.fromId, overId)
+      if (overCancel) tableDrag?.onDropCancel?.(drag.fromId)
+      else if (overId !== null) tableDrag?.onDrop(drag.fromId, overId)
       else if (hovered === null && insideCanvas(e.clientX, e.clientY)) tableDrag?.onDropOutside?.(drag.fromId)
     } else if (dragHold.current?.pointerId === e.pointerId) {
       cancelDragHold()
@@ -1468,7 +1497,9 @@ export function FloorCanvas(props: FloorCanvasProps) {
           aria-live="polite"
           data-testid="table-drag-label"
         >
-          {tableDragLabel(dragUi, states, tableById, tableGroupMap)}
+          {dragUi.overCancel
+            ? (cancelInfo?.hint ?? "Thả để huỷ")
+            : tableDragLabel(dragUi, states, tableById, tableGroupMap)}
         </div>
       ) : null}
 
@@ -1492,6 +1523,16 @@ export function FloorCanvas(props: FloorCanvasProps) {
           // thì không vẽ gì, có khách thì cao vừa số dòng. Màn to vẫn giữ
           // nguyên khung trong khu pha chế như mockup đã duyệt.
           emptyState={isPhone ? "hidden" : "title-only"}
+          dropZone={
+            !dragUi || !tableDrag?.onDropCancel
+              ? "off"
+              : !dragUi.overCancel
+                ? "idle"
+                : cancelInfo?.armed
+                  ? "armed"
+                  : "blocked"
+          }
+          dropZoneHint={cancelInfo?.hint ?? null}
           fitToRows={isPhone}
           readOnly={isReadOnly}
           hideGuestNames={hideGuestNames}

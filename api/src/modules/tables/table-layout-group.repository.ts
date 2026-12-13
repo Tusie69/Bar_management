@@ -29,7 +29,10 @@ import { applicationNow } from '../../time/application-clock.js'
 import { businessDateAt } from '../bookings/business-date.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import { groupDisplayCode } from './floor-projection.repository.js'
+import { layoutGroupOnDate } from './layout-day.js'
 import { createTableGroup, type GroupTableRow } from './table-group.repository.js'
+
+export { layoutGroupOnDate }
 
 export type LayoutGroupStatus = 'ACTIVE' | 'DISSOLVED'
 
@@ -76,6 +79,8 @@ export interface DissolveLayoutGroupResult {
   status: 'DISSOLVED'
   releasedTableIds: number[]
   releasedTables: string[]
+  /** Ngày của sơ đồ đã sửa: thay đổi chỉ áp dụng cho ngày này. */
+  businessDate: string
 }
 
 export interface CreateLayoutGroupInput {
@@ -85,6 +90,8 @@ export interface CreateLayoutGroupInput {
   name?: string
   /** Explicit go-ahead to pull a spare table into the cluster. */
   spareOverrideConfirmed?: boolean
+  /** Ngày của sơ đồ đang sửa (ngày Lễ tân đang xem); mặc định hôm nay. Thay đổi chỉ áp dụng cho ngày đó. */
+  businessDate?: string
   /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
   now?: Date
 }
@@ -101,6 +108,8 @@ export interface AddLayoutGroupMembersInput {
    * của nó vào cụm này, trong cùng giao dịch. Phải lấy TRỌN cụm kia; lấy một phần vẫn bị từ chối.
    */
   absorbGroups?: boolean
+  /** Ngày của sơ đồ đang sửa (ngày Lễ tân đang xem); mặc định hôm nay. Thay đổi chỉ áp dụng cho ngày đó. */
+  businessDate?: string
   /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
   now?: Date
 }
@@ -111,6 +120,8 @@ export interface RemoveLayoutGroupMembersInput {
   version: number
   tableIds?: number[]
   tableCodes?: string[]
+  /** Ngày của sơ đồ đang sửa (ngày Lễ tân đang xem); mặc định hôm nay. Thay đổi chỉ áp dụng cho ngày đó. */
+  businessDate?: string
   /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
   now?: Date
 }
@@ -126,12 +137,16 @@ export interface RemoveLayoutGroupMembersResult {
   group: LayoutGroupView | null
   /** Bàn trở thành bàn đơn: chỉ các bàn bỏ ra, hoặc mọi bàn khi cụm giải tán. */
   releasedTableIds: number[]
+  /** Ngày của sơ đồ đã sửa: thay đổi chỉ áp dụng cho ngày này. */
+  businessDate: string
 }
 
 export interface DissolveLayoutGroupInput {
   groupId: number
   /** Optional: when sent, the cluster must still be at this version. */
   version?: number
+  /** Ngày của sơ đồ đang sửa (ngày Lễ tân đang xem); mặc định hôm nay. Thay đổi chỉ áp dụng cho ngày đó. */
+  businessDate?: string
   /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
   now?: Date
 }
@@ -143,6 +158,7 @@ interface LayoutGroupRow extends RowDataPacket {
   name: string | null
   version: number
   business_date: Date | string
+  day_business_date: Date | string | null
   formed_at: Date
   dissolved_at: Date | null
 }
@@ -360,16 +376,18 @@ async function assertNotGroupedElsewhere(
   actor: AuthenticatedActor,
   tableIds: number[],
   allowedGroupId: number | null,
+  day: string,
 ): Promise<void> {
   const placeholders = tableIds.map(() => '?').join(',')
+  // Sơ đồ của `day` đã được tách riêng (ensureDayPlan) nên chỉ cần xét cụm của chính ngày đó.
   const [rows] = await connection.execute<(RowDataPacket & { table_id: number; group_id: number; table_code: string })[]>(
     `SELECT m.table_id, m.group_id, dt.code AS table_code
      FROM table_group_members AS m
      JOIN dining_tables AS dt ON dt.venue_id = m.venue_id AND dt.id = m.table_id
-     WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL
+     WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL AND m.day_business_date = ?
        AND m.table_id IN (${placeholders})
      ORDER BY m.table_id FOR UPDATE`,
-    [actor.organizationId, actor.venueId, ...tableIds],
+    [actor.organizationId, actor.venueId, day, ...tableIds],
   )
   const conflicts = rows.filter((row) => Number(row.group_id) !== allowedGroupId)
   if (conflicts.length) {
@@ -391,7 +409,7 @@ async function assertSingleClaim(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   tableIds: number[],
-  today: string,
+  claims: { sql: string; params: string[] },
 ): Promise<ClaimRow | null> {
   const placeholders = tableIds.map(() => '?').join(',')
   const [rows] = await connection.execute<ClaimRow[]>(
@@ -399,9 +417,9 @@ async function assertSingleClaim(
      FROM table_allocations AS a
      WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
        AND a.table_id IN (${placeholders})
-       AND ${claimCountsToday}
+       AND ${claims.sql}
      ORDER BY a.table_id, a.id FOR UPDATE`,
-    [actor.organizationId, actor.venueId, ...tableIds, today],
+    [actor.organizationId, actor.venueId, ...tableIds, ...claims.params],
   )
   if (!rows.length) return null
 
@@ -449,6 +467,124 @@ async function activeMembers(
   return rows
 }
 
+/* ------------------------------------------------------------------ *
+ * Sơ đồ cụm theo ngày (13/12/2026, docs/superpowers/specs/2026-12-13-day-scoped-table-clusters-design.md)
+ * ------------------------------------------------------------------ */
+
+/** Ngày của sơ đồ đang sửa: ngày Lễ tân đang xem, mặc định hôm nay. Không sửa sơ đồ của ngày đã qua. */
+function layoutDay(businessDate: string | undefined, today: string): string {
+  if (businessDate === undefined) return today
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+    throw new AppError(400, 'INVALID_BUSINESS_DATE', 'Ngày kinh doanh không hợp lệ.')
+  }
+  if (businessDate < today) {
+    throw new AppError(409, 'LAYOUT_DAY_PASSED', 'Không sửa được sơ đồ cụm của ngày đã qua.')
+  }
+  return businessDate
+}
+
+/**
+ * Bảo đảm ngày `day` có sơ đồ cụm riêng. Lần đầu: ghi table_group_day_plans, chép mọi cụm mặc định đang có
+ * (cùng ký hiệu, tên, phiên bản) thành cụm của ngày đó, rồi chuyển các lượt giữ / khách của CHÍNH ngày đó
+ * đang trỏ vào cụm mặc định sang bản chép — để sơ đồ, Tách bàn và đặt bàn của ngày đó chỉ thấy cụm của nó.
+ */
+export async function ensureDayPlan(connection: PoolConnection, actor: AuthenticatedActor, day: string): Promise<void> {
+  const [inserted] = await connection.execute<ResultSetHeader>(
+    `INSERT IGNORE INTO table_group_day_plans (organization_id, venue_id, business_date, created_by_user_id)
+     VALUES (?, ?, ?, ?)`,
+    [actor.organizationId, actor.venueId, day, actor.userId],
+  )
+  if (inserted.affectedRows !== 1) return
+
+  const [defaults] = await connection.execute<LayoutGroupRow[]>(
+    `SELECT id, origin, symbol_no, name, version, business_date, day_business_date, formed_at, dissolved_at
+     FROM table_groups
+     WHERE organization_id = ? AND venue_id = ? AND origin = 'LAYOUT'
+       AND dissolved_at IS NULL AND day_business_date IS NULL
+     ORDER BY id FOR UPDATE`,
+    [actor.organizationId, actor.venueId],
+  )
+  for (const source of defaults) {
+    const [members] = await connection.execute<(RowDataPacket & { table_id: number })[]>(
+      `SELECT m.table_id FROM table_group_members AS m
+       JOIN dining_tables AS dt ON dt.venue_id = m.venue_id AND dt.id = m.table_id AND dt.status <> 'RETIRED'
+       WHERE m.organization_id = ? AND m.venue_id = ? AND m.group_id = ? AND m.left_at IS NULL
+       ORDER BY m.table_id`,
+      [actor.organizationId, actor.venueId, Number(source.id)],
+    )
+    // Cụm mặc định chỉ còn một bàn sống (bàn kia đã bỏ khỏi sơ đồ) không còn là cụm, như sơ đồ hiển thị.
+    if (members.length < 2) continue
+    const [copy] = await connection.execute<ResultSetHeader>(
+      `INSERT INTO table_groups
+        (organization_id, venue_id, origin, business_date, day_business_date, day_source_group_id,
+         symbol_no, name, version, formed_at, formed_by_user_id)
+       VALUES (?, ?, 'LAYOUT', ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
+      [actor.organizationId, actor.venueId, day, day, Number(source.id), Number(source.symbol_no),
+        source.name, Number(source.version), actor.userId],
+    )
+    for (const member of members) {
+      await connection.execute(
+        `INSERT INTO table_group_members
+          (organization_id, venue_id, group_id, day_business_date, table_id, joined_at, joined_by_user_id)
+         VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
+        [actor.organizationId, actor.venueId, copy.insertId, day, Number(member.table_id), actor.userId],
+      )
+    }
+    await connection.execute(
+      `UPDATE table_allocations SET group_id = ?
+       WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND business_date = ? AND released_at IS NULL`,
+      [copy.insertId, actor.organizationId, actor.venueId, Number(source.id), day],
+    )
+  }
+}
+
+/**
+ * Cụm mà thao tác trên ngày `day` thật sự sửa. Máy khách gửi id cụm nó thấy trên sơ đồ ngày đó: id cụm mặc
+ * định (ngày chưa có sơ đồ riêng lúc nó tải) thì đổi sang bản chép của ngày; id cụm của ngày khác thì từ chối.
+ */
+async function groupForDay(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  groupId: number,
+  day: string,
+): Promise<LayoutGroupRow> {
+  const group = await loadGroup(connection, actor, groupId, true)
+  const groupDay = group.day_business_date === null ? null : dateOnly(group.day_business_date)
+  if (groupDay === day) return group
+  if (groupDay !== null) {
+    throw new AppError(409, 'TABLE_GROUP_OTHER_DAY', 'Cụm bàn thuộc sơ đồ của ngày khác. Hãy tải lại sơ đồ.')
+  }
+  const [copies] = await connection.execute<(RowDataPacket & { id: number })[]>(
+    `SELECT id FROM table_groups
+     WHERE organization_id = ? AND venue_id = ? AND day_business_date = ? AND day_source_group_id = ?
+     ORDER BY id DESC LIMIT 1`,
+    [actor.organizationId, actor.venueId, day, groupId],
+  )
+  if (!copies[0]) {
+    throw new AppError(409, 'TABLE_GROUP_ALREADY_DISSOLVED', 'Cụm bàn không còn trên sơ đồ ngày này.')
+  }
+  return loadGroup(connection, actor, Number(copies[0].id), true)
+}
+
+/**
+ * SQL + tham số: lượt khách / lượt giữ nào làm bàn "bận" trên sơ đồ ngày `day`. Hôm nay: khách đang ngồi (ngày
+ * nào cũng vậy) và lượt giữ của hôm nay, như trước. Ngày khác: chỉ lượt giữ / khách của chính ngày đó.
+ */
+function claimsOnDay(day: string, today: string): { sql: string; params: string[] } {
+  return day === today ? { sql: claimCountsToday, params: [today] } : { sql: 'a.business_date = ?', params: [day] }
+}
+
+function groupInUseError(claim: ClaimRow, message: string): AppError {
+  return new AppError(409, 'TABLE_GROUP_IN_USE', message, {
+    holdId: claim.hold_id === null ? null : Number(claim.hold_id),
+    visitId: claim.visit_id === null ? null : Number(claim.visit_id),
+  })
+}
+
+function dayMonth(businessDate: string): string {
+  return `${businessDate.slice(8, 10)}/${businessDate.slice(5, 7)}`
+}
+
 /**
  * 13/12/2026 (Lễ tân: "ghép bàn hôm nay mà bị chặn vì booking ngày mai là vô lý"): khi dựng, sửa hay
  * tách cụm, chỉ khách đang ngồi (USAGE, ngày nào cũng vậy) và lượt giữ của CHÍNH ngày kinh doanh hôm
@@ -466,7 +602,7 @@ async function currentClaim(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   tableIds: number[],
-  today?: string,
+  claims?: { sql: string; params: string[] },
 ): Promise<ClaimRow | null> {
   if (!tableIds.length) return null
   const placeholders = tableIds.map(() => '?').join(',')
@@ -474,10 +610,10 @@ async function currentClaim(
     `SELECT a.table_id, a.kind, a.hold_id, a.visit_id FROM table_allocations AS a
      WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
        AND a.table_id IN (${placeholders})
-       ${today === undefined ? '' : `AND ${claimCountsToday}`}
+       ${claims === undefined ? '' : `AND ${claims.sql}`}
      ORDER BY CASE WHEN a.kind = 'USAGE' THEN 0 ELSE 1 END, a.id DESC
      LIMIT 1`,
-    [actor.organizationId, actor.venueId, ...tableIds, ...(today === undefined ? [] : [today])],
+    [actor.organizationId, actor.venueId, ...tableIds, ...(claims?.params ?? [])],
   )
   return rows[0] ?? null
 }
@@ -530,7 +666,7 @@ async function loadGroup(
   lock: boolean,
 ): Promise<LayoutGroupRow> {
   const [rows] = await connection.execute<LayoutGroupRow[]>(
-    `SELECT id, origin, symbol_no, name, version, business_date, formed_at, dissolved_at
+    `SELECT id, origin, symbol_no, name, version, business_date, day_business_date, formed_at, dissolved_at
      FROM table_groups
      WHERE organization_id = ? AND venue_id = ? AND id = ?${lock ? ' FOR UPDATE' : ''}`,
     [actor.organizationId, actor.venueId, groupId],
@@ -544,19 +680,22 @@ async function loadGroup(
 
 export async function listLayoutGroups(
   actor: AuthenticatedActor,
-  options: { includeDissolved?: boolean; limit?: number } = {},
+  options: { includeDissolved?: boolean; limit?: number; businessDate?: string; now?: Date } = {},
 ): Promise<{ groups: LayoutGroupView[] }> {
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 200)
   const connection = await databasePool.getConnection()
   try {
+    // Mặc định: các cụm trên sơ đồ hôm nay (hoặc ngày được hỏi). includeDissolved: mọi cụm, kể cả lịch sử.
+    const day = options.businessDate ?? await todayBusinessDate(connection, actor, options.now)
     const [rows] = await connection.execute<LayoutGroupRow[]>(
-      `SELECT id, origin, symbol_no, name, version, business_date, formed_at, dissolved_at
-       FROM table_groups
-       WHERE organization_id = ? AND venue_id = ? AND origin = 'LAYOUT'
-         ${options.includeDissolved ? '' : 'AND dissolved_at IS NULL'}
-       ORDER BY id DESC
+      `SELECT g.id, g.origin, g.symbol_no, g.name, g.version, g.business_date, g.day_business_date,
+         g.formed_at, g.dissolved_at
+       FROM table_groups AS g
+       WHERE g.organization_id = ? AND g.venue_id = ? AND g.origin = 'LAYOUT'
+         ${options.includeDissolved ? '' : `AND ${layoutGroupOnDate('g')}`}
+       ORDER BY g.id DESC
        LIMIT ${limit}`,
-      [actor.organizationId, actor.venueId],
+      [actor.organizationId, actor.venueId, ...(options.includeDissolved ? [] : [day, day])],
     )
     const groups: LayoutGroupView[] = []
     for (const row of rows) {
@@ -623,6 +762,8 @@ export async function createLayoutGroup(
   const ownsTransaction = transaction === undefined
   try {
     if (ownsTransaction) await connection.beginTransaction()
+    const today = await todayBusinessDate(connection, actor, input.now)
+    const day = layoutDay(input.businessDate, today)
     const tableIds = await resolveTableIds(connection, actor, input)
     // A cluster is at least two physical tables; one table is not a cluster.
     if (tableIds.length < 2) {
@@ -632,19 +773,23 @@ export async function createLayoutGroup(
     const tables = await lockLayoutTables(connection, actor, tableIds, input.spareOverrideConfirmed)
     assertZonePolicy(tables)
     await assertAdjacency(connection, actor, tableIds)
-    await assertNotGroupedElsewhere(connection, actor, tableIds, null)
-    await assertSingleClaim(connection, actor, tableIds, await todayBusinessDate(connection, actor, input.now))
+    // Ghép trên sơ đồ ngày `day` chỉ sửa sơ đồ của ngày đó.
+    await ensureDayPlan(connection, actor, day)
+    await assertNotGroupedElsewhere(connection, actor, tableIds, null, day)
+    await assertSingleClaim(connection, actor, tableIds, claimsOnDay(day, today))
 
     // createTableGroup takes the venue row FOR UPDATE to allocate a symbol, which
     // serialises every cluster creation in this venue: two devices merging at the
     // same moment queue instead of racing.
-    const created = await createTableGroup(connection, actor, { origin: 'LAYOUT', ...(name ? { name } : {}) })
+    const created = await createTableGroup(connection, actor, {
+      origin: 'LAYOUT', dayBusinessDate: day, ...(name ? { name } : {}),
+    })
     for (const tableId of tableIds) {
       await connection.execute(
         `INSERT INTO table_group_members
-          (organization_id, venue_id, group_id, table_id, joined_at, joined_by_user_id)
-         VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
-        [actor.organizationId, actor.venueId, created.id, tableId, actor.userId],
+          (organization_id, venue_id, group_id, day_business_date, table_id, joined_at, joined_by_user_id)
+         VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
+        [actor.organizationId, actor.venueId, created.id, day, tableId, actor.userId],
       ).catch(translateConstraintError)
     }
 
@@ -671,6 +816,7 @@ export async function createLayoutGroup(
           // Audited: which spare tables were pulled in, and that someone confirmed it.
           spareTableCodes: tables.filter((table) => Boolean(table.is_spare)).map((table) => table.code),
           spareOverrideConfirmed: Boolean(input.spareOverrideConfirmed),
+          businessDate: day,
         }])],
     )
 
@@ -678,7 +824,8 @@ export async function createLayoutGroup(
     return {
       operationId: logged.insertId,
       changeSeq: Number(changeSeq),
-      summary: `Đã ghép ${view.tableCodes.join(' + ')} thành cụm ${view.displayCode} (${view.totalCapacity} chỗ).`,
+      summary: `Đã ghép ${view.tableCodes.join(' + ')} thành cụm ${view.displayCode} (${view.totalCapacity} chỗ)`
+        + `${day === today ? '' : ` cho ngày ${dayMonth(day)}`}.`,
       undoable: false,
       group: view,
     }
@@ -701,6 +848,7 @@ async function absorbWholeGroups(
   actor: AuthenticatedActor,
   targetGroupId: number,
   additions: number[],
+  day: string,
 ): Promise<{ groupId: number; groupCode: string; tableIds: number[] }[]> {
   const placeholders = additions.map(() => '?').join(',')
   const [owners] = await connection.execute<(RowDataPacket & { group_id: number })[]>(
@@ -708,9 +856,9 @@ async function absorbWholeGroups(
      FROM table_group_members AS m
      JOIN table_groups AS g ON g.organization_id = m.organization_id AND g.venue_id = m.venue_id AND g.id = m.group_id
      WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL AND g.origin = 'LAYOUT'
-       AND g.dissolved_at IS NULL AND m.group_id <> ? AND m.table_id IN (${placeholders})
+       AND g.dissolved_at IS NULL AND m.day_business_date = ? AND m.group_id <> ? AND m.table_id IN (${placeholders})
      ORDER BY m.group_id`,
-    [actor.organizationId, actor.venueId, targetGroupId, ...additions],
+    [actor.organizationId, actor.venueId, day, targetGroupId, ...additions],
   )
   const absorbed: { groupId: number; groupCode: string; tableIds: number[] }[] = []
   for (const owner of owners) {
@@ -760,12 +908,16 @@ export async function addLayoutGroupMembers(
   const ownsTransaction = transaction === undefined
   try {
     if (ownsTransaction) await connection.beginTransaction()
+    const today = await todayBusinessDate(connection, actor, input.now)
+    const day = layoutDay(input.businessDate, today)
     const requested = await resolveTableIds(connection, actor, input)
     if (!requested.length) {
       throw new AppError(400, 'INVALID_TABLE_CODES', 'Cần chọn ít nhất một bàn để thêm vào cụm.')
     }
 
-    const group = await loadGroup(connection, actor, input.groupId, true)
+    await ensureDayPlan(connection, actor, day)
+    const group = await groupForDay(connection, actor, input.groupId, day)
+    const groupId = Number(group.id)
     if (group.dissolved_at !== null) {
       throw new AppError(409, 'TABLE_GROUP_ALREADY_DISSOLVED', 'Cụm bàn đã được tách trước đó.')
     }
@@ -775,7 +927,7 @@ export async function addLayoutGroupMembers(
       })
     }
 
-    const existing = await activeMembers(connection, actor, input.groupId, true)
+    const existing = await activeMembers(connection, actor, groupId, true)
     const existingIds = existing.map((row) => Number(row.table_id))
     const additions = requested.filter((id) => !existingIds.includes(id))
     if (!additions.length) {
@@ -787,30 +939,30 @@ export async function addLayoutGroupMembers(
     assertZonePolicy(tables)
     await assertAdjacency(connection, actor, combined)
     const absorbedGroups = input.absorbGroups
-      ? await absorbWholeGroups(connection, actor, input.groupId, additions)
+      ? await absorbWholeGroups(connection, actor, groupId, additions, day)
       : []
-    await assertNotGroupedElsewhere(connection, actor, additions, null)
-    await assertSingleClaim(connection, actor, combined, await todayBusinessDate(connection, actor, input.now))
+    await assertNotGroupedElsewhere(connection, actor, additions, null, day)
+    await assertSingleClaim(connection, actor, combined, claimsOnDay(day, today))
 
     for (const tableId of additions) {
       await connection.execute(
         `INSERT INTO table_group_members
-          (organization_id, venue_id, group_id, table_id, joined_at, joined_by_user_id)
-         VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
-        [actor.organizationId, actor.venueId, input.groupId, tableId, actor.userId],
+          (organization_id, venue_id, group_id, day_business_date, table_id, joined_at, joined_by_user_id)
+         VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
+        [actor.organizationId, actor.venueId, groupId, day, tableId, actor.userId],
       ).catch(translateConstraintError)
     }
     const [bumped] = await connection.execute<ResultSetHeader>(
       `UPDATE table_groups SET version = version + 1
        WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ? AND dissolved_at IS NULL`,
-      [actor.organizationId, actor.venueId, input.groupId, input.version],
+      [actor.organizationId, actor.venueId, groupId, input.version],
     )
     if (bumped.affectedRows !== 1) {
       throw new AppError(409, 'TABLE_GROUP_VERSION_CONFLICT', 'Cụm bàn vừa được thay đổi trên máy khác.')
     }
 
-    const updated = await loadGroup(connection, actor, input.groupId, false)
-    const view = await buildView(connection, actor, updated, await activeMembers(connection, actor, input.groupId, false))
+    const updated = await loadGroup(connection, actor, groupId, false)
+    const view = await buildView(connection, actor, updated, await activeMembers(connection, actor, groupId, false))
     const changeSeq = await nextVenueChangeSequence(connection, actor)
     const [logged] = await connection.execute<ResultSetHeader>(
       `INSERT INTO operation_log
@@ -818,10 +970,11 @@ export async function addLayoutGroupMembers(
          action, entity_type, entity_id, entity_version_before, entity_version_after, changes, reason_code, is_undoable)
        VALUES (?, ?, ?, 'USER', ?, ?, ?, 'TABLE_GROUP_MEMBERS_ADDED', 'table_group', ?, ?, ?, CAST(? AS JSON), 'MANUAL', 0)`,
       [actor.organizationId, actor.venueId, changeSeq, actor.userId, actor.membershipId,
-        actor.authSessionId ?? null, input.groupId, input.version, view.version,
+        actor.authSessionId ?? null, groupId, input.version, view.version,
         JSON.stringify([{
           type: 'table_group_members_added',
-          groupId: input.groupId,
+          groupId,
+          businessDate: day,
           groupCode: view.groupCode,
           addedTableIds: additions,
           previousTableIds: existingIds,
@@ -867,12 +1020,17 @@ export async function removeLayoutGroupMembers(
   const ownsTransaction = transaction === undefined
   try {
     if (ownsTransaction) await connection.beginTransaction()
+    const today = await todayBusinessDate(connection, actor, input.now)
+    const day = layoutDay(input.businessDate, today)
     const requested = await resolveTableIds(connection, actor, input)
     if (!requested.length) {
       throw new AppError(400, 'INVALID_TABLE_CODES', 'Cần chọn ít nhất một bàn để tách khỏi cụm.')
     }
 
-    const group = await loadGroup(connection, actor, input.groupId, true)
+    // Bỏ bàn trên sơ đồ ngày `day` chỉ sửa sơ đồ của ngày đó.
+    await ensureDayPlan(connection, actor, day)
+    const group = await groupForDay(connection, actor, input.groupId, day)
+    const groupId = Number(group.id)
     if (group.dissolved_at !== null) {
       throw new AppError(409, 'TABLE_GROUP_ALREADY_DISSOLVED', 'Cụm bàn đã được tách trước đó.')
     }
@@ -882,7 +1040,7 @@ export async function removeLayoutGroupMembers(
       })
     }
 
-    const existing = await activeMembers(connection, actor, input.groupId, true)
+    const existing = await activeMembers(connection, actor, groupId, true)
     const existingIds = existing.map((row) => Number(row.table_id))
     if (requested.some((id) => !existingIds.includes(id))) {
       throw new AppError(409, 'TABLE_NOT_IN_GROUP', 'Bàn đã chọn không thuộc cụm này.')
@@ -892,7 +1050,7 @@ export async function removeLayoutGroupMembers(
     if (remaining.length < 2) {
       const dissolved = await dissolveLayoutGroup(
         actor,
-        { groupId: input.groupId, version: input.version, ...(input.now ? { now: input.now } : {}) },
+        { groupId, version: input.version, businessDate: day, ...(input.now ? { now: input.now } : {}) },
         connection,
       )
       if (ownsTransaction) await connection.commit()
@@ -901,23 +1059,21 @@ export async function removeLayoutGroupMembers(
         changeSeq: dissolved.changeSeq,
         summary: dissolved.summary,
         undoable: false,
-        groupId: input.groupId,
+        groupId,
         status: 'DISSOLVED',
         group: null,
         releasedTableIds: dissolved.releasedTableIds,
+        businessDate: day,
       }
     }
 
-    const claim = await currentClaim(connection, actor, existingIds, await todayBusinessDate(connection, actor, input.now))
+    const claim = await currentClaim(connection, actor, existingIds, claimsOnDay(day, today))
     if (claim) {
-      throw new AppError(
-        409,
-        'TABLE_GROUP_IN_USE',
-        'Cụm bàn đang có khách hoặc đang được giữ cho một booking. Dùng Tách bàn để chọn bàn giữ lại.',
-        {
-          holdId: claim.hold_id === null ? null : Number(claim.hold_id),
-          visitId: claim.visit_id === null ? null : Number(claim.visit_id),
-        },
+      throw groupInUseError(
+        claim,
+        day === today
+          ? 'Cụm bàn đang có khách hoặc đang được giữ cho một booking. Dùng Tách bàn để chọn bàn giữ lại.'
+          : `Ngày ${dayMonth(day)} cụm bàn đang được giữ cho một booking. Đổi bàn cho booking đó trước khi tách.`,
       )
     }
     // Phần còn lại vẫn phải là một cụm hợp lệ: bỏ bàn ở giữa không được làm cụm đứt đôi.
@@ -929,19 +1085,19 @@ export async function removeLayoutGroupMembers(
        SET left_at = UTC_TIMESTAMP(3), left_by_user_id = ?, left_reason = 'MEMBER_REMOVED'
        WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND left_at IS NULL
          AND table_id IN (${placeholders})`,
-      [actor.userId, actor.organizationId, actor.venueId, input.groupId, ...requested],
+      [actor.userId, actor.organizationId, actor.venueId, groupId, ...requested],
     )
     const [bumped] = await connection.execute<ResultSetHeader>(
       `UPDATE table_groups SET version = version + 1
        WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ? AND dissolved_at IS NULL`,
-      [actor.organizationId, actor.venueId, input.groupId, input.version],
+      [actor.organizationId, actor.venueId, groupId, input.version],
     )
     if (bumped.affectedRows !== 1) {
       throw new AppError(409, 'TABLE_GROUP_VERSION_CONFLICT', 'Cụm bàn vừa được thay đổi trên máy khác.')
     }
 
-    const updated = await loadGroup(connection, actor, input.groupId, false)
-    const view = await buildView(connection, actor, updated, await activeMembers(connection, actor, input.groupId, false))
+    const updated = await loadGroup(connection, actor, groupId, false)
+    const view = await buildView(connection, actor, updated, await activeMembers(connection, actor, groupId, false))
     const removedCodes = existing.filter((row) => requested.includes(Number(row.table_id))).map((row) => row.table_code)
     const changeSeq = await nextVenueChangeSequence(connection, actor)
     const [logged] = await connection.execute<ResultSetHeader>(
@@ -950,11 +1106,12 @@ export async function removeLayoutGroupMembers(
          action, entity_type, entity_id, entity_version_before, entity_version_after, changes, reason_code, is_undoable)
        VALUES (?, ?, ?, 'USER', ?, ?, ?, 'TABLE_GROUP_MEMBERS_REMOVED', 'table_group', ?, ?, ?, CAST(? AS JSON), 'MANUAL', 0)`,
       [actor.organizationId, actor.venueId, changeSeq, actor.userId, actor.membershipId,
-        actor.authSessionId ?? null, input.groupId, input.version, view.version,
+        actor.authSessionId ?? null, groupId, input.version, view.version,
         JSON.stringify([{
           type: 'table_group_members_removed',
-          groupId: input.groupId,
+          groupId,
           groupCode: view.groupCode,
+          businessDate: day,
           removedTableIds: requested,
           removedTableCodes: removedCodes,
           previousTableIds: existingIds,
@@ -967,12 +1124,14 @@ export async function removeLayoutGroupMembers(
     return {
       operationId: logged.insertId,
       changeSeq: Number(changeSeq),
-      summary: `Đã tách ${removedCodes.join(', ')} khỏi cụm ${view.displayCode}; cụm còn ${view.totalCapacity} chỗ.`,
+      summary: `Đã tách ${removedCodes.join(', ')} khỏi cụm ${view.displayCode}`
+        + `${day === today ? '' : ` cho ngày ${dayMonth(day)}`}; cụm còn ${view.totalCapacity} chỗ.`,
       undoable: false,
-      groupId: input.groupId,
+      groupId,
       status: 'ACTIVE',
       group: view,
       releasedTableIds: requested,
+      businessDate: day,
     }
   } catch (error) {
     if (ownsTransaction) await connection.rollback()
@@ -988,6 +1147,8 @@ export async function removeLayoutGroupMembers(
  * Member rows and allocation rows are append-only, so no booking or visit history
  * is touched: the cluster's members get left_at, the cluster gets dissolved_at,
  * and every past booking keeps pointing at the tables it actually used.
+ *
+ * 13/12/2026: tách trên sơ đồ ngày D chỉ tách cụm của ngày D; ngày khác vẫn dùng cụm mặc định.
  */
 export async function dissolveLayoutGroup(
   actor: AuthenticatedActor,
@@ -998,7 +1159,11 @@ export async function dissolveLayoutGroup(
   const ownsTransaction = transaction === undefined
   try {
     if (ownsTransaction) await connection.beginTransaction()
-    const group = await loadGroup(connection, actor, input.groupId, true)
+    const today = await todayBusinessDate(connection, actor, input.now)
+    const day = layoutDay(input.businessDate, today)
+    await ensureDayPlan(connection, actor, day)
+    const group = await groupForDay(connection, actor, input.groupId, day)
+    const groupId = Number(group.id)
     if (group.dissolved_at !== null) {
       throw new AppError(409, 'TABLE_GROUP_ALREADY_DISSOLVED', 'Cụm bàn đã được tách trước đó.')
     }
@@ -1008,7 +1173,7 @@ export async function dissolveLayoutGroup(
       })
     }
 
-    const members = await activeMembers(connection, actor, input.groupId, true)
+    const members = await activeMembers(connection, actor, groupId, true)
     if (!members.length) {
       throw new AppError(409, 'TABLE_GROUP_ALREADY_DISSOLVED', 'Cụm bàn không còn bàn thành viên.')
     }
@@ -1016,17 +1181,15 @@ export async function dissolveLayoutGroup(
 
     // Splitting a cluster that a party is sitting on, or that a booking is holding,
     // would break that claim apart. The receptionist closes or moves the party
-    // first; nothing here closes a visit on its own.
-    const claim = await currentClaim(connection, actor, tableIds, await todayBusinessDate(connection, actor, input.now))
+    // first; nothing here closes a visit on its own. Chỉ xét khách / booking của
+    // chính ngày D: booking tối nay không chặn việc tách cụm của ngày mai.
+    const claim = await currentClaim(connection, actor, tableIds, claimsOnDay(day, today))
     if (claim) {
-      throw new AppError(
-        409,
-        'TABLE_GROUP_IN_USE',
-        'Cụm bàn đang có khách hoặc đang được giữ cho một booking. Nhả bàn hoặc đổi bàn trước khi tách.',
-        {
-          holdId: claim.hold_id === null ? null : Number(claim.hold_id),
-          visitId: claim.visit_id === null ? null : Number(claim.visit_id),
-        },
+      throw groupInUseError(
+        claim,
+        day === today
+          ? 'Cụm bàn đang có khách hoặc đang được giữ cho một booking. Nhả bàn hoặc đổi bàn trước khi tách.'
+          : `Ngày ${dayMonth(day)} cụm bàn đang được giữ cho một booking. Đổi bàn cho booking đó trước khi tách.`,
       )
     }
 
@@ -1034,13 +1197,13 @@ export async function dissolveLayoutGroup(
       `UPDATE table_group_members
        SET left_at = UTC_TIMESTAMP(3), left_by_user_id = ?, left_reason = 'GROUP_DISSOLVED'
        WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND left_at IS NULL`,
-      [actor.userId, actor.organizationId, actor.venueId, input.groupId],
+      [actor.userId, actor.organizationId, actor.venueId, groupId],
     )
     const [dissolved] = await connection.execute<ResultSetHeader>(
       `UPDATE table_groups
        SET dissolved_at = UTC_TIMESTAMP(3), dissolved_by_user_id = ?, version = version + 1
        WHERE organization_id = ? AND venue_id = ? AND id = ? AND dissolved_at IS NULL AND version = ?`,
-      [actor.userId, actor.organizationId, actor.venueId, input.groupId, Number(group.version)],
+      [actor.userId, actor.organizationId, actor.venueId, groupId, Number(group.version)],
     )
     if (dissolved.affectedRows !== 1) {
       throw new AppError(409, 'TABLE_GROUP_CONFLICT', 'Cụm bàn vừa được thay đổi trên máy khác.')
@@ -1054,13 +1217,14 @@ export async function dissolveLayoutGroup(
          action, entity_type, entity_id, entity_version_before, entity_version_after, changes, reason_code, is_undoable)
        VALUES (?, ?, ?, 'USER', ?, ?, ?, 'TABLE_GROUP_DISSOLVED', 'table_group', ?, ?, ?, CAST(? AS JSON), 'MANUAL', 0)`,
       [actor.organizationId, actor.venueId, changeSeq, actor.userId, actor.membershipId,
-        actor.authSessionId ?? null, input.groupId, Number(group.version), Number(group.version) + 1,
+        actor.authSessionId ?? null, groupId, Number(group.version), Number(group.version) + 1,
         JSON.stringify([{
           type: 'table_group_dissolved',
-          groupId: input.groupId,
-          groupCode: layoutGroupCode(input.groupId),
+          groupId,
+          groupCode: layoutGroupCode(groupId),
           symbolNo: Number(group.symbol_no),
           formedOnBusinessDate: dateOnly(group.business_date),
+          businessDate: day,
           releasedTableIds: tableIds,
           releasedTableCodes: releasedCodes,
         }])],
@@ -1070,13 +1234,15 @@ export async function dissolveLayoutGroup(
     return {
       operationId: logged.insertId,
       changeSeq: Number(changeSeq),
-      summary: `Đã tách cụm ${groupDisplayCode(Number(group.symbol_no))}, trả lại ${releasedCodes.join(', ')}.`,
+      summary: `Đã tách cụm ${groupDisplayCode(Number(group.symbol_no))}`
+        + `${day === today ? '' : ` cho ngày ${dayMonth(day)}`}, trả lại ${releasedCodes.join(', ')}.`,
       undoable: false,
-      groupId: input.groupId,
-      groupCode: layoutGroupCode(input.groupId),
+      groupId,
+      groupCode: layoutGroupCode(groupId),
       status: 'DISSOLVED',
       releasedTableIds: tableIds,
       releasedTables: releasedCodes,
+      businessDate: day,
     }
   } catch (error) {
     if (ownsTransaction) await connection.rollback()
@@ -1108,15 +1274,19 @@ export async function resolveLayoutExpansion(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   tableIds: number[],
+  /** Ngày kinh doanh của booking / lượt khách: chỉ kéo theo cụm trên sơ đồ của ngày đó. */
+  businessDate: string,
 ): Promise<LayoutExpansion> {
   const requested = [...new Set(tableIds)].sort((left, right) => left - right)
   if (!requested.length) return { tableIds: [], layoutGroupId: null }
 
   const placeholders = requested.map(() => '?').join(',')
   const [groups] = await connection.execute<(RowDataPacket & { group_id: number })[]>(
-    `SELECT DISTINCT group_id FROM table_group_members
-     WHERE organization_id = ? AND venue_id = ? AND left_at IS NULL AND table_id IN (${placeholders})`,
-    [actor.organizationId, actor.venueId, ...requested],
+    `SELECT DISTINCT m.group_id FROM table_group_members AS m
+     JOIN table_groups AS g ON g.organization_id = m.organization_id AND g.venue_id = m.venue_id AND g.id = m.group_id
+     WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL AND ${layoutGroupOnDate('g')}
+       AND m.table_id IN (${placeholders})`,
+    [actor.organizationId, actor.venueId, businessDate, businessDate, ...requested],
   )
   if (!groups.length) return { tableIds: requested, layoutGroupId: null }
 
@@ -1126,7 +1296,8 @@ export async function resolveLayoutExpansion(
      FROM table_group_members AS m
      JOIN dining_tables AS dt ON dt.organization_id = m.organization_id
        AND dt.venue_id = m.venue_id AND dt.id = m.table_id
-     WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL AND m.group_id IN (${groupPlaceholders})`,
+     WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL
+       AND m.group_id IN (${groupPlaceholders})`,
     [actor.organizationId, actor.venueId, ...groups.map((row) => Number(row.group_id))],
   )
   // Hotfix 10/12/2026 (Walk-in A6 báo TABLE_NOT_FOUND): bàn đã bỏ khỏi sơ đồ (RETIRED, vd. A7) không
@@ -1163,7 +1334,8 @@ export async function activeLayoutGroupIdForTable(
 ): Promise<number | null> {
   const [rows] = await connection.execute<(RowDataPacket & { group_id: number })[]>(
     `SELECT group_id FROM table_group_members
-     WHERE organization_id = ? AND venue_id = ? AND left_at IS NULL AND table_id = ? LIMIT 1`,
+     WHERE organization_id = ? AND venue_id = ? AND left_at IS NULL AND day_business_date IS NULL
+       AND table_id = ? LIMIT 1`,
     [actor.organizationId, actor.venueId, tableId],
   )
   return rows[0] ? Number(rows[0].group_id) : null

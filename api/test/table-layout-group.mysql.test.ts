@@ -416,6 +416,128 @@ mysqlDescribe('C1 layout table groups', () => {
     expect(dissolved.releasedTableIds).toEqual([b3, b4])
   })
 
+  /* ---- 13/12/2026: mỗi ngày một sơ đồ cụm; sửa trên ngày nào chỉ áp dụng cho ngày đó ---- */
+
+  async function heldTableIds(reservationId: number): Promise<number[]> {
+    const [rows] = await databasePool.execute<(RowDataPacket & { table_id: number })[]>(
+      `SELECT a.table_id FROM table_allocations AS a JOIN table_holds AS h ON h.id = a.hold_id
+       WHERE h.reservation_id = ? AND a.released_at IS NULL ORDER BY a.table_id`,
+      [reservationId],
+    )
+    return rows.map((row) => Number(row.table_id))
+  }
+
+  /** Cụm mặc định B3+B4 (như G11 = B8+B5 ở quán): tạo thẳng ở dạng cụm mặc định, như dữ liệu trước 0062. */
+  async function defaultCluster(tableIds: number[]): Promise<number> {
+    const created = await createLayoutGroup(deviceActor, { tableIds, now: checkInNow })
+    await databasePool.execute('UPDATE table_groups SET day_business_date = NULL WHERE id = ?', [created.group.groupId])
+    await databasePool.execute(
+      'UPDATE table_group_members SET day_business_date = NULL WHERE group_id = ?', [created.group.groupId],
+    )
+    await databasePool.execute(
+      'DELETE FROM table_group_day_plans WHERE venue_id = ?', [actor.venueId],
+    )
+    return created.group.groupId
+  }
+
+  function floorCluster(projection: Awaited<ReturnType<typeof getFloorProjection>>, tableId: number) {
+    return projection.groups.find((row) => row.tableIds.includes(tableId))
+  }
+
+  it('splits a default cluster on the viewed day only: before and after keep it (B8+B5 13/12 → 14/12 → 15/12)', async () => {
+    const tomorrow = '2030-10-25'
+    const dayAfter = '2030-10-26'
+    const groupId = await defaultCluster([b3, b4])
+    const tonight = await createAndAssignBooking(actor, {
+      ...bookingInput('Tối nay'), expectedAt: `${businessDate}T23:00:00+07:00`, tableIds: [b3],
+    }, checkInNow)
+    expect(await heldTableIds(tonight.id)).toEqual([b3, b4])
+    // Tách hôm nay vẫn bị chặn vì booking tối nay đang giữ cụm.
+    await expect(dissolveLayoutGroup(deviceActor, { groupId, now: checkInNow }))
+      .rejects.toMatchObject({ code: 'TABLE_GROUP_IN_USE' })
+
+    // Đang xem ngày mai: tách được, chỉ cho ngày mai.
+    const outcome = await dissolveLayoutGroup(deviceActor, { groupId, businessDate: tomorrow, now: checkInNow })
+    expect(outcome.businessDate).toBe(tomorrow)
+    expect(outcome.releasedTableIds).toEqual([b3, b4])
+    expect(outcome.summary).toContain('cho ngày 25/10')
+    expect(outcome.groupId).not.toBe(groupId)
+
+    // Cụm mặc định còn nguyên; hôm nay và ngày kia vẫn thấy cụm; booking tối nay vẫn giữ hai bàn.
+    expect((await groupRow(groupId))?.dissolvedAt).toBeNull()
+    expect(await activeMemberTableIds(groupId)).toEqual([b3, b4])
+    expect(floorCluster(await getFloorProjection(actor, businessDate, checkInNow), b3)?.tableIds).toEqual([b3, b4])
+    expect(floorCluster(await getFloorProjection(actor, dayAfter, checkInNow), b3)?.tableIds).toEqual([b3, b4])
+    expect(await heldTableIds(tonight.id)).toEqual([b3, b4])
+
+    // Ngày mai: hai bàn đơn; đặt B3 ngày mai không kéo theo B4, đặt ngày kia thì kéo theo.
+    expect(floorCluster(await getFloorProjection(actor, tomorrow, checkInNow), b3)).toBeUndefined()
+    const nextDay = await createAndAssignBooking(actor, {
+      ...bookingInput('Ngày mai'), businessDate: tomorrow, expectedAt: `${tomorrow}T21:00:00+07:00`, tableIds: [b3],
+    }, checkInNow)
+    expect(await heldTableIds(nextDay.id)).toEqual([b3])
+    const later = await createAndAssignBooking(actor, {
+      ...bookingInput('Ngày kia'), businessDate: dayAfter, expectedAt: `${dayAfter}T21:00:00+07:00`, tableIds: [b3],
+    }, checkInNow)
+    expect(await heldTableIds(later.id)).toEqual([b3, b4])
+  })
+
+  it('merges freely on the viewed day only, and a booking that day follows that day\'s clusters', async () => {
+    const tomorrow = '2030-10-25'
+    const groupId = await defaultCluster([b3, b4])
+    // Ngày mai: bỏ B4 khỏi cụm rồi ghép B4+B5.
+    const dissolved = await dissolveLayoutGroup(deviceActor, { groupId, businessDate: tomorrow, now: checkInNow })
+    expect(dissolved.businessDate).toBe(tomorrow)
+    const merged = await createLayoutGroup(deviceActor, { tableIds: [b4, b5], businessDate: tomorrow, now: checkInNow })
+    expect(merged.summary).toContain('cho ngày 25/10')
+
+    const next = await getFloorProjection(actor, tomorrow, checkInNow)
+    expect(floorCluster(next, b3)).toBeUndefined()
+    expect(floorCluster(next, b4)?.tableIds).toEqual([b4, b5])
+    const today = await getFloorProjection(actor, businessDate, checkInNow)
+    expect(floorCluster(today, b3)?.tableIds).toEqual([b3, b4])
+    expect(floorCluster(today, b5)).toBeUndefined()
+
+    // Ký hiệu chỉ cần khác trong ngày: cụm mới của ngày mai không đụng cụm mặc định.
+    const booked = await createAndAssignBooking(actor, {
+      ...bookingInput('Ngày mai'), businessDate: tomorrow, expectedAt: `${tomorrow}T21:00:00+07:00`, tableIds: [b5],
+    }, checkInNow)
+    expect(await heldTableIds(booked.id)).toEqual([b4, b5])
+
+    // Danh sách cụm theo ngày.
+    expect((await listLayoutGroups(actor, { businessDate: tomorrow })).groups.map((g) => g.tableIds)).toEqual([[b4, b5]])
+    expect((await listLayoutGroups(actor, { businessDate })).groups.map((g) => g.tableIds)).toEqual([[b3, b4]])
+  })
+
+  it('moves that day\'s existing booking onto the day copy so the day copy is what it holds', async () => {
+    const tomorrow = '2030-10-25'
+    const groupId = await defaultCluster([b3, b4, b5])
+    const booked = await createAndAssignBooking(actor, {
+      ...bookingInput('Ngày mai'), businessDate: tomorrow, expectedAt: `${tomorrow}T21:00:00+07:00`, tableIds: [b3],
+    }, checkInNow)
+    expect(await heldTableIds(booked.id)).toEqual([b3, b4, b5])
+    // Ngày mai có booking trên cụm: không bỏ bàn được, kể cả khi đang xem ngày mai.
+    await expect(removeLayoutGroupMembers(deviceActor, {
+      groupId, version: 1, tableIds: [b5], businessDate: tomorrow, now: checkInNow,
+    })).rejects.toMatchObject({ code: 'TABLE_GROUP_IN_USE', message: expect.stringContaining('25/10') })
+    // Hôm nay không có ai: bỏ B5 khỏi cụm cho hôm nay được, ngày mai và cụm mặc định không đổi.
+    const removed = await removeLayoutGroupMembers(deviceActor, {
+      groupId, version: 1, tableIds: [b5], now: checkInNow,
+    })
+    expect(removed.status).toBe('ACTIVE')
+    expect(removed.businessDate).toBe(businessDate)
+    expect(removed.group?.tableIds).toEqual([b3, b4])
+    expect(await activeMemberTableIds(groupId)).toEqual([b3, b4, b5])
+    expect(floorCluster(await getFloorProjection(actor, tomorrow, checkInNow), b3)?.tableIds).toEqual([b3, b4, b5])
+    expect(floorCluster(await getFloorProjection(actor, businessDate, checkInNow), b3)?.tableIds).toEqual([b3, b4])
+  })
+
+  it('refuses to edit the clusters of a day that has passed', async () => {
+    const groupId = await defaultCluster([b3, b4])
+    await expect(dissolveLayoutGroup(deviceActor, { groupId, businessDate: '2030-10-23', now: checkInNow }))
+      .rejects.toMatchObject({ code: 'LAYOUT_DAY_PASSED' })
+  })
+
   it('still refuses a merge with a table held for a booking on the same business day', async () => {
     await createAndAssignBooking(actor, { ...bookingInput('Khách hôm nay'), tableIds: [b4] })
     await expect(createLayoutGroup(deviceActor, { tableIds: [b3, b4], now: checkInNow }))
@@ -586,7 +708,7 @@ mysqlDescribe('C1 layout table groups', () => {
   })
 
   it('AC03 serves several parties one after another on one cluster', async () => {
-    const created = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'] })
+    const created = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'], businessDate })
     const groupId = created.group.groupId
 
     for (const name of ['Lượt 1', 'Lượt 2', 'Lượt 3']) {
@@ -678,7 +800,7 @@ mysqlDescribe('C1 layout table groups', () => {
   /* ---------------- AC08/AC09: what the server owes the floor ---------------- */
 
   it('AC08 shows an empty cluster on the floor with its code, members, seats and version', async () => {
-    const created = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4', 'B5'] })
+    const created = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4', 'B5'], businessDate })
     const projection = await getFloorProjection(actor, businessDate, new Date(`${businessDate}T13:00:00.000Z`))
 
     const group = projection.groups.find((row) => row.id === created.group.groupId)
@@ -705,7 +827,7 @@ mysqlDescribe('C1 layout table groups', () => {
   })
 
   it('AC08 keeps each member table its own operational state while the cluster has a guest', async () => {
-    const created = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    const created = await createLayoutGroup(deviceActor, { tableIds: [b3, b4], businessDate })
     const walkIn = await createWalkIn(actor, {
       guestName: 'Đoàn khách', partySize: 7, businessDate, tableIds: [b3], capacityOverrideConfirmed: true,
     })
@@ -807,8 +929,8 @@ mysqlDescribe('C1 layout table groups', () => {
     expect((await groupRow(claimGroupId))?.dissolvedAt).not.toBeNull()
   })
 
-  it('AC10 keeps a LAYOUT symbol reserved venue-wide so two clusters never share a mark', async () => {
-    const layout = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+  it('AC10 keeps a LAYOUT symbol reserved for its day so two clusters on one floor never share a mark', async () => {
+    const layout = await createLayoutGroup(deviceActor, { tableIds: [b3, b4], businessDate })
     // A booking on other tables forms a CLAIM cluster, which must take the next
     // symbol rather than reuse the layout cluster's.
     await createAndAssignBooking(actor, {

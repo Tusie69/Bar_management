@@ -29,8 +29,16 @@ export class HttpVisitApi {
     this.client = client
   }
 
-  async close(id: number, version: number): Promise<void> {
-    await this.client.post(`/visits/${id}/close`, { version, mode: "MANUAL", reason: "GUEST_LEFT" })
+  /** 13/12/2026: trả về dòng nhật ký để nút Hoàn tác mở lại lượt khách. */
+  async close(id: number, version: number): Promise<{ operationId: number | null; undoable: boolean }> {
+    const body = await this.client.post<{ visit?: { operationId?: number; undoable?: boolean } }>(
+      `/visits/${id}/close`,
+      { version, mode: "MANUAL", reason: "GUEST_LEFT" },
+    )
+    const operationId = Number(body?.visit?.operationId)
+    return Number.isSafeInteger(operationId) && operationId > 0
+      ? { operationId, undoable: body?.visit?.undoable === true }
+      : { operationId: null, undoable: false }
   }
 
   async move(

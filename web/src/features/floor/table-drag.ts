@@ -194,3 +194,68 @@ export function planDropOutside(model: Pick<FloorModel, "floor" | "states">, fro
   if (!group || group.version === undefined) return { kind: "none" }
   return { kind: "split", groupId: group.id, version: group.version, tableId: fromId, tableIds: [...group.tableIds] }
 }
+
+/**
+ * 13/12/2026 — vùng kéo-để-huỷ (docs/plans/2026-12-13-vung-keo-de-huy.md).
+ *
+ * Trong lúc kéo, khung danh sách khách quầy bar thành vùng huỷ. Thả bàn vào đó:
+ * 1. bàn của cụm trống → tách riêng bàn đó khỏi cụm;
+ * 2. một bàn trong nhóm ≥ 2 bàn của khách/booking → tách bàn đó, khách giữ các bàn còn lại;
+ * 3. booking chỉ một bàn → huỷ booking (hỏi xác nhận + lý do);
+ * 4. khách đang ngồi chỉ một bàn → Trả bàn;
+ * 5. bàn giữ từ Bàn chờ → chặn.
+ * Bàn lẻ trống: không làm gì.
+ */
+export type CancelZonePlan =
+  | { kind: "none" }
+  | { kind: "blocked"; message: string }
+  | { kind: "splitLayout"; groupId: number; version: number; tableId: number; tableIds: number[] }
+  | { kind: "splitClaim"; claim: ClaimView; groupId: number; tableId: number; keepTableIds: number[] }
+  | { kind: "cancelBooking"; claim: ClaimView }
+  | { kind: "endVisit"; claim: ClaimView }
+
+const isWaitlistHold = (claim: ClaimView) =>
+  claim.kind === "waitlist_hold" || !!claim.waitlistEntryId || (!claim.visitId && !claim.reservationId)
+
+export function planDropOnCancelZone(model: Pick<FloorModel, "floor" | "states" | "label">, fromId: number): CancelZonePlan {
+  const claim = model.states.get(fromId)?.claim ?? null
+  if (!claim) {
+    const outside = planDropOutside(model, fromId)
+    return outside.kind === "split" ? { ...outside, kind: "splitLayout" } : { kind: "none" }
+  }
+  if (isWaitlistHold(claim)) {
+    return { kind: "blocked", message: `${model.label(fromId)} đang giữ từ Bàn chờ. Xử lý trong chi tiết bàn.` }
+  }
+  if (claim.tableIds.length >= 2) {
+    // Nhóm bàn của khách: máy chủ tách theo cụm mà các bàn đang giữ thuộc về (cụm CLAIM hoặc cụm mặt bằng).
+    const floorGroup = model.floor?.groups.find((g) => g.tableIds.includes(fromId))
+    const groupId = claim.groupId ?? floorGroup?.id ?? null
+    if (groupId === null) {
+      return { kind: "blocked", message: `${model.label(fromId)} chưa thuộc nhóm bàn nào. Tách bàn trong chi tiết bàn.` }
+    }
+    const groupTables = model.floor?.groups.find((g) => g.id === groupId)?.tableIds ?? claim.tableIds
+    const keepTableIds = groupTables.filter((id) => id !== fromId && claim.tableIds.includes(id))
+    if (!keepTableIds.length) return { kind: "none" }
+    return { kind: "splitClaim", claim, groupId, tableId: fromId, keepTableIds }
+  }
+  if (claim.visitId) return { kind: "endVisit", claim }
+  if (claim.reservationId) return { kind: "cancelBooking", claim }
+  return { kind: "none" }
+}
+
+/** Lời nhắc trên nhãn kéo khi ngón tay đang ở trong vùng huỷ. */
+export function cancelZoneHint(plan: CancelZonePlan, label: (id: number) => string): string | null {
+  switch (plan.kind) {
+    case "splitLayout":
+    case "splitClaim":
+      return `Thả để tách ${label(plan.tableId)} khỏi nhóm`
+    case "cancelBooking":
+      return `Thả để huỷ booking ${plan.claim.displayName}`
+    case "endVisit":
+      return `Thả để trả bàn ${plan.claim.displayName}`
+    case "blocked":
+      return plan.message
+    default:
+      return null
+  }
+}

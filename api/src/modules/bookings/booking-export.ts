@@ -20,12 +20,15 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
+import { phoneKeyRing } from './booking.repository.js'
+import { revealPhoneNumber, type PhoneKeyRing } from './phone-security.js'
 import type { BookingClassification, BookingStatus } from './booking.repository.js'
 import {
   getLiveTableCounts,
   getReceptionGuestCount,
   type GuestCountValues,
 } from '../reception/guest-count.repository.js'
+import { layoutGroupOnDate } from '../tables/layout-day.js'
 
 interface ExportRow extends RowDataPacket {
   id: number
@@ -44,6 +47,8 @@ interface ExportRow extends RowDataPacket {
   honorific: string | null
   source_code: string
   session_no: number
+  phone_ciphertext: Buffer | null
+  phone_key_id: number | null
   allocation_id: number | null
   table_code: string | null
 }
@@ -55,6 +60,11 @@ interface LayoutRow extends RowDataPacket {
   kind: string
   seq_no: number | null
   active_group_id: number | null
+}
+
+interface ClaimGroupRow extends RowDataPacket {
+  code: string
+  group_id: number
 }
 
 interface WalkInRow extends RowDataPacket {
@@ -107,6 +117,12 @@ export interface ExportLayoutTable {
   /** Số ghế quầy 1..21; `null` với bàn thường. */
   barSeat: number | null
   groupId: number | null
+  /**
+   * Fix 13/12/2026 (Bar 15+16): cụm `CLAIM` đang mở của bàn trong ngày nghiệp vụ. Kéo bàn trống
+   * thả lên bàn có khách (`combineTables`) sinh ra cụm CLAIM, và sơ đồ vẽ nó là bàn ghép — text
+   * phải ghép theo, không thì sơ đồ in một cụm còn text in hai dòng rời.
+   */
+  claimGroupId?: number | null
 }
 
 /** Một booking của ngày nghiệp vụ. Quyết định cả dòng bàn lẫn các số tự tính. */
@@ -120,6 +136,11 @@ export interface DailyBookingTextItem {
   sourceCode: string
   socialPlatform: string | null
   honorific: 'MR' | 'MS' | null
+  /**
+   * Yêu cầu 13/12/2026: SĐT đầy đủ dạng `0xxxxxxxxx`, in ngay sau giờ tới. Chỉ có khi người
+   * xuất có `customer.phone.reveal`; không có số hoặc không đủ quyền thì bỏ trống.
+   */
+  phoneNumber?: string | null
   /** Mã bàn đang giữ hoặc đang dùng. Khu và cụm ghép đọc từ `layout`, không lặp ở đây. */
   tableCodes: string[]
   metadata: BookingExportMetadata
@@ -246,6 +267,7 @@ interface TableUnit {
   /** Số ghế quầy nhỏ nhất của ô, để xếp thứ tự khu BAR. */
   barSeat: number | null
   groupId: number | null
+  claimGroupId: number | null
   codes: string[]
 }
 
@@ -268,6 +290,7 @@ function unitsOf(layout: ExportLayoutTable[]): TableUnit[] {
         zoneName: table.zoneName,
         barSeat: table.barSeat,
         groupId: table.groupId,
+        claimGroupId: table.claimGroupId ?? null,
         codes: [table.code.toUpperCase()],
       })
       continue
@@ -275,6 +298,7 @@ function unitsOf(layout: ExportLayoutTable[]): TableUnit[] {
     if (!existing.codes.includes(table.code.toUpperCase())) existing.codes.push(table.code.toUpperCase())
     // Ghế quầy cùng số: ô coi như đang ghép nếu bất kỳ ghế nào trong ô đang ghép.
     existing.groupId ??= table.groupId
+    existing.claimGroupId ??= table.claimGroupId ?? null
     if (table.barSeat !== null && (existing.barSeat === null || table.barSeat < existing.barSeat)) {
       existing.barSeat = table.barSeat
     }
@@ -333,9 +357,34 @@ const SOFA_SLOT = /^(A[1-6]|B11|B12|B21|B22)$/
  */
 function linesOf(layout: ExportLayoutTable[], rules: ZoneRules): TableLine[] {
   const units = unitsOf(layout)
+  // Cụm LAYOUT và cụm CLAIM có thể chồng nhau (cụm A1+A2 rồi kéo thêm A3 cho khách ngồi đó):
+  // gộp bắc cầu như sơ đồ, nên mọi bàn nối nhau qua bất kỳ cụm nào về chung một dòng.
+  const parent = new Map<string, string>()
+  const find = (key: string): string => {
+    let root = key
+    while (parent.get(root) !== undefined && parent.get(root) !== root) root = parent.get(root)!
+    parent.set(key, root)
+    return root
+  }
+  const union = (left: string, right: string) => {
+    const a = find(left)
+    const b = find(right)
+    if (a !== b) parent.set(b, a)
+  }
+  for (const unit of units) {
+    parent.set(unit.key, unit.key)
+    if (unit.groupId !== null) {
+      parent.set(`layout:${unit.groupId}`, find(`layout:${unit.groupId}`))
+      union(`layout:${unit.groupId}`, unit.key)
+    }
+    if (unit.claimGroupId !== null) {
+      parent.set(`claim:${unit.claimGroupId}`, find(`claim:${unit.claimGroupId}`))
+      union(`claim:${unit.claimGroupId}`, unit.key)
+    }
+  }
   const groups = new Map<string, TableUnit[]>()
   for (const unit of units) {
-    const key = unit.groupId === null ? `solo:${unit.key}` : `group:${unit.groupId}`
+    const key = find(unit.key)
     const bucket = groups.get(key)
     if (bucket) bucket.push(unit)
     else groups.set(key, [unit])
@@ -394,7 +443,8 @@ function sourceLabel(item: DailyBookingTextItem): string {
 
 function bookingDetails(item: DailyBookingTextItem): string {
   const honorific = item.honorific === 'MR' ? 'Mr ' : item.honorific === 'MS' ? 'Ms ' : ''
-  return `${honorific}${safeText(item.guestName)} ${item.partySize}p ${venueTime(item.expectedAt)} (${sourceLabel(item)})${icons(item)}`
+  const phone = item.phoneNumber ? ` ${item.phoneNumber}` : ''
+  return `${honorific}${safeText(item.guestName)} ${item.partySize}p ${venueTime(item.expectedAt)}${phone} (${sourceLabel(item)})${icons(item)}`
 }
 
 /** Walk-in: `(walk-in)` thay nguồn booking, và `✅` vì khách đang ngồi ở bàn. */
@@ -537,7 +587,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
  * liệt kê đủ mọi vị trí và `Bàn Out` là ô Lễ tân tự điền (TU-51). Chỉ bàn đã bỏ khỏi sơ đồ
  * (`RETIRED`, vd. A7 từ 08/12/2026) mới không có dòng.
  */
-async function loadLayout(connection: PoolConnection, actor: AuthenticatedActor) {
+async function loadLayout(connection: PoolConnection, actor: AuthenticatedActor, businessDate: string) {
   const [rows] = await connection.execute<LayoutRow[]>(
     `SELECT dt.code, dt.kind, dt.seq_no, z.code AS zone_code, z.name AS zone_name,
        lg.id AS active_group_id
@@ -546,17 +596,39 @@ async function loadLayout(connection: PoolConnection, actor: AuthenticatedActor)
        AND z.id = dt.zone_id
      LEFT JOIN table_group_members AS m ON m.organization_id = dt.organization_id
        AND m.venue_id = dt.venue_id AND m.table_id = dt.id AND m.left_at IS NULL
+       AND EXISTS (SELECT 1 FROM table_groups AS mg WHERE mg.venue_id = m.venue_id AND mg.id = m.group_id
+         AND ${layoutGroupOnDate('mg')})
      LEFT JOIN table_groups AS lg ON lg.organization_id = m.organization_id
        AND lg.venue_id = m.venue_id AND lg.id = m.group_id
        AND lg.origin = 'LAYOUT' AND lg.dissolved_at IS NULL
      WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED'
      ORDER BY dt.code`,
-    [actor.organizationId, actor.venueId],
+    // 13/12/2026: cụm theo sơ đồ của chính ngày xuất (mỗi ngày một sơ đồ cụm).
+    [businessDate, businessDate, actor.organizationId, actor.venueId],
   )
   return rows
 }
 
-function normalizeLayout(rows: LayoutRow[]): ExportLayoutTable[] {
+/**
+ * Fix 13/12/2026: cụm `CLAIM` đang mở trong ngày nghiệp vụ, cùng điều kiện sơ đồ dùng để vẽ
+ * (chỗ giữ HOLD của đúng ngày, lượt ngồi USAGE còn mở từ ngày đó trở về trước).
+ */
+async function loadClaimGroups(connection: PoolConnection, actor: AuthenticatedActor, businessDate: string) {
+  const [rows] = await connection.execute<ClaimGroupRow[]>(
+    `SELECT DISTINCT dt.code, g.id AS group_id
+     FROM table_allocations AS a
+     JOIN table_groups AS g ON g.organization_id = a.organization_id AND g.venue_id = a.venue_id
+       AND g.id = a.group_id AND g.origin = 'CLAIM' AND g.dissolved_at IS NULL
+     JOIN dining_tables AS dt ON dt.organization_id = a.organization_id AND dt.venue_id = a.venue_id
+       AND dt.id = a.table_id
+     WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
+       AND ((a.kind = 'HOLD' AND a.business_date = ?) OR (a.kind = 'USAGE' AND a.business_date <= ?))`,
+    [actor.organizationId, actor.venueId, businessDate, businessDate],
+  )
+  return rows
+}
+
+function normalizeLayout(rows: LayoutRow[], claimRows: ClaimGroupRow[] = []): ExportLayoutTable[] {
   const tables = new Map<string, ExportLayoutTable>()
   for (const row of rows) {
     const code = row.code.toUpperCase()
@@ -572,7 +644,12 @@ function normalizeLayout(rows: LayoutRow[]): ExportLayoutTable[] {
       zoneName: row.zone_name,
       barSeat: row.kind === 'BAR_SEAT' && row.seq_no !== null ? Number(row.seq_no) : null,
       groupId,
+      claimGroupId: null,
     })
+  }
+  for (const row of claimRows) {
+    const table = tables.get(row.code.toUpperCase())
+    if (table) table.claimGroupId ??= Number(row.group_id)
   }
   return [...tables.values()]
 }
@@ -582,7 +659,8 @@ async function loadBookingRows(connection: PoolConnection, actor: AuthenticatedA
     `SELECT r.id, COALESCE(r.contact_name, c.display_name, 'Khách') AS guest_name,
        r.party_size, r.expected_at, r.checked_in_at, r.status, r.customer_classification, r.is_birthday,
        r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific, bs.code AS source_code,
-       r.session_no, a.id AS allocation_id, dt.code AS table_code
+       r.session_no, COALESCE(r.phone_ciphertext, c.phone_ciphertext) AS phone_ciphertext,
+       COALESCE(r.phone_key_id, c.phone_key_id) AS phone_key_id, a.id AS allocation_id, dt.code AS table_code
      FROM reservations AS r
      LEFT JOIN customers AS c ON c.organization_id = r.organization_id AND c.id = r.customer_id
      JOIN booking_sources AS bs ON bs.organization_id = r.organization_id AND bs.id = r.source_id
@@ -628,7 +706,22 @@ async function loadWalkInRows(connection: PoolConnection, actor: AuthenticatedAc
   return rows
 }
 
-function normalizeBookings(rows: ExportRow[]): DailyBookingTextItem[] {
+/** `+84xxxxxxxxx` (E.164 đã lưu) → `0xxxxxxxxx` như Lễ tân vẫn viết. */
+function displayPhone(e164: string): string {
+  return e164.startsWith('+84') ? `0${e164.slice(3)}` : e164
+}
+
+/** Mở SĐT của một booking; số hỏng hoặc thiếu khoá thì bỏ trống thay vì làm hỏng cả bản xuất. */
+function phoneOf(row: ExportRow, keys: PhoneKeyRing | null): string | null {
+  if (!keys || !row.phone_ciphertext || row.phone_key_id === null) return null
+  try {
+    return displayPhone(revealPhoneNumber(row.phone_ciphertext, Number(row.phone_key_id), keys))
+  } catch {
+    return null
+  }
+}
+
+function normalizeBookings(rows: ExportRow[], keys: PhoneKeyRing | null): DailyBookingTextItem[] {
   const items = new Map<number, DailyBookingTextItem>()
   for (const row of rows) {
     let item = items.get(Number(row.id))
@@ -638,6 +731,7 @@ function normalizeBookings(rows: ExportRow[]): DailyBookingTextItem[] {
         expectedAt: row.expected_at, checkedInAt: row.checked_in_at, status: row.status,
         sourceCode: row.source_code, socialPlatform: row.social_platform,
         honorific: row.honorific === 'MR' || row.honorific === 'MS' ? row.honorific : null, tableCodes: [],
+        phoneNumber: phoneOf(row, keys),
         metadata: {
           bossTable: Number(row.is_boss_table) !== 0,
           shareholder: Number(row.is_shareholder) !== 0,
@@ -730,11 +824,18 @@ async function loadZoneSettings(
 export async function getDailyBookingTextInput(
   actor: AuthenticatedActor,
   businessDate: string,
+  options: { includePhone?: boolean } = {},
 ): Promise<DailyBookingTextInput> {
+  // Khoá chưa cấu hình thì vẫn xuất text, chỉ là không có SĐT.
+  let keys: PhoneKeyRing | null = null
+  if (options.includePhone) {
+    try { keys = phoneKeyRing() } catch { keys = null }
+  }
   const connection = await databasePool.getConnection()
   try {
     await connection.beginTransaction()
-    const layoutRows = await loadLayout(connection, actor)
+    const layoutRows = await loadLayout(connection, actor, businessDate)
+    const claimRows = await loadClaimGroups(connection, actor, businessDate)
     const rows = await loadBookingRows(connection, actor, businessDate)
     const walkInRows = await loadWalkInRows(connection, actor, businessDate)
     const [waitlistRows] = await connection.execute<WaitlistCountRow[]>(
@@ -749,13 +850,39 @@ export async function getDailyBookingTextInput(
     // Yêu cầu 10/12/2026: bốn ô khách đặt tự đếm trong cùng ảnh chụp dữ liệu với danh sách booking.
     const guestCount = await getReceptionGuestCount(actor, businessDate, connection)
     const zoneSettings = await loadZoneSettings(connection, actor)
+    const bookings = normalizeBookings(rows, keys)
+    const phoneBookingIds = bookings.filter((item) => item.phoneNumber).map((item) => item.id)
+    if (phoneBookingIds.length) {
+      // Xuất text có SĐT là mở số hàng loạt nên phải để lại dấu vết như `phone:reveal`.
+      // Mỗi booking một dòng, cùng dạng với `CUSTOMER_PHONE_REVEAL`, để tra theo booking vẫn thấy.
+      await connection.query(
+        `INSERT INTO operation_log
+          (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
+           action, entity_type, entity_id, changes, reason_code, is_undoable)
+         VALUES ?`,
+        [phoneBookingIds.map((bookingId) => [
+          actor.organizationId,
+          actor.venueId,
+          'USER',
+          actor.userId,
+          actor.membershipId,
+          actor.authSessionId ?? null,
+          'CUSTOMER_PHONE_EXPORT',
+          'reservation',
+          bookingId,
+          JSON.stringify([{ type: 'phone_export', bookingId, businessDate }]),
+          'BOOKING_TEXT_EXPORT',
+          0,
+        ])],
+      )
+    }
     await connection.commit()
     // TU-51: không còn đọc bàn OUT_OF_SERVICE cho `Bàn Out` và không còn tính mốc 21:30 —
     // các ô đó Lễ tân tự điền, nên truy vấn tương ứng bị bỏ hẳn thay vì bỏ qua kết quả.
     return {
       businessDate,
-      layout: normalizeLayout(layoutRows),
-      bookings: normalizeBookings(rows),
+      layout: normalizeLayout(layoutRows, claimRows),
+      bookings,
       walkIns: normalizeWalkIns(walkInRows),
       waitlistCount: Number(waitlistRows[0]?.waiting_count ?? 0),
       guestCount: exportGuestCount(guestCount),

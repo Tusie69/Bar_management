@@ -40,6 +40,7 @@ import type { ReservationRow, TableHoldRow, VenueRow, VisitRow, WaitlistEntryRow
 import { type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import {
   VENUE_ID,
+  layoutGroupsOn,
   type MockAllocation,
   type MockCustomer,
   type MockDb,
@@ -440,6 +441,7 @@ export function floorState(
   const bd = selectedBusinessDate ?? businessDateOf(now)
   // A future preview timestamp must not turn carry-over on before the live clock rolls over.
   const includeStale = bd === liveBusinessDate
+  const dayLayout = layoutGroupsOn(db, bd)
   const countedTurns = projectTableTurns(db).filter((turn) => turn.businessDate === bd && turn.counted)
   const scopeCount = (tableIds: number[], groupId: number | null) =>
     countedTurns.filter((turn) =>
@@ -486,7 +488,7 @@ export function floorState(
     const stale = displayed?.stale ?? false
     if (t.status === "OUT_OF_SERVICE") state = "oos"
 
-    const layoutGroup = [...db.groups.values()].find((g) => !g.dissolvedAt && g.layoutTableIds?.includes(t.id))
+    const layoutGroup = dayLayout.find((g) => g.layoutTableIds!.length > 1 && g.layoutTableIds!.includes(t.id))
     const seatedTurnCount = scopeCount(
       layoutGroup?.layoutTableIds ?? claim?.tableIds ?? [t.id],
       layoutGroup?.id ?? claim?.groupId ?? null,
@@ -504,8 +506,9 @@ export function floorState(
   const live = activeAllocations(db).filter(
     (a) => a.businessDate === bd || (includeStale && a.kind === "USAGE" && a.businessDate < bd),
   )
+  // 13/12/2026: cụm mặt bằng theo sơ đồ của chính ngày `bd`; cụm của booking (CLAIM) như cũ.
   const groups = [...db.groups.values()]
-    .filter((g) => !g.dissolvedAt)
+    .filter((g) => !g.dissolvedAt && (!g.layoutTableIds || dayLayout.includes(g)))
     .map((g) => {
       const tableIds = g.layoutTableIds ?? live.filter((a) => a.groupId === g.id).map((a) => a.tableId)
       return {

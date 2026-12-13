@@ -15,7 +15,7 @@ import {
   mergeBookingTables,
 } from '../src/modules/bookings/booking.repository.js'
 import { compensateOperation, getUndoState } from '../src/modules/operations/operation.repository.js'
-import { mergeVisitTables, moveVisit } from '../src/modules/visits/visit.repository.js'
+import { closeVisit, mergeVisitTables, moveVisit } from '../src/modules/visits/visit.repository.js'
 import {
   actor,
   businessDate,
@@ -302,5 +302,82 @@ mysqlDescribe('BA-020 server-authoritative Undo/Redo', () => {
     expect(replay.headers['idempotent-replayed']).toBe('true')
     expect(replay.body).toEqual(first.body)
     expect(await activeReservationTables(created.id)).toEqual([tableId])
+  })
+  // 13/12/2026: Trả bàn (kể cả kéo vào vùng huỷ) hoàn tác được — mở lại lượt khách.
+  async function turnsOf(visitId: number): Promise<number> {
+    const [rows] = await databasePool.execute<(RowDataPacket & { n: number })[]>(
+      'SELECT COUNT(*) AS n FROM table_turns WHERE visit_id = ?', [visitId],
+    )
+    return Number(rows[0]?.n)
+  }
+
+  it('undoes a manual Trả bàn: the visit reopens on the same tables and cluster, its turn is removed', async () => {
+    const visit = await createWalkIn(actor, {
+      guestName: 'BA020 trả bàn', partySize: 4, businessDate, tableIds: [tableThreeId],
+    })
+    await mergeVisitTables(actor, { visitId: visit.visitId, expectedVersion: 1, tableIds: [tableThreeId, tableFourId] })
+    const closed = await closeVisit(deviceActor, {
+      visitId: visit.visitId, expectedVersion: 2, mode: 'MANUAL', reason: 'GUEST_LEFT',
+    })
+    expect(closed.undoable).toBe(true)
+    expect(await activeVisitTables(visit.visitId)).toEqual([])
+    expect(await turnsOf(visit.visitId)).toBe(1)
+    const state = await getUndoState(deviceActor)
+    expect(state.undo).toMatchObject({ operationId: closed.operationId, action: 'VISIT_CLOSED', summary: 'trả bàn' })
+
+    await compensateOperation(deviceActor, closed.operationId, 'undo')
+    expect(await activeVisitTables(visit.visitId)).toEqual([tableThreeId, tableFourId])
+    expect(await turnsOf(visit.visitId)).toBe(0)
+    const [rows] = await databasePool.execute<(RowDataPacket & {
+      ended_at: Date | null; end_reason: string | null; version: number; groups: number
+    })[]>(
+      `SELECT v.ended_at, v.end_reason, v.version,
+         (SELECT COUNT(DISTINCT a.group_id) FROM table_allocations AS a
+          WHERE a.visit_id = v.id AND a.released_at IS NULL AND a.group_id IS NOT NULL) AS \`groups\`
+       FROM visits AS v WHERE v.id = ?`,
+      [visit.visitId],
+    )
+    expect(rows[0]).toMatchObject({ ended_at: null, end_reason: null, version: 4 })
+    expect(Number(rows[0]?.groups)).toBe(1)
+    // Chỉ hoàn tác, không có Làm lại.
+    expect(await getUndoState(deviceActor)).toEqual({ undo: null, redo: null })
+
+    // Trả lại lần nữa vẫn chạy và ghi lượt mới.
+    await closeVisit(deviceActor, { visitId: visit.visitId, expectedVersion: 4, mode: 'MANUAL', reason: 'GUEST_LEFT' })
+    expect(await turnsOf(visit.visitId)).toBe(1)
+  })
+
+  it('refuses to undo Trả bàn once another party sat on the table, even if they already left', async () => {
+    const first = await createWalkIn(actor, {
+      guestName: 'BA020 trả bàn 1', partySize: 2, businessDate, tableIds: [tableFiveId],
+    })
+    const closed = await closeVisit(deviceActor, {
+      visitId: first.visitId, expectedVersion: 1, mode: 'MANUAL', reason: 'GUEST_LEFT',
+    })
+    const second = await createWalkIn(actor, {
+      guestName: 'BA020 trả bàn 2', partySize: 2, businessDate, tableIds: [tableFiveId],
+    })
+    await closeVisit(actor, { visitId: second.visitId, expectedVersion: 1, mode: 'MANUAL', reason: 'GUEST_LEFT' })
+    await expect(compensateOperation(deviceActor, closed.operationId, 'undo'))
+      .rejects.toMatchObject({ code: 'UNDO_CONFLICT_MODIFIED' })
+    expect(await activeVisitTables(first.visitId)).toEqual([])
+    expect(await turnsOf(first.visitId)).toBe(1)
+  })
+
+  it('returns operationId from POST /visits/:id/close so the toast can undo it', async () => {
+    const visit = await createWalkIn(actor, {
+      guestName: 'BA020 trả bàn http', partySize: 2, businessDate, tableIds: [tableTwoId],
+    })
+    const owner = await login()
+    const response = await owner.agent.post(`/api/v1/visits/${visit.visitId}/close`).set('Origin', env.webOrigin)
+      .set('X-CSRF-Token', owner.csrfToken)
+      .send({ version: 1, mode: 'MANUAL', reason: 'GUEST_LEFT' })
+    expect(response.status).toBe(200)
+    const operationId = Number((response.body as { visit: { operationId: number } }).visit.operationId)
+    expect((response.body as { visit: { undoable: boolean } }).visit.undoable).toBe(true)
+    const undo = await owner.agent.post('/api/v1/operations/undo').set('Origin', env.webOrigin)
+      .set('X-CSRF-Token', owner.csrfToken).set('Idempotency-Key', 'ba020_close_undo_0001').send({ operationId })
+    expect(undo.status).toBe(200)
+    expect(await activeVisitTables(visit.visitId)).toEqual([tableTwoId])
   })
 })

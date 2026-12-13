@@ -36,6 +36,9 @@ export interface ClosedVisitView {
   releasedTables: Array<{ id: number; code: string }>
   /** C2: the turn this close recorded, or null when the visit already had one. */
   turn: { turnId: number; scope: 'TABLE' | 'GROUP'; turnNo: number; counted: boolean } | null
+  /** 13/12/2026: dòng nhật ký của lần Trả bàn này, để nút Hoàn tác gọi /operations/undo. */
+  operationId: number
+  undoable: boolean
 }
 
 interface LockedVisitRow extends RowDataPacket {
@@ -306,12 +309,15 @@ async function runVisitClose(
       closedByUserId: actor.userId,
     })
 
-    await connection.execute(
+    // 13/12/2026: Trả bàn bằng tay hoàn tác được (mở lại lượt khách, xem
+    // operation.repository reopenClosedVisit). Đóng sau thanh toán thì không.
+    const undoable = input.auditAction === 'VISIT_CLOSED' && actor.authSessionId ? 1 : 0
+    const [operationInsert] = await connection.execute<ResultSetHeader>(
       `INSERT INTO operation_log
         (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,
          auth_session_id, action, entity_type, entity_id, entity_version_before,
          entity_version_after, changes, reason_code, reason_note, is_undoable)
-       VALUES (?, ?, ?, 'USER', ?, ?, ?, ?, 'visit', ?, ?, ?, ?, 'MANUAL', ?, 0)`,
+       VALUES (?, ?, ?, 'USER', ?, ?, ?, ?, 'visit', ?, ?, ?, ?, 'MANUAL', ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
@@ -329,6 +335,7 @@ async function runVisitClose(
           ...(turn ? [{ type: 'table_turn', id: turn.turnId, scope: turn.scope, turnNo: turn.turnNo, counted: turn.counted }] : []),
         ]),
         input.note ?? null,
+        undoable,
       ],
     )
 
@@ -349,7 +356,8 @@ async function runVisitClose(
       releasedTables: allocations.map((allocation) => ({ id: Number(allocation.table_id), code: allocation.table_code })),
       turn: turn
         ? { turnId: turn.turnId, scope: turn.scope, turnNo: turn.turnNo, counted: turn.counted }
-        : null,
+        : null,      operationId: Number(operationInsert.insertId),
+      undoable: undoable === 1,
     }
   }
 }

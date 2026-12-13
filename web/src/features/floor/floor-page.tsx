@@ -39,6 +39,7 @@ import { useBookingDraft } from "./use-booking-draft"
 import { ShiftPanel } from "./shift-panel"
 import { startClaimMovePick } from "./claim-move-pick"
 import { useFloorQuickActions } from "./use-floor-quick-actions"
+import { DropCancelDialog } from "./drop-cancel-dialog"
 import { TableDetail } from "./table-detail"
 import { useFloorModel } from "./use-floor-model"
 import { ReceptionControls } from "./reception-controls"
@@ -200,7 +201,14 @@ export function FloorPage() {
   })
   const quickEnabled = live && !ui.pick && !draft
   const tableDrag: TableDragHandlers | undefined = quickEnabled
-    ? { canStart: quick.canStart, onDrop: quick.onDrop, onDropOutside: quick.onDropOutside }
+    ? {
+        canStart: quick.canStart,
+        onDrop: quick.onDrop,
+        onDropOutside: quick.onDropOutside,
+        // 13/12/2026: vùng kéo-để-huỷ trên khung danh sách khách quầy bar.
+        cancelZone: quick.cancelZone,
+        onDropCancel: quick.onDropCancel,
+      }
     : undefined
   const flashIds = useUi((s) => s.flashTableIds)
   // 13/12/2026: Sửa cụm — bàn của cụm đang bị bỏ chọn sẽ tách ra, vẽ viền đỏ đứt.
@@ -334,6 +342,7 @@ export function FloorPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <DropCancelDialog request={quick.cancelRequest} onClose={quick.closeCancelRequest} label={model.label} />
       {!receptionist ? <FloorToolbar onOpenList={xl ? undefined : () => setListOpen(true)} /> : null}
       {receptionist ? (
         <div className="shrink-0 border-b border-border-subtle bg-background px-4 py-2">

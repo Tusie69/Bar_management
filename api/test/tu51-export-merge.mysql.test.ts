@@ -12,9 +12,12 @@
  *
  * Nguồn sự thật là cụm LAYOUT của migration 0017 — theo quyết định C1 (anh Luân, họp
  * 08/11/2026) một cụm bàn ghép là thực thể LAYOUT, và đó cũng là cụm mà nút "Ghép bàn" tạo ra
- * và sơ đồ bàn của Lễ tân vẽ. Cụm CLAIM thì được sinh ra chỉ vì một booking giữ nhiều hơn một
- * bàn, nên nó không được sinh ra dấu `+`: đúng như §4.3 yêu cầu, "không tự suy luận các bàn
- * ghép chỉ vì chúng cùng booking".
+ * và sơ đồ bàn của Lễ tân vẽ.
+ *
+ * Fix 13/12/2026 (Bar 15+16): cụm CLAIM đang mở CŨNG sinh dấu `+`. Kéo bàn trống thả lên bàn có
+ * khách (`mergeBookingTables` / `combineTables`) tạo cụm CLAIM, và sơ đồ vẽ nó thành khung ghép
+ * có mã cụm — luật cũ "CLAIM không sinh +" làm sơ đồ thấy 15+16 còn text in hai dòng rời. Theo
+ * feedback 04/12/2026 "text phải ra đúng như sơ đồ", text giờ ghép theo mọi cụm sơ đồ đang vẽ.
  */
 import type { RowDataPacket } from 'mysql2/promise'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -103,13 +106,10 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
   })
   afterAll(clearFixture)
 
-  it('hai bàn cùng một booking nhưng KHÔNG ghép: hai dòng riêng, không có dấu +', async () => {
-    await bookingOn([b3, b4], 'Khach hai ban roi')
+  it('hai bàn cùng một booking: sơ đồ vẽ khung cụm CLAIM, text in một dòng B3+B4', async () => {
+    await bookingOn([b3, b4], 'Khach hai ban')
 
-    const labels = tableLabels(await exportText())
-
-    expect(labels).toEqual(['B3', 'B4'])
-    expect(labels).not.toContain('B3+B4')
+    expect(tableLabels(await exportText())).toEqual(['B3+B4'])
   })
 
   it('cụm LAYOUT đang hoạt động: một dòng B3+B4', async () => {
@@ -127,13 +127,13 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
     // Tách bàn chỉ được khi cụm không còn giữ cho ai: đúng luật nghiệp vụ hiện tại.
     await closeBooking(deviceActor, held.id, held.version, 'CANCELLED')
     await dissolveLayoutGroup(deviceActor, { groupId: created.group.groupId, version: created.group.version })
-    await bookingOn([b3, b4], 'Khach sau khi tach')
+    await bookingOn([b3], 'Khach sau khi tach')
 
     // Lịch sử còn nguyên: hai dòng thành viên vẫn ở đó, chỉ là đã hết hiệu lực.
     expect(await memberRows(created.group.groupId))
       .toEqual([{ tableId: b3, left: true }, { tableId: b4, left: true }])
     const text = await exportText()
-    expect(tableLabels(text)).toEqual(['B3', 'B4'])
+    expect(tableLabels(text)).toEqual(['B3'])
     expect(text).not.toContain('B3+B4')
   })
 
@@ -208,15 +208,12 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
     expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
   })
 
-  it('cụm CLAIM của booking nhiều bàn KHÔNG sinh ra dấu +', async () => {
-    // `POST /bookings/:id/merge` tạo cụm CLAIM, thứ chỉ tồn tại để một booking nhiều bàn có
-    // một group identity. Nó không phải cụm ghép trên sơ đồ, nên text in hai dòng riêng.
+  it('kéo bàn trống thả lên khách (cụm CLAIM) in một dòng như sơ đồ; tách ra thì về dòng riêng', async () => {
+    // Đúng thao tác làm lỗi Bar 15+16 ngày 13/12/2026: `POST /bookings/:id/merge` tạo cụm CLAIM.
     const created = await bookingOn([b3], 'Khach ghep booking')
     const merged = await mergeBookingTables(deviceActor, created.id, created.version, [b3, b4])
 
-    const labels = tableLabels(await exportText())
-    expect(labels).toEqual(['B3', 'B4'])
-    expect(labels).not.toContain('B3+B4')
+    expect(tableLabels(await exportText())).toEqual(['B3+B4'])
 
     await splitTableGroup(deviceActor, { groupId: merged.group.id, keepTableIds: [b3] })
 
@@ -234,5 +231,24 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
     )
     expect(Number(rows[0]!.total)).toBe(2)
     expect(tableLabels(await exportText())).toEqual(['B3+B4'])
+  })
+
+  it('13/12/2026: người có quyền xem số gốc thấy đủ SĐT sau giờ tới, có ghi nhật ký', async () => {
+    const created = await createAndAssignBooking(deviceActor, {
+      guestName: 'Khach co so', partySize: 2, phoneNumber: '0901234567',
+      expectedAt: `${businessDate}T21:00:00+07:00`, businessDate, sourceCode: 'HOTLINE', tableIds: [b5],
+    }, now)
+
+    const masked = formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
+    expect(masked).not.toContain('0901234567')
+
+    const full = formatDailyBookingText(await getDailyBookingTextInput(deviceActor, businessDate, { includePhone: true }))
+    expect(full).toContain('-B5: Khach co so 2p 21h00 0901234567 (hotline)')
+    const [audit] = await databasePool.execute<RowDataPacket[]>(
+      `SELECT entity_id, CAST(changes AS CHAR) AS changes FROM operation_log
+       WHERE action = 'CUSTOMER_PHONE_EXPORT' AND entity_type = 'reservation'`,
+    )
+    expect(audit.map((row) => Number(row.entity_id))).toEqual([created.id])
+    expect(String(audit[0]!.changes)).not.toContain('090123')
   })
 })

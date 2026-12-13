@@ -33,8 +33,8 @@ export type Permission =
   | "customer.view_masked"
   | "customer.phone.reveal"
   // NA-52: tra cứu khách của Lễ tân (tên + SĐT đầy đủ + lịch sử đặt/đến, mọi
-  // ngày). CỐ Ý tách khỏi "customer.phone.reveal": mã đó mở số ở booking
-  // phone:reveal, đơn chờ và lượt ghé, nên Lễ tân không được nhận nó.
+  // ngày). Từ 13/12/2026 (migration 0061) Lễ tân cũng có "customer.phone.reveal"
+  // và "booking.phone.reveal" để xem đủ SĐT và xuất text có SĐT.
   | "customer.directory.lookup"
   // 12/12/2026: Lễ tân sửa hồ sơ khách cũ (tên, SĐT, cổ đông) ở màn Tìm khách.
   | "customer.profile.update"
@@ -107,11 +107,11 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "hold.set_deadline": [...M, R, CC],
   "hold.release": [...M, R],
   "customer.view_masked": [...M, R, CC, C],
-  "customer.phone.reveal": M,
+  "customer.phone.reveal": [...M, R],
   "customer.directory.lookup": [...M, R],
   "customer.profile.update": [...M, R],
   "booking.phone.call": [...M, R],
-  "booking.phone.reveal": M,
+  "booking.phone.reveal": [...M, R],
   "customer.anonymize": [O],
   "audit.read": M,
   "report.read": M,
