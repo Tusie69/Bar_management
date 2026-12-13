@@ -8,7 +8,10 @@ import { useMediaQuery } from "@/hooks/use-media"
 import { prewarmMotionController } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 import { EVENT_GUEST_LABEL, EventStickerIcon } from "./event-sticker"
+import { CHECK_IN_DELAY_MS } from "./deferred-check-in"
 import { DROP_VOCAB } from "./drop-preview"
+import { nextLegendPage, type LegendPage } from "./legend-pages"
+import { END_VISIT_UNDO_MS, FLOOR_UNDO_MS } from "./floor-undo-toast"
 import {
   buildLegendChips,
   calculateStatusCounts,
@@ -77,8 +80,7 @@ export function LegendChipsGrid({ chips }: { chips: LegendChipItem[] }) {
   )
 }
 
-/** 14/12/2026: chú giải có 2 trang — Ký hiệu (mặc định) và Thao tác. */
-export type LegendPage = "symbols" | "gestures"
+export type { LegendPage } from "./legend-pages"
 
 /** Trang 2 của chú giải: chạm, chạm đúp, kéo thả — dùng đúng từ của nhãn khi kéo (`DROP_VOCAB`). */
 export function GestureGuide() {
@@ -144,7 +146,7 @@ export function GestureGuide() {
       {row(
         "Hoàn tác",
         <p className="text-muted-foreground">
-          Sau mỗi thao tác có nút Hoàn tác trong 6 giây. Làm thao tác mới thì thông báo cũ tự ẩn.
+          {`Sau mỗi thao tác có nút Hoàn tác trong ${FLOOR_UNDO_MS / 1000} giây. Trả bàn: ${END_VISIT_UNDO_MS / 1000} giây. Check-in: ${CHECK_IN_DELAY_MS / 1000} giây — check-in chỉ gửi đi sau khoảng này. Làm thao tác mới thì thông báo cũ tự ẩn.`}
         </p>,
       )}
     </div>
@@ -180,6 +182,16 @@ export function StatusLegendContent({
         page === value ? "bg-primary text-primary-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
       )}
       onClick={() => onPage?.(value)}
+      onKeyDown={(event) => {
+        const next = nextLegendPage(page, event.key)
+        if (!next) return
+        event.preventDefault()
+        onPage?.(next)
+        window.setTimeout(() => document.getElementById(`legend-tab-${next}`)?.focus())
+      }}
+      id={`legend-tab-${value}`}
+      tabIndex={page === value ? 0 : -1}
+      aria-controls={`legend-page-${value}`}
       aria-selected={page === value}
     >
       {label}
@@ -191,196 +203,204 @@ export function StatusLegendContent({
       {tab("gestures", "Thao tác")}
     </div>
   ) : null
+  const panel = (value: LegendPage) =>
+    showGestures ? { role: "tabpanel", id: `legend-page-${value}`, "aria-labelledby": `legend-tab-${value}` } : {}
   if (showGestures && page === "gestures")
     return (
       <div className="space-y-3 text-xs">
         {tabs}
-        <GestureGuide />
-        <Button type="button" onClick={onClose} className="w-full">
-          Đã hiểu
-        </Button>
+        <div {...panel("gestures")} className="space-y-3">
+          <GestureGuide />
+          <Button type="button" onClick={onClose} className="w-full">
+            Đã hiểu
+          </Button>
+        </div>
       </div>
     )
   return (
     <div className="space-y-3 text-xs">
       {tabs}
-      {/* Status counts live here in badge/admin modes */}
-      {showStatusChips ? (
-        <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
-          <div className="mb-2 font-semibold text-foreground">Màu ô bàn · trạng thái · số bàn</div>
-          {chipsGrid}
-        </div>
-      ) : null}
+      <div {...panel("symbols")} className="space-y-3">
+        {/* Status counts live here in badge/admin modes */}
+        {showStatusChips ? (
+          <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
+            <div className="mb-2 font-semibold text-foreground">Màu ô bàn · trạng thái · số bàn</div>
+            {chipsGrid}
+          </div>
+        ) : null}
 
-      {/* What one table cell carries, corner by corner (mockup 06) */}
-      <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
-        <div className="mb-2 font-semibold text-foreground">Thông tin trong 1 ô bàn</div>
-        <div className="flex items-start gap-4">
-          <div className="relative mt-1 ml-1.5 shrink-0" aria-hidden>
-            <div className="flex h-[34px] w-[56px] flex-col items-center justify-center rounded-md border-2 border-[var(--st-reserved)] bg-[var(--st-reserved-tint)] leading-none">
-              <span className="text-[10px] font-bold text-foreground">A4</span>
-              <span className="mt-0.5 text-[8px] text-muted-foreground">21:35</span>
+        {/* What one table cell carries, corner by corner (mockup 06) */}
+        <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
+          <div className="mb-2 font-semibold text-foreground">Thông tin trong 1 ô bàn</div>
+          <div className="flex items-start gap-4">
+            <div className="relative mt-1 ml-1.5 shrink-0" aria-hidden>
+              <div className="flex h-[34px] w-[56px] flex-col items-center justify-center rounded-md border-2 border-[var(--st-reserved)] bg-[var(--st-reserved-tint)] leading-none">
+                <span className="text-[10px] font-bold text-foreground">A4</span>
+                <span className="mt-0.5 text-[8px] text-muted-foreground">21:35</span>
+              </div>
+              <span className="absolute -top-1.5 -left-1.5 grid size-4 place-items-center rounded-full bg-[var(--st-reserved)] text-[8px] font-bold text-white">
+                2
+              </span>
+              <span className="absolute -top-1.5 -right-1.5 grid size-4 place-items-center rounded-full border border-white/90 bg-black text-[8px] font-bold text-white">
+                2
+              </span>
+              <span className="absolute -bottom-2 -left-1 text-[11px] font-extrabold">O</span>
+              <span className="absolute -right-2 -bottom-2 text-[11px]">📌</span>
             </div>
-            <span className="absolute -top-1.5 -left-1.5 grid size-4 place-items-center rounded-full bg-[var(--st-reserved)] text-[8px] font-bold text-white">
-              2
-            </span>
-            <span className="absolute -top-1.5 -right-1.5 grid size-4 place-items-center rounded-full border border-white/90 bg-black text-[8px] font-bold text-white">
-              2
-            </span>
-            <span className="absolute -bottom-2 -left-1 text-[11px] font-extrabold">O</span>
-            <span className="absolute -right-2 -bottom-2 text-[11px]">📌</span>
+            <ul className="grid flex-1 gap-1 text-xs leading-snug text-muted-foreground">
+              <li>
+                <span className="font-semibold text-foreground">Số khách</span> · góc trên trái
+              </li>
+              <li>
+                <span className="font-semibold text-foreground">Số lượt khách</span> · góc trên phải, chỉ hiện từ lượt
+                thứ 2 trong ca
+              </li>
+              <li>
+                <span className="font-semibold text-foreground">Khách quen / mới</span> · góc dưới trái
+              </li>
+              <li>
+                <span className="font-semibold text-foreground">
+                  Sếp đặt / Cổ đông / Chỉ định / Sinh nhật / Sự kiện
+                </span>{" "}
+                · góc dưới phải
+              </li>
+            </ul>
           </div>
-          <ul className="grid flex-1 gap-1 text-xs leading-snug text-muted-foreground">
-            <li>
-              <span className="font-semibold text-foreground">Số khách</span> · góc trên trái
-            </li>
-            <li>
-              <span className="font-semibold text-foreground">Số lượt khách</span> · góc trên phải, chỉ hiện từ lượt thứ
-              2 trong ca
-            </li>
-            <li>
-              <span className="font-semibold text-foreground">Khách quen / mới</span> · góc dưới trái
-            </li>
-            <li>
-              <span className="font-semibold text-foreground">Sếp đặt / Cổ đông / Chỉ định / Sinh nhật / Sự kiện</span>{" "}
-              · góc dưới phải
-            </li>
-          </ul>
+          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Mã bàn và giờ khách đến nằm trong ô bàn.</p>
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Mã bàn và giờ khách đến nằm trong ô bàn.</p>
-      </div>
 
-      {/* Bottom-left corner: who the guest is */}
-      <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
-        <div className="mb-2 font-semibold text-foreground">Chữ góc dưới trái · phân loại khách</div>
-        <div className="grid grid-cols-2 gap-2 text-muted-foreground">
-          <div className="flex items-center gap-1.5">
-            <span className="w-4 text-center text-base font-extrabold text-foreground" aria-hidden>
-              O
-            </span>
-            <span>Đã từng đặt bàn</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-4 text-center text-base font-extrabold text-foreground" aria-hidden>
-              N
-            </span>
-            <span>Chưa từng đặt bàn</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom-right corner: what the table is */}
-      <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
-        <div className="mb-2 font-semibold text-foreground">Icon góc dưới phải · phân loại bàn</div>
-        <div className="grid grid-cols-2 gap-2 text-muted-foreground">
-          <div className="flex items-center gap-1.5">
-            <span className="text-base" aria-hidden>
-              ⭐
-            </span>
-            <span>Sếp đặt</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-base" aria-hidden>
-              💎
-            </span>
-            <span>Khách cổ đông</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-base" aria-hidden>
-              🎂
-            </span>
-            <span>Sinh nhật</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-base" aria-hidden>
-              📌
-            </span>
-            <span>Chỉ định</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <EventStickerIcon className="size-4" />
-            <span>{EVENT_GUEST_LABEL}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Sessions 1/2/3 (05/12/2026) */}
-      <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
-        <div className="mb-1.5 font-semibold text-foreground">Phiên 1 / 2 / 3 của bàn</div>
-        <div className="mb-1.5 flex items-center gap-1" aria-hidden>
-          <span className="grid size-6 place-items-center rounded-full border-2 border-[var(--st-seated)] bg-[var(--st-seated-tint)] text-[11px] font-bold">
-            1
-          </span>
-          <span className="grid size-6 place-items-center rounded-full border-2 border-[var(--st-upcoming)] bg-[var(--st-upcoming-tint)] text-[11px] font-bold">
-            2
-          </span>
-          <span className="grid size-6 place-items-center rounded-full border-2 border-border bg-background text-[11px] font-bold text-muted-foreground">
-            3
-          </span>
-        </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Một bàn nhận tối đa 3 lượt đặt trong ngày. Số 1/2/3 chỉ để phân biệt, không phải thứ tự vào. Ô tròn cạnh dấu ✕
-          trên cửa sổ bàn có màu theo trạng thái của phiên đó; bấm vào để xem phiên đó, hoặc đặt bàn nếu phiên còn
-          trống. Trong bản Xuất text, phiên ghi là 1️⃣ 2️⃣ 3️⃣.
-        </p>
-      </div>
-
-      {/* Merge group */}
-      <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
-        <div className="mb-1 font-semibold text-foreground">Nhóm bàn ghép</div>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          <span className="font-bold text-foreground">G01 / G02</span>: các bàn ghép thuộc cùng MỘT tốp khách. Khi ghép,
-          mọi bàn trong nhóm có trạng thái giống nhau và tổng số khách chỉ tính 1 lần.
-        </p>
-      </div>
-
-      {/* Bar panel rows */}
-      <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
-        <div className="mb-1.5 font-semibold text-foreground">Khu quầy bar</div>
-        <div className="mb-1.5 rounded border border-border/50 bg-background px-1.5 py-1 leading-tight">
-          <div className="flex items-center gap-1 text-[10px] font-semibold text-foreground">
-            <span className="inline-block size-1.5 rounded-full bg-[var(--st-seated)]" aria-hidden />
-            Bar5-6
-          </div>
-          <div className="text-[10px] text-muted-foreground">20:00 · 2</div>
-          <div className="text-[10.5px] font-medium text-foreground">Dương Quốc Long</div>
-        </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Mỗi dòng luôn có đủ: mã ghế (ghép thì nối bằng dấu gạch) · giờ đặt · số khách. Khách vào thẳng chưa đặt trước
-          thì giờ ghi là <span className="font-semibold text-foreground">vào HH:MM</span>. Màu chấm theo trạng thái
-          khách.
-        </p>
-      </div>
-
-      {showSpareSection ? (
+        {/* Bottom-left corner: who the guest is */}
         <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
-          <div className="mb-1.5 flex items-center gap-2 font-semibold text-foreground">
-            <span
-              className="inline-flex h-4 w-6 items-center justify-center rounded-[4px] border border-dashed text-[8px] font-bold"
-              style={{ borderColor: "var(--table-line)", background: "var(--st-free-tint)" }}
-              aria-hidden
-            >
-              A10
+          <div className="mb-2 font-semibold text-foreground">Chữ góc dưới trái · phân loại khách</div>
+          <div className="grid grid-cols-2 gap-2 text-muted-foreground">
+            <div className="flex items-center gap-1.5">
+              <span className="w-4 text-center text-base font-extrabold text-foreground" aria-hidden>
+                O
+              </span>
+              <span>Đã từng đặt bàn</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-4 text-center text-base font-extrabold text-foreground" aria-hidden>
+                N
+              </span>
+              <span>Chưa từng đặt bàn</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom-right corner: what the table is */}
+        <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
+          <div className="mb-2 font-semibold text-foreground">Icon góc dưới phải · phân loại bàn</div>
+          <div className="grid grid-cols-2 gap-2 text-muted-foreground">
+            <div className="flex items-center gap-1.5">
+              <span className="text-base" aria-hidden>
+                ⭐
+              </span>
+              <span>Sếp đặt</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-base" aria-hidden>
+                💎
+              </span>
+              <span>Khách cổ đông</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-base" aria-hidden>
+                🎂
+              </span>
+              <span>Sinh nhật</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-base" aria-hidden>
+                📌
+              </span>
+              <span>Chỉ định</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <EventStickerIcon className="size-4" />
+              <span>{EVENT_GUEST_LABEL}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Sessions 1/2/3 (05/12/2026) */}
+        <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
+          <div className="mb-1.5 font-semibold text-foreground">Phiên 1 / 2 / 3 của bàn</div>
+          <div className="mb-1.5 flex items-center gap-1" aria-hidden>
+            <span className="grid size-6 place-items-center rounded-full border-2 border-[var(--st-seated)] bg-[var(--st-seated-tint)] text-[11px] font-bold">
+              1
             </span>
-            <span>Bàn sơ cua</span>
+            <span className="grid size-6 place-items-center rounded-full border-2 border-[var(--st-upcoming)] bg-[var(--st-upcoming-tint)] text-[11px] font-bold">
+              2
+            </span>
+            <span className="grid size-6 place-items-center rounded-full border-2 border-border bg-background text-[11px] font-bold text-muted-foreground">
+              3
+            </span>
           </div>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Ô bàn viền nét đứt dùng dự phòng khi khu vực chính đã kín hoặc cần kê thêm bàn (ví dụ A10). Bình thường
-            không tính vào số bàn trống sẵn sàng nhận; chỉ chuyển sang màu trạng thái tương ứng khi Lễ tân xếp khách.
+            Một bàn nhận tối đa 3 lượt đặt trong ngày. Số 1/2/3 chỉ để phân biệt, không phải thứ tự vào. Ô tròn cạnh dấu
+            ✕ trên cửa sổ bàn có màu theo trạng thái của phiên đó; bấm vào để xem phiên đó, hoặc đặt bàn nếu phiên còn
+            trống. Trong bản Xuất text, phiên ghi là 1️⃣ 2️⃣ 3️⃣.
           </p>
         </div>
-      ) : null}
 
-      {showReceptionNote ? (
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Bàn tới muộn chuyển sang màu đỏ khi quá giờ hẹn. Mặc định ẩn chú giải icon dưới nút ⓘ để không che bàn; chú
-          giải màu bàn vẫn luôn hiển thị.
-        </p>
-      ) : null}
+        {/* Merge group */}
+        <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
+          <div className="mb-1 font-semibold text-foreground">Nhóm bàn ghép</div>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            <span className="font-bold text-foreground">G01 / G02</span>: các bàn ghép thuộc cùng MỘT tốp khách. Khi
+            ghép, mọi bàn trong nhóm có trạng thái giống nhau và tổng số khách chỉ tính 1 lần.
+          </p>
+        </div>
 
-      <Button type="button" onClick={onClose} className="w-full">
-        Đã hiểu
-      </Button>
+        {/* Bar panel rows */}
+        <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
+          <div className="mb-1.5 font-semibold text-foreground">Khu quầy bar</div>
+          <div className="mb-1.5 rounded border border-border/50 bg-background px-1.5 py-1 leading-tight">
+            <div className="flex items-center gap-1 text-[10px] font-semibold text-foreground">
+              <span className="inline-block size-1.5 rounded-full bg-[var(--st-seated)]" aria-hidden />
+              Bar5-6
+            </div>
+            <div className="text-[10px] text-muted-foreground">20:00 · 2</div>
+            <div className="text-[10.5px] font-medium text-foreground">Dương Quốc Long</div>
+          </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Mỗi dòng luôn có đủ: mã ghế (ghép thì nối bằng dấu gạch) · giờ đặt · số khách. Khách vào thẳng chưa đặt
+            trước thì giờ ghi là <span className="font-semibold text-foreground">vào HH:MM</span>. Màu chấm theo trạng
+            thái khách.
+          </p>
+        </div>
+
+        {showSpareSection ? (
+          <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
+            <div className="mb-1.5 flex items-center gap-2 font-semibold text-foreground">
+              <span
+                className="inline-flex h-4 w-6 items-center justify-center rounded-[4px] border border-dashed text-[8px] font-bold"
+                style={{ borderColor: "var(--table-line)", background: "var(--st-free-tint)" }}
+                aria-hidden
+              >
+                A10
+              </span>
+              <span>Bàn sơ cua</span>
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Ô bàn viền nét đứt dùng dự phòng khi khu vực chính đã kín hoặc cần kê thêm bàn (ví dụ A10). Bình thường
+              không tính vào số bàn trống sẵn sàng nhận; chỉ chuyển sang màu trạng thái tương ứng khi Lễ tân xếp khách.
+            </p>
+          </div>
+        ) : null}
+
+        {showReceptionNote ? (
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Bàn tới muộn chuyển sang màu đỏ khi quá giờ hẹn. Mặc định ẩn chú giải icon dưới nút ⓘ để không che bàn; chú
+            giải màu bàn vẫn luôn hiển thị.
+          </p>
+        ) : null}
+
+        <Button type="button" onClick={onClose} className="w-full">
+          Đã hiểu
+        </Button>
+      </div>
     </div>
   )
 }

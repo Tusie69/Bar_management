@@ -5,7 +5,8 @@ import { STATE_META } from "@/components/status-meta"
 import { StateSwatch, WarningChip } from "@/components/status"
 import { buildLegendChips, calculateStatusCounts } from "./floor-visual-rules"
 import { DROP_VOCAB } from "./drop-preview"
-import { LegendChipsGrid, StatusLegend, StatusLegendContent, type LegendPage } from "./status-legend"
+import { nextLegendPage, type LegendPage } from "./legend-pages"
+import { LegendChipsGrid, StatusLegend, StatusLegendContent } from "./status-legend"
 
 describe("G3 - status metadata and language (HU-32 section 4)", () => {
   it("defines the 5 core status names and tokens matching HU-32 + late red", () => {
@@ -334,9 +335,37 @@ describe("14/12/2026 — chú giải có trang 2 Thao tác", () => {
   it("trang 2 liệt kê chạm, chạm đúp, kéo thả và vùng hủy bằng đúng từ của nhãn kéo", () => {
     const html = render("gestures")
     expect(html).not.toContain("Thông tin trong 1 ô bàn")
-    for (const text of ["Chạm 1 lần", "Chạm đúp", "hủy check-in", "Nhấn giữ rồi kéo", "khung khách quầy bar", "Hoàn tác"])
+    for (const text of [
+      "Chạm 1 lần",
+      "Chạm đúp",
+      "hủy check-in",
+      "Nhấn giữ rồi kéo",
+      "khung khách quầy bar",
+      "Hoàn tác",
+    ])
       expect(html).toContain(text)
     for (const tone of ["move", "swap", "merge"] as const) expect(html).toContain(DROP_VOCAB[tone].verb)
+  })
+
+  it("review 14/12/2026: thời gian Hoàn tác đúng từng loại thao tác", () => {
+    const html = render("gestures")
+    expect(html).toContain("trong 6 giây")
+    expect(html).toContain("Trả bàn: 10 giây")
+    expect(html).toContain("Check-in: 5 giây")
+  })
+
+  it("review 14/12/2026: tab nối với trang của nó, phím mũi tên chuyển tab", () => {
+    const html = render("symbols")
+    expect(html).toContain('aria-controls="legend-page-symbols"')
+    expect(html).toContain('aria-controls="legend-page-gestures"')
+    expect(html).toContain('id="legend-page-symbols"')
+    expect(html).toContain('role="tabpanel"')
+    expect(nextLegendPage("symbols", "ArrowRight")).toBe("gestures")
+    expect(nextLegendPage("gestures", "ArrowRight")).toBe("symbols")
+    expect(nextLegendPage("gestures", "ArrowLeft")).toBe("symbols")
+    expect(nextLegendPage("symbols", "Home")).toBe("symbols")
+    expect(nextLegendPage("symbols", "End")).toBe("gestures")
+    expect(nextLegendPage("symbols", "a")).toBeNull()
   })
 
   it("Tổng quan ca (chỉ xem) không có trang Thao tác", () => {
