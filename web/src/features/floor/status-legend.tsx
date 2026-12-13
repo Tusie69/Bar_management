@@ -175,7 +175,7 @@ export function StatusLegendContent({
       role="tab"
       className={cn(
         "min-h-9 flex-1 rounded-md px-2 text-xs font-semibold transition-colors",
-        page === value ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+        page === value ? "bg-primary text-primary-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
       )}
       onClick={() => onPage?.(value)}
       aria-selected={page === value}
