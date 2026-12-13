@@ -8,6 +8,8 @@ import { mountContactCallRoutes } from '../contacts/contact-call.route.js'
 import { parseCapacityOverride } from '../tables/table-capacity.js'
 import { closeVisit, mergeVisitTables, moveVisit, type CloseVisitMode, type ManualCloseReason } from './visit.repository.js'
 import { listTableTurns, summarizeTableTurns, type TurnQuery } from './table-turn.repository.js'
+import { undoBookingCheckIn } from '../bookings/booking.repository.js'
+import { applicationNow } from '../../time/application-clock.js'
 
 export const visitRouter: Router = Router()
 
@@ -102,6 +104,24 @@ visitRouter.get(
   requirePermission('report.read'),
   async (request, response) => {
     response.json(await summarizeTableTurns(requireAuthenticatedActor(request), turnQuery(request.query)))
+  },
+)
+
+// 14/12/2026: chạm đúp bàn đang có khách để hủy check-in (booking về Đã đặt).
+visitRouter.post(
+  '/:id/undo-check-in',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('visit.checkin'),
+  async (request, response) => {
+    const body = objectBody(request.body)
+    const booking = await undoBookingCheckIn(
+      requireAuthenticatedActor(request),
+      positiveInteger(request.params.id, 'INVALID_VISIT_ID', 'Mã lượt khách không hợp lệ.'),
+      positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản lượt khách không hợp lệ.'),
+      applicationNow(),
+    )
+    response.json({ booking })
   },
 )
 

@@ -2121,6 +2121,161 @@ export async function checkInBooking(
   return getBookingById(actor, id)
 }
 
+/** 14/12/2026: hủy check-in chỉ để sửa check-in nhầm — trong khoảng này và khi khách chưa gọi gì. */
+export const CHECKIN_UNDO_WINDOW_MS = 15 * 60_000
+
+/**
+ * 14/12/2026 — Lễ tân chạm đúp bàn đang có khách để hủy check-in: booking về `BOOKED` trên đúng các bàn
+ * khách đang ngồi, lượt khách đóng `ENTRY_ERROR` (báo cáo và số khách đã bỏ qua lý do này) và không ghi
+ * lượt bàn. Khoá theo lượt khách vì sơ đồ chỉ mang id và phiên bản của lượt khách.
+ * Hoàn tác là check-in lại (`checkInBooking`), nên nhật ký ghi `is_undoable = 0`.
+ */
+export async function undoBookingCheckIn(
+  actor: AuthenticatedActor,
+  visitId: number,
+  expectedVisitVersion: number,
+  now = applicationNow(),
+): Promise<BookingView> {
+  const connection = await databasePool.getConnection()
+  let reservationId: number
+  try {
+    await connection.beginTransaction()
+    const [visitRows] = await connection.execute<(RowDataPacket & {
+      id: number; origin: string; ended_at: Date | null; version: number; paid_marked_at: Date | null
+    })[]>(
+      `SELECT id, origin, ended_at, version, paid_marked_at FROM visits
+       WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
+      [actor.organizationId, actor.venueId, visitId],
+    )
+    const visit = visitRows[0]
+    if (!visit) throw new AppError(404, 'VISIT_NOT_FOUND', 'Không tìm thấy lượt khách.')
+    if (visit.ended_at !== null) throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Lượt khách đã kết thúc trước đó.')
+    if (visit.version !== expectedVisitVersion)
+      throw new AppError(409, 'VERSION_CONFLICT', 'Lượt khách vừa được thay đổi. Vui lòng tải lại.')
+    const [linked] = await connection.execute<(RowDataPacket & { id: number; version: number })[]>(
+      `SELECT id, version FROM reservations
+       WHERE organization_id = ? AND venue_id = ? AND visit_id = ? AND status = 'CHECKED_IN'`,
+      [actor.organizationId, actor.venueId, visitId],
+    )
+    if (visit.origin !== 'RESERVATION' || !linked[0])
+      throw new AppError(409, 'CHECKIN_UNDO_NOT_BOOKING', 'Lượt khách này không đến từ đặt bàn.')
+    reservationId = Number(linked[0].id)
+    const reservation = await lockReservation(connection, actor, reservationId, linked[0].version)
+
+    const [usageRows] = await connection.execute<(RowDataPacket & {
+      id: number; table_id: number; group_id: number | null; session_no: number
+    })[]>(
+      `SELECT id, table_id, group_id, session_no FROM table_allocations
+       WHERE organization_id = ? AND venue_id = ? AND visit_id = ? AND kind = 'USAGE' AND released_at IS NULL
+       ORDER BY table_id FOR UPDATE`,
+      [actor.organizationId, actor.venueId, visitId],
+    )
+    if (!usageRows.length)
+      throw new AppError(409, 'VISIT_HAS_NO_ACTIVE_TABLES', 'Lượt khách không còn bàn đang sử dụng.')
+
+    const count = async (table: 'sales_orders' | 'bills') => {
+      const [result] = await connection.execute<(RowDataPacket & { total: number })[]>(
+        `SELECT COUNT(*) AS total FROM ${table} WHERE organization_id = ? AND venue_id = ? AND visit_id = ?`,
+        [actor.organizationId, actor.venueId, visitId],
+      )
+      return Number(result[0]?.total ?? 0)
+    }
+    if (await count('sales_orders'))
+      throw new AppError(409, 'CHECKIN_UNDO_HAS_ORDERS', 'Khách đã gọi món, không hủy check-in được.')
+    if (visit.paid_marked_at !== null || await count('bills'))
+      throw new AppError(409, 'CHECKIN_UNDO_HAS_BILL', 'Bàn đã có hoá đơn, không hủy check-in được.')
+
+    const [checkedRows] = await connection.execute<(RowDataPacket & { checked_in_at: Date | null })[]>(
+      'SELECT checked_in_at FROM reservations WHERE id = ?',
+      [reservationId],
+    )
+    const checkedInAt = checkedRows[0]?.checked_in_at
+    if (!checkedInAt || now.getTime() - new Date(checkedInAt).getTime() > CHECKIN_UNDO_WINDOW_MS)
+      throw new AppError(409, 'CHECKIN_UNDO_EXPIRED', 'Đã check-in quá 15 phút, không hủy được.')
+    assertCheckInBusinessDate(dateOnly(reservation.business_date), now, await getVenueShift(actor, connection))
+
+    const [holdRows] = await connection.execute<(RowDataPacket & { id: number; version: number })[]>(
+      `SELECT id, version FROM table_holds
+       WHERE organization_id = ? AND venue_id = ? AND reservation_id = ? AND status = 'CONVERTED' AND converted_visit_id = ?
+       FOR UPDATE`,
+      [actor.organizationId, actor.venueId, reservationId, visitId],
+    )
+    const hold = holdRows[0]
+    if (!hold) throw new AppError(409, 'CHECKIN_UNDO_NO_HOLD', 'Không tìm thấy chỗ giữ cũ của đặt bàn.')
+    const [oldAllocations] = await connection.execute<(RowDataPacket & {
+      starts_at: Date; planned_until: Date | null; business_date: Date | string
+    })[]>(
+      `SELECT starts_at, planned_until, business_date FROM table_allocations
+       WHERE venue_id = ? AND hold_id = ? AND release_reason = 'CONVERTED_TO_USAGE' ORDER BY id LIMIT 1`,
+      [actor.venueId, hold.id],
+    )
+    const previous = oldAllocations[0]
+    if (!previous) throw new AppError(409, 'CHECKIN_UNDO_NO_HOLD', 'Không tìm thấy chỗ giữ cũ của đặt bàn.')
+
+    await connection.execute(
+      `UPDATE visits SET ended_at = UTC_TIMESTAMP(3), ended_by_user_id = ?, end_reason = 'ENTRY_ERROR',
+         ordering_since = NULL, ordering_by_user_id = NULL, updated_at = UTC_TIMESTAMP(3), version = version + 1
+       WHERE organization_id = ? AND venue_id = ? AND id = ?`,
+      [actor.userId, actor.organizationId, actor.venueId, visitId],
+    )
+    const usageIds = usageRows.map((usage) => usage.id)
+    await connection.execute(
+      `UPDATE table_allocations SET released_at = UTC_TIMESTAMP(3), released_by_user_id = ?, release_reason = 'ENTRY_ERROR'
+       WHERE venue_id = ? AND id IN (${usageIds.map(() => '?').join(',')}) AND released_at IS NULL`,
+      [actor.userId, actor.venueId, ...usageIds],
+    )
+    await connection.execute(
+      `UPDATE table_holds SET status = 'ACTIVE', converted_at = NULL, converted_visit_id = NULL,
+         updated_at = UTC_TIMESTAMP(3), version = version + 1
+       WHERE venue_id = ? AND id = ?`,
+      [actor.venueId, hold.id],
+    )
+    for (const usage of usageRows) {
+      await connection.execute(
+        `INSERT INTO table_allocations
+          (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, planned_until, business_date,
+           session_no, created_by_user_id)
+         VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          actor.organizationId, actor.venueId, usage.table_id, hold.id, usage.group_id ?? null,
+          previous.starts_at, previous.planned_until, dateOnly(previous.business_date),
+          Number(usage.session_no), actor.userId,
+        ],
+      )
+    }
+    await connection.execute(
+      `UPDATE reservations SET status = 'BOOKED', visit_id = NULL, checked_in_at = NULL, checked_in_by_user_id = NULL,
+         updated_by_user_id = ?, version = version + 1 WHERE id = ?`,
+      [actor.userId, reservationId],
+    )
+    const sequence = await nextVenueChangeSequence(connection, actor)
+    await connection.execute(
+      `INSERT INTO operation_log
+        (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,
+         auth_session_id, action, entity_type, entity_id, entity_version_before,
+         entity_version_after, changes, reason_code, is_undoable)
+       VALUES (?, ?, ?, 'USER', ?, ?, ?, 'RESERVATION_CHECKIN_REVERTED', 'reservation', ?, ?, ?, ?, 'ENTRY_ERROR', 0)`,
+      [
+        actor.organizationId, actor.venueId, sequence, actor.userId, actor.membershipId, actor.authSessionId ?? null,
+        reservationId, reservation.version, reservation.version + 1,
+        JSON.stringify([
+          { type: 'reservation', id: reservationId, versionBefore: reservation.version, versionAfter: reservation.version + 1 },
+          { type: 'visit', id: visitId, versionBefore: visit.version, versionAfter: visit.version + 1 },
+          { type: 'table_hold', id: hold.id },
+          { type: 'table_allocation', releasedIds: usageIds },
+        ]),
+      ],
+    )
+    await connection.commit()
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+  return getBookingById(actor, reservationId)
+}
+
 interface LateConfirmReservationRow extends RowDataPacket {
   id: number
   status: BookingStatus
