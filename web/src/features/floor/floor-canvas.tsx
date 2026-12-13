@@ -84,7 +84,7 @@ import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
 import { moveHighlightPlan, shouldDropStalePointers } from "./table-drag"
-import { nextOverId, placeDragLabel, DRAG_TARGET_GRACE_MS } from "./drag-overlay"
+import { nextOverId, placeDragLabel, releaseTarget, DRAG_TARGET_GRACE_MS } from "./drag-overlay"
 import { DROP_VOCAB, type DropPreview, type DropTone } from "./drop-preview"
 import { DOUBLE_TAP_MS, resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
@@ -493,11 +493,13 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const dragPreview: DropPreview | null = !dragUi
     ? null
     : dragUi.overCancel
-      ? { tone: cancelInfo?.armed ? "cancel" : "blocked", text: cancelInfo?.hint ?? "Thả để huỷ" }
+      ? { tone: cancelInfo?.armed ? "cancel" : "blocked", text: cancelInfo?.hint ?? "Thả để huỷ", targetIds: [] }
       : (tableDrag?.previewDrop(dragUi.fromId, dragUi.overId) ?? null)
   useEffect(
     () => () => {
       if (dragHold.current) clearTimeout(dragHold.current.timer)
+      // Review 14/12/2026: canvas tắt giữa lúc kéo thì bỏ luôn hẹn giờ bàn đích.
+      if (graceTimer.current !== null) window.clearTimeout(graceTimer.current)
     },
     [],
   )
@@ -908,9 +910,15 @@ export function FloorCanvas(props: FloorCanvasProps) {
     hovered: number | null,
     overCancel: boolean,
     now: number,
+    pointerType: string,
   ) => {
     const target = hovered !== null && hovered !== drag.fromId ? hovered : null
-    drag.grace = overCancel ? { id: null, leftAt: null } : nextOverId(drag.grace, target, now)
+    // Chuột không có khoảng giữ (xem `releaseTarget`): nhãn đổi ngay theo con trỏ, khớp lúc thả.
+    drag.grace = overCancel
+      ? { id: null, leftAt: null }
+      : pointerType === "mouse"
+        ? { id: target, leftAt: null }
+        : nextOverId(drag.grace, target, now)
     drag.overId = drag.grace.id
     clearGraceTimer()
     if (drag.grace.leftAt === null) return
@@ -933,7 +941,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
       // Vùng huỷ nằm đè lên sơ đồ: trong khung thì không tính là đang trỏ vào bàn nào.
       const overCancel = cancelZoneAtClient(e.clientX, e.clientY)
       const hovered = overCancel ? null : tableAtClient(e.clientX, e.clientY)
-      trackDragTarget(drag, overCancel ? null : hovered, overCancel, e.timeStamp)
+      trackDragTarget(drag, overCancel ? null : hovered, overCancel, e.timeStamp, e.pointerType)
       drag.overCancel = overCancel
       setDragUi({ fromId: drag.fromId, overId: drag.overId, overCancel, ...overlayPoint(e.clientX, e.clientY) })
       return
@@ -962,7 +970,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
       if (e.pointerType === "mouse" && hold && hold.pointerId === e.pointerId && pts.length === 1) {
         beginTableDrag(e.pointerId, hold.fromId)
         const hovered = tableAtClient(e.clientX, e.clientY)
-        if (dragActive.current) trackDragTarget(dragActive.current, hovered, false, e.timeStamp)
+        if (dragActive.current) trackDragTarget(dragActive.current, hovered, false, e.timeStamp, e.pointerType)
         setDragUi({ fromId: hold.fromId, overId: dragActive.current?.overId ?? null, ...overlayPoint(e.clientX, e.clientY) })
         return
       }
@@ -1008,8 +1016,10 @@ export function FloorCanvas(props: FloorCanvasProps) {
       const overCancel = cancelZoneAtClient(e.clientX, e.clientY)
       const hovered = overCancel ? null : tableAtClient(e.clientX, e.clientY)
       // Thả trong khe ngay sau khi rời bàn: thả lên bàn mà nhãn vừa báo (nhãn không nói khác việc sẽ làm).
-      trackDragTarget(drag, hovered, overCancel, e.timeStamp)
-      const overId = drag.overId
+      trackDragTarget(drag, hovered, overCancel, e.timeStamp, e.pointerType)
+      const overId = overCancel
+        ? null
+        : releaseTarget(drag.grace, hovered !== null && hovered !== drag.fromId ? hovered : null, e.pointerType)
       endTableDrag()
       suppressNextClick.current = true
       if (overCancel) tableDrag?.onDropCancel?.(drag.fromId)
@@ -1540,7 +1550,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
           {dragUi ? (
             <TableDragHighlight
               fromIds={states?.get(dragUi.fromId)?.claim?.tableIds ?? [dragUi.fromId]}
-              overIds={dragUi.overId === null ? [] : (tableGroupMap.get(dragUi.overId)?.tableIds ?? [dragUi.overId])}
+              overIds={[...(dragPreview?.targetIds ?? [])]}
               tableById={tableById}
               tone={dragPreview?.tone ?? "idle"}
             />

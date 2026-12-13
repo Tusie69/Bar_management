@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { DRAG_TARGET_GRACE_MS, nextOverId, placeDragLabel } from "./drag-overlay"
+import { DRAG_TARGET_GRACE_MS, nextOverId, placeDragLabel, releaseTarget } from "./drag-overlay"
 
 const box = { w: 400, h: 800 }
 const label = { w: 200, h: 30 }
@@ -41,5 +41,17 @@ describe("14/12/2026 — lướt qua khe giữa hai bàn không làm nhãn giậ
   it("sang bàn khác: đổi ngay", () => {
     expect(nextOverId({ id: 5, leftAt: null }, 6, 1000)).toEqual({ id: 6, leftAt: null })
     expect(nextOverId({ id: 5, leftAt: 990 }, 6, 1000)).toEqual({ id: 6, leftAt: null })
+  })
+})
+
+describe("14/12/2026 — thả trong khe: cảm ứng thả lên bàn vừa rời, chuột thì không", () => {
+  it("ngón tay: bàn còn giữ trong 100 ms vẫn là bàn đích", () => {
+    expect(releaseTarget({ id: 5, leftAt: 1000 }, null, "touch")).toBe(5)
+    expect(releaseTarget({ id: 5, leftAt: null }, 6, "pen")).toBe(6)
+  })
+
+  it("chuột: chỉ bàn đang nằm dưới con trỏ (lướt nhanh qua bàn rồi thả ra chỗ trống thì không làm gì với bàn đó)", () => {
+    expect(releaseTarget({ id: 5, leftAt: 1000 }, null, "mouse")).toBeNull()
+    expect(releaseTarget({ id: 5, leftAt: null }, 5, "mouse")).toBe(5)
   })
 })

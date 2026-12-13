@@ -70,31 +70,41 @@ function preview(fromId: number, toId: number | null, opts: { pending?: number[]
 /** Góp ý 14/12/2026: nhãn chỉ nói bàn nào sang bàn nào; loại thao tác do biểu tượng + màu nói. */
 describe("14/12/2026 — nhãn kéo chỉ còn mã bàn", () => {
   it("đổi bàn sang bàn trống", () => {
-    expect(preview(2, 3)).toEqual({ tone: "move", text: "A2 → B3" })
-    expect(preview(7, 3)).toEqual({ tone: "move", text: "B7 + B8 → B3" })
+    expect(preview(2, 3)).toMatchObject({ tone: "move", text: "A2 → B3" })
+    expect(preview(7, 3)).toMatchObject({ tone: "move", text: "B7 + B8 → B3" })
   })
 
   it("đổi chỗ hai bên, không có tên khách", () => {
-    expect(preview(7, 4)).toEqual({ tone: "swap", text: "B7 + B8 ↔ B4" })
-    expect(preview(2, 4)).toEqual({ tone: "swap", text: "A2 ↔ B4" })
+    expect(preview(7, 4)).toMatchObject({ tone: "swap", text: "B7 + B8 ↔ B4" })
+    expect(preview(2, 4)).toMatchObject({ tone: "swap", text: "A2 ↔ B4" })
   })
 
   it("ghép bàn trống, gộp hai cụm, thêm bàn cho khách", () => {
-    expect(preview(3, 5)).toEqual({ tone: "merge", text: "B3 + B5" })
-    expect(preview(11, 13)).toEqual({ tone: "merge", text: "A1 + A2b + A3 + A4" })
-    expect(preview(3, 2)).toEqual({ tone: "merge", text: "B3 + A2" })
+    expect(preview(3, 5)).toMatchObject({ tone: "merge", text: "B3 + B5" })
+    expect(preview(11, 13)).toMatchObject({ tone: "merge", text: "A1 + A2b + A3 + A4" })
+    expect(preview(3, 2)).toMatchObject({ tone: "merge", text: "B3 + A2" })
   })
 
   it("bị chặn: vẫn chỉ mã bàn (lý do báo khi thả)", () => {
-    expect(preview(2, 6)).toEqual({ tone: "blocked", text: "A2 → B6" })
-    expect(preview(2, 3, { pending: [3] })).toEqual({ tone: "blocked", text: "A2 → B3" })
-    expect(preview(2, 4, { perms: { ...ALL, canAssign: false } })).toEqual({ tone: "blocked", text: "A2 → B4" })
+    expect(preview(2, 6)).toMatchObject({ tone: "blocked", text: "A2 → B6" })
+    expect(preview(2, 3, { pending: [3] })).toMatchObject({ tone: "blocked", text: "A2 → B3" })
+    expect(preview(2, 4, { perms: { ...ALL, canAssign: false } })).toMatchObject({ tone: "blocked", text: "A2 → B4" })
   })
 
   it("chưa chọn bàn đích hoặc thả lên chính mình", () => {
-    expect(preview(2, null)).toEqual({ tone: "idle", text: "A2 → ?" })
-    expect(preview(11, null)).toEqual({ tone: "idle", text: "Tách A1" })
-    expect(preview(7, 8)).toEqual({ tone: "idle", text: "B7 + B8 → ?" })
+    expect(preview(2, null)).toMatchObject({ tone: "idle", text: "A2 → ?" })
+    expect(preview(11, null)).toMatchObject({ tone: "idle", text: "Tách A1" })
+    expect(preview(7, 8)).toMatchObject({ tone: "idle", text: "B7 + B8 → ?" })
+  })
+
+  it("viền bàn đích theo đúng quyết định thả, không phải cả cụm", () => {
+    expect(preview(2, 3).targetIds).toEqual([3])
+    expect(preview(7, 4).targetIds).toEqual([4])
+    expect(preview(3, 5).targetIds).toEqual([5])
+    expect(preview(11, 13).targetIds).toEqual([13, 14])
+    expect(preview(3, 2).targetIds).toEqual([2])
+    expect(preview(2, 6).targetIds).toEqual([6])
+    expect(preview(2, null).targetIds).toEqual([])
   })
 
   it("danh sách bàn dài gộp lại", () => {

@@ -20,6 +20,8 @@ export const DROP_VOCAB: Record<Exclude<DropTone, "idle">, { verb: string; icon:
 export interface DropPreview {
   tone: DropTone
   text: string
+  /** Bàn tô viền làm đích: đúng các bàn quyết định thả sẽ đụng tới (không phải cả cụm). */
+  targetIds: readonly number[]
 }
 
 /** Tối đa hai mã bàn, phần còn lại gộp thành "+ N bàn". */
@@ -49,23 +51,31 @@ export function previewTableDrop(plan: TableDropPlan | null, ctx: DropPreviewCon
   const from = codes(ctx.fromIds)
   const over = ctx.overId === null ? [] : ctx.groupOf(ctx.overId)
   if (!plan || plan.kind === "none") {
-    if (!plan && ctx.idleGroup) return { tone: "idle", text: `Tách ${from}` }
-    return { tone: "idle", text: `${from} → ?` }
+    if (!plan && ctx.idleGroup) return { tone: "idle", text: `Tách ${from}`, targetIds: [] }
+    return { tone: "idle", text: `${from} → ?`, targetIds: [] }
   }
   switch (plan.kind) {
     case "blocked":
-      return { tone: "blocked", text: `${from} → ${codes(over)}` }
+      return { tone: "blocked", text: `${from} → ${codes(over)}`, targetIds: over }
     case "move":
-      return { tone: "move", text: `${codes(plan.claim.tableIds)} → ${codes(plan.target)}` }
+      return { tone: "move", text: `${codes(plan.claim.tableIds)} → ${codes(plan.target)}`, targetIds: plan.target }
     case "swap":
     case "swapSeated":
-      return { tone: "swap", text: `${codes(plan.claim.tableIds)} ↔ ${codes(plan.target)}` }
+      return { tone: "swap", text: `${codes(plan.claim.tableIds)} ↔ ${codes(plan.target)}`, targetIds: plan.target }
     case "merge": {
       const fromGroup = ctx.groupOf(ctx.fromIds[0]!)
       const rest = plan.tableIds.filter((id) => !fromGroup.includes(id))
-      return { tone: "merge", text: rest.length ? `${codes(fromGroup)} + ${codes(rest)}` : codes(plan.tableIds) }
+      return {
+        tone: "merge",
+        text: rest.length ? `${codes(fromGroup)} + ${codes(rest)}` : codes(plan.tableIds),
+        targetIds: rest,
+      }
     }
     case "combine":
-      return { tone: "merge", text: `${codes(plan.addTableIds)} + ${codes(plan.claim.tableIds)}` }
+      return {
+        tone: "merge",
+        text: `${codes(plan.addTableIds)} + ${codes(plan.claim.tableIds)}`,
+        targetIds: plan.claim.tableIds,
+      }
   }
 }

@@ -35,3 +35,17 @@ export function nextOverId(
   const leftAt = prev.leftAt ?? now
   return now - leftAt >= DRAG_TARGET_GRACE_MS ? { id: null, leftAt: null } : { id: prev.id, leftAt }
 }
+
+/**
+ * Bàn đích lúc nhả tay. Cảm ứng: bàn còn giữ trong `DRAG_TARGET_GRACE_MS` (ngón tay to, hay trượt sang khe).
+ * Chuột (góp ý review 14/12/2026): chỉ bàn đang dưới con trỏ — lướt nhanh qua một bàn rồi thả ra chỗ trống
+ * thì không được tác động lên bàn đó. `hovered` đã loại chính bàn đang kéo.
+ */
+export function releaseTarget(
+  grace: { id: number | null; leftAt: number | null },
+  hovered: number | null,
+  pointerType: string,
+): number | null {
+  if (pointerType === "mouse") return hovered
+  return hovered ?? grace.id
+}
