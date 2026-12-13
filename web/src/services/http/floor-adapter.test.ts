@@ -285,6 +285,15 @@ describe("Phase 2A floor adapter", () => {
     expect(mapped.tables[0]).not.toHaveProperty("claimOwner")
     expect(mapped.tables[0]!.claim).not.toHaveProperty("reservedExpectedAt")
     expect(mapped.tables[0]!.claim).not.toHaveProperty("iconKeys")
+    expect(mapped.tables[0]!.claim).not.toHaveProperty("reservationVersion")
+    // 14/12/2026: chỗ giữ từ Bàn chờ gắn booking mang phiên bản booking để kéo thả.
+    const linked = structuredClone(projection)
+    Object.assign(linked.tables[0]!.claim!, { reservationId: 8, reservationVersion: 5 })
+    expect(mapFloorProjection(linked, catalog).tables[0]!.claim).toMatchObject({
+      reservationId: 8,
+      reservationVersion: 5,
+      version: 1,
+    })
   })
   it("maps persisted catalog geometry, source codes, spare and out-of-service configuration", () => {
     const catalog = mapCatalog(catalogPayload, sources)

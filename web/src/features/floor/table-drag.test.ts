@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 vi.mock("@/services", () => ({ api: { mode: "mock" }, clock: { now: () => new Date("2026-12-12T12:00:00Z") } }))
 import type { ClaimView } from "@/domain/models"
 import {
+  bookingVersion,
   canDragTable,
   dragSourceKey,
   draggableClaim,
@@ -255,5 +256,58 @@ describe("13/12/2026 — dữ liệu đổi giữa lúc nhấn giữ và lúc th
     const bumped = model()
     bumped.states.set(4, { tableId: 4, claim: claim({ reservationId: 1, tableIds: [4], version: 2 }) } as never)
     expect(dragSourceKey(bumped, 4)).not.toBe(before)
+  })
+})
+
+/**
+ * 14/12/2026 — Lễ tân muốn kéo thả cả bàn giữ từ Bàn chờ. Chỗ giữ này là một booking (xếp khách chờ chưa
+ * đến): đổi bàn/ghép/đổi chỗ đi qua booking, với phiên bản BOOKING (`reservationVersion`), không phải
+ * phiên bản mục chờ (`version`).
+ */
+describe("14/12/2026 — kéo thả bàn giữ từ Bàn chờ", () => {
+  const held = () => {
+    const m = model()
+    m.states.set(5, {
+      tableId: 5,
+      claim: claim({ kind: "waitlist_hold", waitlistEntryId: 3, reservationId: 8, reservationVersion: 7, version: 2, tableIds: [5] }),
+    } as never)
+    m.freeIds.delete(5)
+    return m
+  }
+
+  it("bên đổi chỗ là booking, với phiên bản booking", () => {
+    expect(swapSide(held().states.get(5)!.claim!)).toEqual({ kind: "RESERVATION", id: 8, version: 7 })
+    expect(bookingVersion(held().states.get(5)!.claim!)).toBe(7)
+    expect(bookingVersion(model().states.get(6)!.claim!)).toBe(3)
+  })
+
+  it("kéo bàn giữ sang bàn trống: đổi bàn", () => {
+    const m = held()
+    m.states.set(6, { tableId: 6, claim: null } as never)
+    m.freeIds.add(6)
+    expect(planTableDrop(m, 5, 6)).toMatchObject({ kind: "move", target: [6], claim: { reservationId: 8 } })
+  })
+
+  it("kéo bàn trống lên bàn giữ: thêm bàn cho khách chờ", () => {
+    const m = held()
+    m.states.set(6, { tableId: 6, claim: null } as never)
+    m.freeIds.add(6)
+    expect(planTableDrop(m, 6, 5)).toMatchObject({ kind: "combine", addTableIds: [6], claim: { reservationId: 8 } })
+  })
+
+  it("đổi chỗ với khách đang ngồi và với booking khác", () => {
+    expect(planTableDrop(held(), 2, 5)).toMatchObject({ kind: "swapSeated", partner: { reservationId: 8 } })
+    expect(planTableDrop(held(), 5, 2)).toMatchObject({ kind: "swapSeated", claim: { reservationId: 8 } })
+    expect(planTableDrop(held(), 5, 6)).toMatchObject({ kind: "swap", partner: { reservationId: 2 } })
+  })
+
+  it("thiếu phiên bản booking: chặn thay vì gửi nhầm phiên bản mục chờ", () => {
+    const m = held()
+    m.states.set(5, {
+      tableId: 5,
+      claim: claim({ kind: "waitlist_hold", waitlistEntryId: 3, reservationId: 8, version: 2, tableIds: [5] }),
+    } as never)
+    expect(planTableDrop(m, 2, 5)).toMatchObject({ kind: "blocked" })
+    expect(planTableDrop(m, 5, 6)).toMatchObject({ kind: "blocked" })
   })
 })

@@ -68,6 +68,11 @@ export interface FloorClaimProjection {
   reservationId: number | null
   visitId: number | null
   waitlistEntryId: number | null
+  /**
+   * 14/12/2026: chỉ có ở chỗ giữ từ Bàn chờ gắn booking — `version` là phiên bản mục chờ, còn đây là phiên
+   * bản booking để đổi bàn/ghép/đổi chỗ qua booking (kéo thả trên sơ đồ).
+   */
+  reservationVersion?: number | null
   holdId: number | null
   guestName: string
   phoneLast3: string | null
@@ -433,6 +438,7 @@ function buildClaim(
       reservationId: reservationId === null ? null : Number(reservationId),
       visitId: null,
       waitlistEntryId: Number(waitlistEntryId),
+      reservationVersion: directOffer || row.reservation_version === null ? null : Number(row.reservation_version),
       holdId: Number(row.hold_id),
       guestName: directOffer
         ? row.offer_reservation_contact_name ?? row.offer_contact_name ?? 'Khách chờ'

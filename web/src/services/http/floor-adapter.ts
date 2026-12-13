@@ -97,6 +97,8 @@ export interface BackendFloorClaimProjection {
   reservationId: number | null
   visitId: number | null
   waitlistEntryId: number | null
+  /** 14/12/2026: phiên bản booking của chỗ giữ từ Bàn chờ (xem `ClaimView.reservationVersion`). */
+  reservationVersion?: number | null
   holdId: number | null
   /**
    * Vắng mặt trong phép chiếu của Phục vụ (`GET /tables/service`): máy chủ
@@ -431,6 +433,7 @@ function projectionClaim(
     visitId: claim.visitId,
     reservationId: claim.reservationId,
     waitlistEntryId: claim.waitlistEntryId,
+    ...(claim.reservationVersion == null ? {} : { reservationVersion: claim.reservationVersion }),
     holdId: claim.holdId,
     displayName: claim.guestName ?? "",
     phoneLast3: claim.phoneLast3 ?? null,

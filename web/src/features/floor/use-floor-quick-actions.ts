@@ -32,6 +32,7 @@ import {
   dropTargetPending,
   planDropOnCancelZone,
   planDropOutside,
+  bookingVersion,
   resolveTableDrop,
   type CancelZonePlan,
   swapSide,
@@ -112,8 +113,8 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     }
     void run(() =>
       api.swapReservationTables(
-        { id: first.reservationId!, version: first.version },
-        { id: second.reservationId!, version: second.version },
+        { id: first.reservationId!, version: bookingVersion(first) ?? first.version },
+        { id: second.reservationId!, version: bookingVersion(second) ?? second.version },
       ),
     )
   }
@@ -163,7 +164,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     void run((o) =>
       now.visitId
         ? api.moveClaim({ claim: { visitId: now.visitId, version: now.version }, tableIds, overrideReason: o })
-        : api.assignTables(now.reservationId!, now.version, tableIds, o),
+        : api.assignTables(now.reservationId!, bookingVersion(now) ?? now.version, tableIds, o),
     )
   }
 
@@ -228,8 +229,9 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
           )
           return
         }
-        if (claim.reservationId && !claim.waitlistEntryId && claim.kind !== "waitlist_hold") {
-          void run((o) => api.assignTables(claim.reservationId!, claim.version, target, o))
+        const version = bookingVersion(claim)
+        if (claim.reservationId && version !== null) {
+          void run((o) => api.assignTables(claim.reservationId!, version, target, o))
           return
         }
         opts.fallbackMove(plan)
@@ -241,8 +243,8 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         void run(
           () =>
             api.swapReservationTables(
-              { id: claim.reservationId!, version: claim.version },
-              { id: partner.reservationId!, version: partner.version },
+              { id: claim.reservationId!, version: bookingVersion(claim)! },
+              { id: partner.reservationId!, version: bookingVersion(partner)! },
             ),
           { silent: true },
         ).then((r) => {
@@ -275,7 +277,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
             api.combineTables({
               claim: claim.visitId
                 ? { visitId: claim.visitId, version: claim.version }
-                : { reservationId: claim.reservationId!, version: claim.version },
+                : { reservationId: claim.reservationId!, version: bookingVersion(claim)! },
               addTableIds,
               ...c,
             }),

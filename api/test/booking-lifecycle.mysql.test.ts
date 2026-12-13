@@ -1728,6 +1728,30 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
     expect(hold).toMatchObject({ status: 'BOOKED', visit_id: null, kind: 'HOLD' })
   })
 
+  // 14/12/2026: kéo thả bàn giữ từ Bàn chờ — sơ đồ mang phiên bản booking để đổi bàn qua booking.
+  it('projects the booking version of a waitlist hold so it can be moved like a booking', async () => {
+    const entry = await createWaitlistEntry(actor, {
+      guestName: 'Drag waitlist guest', partySize: 2, businessDate: '2030-10-24', contactChannel: 'IN_PERSON',
+    })
+    const seated = await seatWaitlistEntry(actor, {
+      entryId: entry.id, expectedVersion: entry.version, tableIds: [tableOneId],
+    })
+    const before = await getFloorProjection(actor, '2030-10-24')
+    const claim = before.tables.find((table) => table.tableId === tableOneId)?.claim
+    const booking = await row('SELECT version FROM reservations WHERE id = ?', [seated.reservationId])
+    expect(claim).toMatchObject({
+      kind: 'WAITLIST_HOLD',
+      reservationId: seated.reservationId,
+      waitlistEntryId: entry.id,
+      reservationVersion: Number(booking.version),
+    })
+    await assignBookingTables(actor, seated.reservationId, claim!.reservationVersion!, [tableTwoId])
+    const after = await getFloorProjection(actor, '2030-10-24')
+    expect(after.tables.find((table) => table.tableId === tableTwoId)?.claim)
+      .toMatchObject({ kind: 'WAITLIST_HOLD', reservationId: seated.reservationId })
+    expect(after.tables.find((table) => table.tableId === tableOneId)?.claim).toBeNull()
+  })
+
   it('assigns one waitlist booking to multiple same-zone tables with a persistent group', async () => {
     const entry = await createWaitlistEntry(actor, {
       guestName: 'Multi table waitlist', partySize: 8, businessDate: '2030-10-24', contactChannel: 'IN_PERSON',

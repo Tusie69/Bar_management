@@ -3,7 +3,7 @@
  *
  * 13/12/2026: thả là đổi luôn (kèm Hoàn tác), và kéo bàn trống sang bàn trống là ghép bàn.
  * Máy chủ vẫn kiểm tra mọi thứ (bàn còn trống vào giờ hẹn, sức chứa, quyền, override) khi thả.
- * Booking đang giữ từ Bàn chờ vẫn đi luồng Đổi bàn cũ.
+ * Booking đang giữ từ Bàn chờ: từ 14/12/2026 kéo thả như booking (xem `bookingVersion`).
  *
  * File này chỉ quyết định thả vào đâu thì làm gì với những bàn nào.
  */
@@ -45,13 +45,24 @@ export function canDragTable(model: Pick<FloorModel, "states" | "freeIds">, tabl
 }
 
 /**
- * Bên tham gia đổi chỗ: lượt khách đang ngồi (kể cả khách đến từ booking), hoặc booking đang giữ bàn.
- * Chỗ giữ từ Bàn chờ không đổi chỗ được bằng kéo thả.
+ * Phiên bản booking của một chỗ giữ bàn. Booking thường: `version`. Giữ từ Bàn chờ (14/12/2026): chỗ giữ là
+ * một booking nhưng `version` là của mục chờ, nên dùng `reservationVersion`; thiếu thì `null` (không kéo
+ * thả được, thay vì gửi nhầm phiên bản). Không phải booking: `null`.
+ */
+export function bookingVersion(claim: ClaimView): number | null {
+  if (claim.visitId || !claim.reservationId) return null
+  const fromWaitlist = claim.kind === "waitlist_hold" || !!claim.waitlistEntryId
+  return fromWaitlist ? (claim.reservationVersion ?? null) : claim.version
+}
+
+/**
+ * Bên tham gia đổi chỗ: lượt khách đang ngồi (kể cả khách đến từ booking), hoặc booking đang giữ bàn —
+ * kể cả booking giữ từ Bàn chờ (14/12/2026).
  */
 export function swapSide(claim: ClaimView): { kind: "VISIT" | "RESERVATION"; id: number; version: number } | null {
   if (claim.visitId) return { kind: "VISIT", id: claim.visitId, version: claim.version }
-  if (claim.reservationId && !claim.waitlistEntryId && claim.kind !== "waitlist_hold")
-    return { kind: "RESERVATION", id: claim.reservationId, version: claim.version }
+  const version = bookingVersion(claim)
+  if (claim.reservationId && version !== null) return { kind: "RESERVATION", id: claim.reservationId, version }
   return null
 }
 
@@ -95,7 +106,7 @@ export function planTableDrop(model: DropModel, fromId: number, toId: number): T
     const owner = model.states.get(toId)?.claim
     if (owner) {
       if (busyFrom !== undefined) return { kind: "blocked", message: `${model.label(fromId)} không trống.` }
-      if (owner.kind === "waitlist_hold" || owner.waitlistEntryId || (!owner.visitId && !owner.reservationId))
+      if (!owner.visitId && bookingVersion(owner) === null)
         return { kind: "blocked", message: `${model.label(toId)} đang giữ từ Bàn chờ. Ghép bàn trong chi tiết bàn.` }
       return { kind: "combine", claim: owner, addTableIds: from.filter((id) => !owner.tableIds.includes(id)) }
     }
@@ -109,7 +120,8 @@ export function planTableDrop(model: DropModel, fromId: number, toId: number): T
 
   const targetClaim = model.states.get(toId)?.claim
   if (targetClaim) {
-    const bothBooked = !claim.visitId && !targetClaim.visitId && !!claim.reservationId && !!targetClaim.reservationId
+    const bothBooked =
+      !claim.visitId && !targetClaim.visitId && bookingVersion(claim) !== null && bookingVersion(targetClaim) !== null
     if (bothBooked && targetClaim.reservationId !== claim.reservationId) {
       return { kind: "swap", claim, partner: targetClaim, target: [...targetClaim.tableIds] }
     }

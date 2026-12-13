@@ -274,6 +274,11 @@ export interface ClaimView {
   visitId: number | null
   reservationId: number | null
   waitlistEntryId: number | null
+  /**
+   * 14/12/2026: chỗ giữ từ Bàn chờ là một booking — `version` là phiên bản mục chờ, còn đây là phiên bản
+   * booking (dùng khi kéo thả đổi bàn/ghép/đổi chỗ). Booking thường thì không có (dùng `version`).
+   */
+  reservationVersion?: number | null
   holdId: number | null
   displayName: string
   phoneLast3: string | null
