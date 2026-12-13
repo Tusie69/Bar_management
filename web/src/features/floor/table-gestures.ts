@@ -2,7 +2,8 @@
  * 13/12/2026 — chạm đúp trên ô bàn.
  *
  * Bàn trống: bật chế độ Ghép bàn với bàn này chọn sẵn. Bàn đã đặt của hôm nay: check-in (gửi sau
- * 5 giây, có Hoàn tác). Bàn đang có khách: không gán gì, chạm nhầm không được đuổi khách đang ngồi.
+ * 5 giây, có Hoàn tác). 14/12/2026: bàn đang có khách đến từ booking, check-in chưa quá 15 phút: hủy
+ * check-in (booking về Đã đặt, máy chủ còn chặn nếu đã gọi món/có hoá đơn). Walk-in: không làm gì.
  *
  * File này chỉ quyết định; màn gọi lo API và thông báo.
  */
@@ -11,7 +12,10 @@ import type { ClaimView } from "@/domain/models"
 import type { FloorModel } from "./use-floor-model"
 
 /** Hai lần chạm cùng bàn cách nhau không quá chừng này thì tính là chạm đúp. */
-export const DOUBLE_TAP_MS = 300
+export const DOUBLE_TAP_MS = 250
+
+/** Hủy check-in chỉ để sửa check-in nhầm: trong 15 phút (máy chủ kiểm lại). */
+export const UNDO_CHECKIN_WINDOW_MS = 15 * 60_000
 
 export function isDoubleTap(prev: { id: number; at: number } | null, id: number, at: number): boolean {
   return !!prev && prev.id === id && at - prev.at <= DOUBLE_TAP_MS
@@ -21,6 +25,7 @@ export type DoubleTapPlan =
   | { kind: "none" }
   | { kind: "merge"; tableId: number }
   | { kind: "checkin"; claim: ClaimView }
+  | { kind: "undoCheckin"; claim: ClaimView }
   | { kind: "blocked"; message: string }
 
 export function planDoubleTap(
@@ -28,12 +33,22 @@ export function planDoubleTap(
   tableId: number,
   today: BusinessDate,
   pending: ReadonlySet<number>,
+  now: Date,
 ): DoubleTapPlan {
   if (pending.has(tableId)) return { kind: "none" }
   const claim = model.states.get(tableId)?.claim
   if (!claim) return model.freeIds.has(tableId) ? { kind: "merge", tableId } : { kind: "none" }
-  // Chỉ booking đặt thẳng: khách đang ngồi không gán gì, booking giữ từ Bàn chờ check-in trong chi tiết bàn.
-  if (claim.visitId || !claim.reservationId || claim.waitlistEntryId) return { kind: "none" }
+  if (claim.visitId) {
+    // Chỉ khách đến từ booking; walk-in chạm nhầm không được đuổi khách đang ngồi.
+    if (claim.origin !== "RESERVATION") return { kind: "none" }
+    if (model.floor?.businessDate !== today)
+      return { kind: "blocked", message: "Chỉ hủy check-in được đặt bàn của hôm nay." }
+    if (now.getTime() - new Date(claim.startsAt).getTime() > UNDO_CHECKIN_WINDOW_MS)
+      return { kind: "blocked", message: "Đã check-in quá 15 phút, không hủy được." }
+    return { kind: "undoCheckin", claim }
+  }
+  // Booking đặt thẳng; booking giữ từ Bàn chờ check-in trong chi tiết bàn.
+  if (!claim.reservationId || claim.waitlistEntryId) return { kind: "none" }
   if (model.floor?.businessDate !== today) return { kind: "blocked", message: "Chỉ check-in được đặt bàn của hôm nay." }
   return { kind: "checkin", claim }
 }

@@ -97,7 +97,14 @@ export async function undoOperation(id: number, summary: string) {
   }
 }
 
-export function useAction() {
+/** 14/12/2026: id + thời gian cho thông báo thành công (sơ đồ giữ một thông báo Hoàn tác duy nhất). */
+export interface ActionToastOptions {
+  id: string
+  durationMs: number
+}
+
+export function useAction(defaults: { toast?: ActionToastOptions } = {}) {
+  const defaultToast = defaults.toast
   const qc = useQueryClient()
   const [pending, setPending] = useState(false)
   const inFlight = useRef(false)
@@ -105,8 +112,9 @@ export function useAction() {
   const run = useCallback(
     async <T extends MutationResult>(
       fn: (overrideReason?: string, confirmations?: ActionConfirmations) => Promise<T>,
-      opts: { silent?: boolean } = {},
+      opts: { silent?: boolean; toast?: ActionToastOptions } = {},
     ): Promise<T | null> => {
+      const toastOptions = opts.toast ?? defaultToast
       if (inFlight.current) return null
       inFlight.current = true
       setPending(true)
@@ -149,6 +157,7 @@ export function useAction() {
         }
         if (!opts.silent) {
           toast.success(result.summary, {
+            ...(toastOptions ? { id: toastOptions.id, duration: toastOptions.durationMs } : {}),
             description: api.mode === "mock" ? MOCK_NOTE : undefined,
             action:
               result.undoable && result.operationId

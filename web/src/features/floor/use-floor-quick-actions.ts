@@ -37,11 +37,9 @@ import {
   swapSide,
   type TableDropPlan,
 } from "./table-drag"
+import { beginFloorAction, END_VISIT_UNDO_MS, FLOOR_UNDO_MS, FLOOR_UNDO_TOAST_ID, showFloorUndo } from "./floor-undo-toast"
 import { planDoubleTap } from "./table-gestures"
 import type { FloorModel } from "./use-floor-model"
-
-/** Thông báo đổi chỗ/ghép giữ nút Hoàn tác khoảng 6 giây (thiết kế 13/12/2026). */
-const UNDO_TOAST_MS = 6000
 
 export interface FloorQuickActionsOptions {
   /** Ngày làm việc hiện tại (không phải ngày đang xem): chỉ booking của ngày này check-in được. */
@@ -53,7 +51,8 @@ export interface FloorQuickActionsOptions {
 }
 
 export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsOptions) {
-  const { run, pending } = useAction()
+  // 14/12/2026: mọi thông báo thành công của sơ đồ dùng chung một id — thao tác mới thay thông báo cũ.
+  const { run, pending } = useAction({ toast: { id: FLOOR_UNDO_TOAST_ID, durationMs: FLOOR_UNDO_MS } })
   const qc = useQueryClient()
   const canMoveVisit = useCan("visit.move")
   const canAssign = useCan("table.assign")
@@ -195,6 +194,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
       return
     }
     const plan = planTableDrop(model, fromId, toId)
+    if (plan.kind !== "none" && plan.kind !== "blocked") beginFloorAction()
     switch (plan.kind) {
       case "none":
         return
@@ -232,10 +232,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
           { silent: true },
         ).then((r) => {
           if (!r) return
-          toast.success(`Đã đổi chỗ ${label}`, {
-            duration: UNDO_TOAST_MS,
-            action: { label: "Hoàn tác", onClick: () => swapBack(claim.reservationId!, partner.reservationId!) },
-          })
+          showFloorUndo(`Đã đổi chỗ ${label}`, { onUndo: () => swapBack(claim.reservationId!, partner.reservationId!) })
         })
         return
       }
@@ -254,10 +251,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
           { silent: true },
         ).then((r) => {
           if (!r) return
-          toast.success(`Đã đổi chỗ ${label}`, {
-            duration: UNDO_TOAST_MS,
-            action: { label: "Hoàn tác", onClick: () => swapSeatedBack(a, b) },
-          })
+          showFloorUndo(`Đã đổi chỗ ${label}`, { onUndo: () => swapSeatedBack(a, b) })
         })
         return
       }
@@ -281,10 +275,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
           { silent: true },
         ).then((r) => {
           if (!r) return
-          toast.success(`Đã ghép ${label}`, {
-            duration: UNDO_TOAST_MS,
-            action: { label: "Hoàn tác", onClick: () => uncombine(claim, before) },
-          })
+          showFloorUndo(`Đã ghép ${label}`, { onUndo: () => uncombine(claim, before) })
         })
         return
       }
@@ -297,24 +288,15 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         void run((_o, c) => mergeIdleTables(latest.current, tableIds, c, toId), { silent: true }).then((r) => {
           if (!r) return
           if (existing && absorbed.length) {
-            toast.success(`Đã gộp ${codes(tableIds)} thành một cụm`, {
-              duration: UNDO_TOAST_MS,
-              action: { label: "Hoàn tác", onClick: () => unmerge(existing.id, absorbed.map((g) => g.tableIds)) },
-            })
+            showFloorUndo(`Đã gộp ${codes(tableIds)} thành một cụm`, { onUndo: () => unmerge(existing.id, absorbed.map((g) => g.tableIds)) })
             return
           }
           if (existing) {
             const added = tableIds.filter((id) => !existing.tableIds.includes(id))
-            toast.success(`Đã ghép ${codes(tableIds)}`, {
-              duration: UNDO_TOAST_MS,
-              action: { label: "Hoàn tác", onClick: () => removeFromGroup(existing.id, added) },
-            })
+            showFloorUndo(`Đã ghép ${codes(tableIds)}`, { onUndo: () => removeFromGroup(existing.id, added) })
             return
           }
-          toast.success(`Đã ghép ${codes(tableIds)}`, {
-            duration: UNDO_TOAST_MS,
-            action: { label: "Hoàn tác", onClick: () => dissolve(tableIds[0]) },
-          })
+          showFloorUndo(`Đã ghép ${codes(tableIds)}`, { onUndo: () => dissolve(tableIds[0]) })
         })
         return
       }
@@ -338,15 +320,15 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
 
   /** Chạm đúp lên bàn này có làm gì không (để canvas hoãn mở cửa sổ bàn ở chạm đầu). */
   const acceptsDoubleTap = (tableId: number): boolean => {
-    const plan = planDoubleTap(model, tableId, opts.today, new Set(useUi.getState().pendingCheckInTables))
+    const plan = planDoubleTap(model, tableId, opts.today, new Set(useUi.getState().pendingCheckInTables), new Date())
     if (plan.kind === "merge") return canGroup
-    if (plan.kind === "checkin") return canCheckIn
+    if (plan.kind === "checkin" || plan.kind === "undoCheckin") return canCheckIn
     return plan.kind === "blocked"
   }
 
   const onDoubleTap = (tableId: number) => {
     const ui = useUi.getState()
-    const plan = planDoubleTap(model, tableId, opts.today, new Set(ui.pendingCheckInTables))
+    const plan = planDoubleTap(model, tableId, opts.today, new Set(ui.pendingCheckInTables), new Date())
     if (plan.kind === "none") return
     opts.closeSheet()
     if (plan.kind === "blocked") {
@@ -358,19 +340,38 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
       return
     }
     if (!canCheckIn) return
+    if (plan.kind === "undoCheckin") {
+      undoCheckIn(plan.claim)
+      return
+    }
     const { claim } = plan
     const key = `res-${claim.reservationId}`
+    beginFloorAction()
     if (!deferredCheckIns.schedule(key, () => void sendCheckIn(claim))) return
     ui.setPendingCheckIn(claim.tableIds, true)
-    toast.success(`Đã check-in ${claim.displayName}`, {
-      duration: CHECK_IN_DELAY_MS,
-      action: {
-        label: "Hoàn tác",
-        onClick: () => {
-          if (deferredCheckIns.cancel(key)) useUi.getState().setPendingCheckIn(claim.tableIds, false)
-          else toast.error("Đã gửi check-in, không hoàn tác được nữa.")
-        },
+    showFloorUndo(`Đã check-in ${claim.displayName}`, {
+      durationMs: CHECK_IN_DELAY_MS,
+      onUndo: () => {
+        if (deferredCheckIns.cancel(key)) useUi.getState().setPendingCheckIn(claim.tableIds, false)
+        else toast.error("Đã gửi check-in, không hoàn tác được nữa.")
       },
+    })
+  }
+
+  /**
+   * 14/12/2026: hủy check-in nhầm, chạy ngay. Hoàn tác = check-in lại với phiên bản mới của booking
+   * (máy chủ không hoàn tác được thao tác này bằng nút ↶).
+   */
+  const undoCheckIn = (claim: ClaimView) => {
+    beginFloorAction()
+    void run(() => api.undoCheckIn(claim.visitId!, claim.version), { silent: true }).then((r) => {
+      if (!r) return
+      showFloorUndo(`Đã hủy check-in ${claim.displayName}`, {
+        onUndo: () =>
+          void run(() =>
+            api.checkIn({ reservationId: r.reservationId, version: r.reservationVersion, guestCount: r.partySize }),
+          ),
+      })
     })
   }
 
@@ -408,6 +409,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     if (!sourceUnchanged(fromId)) return
     const plan = planDropOutside(latest.current, fromId)
     if (plan.kind === "none") return
+    beginFloorAction()
     splitIdleTable(fromId, plan)
   }
 
@@ -423,12 +425,8 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     ).then((r) => {
       if (!r) return
       const forDay = day.businessDate ? ` cho ngày ${fmtDayMonth(day.businessDate)}` : ""
-      toast.success(`Đã tách ${model.label(fromId)} khỏi cụm ${code}${forDay}`, {
-        duration: UNDO_TOAST_MS,
-        action: {
-          label: "Hoàn tác",
-          onClick: () => void run((_o, c) => mergeIdleTables(latest.current, plan.tableIds, c)),
-        },
+      showFloorUndo(`Đã tách ${model.label(fromId)} khỏi cụm ${code}${forDay}`, {
+        onUndo: () => void run((_o, c) => mergeIdleTables(latest.current, plan.tableIds, c)),
       })
     })
   }
@@ -481,17 +479,16 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         toast.info(plan.message)
         return
       case "splitLayout":
+        beginFloorAction()
         splitIdleTable(fromId, plan)
         return
       case "splitClaim": {
+        beginFloorAction()
         const { claim, groupId, keepTableIds } = plan
         const before = [...claim.tableIds]
         void run(() => api.splitGroup({ groupId, keepTableIds }), { silent: true }).then((r) => {
           if (!r) return
-          toast.success(`Đã tách ${model.label(fromId)} khỏi nhóm của ${claim.displayName}`, {
-            duration: UNDO_TOAST_MS,
-            action: { label: "Hoàn tác", onClick: () => uncombine(claim, before) },
-          })
+          showFloorUndo(`Đã tách ${model.label(fromId)} khỏi nhóm của ${claim.displayName}`, { onUndo: () => uncombine(claim, before) })
         })
         return
       }
@@ -501,7 +498,10 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
       case "endVisit": {
         // Q3 (13/12/2026): coi là Trả bàn, chạy ngay; toast có Hoàn tác mở lại lượt khách.
         const { claim } = plan
-        void run(() => api.endVisit(claim.visitId!, claim.version))
+        beginFloorAction()
+        void run(() => api.endVisit(claim.visitId!, claim.version), {
+          toast: { id: FLOOR_UNDO_TOAST_ID, durationMs: END_VISIT_UNDO_MS },
+        })
         return
       }
     }
