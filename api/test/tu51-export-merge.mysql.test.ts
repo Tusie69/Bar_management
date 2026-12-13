@@ -126,7 +126,9 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
 
     // Tách bàn chỉ được khi cụm không còn giữ cho ai: đúng luật nghiệp vụ hiện tại.
     await closeBooking(deviceActor, held.id, held.version, 'CANCELLED')
-    await dissolveLayoutGroup(deviceActor, { groupId: created.group.groupId, version: created.group.version })
+    await dissolveLayoutGroup(deviceActor, {
+      groupId: created.group.groupId, version: created.group.version, businessDate,
+    })
     await bookingOn([b3], 'Khach sau khi tach')
 
     // Lịch sử còn nguyên: hai dòng thành viên vẫn ở đó, chỉ là đã hết hiệu lực.

@@ -131,15 +131,18 @@ mysqlDescribe('TU-38 turn statistics', () => {
 
     // AC03: A1 + B5 + the B3/B4 cluster can each serve a party; SP1 is spare, B3 and B4 are
     // owned by the cluster. The physical denominator counts A1, B3, B4 and B5.
-    expect(summary.scopeTotal).toBe(3)
+    // Temporary day groups affect measured turns but not the default venue inventory denominator.
+    expect(summary.scopeTotal).toBe(4)
     expect(summary.physicalTableTotal).toBe(4)
-    expect(summary.averagePerScope).toBe(1)
+    expect(summary.averagePerScope).toBe(0.75)
     expect(summary.averagePerPhysicalTable).toBe(0.75)
 
     // AC01: zero-turn scopes only on request, and then exactly once, with a live label.
     const withZeroes = await summarizeTableTurns(actor, { ...dayQuery(), includeZeroScopes: true })
-    expect(withZeroes.byScope).toHaveLength(3)
-    expect(withZeroes.byScope.at(-1)).toEqual({ scope: 'TABLE', groupId: null, tableId: tableId, label: 'A1', turns: 0, guests: 0 })
+    expect(withZeroes.byScope).toHaveLength(5)
+    expect(withZeroes.byScope.find((row) => row.label === 'A1')).toEqual({
+      scope: 'TABLE', groupId: null, tableId, label: 'A1', turns: 0, guests: 0,
+    })
     expect(withZeroes.byScope.map((row) => row.label)).not.toContain('SP1')
     expect(withZeroes.byScope.filter((row) => row.label === cluster.group.displayCode)).toHaveLength(1)
     expect(withZeroes.completedTotal).toBe(3)

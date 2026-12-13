@@ -530,7 +530,7 @@ mysqlDescribe('C2 table turn ledger', () => {
       const group = await createLayoutGroup(deviceActor, { tableCodes: ['B3', 'B4'], businessDate })
       const seated = await seatBooking('Group history', [b3], 6)
       await closeVisit(actor, { visitId: seated.visitId, expectedVersion: seated.version, mode: 'MANUAL', reason: 'GUEST_LEFT' })
-      await dissolveLayoutGroup(deviceActor, { groupId: group.group.groupId })
+      await dissolveLayoutGroup(deviceActor, { groupId: group.group.groupId, businessDate })
     }
     await databasePool.execute("UPDATE table_turns SET group_code_snapshot = 'C1' WHERE venue_id = ?", [actor.venueId])
     const summary = await summarizeTableTurns(actor, { from: businessDate, to: businessDate, countedOnly: true })
@@ -636,7 +636,7 @@ mysqlDescribe('C2 table turn ledger', () => {
     await closeVisit(actor, {
       visitId: seated.visitId, expectedVersion: seated.version, mode: 'MANUAL', reason: 'GUEST_LEFT',
     })
-    await dissolveLayoutGroup(deviceActor, { groupId: cluster.group.groupId })
+    await dissolveLayoutGroup(deviceActor, { groupId: cluster.group.groupId, businessDate })
 
     const rows = await turns()
     expect(rows).toHaveLength(1)
