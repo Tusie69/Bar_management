@@ -16,6 +16,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { AuthenticatedActor } from '../src/auth/authenticated-actor.js'
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
+import { AppError } from '../src/errors/app-error.js'
 import {
   assignBookingTables,
   checkInBooking,
@@ -517,9 +518,13 @@ mysqlDescribe('C1 layout table groups', () => {
     }, checkInNow)
     expect(await heldTableIds(booked.id)).toEqual([b3, b4, b5])
     // Ngày mai có booking trên cụm: không bỏ bàn được, kể cả khi đang xem ngày mai.
-    await expect(removeLayoutGroupMembers(deviceActor, {
+    const dayScopedError = await removeLayoutGroupMembers(deviceActor, {
       groupId, version: 1, tableIds: [b5], businessDate: tomorrow, now: checkInNow,
-    })).rejects.toMatchObject({ code: 'TABLE_GROUP_IN_USE', message: expect.stringContaining('25/10') })
+    }).then(() => undefined, (reason: unknown) => reason)
+    expect(dayScopedError).toBeInstanceOf(AppError)
+    if (!(dayScopedError instanceof AppError)) throw dayScopedError
+    expect(dayScopedError.code).toBe('TABLE_GROUP_IN_USE')
+    expect(dayScopedError.message).toContain('25/10')
     // Hôm nay không có ai: bỏ B5 khỏi cụm cho hôm nay được, ngày mai và cụm mặc định không đổi.
     const removed = await removeLayoutGroupMembers(deviceActor, {
       groupId, version: 1, tableIds: [b5], now: checkInNow,
