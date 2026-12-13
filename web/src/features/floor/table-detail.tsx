@@ -535,8 +535,9 @@ function SeatedSection({
         }
         confirmLabel="Nhả bàn"
         onConfirm={async () => {
-          const r = await run(() => api.endVisit(claim.visitId!, claim.version))
-          if (r) ui.selectTable(null)
+          // Keep the table detail open. After the floor query refreshes, its claim
+          // may now point at the next reserved session (for example session 2).
+          await run(() => api.endVisit(claim.visitId!, claim.version))
         }}
       />
     </>
