@@ -462,7 +462,6 @@ function SeatedSection({
   const pick = usePickActions(tableId, claim, model)
   const callTarget = claimCallTarget(claim)
   const [endOpen, setEndOpen] = useState(false)
-  const ui = useUi()
   const stale = model.states.get(tableId)?.staleFromPreviousDay
   return (
     <>
