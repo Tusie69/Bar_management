@@ -82,7 +82,10 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   /** 14/12/2026: nhãn/màu khi kéo — đúng quyết định `onDrop` sẽ làm. `overId` null = chưa ở trên bàn nào. */
   const previewDrop = (fromId: number, overId: number | null): DropPreview => {
     const m = latest.current
-    const plan = overId === null ? null : resolveTableDrop(m, fromId, overId, useUi.getState().pendingCheckInTables, perms)
+    const plan =
+      overId === null
+        ? null
+        : resolveTableDrop(m, fromId, overId, useUi.getState().pendingCheckInTables, perms, saving.current)
     const group = m.floor?.groups.find((g) => g.tableIds.includes(fromId))
     return previewTableDrop(plan, {
       fromIds: m.states.get(fromId)?.claim?.tableIds ?? [fromId],
@@ -209,7 +212,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   const onDrop = (fromId: number, toId: number) => {
     if (!sourceUnchanged(fromId)) return
     const model = latest.current
-    const plan = resolveTableDrop(model, fromId, toId, useUi.getState().pendingCheckInTables, perms)
+    const plan = resolveTableDrop(model, fromId, toId, useUi.getState().pendingCheckInTables, perms, saving.current)
     if (plan.kind !== "none" && plan.kind !== "blocked") beginFloorAction()
     switch (plan.kind) {
       case "none":
@@ -350,6 +353,12 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     }
     if (!canCheckIn) return
     if (plan.kind === "undoCheckin") {
+      // Review 14/12/2026: thao tác trước còn đang gửi thì `run` bỏ qua lặng lẽ — báo cho Lễ tân, và giữ
+      // nguyên thông báo Hoàn tác cũ. (Check-in không qua `run` nên không cần chặn.)
+      if (saving.current) {
+        toast.info("Đang lưu thao tác trước. Đợi một chút rồi chạm lại.")
+        return
+      }
       undoCheckIn(plan.claim)
       return
     }

@@ -55,9 +55,14 @@ function model(): FloorModel {
 
 const ALL: DropPermissions = { canMoveVisit: true, canAssign: true, canCombine: true, canGroup: true }
 
-function preview(fromId: number, toId: number | null, opts: { pending?: number[]; perms?: DropPermissions } = {}) {
+function preview(
+  fromId: number,
+  toId: number | null,
+  opts: { pending?: number[]; perms?: DropPermissions; saving?: boolean } = {},
+) {
   const m = model()
-  const plan = toId === null ? null : resolveTableDrop(m, fromId, toId, opts.pending ?? [], opts.perms ?? ALL)
+  const plan =
+    toId === null ? null : resolveTableDrop(m, fromId, toId, opts.pending ?? [], opts.perms ?? ALL, opts.saving)
   return previewTableDrop(plan, {
     fromIds: m.states.get(fromId)?.claim?.tableIds ?? [fromId],
     overId: toId,
@@ -89,6 +94,14 @@ describe("14/12/2026 — nhãn kéo chỉ còn mã bàn", () => {
     expect(preview(2, 6)).toMatchObject({ tone: "blocked", text: "A2 → B6" })
     expect(preview(2, 3, { pending: [3] })).toMatchObject({ tone: "blocked", text: "A2 → B3" })
     expect(preview(2, 4, { perms: { ...ALL, canAssign: false } })).toMatchObject({ tone: "blocked", text: "A2 → B4" })
+  })
+
+  it("đang lưu thao tác trước: nhãn báo chặn, đúng như lúc thả", () => {
+    expect(preview(2, 3, { saving: true })).toMatchObject({ tone: "blocked", text: "A2 → B3" })
+    expect(resolveTableDrop(model(), 2, 3, [], ALL, true)).toEqual({
+      kind: "blocked",
+      message: "Đang lưu thao tác trước. Đợi một chút rồi kéo lại.",
+    })
   })
 
   it("chưa chọn bàn đích hoặc thả lên chính mình", () => {

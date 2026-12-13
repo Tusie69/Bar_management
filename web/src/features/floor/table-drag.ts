@@ -160,7 +160,10 @@ export function resolveTableDrop(
   toId: number,
   pending: readonly number[],
   perms: DropPermissions,
+  /** Thao tác trước còn đang gửi: thả bây giờ sẽ bị từ chối, nên nhãn cũng phải báo chặn. */
+  saving = false,
 ): TableDropPlan {
+  if (saving && fromId !== toId) return { kind: "blocked", message: "Đang lưu thao tác trước. Đợi một chút rồi kéo lại." }
   if (fromId !== toId && dropTargetPending(model, toId, pending))
     return { kind: "blocked", message: `${model.label(toId)} đang chờ check-in.` }
   const plan = planTableDrop(model, fromId, toId)
