@@ -4,6 +4,7 @@
  * - Kéo khách/booking sang bàn trống: đổi ngay (máy chủ hoàn tác được, `useAction` hiện nút Hoàn tác).
  * - Kéo booking lên booking khác: đổi chỗ ngay; Hoàn tác = đổi chỗ lần nữa.
  * - Kéo bàn trống sang bàn trống: ghép ngay; Hoàn tác = tách cụm vừa ghép.
+ * - Kéo bàn trống thả lên bàn có khách/đã đặt: ghép thêm bàn cho khách; Hoàn tác = trả khách về bàn cũ.
  * - Chạm đúp bàn trống: bật chế độ Ghép. Chạm đúp booking hôm nay: check-in sau 5 giây, Hoàn tác = huỷ.
  */
 import { useQueryClient } from "@tanstack/react-query"
@@ -41,6 +42,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   const canAssign = useCan("table.assign")
   const canGroup = useCan("table.group.manage")
   const canCheckIn = useCan("visit.checkin")
+  const canCombine = useCan("visit.combine")
   // Hoàn tác bấm sau vài giây: phải đọc phiên bản mới nhất của sơ đồ lúc bấm, không phải lúc thả.
   const latest = useRef(model)
   useEffect(() => {
@@ -68,6 +70,29 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         { id: first.reservationId!, version: first.version },
         { id: second.reservationId!, version: second.version },
       ),
+    )
+  }
+
+  /** Hoàn tác ghép bàn cho khách: trả khách/booking về đúng các bàn trước khi ghép (phiên bản mới nhất). */
+  const uncombine = (claim: ClaimView, tableIds: number[]) => {
+    let current: ClaimView | null = null
+    for (const state of latest.current.states.values()) {
+      const c = state.claim
+      if (!c) continue
+      if ((claim.visitId && c.visitId === claim.visitId) || (!claim.visitId && c.reservationId === claim.reservationId)) {
+        current = c
+        break
+      }
+    }
+    if (!current) {
+      toast.error("Không hoàn tác được: bàn của khách đã thay đổi.")
+      return
+    }
+    const now = current
+    void run((o) =>
+      now.visitId
+        ? api.moveClaim({ claim: { visitId: now.visitId, version: now.version }, tableIds, overrideReason: o })
+        : api.assignTables(now.reservationId!, now.version, tableIds, o),
     )
   }
 
@@ -140,6 +165,33 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         })
         return
       }
+      case "combine": {
+        const { claim, addTableIds } = plan
+        if (!canCombine) {
+          toast.info("Tài khoản này chưa có quyền ghép bàn cho khách.")
+          return
+        }
+        const before = [...claim.tableIds]
+        const label = `${codes(addTableIds)} vào ${codes(before)}`
+        void run(
+          (_o, c) =>
+            api.combineTables({
+              claim: claim.visitId
+                ? { visitId: claim.visitId, version: claim.version }
+                : { reservationId: claim.reservationId!, version: claim.version },
+              addTableIds,
+              ...c,
+            }),
+          { silent: true },
+        ).then((r) => {
+          if (!r) return
+          toast.success(`Đã ghép ${label}`, {
+            duration: UNDO_TOAST_MS,
+            action: { label: "Hoàn tác", onClick: () => uncombine(claim, before) },
+          })
+        })
+        return
+      }
       case "merge": {
         const { tableIds } = plan
         // Thêm bàn vào cụm sẵn có: Hoàn tác chỉ bỏ các bàn vừa thêm, cụm cũ giữ nguyên.
@@ -179,6 +231,14 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
       useUi.getState().setPendingCheckIn(claim.tableIds, false)
       void qc.invalidateQueries()
     }
+  }
+
+  /** Chạm đúp lên bàn này có làm gì không (để canvas hoãn mở cửa sổ bàn ở chạm đầu). */
+  const acceptsDoubleTap = (tableId: number): boolean => {
+    const plan = planDoubleTap(model, tableId, opts.today, new Set(useUi.getState().pendingCheckInTables))
+    if (plan.kind === "merge") return canGroup
+    if (plan.kind === "checkin") return canCheckIn
+    return plan.kind === "blocked"
   }
 
   const onDoubleTap = (tableId: number) => {
@@ -239,5 +299,5 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     })
   }
 
-  return { canStart, onDrop, onDropOutside, onDoubleTap }
+  return { canStart, onDrop, onDropOutside, onDoubleTap, acceptsDoubleTap }
 }

@@ -18,6 +18,7 @@ import {
   WALL_BOUNDS,
   ZONES,
   getVenueLayout,
+  stretchPlanY,
   venueLayout,
   type ZoneCode,
 } from "@/domain/venue-layout"
@@ -1970,6 +1971,7 @@ export function computeClusterDecorations({
   groupRepresentativeMap,
   tableById,
   includeWaitlistMarker = false,
+  stretchY = 1,
 }: {
   tables: TableView[]
   groups: FloorGroup[]
@@ -1978,7 +1980,14 @@ export function computeClusterDecorations({
   groupRepresentativeMap: Map<number, boolean>
   tableById: Map<number, TableView>
   includeWaitlistMarker?: boolean
+  /**
+   * 13/12/2026: hệ số giãn dọc của sơ đồ điện thoại (`stretchPlanY`). `tables` đã giãn sẵn; các vật cản
+   * cố định của bản vẽ (nhãn khu, khối bar, danh sách khách bar, nút Chờ, tường) phải giãn theo, không
+   * thì chúng nằm lệch chỗ thật và đẩy mã cụm bar (G07, G01) ra xa cụm của nó.
+   */
+  stretchY?: number
 }): ClusterDecoration[] {
+  const sy = (y: number) => stretchPlanY(y, stretchY)
   const seen = new Set<string>()
   const clusterSpecs: {
     key: string
@@ -2001,11 +2010,13 @@ export function computeClusterDecorations({
     const spreadX = Math.max(...members.map((t) => t.x)) - Math.min(...members.map((t) => t.x))
     const spreadY = Math.max(...members.map((t) => t.y)) - Math.min(...members.map((t) => t.y))
     const orientation = isBar ? (spreadY > spreadX ? "vertical" : "horizontal") : null
+    // Ghế bar vẽ thành hình tròn theo kích thước gốc, không giãn theo chiều dọc như ô bàn.
+    const halfH = (t: TableView) => (t.kind === "BAR_SEAT" ? t.h / stretchY : t.h) / 2
     const raw: RectBox = {
       left: Math.min(...members.map((t) => t.x - t.w / 2)),
       right: Math.max(...members.map((t) => t.x + t.w / 2)),
-      top: Math.min(...members.map((t) => t.y - t.h / 2)),
-      bottom: Math.max(...members.map((t) => t.y + t.h / 2)),
+      top: Math.min(...members.map((t) => t.y - halfH(t))),
+      bottom: Math.max(...members.map((t) => t.y + halfH(t))),
     }
     const memberIds = members.map((m) => m.id)
     clusterSpecs.push({
@@ -2174,32 +2185,33 @@ export function computeClusterDecorations({
 
   for (const z of ZONES) {
     if (!z.label) continue
+    const ly = sy(z.label.y)
     if (z.label.anchor === "end") {
-      baseObstacles.push({ left: z.label.x - 42, top: z.label.y - 9, right: z.label.x + 2, bottom: z.label.y + 3 })
+      baseObstacles.push({ left: z.label.x - 42, top: ly - 9, right: z.label.x + 2, bottom: ly + 3 })
     } else {
-      baseObstacles.push({ left: z.label.x - 2, top: z.label.y - 9, right: z.label.x + 42, bottom: z.label.y + 3 })
+      baseObstacles.push({ left: z.label.x - 2, top: ly - 9, right: z.label.x + 42, bottom: ly + 3 })
     }
   }
   if (BAR_OBSTACLE) {
     baseObstacles.push({
       left: BAR_OBSTACLE.x,
-      top: BAR_OBSTACLE.y,
+      top: sy(BAR_OBSTACLE.y),
       right: BAR_OBSTACLE.x + BAR_OBSTACLE.width,
-      bottom: BAR_OBSTACLE.y + BAR_OBSTACLE.height,
+      bottom: sy(BAR_OBSTACLE.y + BAR_OBSTACLE.height),
     })
   }
   if (HAS_BAR_GUEST_LIST) baseObstacles.push({
     left: DEFAULT_BAR_GUEST_LIST_BOUNDS.x,
-    top: DEFAULT_BAR_GUEST_LIST_BOUNDS.y,
+    top: sy(DEFAULT_BAR_GUEST_LIST_BOUNDS.y),
     right: DEFAULT_BAR_GUEST_LIST_BOUNDS.x + DEFAULT_BAR_GUEST_LIST_BOUNDS.width,
-    bottom: DEFAULT_BAR_GUEST_LIST_BOUNDS.y + DEFAULT_BAR_GUEST_LIST_BOUNDS.height,
+    bottom: sy(DEFAULT_BAR_GUEST_LIST_BOUNDS.y) + DEFAULT_BAR_GUEST_LIST_BOUNDS.height * stretchY,
   })
   if (includeWaitlistMarker) {
     baseObstacles.push({
       left: WAITLIST_MARKER.x - WAITLIST_MARKER.width / 2,
-      top: WAITLIST_MARKER.y - WAITLIST_MARKER.height / 2,
+      top: sy(WAITLIST_MARKER.y) - WAITLIST_MARKER.height / 2,
       right: WAITLIST_MARKER.x + WAITLIST_MARKER.width / 2,
-      bottom: WAITLIST_MARKER.y + WAITLIST_MARKER.height / 2,
+      bottom: sy(WAITLIST_MARKER.y) + WAITLIST_MARKER.height / 2,
     })
   }
 
@@ -2207,7 +2219,7 @@ export function computeClusterDecorations({
     left: WALL_BOUNDS.x + 2,
     top: WALL_BOUNDS.y + 2,
     right: WALL_BOUNDS.x + WALL_BOUNDS.w - 2,
-    bottom: WALL_BOUNDS.y + WALL_BOUNDS.h - 2,
+    bottom: WALL_BOUNDS.y + WALL_BOUNDS.h * stretchY - 2,
   }
 
   const placedLabels: RectBox[] = []

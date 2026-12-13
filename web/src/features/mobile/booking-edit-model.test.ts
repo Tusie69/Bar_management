@@ -134,11 +134,11 @@ describe("booking-edit-model dirty state and field diff", () => {
     expect(diffBookingEditDraft(r, spaceDraft).isDirty).toBe(false)
 
     // Leading zero in "số khác..." parses to 4 (invalid in GuestPicker because <=6, so dirty & invalid)
-    // while leading zero for >6 (e.g. "08" for partySize 8) stays clean
-    const r8 = makeReservation({ partySize: 8 })
-    const draft8 = initialBookingEditDraft(r8)
-    expect(draft8.guest).toEqual({ mode: "other", party: 8, otherText: "8" })
-    expect(diffBookingEditDraft(r8, { ...draft8, guest: { mode: "other", party: 8, otherText: "08" } }).isDirty).toBe(
+    // while leading zero above the quick buttons (e.g. "09" for partySize 9) stays clean
+    const r9 = makeReservation({ partySize: 9 })
+    const draft9 = initialBookingEditDraft(r9)
+    expect(draft9.guest).toEqual({ mode: "other", party: 9, otherText: "9" })
+    expect(diffBookingEditDraft(r9, { ...draft9, guest: { mode: "other", party: 9, otherText: "09" } }).isDirty).toBe(
       false,
     )
   })
@@ -225,10 +225,10 @@ describe("booking-edit-model dirty state and field diff", () => {
     expect(backUnclassified.classification).toBe("UNCLASSIFIED")
     expect(diffBookingEditDraft(r, backUnclassified).isDirty).toBe(false)
 
-    // 4. GuestPicker: 4 -> 8 ("số khác") -> 4 quick chip
-    const toOther = { ...initial, guest: { mode: "other" as const, party: 8, otherText: "8" } }
+    // 4. GuestPicker: 4 -> 9 ("số khác") -> 4 quick chip
+    const toOther = { ...initial, guest: { mode: "other" as const, party: 9, otherText: "9" } }
     expect(diffBookingEditDraft(r, toOther).changed.partySize).toBe(true)
-    expect(buildUpdateReservationInput(r, toOther).partySize).toBe(8)
+    expect(buildUpdateReservationInput(r, toOther).partySize).toBe(9)
     const backQuick4 = { ...toOther, guest: guestValueFrom(4) }
     expect(diffBookingEditDraft(r, backQuick4).isDirty).toBe(false)
 

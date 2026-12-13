@@ -1,7 +1,7 @@
 /**
  * Shared booking pickers for every booking form (Điều phối inline form, Đặt bàn sheet, mobile).
  * Rules live in domain/booking-rules.ts:
- * - GuestPicker: 1–7 in one tap, "8+" opens the input for whole numbers above 7. One row of 8.
+ * - GuestPicker: 1–8 in one tap, "9+" opens the input for whole numbers above 8. One row of 9.
  * - BookingTimePicker: venue quick times + hour/minute wheels (19:00 → 01:00, 5-minute step). R6, NA-13, TU-16.
  */
 import { ChevronDown, ChevronLeft, ChevronRight, Clock } from "lucide-react"
@@ -20,6 +20,7 @@ import {
   BOOKING_HOURS,
   BOOKING_MINUTE_STEP,
   BOOKING_MINUTES,
+  GUEST_OTHER_MIN,
   GUEST_QUICK,
   bookingCalendarDate,
   bookingInstant,
@@ -120,7 +121,7 @@ export function GuestPicker({
           Số khách
         </span>
       </div>
-      <div role="radiogroup" aria-labelledby={`${id}-label`} className="grid grid-cols-8 gap-1 sm:gap-1.5">
+      <div role="radiogroup" aria-labelledby={`${id}-label`} className="grid grid-cols-9 gap-1 sm:gap-1.5">
         {GUEST_QUICK.map((n) => {
           const on = value.mode === "quick" && value.party === n
           return (
@@ -137,32 +138,32 @@ export function GuestPicker({
             </button>
           )
         })}
-        {/* "8+" giữ cả hàng số khách trên một dòng; ô nhập chỉ hiện khi cần. */}
+        {/* "9+" giữ cả hàng số khách trên một dòng; ô nhập chỉ hiện khi cần. */}
         <button
           type="button"
           role="radio"
           aria-checked={other}
-          aria-label="8 khách trở lên"
+          aria-label={`${GUEST_OTHER_MIN} khách trở lên`}
           className={chip(other)}
           onClick={() => {
             if (!other) onChange({ mode: "other", party: value.party, otherText: "" })
             requestAnimationFrame(() => document.getElementById(`${id}-other`)?.focus())
           }}
         >
-          8+
+          {GUEST_OTHER_MIN}+
         </button>
       </div>
       {other ? (
         <div className="flex flex-col gap-1.5">
           <input
             id={`${id}-other`}
-            aria-label="Số khách (8 trở lên)"
+            aria-label={`Số khách (${GUEST_OTHER_MIN} trở lên)`}
             className="tnum h-11 w-full rounded-md border border-input bg-surface-1 px-3 text-base shadow-xs transition-[border-color,box-shadow] outline-none placeholder:text-tx-3 focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/20 aria-[invalid=true]:border-st-noshow md:text-sm"
             inputMode="numeric"
             pattern="[0-9]*"
             enterKeyHint="done"
             autoComplete="off"
-            placeholder="Nhập số khách, từ 8 trở lên"
+            placeholder={`Nhập số khách, từ ${GUEST_OTHER_MIN} trở lên`}
             value={value.mode === "other" ? value.otherText : ""}
             aria-invalid={!!error}
             aria-describedby={error ? `${id}-err` : undefined}

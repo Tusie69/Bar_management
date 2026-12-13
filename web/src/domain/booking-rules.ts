@@ -31,9 +31,11 @@ import {
   type BusinessShift,
 } from "@/lib/time"
 
-/** 13/12/2026: nút nhanh 1–7, ô nhập "8+" cho từ 8 khách (trước là 1–6 và "7+"). */
-export const GUEST_QUICK = [1, 2, 3, 4, 5, 6, 7] as const
+/** 13/12/2026: nút nhanh 1–8, ô nhập "9+" cho từ 9 khách (trước là 1–7 và "8+"), để chọn 8 không phải gõ. */
+export const GUEST_QUICK = [1, 2, 3, 4, 5, 6, 7, 8] as const
 const GUEST_QUICK_MAX = GUEST_QUICK[GUEST_QUICK.length - 1]
+/** Số nhỏ nhất phải nhập tay ở ô "9+". */
+export const GUEST_OTHER_MIN = GUEST_QUICK_MAX + 1
 /**
  * Bước 5 phút (06/12/2026, a Tú nhờ a Hưng; khớp tài liệu nguồn S2/S3/S4 và quyết định bánh xe của a Nam).
  *
@@ -257,7 +259,7 @@ export function validateBookingCheckInDate(
 
 export type GuestParse = { ok: true; value: number; error: null } | { ok: false; value: number | null; error: string }
 
-/** "Số khác": whole numbers above 6 only (7 and up). */
+/** "Số khác": whole numbers above the last quick button only (9 and up). */
 export function parseOtherGuests(text: string): GuestParse {
   const t = text.trim()
   if (!t) return { ok: false, value: null, error: "Nhập số khách." }

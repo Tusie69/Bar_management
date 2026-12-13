@@ -46,3 +46,5 @@ export function useGuestCountStep(businessDate: BusinessDate) {
 
   return { step, shown }
 }
+
+export type GuestCountStep = ReturnType<typeof useGuestCountStep>

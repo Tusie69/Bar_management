@@ -43,7 +43,8 @@ import {
   togglePickGroup,
   removedFromEditGroup,
 } from "../floor/layout-merge"
-import { GuestCountCard } from "../floor/guest-count-card"
+import { GuestCountCard, GuestCountStepButton } from "../floor/guest-count-card"
+import { useGuestCountStep } from "../floor/use-guest-count-step"
 import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
 import { CallCustomerControl } from "../bookings/call-customer"
@@ -173,6 +174,8 @@ export function MapScreen({
    * vẫn đi luồng Đổi bàn cũ.
    */
   const dragEnabled = !pick && !draft && !layoutPick
+  // Một bộ đếm + − chung cho thẻ Đếm khách và hai nút ở cột phải, để số trên thẻ cộng ngay khi bấm.
+  const guestStep = useGuestCountStep(m.businessDate)
   const quick = useFloorQuickActions(m.model, {
     today: m.today,
     fallbackMove: (plan) => {
@@ -465,6 +468,7 @@ export function MapScreen({
               searchHighlightedIds={searchPanelOpen ? search.tableIds : []}
               moveFromIds={pick?.sourceIds}
               onTableDoubleTap={dragEnabled ? quick.onDoubleTap : undefined}
+              tableAcceptsDoubleTap={quick.acceptsDoubleTap}
               flashIds={flashIds}
               pendingIds={pendingCheckInIds}
               removedIds={removedFromGroup}
@@ -506,7 +510,12 @@ export function MapScreen({
                             <Menu className="size-[18px]" aria-hidden />
                             <MenuUnreadDot unread={m.unread} />
                           </button>
-                          <GuestCountCard businessDate={m.businessDate} onOpen={m.openCount} onEdit={m.openCountEdit} />
+                          <GuestCountCard
+                            businessDate={m.businessDate}
+                            onOpen={m.openCount}
+                            onEdit={m.openCountEdit}
+                            step={guestStep}
+                          />
                         </div>
                         <div className="pointer-events-auto absolute top-1.5 right-1.5 flex origin-top-right scale-[var(--plan-ui-scale)] flex-col items-end gap-1.5">
                           <StatusLegend
@@ -566,6 +575,9 @@ export function MapScreen({
                               </button>
                             )}
                           </ZaloBookingExport>
+                          {/* 13/12/2026: + − đếm khách dọn từ cạnh thẻ Đếm khách sang cột phải, ngay dưới Xuất Text. */}
+                          <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={1} />
+                          <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={-1} />
                         </div>
                         <div className="pointer-events-auto absolute bottom-1.5 left-1.5 z-10 flex origin-bottom-left scale-[var(--plan-ui-scale)] gap-1.5">
                           <UndoRedoButtons square compact />

@@ -137,9 +137,20 @@ describe("13/12/2026 — kéo bàn trống sang bàn trống để ghép", () =>
     expect(planTableDrop(model(), 20, 5)).toEqual({ kind: "merge", tableIds: [5, 19, 20] })
   })
 
-  it("bàn trống thả lên bàn đã đặt hoặc đang có khách: báo không trống", () => {
-    expect(planTableDrop(model(), 5, 4)).toEqual({ kind: "blocked", message: "B4 không trống." })
-    expect(planTableDrop(model(), 5, 2)).toEqual({ kind: "blocked", message: "A2 không trống." })
+  it("bàn trống thả lên bàn đã đặt hoặc đang có khách: ghép thêm bàn đó cho khách", () => {
+    expect(planTableDrop(model(), 5, 4)).toMatchObject({ kind: "combine", claim: { reservationId: 1 }, addTableIds: [5] })
+    expect(planTableDrop(model(), 5, 2)).toMatchObject({ kind: "combine", claim: { visitId: 9 }, addTableIds: [5] })
+  })
+
+  it("cụm trống thả lên bàn có khách: ghép cả cụm; cụm có bàn bận thì báo", () => {
+    expect(planTableDrop(model(), 19, 2)).toMatchObject({ kind: "combine", addTableIds: [19, 20] })
+    expect(planTableDrop(model({ busyMember: true }), 19, 2)).toEqual({ kind: "blocked", message: "Bar 19 không trống." })
+  })
+
+  it("bàn giữ từ Bàn chờ: không ghép bằng kéo thả", () => {
+    const m = model()
+    m.states.set(4, { tableId: 4, claim: claim({ kind: "waitlist_hold", waitlistEntryId: 7, tableIds: [4] }) } as never)
+    expect(planTableDrop(m, 5, 4)).toMatchObject({ kind: "blocked" })
   })
 
   it("nhóm đích có bàn bận: không ghép", () => {

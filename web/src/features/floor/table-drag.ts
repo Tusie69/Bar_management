@@ -21,6 +21,8 @@ export type TableDropPlan =
   | { kind: "swap"; claim: ClaimView; partner: ClaimView; target: number[] }
   /** 13/12/2026: kéo bàn trống sang bàn trống: ghép cả nhóm của hai bàn (sắp theo id). */
   | { kind: "merge"; tableIds: number[] }
+  /** 13/12/2026: kéo bàn trống thả lên bàn có khách/đã đặt: ghép thêm bàn trống cho khách đó. */
+  | { kind: "combine"; claim: ClaimView; addTableIds: number[] }
 
 type DropModel = Pick<FloorModel, "states" | "freeIds" | "label" | "floor">
 
@@ -45,6 +47,14 @@ export function planTableDrop(model: DropModel, fromId: number, toId: number): T
     if (fromId === toId || !model.freeIds.has(fromId)) return { kind: "none" }
     const from = membersOf(model, fromId)
     if (from.includes(toId)) return { kind: "none" }
+    const busyFrom = from.find((id) => !model.freeIds.has(id))
+    const owner = model.states.get(toId)?.claim
+    if (owner) {
+      if (busyFrom !== undefined) return { kind: "blocked", message: `${model.label(fromId)} không trống.` }
+      if (owner.kind === "waitlist_hold" || owner.waitlistEntryId || (!owner.visitId && !owner.reservationId))
+        return { kind: "blocked", message: `${model.label(toId)} đang giữ từ Bàn chờ. Ghép bàn trong chi tiết bàn.` }
+      return { kind: "combine", claim: owner, addTableIds: from.filter((id) => !owner.tableIds.includes(id)) }
+    }
     const to = membersOf(model, toId)
     const busy = [...from, ...to].find((id) => !model.freeIds.has(id))
     if (busy !== undefined)

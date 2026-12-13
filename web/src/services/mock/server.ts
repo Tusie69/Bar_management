@@ -758,9 +758,9 @@ export class MockGamApi implements GamApi, DemoControls {
   }
 
   /** Booking endpoints and visit moves do not accept the demo walk-in overrides. */
-  private assertBookingTables(tableIds: number[], _partySize: number, _sameZone = false) {
+  private assertBookingTables(tableIds: number[], _partySize: number, _sameZone = false, wholeLayout = true) {
     if (!tableIds.length) throw new ApiError(400, "TABLE_REQUIRED", "Cần chọn ít nhất một bàn.")
-    this.layoutGroupFor(tableIds)
+    if (wholeLayout) this.layoutGroupFor(tableIds)
     const tables = tableIds.map((id) => this.db.tables.get(id))
     if (tables.some((table) => !table || table.status !== "ACTIVE")) {
       throw new ApiError(400, "TABLE_NOT_FOUND", "Có bàn không tồn tại hoặc ngừng hoạt động.")
@@ -2751,7 +2751,10 @@ export class MockGamApi implements GamApi, DemoControls {
     if (!allocs.length) this.fail("Không có bàn để ghép.")
     if (!input.addTableIds.length) this.fail("Chọn bàn cần ghép thêm.")
     const bd = allocs[0].businessDate
-    this.assertBookingTables([...allocs.map((a) => a.tableId), ...input.addTableIds], 1, true)
+    // 13/12/2026: như POST /visits/:id/merge và /bookings/:id/merge của máy chủ thật, ghép thêm bàn
+    // cho khách không bắt tập bàn gộp phải trùng khít một cụm mặt bằng: khách ở G07 ghép thêm cả cụm
+    // trống G01 là hợp lệ. Bàn thêm vẫn phải là trọn cụm của chúng (assertClaimable kiểm tra).
+    this.assertBookingTables([...allocs.map((a) => a.tableId), ...input.addTableIds], 1, true, false)
     this.maybeTriggerConflict(input.addTableIds[0], bd, at)
     return this.commit(
       { action: "TABLES_COMBINED", entityType: entity.col === "visits" ? "visit" : "reservation", undoable: true },

@@ -84,7 +84,7 @@ import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
 import { moveHighlightPlan, shouldDropStalePointers } from "./table-drag"
-import { resolveTableTap, type LastTap } from "./table-gestures"
+import { DOUBLE_TAP_MS, resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
 
 export type CanvasMode = "live" | "availability"
@@ -171,6 +171,11 @@ type InteractiveProps = BaseProps & {
   tableDrag?: TableDragHandlers
   /** 13/12/2026: chạm đúp một bàn (chạm đầu vẫn gọi `onTableClick` như thường). */
   onTableDoubleTap?: (tableId: number) => void
+  /**
+   * 13/12/2026: bàn mà chạm đúp có việc để làm. Chạm đầu lên bàn này chờ `DOUBLE_TAP_MS` rồi mới gọi
+   * `onTableClick`, để cửa sổ bàn không bật lên che bàn trước khi kịp chạm lần hai. Bàn khác mở ngay.
+   */
+  tableAcceptsDoubleTap?: (tableId: number) => boolean
   /** 13/12/2026: bàn vừa đặt/mở, nhấp nháy ~2 giây. */
   flashIds?: number[]
   /** 13/12/2026: bàn đã chạm đúp check-in, đang chờ gửi. */
@@ -375,6 +380,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const onTableClick = isReadOnly ? undefined : props.onTableClick
   const onBlockedTableClick = isReadOnly ? undefined : props.onBlockedTableClick
   const onTableDoubleTap = isReadOnly ? undefined : props.onTableDoubleTap
+  const tableAcceptsDoubleTap = isReadOnly ? undefined : props.tableAcceptsDoubleTap
   const flashIds = isReadOnly ? EMPTY_IDS : (props.flashIds ?? EMPTY_IDS)
   const pendingIds = isReadOnly ? EMPTY_IDS : (props.pendingIds ?? EMPTY_IDS)
   const removedIds = isReadOnly ? EMPTY_IDS : (props.removedIds ?? EMPTY_IDS)
@@ -977,16 +983,39 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const tableById = useMemo(() => new Map(tables.map((t) => [t.id, t])), [tables])
 
   const lastTap = useRef<LastTap>(null)
+  // Chạm đầu lên bàn nhận chạm đúp: hoãn `onTableClick`, chạm lần hai trong hạn thì huỷ và chạm đúp.
+  const deferredClick = useRef<number | null>(null)
+  const latestTableClick = useRef(onTableClick)
+  useEffect(() => {
+    latestTableClick.current = onTableClick
+  }, [onTableClick])
+  const cancelDeferredClick = () => {
+    if (deferredClick.current === null) return
+    window.clearTimeout(deferredClick.current)
+    deferredClick.current = null
+  }
+  useEffect(() => cancelDeferredClick, [])
   const handleTable = (id: number) => {
     if (isReadOnly || !onTableClick) return
     if (!tableCanActivate(id, pickable, selected)) {
       onBlockedTableClick?.(id)
       return
     }
+    cancelDeferredClick()
     const tap = resolveTableTap(lastTap.current, id, performance.now(), !!onTableDoubleTap)
     lastTap.current = tap.last
-    if (tap.action === "double") onTableDoubleTap!(id)
-    else onTableClick(id)
+    if (tap.action === "double") {
+      onTableDoubleTap!(id)
+      return
+    }
+    if (onTableDoubleTap && tableAcceptsDoubleTap?.(id)) {
+      deferredClick.current = window.setTimeout(() => {
+        deferredClick.current = null
+        latestTableClick.current?.(id)
+      }, DOUBLE_TAP_MS)
+      return
+    }
+    onTableClick(id)
   }
 
   const zoneOf = useMemo(() => new Map(zones.map((z) => [z.code, z])), [zones])
@@ -1062,8 +1091,9 @@ export function FloorCanvas(props: FloorCanvasProps) {
         groupRepresentativeMap,
         tableById,
         includeWaitlistMarker: Boolean(allowWaitlist && isAllZone),
+        stretchY: planStretchY,
       }),
-    [allowWaitlist, groups, groupRepresentativeMap, isAllZone, mode, states, tableById, tables],
+    [allowWaitlist, groups, groupRepresentativeMap, isAllZone, mode, states, tableById, tables, planStretchY],
   )
   const clusterMaskId = useId()
   const tableClusterPadMap = useMemo(() => {

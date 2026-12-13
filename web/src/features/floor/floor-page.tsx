@@ -500,6 +500,7 @@ export function FloorPage() {
                   onBlockedTableClick={draft ? onDraftTableClick : undefined}
                   tableDrag={tableDrag}
                   onTableDoubleTap={quickEnabled ? quick.onDoubleTap : undefined}
+                  tableAcceptsDoubleTap={quick.acceptsDoubleTap}
                   flashIds={flashIds}
                   pendingIds={pendingCheckInIds}
                   removedIds={removedFromGroup}

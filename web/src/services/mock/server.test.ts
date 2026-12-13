@@ -1228,6 +1228,19 @@ describe("MockGamApi", () => {
     expect(floor.tables.find((t) => t.tableId === id("B5"))!.state).toBe("seated")
   })
 
+  it("13/12/2026: khách đang ngồi ghép thêm trọn một cụm trống (như G07 ghép G01)", async () => {
+    const cat = await api.getCatalog()
+    const id = (code: string) => cat.tables.find((t) => t.code === code)!.id
+    const walk = await api.seatWalkIn({ tableIds: [id("B5")], guestCount: 2 })
+    // Hai bàn trống dựng thành một cụm mặt bằng riêng.
+    await api.createTableGroup({ tableIds: [id("C1"), id("C2")] })
+    await api.combineTables({ claim: { visitId: walk.visitId }, addTableIds: [id("C1"), id("C2")] })
+    const floor = await api.getFloorState(clock.now())
+    for (const code of ["B5", "C1", "C2"]) {
+      expect(floor.tables.find((t) => t.tableId === id(code))!.claim?.visitId).toBe(walk.visitId)
+    }
+  })
+
   it("split still requires a released table but leaves capacity to staff", async () => {
     const cat = await api.getCatalog()
     const id = (code: string) => cat.tables.find((t) => t.code === code)!.id

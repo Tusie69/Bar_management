@@ -21,7 +21,7 @@ import {
   type GuestCountDraft,
   type GuestCountKey,
 } from "./guest-count-values"
-import { useGuestCountStep } from "./use-guest-count-step"
+import { useGuestCountStep, type GuestCountStep } from "./use-guest-count-step"
 
 const emptyCount = (businessDate: BusinessDate): ReceptionGuestCount => ({
   businessDate,
@@ -213,18 +213,79 @@ function writeWideExpanded(next: boolean) {
 
 const CARD_DOUBLE_TAP_MS = 250
 
+/**
+ * 13/12/2026: một nút + hoặc − đếm khách. − nền đỏ nhạt, + nền xanh lá (không trùng xanh dương của nút
+ * Xuất Text). `size="sm"` cỡ 36px cho cột nút bên phải sơ đồ điện thoại.
+ */
+export function GuestCountStepButton({
+  businessDate,
+  step,
+  delta,
+  size = "sm",
+}: {
+  businessDate: BusinessDate
+  step: GuestCountStep
+  delta: 1 | -1
+  size?: "sm" | "lg"
+}): ReactElement | null {
+  const query = useReceptionGuestCount(businessDate)
+  const canEdit = useCan("reservation.update")
+  if (!canEdit || !query.data) return null
+  const box =
+    size === "sm"
+      ? "size-9 min-h-[36px] min-w-[36px] rounded-lg shadow-[var(--shadow-xs)]"
+      : "min-h-[44px] min-w-[44px] rounded-xl shadow-xs"
+  const icon = size === "sm" ? "size-[18px]" : "size-5"
+  if (delta === -1) {
+    return (
+      <button
+        type="button"
+        onClick={() => step.step(-1)}
+        disabled={guestCountTotal(step.shown(query.data)) === 0}
+        aria-label="Bớt 1 khách đã tới"
+        data-testid="guest-count-minus"
+        data-guest-count-step=""
+        className={cn(
+          "gm-press grid shrink-0 place-items-center border border-destructive/40 bg-destructive/10 text-destructive disabled:opacity-40",
+          box,
+        )}
+      >
+        <Minus className={icon} strokeWidth={2.5} aria-hidden />
+      </button>
+    )
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => step.step(1)}
+      aria-label="Thêm 1 khách đã tới"
+      data-testid="guest-count-plus"
+      data-guest-count-step=""
+      className={cn(
+        "gm-press grid shrink-0 place-items-center border border-st-seated bg-st-seated text-white dark:text-black",
+        box,
+      )}
+    >
+      <Plus className={icon} strokeWidth={2.5} aria-hidden />
+    </button>
+  )
+}
+
 export function GuestCountCard({
   businessDate,
   onOpen,
   onEdit,
   defaultExpanded = false,
   className,
+  step,
 }: {
   businessDate: BusinessDate
   onOpen?: () => void
   onEdit?: () => void
   defaultExpanded?: boolean
   className?: string
+  /** Bộ đếm + − dùng chung với `GuestCountStepButton` đặt ngoài thẻ. Có thì thẻ không vẽ nút. */
+  step?: GuestCountStep
 }): ReactElement {
   const query = useReceptionGuestCount(businessDate)
   const canEdit = useCan("reservation.update")
@@ -242,38 +303,16 @@ export function GuestCountCard({
   const expanded = isWide ? wideExpanded : phoneExpanded
   const setExpanded = isWide ? setWideExpanded : setPhoneExpanded
   const serverCount = query.data ?? emptyCount(businessDate)
-  const quick = useGuestCountStep(businessDate)
+  const ownStep = useGuestCountStep(businessDate)
+  const quick = step ?? ownStep
   const count = { ...serverCount, ...quick.shown(serverCount) }
   const shell = "rounded-xl border border-border bg-surface-1 shadow-xs"
-  // 13/12/2026: nút + − ngay trên sơ đồ, cộng vào Trước/Sau 21:30 theo giờ thật lúc bấm.
+  // 13/12/2026: nút + − ngay trên sơ đồ, cộng vào Trước/Sau 21:30 theo giờ thật lúc bấm. Màn truyền
+  // `step` thì tự đặt hai nút chỗ khác (sơ đồ điện thoại: cột nút bên phải), thẻ không vẽ nữa.
   const stepButtons = (pos: "before" | "after") =>
-    canEdit && query.data ? (
-      pos === "before" ? (
-        <button
-          type="button"
-          onClick={() => quick.step(-1)}
-          disabled={guestCountTotal(count) === 0}
-          aria-label="Bớt 1 khách đã tới"
-          data-testid="guest-count-minus"
-          className={cn(
-            shell,
-            "gm-press grid min-h-[44px] min-w-[44px] place-items-center text-tx-strong disabled:opacity-40",
-          )}
-        >
-          <Minus className="size-4" aria-hidden />
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={() => quick.step(1)}
-          aria-label="Thêm 1 khách đã tới"
-          data-testid="guest-count-plus"
-          className={cn(shell, "gm-press grid min-h-[44px] min-w-[44px] place-items-center text-tx-strong")}
-        >
-          <Plus className="size-4" aria-hidden />
-        </button>
-      )
-    ) : null
+    step ? null : (
+      <GuestCountStepButton businessDate={businessDate} step={quick} delta={pos === "before" ? -1 : 1} size="lg" />
+    )
   // 13/12/2026: chạm đúp vào thẻ đang mở để thu gọn. Chạm một lần vẫn mở bảng chi tiết, nhưng chờ
   // 250 ms để biết có chạm lần hai hay không.
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -306,6 +345,8 @@ export function GuestCountCard({
     const onPointerDown = (event: PointerEvent) => {
       const root = expandedRef.current
       if (!root || !(event.target instanceof Node) || root.contains(event.target)) return
+      // Nút + − đặt ngoài thẻ: bấm đếm khách không thu gọn thẻ.
+      if (event.target instanceof Element && event.target.closest("[data-guest-count-step]")) return
       collapseOnOutside.current(false)
     }
     document.addEventListener("pointerdown", onPointerDown, true)
@@ -315,7 +356,6 @@ export function GuestCountCard({
   if (!expanded) {
     return (
       <div data-testid="guest-count-card" className={cn("flex items-center gap-1.5", className)}>
-        {stepButtons("before")}
         <button
           ref={toggleRef}
           type="button"
@@ -336,6 +376,8 @@ export function GuestCountCard({
           <Users className="size-4 shrink-0" aria-hidden />
           <span className="tnum font-bold whitespace-nowrap">{guestCountTotal(count)}</span>
         </button>
+        {/* 13/12/2026: − + cùng nằm bên phải số khách. */}
+        {stepButtons("before")}
         {stepButtons("after")}
       </div>
     )

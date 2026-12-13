@@ -35,11 +35,11 @@ const BD = "2026-10-27"
 const NOON = fromVenueLocal(BD, "12:00")
 
 describe("guest count", () => {
-  // 13/12/2026: nút nhanh 1–7, "8+" nhận từ 8 khách.
-  it("TC-01 quick picks are exactly 1..7", () => expect([...GUEST_QUICK]).toEqual([1, 2, 3, 4, 5, 6, 7]))
-  it("TC-02/03 Số khác accepts 8, 11, 12 and 20; 7 goes to its quick button", () => {
-    expect(parseOtherGuests("7").ok).toBe(false)
-    expect(parseOtherGuests("8")).toMatchObject({ ok: true, value: 8 })
+  // 13/12/2026: nút nhanh 1–8, "9+" nhận từ 9 khách.
+  it("TC-01 quick picks are exactly 1..8", () => expect([...GUEST_QUICK]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]))
+  it("TC-02/03 Số khác accepts 9, 11, 12 and 20; 8 goes to its quick button", () => {
+    expect(parseOtherGuests("8")).toMatchObject({ ok: false, error: "8 khách: chạm nút 8 ở trên." })
+    expect(parseOtherGuests("9")).toMatchObject({ ok: true, value: 9 })
     expect(parseOtherGuests("11")).toMatchObject({ ok: true, value: 11 })
     expect(parseOtherGuests("12")).toMatchObject({ ok: true, value: 12 })
     expect(parseOtherGuests(" 20 ")).toMatchObject({ ok: true, value: 20 })
