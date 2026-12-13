@@ -19,7 +19,7 @@ import {
   type BookingView,
 } from '../src/modules/bookings/booking.repository.js'
 import { getFloorProjection } from '../src/modules/tables/floor-projection.repository.js'
-import { moveVisit } from '../src/modules/visits/visit.repository.js'
+import { mergeVisitTables, moveVisit } from '../src/modules/visits/visit.repository.js'
 
 const integrationEnabled = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
 const mysqlDescribe = integrationEnabled ? describe : describe.skip
@@ -141,6 +141,57 @@ mysqlDescribe('undo booking check-in (MySQL)', () => {
       `SELECT a.table_id, a.kind, a.session_no FROM table_allocations AS a JOIN table_holds AS h ON h.id = a.hold_id
        WHERE h.reservation_id = ? AND a.released_at IS NULL`, [booking.id])
     expect(open.map((a) => [Number(a.table_id), String(a.kind), Number(a.session_no)])).toEqual([[tableTwo, 'HOLD', Number(usage.session_no)]])
+  })
+
+  /** Booking phiên 2: đổi/ghép bàn ghi USAGE phiên 1, nên số phiên khi trả chỗ giữ phải lấy từ booking. */
+  async function sessionTwo(tableIds = [tableOne]) {
+    const checked = await checkedIn(tableIds)
+    await databasePool.execute('UPDATE reservations SET session_no = 2 WHERE id = ?', [checked.booking.id])
+    await databasePool.execute('UPDATE table_allocations SET session_no = 2 WHERE visit_id = ? AND released_at IS NULL',
+      [checked.visitId])
+    return checked
+  }
+
+  async function openHold(bookingId: number) {
+    const open = await rows(
+      `SELECT a.table_id, a.session_no FROM table_allocations AS a JOIN table_holds AS h ON h.id = a.hold_id
+       WHERE h.reservation_id = ? AND a.released_at IS NULL ORDER BY a.table_id`, [bookingId])
+    return open.map((a) => [Number(a.table_id), Number(a.session_no)])
+  }
+
+  it('keeps the booking session when the guest was moved before the undo', async () => {
+    const { booking, visitId, visitVersion } = await sessionTwo()
+    const moved = await moveVisit(actor, { visitId, expectedVersion: visitVersion, tableIds: [tableTwo] })
+    await undoBookingCheckIn(actor, visitId, moved.version, minutes(5))
+    expect(await openHold(booking.id)).toEqual([[tableTwo, 2]])
+    expect(Number((await row('SELECT session_no FROM reservations WHERE id = ?', [booking.id])).session_no)).toBe(2)
+  })
+
+  it('gives every table of a combined guest one session', async () => {
+    const { booking, visitId, visitVersion } = await sessionTwo()
+    const merged = await mergeVisitTables(actor, { visitId, expectedVersion: visitVersion, tableIds: [tableOne, tableTwo] })
+    await undoBookingCheckIn(actor, visitId, merged.visit.version, minutes(5))
+    expect(await openHold(booking.id)).toEqual([[tableOne, 2], [tableTwo, 2]])
+  })
+
+  it('takes a free session when another booking already holds that session on the new table', async () => {
+    const { booking, visitId, visitVersion } = await sessionTwo()
+    const later = await createBooking(actor, {
+      guestName: 'Minh', partySize: 2, expectedAt: '2030-10-24T23:00:00+07:00', businessDate: '2030-10-24',
+      sourceCode: 'HOTLINE', classification: 'UNCLASSIFIED', note: '',
+    })
+    const moved = await moveVisit(actor, { visitId, expectedVersion: visitVersion, tableIds: [tableTwo] })
+    // Dựng trạng thái: chỗ giữ phiên 2 của booking kia nằm trên bàn khách đang ngồi (luật đổi bàn không cho
+    // tạo trực tiếp, nhưng chỗ giữ trả về vẫn phải tránh trùng phiên).
+    await assignBookingTables(actor, later.id, later.version, [tableOne])
+    await databasePool.execute(
+      `UPDATE table_allocations AS a JOIN table_holds AS h ON h.id = a.hold_id SET a.session_no = 2, a.table_id = ?
+       WHERE h.reservation_id = ? AND a.released_at IS NULL`, [tableTwo, later.id])
+    await undoBookingCheckIn(actor, visitId, moved.version, minutes(5))
+    const [[table, sessionNo]] = await openHold(booking.id) as [[number, number]]
+    expect(table).toBe(tableTwo)
+    expect(sessionNo).not.toBe(2)
+    expect(Number((await row('SELECT session_no FROM reservations WHERE id = ?', [booking.id])).session_no)).toBe(sessionNo)
   })
 
   it('rejects when the visit has an order', async () => {

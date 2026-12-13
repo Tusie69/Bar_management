@@ -2230,6 +2230,23 @@ export async function undoBookingCheckIn(
        WHERE venue_id = ? AND id = ?`,
       [actor.venueId, hold.id],
     )
+    // Một số phiên cho cả chỗ giữ, lấy từ booking: USAGE sau đổi/ghép bàn luôn mang phiên 1, không phải
+    // phiên của booking. Trùng phiên với chỗ giữ khác trên các bàn này thì lấy số còn trống (như đổi chỗ).
+    const restoreTableIds = usageRows.map((usage) => Number(usage.table_id))
+    const conflicts = await lockOccupancyConflicts(
+      connection, actor, 'HOLD', restoreTableIds, dateOnly(previous.business_date), [], now,
+    )
+    const taken = new Set(conflicts.map((conflict) => Number(conflict.session_no)))
+    const current = Number(reservation.session_no) || 1
+    const sessionNo = taken.has(current) ? ([1, 2, 3] as const).find((no) => !taken.has(no)) : current
+    if (sessionNo === undefined)
+      throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Bàn đã có khách đặt cả ba phiên.')
+    if (sessionNo !== current) {
+      await connection.execute(
+        'UPDATE reservations SET session_no = ? WHERE organization_id = ? AND venue_id = ? AND id = ?',
+        [sessionNo, actor.organizationId, actor.venueId, reservationId],
+      )
+    }
     for (const usage of usageRows) {
       await connection.execute(
         `INSERT INTO table_allocations
@@ -2239,7 +2256,7 @@ export async function undoBookingCheckIn(
         [
           actor.organizationId, actor.venueId, usage.table_id, hold.id, usage.group_id ?? null,
           previous.starts_at, previous.planned_until, dateOnly(previous.business_date),
-          Number(usage.session_no), actor.userId,
+          sessionNo, actor.userId,
         ],
       )
     }
