@@ -3,7 +3,7 @@
  */
 import type { RowDataPacket } from 'mysql2/promise'
 import request from 'supertest'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { app } from '../src/app.js'
 import type { AuthenticatedActor } from '../src/auth/authenticated-actor.js'
@@ -208,17 +208,19 @@ mysqlDescribe('undo booking check-in (MySQL)', () => {
     const csrf = (JSON.parse(login.text) as { csrfToken: string }).csrfToken
     const send = (version: number) => agent.post(`/api/v1/visits/${visitId}/undo-check-in`)
       .set('Origin', env.webOrigin).set('X-CSRF-Token', csrf).send({ version })
-    // Ghim giờ (chỉ Date) 20 phút sau check-in: kết quả không phụ thuộc giờ chạy test (lúc 5 giờ sáng
+    // Ghim đồng hồ nghiệp vụ 20 phút sau check-in: kết quả không phụ thuộc giờ chạy test (lúc 5 giờ sáng
     // đồng hồ thật làm bước kiểm giờ mở cửa trả mã khác).
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(minutes(20))
+    // Chỉ đồng hồ nghiệp vụ (`applicationNow`); giả `Date` sẽ làm phiên đăng nhập hết hạn.
+    const testEnv = env.test as { fixedNow: Date | null | undefined }
+    const previous = testEnv.fixedNow
+    testEnv.fixedNow = minutes(20)
     try {
       const response = await send(visitVersion)
       expect(response.status).toBe(409)
       const body = JSON.parse(response.text) as { error: { code: string } }
       expect(body.error.code).toBe('CHECKIN_UNDO_EXPIRED')
     } finally {
-      vi.useRealTimers()
+      testEnv.fixedNow = previous
     }
   })
 })
