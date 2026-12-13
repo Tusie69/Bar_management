@@ -17,7 +17,7 @@ import { toast } from "sonner"
 import type { ClaimView } from "@/domain/models"
 import { reportError, useAction } from "@/hooks/use-action"
 import { fmtDayMonth, type BusinessDate } from "@/lib/time"
-import { api } from "@/services"
+import { api, clock } from "@/services"
 import { useCan } from "@/state/session"
 import { useUi } from "@/state/ui"
 import { CHECK_IN_DELAY_MS, deferredCheckIns } from "./deferred-check-in"
@@ -32,11 +32,12 @@ import {
   dropTargetPending,
   planDropOnCancelZone,
   planDropOutside,
-  planTableDrop,
+  resolveTableDrop,
   type CancelZonePlan,
   swapSide,
   type TableDropPlan,
 } from "./table-drag"
+import { previewTableDrop, type DropPreview } from "./drop-preview"
 import { beginFloorAction, END_VISIT_UNDO_MS, FLOOR_UNDO_MS, FLOOR_UNDO_TOAST_ID, showFloorUndo } from "./floor-undo-toast"
 import { planDoubleTap } from "./table-gestures"
 import type { FloorModel } from "./use-floor-model"
@@ -75,6 +76,25 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   }, [pending])
 
   const codes = (ids: readonly number[]) => ids.map((id) => model.label(id)).join(" + ")
+  const perms = { canMoveVisit, canAssign, canCombine, canGroup }
+
+  /** 14/12/2026: nhãn/màu khi kéo — đúng quyết định `onDrop` sẽ làm. `overId` null = chưa ở trên bàn nào. */
+  const previewDrop = (fromId: number, overId: number | null, hideNames: boolean): DropPreview => {
+    const m = latest.current
+    const plan = overId === null ? null : resolveTableDrop(m, fromId, overId, useUi.getState().pendingCheckInTables, perms)
+    const group = m.floor?.groups.find((g) => g.tableIds.includes(fromId))
+    return previewTableDrop(plan, {
+      fromIds: m.states.get(fromId)?.claim?.tableIds ?? [fromId],
+      label: m.label,
+      nameOf: (c) => (hideNames ? null : c.displayName),
+      groupOf: (id) => m.floor?.groups.find((g) => g.tableIds.includes(id))?.tableIds ?? [id],
+      idleGroup:
+        !m.states.get(fromId)?.claim &&
+        group?.version !== undefined &&
+        group.tableIds.length > 1 &&
+        !group.tableIds.some((id) => m.states.get(id)?.claim),
+    })
+  }
 
   const claimOfReservation = (reservationId: number): ClaimView | null => {
     for (const state of latest.current.states.values()) {
@@ -187,13 +207,8 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
 
   const onDrop = (fromId: number, toId: number) => {
     if (!sourceUnchanged(fromId)) return
-    // Bàn đang chờ gửi check-in: đổi chỗ lên đó sẽ làm check-in gửi đi với phiên bản cũ và bị từ chối.
     const model = latest.current
-    if (dropTargetPending(model, toId, useUi.getState().pendingCheckInTables)) {
-      toast.info(`${model.label(toId)} đang chờ check-in. Đợi vài giây rồi kéo lại.`)
-      return
-    }
-    const plan = planTableDrop(model, fromId, toId)
+    const plan = resolveTableDrop(model, fromId, toId, useUi.getState().pendingCheckInTables, perms)
     if (plan.kind !== "none" && plan.kind !== "blocked") beginFloorAction()
     switch (plan.kind) {
       case "none":
@@ -240,10 +255,6 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         const a = swapSide(plan.claim)
         const b = swapSide(plan.partner)
         if (!a || !b) return
-        if (!canMoveVisit || ((a.kind === "RESERVATION" || b.kind === "RESERVATION") && !canAssign)) {
-          toast.info("Tài khoản này chưa có quyền đổi chỗ khách đang ngồi.")
-          return
-        }
         const label = `${codes(plan.claim.tableIds)} ↔ ${codes(plan.target)}`
         void run(
           (_o, c) =>
@@ -257,10 +268,6 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
       }
       case "combine": {
         const { claim, addTableIds } = plan
-        if (!canCombine) {
-          toast.info("Tài khoản này chưa có quyền ghép bàn cho khách.")
-          return
-        }
         const before = [...claim.tableIds]
         const label = `${codes(addTableIds)} vào ${codes(before)}`
         void run(
@@ -320,7 +327,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
 
   /** Chạm đúp lên bàn này có làm gì không (để canvas hoãn mở cửa sổ bàn ở chạm đầu). */
   const acceptsDoubleTap = (tableId: number): boolean => {
-    const plan = planDoubleTap(model, tableId, opts.today, new Set(useUi.getState().pendingCheckInTables), new Date())
+    const plan = planDoubleTap(model, tableId, opts.today, new Set(useUi.getState().pendingCheckInTables), clock.now())
     if (plan.kind === "merge") return canGroup
     if (plan.kind === "checkin" || plan.kind === "undoCheckin") return canCheckIn
     return plan.kind === "blocked"
@@ -328,7 +335,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
 
   const onDoubleTap = (tableId: number) => {
     const ui = useUi.getState()
-    const plan = planDoubleTap(model, tableId, opts.today, new Set(ui.pendingCheckInTables), new Date())
+    const plan = planDoubleTap(model, tableId, opts.today, new Set(ui.pendingCheckInTables), clock.now())
     if (plan.kind === "none") return
     opts.closeSheet()
     if (plan.kind === "blocked") {
@@ -510,6 +517,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   return {
     canStart,
     onDrop,
+    previewDrop,
     onDropOutside,
     cancelZone,
     onDropCancel,

@@ -130,6 +130,39 @@ export function planTableDrop(model: DropModel, fromId: number, toId: number): T
   return { kind: "move", claim, target }
 }
 
+export interface DropPermissions {
+  canMoveVisit: boolean
+  canAssign: boolean
+  canCombine: boolean
+  canGroup: boolean
+}
+
+/**
+ * 14/12/2026 — MỘT quyết định cho cả lúc thả và nhãn khi kéo: kế hoạch thả, cộng bàn đích đang chờ gửi
+ * check-in và quyền của tài khoản, gộp thành `blocked` khi không làm được. Nhờ vậy nhãn không thể nói
+ * "Đổi chỗ" rồi thả xuống lại bị chặn.
+ */
+export function resolveTableDrop(
+  model: DropModel,
+  fromId: number,
+  toId: number,
+  pending: readonly number[],
+  perms: DropPermissions,
+): TableDropPlan {
+  if (fromId !== toId && dropTargetPending(model, toId, pending))
+    return { kind: "blocked", message: `${model.label(toId)} đang chờ check-in.` }
+  const plan = planTableDrop(model, fromId, toId)
+  if (plan.kind === "swapSeated") {
+    const a = swapSide(plan.claim)
+    const b = swapSide(plan.partner)
+    if (!perms.canMoveVisit || ((a?.kind === "RESERVATION" || b?.kind === "RESERVATION") && !perms.canAssign))
+      return { kind: "blocked", message: "Chưa có quyền đổi chỗ khách đang ngồi." }
+  }
+  if (plan.kind === "combine" && !perms.canCombine)
+    return { kind: "blocked", message: "Chưa có quyền ghép bàn cho khách." }
+  return plan
+}
+
 /**
  * 12/12/2026 — sửa lỗi "kéo được 2 bàn rồi không kéo được bàn nào nữa".
  *
