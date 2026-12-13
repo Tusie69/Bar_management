@@ -4,7 +4,8 @@ import { renderToString } from "react-dom/server"
 import { STATE_META } from "@/components/status-meta"
 import { StateSwatch, WarningChip } from "@/components/status"
 import { buildLegendChips, calculateStatusCounts } from "./floor-visual-rules"
-import { LegendChipsGrid, StatusLegend } from "./status-legend"
+import { DROP_VOCAB } from "./drop-preview"
+import { LegendChipsGrid, StatusLegend, StatusLegendContent, type LegendPage } from "./status-legend"
 
 describe("G3 - status metadata and language (HU-32 section 4)", () => {
   it("defines the 5 core status names and tokens matching HU-32 + late red", () => {
@@ -303,5 +304,43 @@ describe("G3 - status metadata and language (HU-32 section 4)", () => {
     expect(adminChipsHtml).toContain("Ngưng phục vụ")
     expect(adminChipsHtml).toContain("var(--st-oos)")
     expect(adminChipsHtml).toContain("repeating-linear-gradient")
+  })
+})
+
+describe("14/12/2026 — chú giải có trang 2 Thao tác", () => {
+  const render = (page: LegendPage, showGestures = true) =>
+    renderToString(
+      React.createElement(StatusLegendContent, {
+        chipsGrid: null,
+        showStatusChips: false,
+        showSpareSection: false,
+        showReceptionNote: true,
+        onClose: () => {},
+        page,
+        onPage: () => {},
+        showGestures,
+      }),
+    )
+
+  it("hai tab Ký hiệu / Thao tác, trang 1 là ký hiệu", () => {
+    const html = render("symbols")
+    expect(html).toContain("Ký hiệu")
+    expect(html).toContain("Thao tác")
+    expect(html).toMatch(/aria-selected="true"[^>]*>Ký hiệu/)
+    expect(html).toContain("Thông tin trong 1 ô bàn")
+    expect(html).not.toContain("Nhấn giữ rồi kéo")
+  })
+
+  it("trang 2 liệt kê chạm, chạm đúp, kéo thả và vùng hủy bằng đúng từ của nhãn kéo", () => {
+    const html = render("gestures")
+    expect(html).not.toContain("Thông tin trong 1 ô bàn")
+    for (const text of ["Chạm 1 lần", "Chạm đúp", "hủy check-in", "Nhấn giữ rồi kéo", "khung khách quầy bar", "Hoàn tác"])
+      expect(html).toContain(text)
+    for (const tone of ["move", "swap", "merge"] as const) expect(html).toContain(DROP_VOCAB[tone].verb)
+  })
+
+  it("Tổng quan ca (chỉ xem) không có trang Thao tác", () => {
+    const html = render("symbols", false)
+    expect(html).not.toContain("Thao tác")
   })
 })

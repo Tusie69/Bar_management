@@ -8,6 +8,7 @@ import { useMediaQuery } from "@/hooks/use-media"
 import { prewarmMotionController } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 import { EVENT_GUEST_LABEL, EventStickerIcon } from "./event-sticker"
+import { DROP_VOCAB } from "./drop-preview"
 import {
   buildLegendChips,
   calculateStatusCounts,
@@ -76,21 +77,131 @@ export function LegendChipsGrid({ chips }: { chips: LegendChipItem[] }) {
   )
 }
 
-function StatusLegendContent({
+/** 14/12/2026: chú giải có 2 trang — Ký hiệu (mặc định) và Thao tác. */
+export type LegendPage = "symbols" | "gestures"
+
+/** Trang 2 của chú giải: chạm, chạm đúp, kéo thả — dùng đúng từ của nhãn khi kéo (`DROP_VOCAB`). */
+export function GestureGuide() {
+  const drop = (["move", "swap", "merge", "blocked"] as const).map((tone) => {
+    const v = DROP_VOCAB[tone]
+    const Icon = v.icon
+    return (
+      <li key={tone} className="flex items-center gap-2">
+        <span
+          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white"
+          style={{ background: v.colorVar }}
+        >
+          <Icon className="size-3" aria-hidden />
+          {v.verb}
+        </span>
+        <span className="text-muted-foreground">
+          {tone === "move"
+            ? "sang bàn trống"
+            : tone === "swap"
+              ? "lên bàn có khách/đặt khác: hai bên đổi chỗ"
+              : tone === "merge"
+                ? "bàn trống vào bàn trống, cụm, hoặc thêm bàn cho khách"
+                : "nhãn nói lý do, thả xuống không có gì đổi"}
+        </span>
+      </li>
+    )
+  })
+  const row = (title: string, body: ReactNode) => (
+    <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
+      <div className="mb-1.5 font-semibold text-foreground">{title}</div>
+      {body}
+    </div>
+  )
+  return (
+    <div className="space-y-3" data-testid="gesture-guide">
+      {row("Chạm 1 lần", <p className="text-muted-foreground">Mở chi tiết bàn.</p>)}
+      {row(
+        "Chạm đúp",
+        <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
+          <li>Bàn đã đặt hôm nay: check-in ngay.</li>
+          <li>
+            Bàn đang có khách từ đặt bàn: hủy check-in, về lại Đã đặt (chưa gọi món, trong 15 phút). Không hủy đặt bàn.
+          </li>
+          <li>Bàn trống: bật chế độ Ghép bàn.</li>
+        </ul>,
+      )}
+      {row(
+        "Nhấn giữ rồi kéo",
+        <>
+          <p className="mb-1.5 text-muted-foreground">Nhãn trên ngón tay nói trước việc sẽ làm:</p>
+          <ul className="space-y-1.5">{drop}</ul>
+        </>,
+      )}
+      {row(
+        "Kéo vào khung khách quầy bar",
+        <p className="text-muted-foreground">
+          {DROP_VOCAB.cancel.verb}: tách bàn khỏi cụm, hủy đặt bàn hoặc trả bàn cho khách đang ngồi. Thả ra chỗ trống
+          thì tách bàn khỏi cụm.
+        </p>,
+      )}
+      {row(
+        "Hoàn tác",
+        <p className="text-muted-foreground">
+          Sau mỗi thao tác có nút Hoàn tác trong 6 giây. Làm thao tác mới thì thông báo cũ tự ẩn.
+        </p>,
+      )}
+    </div>
+  )
+}
+
+export function StatusLegendContent({
   chipsGrid,
   showStatusChips,
   showSpareSection,
   showReceptionNote,
   onClose,
+  page = "symbols",
+  onPage,
+  showGestures = false,
 }: {
   chipsGrid: ReactNode
   showStatusChips: boolean
   showSpareSection: boolean
   showReceptionNote: boolean
   onClose: () => void
+  page?: LegendPage
+  onPage?: (page: LegendPage) => void
+  /** Có trang Thao tác (sơ đồ lễ tân); Tổng quan ca chỉ xem thì không. */
+  showGestures?: boolean
 }) {
+  const tab = (value: LegendPage, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      className={cn(
+        "min-h-9 flex-1 rounded-md px-2 text-xs font-semibold transition-colors",
+        page === value ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+      )}
+      onClick={() => onPage?.(value)}
+      aria-selected={page === value}
+    >
+      {label}
+    </button>
+  )
+  const tabs = showGestures ? (
+    <div role="tablist" aria-label="Trang chú giải" className="flex gap-1 rounded-lg bg-muted p-1">
+      {tab("symbols", "Ký hiệu")}
+      {tab("gestures", "Thao tác")}
+    </div>
+  ) : null
+  if (showGestures && page === "gestures")
+    return (
+      <div className="space-y-3 text-xs">
+        {tabs}
+        <GestureGuide />
+        <Button type="button" onClick={onClose} className="w-full">
+          Đã hiểu
+        </Button>
+      </div>
+    )
   return (
     <div className="space-y-3 text-xs">
+      {tabs}
       {/* Status counts live here in badge/admin modes */}
       {showStatusChips ? (
         <div className="rounded-lg border border-border/50 bg-background/50 p-2.5">
@@ -274,6 +385,7 @@ function StatusLegendContent({
 
 export function StatusLegend({ tables = [], states, className, variant = "card" }: StatusLegendProps) {
   const [popoverOpen, setPopoverOpen] = useState(false)
+  const [page, setPage] = useState<LegendPage>("symbols")
   // The popover renders through the house Popover portal (document.body), so it escapes the
   // legend's stacking context and any clipping ancestor. When the legend lives inside the mobile
   // shell, the portalled content re-applies [data-gm] so the mobile theme tokens still resolve.
@@ -293,6 +405,8 @@ export function StatusLegend({ tables = [], states, className, variant = "card" 
 
   const onOpenChange = (open: boolean) => {
     if (open) setInMobileShell(Boolean(triggerRef.current?.closest("[data-gm]")))
+    // Mở lại luôn về trang Ký hiệu.
+    if (open) setPage("symbols")
     setPopoverOpen(open)
   }
 
@@ -494,6 +608,9 @@ export function StatusLegend({ tables = [], states, className, variant = "card" 
           showSpareSection={false}
           showReceptionNote
           onClose={closeAndReturnFocus}
+          page={page}
+          onPage={setPage}
+          showGestures
         />
       </PopoverContent>
     </Popover>
