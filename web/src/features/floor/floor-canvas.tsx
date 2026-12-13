@@ -84,6 +84,8 @@ import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
 import { moveHighlightPlan, shouldDropStalePointers } from "./table-drag"
+import { nextOverId, placeDragLabel, DRAG_TARGET_GRACE_MS } from "./drag-overlay"
+import { DROP_VOCAB, type DropPreview, type DropTone } from "./drop-preview"
 import { DOUBLE_TAP_MS, resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
 
@@ -189,6 +191,11 @@ export interface TableDragHandlers {
   canStart: (tableId: number) => boolean
   /** Thả `fromTableId` lên `toTableId` (khác bàn đang kéo). */
   onDrop: (fromTableId: number, toTableId: number) => void
+  /**
+   * 14/12/2026: nhãn + màu khi kéo — đúng việc `onDrop` sẽ làm. `overTableId` null = chưa ở trên bàn nào.
+   * `hideNames`: sơ đồ đang ẩn tên khách thì nhãn cũng không có tên.
+   */
+  previewDrop: (fromTableId: number, overTableId: number | null, hideNames: boolean) => DropPreview
   /** 13/12/2026: thả vào chỗ trống trên sơ đồ (không trúng bàn nào). */
   onDropOutside?: (fromTableId: number) => void
   /**
@@ -463,9 +470,17 @@ export function FloorCanvas(props: FloorCanvasProps) {
   /** Nhấn giữ đang chờ đủ thời gian để thành kéo bàn. */
   const dragHold = useRef<{ pointerId: number; fromId: number; timer: number } | null>(null)
   /** Đang kéo một bàn: thả lên `overId` thì Đổi bàn. */
-  const dragActive = useRef<{ pointerId: number; fromId: number; overId: number | null; overCancel?: boolean } | null>(
-    null,
-  )
+  const dragActive = useRef<{
+    pointerId: number
+    fromId: number
+    overId: number | null
+    overCancel?: boolean
+    /** 14/12/2026: bàn đích vừa rời còn giữ `DRAG_TARGET_GRACE_MS` (xem `nextOverId`). */
+    grace: { id: number | null; leftAt: number | null }
+  } | null>(null)
+  const graceTimer = useRef<number | null>(null)
+  const dragLabelRef = useRef<HTMLDivElement>(null)
+  const [dragLabelSize, setDragLabelSize] = useState({ w: 180, h: 32 })
   const lastClient = useRef<{ x: number; y: number } | null>(null)
   const [dragUi, setDragUi] = useState<{
     fromId: number
@@ -474,8 +489,15 @@ export function FloorCanvas(props: FloorCanvasProps) {
     overCancel?: boolean
     x: number
     y: number
+    view: { sx: number; sy: number; w: number; h: number }
   } | null>(null)
   const cancelInfo = dragUi && tableDrag?.cancelZone ? tableDrag.cancelZone(dragUi.fromId) : null
+  // 14/12/2026: nhãn + màu khi kéo, từ đúng quyết định lúc thả (vùng huỷ giữ lời nhắc riêng).
+  const dragPreview: DropPreview | null = !dragUi
+    ? null
+    : dragUi.overCancel
+      ? { tone: cancelInfo?.armed ? "cancel" : "blocked", text: cancelInfo?.hint ?? "Thả để huỷ" }
+      : (tableDrag?.previewDrop(dragUi.fromId, dragUi.overId, hideGuestNames) ?? null)
   useEffect(
     () => () => {
       if (dragHold.current) clearTimeout(dragHold.current.timer)
@@ -770,9 +792,14 @@ export function FloorCanvas(props: FloorCanvasProps) {
   /** Toạ độ trong khung cuộn của canvas, cho nhãn kéo (absolute) bám đúng ngón tay. */
   const overlayPoint = (clientX: number, clientY: number) => {
     const el = wrapRef.current
-    if (!el) return { x: 0, y: 0 }
+    if (!el) return { x: 0, y: 0, view: { sx: 0, sy: 0, w: 0, h: 0 } }
     const rect = el.getBoundingClientRect()
-    return { x: clientX - rect.left + el.scrollLeft, y: clientY - rect.top + el.scrollTop }
+    return {
+      x: clientX - rect.left + el.scrollLeft,
+      y: clientY - rect.top + el.scrollTop,
+      // 14/12/2026: phần khung đang thấy, để nhãn kéo nằm trọn trong đó (`placeDragLabel`).
+      view: { sx: el.scrollLeft, sy: el.scrollTop, w: el.clientWidth, h: el.clientHeight },
+    }
   }
 
   const cancelDragHold = () => {
@@ -782,6 +809,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   }
 
   const endTableDrag = () => {
+    clearGraceTimer()
     cancelDragHold()
     if (!dragActive.current) return
     dragActive.current = null
@@ -809,7 +837,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
     cancelDragHold()
     entry.dragged = true
     if (gesture.current) gesture.current.dragging = false
-    dragActive.current = { pointerId, fromId, overId: null }
+    dragActive.current = { pointerId, fromId, overId: null, grace: { id: null, leftAt: null } }
     capturePointer(pointerId)
     navigator.vibrate?.(12)
     const at = lastClient.current ?? { x: entry.x, y: entry.y }
@@ -868,6 +896,37 @@ export function FloorCanvas(props: FloorCanvasProps) {
     }
   }
 
+  const clearGraceTimer = () => {
+    if (graceTimer.current === null) return
+    window.clearTimeout(graceTimer.current)
+    graceTimer.current = null
+  }
+
+  /**
+   * 14/12/2026: bàn đích của lượt kéo. Lướt qua khe giữa hai bàn thì giữ bàn cũ `DRAG_TARGET_GRACE_MS`
+   * (nhãn không giật); hết hạn mà ngón tay vẫn đứng trong khe thì tự về "chưa chọn bàn".
+   */
+  const trackDragTarget = (
+    drag: NonNullable<typeof dragActive.current>,
+    hovered: number | null,
+    overCancel: boolean,
+    now: number,
+  ) => {
+    const target = hovered !== null && hovered !== drag.fromId ? hovered : null
+    drag.grace = overCancel ? { id: null, leftAt: null } : nextOverId(drag.grace, target, now)
+    drag.overId = drag.grace.id
+    clearGraceTimer()
+    if (drag.grace.leftAt === null) return
+    graceTimer.current = window.setTimeout(() => {
+      graceTimer.current = null
+      const current = dragActive.current
+      if (current !== drag) return
+      current.grace = nextOverId(current.grace, null, now + DRAG_TARGET_GRACE_MS)
+      current.overId = current.grace.id
+      setDragUi((ui) => (ui ? { ...ui, overId: current.overId } : ui))
+    }, DRAG_TARGET_GRACE_MS)
+  }
+
   const onPointerMove = (e: React.PointerEvent) => {
     const entry = pointers.current.get(e.pointerId)
     if (!entry || !gesture.current) return
@@ -877,7 +936,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
       // Vùng huỷ nằm đè lên sơ đồ: trong khung thì không tính là đang trỏ vào bàn nào.
       const overCancel = cancelZoneAtClient(e.clientX, e.clientY)
       const hovered = overCancel ? null : tableAtClient(e.clientX, e.clientY)
-      drag.overId = hovered !== null && hovered !== drag.fromId ? hovered : null
+      trackDragTarget(drag, overCancel ? null : hovered, overCancel, e.timeStamp)
       drag.overCancel = overCancel
       setDragUi({ fromId: drag.fromId, overId: drag.overId, overCancel, ...overlayPoint(e.clientX, e.clientY) })
       return
@@ -906,9 +965,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
       if (e.pointerType === "mouse" && hold && hold.pointerId === e.pointerId && pts.length === 1) {
         beginTableDrag(e.pointerId, hold.fromId)
         const hovered = tableAtClient(e.clientX, e.clientY)
-        const overId = hovered !== null && hovered !== hold.fromId ? hovered : null
-        if (dragActive.current) dragActive.current.overId = overId
-        setDragUi({ fromId: hold.fromId, overId, ...overlayPoint(e.clientX, e.clientY) })
+        if (dragActive.current) trackDragTarget(dragActive.current, hovered, false, e.timeStamp)
+        setDragUi({ fromId: hold.fromId, overId: dragActive.current?.overId ?? null, ...overlayPoint(e.clientX, e.clientY) })
         return
       }
       // Di tay trước khi giữ đủ lâu: đây là cuộn/di sơ đồ, không phải kéo bàn.
@@ -952,12 +1010,15 @@ export function FloorCanvas(props: FloorCanvasProps) {
     if (drag && drag.pointerId === e.pointerId) {
       const overCancel = cancelZoneAtClient(e.clientX, e.clientY)
       const hovered = overCancel ? null : tableAtClient(e.clientX, e.clientY)
-      const overId = hovered !== null && hovered !== drag.fromId ? hovered : null
+      // Thả trong khe ngay sau khi rời bàn: thả lên bàn mà nhãn vừa báo (nhãn không nói khác việc sẽ làm).
+      trackDragTarget(drag, hovered, overCancel, e.timeStamp)
+      const overId = drag.overId
       endTableDrag()
       suppressNextClick.current = true
       if (overCancel) tableDrag?.onDropCancel?.(drag.fromId)
       else if (overId !== null) tableDrag?.onDrop(drag.fromId, overId)
-      else if (hovered === null && insideCanvas(e.clientX, e.clientY)) tableDrag?.onDropOutside?.(drag.fromId)
+      else if (hovered === null && overId === null && insideCanvas(e.clientX, e.clientY))
+        tableDrag?.onDropOutside?.(drag.fromId)
     } else if (dragHold.current?.pointerId === e.pointerId) {
       cancelDragHold()
     }
@@ -1484,23 +1545,21 @@ export function FloorCanvas(props: FloorCanvasProps) {
               fromIds={states?.get(dragUi.fromId)?.claim?.tableIds ?? [dragUi.fromId]}
               overIds={dragUi.overId === null ? [] : (tableGroupMap.get(dragUi.overId)?.tableIds ?? [dragUi.overId])}
               tableById={tableById}
+              tone={dragPreview?.tone ?? "idle"}
             />
           ) : null}
         </g>
       </svg>
 
-      {dragUi ? (
-        <div
-          className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-[calc(100%+18px)] rounded-full bg-primary px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-primary-foreground shadow-lg"
-          style={{ left: dragUi.x, top: dragUi.y }}
-          role="status"
-          aria-live="polite"
-          data-testid="table-drag-label"
-        >
-          {dragUi.overCancel
-            ? (cancelInfo?.hint ?? "Thả để huỷ")
-            : tableDragLabel(dragUi, states, tableById, tableGroupMap)}
-        </div>
+      {dragUi && dragPreview ? (
+        <DragLabel
+          preview={dragPreview}
+          at={{ x: dragUi.x, y: dragUi.y }}
+          view={dragUi.view}
+          labelRef={dragLabelRef}
+          size={dragLabelSize}
+          onSize={setDragLabelSize}
+        />
       ) : null}
 
       {/* Danh sách khách quầy bar: lớp HTML phủ NGOÀI SVG (Safari vẽ sai HTML trong foreignObject). */}
@@ -1598,62 +1657,91 @@ export function FloorCanvas(props: FloorCanvasProps) {
 
 /* ---------------- kéo bàn (12/12/2026) ---------------- */
 
-function tableCode(t: TableView | undefined): string {
-  if (!t) return "?"
-  return t.kind === "BAR_SEAT" && t.seqNo != null ? `Bar ${t.seqNo}` : t.code
-}
 
-export function tableDragLabel(
-  drag: { fromId: number; overId: number | null },
-  states: ReadonlyMap<number, FloorTableState> | undefined,
-  tableById: ReadonlyMap<number, TableView>,
-  tableGroupMap: ReadonlyMap<number, FloorGroup>,
-): string {
-  const fromIds = states?.get(drag.fromId)?.claim?.tableIds ?? [drag.fromId]
-  const from = fromIds.map((id) => tableCode(tableById.get(id))).join(" + ")
-  if (drag.overId === null) {
-    const group = tableGroupMap.get(drag.fromId)
-    const idleGroup =
-      !states?.get(drag.fromId)?.claim &&
-      group?.version !== undefined &&
-      group.tableIds.length > 1 &&
-      !group.tableIds.some((id) => states?.get(id)?.claim)
-    return idleGroup ? `Thả ra chỗ trống để tách ${from}` : `Kéo ${from} sang bàn khác`
-  }
-  const overIds = tableGroupMap.get(drag.overId)?.tableIds ?? [drag.overId]
-  return `${from} → ${overIds.map((id) => tableCode(tableById.get(id))).join(" + ")}`
+/**
+ * 14/12/2026 — nhãn kéo: động từ + biểu tượng + màu theo việc sẽ làm, một dòng, luôn trong khung và
+ * không bị ngón tay che (`placeDragLabel`).
+ */
+function DragLabel({
+  preview,
+  at,
+  view,
+  labelRef,
+  size,
+  onSize,
+}: {
+  preview: DropPreview
+  at: { x: number; y: number }
+  view: { sx: number; sy: number; w: number; h: number }
+  labelRef: React.RefObject<HTMLDivElement | null>
+  size: { w: number; h: number }
+  onSize: (size: { w: number; h: number }) => void
+}) {
+  useLayoutEffect(() => {
+    const el = labelRef.current
+    if (!el) return
+    const w = el.offsetWidth
+    const h = el.offsetHeight
+    if (w !== size.w || h !== size.h) onSize({ w, h })
+  })
+  const place = placeDragLabel({ x: at.x - view.sx, y: at.y - view.sy }, size, { w: view.w, h: view.h })
+  const vocab = preview.tone === "idle" ? null : DROP_VOCAB[preview.tone]
+  const Icon = vocab?.icon
+  return (
+    <div
+      ref={labelRef}
+      className="pointer-events-none absolute z-30 flex max-w-[calc(100%-16px)] items-center gap-1.5 overflow-hidden rounded-full px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-white shadow-lg"
+      style={{
+        left: place.left + view.sx,
+        top: place.top + view.sy,
+        background: vocab?.colorVar ?? "var(--primary)",
+      }}
+      role="status"
+      aria-live="polite"
+      data-testid="table-drag-label"
+      data-drop-tone={preview.tone}
+    >
+      {Icon ? <Icon className="size-4 shrink-0" aria-hidden /> : null}
+      <span className="truncate">{preview.text}</span>
+    </div>
+  )
 }
 
 function TableDragHighlight({
   fromIds,
   overIds,
   tableById,
+  tone,
 }: {
   fromIds: number[]
   overIds: number[]
   tableById: ReadonlyMap<number, TableView>
+  tone: DropTone
 }) {
-  const box = (id: number, tone: "from" | "over") => {
+  const overColor = tone === "idle" ? "var(--primary)" : DROP_VOCAB[tone].colorVar
+  const blocked = tone === "blocked" || tone === "idle"
+  const box = (id: number, part: "from" | "over") => {
     const t = tableById.get(id)
     if (!t) return null
-    const pad = tone === "over" ? 4 : 2.5
+    const pad = part === "over" ? 4 : 2.5
     const w = (t.w || 20) + pad * 2
     const h = (t.h || 20) + pad * 2
     return (
       <rect
-        key={`${tone}-${id}`}
-        data-drag-tone={tone}
+        key={`${part}-${id}`}
+        data-drag-tone={part}
         data-table-id={id}
         x={t.x - w / 2}
         y={t.y - h / 2}
         width={w}
         height={h}
         rx={t.kind === "BAR_SEAT" ? w / 2 : 6}
-        fill={tone === "over" ? "var(--primary)" : "none"}
-        fillOpacity={tone === "over" ? 0.14 : 0}
-        stroke={tone === "over" ? "var(--primary)" : "var(--st-late, #d97706)"}
-        strokeWidth={tone === "over" ? 2.4 : 1.8}
-        strokeDasharray={tone === "from" ? "4 3" : undefined}
+        fill={part === "over" && !blocked ? overColor : "none"}
+        fillOpacity={part === "over" && !blocked ? 0.18 : 0}
+        stroke={part === "over" ? overColor : "var(--st-late, #d97706)"}
+        strokeWidth={part === "over" ? 2.4 : 1.8}
+        strokeDasharray={part === "from" || (part === "over" && blocked) ? "4 3" : undefined}
+        data-drop-tone={part === "over" ? tone : undefined}
       />
     )
   }

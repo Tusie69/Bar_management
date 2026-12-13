@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 vi.mock("@/services", () => ({ api: { mode: "mock" }, clock: { now: () => new Date("2026-12-12T12:00:00Z") } }))
 import type { ClaimView } from "@/domain/models"
-import { tableDragLabel } from "./floor-canvas"
 import {
   canDragTable,
   dragSourceKey,
@@ -115,20 +114,6 @@ describe("12/12/2026 — giữ bàn rồi kéo sang bàn khác", () => {
     expect(planTableDrop(model(), 5, 5)).toEqual({ kind: "none" })
   })
 
-  it("nhãn nổi khi kéo cho biết đang kéo bàn nào sang đâu", () => {
-    const tables = new Map([
-      [4, { id: 4, code: "B4", kind: "TABLE" }],
-      [19, { id: 19, code: "19", kind: "BAR_SEAT", seqNo: 19 }],
-      [20, { id: 20, code: "20", kind: "BAR_SEAT", seqNo: 20 }],
-    ]) as never
-    const m = model()
-    const groups = new Map([
-      [19, { id: 1, symbolNo: 1, tableIds: [19, 20] }],
-      [20, { id: 1, symbolNo: 1, tableIds: [19, 20] }],
-    ]) as never
-    expect(tableDragLabel({ fromId: 4, overId: null }, m.states, tables, groups)).toBe("Kéo B4 sang bàn khác")
-    expect(tableDragLabel({ fromId: 4, overId: 20 }, m.states, tables, groups)).toBe("B4 → Bar 19 + Bar 20")
-  })
 })
 
 describe("shouldDropStalePointers (lỗi kéo được 2 bàn rồi thôi)", () => {
@@ -251,20 +236,6 @@ describe("13/12/2026 — kéo bàn của cụm trống ra chỗ trống để t�
     expect(planDropOutside(busy, 19)).toEqual({ kind: "none" })
   })
 
-  it("nhãn nổi nói thả ra chỗ trống để tách", () => {
-    const tables = new Map([
-      [19, { id: 19, code: "19", kind: "BAR_SEAT", seqNo: 19 }],
-      [20, { id: 20, code: "20", kind: "BAR_SEAT", seqNo: 20 }],
-    ]) as never
-    const g = { id: 1, symbolNo: 1, version: 4, tableIds: [19, 20] }
-    const groups = new Map([
-      [19, g],
-      [20, g],
-    ]) as never
-    expect(tableDragLabel({ fromId: 20, overId: null }, model().states, tables, groups)).toBe(
-      "Thả ra chỗ trống để tách Bar 20",
-    )
-  })
 })
 
 describe("13/12/2026 — dữ liệu đổi giữa lúc nhấn giữ và lúc thả", () => {

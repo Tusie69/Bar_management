@@ -204,6 +204,7 @@ export function FloorPage() {
     ? {
         canStart: quick.canStart,
         onDrop: quick.onDrop,
+        previewDrop: quick.previewDrop,
         onDropOutside: quick.onDropOutside,
         // 13/12/2026: vùng kéo-để-huỷ trên khung danh sách khách quầy bar.
         cancelZone: quick.cancelZone,
