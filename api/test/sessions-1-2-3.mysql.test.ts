@@ -26,6 +26,8 @@ import {
 } from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
 import { getFloorProjection } from '../src/modules/tables/floor-projection.repository.js'
+import type { SessionNo } from '../src/modules/tables/table-occupancy.js'
+import { closeVisit } from '../src/modules/visits/visit.repository.js'
 import { actor, businessDate, clearFixture, initializeFixture, resetFixture, tableId } from './support/integration-fixture.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
@@ -35,7 +37,7 @@ const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test
 const now = new Date(`${businessDate}T19:00:00+07:00`)
 const deviceActor: AuthenticatedActor = { ...actor, authSessionId: 25_201 }
 
-async function book(sessionNo: 1 | 2 | 3, guestName: string, at = '21:00') {
+async function book(sessionNo: SessionNo, guestName: string, at = '21:00') {
   return createAndAssignBooking(
     deviceActor,
     {
@@ -112,6 +114,26 @@ mysqlDescribe('phiên 1/2/3 trên một bàn', () => {
     expect(await openSessionNumbers()).toEqual([1, 2, 3])
     const { sessions } = await sessionsOfTable()
     expect(sessions.map((item) => item.sessionNo)).toEqual([1, 2, 3])
+  })
+
+  it('14/12/2026: năm phiên cùng tồn tại trên một bàn; database không nhận phiên 6', async () => {
+    await book(1, 'Phien mot', '19:30')
+    await book(2, 'Phien hai', '20:30')
+    await book(3, 'Phien ba', '21:30')
+    await book(4, 'Phien bon', '22:30')
+    const fifth = await book(5, 'Phien nam', '23:30')
+
+    expect(await openSessionNumbers()).toEqual([1, 2, 3, 4, 5])
+    const { sessions } = await sessionsOfTable()
+    expect(sessions.map((item) => item.sessionNo)).toEqual([1, 2, 3, 4, 5])
+    expect(fifth.sessionNo).toBe(5)
+
+    await expect(databasePool.execute('UPDATE reservations SET session_no = 6 WHERE id = ?', [fifth.id]))
+      .rejects.toMatchObject({ code: 'ER_CHECK_CONSTRAINT_VIOLATED' })
+    await expect(databasePool.execute(
+      'UPDATE table_allocations SET session_no = 6 WHERE venue_id = ? AND table_id = ? AND session_no = 5',
+      [actor.venueId, tableId],
+    )).rejects.toMatchObject({ code: 'ER_CHECK_CONSTRAINT_VIOLATED' })
   })
 
   it('hai booking CÙNG số phiên trên một bàn vẫn bị chặn', async () => {
@@ -194,10 +216,18 @@ mysqlDescribe('phiên 1/2/3 trên một bàn', () => {
     expect(await openSessionNumbers()).toEqual([1, 2])
   })
 
-  it('walk-in bao ban khi ca ba phien da co khach dat', async () => {
+  it('walk-in chi bao ban khi ca 5 phien da co khach dat (14/12/2026)', async () => {
     await book(1, 'Khach mot', '19:30')
-    await book(2, 'Khach hai', '21:30')
-    await book(3, 'Khach ba', '22:30')
+    await book(2, 'Khach hai', '20:30')
+    await book(3, 'Khach ba', '21:30')
+    await book(4, 'Khach bon', '22:30')
+    // Con phien 5: walk-in van vao duoc.
+    const seated = await createWalkIn(deviceActor, {
+      guestName: 'Khach le', partySize: 2, businessDate, tableIds: [tableId],
+    })
+    expect(await openSessionNumbers()).toEqual([1, 2, 3, 4, 5])
+    await closeVisit(actor, { visitId: seated.visitId, expectedVersion: 1, mode: 'MANUAL', reason: 'GUEST_LEFT' })
+    await book(5, 'Khach nam', '23:30')
 
     await expect(createWalkIn(deviceActor, {
       guestName: 'Khach walk-in', partySize: 2, businessDate, tableIds: [tableId],
@@ -214,10 +244,9 @@ mysqlDescribe('phiên 1/2/3 trên một bàn', () => {
     expect(line).toContain('Khach muon')
     expect(line.indexOf('Khach som')).toBeLessThan(line.indexOf('Khach muon'))
     expect(line).toContain(' / ')
-    // a Hưng chốt 05/12/2026: in ký hiệu cho cả phiên 1, đúng chú giải "1️⃣ bàn đặt phiên 1".
+    // Feedback 14/12/2026: chỉ phiên 2 trở đi mới có ký hiệu; phiên 1 để trống.
     expect(line).toContain('2️⃣')
-    expect(line).toContain('1️⃣')
-    expect(line.indexOf('1️⃣')).toBeLessThan(line.indexOf(' / '))
+    expect(line).not.toContain('1️⃣')
     expect(line.indexOf('2️⃣')).toBeGreaterThan(line.indexOf(' / '))
   })
 })

@@ -29,6 +29,12 @@ import {
   type GuestCountValues,
 } from '../reception/guest-count.repository.js'
 import { layoutGroupOnDate } from '../tables/layout-day.js'
+import { isSessionNo, SESSION_NUMBERS, type SessionNo } from '../tables/table-occupancy.js'
+
+/** Ký hiệu phiên trong form text. Phiên 1 để trống (feedback 14/12/2026); bàn có tối đa 5 phiên. */
+const SESSION_SYMBOL: Record<SessionNo, string> = { 1: '', 2: '2️⃣', 3: '3️⃣', 4: '4️⃣', 5: '5️⃣' }
+const SESSION_LEGEND = SESSION_NUMBERS.filter((sessionNo) => SESSION_SYMBOL[sessionNo])
+  .map((sessionNo) => `${SESSION_SYMBOL[sessionNo]} bàn đặt phiên ${sessionNo}`)
 
 interface ExportRow extends RowDataPacket {
   id: number
@@ -92,10 +98,10 @@ export interface BookingExportMetadata {
   /**
    * Phiên 1/2/3 của bàn (feedback 04/12/2026 — trước đây gọi là "lượt").
    *
-   * a Hưng chốt 05/12/2026: in ký hiệu cho CẢ phiên 1 (1️⃣), đúng như chú giải "1️⃣ bàn đặt
-   * phiên 1". `null` chỉ còn cho dữ liệu không mang số phiên.
+   * Feedback 14/12/2026: form text chỉ in ký hiệu từ phiên 2 (2️⃣ … 5️⃣). Phiên 1 là trường hợp
+   * thường gặp nên để trống cho đỡ rối. `null` chỉ còn cho dữ liệu không mang số phiên.
    */
-  round: 1 | 2 | 3 | null
+  round: SessionNo | null
 }
 
 /**
@@ -185,6 +191,11 @@ export interface DailyBookingTextInput {
   zoneNames?: Record<string, string>
   /** Tên cơ sở trên dòng tiêu đề; không có thì "21Gam" như cũ. */
   venueName?: string
+  /**
+   * Mốc chia K sớm / K sau, "HH:MM" (`venue_settings.guest_count_split`; biên bản họp anh Bằng
+   * 14/12/2026: MID9 22:30). Không có thì 21:30 như cơ sở 1.
+   */
+  guestCountSplit?: string
 }
 
 export interface ExportGuestCount {
@@ -428,9 +439,7 @@ function icons(item: DailyBookingTextItem): string {
     item.metadata.birthday ? '🎂' : '',
     item.metadata.eventGuest ? '📝' : '',
     item.status === 'CHECKED_IN' ? '✅' : '',
-    item.metadata.round === 1 ? '1️⃣' : '',
-    item.metadata.round === 2 ? '2️⃣' : '',
-    item.metadata.round === 3 ? '3️⃣' : '',
+    item.metadata.round === null ? '' : SESSION_SYMBOL[item.metadata.round],
   ].filter(Boolean)
   return values.length ? ` ${values.join(' ')}` : ''
 }
@@ -564,8 +573,8 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   const count = input.guestCount
   const live = input.liveCounts
   const statistics = [
-    `Khách vào trước 21:30: ${count.arrivedBefore}`,
-    `Khách vào sau 21:30: ${count.arrivedAfter}`,
+    `Khách vào trước ${input.guestCountSplit ?? '21:30'}: ${count.arrivedBefore}`,
+    `Khách vào sau ${input.guestCountSplit ?? '21:30'}: ${count.arrivedAfter}`,
     `Tổng bàn đặt/ Tổng khách đặt: ${count.bookedTables}/${count.bookedGuests}`,
     `Tổng bàn Walk-in: ${live.walkInTables}`,
     `Tổng bàn Đã đặt: ${live.bookedTables}`,
@@ -574,7 +583,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     `Bàn khách chưa từng đặt bàn N: ${count.newGuests}`,
     `Tổng khách đã đến: ${count.arrivedTotal}`,
   ].join('\n')
-  const legend = ['⭐️Sếp đặt', '💎Khách cổ đông', 'O Khách từng đặt bàn', 'N Khách chưa từng đặt', '📌Chỉ định', '🎂Sinh nhật', '📝Khách sự kiện', '✅bàn đã tới', '1️⃣ bàn đặt phiên 1', '2️⃣ bàn đặt phiên 2', '3️⃣ bàn đặt phiên 3'].join('\n')
+  const legend = ['⭐️Sếp đặt', '💎Khách cổ đông', 'O Khách từng đặt bàn', 'N Khách chưa từng đặt', '📌Chỉ định', '🎂Sinh nhật', '📝Khách sự kiện', '✅bàn đã tới', ...SESSION_LEGEND].join('\n')
   sections.push('_____\nBàn Out:\n\nBàn Huỷ:', title, statistics, legend)
   return `${sections.join('\n\n')}\n`
 }
@@ -741,8 +750,8 @@ function normalizeBookings(rows: ExportRow[], keys: PhoneKeyRing | null): DailyB
             : row.customer_classification === 'NEW' ? false : null,
           designated: Number(row.is_designated) !== 0,
           birthday: Number(row.is_birthday) !== 0,
-          // a Hưng chốt 05/12/2026: phiên 1 cũng in 1️⃣ (trước đây bỏ qua).
-          round: Number(row.session_no) === 1 ? 1 : Number(row.session_no) === 2 ? 2 : Number(row.session_no) === 3 ? 3 : null,
+          // Phiên 1 vẫn mang số 1 ở đây; chỉ phần in (icons) bỏ ký hiệu 1️⃣ (feedback 14/12/2026).
+          round: isSessionNo(Number(row.session_no)) ? Number(row.session_no) as SessionNo : null,
         },
       }
       items.set(item.id, item)
@@ -798,14 +807,19 @@ function exportGuestCount(record: GuestCountValues): ExportGuestCount {
 async function loadZoneSettings(
   connection: PoolConnection,
   actor: AuthenticatedActor,
-): Promise<Pick<DailyBookingTextInput, 'zoneOrder' | 'zoneNames' | 'venueName'>> {
-  const [settings] = await connection.execute<(RowDataPacket & { value: unknown })[]>(
-    "SELECT `value` FROM venue_settings WHERE organization_id = ? AND venue_id = ? AND `key` = 'export_zone_order'",
+): Promise<Pick<DailyBookingTextInput, 'zoneOrder' | 'zoneNames' | 'venueName' | 'guestCountSplit'>> {
+  const [settings] = await connection.execute<(RowDataPacket & { key: string; value: unknown })[]>(
+    "SELECT `key`, `value` FROM venue_settings WHERE organization_id = ? AND venue_id = ? AND `key` IN ('export_zone_order', 'guest_count_split')",
     [actor.organizationId, actor.venueId],
   )
-  const raw = settings[0]?.value
+  const valueOf = (key: string): unknown => settings.find((row) => row.key === key)?.value
+  // Cột JSON: tuỳ driver, chuỗi "22:30" về dạng 22:30 hoặc "22:30" (còn ngoặc kép): nhận cả hai.
+  const splitRaw = valueOf('guest_count_split')
+  const split = typeof splitRaw === 'string' ? splitRaw.replace(/^"|"$/g, '') : undefined
+  const guestCountSplit = split && /^([01]\d|2[0-3]):[0-5]\d$/.test(split) ? { guestCountSplit: split } : {}
+  const raw = valueOf('export_zone_order')
   const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw
-  if (!Array.isArray(parsed) || !parsed.every((zone): zone is string => typeof zone === 'string')) return {}
+  if (!Array.isArray(parsed) || !parsed.every((zone): zone is string => typeof zone === 'string')) return guestCountSplit
   const [zones] = await connection.execute<(RowDataPacket & { code: string; name: string })[]>(
     'SELECT code, name FROM zones WHERE organization_id = ? AND venue_id = ?',
     [actor.organizationId, actor.venueId],
@@ -818,6 +832,7 @@ async function loadZoneSettings(
     zoneOrder: parsed,
     zoneNames: Object.fromEntries(zones.map((zone) => [zone.code.toUpperCase(), zone.name])),
     ...(venues[0] ? { venueName: venues[0].name } : {}),
+    ...guestCountSplit,
   }
 }
 

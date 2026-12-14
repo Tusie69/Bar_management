@@ -69,6 +69,7 @@ mysqlDescribe('provisionVenue — dữ liệu nền cơ sở mới (DB _test)', 
     expect(Object.fromEntries(settings.map((row) => [row.key, row.value]))).toEqual({
       booking_window: { start: '19:30', end: '23:30' },
       export_zone_order: ['V', 'D', 'BAR', 'E', 'G'],
+      guest_count_split: '22:30',
       quick_times: ['21:00', '21:30', '22:00', '22:30'],
     })
     const [venue] = await databasePool.execute<RowDataPacket[]>(

@@ -10,7 +10,9 @@ import {
   lockAndValidateSameKindTables,
   lockAndValidateSameZoneTables,
 } from '../tables/table-group.repository.js'
-import { lockOccupancyConflicts } from '../tables/table-occupancy.js'
+import {
+  lockOccupancyConflicts, pickSeatedSession, seatedSessionBusyMessage, toSessionNo, type SessionNo,
+} from '../tables/table-occupancy.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
 import { recordTableTurn } from './table-turn.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
@@ -60,6 +62,12 @@ interface AllocationRow extends RowDataPacket {
   table_code: string
   business_date: Date | string
   group_id?: number | null
+  session_no?: number
+}
+
+/** Phiên khách đang mang: mọi bàn của một khách cùng một số phiên. */
+function seatedSessionOf(allocations: AllocationRow[]): SessionNo {
+  return toSessionNo(allocations[0]?.session_no)
 }
 
 interface ClosedVisitRow extends RowDataPacket {
@@ -398,7 +406,7 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
     }
 
     const [currentAllocations] = await connection.execute<AllocationRow[]>(
-      `SELECT a.id, a.table_id, dt.code AS table_code, a.business_date, a.group_id
+      `SELECT a.id, a.table_id, dt.code AS table_code, a.business_date, a.group_id, a.session_no
        FROM table_allocations AS a
        JOIN dining_tables AS dt ON dt.venue_id = a.venue_id AND dt.id = a.table_id
        WHERE a.organization_id = ? AND a.venue_id = ? AND a.visit_id = ?
@@ -442,7 +450,9 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
     const conflicts = await lockOccupancyConflicts(
       connection, actor, 'USAGE', targetTableIds, visitBusinessDate, allocationIds,
     )
-    if (conflicts.length) throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một hoặc nhiều bàn mới đang được giữ hoặc sử dụng.')
+    // 14/12/2026: như walk-in — booking phiên khác ở lại bàn mới; khách giữ phiên của mình nếu còn trống.
+    const sessionNo = pickSeatedSession(conflicts, seatedSessionOf(currentAllocations))
+    if (sessionNo === null) throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', seatedSessionBusyMessage(conflicts))
 
     const [releaseResult] = await connection.execute<ResultSetHeader>(
       `UPDATE table_allocations SET released_at = UTC_TIMESTAMP(3), released_by_user_id = ?, release_reason = 'MOVED'
@@ -465,9 +475,11 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
     for (const tableId of targetTableIds) {
       const [allocationResult] = await connection.execute<ResultSetHeader>(
         `INSERT INTO table_allocations
-          (organization_id, venue_id, table_id, kind, visit_id, group_id, starts_at, business_date, created_by_user_id)
-         VALUES (?, ?, ?, 'USAGE', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
-        [actor.organizationId, actor.venueId, tableId, input.visitId, targetGroupId, visitBusinessDate, actor.userId],
+          (organization_id, venue_id, table_id, kind, session_no, visit_id, group_id, starts_at, business_date,
+           created_by_user_id)
+         VALUES (?, ?, ?, 'USAGE', ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+        [actor.organizationId, actor.venueId, tableId, sessionNo, input.visitId, targetGroupId, visitBusinessDate,
+          actor.userId],
       )
       newAllocationIds.push(allocationResult.insertId)
     }
@@ -503,6 +515,7 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
           previousTableIds: currentTableIds,
           newAllocationIds,
           newTableIds: targetTableIds,
+          sessionNo,
         }]),
         input.note ?? null,
         actor.authSessionId ? 1 : 0,
@@ -547,7 +560,7 @@ export async function mergeVisitTables(
     if (visit.version !== input.expectedVersion) throw new AppError(409, 'VERSION_CONFLICT', 'Lượt khách vừa được thay đổi.')
     const tables = await lockAndValidateSameZoneTables(connection, actor, requested)
     const [allocations] = await connection.execute<(AllocationRow & { group_id: number | null })[]>(
-      `SELECT a.id, a.table_id, dt.code AS table_code, a.business_date, a.group_id
+      `SELECT a.id, a.table_id, dt.code AS table_code, a.business_date, a.group_id, a.session_no
        FROM table_allocations a JOIN dining_tables dt ON dt.venue_id = a.venue_id AND dt.id = a.table_id
        WHERE a.organization_id = ? AND a.venue_id = ? AND a.visit_id = ?
          AND a.kind = 'USAGE' AND a.released_at IS NULL ORDER BY a.table_id FOR UPDATE`,
@@ -563,10 +576,21 @@ export async function mergeVisitTables(
       tables: tables.map((table) => ({ code: table.code, capacity: Number(table.capacity) })),
       confirmed: input.capacityOverrideConfirmed,
     })
+    // 14/12/2026: như walk-in — booking phiên khác ở lại bàn ghép thêm. Một khách chỉ mang MỘT số phiên, nên
+    // phiên được chọn phải trống trên mọi bàn (bàn đang ngồi và bàn thêm), không tính chỗ của chính khách này.
     const conflicts = await lockOccupancyConflicts(
-      connection, actor, 'USAGE', additions, dateOnly(visit.business_date),
+      connection, actor, 'USAGE', requested, dateOnly(visit.business_date),
+      allocations.map((row) => Number(row.id)),
     )
-    if (conflicts.length) throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một bàn được chọn đang thuộc nhóm khách khác.')
+    const currentSession = seatedSessionOf(allocations)
+    const sessionNo = pickSeatedSession(conflicts, currentSession)
+    if (sessionNo === null) throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', seatedSessionBusyMessage(conflicts))
+    if (sessionNo !== currentSession) {
+      await connection.execute(
+        `UPDATE table_allocations SET session_no = ? WHERE venue_id = ? AND id IN (${allocations.map(() => '?').join(',')})`,
+        [sessionNo, actor.venueId, ...allocations.map((row) => Number(row.id))],
+      )
+    }
     const groupIds = [...new Set(allocations.map((row) => row.group_id).filter((id): id is number => id !== null))]
     if (groupIds.length > 1) throw new AppError(409, 'GROUP_STATE_INCONSISTENT', 'Visit đang có nhiều group identity.')
     let group: { id: number; symbolNo: number }
@@ -587,9 +611,11 @@ export async function mergeVisitTables(
     for (const tableId of additions) {
       await connection.execute(
         `INSERT INTO table_allocations
-          (organization_id, venue_id, table_id, kind, visit_id, group_id, starts_at, business_date, created_by_user_id)
-         VALUES (?, ?, ?, 'USAGE', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
-        [actor.organizationId, actor.venueId, tableId, input.visitId, group.id, dateOnly(visit.business_date), actor.userId],
+          (organization_id, venue_id, table_id, kind, session_no, visit_id, group_id, starts_at, business_date,
+           created_by_user_id)
+         VALUES (?, ?, ?, 'USAGE', ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+        [actor.organizationId, actor.venueId, tableId, sessionNo, input.visitId, group.id, dateOnly(visit.business_date),
+          actor.userId],
       )
     }
     await connection.execute(
@@ -606,6 +632,7 @@ export async function mergeVisitTables(
       [actor.organizationId, actor.venueId, changeSequence, actor.userId, actor.membershipId,
         actor.authSessionId ?? null, input.visitId, input.expectedVersion, input.expectedVersion + 1,
         JSON.stringify([{ type: 'table_group', groupId: group.id, previousTableIds: currentIds, tableIds: requested,
+          sessionNo, ...(sessionNo !== currentSession ? { previousSessionNo: currentSession } : {}),
           ...(capacityOverride ? { capacityOverride } : {}) }]),
         actor.authSessionId ? 1 : 0],
     )

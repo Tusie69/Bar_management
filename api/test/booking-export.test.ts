@@ -114,10 +114,13 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).not.toContain('(hotline) 1️⃣')
   })
 
-  it('a Hưng chốt 05/12/2026: booking phiên 1 in 1️⃣, như phiên 2/3 in 2️⃣/3️⃣', () => {
+  it('feedback 14/12/2026: booking phiên 1 không in ký hiệu phiên, phiên 2/3 vẫn in 2️⃣/3️⃣', () => {
     const first = booking(1, ['A1'], { metadata: { ...metadata, round: 1 } })
-    const text = formatDailyBookingText(input([first]))
-    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) 1️⃣')
+    const third = booking(2, ['A2'], { metadata: { ...metadata, round: 3 } })
+    const text = formatDailyBookingText(input([first, third]))
+    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline)\n')
+    expect(text).toContain('-A2 (sofa): Khách 2 2p 20h00 (hotline) 3️⃣')
+    expect(text).not.toContain('1️⃣')
   })
 
   it('prints O for a returning guest, N for a new one and nothing when unclassified', () => {
@@ -213,7 +216,7 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain('_____\nBàn Out:\n\nBàn Huỷ:')
     expect(text.match(/Danh sách bàn đặt 21Gam CN, 1\/11/g)).toHaveLength(2)
     expect(text).toContain('Khách vào trước 21:30: 0\nKhách vào sau 21:30: 0')
-    expect(text).toContain('⭐️Sếp đặt\n💎Khách cổ đông\nO Khách từng đặt bàn\nN Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n📝Khách sự kiện\n✅bàn đã tới\n1️⃣ bàn đặt phiên 1\n2️⃣ bàn đặt phiên 2\n3️⃣ bàn đặt phiên 3')
+    expect(text).toContain('⭐️Sếp đặt\n💎Khách cổ đông\nO Khách từng đặt bàn\nN Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n📝Khách sự kiện\n✅bàn đã tới\n2️⃣ bàn đặt phiên 2\n3️⃣ bàn đặt phiên 3')
   })
 })
 
@@ -244,6 +247,12 @@ describe('Export text theo thứ tự khu của cơ sở mới', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(text).toContain('QUẦY BAR\n\n-1:\n\n-2:\n\n-10:')
     expect(text).not.toContain('KHU A')
+  })
+
+  it('mốc K sớm/K sau theo quán (biên bản họp anh Bằng 14/12/2026): MID9 22:30', () => {
+    const text = formatDailyBookingText(input([], { guestCountSplit: '22:30' }))
+    expect(text).toContain('Khách vào trước 22:30: 0\nKhách vào sau 22:30: 0')
+    expect(text).not.toContain('21:30')
   })
 
   it('khu mang tên riêng in đúng tên, không thêm "KHU" lần nữa; khu A của cơ sở khác không có "(sofa)"', () => {

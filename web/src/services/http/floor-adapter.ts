@@ -11,6 +11,7 @@ import type {
 import { ZONES } from "@/domain/venue-layout"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { ApiError } from "../contracts"
+import type { SessionNo } from "@/domain/models"
 
 const sourceCodes = ["HOTLINE", "FANPAGE", "ZALO", "SHAREHOLDER", "STAFF", "SOCIAL", "OTHER"] as const
 const visitOrigins = ["RESERVATION", "WALK_IN", "WAITLIST"] as const
@@ -61,7 +62,7 @@ export type BackendDisplayState =
 
 /** Một phiên của bàn, đúng hình dạng máy chủ gửi (feedback 04/12/2026). */
 export interface BackendFloorSessionProjection {
-  sessionNo: 1 | 2 | 3
+  sessionNo: SessionNo
   kind: "RESERVATION" | "VISIT" | "WAITLIST_HOLD"
   displayState: BackendDisplayState
   arrivalPhase: BackendFloorTableProjection["arrivalPhase"]
@@ -93,7 +94,7 @@ function sessionArrivalAt(value: Date | string): Date {
 export interface BackendFloorClaimProjection {
   kind: "RESERVATION" | "VISIT" | "WAITLIST_HOLD"
   /** Vắng mặt ở các phép chiếu chưa mang phiên; đọc như phiên 1. */
-  sessionNo?: 1 | 2 | 3
+  sessionNo?: SessionNo
   reservationId: number | null
   visitId: number | null
   waitlistEntryId: number | null

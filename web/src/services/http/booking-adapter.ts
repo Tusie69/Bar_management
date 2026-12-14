@@ -1,4 +1,5 @@
 import type { BookingSourceCode } from "@/domain/enums"
+import type { SessionNo } from "@/domain/models"
 import { isPlausibleVnPhone } from "@/lib/text"
 import { venueParts, type BusinessDate } from "@/lib/time"
 import { ApiError } from "../contracts"
@@ -37,7 +38,7 @@ export interface BackendBookingPayload {
   autoNoShowDue: boolean
   lateConfirmedAt?: Date | null
   canCall?: boolean
-  sessionNo?: 1 | 2 | 3
+  sessionNo?: SessionNo
 }
 
 export interface HttpBooking {
@@ -66,7 +67,7 @@ export interface HttpBooking {
   lateConfirmedAt?: Date | null
   canCall?: boolean
   /** Phiên 1/2/3 của bàn (feedback 04/12/2026). Vắng mặt ở dữ liệu cũ, đọc như phiên 1. */
-  sessionNo?: 1 | 2 | 3
+  sessionNo?: SessionNo
 }
 
 export interface BookingWriteFields {
@@ -81,7 +82,7 @@ export interface BookingWriteFields {
    * `fullUpdateBookingPayload` dựng payload từ một danh sách trường tường minh và cố ý KHÔNG
    * mang trường này sang: máy chủ trả 400 `SESSION_READ_ONLY` nếu lệnh sửa có `sessionNo`.
    */
-  sessionNo?: 1 | 2 | 3
+  sessionNo?: SessionNo
   socialPlatform?: string | null
   note?: string | null
   phoneNumber?: string | null
@@ -98,7 +99,7 @@ export interface BookingCreatePayload {
   expectedAt: string
   businessDate: BusinessDate
   sourceCode: BookingSourceCode
-  sessionNo?: 1 | 2 | 3
+  sessionNo?: SessionNo
   socialPlatform?: string | null
   note?: string
   phoneNumber?: string | null

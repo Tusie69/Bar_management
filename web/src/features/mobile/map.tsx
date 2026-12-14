@@ -50,7 +50,7 @@ import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
 import { CallCustomerControl } from "../bookings/call-customer"
 import { CallHistory } from "../bookings/call-history"
-import { groupCode, groupDisplayName, SESSION_NUMBERS, sessionCheckInBlock } from "../floor/floor-visual-rules"
+import { groupCode, groupDisplayName, sessionCheckInBlock, visibleSessionNumbers } from "../floor/floor-visual-rules"
 import { STATE_META } from "@/components/status-meta"
 import { formatServiceReason, TABLE_ACTIVE_REASONS } from "../floor/table-service-reasons"
 import { ReceptionDatePicker, ReceptionSearchField, ReceptionSearchResults } from "../floor/reception-controls"
@@ -1275,8 +1275,9 @@ export function TableSheet({
  * Chốt 05/12/2026 (a Hưng): check-in phiên khác bấm được ngay tại đây; huỷ và sửa vẫn ở sổ booking.
  */
 /**
- * a Hưng chốt 05/12/2026: góc phải cửa sổ bàn, cạnh nút đóng, luôn có ba ô tròn 1/2/3 để Lễ tân
- * thấy trạng thái cả ba phiên của bàn. Nền và viền mỗi ô lấy đúng màu trạng thái của phiên đó
+ * a Hưng chốt 05/12/2026: góc phải cửa sổ bàn, cạnh nút đóng, có các ô tròn phiên để Lễ tân
+ * thấy trạng thái các phiên của bàn. 14/12/2026 (tối đa 5 phiên): chỉ hiện phiên đã có khách và một ô
+ * trống kế tiếp để đặt (`visibleSessionNumbers`), không còn đủ mọi số. Nền và viền mỗi ô lấy đúng màu trạng thái của phiên đó
  * trên sơ đồ (Chưa đặt, Đã đặt, Sắp tới, Đang dùng, Tới muộn…); phiên đang mở có vòng nhấn.
  *
  * Đề xuất Lễ tân 05/12/2026 (a Hưng duyệt): bấm vào số phiên thì chuyển sang cửa sổ đặt bàn của
@@ -1299,8 +1300,8 @@ function SessionDots({
   onOpenBooking: (session: TableSessionView) => void
 }) {
   return (
-    <div className="mt-1.5 flex shrink-0 items-center gap-1" role="group" aria-label="Trạng thái 3 phiên của bàn">
-      {SESSION_NUMBERS.map((sessionNo) => {
+    <div className="mt-1.5 flex shrink-0 items-center gap-1" role="group" aria-label="Các phiên của bàn">
+      {visibleSessionNumbers(sessions, canBookEmpty).map((sessionNo) => {
         const session = sessions?.find((item) => item.sessionNo === sessionNo)
         const state: TableLiveState = session?.state ?? "free"
         const meta = STATE_META[state]

@@ -55,8 +55,10 @@ export interface OccupancyConflict extends RowDataPacket {
  * Feedback 04/12/2026 (a Hưng) — phiên 1/2/3 trên cùng một bàn.
  *
  * Số phiên của lệnh đang chạy. `undefined` nghĩa là "lệnh không theo phiên": mọi chỗ giữ
- * đều chặn, đúng như hành vi trước khi có phiên — các đường chuyển bàn, tách bàn, xếp khách
- * chờ vẫn dùng nghĩa đó, nên thêm phiên không nới lỏng chúng một cách im lặng.
+ * đều chặn, đúng như hành vi trước khi có phiên — các đường tách bàn, xếp khách chờ vẫn dùng
+ * nghĩa đó, nên thêm phiên không nới lỏng chúng một cách im lặng. Walk-in, đổi chỗ và (từ
+ * 14/12/2026) chuyển bàn / ghép bàn cho khách đang ngồi cũng gọi không số phiên, rồi tự chọn
+ * phiên trống từ kết quả bằng `pickSeatedSession`.
  *
  * Có số phiên thì luật là:
  *   - `intent: 'USAGE'` (cho khách vào bàn ngay): MỌI allocation USAGE chưa nhả đều chặn, bất
@@ -67,7 +69,32 @@ export interface OccupancyConflict extends RowDataPacket {
  *   - `intent: 'HOLD'` (chỉ lên kế hoạch cho một ngày): một USAGE chỉ chặn khi cùng số phiên,
  *     vì khách đang ngồi ở phiên 1 không cản việc đặt trước phiên 2.
  */
-export type SessionNo = 1 | 2 | 3
+export type SessionNo = 1 | 2 | 3 | 4 | 5
+
+/**
+ * 14/12/2026: một bàn nhận tối đa 5 phiên trong một ngày làm việc (trước đây 3). Database chặn cùng
+ * giới hạn này (`ck_reservations_session`, `ck_alloc_session`, migration 0063).
+ */
+export const SESSION_NUMBERS: readonly SessionNo[] = [1, 2, 3, 4, 5]
+export const MAX_SESSION_NO = 5
+
+export function isSessionNo(value: unknown): value is SessionNo {
+  return typeof value === 'number' && (SESSION_NUMBERS as readonly number[]).includes(value)
+}
+
+/** Số phiên đọc từ database; giá trị lạ (thiếu, 0) coi là phiên 1. */
+export function toSessionNo(value: unknown): SessionNo {
+  const number = Number(value)
+  return isSessionNo(number) ? number : 1
+}
+
+/** Số phiên nhỏ nhất chưa có trong `taken`, hoặc `null` khi cả 5 phiên đã có chỗ giữ. */
+export function firstFreeSession(taken: ReadonlySet<number>): SessionNo | null {
+  return SESSION_NUMBERS.find((sessionNo) => !taken.has(sessionNo)) ?? null
+}
+
+/** Báo bận khi bàn đã có đủ số phiên tối đa. */
+export const ALL_SESSIONS_TAKEN_MESSAGE = `Bàn đã có khách đặt cả ${MAX_SESSION_NO} phiên của ngày làm việc này.`
 
 /**
  * Locks and returns the allocations that block `tableIds` on `businessDate`.
@@ -175,7 +202,7 @@ export async function findSameTimeSessionConflicts(
 
 /**
  * Chốt 05/12/2026 (a Hưng): "Tự đẩy walk-in sang 1 phiên còn trống khác. Chỉ khi cả 3 phiên
- * đã có khách đặt thì mới báo bận với khách."
+ * đã có khách đặt thì mới báo bận với khách." Từ 14/12/2026 là cả 5 phiên.
  *
  * Khách đứng ở cửa không quan tâm số phiên — số phiên là việc của hệ thống. Nên walk-in không
  * còn mặc định phiên 1 rồi báo bận vì phiên 1 đã có người đặt trước: nó lấy số phiên nhỏ nhất
@@ -184,13 +211,33 @@ export async function findSameTimeSessionConflicts(
  * Trả về `null` khi thật sự bận, hai trường hợp:
  *   - có allocation `USAGE` chưa nhả: bàn đang có khách ngồi, và một bàn chỉ một phiên đang
  *     sử dụng (`uq_alloc_one_active_usage`), nên không phiên nào cứu được;
- *   - cả 1/2/3 đều đã có chỗ giữ của ngày đó.
+ *   - cả 5 phiên đều đã có chỗ giữ của ngày đó.
  *
  * Nhận đúng kết quả `lockOccupancyConflicts(..., 'USAGE', ...)` **không truyền số phiên**, tức
  * đã khoá hàng (`FOR UPDATE`) nên không có cửa sổ đua giữa lúc chọn phiên và lúc ghi.
  */
 export function pickFreeWalkInSession(conflicts: OccupancyConflict[]): SessionNo | null {
+  return pickSeatedSession(conflicts)
+}
+
+/**
+ * 14/12/2026 — số phiên cho khách đang ngồi khi chuyển bàn hoặc ghép thêm bàn, cùng luật với walk-in:
+ * bàn đang có khách khác ngồi thì bận; không thì giữ `preferred` (phiên khách đang mang) nếu còn trống,
+ * hết thì lấy số nhỏ nhất còn trống; cả 5 phiên đã có chỗ giữ thì `null`.
+ *
+ * Nhận kết quả `lockOccupancyConflicts(..., 'USAGE', ...)` không truyền số phiên, đã loại các allocation
+ * của chính khách này.
+ */
+export function pickSeatedSession(conflicts: OccupancyConflict[], preferred?: SessionNo): SessionNo | null {
   if (conflicts.some((conflict) => conflict.kind === 'USAGE')) return null
   const taken = new Set(conflicts.map((conflict) => Number(conflict.session_no)))
-  return ([1, 2, 3] as const).find((sessionNo) => !taken.has(sessionNo)) ?? null
+  if (preferred !== undefined && !taken.has(preferred)) return preferred
+  return firstFreeSession(taken)
+}
+
+/** Lỗi 409 khi `pickSeatedSession` trả `null`: nói đúng lý do bàn bận. */
+export function seatedSessionBusyMessage(conflicts: OccupancyConflict[]): string {
+  return conflicts.some((conflict) => conflict.kind === 'USAGE')
+    ? 'Một hoặc nhiều bàn mới đang có khách sử dụng.'
+    : ALL_SESSIONS_TAKEN_MESSAGE
 }

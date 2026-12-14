@@ -59,6 +59,7 @@ function mysqlDateTime(value: Date | string): string {
 
 interface ScopeRow extends RowDataPacket {
   id: number
+  day_source_group_id: number | null
   origin: 'CLAIM' | 'LAYOUT'
   symbol_no: number
   name: string | null
@@ -72,6 +73,10 @@ interface ScopeRow extends RowDataPacket {
  * own table when the party sat alone, or the lowest member id for an ad-hoc CLAIM
  * grouping, whose id is thrown away on close and so cannot carry an ordinal from
  * one party to the next.
+ *
+ * 14/12/2026: a day's own copy of a default cluster (`day_source_group_id`) is the same
+ * cluster, so its turns are written against the default cluster. Otherwise editing the
+ * clusters mid-shift would restart the cluster's count and ordinal at zero.
  */
 async function resolveScope(
   connection: PoolConnection,
@@ -81,7 +86,8 @@ async function resolveScope(
   const groupIds = [...new Set(allocations.map((row) => row.groupId).filter((id): id is number => id !== null))]
   if (groupIds.length === 1) {
     const [rows] = await connection.execute<ScopeRow[]>(
-      'SELECT id, origin, symbol_no, name FROM table_groups WHERE organization_id = ? AND venue_id = ? AND id = ?',
+      `SELECT id, day_source_group_id, origin, symbol_no, name FROM table_groups
+       WHERE organization_id = ? AND venue_id = ? AND id = ?`,
       [actor.organizationId, actor.venueId, groupIds[0]!],
     )
     const group = rows[0]
@@ -89,7 +95,7 @@ async function resolveScope(
       return {
         scope: 'GROUP',
         tableId: null,
-        groupId: Number(group.id),
+        groupId: Number(group.day_source_group_id ?? group.id),
         groupCode: group.name ?? groupDisplayCode(Number(group.symbol_no)),
       }
     }
@@ -385,19 +391,24 @@ interface TurnRow extends RowDataPacket {
 
 // One row per visit: live allocations supply open turns; close snapshots replace
 // them atomically. Keep this source shared with the badge, list and aggregates.
+// A day's copy of a default cluster reads as the default cluster (see resolveScope),
+// including turns written against the copy before 14/12/2026.
 export const turnProjection = `WITH target_visits AS (
   SELECT * FROM visits WHERE organization_id = ? AND venue_id = ? AND business_date BETWEEN ? AND ?
 ), closed_turns AS (
-  SELECT t.id, 'CLOSED' AS status, t.turn_no, t.business_date, t.scope, t.table_id, t.group_id,
+  SELECT t.id, 'CLOSED' AS status, t.turn_no, t.business_date, t.scope, t.table_id,
+    COALESCE(tg.day_source_group_id, t.group_id) AS group_id,
     t.group_code_snapshot, NULL AS group_symbol_no, t.table_codes_snapshot, t.member_table_ids,
     t.guest_name, t.guest_count, t.source_code, t.origin, t.seated_at, t.released_at, t.end_reason,
     (t.completed_at IS NOT NULL) AS counted, t.visit_id, t.reservation_id,
     v.created_by_user_id AS checked_in_by_user_id, t.closed_by_user_id, t.organization_id, t.venue_id
   FROM target_visits v JOIN table_turns t
     ON t.visit_id = v.id AND t.organization_id = v.organization_id AND t.venue_id = v.venue_id
+  LEFT JOIN table_groups tg ON tg.venue_id = t.venue_id AND tg.id = t.group_id
 ), open_allocations AS (
   SELECT v.id AS visit_id, MIN(a.table_id) AS anchor_id,
-    CASE WHEN COUNT(DISTINCT a.group_id) = 1 AND MAX(g.origin) = 'LAYOUT' THEN MAX(g.id) END AS group_id,
+    CASE WHEN COUNT(DISTINCT a.group_id) = 1 AND MAX(g.origin) = 'LAYOUT'
+      THEN COALESCE(MAX(g.day_source_group_id), MAX(g.id)) END AS group_id,
     MAX(g.name) AS group_name, MAX(g.symbol_no) AS group_symbol_no,
     JSON_ARRAYAGG(d.code) AS table_codes, JSON_ARRAYAGG(a.table_id) AS member_ids
   FROM target_visits v JOIN table_allocations a

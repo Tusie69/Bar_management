@@ -161,6 +161,7 @@ import type {
   SessionBills,
   VisitPayStatus,
 } from "../payment/contracts"
+import { MAX_SESSION_NO, SESSION_NUMBERS } from "@/domain/models"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const ACTIVE_ENTRY = ["WAITING", "CONTACTING", "OFFERED", "HOLD_ACTIVE"] as const
@@ -872,10 +873,10 @@ export class MockGamApi implements GamApi, DemoControls {
 
   /**
    * Chốt 05/12/2026 (a Hưng): "Tự đẩy walk-in sang 1 phiên còn trống khác. Chỉ khi cả 3 phiên
-   * đã có khách đặt thì mới báo bận với khách." Bản sao của `pickFreeWalkInSession` phía API.
+   * đã có khách đặt thì mới báo bận với khách." Từ 14/12/2026 là cả 5 phiên. Bản sao của `pickFreeWalkInSession` phía API.
    *
    * `null` nghĩa là thật sự bận: hoặc bàn đang có khách ngồi (một bàn chỉ một phiên đang sử
-   * dụng), hoặc cả ba phiên của ngày đó đã có chỗ giữ.
+   * dụng), hoặc cả 5 phiên của ngày đó đã có chỗ giữ.
    */
   private pickWalkInSession(tableIds: number[], bd: BusinessDate): SessionNo | null {
     const blocking = tableIds.flatMap((id) =>
@@ -885,7 +886,7 @@ export class MockGamApi implements GamApi, DemoControls {
     )
     if (blocking.some((a) => a.kind === "USAGE")) return null
     const taken = new Set(blocking.map((a) => a.sessionNo ?? 1))
-    return ([1, 2, 3] as const).find((sessionNo) => !taken.has(sessionNo)) ?? null
+    return SESSION_NUMBERS.find((sessionNo) => !taken.has(sessionNo)) ?? null
   }
 
   private newAllocation(
@@ -1541,8 +1542,8 @@ export class MockGamApi implements GamApi, DemoControls {
           eventGuest: row.iconKeys?.includes("event") ?? false,
           designated: row.iconKeys?.includes("pin") ?? false,
           birthday: row.isBirthday,
-          // Phiên 1 không in ký hiệu, nên chỉ phiên 2/3 mới thành `round`.
-          round: row.sessionNo === 2 ? 2 : row.sessionNo === 3 ? 3 : null,
+          // Phiên 1 không in ký hiệu, nên chỉ phiên 2 trở đi mới thành `round`.
+          round: row.sessionNo && row.sessionNo > 1 ? row.sessionNo : null,
           returningCustomer: row.classification === "RETURNING" ? true : row.classification === "NEW" ? false : null,
         },
       })),
@@ -2505,7 +2506,7 @@ export class MockGamApi implements GamApi, DemoControls {
               partySize: input.guestCount,
               overrideReason: input.overrideReason,
             })
-            throw new ApiError(409, "TABLE_CONFLICT", "Bàn đã có khách đặt cả ba phiên của ngày làm việc này.")
+            throw new ApiError(409, "TABLE_CONFLICT", `Bàn đã có khách đặt cả ${MAX_SESSION_NO} phiên của ngày làm việc này.`)
           }
           this.assertClaimable(input.tableIds, {
             bd,

@@ -20,6 +20,7 @@ import {
   MS,
   shiftHour,
 } from "@/lib/time"
+import { GUEST_COUNT_SPLIT_LABEL } from "@/features/floor/guest-count"
 
 export const OVERVIEW_ZONE_ORDER: readonly ZoneCode[] = zoneOptions().map((z) => z.code)
 
@@ -334,8 +335,8 @@ export function selectKpiRows(
   ]
 
   const row2: OverviewKpiCard[] = [
-    manualCard("arrived-before", "Khách trước 21:30", "vào sớm", guestCount?.arrivedBefore),
-    manualCard("arrived-after", "Khách sau 21:30", "khung cao điểm", guestCount?.arrivedAfter),
+    manualCard("arrived-before", `Khách trước ${GUEST_COUNT_SPLIT_LABEL}`, "vào sớm", guestCount?.arrivedBefore),
+    manualCard("arrived-after", `Khách sau ${GUEST_COUNT_SPLIT_LABEL}`, "khung cao điểm", guestCount?.arrivedAfter),
     manualCard("returning-guests", "Khách quen (O)", "số thực", guestCount?.returningGuests, "default", {
       description: "Đã từng đặt bàn",
     }),
