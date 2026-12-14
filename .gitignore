@@ -12,6 +12,10 @@ dist.next/
 dist.prev/
 dist.broken/
 .dist-next/
+# Web cua tung co so phu (deploy/venues): publish-web.sh dung dist-<slug> va
+# .dist-next-<slug>. Thieu hai dong nay thi auto-deploy tu choi chay.
+dist-*/
+.dist-next-*/
 coverage/
 .env
 .env.*
