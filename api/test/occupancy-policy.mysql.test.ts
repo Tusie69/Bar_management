@@ -34,6 +34,7 @@ import {
 import { closeVisit, mergeVisitTables } from '../src/modules/visits/visit.repository.js'
 import { applicationNow } from '../src/time/application-clock.js'
 import { actor, clearFixture, initializeFixture, resetFixture, tableId } from './support/integration-fixture.js'
+import type { SessionNo } from '../src/modules/tables/table-occupancy.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
   ? describe
@@ -94,7 +95,7 @@ async function holdOn(bd: string, table: number, at: Date = now): Promise<void> 
 }
 
 /** Giữ một phiên cụ thể của bàn chính cho hôm nay; hai phiên không được trùng giờ hẹn. */
-async function holdSessionOn(sessionNo: 1 | 2 | 3, at: string): Promise<void> {
+async function holdSessionOn(sessionNo: SessionNo, at: string): Promise<void> {
   await createAndAssignBooking(
     actor,
     {
@@ -171,10 +172,12 @@ mysqlDescribe('BE-01/BF-03 table occupancy policy', () => {
     expect(await openSessionNumbers(tableId)).toEqual([1, 2])
   })
 
-  it('a walk-in is refused only when all three sessions are taken', async () => {
-    await holdSessionOn(1, '21:00')
-    await holdSessionOn(2, '21:30')
-    await holdSessionOn(3, '22:00')
+  it('a walk-in is refused only when all five sessions are taken (max 5 since 14/12/2026)', async () => {
+    await holdSessionOn(1, '20:00')
+    await holdSessionOn(2, '20:30')
+    await holdSessionOn(3, '21:00')
+    await holdSessionOn(4, '21:30')
+    await holdSessionOn(5, '22:00')
     expect(await outcome(() => createWalkIn(actor, {
       guestName: 'Guest at the counter', partySize: 2, businessDate: today, tableIds: [tableId],
     }))).toBe('TABLE_ALREADY_OCCUPIED')
