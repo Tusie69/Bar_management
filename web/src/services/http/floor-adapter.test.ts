@@ -230,6 +230,60 @@ describe("Phase 2A floor adapter", () => {
     expect(floor.tables[0]?.claim).not.toHaveProperty("phoneNumber")
   })
 
+  it("HF-1412: một bàn lệch nhóm chỉ hiện như bàn đơn, không làm mất cả sơ đồ", () => {
+    const catalog = mapCatalog(catalogPayload, sources)
+    // Như sự cố 14/12/2026: cụm G27 chỉ có bàn 1, nhưng bàn 2 có khách mang mã G27.
+    const claim = {
+      kind: "VISIT" as const,
+      reservationId: null,
+      visitId: 122,
+      waitlistEntryId: null,
+      holdId: null,
+      guestName: "Huy",
+      phoneLast3: null,
+      partySize: 3,
+      turnNo: 1,
+      flags: [],
+      groupId: 9,
+      groupDisplayCode: "G27",
+      groupMemberTableIds: [1],
+      startsAt: new Date("2026-10-28T12:30:00.000Z"),
+      deadlineAt: null,
+      holdOverdue: false,
+      paid: false,
+      origin: "WALK_IN",
+      sourceCode: null,
+      version: 1,
+    }
+    const projection: BackendFloorProjection = {
+      businessDate: "2026-10-28",
+      serverNow: "2026-10-28T13:00:00.000Z",
+      changeSeq: "12",
+      groups: [{ id: 9, symbolNo: 27, displayCode: "G27", tableIds: [1] }],
+      tables: [1, 2].map((tableId) => ({
+        tableId,
+        tableCode: tableId === 1 ? "A1" : "A10",
+        catalogStatus: "ACTIVE",
+        isSpare: false,
+        displayState: "IN_USE",
+        arrivalPhase: null,
+        arrivalTime: claim.startsAt,
+        minutesLate: 0,
+        claim,
+        groupId: 9,
+        groupDisplayCode: "G27",
+        groupMemberTableIds: [1],
+        staleFromPreviousDay: false,
+        claimOwner: "GROUP",
+      })) as unknown as BackendFloorTableProjection[],
+    }
+    const floor = mapFloorProjection(projection, catalog)
+    expect(floor.tables).toHaveLength(2)
+    const stray = floor.tables.find((table) => table.tableId === 2)!
+    expect(stray.claim).toMatchObject({ visitId: 122, groupId: null, groupDisplayCode: null })
+    expect(floor.tables.find((table) => table.tableId === 1)!.claim).toMatchObject({ visitId: 122, groupId: 9 })
+  })
+
   it("keeps an overdue waitlist hold occupied without mapping it to NO_SHOW", () => {
     const catalog = mapCatalog(catalogPayload, sources)
     const projection: BackendFloorProjection = {

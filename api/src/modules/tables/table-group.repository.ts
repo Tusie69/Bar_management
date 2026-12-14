@@ -205,6 +205,44 @@ export async function createTableGroup(
 }
 
 /**
+ * HF-1412 (sự cố 14/12/2026, ghế bar 18): mã nhóm mà một khách / booking được phép mang trên `tableIds`.
+ *
+ * Cụm sơ đồ (LAYOUT) là thành viên CỐ ĐỊNH của sơ đồ, nên chỉ được dùng lại khi nó chứa đủ mọi bàn của khách.
+ * Một chỗ giữ / ngồi mang mã cụm trên bàn không thuộc cụm làm sơ đồ lệch (web từng bỏ cả sơ đồ). Khi đó khách
+ * nhận một nhóm tạm (CLAIM) mới, đúng như đặt bàn "cụm + bàn lẻ" (resolveLayoutExpansion): cụm không bị sửa,
+ * nên không vướng luật của cụm (cùng khu, liền kề, một khách mỗi cụm kể cả booking phiên khác) và hoàn tác
+ * không để lại bàn thừa trong cụm.
+ *
+ * Nhóm tạm (CLAIM) đi theo khách nên dùng lại được trên bất kỳ bàn nào. `null` (bàn đơn) giữ nguyên.
+ * Trả `changed: true` khi phải lập nhóm mới: người gọi phải đổi mã nhóm của các chỗ giữ / ngồi CÒN LẠI của
+ * khách sang nhóm mới, để một khách không mang hai mã nhóm.
+ */
+export async function claimGroupForTables(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  groupId: number | null,
+  tableIds: number[],
+  businessDate: string,
+): Promise<{ groupId: number | null; changed: boolean; symbolNo?: number }> {
+  if (groupId === null) return { groupId: null, changed: false }
+  const [groups] = await connection.execute<(RowDataPacket & { origin: string })[]>(
+    'SELECT origin FROM table_groups WHERE organization_id = ? AND venue_id = ? AND id = ?',
+    [actor.organizationId, actor.venueId, groupId],
+  )
+  if (groups[0]?.origin !== 'LAYOUT') return { groupId, changed: false }
+  const [members] = await connection.execute<(RowDataPacket & { table_id: number })[]>(
+    `SELECT table_id FROM table_group_members
+     WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND left_at IS NULL`,
+    [actor.organizationId, actor.venueId, groupId],
+  )
+  const memberIds = new Set(members.map((row) => Number(row.table_id)))
+  if (tableIds.every((tableId) => memberIds.has(tableId))) return { groupId, changed: false }
+  if (tableIds.length < 2) return { groupId: null, changed: true }
+  const created = await createTableGroup(connection, actor, { businessDate })
+  return { groupId: created.id, changed: true, symbolNo: created.symbolNo }
+}
+
+/**
  * Dissolves a CLAIM cluster once nothing uses it any more: it only ever existed to
  * give one booking or visit a group identity.
  *

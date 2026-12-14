@@ -4,6 +4,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import {
+  claimGroupForTables,
   createTableGroup,
   dissolveUnusedGroups,
   lockAndValidateAssignableTables,
@@ -439,8 +440,10 @@ async function reopenClosedVisit(
   const keepGroup = groupIds.length === 1 && groupIds[0] !== null && !Number(released[0]!.group_dissolved)
     ? Number(groupIds[0])
     : null
-  const groupId = keepGroup
-    ?? (tableIds.length > 1 ? (await createTableGroup(connection, actor, { businessDate })).id : null)
+  // HF-1412: cụm sơ đồ chỉ dùng lại khi các bàn vẫn thuộc cụm (cụm có thể đã đổi thành viên sau khi trả bàn).
+  const groupId = keepGroup !== null
+    ? (await claimGroupForTables(connection, actor, keepGroup, tableIds, businessDate)).groupId
+    : tableIds.length > 1 ? (await createTableGroup(connection, actor, { businessDate })).id : null
   for (const row of released) {
     await connection.execute(
       `INSERT INTO table_allocations

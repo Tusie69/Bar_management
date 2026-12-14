@@ -37,6 +37,7 @@ import {
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
 import { resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
 import {
+  claimGroupForTables,
   createTableGroup,
   dissolveUnusedGroups,
   lockAndValidateAssignableTables,
@@ -1844,6 +1845,18 @@ export async function mergeBookingTables(
       )
       if (!rows[0]) throw new AppError(409, 'GROUP_STATE_INCONSISTENT', 'Group của booking không còn hoạt động.')
       group = { id: groupIds[0], symbolNo: Number(rows[0].symbol_no) }
+      // HF-1412: booking đặt trên CỤM SƠ ĐỒ ghép thêm bàn ngoài cụm thì chuyển sang nhóm tạm mới, như ghép bàn
+      // của khách đang ngồi (visit.repository mergeVisitTables).
+      const regrouped = await claimGroupForTables(
+        connection, actor, group.id, requested, dateOnly(reservation.business_date),
+      )
+      if (regrouped.changed && regrouped.groupId !== null) {
+        group = { id: regrouped.groupId, symbolNo: regrouped.symbolNo! }
+        await connection.execute(
+          `UPDATE table_allocations SET group_id = ? WHERE venue_id = ? AND id IN (${allocations.map(() => '?').join(',')})`,
+          [group.id, actor.venueId, ...allocations.map((row) => Number(row.id))],
+        )
+      }
     } else {
       group = await createTableGroup(connection, actor, { businessDate: dateOnly(reservation.business_date) })
       await connection.execute(
@@ -2063,6 +2076,14 @@ export async function checkInBooking(
        WHERE venue_id = ? AND id = ?`,
       [visitResult.insertId, actor.venueId, holdId],
     )
+    // HF-1412: cụm có thể đã đổi thành viên từ lúc đặt; chỗ ngồi chỉ mang mã cụm khi các bàn vẫn thuộc cụm.
+    const usageGroupIds = [...new Set(allocationRows.map((allocation) => allocation.group_id))]
+    const usageGroupId = usageGroupIds.length === 1
+      ? (await claimGroupForTables(
+        connection, actor, usageGroupIds[0] ?? null, allocationRows.map((allocation) => Number(allocation.table_id)),
+        dateOnly(reservation.business_date),
+      )).groupId
+      : null
     for (const allocation of allocationRows) {
       await connection.execute(
         `INSERT INTO table_allocations
@@ -2074,7 +2095,7 @@ export async function checkInBooking(
           actor.venueId,
           allocation.table_id,
           visitResult.insertId,
-          allocation.group_id,
+          usageGroupIds.length === 1 ? usageGroupId : allocation.group_id,
           dateOnly(reservation.business_date),
           // Phiên đi theo chỗ giữ vừa đổi thành lượt sử dụng, không đánh số lại.
           Number(allocation.session_no),
@@ -2248,6 +2269,13 @@ export async function undoBookingCheckIn(
         [sessionNo, actor.organizationId, actor.venueId, reservationId],
       )
     }
+    // HF-1412: như check-in — chỗ giữ chỉ mang mã cụm khi mọi bàn vẫn thuộc cụm.
+    const holdGroupIds = [...new Set(usageRows.map((usage) => usage.group_id ?? null))]
+    const holdGroupId = holdGroupIds.length === 1
+      ? (await claimGroupForTables(
+        connection, actor, holdGroupIds[0] ?? null, restoreTableIds, dateOnly(previous.business_date),
+      )).groupId
+      : null
     for (const usage of usageRows) {
       await connection.execute(
         `INSERT INTO table_allocations
@@ -2255,7 +2283,8 @@ export async function undoBookingCheckIn(
            session_no, created_by_user_id)
          VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?, ?, ?)`,
         [
-          actor.organizationId, actor.venueId, usage.table_id, hold.id, usage.group_id ?? null,
+          actor.organizationId, actor.venueId, usage.table_id, hold.id,
+          holdGroupIds.length === 1 ? holdGroupId : usage.group_id ?? null,
           previous.starts_at, previous.planned_until, dateOnly(previous.business_date),
           sessionNo, actor.userId,
         ],
