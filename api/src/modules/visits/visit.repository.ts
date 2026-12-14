@@ -14,6 +14,7 @@ import {
   lockOccupancyConflicts, pickSeatedSession, seatedSessionBusyMessage, toSessionNo, type SessionNo,
 } from '../tables/table-occupancy.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
+import { addLayoutGroupMembers } from '../tables/table-layout-group.repository.js'
 import { recordTableTurn } from './table-turn.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 
@@ -68,6 +69,30 @@ interface AllocationRow extends RowDataPacket {
 /** Phiên khách đang mang: mọi bàn của một khách cùng một số phiên. */
 function seatedSessionOf(allocations: AllocationRow[]): SessionNo {
   return toSessionNo(allocations[0]?.session_no)
+}
+
+/**
+ * Sự cố 14/12/2026 (gam21ofhanoi.com, ghế bar 18): mã nhóm của khách có thể là một CỤM SƠ ĐỒ (origin
+ * LAYOUT) — booking đặt trên cụm thì chỗ giữ mang luôn id của cụm. Bàn nào mang mã cụm mà không nằm
+ * trong danh sách bàn của cụm thì sơ đồ trả về nhóm lệch và web bỏ CẢ sơ đồ (INCONSISTENT_FLOOR_GROUP).
+ */
+async function layoutGroupInfo(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  groupId: number,
+): Promise<{ version: number; memberIds: number[] } | null> {
+  const [groups] = await connection.execute<(RowDataPacket & { origin: string; version: number })[]>(
+    `SELECT origin, version FROM table_groups
+     WHERE organization_id = ? AND venue_id = ? AND id = ? AND dissolved_at IS NULL`,
+    [actor.organizationId, actor.venueId, groupId],
+  )
+  if (groups[0]?.origin !== 'LAYOUT') return null
+  const [members] = await connection.execute<(RowDataPacket & { table_id: number })[]>(
+    `SELECT table_id FROM table_group_members
+     WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND left_at IS NULL`,
+    [actor.organizationId, actor.venueId, groupId],
+  )
+  return { version: Number(groups[0].version), memberIds: members.map((row) => Number(row.table_id)) }
 }
 
 interface ClosedVisitRow extends RowDataPacket {
@@ -594,6 +619,7 @@ export async function mergeVisitTables(
     const groupIds = [...new Set(allocations.map((row) => row.group_id).filter((id): id is number => id !== null))]
     if (groupIds.length > 1) throw new AppError(409, 'GROUP_STATE_INCONSISTENT', 'Visit đang có nhiều group identity.')
     let group: { id: number; symbolNo: number }
+    let growLayout: { version: number; tableIds: number[] } | null = null
     if (groupIds[0]) {
       const [rows] = await connection.execute<(RowDataPacket & { symbol_no: number })[]>(
         'SELECT symbol_no FROM table_groups WHERE venue_id = ? AND id = ? AND dissolved_at IS NULL FOR UPDATE',
@@ -601,6 +627,10 @@ export async function mergeVisitTables(
       )
       if (!rows[0]) throw new AppError(409, 'GROUP_STATE_INCONSISTENT', 'Group của visit không còn hoạt động.')
       group = { id: groupIds[0], symbolNo: Number(rows[0].symbol_no) }
+      // Sự cố 14/12/2026 — xem bước "thêm bàn vào cụm" ngay sau khi ghi chỗ ngồi bên dưới.
+      const layout = await layoutGroupInfo(connection, actor, group.id)
+      const outsideCluster = layout === null ? [] : additions.filter((tableId) => !layout.memberIds.includes(tableId))
+      if (layout !== null && outsideCluster.length) growLayout = { version: layout.version, tableIds: outsideCluster }
     } else {
       group = await createTableGroup(connection, actor, { businessDate: dateOnly(visit.business_date) })
       await connection.execute(
@@ -617,6 +647,21 @@ export async function mergeVisitTables(
         [actor.organizationId, actor.venueId, tableId, sessionNo, input.visitId, group.id, dateOnly(visit.business_date),
           actor.userId],
       )
+    }
+    // Sự cố 14/12/2026 (ghế bar 18): khách đang ngồi trên CỤM SƠ ĐỒ (vd. G17 = ghế 19+20) mà ghép thêm bàn thì
+    // bàn thêm phải vào luôn danh sách bàn của cụm, như thao tác "Thêm bàn vào cụm". Trước đây chỉ chỗ ngồi mang
+    // mã cụm nên sơ đồ lệch và web bỏ cả sơ đồ. Gọi SAU khi ghi chỗ ngồi: lúc đó mọi bàn của cụm cùng một khách
+    // nên quy tắc "không ghép bàn trống với bàn có khách" vẫn qua. Dùng lại đúng hàm của cụm để giữ mọi quy tắc
+    // khác (cùng khu, liền kề nếu quán có khai báo, không thuộc cụm khác); bàn sơ cua đã được bước chọn bàn của
+    // Ghép bàn xử lý nên không hỏi lại. Lỗi ở đây hoàn tác cả lần ghép (cùng giao dịch).
+    if (growLayout !== null) {
+      await addLayoutGroupMembers(actor, {
+        groupId: group.id,
+        version: growLayout.version,
+        tableIds: growLayout.tableIds,
+        businessDate: dateOnly(visit.business_date),
+        spareOverrideConfirmed: true,
+      }, connection)
     }
     await connection.execute(
       `UPDATE visits SET version = version + 1, updated_at = UTC_TIMESTAMP(3)

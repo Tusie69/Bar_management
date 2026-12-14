@@ -955,17 +955,34 @@ async function readProjection(
   // Hotfix 09/12/2026: mọi groupId trên bàn / claim / phiên phải trỏ tới một nhóm có trong
   // `groups`. Nhóm có thể bị loại vì chỉ còn một bàn nhìn thấy được (vd. booking giữ A6 + A7 khi
   // A7 đã RETIRED) — khi đó bàn còn lại hiển thị như bàn đơn thay vì làm hỏng cả sơ đồ.
+  //
+  // Sự cố 14/12/2026: nhóm CÓ trong `groups` nhưng danh sách bàn của nhóm không chứa bàn này (ghế bar 18 mang
+  // mã cụm G17 = ghế 19+20) cũng làm web bỏ cả sơ đồ. Bàn đó hiển thị như bàn đơn — một ô lệch thay vì mất
+  // hết booking của ca.
   const shownGroupIds = new Set(groups.map((group) => group.id))
-  const detach = (claim: { groupId: number | null; groupDisplayCode: string | null; groupMemberTableIds: number[] } | null) => {
-    if (!claim || claim.groupId === null || shownGroupIds.has(claim.groupId)) return
+  const shownGroupTables = new Map(groups.map((group) => [group.id, new Set(group.tableIds)]))
+  type GroupRef = { groupId: number | null; groupDisplayCode: string | null; groupMemberTableIds: number[] }
+  const clear = (claim: GroupRef) => {
     claim.groupId = null
     claim.groupDisplayCode = null
     claim.groupMemberTableIds = []
   }
+  const detach = (claim: GroupRef | null) => {
+    if (!claim || claim.groupId === null || shownGroupIds.has(claim.groupId)) return
+    clear(claim)
+  }
   for (const table of tables) {
+    const strayGroupId = table.groupId !== null && shownGroupIds.has(table.groupId)
+      && !shownGroupTables.get(table.groupId)!.has(table.tableId)
+      ? table.groupId
+      : null
+    if (strayGroupId !== null) {
+      if (table.claim?.groupId === strayGroupId) clear(table.claim)
+      for (const session of table.sessions ?? []) if (session.claim.groupId === strayGroupId) clear(session.claim)
+    }
     detach(table.claim)
     for (const session of table.sessions ?? []) detach(session.claim)
-    if (table.groupId !== null && !shownGroupIds.has(table.groupId)) {
+    if (table.groupId !== null && (!shownGroupIds.has(table.groupId) || strayGroupId !== null)) {
       table.groupId = null
       table.groupDisplayCode = null
       table.groupMemberTableIds = []
