@@ -31,8 +31,7 @@ import {
   customerHasPhone, enteredGuestName, markCustomerShareholder, renameNameOnlyCustomer, resolveCustomerIdentity,
 } from '../visits/customer-identity.js'
 import {
-  ALL_SESSIONS_TAKEN_MESSAGE, findSameTimeSessionConflicts, firstFreeSession, lockOccupancyConflicts,
-  pickFreeWalkInSession, toSessionNo, type SessionNo,
+  findSameTimeSessionConflicts, lockOccupancyConflicts, pickFreeWalkInSession, type SessionNo,
 } from '../tables/table-occupancy.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
 import { resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
@@ -197,7 +196,7 @@ function toBooking(row: BookingRow, now = applicationNow()): BookingView {
     version: row.version,
     lateConfirmedAt: row.late_confirmed_at === null ? null : isoDateTime(row.late_confirmed_at),
     canCall: canCallBooking({ hasPhone: row.phone_last3 !== null }),
-    sessionNo: toSessionNo(row.session_no),
+    sessionNo: (Number(row.session_no) || 1) as SessionNo,
     ...timing,
   }
 }
@@ -1704,7 +1703,7 @@ export async function swapSeatedTables(
         const conflicts = await lockOccupancyConflicts(connection, actor, 'USAGE', other.tableIds, item.businessDate)
         const sessionNo = pickFreeWalkInSession(conflicts)
         if (sessionNo === null)
-          throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', ALL_SESSIONS_TAKEN_MESSAGE)
+          throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Bàn mới đã có khách đặt cả ba phiên.')
         const newAllocationIds: number[] = []
         for (const tableId of other.tableIds) {
           const [inserted] = await connection.execute<ResultSetHeader>(
@@ -1753,10 +1752,10 @@ export async function swapSeatedTables(
       // Số phiên chỉ là nhãn: trùng với booking khác trên bàn mới thì lấy số còn trống.
       const conflicts = await lockOccupancyConflicts(connection, actor, 'HOLD', other.tableIds, item.businessDate)
       const taken = new Set(conflicts.map((conflict) => Number(conflict.session_no)))
-      const current = toSessionNo(reservation.session_no)
-      const sessionNo = taken.has(current) ? firstFreeSession(taken) : current
-      if (sessionNo === null)
-        throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', ALL_SESSIONS_TAKEN_MESSAGE)
+      const current = Number(reservation.session_no) || 1
+      const sessionNo = taken.has(current) ? ([1, 2, 3] as const).find((no) => !taken.has(no)) : current
+      if (sessionNo === undefined)
+        throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Bàn mới đã có khách đặt cả ba phiên.')
       if (sessionNo !== current) {
         await connection.execute(
           'UPDATE reservations SET session_no = ? WHERE organization_id = ? AND venue_id = ? AND id = ?',
@@ -2231,17 +2230,17 @@ export async function undoBookingCheckIn(
        WHERE venue_id = ? AND id = ?`,
       [actor.venueId, hold.id],
     )
-    // Một số phiên cho cả chỗ giữ, lấy từ booking: USAGE sau đổi/ghép bàn có thể đã lấy phiên khác, không phải
+    // Một số phiên cho cả chỗ giữ, lấy từ booking: USAGE sau đổi/ghép bàn luôn mang phiên 1, không phải
     // phiên của booking. Trùng phiên với chỗ giữ khác trên các bàn này thì lấy số còn trống (như đổi chỗ).
     const restoreTableIds = usageRows.map((usage) => Number(usage.table_id))
     const conflicts = await lockOccupancyConflicts(
       connection, actor, 'HOLD', restoreTableIds, dateOnly(previous.business_date), [], now,
     )
     const taken = new Set(conflicts.map((conflict) => Number(conflict.session_no)))
-    const current = toSessionNo(reservation.session_no)
-    const sessionNo = taken.has(current) ? firstFreeSession(taken) : current
-    if (sessionNo === null)
-      throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', ALL_SESSIONS_TAKEN_MESSAGE)
+    const current = Number(reservation.session_no) || 1
+    const sessionNo = taken.has(current) ? ([1, 2, 3] as const).find((no) => !taken.has(no)) : current
+    if (sessionNo === undefined)
+      throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Bàn đã có khách đặt cả ba phiên.')
     if (sessionNo !== current) {
       await connection.execute(
         'UPDATE reservations SET session_no = ? WHERE organization_id = ? AND venue_id = ? AND id = ?',
@@ -2503,7 +2502,7 @@ export async function createWalkIn(
       confirmed: input.capacityOverrideConfirmed,
     })
     const conflicts = await lockOccupancyConflicts(connection, actor, 'USAGE', uniqueTableIds, input.businessDate)
-    // Chốt 05/12/2026: walk-in tự nhận phiên còn trống, chỉ báo bận khi hết cả 5 phiên (14/12/2026).
+    // Chốt 05/12/2026: walk-in tự nhận phiên còn trống, chỉ báo bận khi hết cả ba phiên.
     const walkInSession = pickFreeWalkInSession(conflicts)
     if (walkInSession === null) {
       throw new AppError(
@@ -2511,7 +2510,7 @@ export async function createWalkIn(
         'TABLE_ALREADY_OCCUPIED',
         conflicts.some((conflict) => conflict.kind === 'USAGE')
           ? 'Một hoặc nhiều bàn đang có khách sử dụng.'
-          : ALL_SESSIONS_TAKEN_MESSAGE,
+          : 'Bàn đã có khách đặt cả ba phiên của ngày làm việc này.',
       )
     }
 

@@ -87,8 +87,8 @@ mysqlDescribe('daily export birthday icon', () => {
     const icons = iconsFor(await exportText(), 'Khach khong co co')
     expect(icons).not.toContain('⭐️')
     expect(icons).not.toContain('📌')
-    // Feedback 14/12/2026: phiên 1 không in ký hiệu phiên.
-    expect(icons).not.toContain('1️⃣')
+    // a Hưng chốt 05/12/2026: booking phiên 1 luôn in 1️⃣ (số phiên có cột riêng từ 0052).
+    expect(icons).toContain('1️⃣')
     expect(icons).not.toContain('2️⃣')
   })
 })

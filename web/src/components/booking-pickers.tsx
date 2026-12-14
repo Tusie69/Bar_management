@@ -38,7 +38,6 @@ import {
 import { fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { EVENT_GUEST_EMOJI, EVENT_GUEST_LABEL, EventStickerIcon } from "@/features/floor/event-sticker"
-import type { SessionNo } from "@/domain/models"
 
 const chip = (on: boolean) =>
   cn(
@@ -53,7 +52,7 @@ const chip = (on: boolean) =>
   )
 
 /**
- * Các nút phiên 1–5 của một bàn (feedback 04/12/2026, chốt 05/12/2026 — a Hưng; 5 phiên từ 14/12/2026).
+ * Ba nút phiên 1/2/3 của một bàn (feedback 04/12/2026, chốt 05/12/2026 — a Hưng).
  *
  * Số phiên là TÊN, không phải thứ tự vào: khách phiên 2 được phép đến trước phiên 1. Nút nào
  * đã có khách thì tắt, kèm trạng thái của khách đó, để Lễ tân không chọn rồi mới nhận lỗi 409.
@@ -63,11 +62,11 @@ export function SessionPicker({
   value,
   onChange,
   choices,
-  note = "Số phiên là tên, không phải thứ tự vào",
+  note = "1, 2, 3 là tên phiên, không phải thứ tự vào",
 }: {
-  value: SessionNo
-  onChange: (sessionNo: SessionNo) => void
-  choices: ReadonlyArray<{ sessionNo: SessionNo; label: string; disabled: boolean }>
+  value: 1 | 2 | 3
+  onChange: (sessionNo: 1 | 2 | 3) => void
+  choices: ReadonlyArray<{ sessionNo: 1 | 2 | 3; label: string; disabled: boolean }>
   note?: string
 }) {
   const id = useId()

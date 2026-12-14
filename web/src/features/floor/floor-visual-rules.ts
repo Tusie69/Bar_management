@@ -28,7 +28,6 @@ import {
   isEventGuestToken,
   isPhoneLikeGuestName,
 } from "./bar-guest-rows"
-import { SESSION_NUMBERS } from "@/domain/models"
 export { isPhoneLikeGuestName }
 
 /**
@@ -2460,21 +2459,7 @@ export function otherReservedSessionView(
   return sorted[0] ?? null
 }
 
-export { SESSION_NUMBERS }
-
-/**
- * 14/12/2026: các ô phiên hiện trong cửa sổ bàn. Một bàn có tới 5 phiên, đủ 5 ô tròn thì chật cạnh tên
- * bàn trên điện thoại, nên chỉ hiện các phiên đã có khách, thêm ô trống nhỏ nhất kế tiếp để đặt bàn
- * (khi được phép đặt). Bàn chưa có phiên nào thì chỉ còn ô 1.
- */
-export function visibleSessionNumbers(
-  sessions: readonly Pick<TableSessionView, "sessionNo">[] | null | undefined,
-  includeNextFree: boolean,
-): SessionNo[] {
-  const taken = new Set((sessions ?? []).map((session) => session.sessionNo))
-  const nextFree = SESSION_NUMBERS.find((sessionNo) => !taken.has(sessionNo))
-  return SESSION_NUMBERS.filter((sessionNo) => taken.has(sessionNo) || (includeNextFree && sessionNo === nextFree))
-}
+export const SESSION_NUMBERS: readonly SessionNo[] = [1, 2, 3]
 
 export interface SessionChoice {
   sessionNo: SessionNo
@@ -2487,7 +2472,7 @@ export interface SessionChoice {
 }
 
 /**
- * Các nút phiên 1–5 trong form đặt bàn (feedback 04/12/2026; 5 phiên từ 14/12/2026).
+ * Ba nút phiên 1/2/3 trong form đặt bàn (feedback 04/12/2026).
  *
  * Một bàn nhận được NHIỀU phiên, nhưng mỗi phiên chỉ một khách: ràng buộc
  * `uq_alloc_one_open_claim (venue, business_date, table, session_no)` ở máy chủ.
@@ -2495,7 +2480,7 @@ export interface SessionChoice {
  * ra trạng thái của họ ("Đã đặt", "Tới muộn", "Đã tới") để Lễ tân không phải
  * bấm thử rồi nhận lỗi 409.
  *
- * Chưa chọn bàn nào thì mọi phiên đều chọn được: lúc ấy chưa có gì để chặn.
+ * Chưa chọn bàn nào thì cả ba phiên đều chọn được: lúc ấy chưa có gì để chặn.
  * Nhiều bàn thì lấy trạng thái của bàn đầu tiên có người ở phiên ấy — ghép bàn
  * mà một bàn đã kín phiên là cả cụm không đặt được phiên đó.
  */

@@ -1,5 +1,4 @@
 import type { ReceptionGuestCountManualValues } from "@/domain/models"
-import { GUEST_COUNT_SPLIT } from "./guest-count"
 
 /**
  * Hai ô Lễ tân còn gõ tay. Yêu cầu 10/12/2026: Bàn đặt, Khách đặt, O, N do hệ thống tự đếm.
@@ -59,7 +58,7 @@ export function stepGuestCountValue(current: string, delta: number): string {
 export function guestCountSlotAt(hhmm: string): GuestCountKey {
   const [h, m] = hhmm.split(":").map(Number)
   if (h < 12) return "arrivedAfter"
-  return h * 60 + m < GUEST_COUNT_SPLIT.hour * 60 + GUEST_COUNT_SPLIT.minute ? "arrivedBefore" : "arrivedAfter"
+  return h * 60 + m < 21 * 60 + 30 ? "arrivedBefore" : "arrivedAfter"
 }
 
 /** Cộng/trừ một ô, kẹp trong [0, trần], tổng luôn = Trước + Sau. */

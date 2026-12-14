@@ -338,9 +338,9 @@ export function StatusLegendContent({
             </span>
           </div>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Một bàn nhận tối đa 5 lượt đặt trong ngày. Số phiên chỉ để phân biệt, không phải thứ tự vào. Ô tròn cạnh dấu
+            Một bàn nhận tối đa 3 lượt đặt trong ngày. Số 1/2/3 chỉ để phân biệt, không phải thứ tự vào. Ô tròn cạnh dấu
             ✕ trên cửa sổ bàn có màu theo trạng thái của phiên đó; bấm vào để xem phiên đó, hoặc đặt bàn nếu phiên còn
-            trống. Trong bản Xuất text, phiên 2 trở đi ghi là 2️⃣ 3️⃣ 4️⃣ 5️⃣; phiên 1 không ghi ký hiệu.
+            trống. Trong bản Xuất text, phiên ghi là 1️⃣ 2️⃣ 3️⃣.
           </p>
         </div>
 

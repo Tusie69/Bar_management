@@ -13,7 +13,6 @@ import {
   type Honorific,
 } from '../bookings/booking-flags.js'
 import { completedTurnCounts } from '../visits/table-turn.repository.js'
-import { toSessionNo, type SessionNo } from './table-occupancy.js'
 import { layoutGroupOnDate } from './layout-day.js'
 import { applicationNow } from '../../time/application-clock.js'
 import {
@@ -27,7 +26,7 @@ export type FloorClaimKind = 'RESERVATION' | 'VISIT' | 'WAITLIST_HOLD'
 /**
  * Feedback 04/12/2026 (a Hưng) — một phiên của bàn trong ngày.
  *
- * Một bàn có tối đa 5 phiên (1–5, từ 14/12/2026) cùng tồn tại. `claim` của bàn là phiên ĐƯỢC HIỂN THỊ
+ * Một bàn có tối đa ba phiên (1/2/3) cùng tồn tại. `claim` của bàn là phiên ĐƯỢC HIỂN THỊ
  * (phiên đang sử dụng, không có thì phiên có giờ đến sớm nhất), còn `sessions` là đủ cả ba để
  * cửa sổ đặt bàn tô đúng màu từng icon phiên và để ô bàn biết "phiên khác sắp tới".
  *
@@ -35,7 +34,7 @@ export type FloorClaimKind = 'RESERVATION' | 'VISIT' | 'WAITLIST_HOLD'
  * dùng, nên màu của icon phiên không thể lệch với màu của ô bàn.
  */
 export interface FloorSessionProjection {
-  sessionNo: SessionNo
+  sessionNo: 1 | 2 | 3
   kind: FloorClaimKind
   displayState: TableDisplayState
   arrivalPhase: ArrivalPhase
@@ -65,7 +64,7 @@ export type FloorCustomerFlag = 'BIRTHDAY' | 'NEW' | 'RETURNING'
 export interface FloorClaimProjection {
   kind: FloorClaimKind
   /** Phiên mà chỗ giữ này thuộc về (1 với dữ liệu trước feedback 04/12/2026). */
-  sessionNo: SessionNo
+  sessionNo: 1 | 2 | 3
   reservationId: number | null
   visitId: number | null
   waitlistEntryId: number | null
@@ -203,8 +202,6 @@ interface LayoutMemberRow extends RowDataPacket {
   name: string | null
   version: number
   business_date: Date | string
-  /** Cụm mặc định mà cụm của ngày này chép từ; lượt của cụm được ghi theo cụm đó. */
-  day_source_group_id: number | null
 }
 
 interface ProjectionRow extends RowDataPacket {
@@ -361,8 +358,9 @@ function claimTimeOf(row: ProjectionRow): number {
   return new Date(isoDateTime(value)).getTime()
 }
 
-function sessionNoOf(row: ProjectionRow): SessionNo {
-  return toSessionNo(row.allocation_session_no)
+function sessionNoOf(row: ProjectionRow): 1 | 2 | 3 {
+  const value = Number(row.allocation_session_no)
+  return value === 2 || value === 3 ? value : 1
 }
 
 /**
@@ -643,7 +641,7 @@ async function readProjection(
   // booking and nobody sitting at it still appears on the floor. Read separately
   // from the allocation-derived CLAIM grouping, which is left as it was.
   const [layoutRows] = await connection.execute<LayoutMemberRow[]>(
-    `SELECT m.group_id, m.table_id, g.symbol_no, g.name, g.version, g.business_date, g.day_source_group_id
+    `SELECT m.group_id, m.table_id, g.symbol_no, g.name, g.version, g.business_date
      FROM table_group_members AS m
      JOIN table_groups AS g ON g.organization_id = m.organization_id
        AND g.venue_id = m.venue_id AND g.id = m.group_id
@@ -663,12 +661,9 @@ async function readProjection(
     tableIds: number[]
   }>()
   const layoutGroupByTable = new Map<number, number>()
-  // 14/12/2026: lượt của cụm chép cho một ngày được ghi theo cụm mặc định gốc (table-turn.repository).
-  const turnKeyByGroup = new Map<number, number>()
   for (const row of layoutRows) {
     const groupId = Number(row.group_id)
     const tableId = Number(row.table_id)
-    turnKeyByGroup.set(groupId, row.day_source_group_id === null ? groupId : Number(row.day_source_group_id))
     const existing = layoutGroups.get(groupId)
     if (existing) existing.tableIds.push(tableId)
     else {
@@ -692,8 +687,6 @@ async function readProjection(
   }
 
   const turnCounts = await completedTurnCounts(connection, actor, businessDate)
-  const groupTurnCount = (groupId: number): number | undefined =>
-    turnCounts.byGroup.get(turnKeyByGroup.get(groupId) ?? groupId)
 
   const groupMembers = new Map<number, number[]>()
   for (const [tableId, row] of selectedByTable) {
@@ -901,7 +894,7 @@ async function readProjection(
       // A member of a LAYOUT cluster shows the cluster's count; the client draws it
       // once, on the cluster's anchor cell, so the number is never multiplied.
       seatedTurnCount:
-        (layoutGroupId === null ? undefined : groupTurnCount(layoutGroupId))
+        (layoutGroupId === null ? undefined : turnCounts.byGroup.get(layoutGroupId))
         ?? turnCounts.byTable.get(tableId)
         ?? 0,
     } satisfies FloorTableProjection
@@ -933,7 +926,7 @@ async function readProjection(
       displayState: owner?.displayState ?? 'EMPTY',
       claim: owner?.claim ?? null,
       businessDate: layout.businessDate,
-      seatedTurnCount: groupTurnCount(groupId) ?? 0,
+      seatedTurnCount: turnCounts.byGroup.get(groupId) ?? 0,
     })
   }
 

@@ -21,20 +21,10 @@
  * for it yet; move it into venue settings when there is one.
  */
 
-import { runtimeConfig } from "@/config/runtime"
-import { VENUE_META } from "@/domain/venue-layout/venue-data"
 import type { ClaimView, ReservationView } from "@/domain/models"
 
 /** Reporting boundary between the early and the late crowd, venue local time. */
-/**
- * Mốc theo quán của bản build (biên bản họp anh Bằng 14/12/2026): MID9 22:30, Blank 21:30;
- * cơ sở 1 giữ 21:30. Cùng nguồn `VENUE_META` mà `venue:provision` ghi cho bản text Zalo.
- */
-export const GUEST_COUNT_SPLIT_LABEL: string = VENUE_META[runtimeConfig.venueId]?.guestCountSplit ?? "21:30"
-export const GUEST_COUNT_SPLIT = {
-  hour: Number(GUEST_COUNT_SPLIT_LABEL.slice(0, 2)),
-  minute: Number(GUEST_COUNT_SPLIT_LABEL.slice(3, 5)),
-} as const
+export const GUEST_COUNT_SPLIT = { hour: 21, minute: 30 } as const
 
 export interface GuestCount {
   /** Label for the two split rows, e.g. "21:30". */

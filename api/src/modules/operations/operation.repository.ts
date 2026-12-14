@@ -9,7 +9,7 @@ import {
   lockAndValidateAssignableTables,
   lockAndValidateSameKindTables,
 } from '../tables/table-group.repository.js'
-import { lockOccupancyConflicts, pickSeatedSession, toSessionNo, type OccupancyIntent } from '../tables/table-occupancy.js'
+import { lockOccupancyConflicts, type OccupancyIntent } from '../tables/table-occupancy.js'
 
 const supportedActions = new Set([
   'RESERVATION_TABLES_REASSIGNED',
@@ -48,7 +48,6 @@ interface AllocationRow extends RowDataPacket {
   table_id: number
   group_id: number | null
   hold_id?: number
-  session_no?: number
 }
 
 interface TableChange {
@@ -283,7 +282,7 @@ async function compensateVisit(
     throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Lượt khách đã được thay đổi sau thao tác cần hoàn tác.')
   }
   const [allocations] = await connection.execute<AllocationRow[]>(
-    `SELECT id, table_id, group_id, session_no FROM table_allocations
+    `SELECT id, table_id, group_id FROM table_allocations
      WHERE organization_id = ? AND venue_id = ? AND visit_id = ? AND kind = 'USAGE' AND released_at IS NULL
      ORDER BY table_id, id FOR UPDATE`,
     [actor.organizationId, actor.venueId, operation.entity_id],
@@ -294,15 +293,7 @@ async function compensateVisit(
   }
   const businessDate = dateOnly(entity.business_date)
   await validateTables(connection, actor, desiredTableIds, Number(entity.guest_count))
-  // 14/12/2026: cùng luật phiên với chuyển / ghép bàn (visit.repository) — booking phiên khác trên bàn không
-  // chặn hoàn tác; khách giữ phiên đang mang nếu còn trống, không thì lấy số còn trống.
-  const conflicts = await lockOccupancyConflicts(
-    connection, actor, 'USAGE', desiredTableIds, businessDate, allocations.map((row) => Number(row.id)),
-  )
-  const sessionNo = pickSeatedSession(conflicts, toSessionNo(allocations[0]?.session_no))
-  if (sessionNo === null) {
-    throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Không thể hoàn tác vì bàn cũ đã được sử dụng bởi thao tác khác.')
-  }
+  await assertNoConflicts(connection, actor, 'USAGE', businessDate, desiredTableIds, allocations.map((row) => Number(row.id)))
   await connection.execute(
     `UPDATE table_allocations SET released_at = UTC_TIMESTAMP(3), released_by_user_id = ?, release_reason = 'UNDO'
      WHERE organization_id = ? AND venue_id = ? AND visit_id = ? AND kind = 'USAGE' AND released_at IS NULL`,
@@ -313,11 +304,9 @@ async function compensateVisit(
   for (const tableId of desiredTableIds) {
     await connection.execute(
       `INSERT INTO table_allocations
-        (organization_id, venue_id, table_id, kind, session_no, visit_id, group_id, starts_at, business_date,
-         created_by_user_id)
-       VALUES (?, ?, ?, 'USAGE', ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
-      [actor.organizationId, actor.venueId, tableId, sessionNo, operation.entity_id, group?.id ?? null, businessDate,
-        actor.userId],
+        (organization_id, venue_id, table_id, kind, visit_id, group_id, starts_at, business_date, created_by_user_id)
+       VALUES (?, ?, ?, 'USAGE', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+      [actor.organizationId, actor.venueId, tableId, operation.entity_id, group?.id ?? null, businessDate, actor.userId],
     )
   }
   await connection.execute(

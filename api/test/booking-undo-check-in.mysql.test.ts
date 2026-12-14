@@ -143,7 +143,7 @@ mysqlDescribe('undo booking check-in (MySQL)', () => {
     expect(open.map((a) => [Number(a.table_id), String(a.kind), Number(a.session_no)])).toEqual([[tableTwo, 'HOLD', Number(usage.session_no)]])
   })
 
-  /** Booking phiên 2: số phiên khi trả chỗ giữ lấy từ booking, kể cả khi khách đã đổi/ghép bàn. */
+  /** Booking phiên 2: đổi/ghép bàn ghi USAGE phiên 1, nên số phiên khi trả chỗ giữ phải lấy từ booking. */
   async function sessionTwo(tableIds = [tableOne]) {
     const checked = await checkedIn(tableIds)
     await databasePool.execute('UPDATE reservations SET session_no = 2 WHERE id = ?', [checked.booking.id])
@@ -176,17 +176,17 @@ mysqlDescribe('undo booking check-in (MySQL)', () => {
 
   it('takes a free session when another booking already holds that session on the new table', async () => {
     const { booking, visitId, visitVersion } = await sessionTwo()
-    // Bàn mới đã có booking phiên 2: chuyển bàn vẫn được (14/12/2026), khách lấy phiên khác trên bàn đó.
     const later = await createBooking(actor, {
       guestName: 'Minh', partySize: 2, expectedAt: '2030-10-24T23:00:00+07:00', businessDate: '2030-10-24',
       sourceCode: 'HOTLINE', classification: 'UNCLASSIFIED', note: '',
     })
-    await assignBookingTables(actor, later.id, later.version, [tableTwo])
-    await databasePool.execute(
-      `UPDATE table_allocations AS a JOIN table_holds AS h ON h.id = a.hold_id SET a.session_no = 2
-       WHERE h.reservation_id = ? AND a.released_at IS NULL`, [later.id])
-    await databasePool.execute('UPDATE reservations SET session_no = 2 WHERE id = ?', [later.id])
     const moved = await moveVisit(actor, { visitId, expectedVersion: visitVersion, tableIds: [tableTwo] })
+    // Dựng trạng thái: chỗ giữ phiên 2 của booking kia nằm trên bàn khách đang ngồi (luật đổi bàn không cho
+    // tạo trực tiếp, nhưng chỗ giữ trả về vẫn phải tránh trùng phiên).
+    await assignBookingTables(actor, later.id, later.version, [tableOne])
+    await databasePool.execute(
+      `UPDATE table_allocations AS a JOIN table_holds AS h ON h.id = a.hold_id SET a.session_no = 2, a.table_id = ?
+       WHERE h.reservation_id = ? AND a.released_at IS NULL`, [tableTwo, later.id])
     await undoBookingCheckIn(actor, visitId, moved.version, minutes(5))
     const [[table, sessionNo]] = await openHold(booking.id) as [[number, number]]
     expect(table).toBe(tableTwo)

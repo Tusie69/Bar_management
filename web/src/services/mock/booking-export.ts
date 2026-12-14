@@ -6,8 +6,6 @@
  * hiện một định dạng khác với production, đúng kiểu lệch mà feedback đang phàn nàn.
  */
 import type { ReservationStatus as BookingStatus } from "@/domain/enums"
-import { SESSION_NUMBERS, SESSION_SYMBOL, type SessionNo } from "@/domain/models"
-import { GUEST_COUNT_SPLIT_LABEL } from "@/features/floor/guest-count"
 
 export interface BookingExportMetadata {
   bossTable: boolean
@@ -16,7 +14,7 @@ export interface BookingExportMetadata {
   returningCustomer: boolean | null
   designated: boolean
   birthday: boolean
-  round: SessionNo | null
+  round: 1 | 2 | 3 | null
 }
 
 /**
@@ -325,7 +323,9 @@ function icons(item: DailyBookingTextItem): string {
     item.metadata.birthday ? "🎂" : "",
     item.metadata.eventGuest ? "📝" : "",
     item.status === "CHECKED_IN" ? "✅" : "",
-    item.metadata.round === null ? "" : SESSION_SYMBOL[item.metadata.round],
+    item.metadata.round === 1 ? "1️⃣" : "",
+    item.metadata.round === 2 ? "2️⃣" : "",
+    item.metadata.round === 3 ? "3️⃣" : "",
   ].filter(Boolean)
   return values.length ? ` ${values.join(" ")}` : ""
 }
@@ -459,8 +459,8 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   const count = input.guestCount
   const live = input.liveCounts
   const statistics = [
-    `Khách vào trước ${GUEST_COUNT_SPLIT_LABEL}: ${count.arrivedBefore}`,
-    `Khách vào sau ${GUEST_COUNT_SPLIT_LABEL}: ${count.arrivedAfter}`,
+    `Khách vào trước 21:30: ${count.arrivedBefore}`,
+    `Khách vào sau 21:30: ${count.arrivedAfter}`,
     `Tổng bàn đặt/ Tổng khách đặt: ${count.bookedTables}/${count.bookedGuests}`,
     `Tổng bàn Walk-in: ${live.walkInTables}`,
     `Tổng bàn Đã đặt: ${live.bookedTables}`,
@@ -478,7 +478,9 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     "🎂Sinh nhật",
     "📝Khách sự kiện",
     "✅bàn đã tới",
-    ...SESSION_NUMBERS.filter((n) => SESSION_SYMBOL[n]).map((n) => `${SESSION_SYMBOL[n]} bàn đặt phiên ${n}`),
+    "1️⃣ bàn đặt phiên 1",
+    "2️⃣ bàn đặt phiên 2",
+    "3️⃣ bàn đặt phiên 3",
   ].join("\n")
   sections.push("_____\nBàn Out:\n\nBàn Huỷ:", title, statistics, legend)
   return `${sections.join("\n\n")}\n`
