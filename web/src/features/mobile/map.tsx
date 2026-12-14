@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmAction } from "@/components/dialogs"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
-import { WALL_BOUNDS, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
+import { tableLabel, WALL_BOUNDS, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import { PLAN_UI_MIN_FIT_SCALE, planUiScale, rightColumnRoomPx } from "@/features/floor/phone-plan-fit"
 import { useAvailability } from "@/hooks/use-data"
 import {
@@ -919,7 +919,7 @@ export function TableSheet({
   const group = m.model.floor?.groups.find((g) => g.tableIds.includes(activeId))
   const groupName = isGroup ? groupDisplayName(memberTables, group) : ""
   const isBar = t.kind === "BAR_SEAT"
-  const groupTitle = isGroup ? `Bàn ${groupName}` : isBar ? `Ghế Bar ${t.seqNo}` : `Bàn ${t.code}`
+  const groupTitle = isGroup ? `Bàn ${groupName}` : isBar ? `Ghế Bar ${t.seqNo}` : `Bàn ${tableLabel(t.code)}`
   const totalCapacity = memberTables.reduce((sum, x) => sum + x.capacity, 0)
   const zone = m.model.catalog?.zones.find((z) => z.id === t.zoneId)
   const [chip, tone] = STATE_TEXT(st, m.th.late, m.th.noshow)

@@ -46,6 +46,15 @@ export const entrancePath = venueLayout.entrancePath
  * Danh sách khu theo thứ tự hiển thị của cơ sở, cho tab và bộ lọc.
  * `barLabel` thay nhãn của khu `BAR` (tab sơ đồ gọi ngắn là "Bar").
  */
+const TABLE_LABELS = new Map(
+  venueLayout.tables.flatMap((table) => (table.label ? [[table.code, table.label] as const] : [])),
+)
+
+/** Tên hiện trên ô bàn và trong "Bàn …": tên ngắn của sơ đồ nếu có, không thì mã bàn. */
+export function tableLabel(code: string): string {
+  return TABLE_LABELS.get(code) ?? code
+}
+
 export function zoneOptions(
   layout: VenueLayout = venueLayout,
   barLabel?: string,

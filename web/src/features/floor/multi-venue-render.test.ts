@@ -41,6 +41,14 @@ describe("sơ đồ lễ tân của cơ sở mới", () => {
     expect(html).toContain(">Bếp mở<")
     expect(html).toContain(">Cửa<")
   })
+
+  test("Blank ghi tên ngắn Đứng trên ô bàn đứng, không hiện mã DUNG", async () => {
+    const html = await renderFloorFor(12)
+    expect(html).toContain(">Đứng<")
+    expect(html).toContain("Bàn Đứng")
+    expect(html).not.toContain(">DUNG<")
+    expect(html).not.toContain("Bàn DUNG")
+  })
 })
 
 describe("sơ đồ màn Thanh toán của cơ sở mới", () => {

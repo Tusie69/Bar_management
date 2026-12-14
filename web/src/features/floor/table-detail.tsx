@@ -65,6 +65,7 @@ import {
   type ReservationCloseReason,
 } from "@/domain/enums"
 import type { ClaimView, SessionNo, TableSessionView, TableView, WaitlistEntryView } from "@/domain/models"
+import { tableLabel } from "@/domain/venue-layout"
 import { symbolByNo } from "@/domain/symbols"
 import { useAction } from "@/hooks/use-action"
 import {
@@ -131,7 +132,7 @@ export function TableDetail({ tableId, model, onBack }: { tableId: number; model
   const memberTables = memberIds.map((id) => model.byId.get(id)).filter((x): x is TableView => !!x)
   const group = model.floor?.groups.find((g) => g.tableIds.includes(tableId))
   const groupName = isGroup ? groupDisplayName(memberTables, group) : ""
-  const title = isGroup ? `Bàn ${groupName}` : t.kind === "BAR_SEAT" ? `Ghế Bar ${t.seqNo}` : `Bàn ${t.code}`
+  const title = isGroup ? `Bàn ${groupName}` : t.kind === "BAR_SEAT" ? `Ghế Bar ${t.seqNo}` : `Bàn ${tableLabel(t.code)}`
   const totalCapacity = memberTables.reduce((sum, m) => sum + m.capacity, 0)
 
   return (

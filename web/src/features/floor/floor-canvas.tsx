@@ -38,6 +38,7 @@ import {
   outerWallPath,
   stretchPlanY,
   stretchRectPath,
+  tableLabel,
   WALL_BOUNDS,
   ZONES,
   type ZoneCode,
@@ -2086,7 +2087,7 @@ function describe(
 ) {
   const lateConfirmed = state === "late_confirmed" || !!fs?.claim?.lateConfirmedAt
   const statusLabel = `${STATE_META[state].label}${lateConfirmed ? " (đã báo tới muộn)" : ""}`
-  const base = `${t.kind === "BAR_SEAT" ? `Ghế Bar ${t.seqNo}` : `Bàn ${t.code}`}, ${statusLabel}`
+  const base = `${t.kind === "BAR_SEAT" ? `Ghế Bar ${t.seqNo}` : `Bàn ${tableLabel(t.code)}`}, ${statusLabel}`
   const c = fs?.claim
   const spare = t.isSpare ? ", bàn sơ cua" : ""
   if (!c) return `${base}${spare}`
@@ -2494,7 +2495,7 @@ const LiveGlyph = memo(function LiveGlyph({
   const hasStaleMark = Boolean(fs?.staleFromPreviousDay)
   const cellLayout = cellTone
     ? resolveRegularCellLabelLayout({
-        table: { code: t.code, w: t.w, h: t.h },
+        table: { code: tableLabel(t.code), w: t.w, h: t.h },
         strokeWidth,
         clusterPad,
         claim: !cellTone && hasActiveClaim ? claim : null,
@@ -2510,7 +2511,7 @@ const LiveGlyph = memo(function LiveGlyph({
         cornerIcons,
       })
     : resolveReceptionCellLayout({
-        table: { code: t.code, w: t.w, h: t.h },
+        table: { code: tableLabel(t.code), w: t.w, h: t.h },
         strokeWidth,
         claim: hasActiveClaim ? claim : null,
         subText: cellSubText,
@@ -2863,7 +2864,7 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
       : status === "too_small"
         ? `${t.capacity} chỗ`
         : AVAIL_LABEL[status]
-  const desc = `${t.kind === "BAR_SEAT" ? `Ghế Bar ${t.seqNo}` : `Bàn ${t.code}`}: ${avail?.reason || AVAIL_LABEL[status] || ""}`
+  const desc = `${t.kind === "BAR_SEAT" ? `Ghế Bar ${t.seqNo}` : `Bàn ${tableLabel(t.code)}`}: ${avail?.reason || AVAIL_LABEL[status] || ""}`
   const opacity = dim ? 0.3 : faded ? 0.45 : 1
   const combinedCodes =
     isGroup && group?.tableIds
@@ -3064,9 +3065,9 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
         strokeWidth={status === "oos" ? 2.2 : undefined}
         strokeLinejoin={status === "oos" ? "round" : undefined}
         paintOrder={status === "oos" ? "stroke" : undefined}
-        {...fitSvgTextToWidth(t.code, availCodeFontSize, availSafeWidth, -0.4, 700)}
+        {...fitSvgTextToWidth(tableLabel(t.code), availCodeFontSize, availSafeWidth, -0.4, 700)}
       >
-        {t.code}
+        {tableLabel(t.code)}
       </text>
       {sub ? (
         <text

@@ -9,6 +9,8 @@ import type { BarSeatSpec, FixtureKind, FixtureSpec, TableSpec, ZoneCode } from 
 export interface ImageSpot {
   code: string
   displayName: string
+  /** Tên ngắn trên ô bàn thay cho mã (xem `TableSpec.label`). */
+  label?: string
   zone: ZoneCode
   kind: "TABLE" | "BAR_SEAT"
   seqNo?: number
@@ -100,6 +102,7 @@ export function toPortrait(plan: ImagePlan, opts: { padding?: Padding; minTable?
       capacity: 4,
       isSpare: false,
       seating: "none",
+      ...(s.label ? { label: s.label } : {}),
     })
   }
 

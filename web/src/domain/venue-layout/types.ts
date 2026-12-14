@@ -21,6 +21,11 @@ export interface TableSpec {
    * khác trong dữ liệu mock không xê dịch; mọi chỗ vẽ sơ đồ đều bỏ qua bàn này.
    */
   retired?: boolean
+  /**
+   * Tên ngắn hiện trên ô bàn và trong "Bàn …" thay cho mã, khi mã chỉ là chữ không dấu
+   * (Blank: mã `DUNG` hiện là "Đứng"). Mã vẫn dùng ở ô chọn bàn và text Zalo.
+   */
+  label?: string
 }
 
 export interface BarSeatSpec {
