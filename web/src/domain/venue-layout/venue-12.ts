@@ -5,7 +5,7 @@
  * Theo ảnh người dùng gửi 12/12/2026: hai cột. Cột trái S6 → S1, Bàn Đứng, N1, N3; cột phải
  * B1, B2, Bếp mở, A1, N2, N4; VIP ở đầu, giữa hai cột; cửa ở tường phải giữa khu A và khu N.
  *
- * Sức chứa theo biên bản họp với anh Bằng (14/12/2026): Bàn Đứng tối đa 10, VIP tối đa 6, không có
+ * Sức chứa theo biên bản họp với anh Bằng (14/12/2026): Bàn Đứng tối đa 10 (3 bàn 3 + 3 + 4), VIP tối đa 6, không có
  * chỗ cho 1 khách lẻ; bàn đôi và bàn nhóm 2 → 5–6. Biên bản không ghi từng bàn, nên tạm: khu S
  * (dãy bàn nhỏ) 2, A1 (bàn dài) 6, khu B và N 4. Chờ anh Bằng xác nhận.
  *
@@ -38,12 +38,16 @@ export const venue12 = gridVenue({
     ...["S6", "S5", "S4", "S3", "S2", "S1"].map((code, i) => at(code, "S", LEFT_X, S_TOP_Y + i * STEP, { capacity: 2 })),
     at("B1", "B", RIGHT_X, S_TOP_Y),
     at("B2", "B", RIGHT_X, S_TOP_Y + STEP),
-    at("DUNG", "DUNG", LEFT_X, 465, { w: 48, h: 104, label: "Đứng", capacity: 10 }),
+    // Bàn Đứng (biên bản 14/12/2026): một bàn dài 10 người, tách được thành 3 bàn nhỏ. Vẽ 3 ô sát
+    // nhau (khe 3); lễ tân "Ghép bàn" cả 3 khi đoàn ngồi chung, "Tách" khi chia 3 nhóm.
+    ...[3, 3, 4].map((capacity, i) =>
+      at(`DUNG${i + 1}`, "DUNG", LEFT_X, 432 + i * 45, { w: 48, h: 42, label: `Đứng ${i + 1}`, capacity }),
+    ),
     at("A1", "A", RIGHT_X, 465, { w: 44, h: 60, capacity: 6 }),
-    at("N1", "N", LEFT_X, 571),
-    at("N2", "N", RIGHT_X, 571),
-    at("N3", "N", LEFT_X, 571 + STEP),
-    at("N4", "N", RIGHT_X, 571 + STEP),
+    at("N1", "N", LEFT_X, 590),
+    at("N2", "N", RIGHT_X, 590),
+    at("N3", "N", LEFT_X, 590 + STEP),
+    at("N4", "N", RIGHT_X, 590 + STEP),
   ],
   barSeats: [],
   bar: null,

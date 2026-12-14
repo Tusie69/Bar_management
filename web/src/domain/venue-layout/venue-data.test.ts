@@ -25,9 +25,16 @@ describe("dữ liệu bàn cho DB khớp sơ đồ web", () => {
     expect(data.exportZoneOrder).toEqual(["V", "D", "BAR", "E", "G"])
   })
 
+  test("khung giờ đặt bàn và giờ mở ca theo biên bản họp anh Bằng", () => {
+    const mid9 = buildVenueData(getVenueLayout(11), VENUE_META[11]!)
+    const blank = buildVenueData(getVenueLayout(12), VENUE_META[12]!)
+    expect([mid9.bookingWindow, mid9.businessDayStartLocal]).toEqual([{ start: "19:30", end: "23:30" }, "19:30"])
+    expect([blank.bookingWindow, blank.businessDayStartLocal]).toEqual([{ start: "17:00", end: "23:30" }, "17:00"])
+  })
+
   test("Blank: tên hiển thị Bàn Đứng và Bàn VIP", () => {
     const data = buildVenueData(getVenueLayout(12), VENUE_META[12]!)
-    expect(data.tables.find((t) => t.code === "DUNG")?.displayName).toBe("Bàn Đứng")
+    expect(data.tables.find((t) => t.code === "DUNG2")?.displayName).toBe("Bàn Đứng 2")
     expect(data.tables.find((t) => t.code === "VIP")?.displayName).toBe("Bàn VIP")
     expect(data.venue).toEqual({ id: 12, code: "BLANK", name: "Blank" })
   })

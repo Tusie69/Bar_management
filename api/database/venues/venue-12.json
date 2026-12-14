@@ -17,6 +17,11 @@
     "DUNG",
     "N"
   ],
+  "bookingWindow": {
+    "start": "17:00",
+    "end": "23:30"
+  },
+  "businessDayStartLocal": "17:00",
   "zones": [
     {
       "code": "VIP",
@@ -165,16 +170,40 @@
       "height": 42
     },
     {
-      "code": "DUNG",
-      "displayName": "Bàn Đứng",
+      "code": "DUNG1",
+      "displayName": "Bàn Đứng 1",
       "zone": "DUNG",
       "kind": "TABLE",
-      "capacity": 10,
+      "capacity": 3,
       "seqNo": null,
       "posX": 105,
-      "posY": 465,
+      "posY": 432,
       "width": 48,
-      "height": 104
+      "height": 42
+    },
+    {
+      "code": "DUNG2",
+      "displayName": "Bàn Đứng 2",
+      "zone": "DUNG",
+      "kind": "TABLE",
+      "capacity": 3,
+      "seqNo": null,
+      "posX": 105,
+      "posY": 477,
+      "width": 48,
+      "height": 42
+    },
+    {
+      "code": "DUNG3",
+      "displayName": "Bàn Đứng 3",
+      "zone": "DUNG",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 105,
+      "posY": 522,
+      "width": 48,
+      "height": 42
     },
     {
       "code": "A1",
@@ -196,7 +225,7 @@
       "capacity": 4,
       "seqNo": null,
       "posX": 105,
-      "posY": 571,
+      "posY": 590,
       "width": 42,
       "height": 42
     },
@@ -208,7 +237,7 @@
       "capacity": 4,
       "seqNo": null,
       "posX": 265,
-      "posY": 571,
+      "posY": 590,
       "width": 42,
       "height": 42
     },
@@ -220,7 +249,7 @@
       "capacity": 4,
       "seqNo": null,
       "posX": 105,
-      "posY": 621,
+      "posY": 640,
       "width": 42,
       "height": 42
     },
@@ -232,7 +261,7 @@
       "capacity": 4,
       "seqNo": null,
       "posX": 265,
-      "posY": 621,
+      "posY": 640,
       "width": 42,
       "height": 42
     }

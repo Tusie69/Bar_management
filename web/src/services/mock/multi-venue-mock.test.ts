@@ -23,10 +23,10 @@ describe("mock theo cơ sở", () => {
     await expect(api.getFloorState(new Date())).resolves.toBeTruthy()
   })
 
-  test("Blank: catalog có DUNG và không có ghế bar", async () => {
+  test("Blank: catalog có 3 bàn Đứng và không có ghế bar", async () => {
     const api = await mockApiFor(12)
     const catalog = await api.getCatalog()
-    expect(catalog.tables.map((t) => t.code)).toContain("DUNG")
+    expect(catalog.tables.map((t) => t.code)).toEqual(expect.arrayContaining(["DUNG1", "DUNG2", "DUNG3"]))
     expect(catalog.tables.some((t) => t.kind === "BAR_SEAT")).toBe(false)
     await expect(api.getFloorState(new Date())).resolves.toBeTruthy()
   })

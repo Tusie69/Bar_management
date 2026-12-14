@@ -172,7 +172,7 @@ describe("Blank", () => {
 
   test("có đúng bộ mã và không có ghế bar", () => {
     expect(l.tables.map((t) => t.code).sort()).toEqual(
-      ["A1", "B1", "B2", "DUNG", "N1", "N2", "N3", "N4", "S1", "S2", "S3", "S4", "S5", "S6", "VIP"],
+      ["A1", "B1", "B2", "DUNG1", "DUNG2", "DUNG3", "N1", "N2", "N3", "N4", "S1", "S2", "S3", "S4", "S5", "S6", "VIP"],
     )
     expect(l.barSeats).toEqual([])
     expect(l.barObstacle).toBeNull()
@@ -181,19 +181,30 @@ describe("Blank", () => {
 
   test("sức chứa theo biên bản họp anh Bằng: Bàn Đứng 10, VIP 6, không bàn nào 1 người", () => {
     const cap = Object.fromEntries(l.tables.map((t) => [t.code, t.capacity]))
-    expect(cap.DUNG).toBe(10)
+    expect(cap.DUNG1! + cap.DUNG2! + cap.DUNG3!).toBe(10)
     expect(cap.VIP).toBe(6)
     expect(l.tables.every((t) => t.capacity >= 2 && t.capacity <= 10)).toBe(true)
   })
 
   test("hai cột thẳng hàng, khu S cách đều, VIP giữa hai cột", () => {
     const at = (code: string) => l.tables.find((t) => t.code === code)!
-    const left = ["S6", "S5", "S4", "S3", "S2", "S1", "DUNG", "N1", "N3"]
+    const left = ["S6", "S5", "S4", "S3", "S2", "S1", "DUNG1", "DUNG2", "DUNG3", "N1", "N3"]
     const right = ["B1", "B2", "A1", "N2", "N4"]
     expect(uniq(left.map((c) => at(c).x))).toHaveLength(1)
     expect(uniq(right.map((c) => at(c).x))).toHaveLength(1)
     expect(uniq(steps(["S6", "S5", "S4", "S3", "S2", "S1"].map((c) => at(c).y)))).toHaveLength(1)
     expect(at("VIP").x).toBe((at("S1").x + at("B1").x) / 2)
+  })
+
+  test("Bàn Đứng là 3 bàn liền nhau cùng khu (biên bản: tách 3 bàn hoặc ghép thành 1)", () => {
+    const parts = ["DUNG1", "DUNG2", "DUNG3"].map((c) => l.tables.find((t) => t.code === c)!)
+    expect(parts.every((t) => t.zone === "DUNG")).toBe(true)
+    expect(parts.map((t) => t.label)).toEqual(["Đứng 1", "Đứng 2", "Đứng 3"])
+    for (let i = 1; i < parts.length; i++) {
+      const gap = parts[i]!.y - parts[i]!.h / 2 - (parts[i - 1]!.y + parts[i - 1]!.h / 2)
+      expect(gap).toBeGreaterThanOrEqual(2)
+      expect(gap).toBeLessThanOrEqual(4)
+    }
   })
 
   test("cửa ở tường phải, giữa khu A và khu N", () => {

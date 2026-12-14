@@ -44,11 +44,13 @@ describe("sơ đồ lễ tân của cơ sở mới", () => {
     expect(html).not.toContain(">Cửa<")
   })
 
-  test("Blank ghi tên ngắn Đứng trên ô bàn đứng, không hiện mã DUNG", async () => {
+  test("Blank ghi tên ngắn Đứng 1–3 trên ô bàn đứng, không hiện mã DUNG", async () => {
     const html = await renderFloorFor(12)
-    expect(html).toContain(">Đứng<")
-    expect(html).toContain("Bàn Đứng")
-    expect(html).not.toContain(">DUNG<")
+    for (const n of [1, 2, 3]) {
+      expect(html).toContain(`>Đứng ${n}<`)
+      expect(html).toContain(`Bàn Đứng ${n}`)
+    }
+    expect(html).not.toMatch(/>DUNG\d?</)
     expect(html).not.toContain("Bàn DUNG")
   })
 })
