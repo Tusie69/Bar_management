@@ -6,6 +6,7 @@
  * hiện một định dạng khác với production, đúng kiểu lệch mà feedback đang phàn nàn.
  */
 import type { ReservationStatus as BookingStatus } from "@/domain/enums"
+import { GUEST_COUNT_SPLIT_LABEL } from "@/features/floor/guest-count"
 
 export interface BookingExportMetadata {
   bossTable: boolean
@@ -459,8 +460,8 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   const count = input.guestCount
   const live = input.liveCounts
   const statistics = [
-    `Khách vào trước 21:30: ${count.arrivedBefore}`,
-    `Khách vào sau 21:30: ${count.arrivedAfter}`,
+    `Khách vào trước ${GUEST_COUNT_SPLIT_LABEL}: ${count.arrivedBefore}`,
+    `Khách vào sau ${GUEST_COUNT_SPLIT_LABEL}: ${count.arrivedAfter}`,
     `Tổng bàn đặt/ Tổng khách đặt: ${count.bookedTables}/${count.bookedGuests}`,
     `Tổng bàn Walk-in: ${live.walkInTables}`,
     `Tổng bàn Đã đặt: ${live.bookedTables}`,

@@ -22,6 +22,7 @@ import {
   type GuestCountKey,
 } from "./guest-count-values"
 import { useGuestCountStep, type GuestCountStep } from "./use-guest-count-step"
+import { GUEST_COUNT_SPLIT_LABEL as K } from "./guest-count"
 
 const emptyCount = (businessDate: BusinessDate): ReceptionGuestCount => ({
   businessDate,
@@ -52,9 +53,9 @@ interface FieldMeta {
  * Ký hiệu khách từng / chưa từng đặt bàn là chữ O / N in hoa, không icon (a Hưng 08/12/2026).
  */
 const FIELDS: FieldMeta[] = [
-  { key: "arrivedBefore", label: "Trước 21:30", shortLabel: "Trước 21:30" },
+  { key: "arrivedBefore", label: `Trước ${K}`, shortLabel: `Trước ${K}` },
   { key: "bookedTables", label: "Tổng bàn đặt", shortLabel: "Bàn đặt" },
-  { key: "arrivedAfter", label: "Sau 21:30", shortLabel: "Sau 21:30" },
+  { key: "arrivedAfter", label: `Sau ${K}`, shortLabel: `Sau ${K}` },
   { key: "bookedGuests", label: "Tổng khách đặt", shortLabel: "Khách đặt" },
   // Yêu cầu 12/12/2026: tự cộng = Trước 21:30 + Sau 21:30.
   { key: "arrivedTotal", label: "Tổng đã tới", shortLabel: "Tổng đã tới", highlighted: true },
@@ -154,7 +155,7 @@ function TotalTile({ value }: { value: number }): ReactElement {
     >
       <span className="text-xs leading-snug">
         <span className="block font-semibold text-tx-strong">Tổng đã tới</span>
-        <span className="block text-tx-2">Tự cộng: Trước 21:30 + Sau 21:30</span>
+        <span className="block text-tx-2">{`Tự cộng: Trước ${K} + Sau ${K}`}</span>
       </span>
       <span data-testid="guest-count-total-value" className="tnum text-2xl leading-tight font-bold text-tx-strong">
         {value}

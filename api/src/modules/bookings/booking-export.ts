@@ -185,6 +185,11 @@ export interface DailyBookingTextInput {
   zoneNames?: Record<string, string>
   /** Tên cơ sở trên dòng tiêu đề; không có thì "21Gam" như cũ. */
   venueName?: string
+  /**
+   * Mốc chia K sớm / K sau, "HH:MM" (`venue_settings.guest_count_split`; biên bản họp anh Bằng
+   * 14/12/2026: MID9 22:30). Không có thì 21:30 như cơ sở 1.
+   */
+  guestCountSplit?: string
 }
 
 export interface ExportGuestCount {
@@ -564,8 +569,8 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   const count = input.guestCount
   const live = input.liveCounts
   const statistics = [
-    `Khách vào trước 21:30: ${count.arrivedBefore}`,
-    `Khách vào sau 21:30: ${count.arrivedAfter}`,
+    `Khách vào trước ${input.guestCountSplit ?? '21:30'}: ${count.arrivedBefore}`,
+    `Khách vào sau ${input.guestCountSplit ?? '21:30'}: ${count.arrivedAfter}`,
     `Tổng bàn đặt/ Tổng khách đặt: ${count.bookedTables}/${count.bookedGuests}`,
     `Tổng bàn Walk-in: ${live.walkInTables}`,
     `Tổng bàn Đã đặt: ${live.bookedTables}`,
@@ -798,14 +803,19 @@ function exportGuestCount(record: GuestCountValues): ExportGuestCount {
 async function loadZoneSettings(
   connection: PoolConnection,
   actor: AuthenticatedActor,
-): Promise<Pick<DailyBookingTextInput, 'zoneOrder' | 'zoneNames' | 'venueName'>> {
-  const [settings] = await connection.execute<(RowDataPacket & { value: unknown })[]>(
-    "SELECT `value` FROM venue_settings WHERE organization_id = ? AND venue_id = ? AND `key` = 'export_zone_order'",
+): Promise<Pick<DailyBookingTextInput, 'zoneOrder' | 'zoneNames' | 'venueName' | 'guestCountSplit'>> {
+  const [settings] = await connection.execute<(RowDataPacket & { key: string; value: unknown })[]>(
+    "SELECT `key`, `value` FROM venue_settings WHERE organization_id = ? AND venue_id = ? AND `key` IN ('export_zone_order', 'guest_count_split')",
     [actor.organizationId, actor.venueId],
   )
-  const raw = settings[0]?.value
+  const valueOf = (key: string): unknown => settings.find((row) => row.key === key)?.value
+  // Cột JSON: tuỳ driver, chuỗi "22:30" về dạng 22:30 hoặc "22:30" (còn ngoặc kép): nhận cả hai.
+  const splitRaw = valueOf('guest_count_split')
+  const split = typeof splitRaw === 'string' ? splitRaw.replace(/^"|"$/g, '') : undefined
+  const guestCountSplit = split && /^([01]\d|2[0-3]):[0-5]\d$/.test(split) ? { guestCountSplit: split } : {}
+  const raw = valueOf('export_zone_order')
   const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw
-  if (!Array.isArray(parsed) || !parsed.every((zone): zone is string => typeof zone === 'string')) return {}
+  if (!Array.isArray(parsed) || !parsed.every((zone): zone is string => typeof zone === 'string')) return guestCountSplit
   const [zones] = await connection.execute<(RowDataPacket & { code: string; name: string })[]>(
     'SELECT code, name FROM zones WHERE organization_id = ? AND venue_id = ?',
     [actor.organizationId, actor.venueId],
@@ -818,6 +828,7 @@ async function loadZoneSettings(
     zoneOrder: parsed,
     zoneNames: Object.fromEntries(zones.map((zone) => [zone.code.toUpperCase(), zone.name])),
     ...(venues[0] ? { venueName: venues[0].name } : {}),
+    ...guestCountSplit,
   }
 }
 

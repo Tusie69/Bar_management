@@ -104,9 +104,13 @@ mysqlDescribe('3 cơ sở — khách tách theo tổ chức (DB _test)', () => {
     expect(text.indexOf('\nKHU D\n')).toBeLessThan(text.indexOf('\nQUẦY BAR\n'))
     expect(text.indexOf('\nQUẦY BAR\n')).toBeLessThan(text.indexOf('\nKHU G\n'))
     expect(text).toContain('QUẦY BAR\n\n-1:\n\n-2:')
+    // Biên bản họp anh Bằng 14/12/2026: MID9 chia K sớm/K sau ở 22:30.
+    expect(text).toContain('Khách vào trước 22:30: ')
+    expect(text).toContain('Khách vào sau 22:30: ')
 
     const home = await getDailyBookingTextInput({ ...actor, userId: 9801, membershipId: 9801 }, businessDate)
     expect(home).not.toHaveProperty('zoneOrder')
     expect(formatDailyBookingText(home)).toMatch(/^Danh sách bàn đặt 21Gam /)
+    expect(formatDailyBookingText(home)).toContain('Khách vào trước 21:30: ')
   })
 })

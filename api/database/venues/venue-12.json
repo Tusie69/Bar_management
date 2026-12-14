@@ -22,6 +22,7 @@
     "end": "23:30"
   },
   "businessDayStartLocal": "17:00",
+  "guestCountSplit": "21:30",
   "zones": [
     {
       "code": "VIP",

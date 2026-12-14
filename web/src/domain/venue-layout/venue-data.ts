@@ -21,6 +21,8 @@ export interface VenueMeta {
   bookingWindow: { start: string; end: string }
   /** Giờ mở ca (`venues.business_day_start_local`), "HH:MM". */
   businessDayStartLocal: string
+  /** Mốc chia K sớm / K sau của bộ đếm khách, "HH:MM" (`venue_settings.guest_count_split`). */
+  guestCountSplit: string
 }
 
 export interface VenueData {
@@ -29,6 +31,7 @@ export interface VenueData {
   exportZoneOrder: string[]
   bookingWindow: { start: string; end: string }
   businessDayStartLocal: string
+  guestCountSplit: string
   zones: { code: string; name: string; sortOrder: number; isBookable: boolean }[]
   tables: {
     code: string
@@ -46,9 +49,9 @@ export interface VenueData {
 
 export const VENUE_META: Record<number, VenueMeta> = {
   11: { organizationId: 11, venueId: 11, code: "MID9", name: "MID9", exportZoneOrder: ["V", "D", "BAR", "E", "G"],
-    bookingWindow: { start: "19:30", end: "23:30" }, businessDayStartLocal: "19:30" },
+    bookingWindow: { start: "19:30", end: "23:30" }, businessDayStartLocal: "19:30", guestCountSplit: "22:30" },
   12: { organizationId: 12, venueId: 12, code: "BLANK", name: "Blank", exportZoneOrder: ["VIP", "B", "S", "A", "DUNG", "N"],
-    bookingWindow: { start: "17:00", end: "23:30" }, businessDayStartLocal: "17:00" },
+    bookingWindow: { start: "17:00", end: "23:30" }, businessDayStartLocal: "17:00", guestCountSplit: "21:30" },
 }
 
 export function buildVenueData(layout: VenueLayout, meta: VenueMeta): VenueData {
@@ -58,6 +61,7 @@ export function buildVenueData(layout: VenueLayout, meta: VenueMeta): VenueData 
     exportZoneOrder: meta.exportZoneOrder,
     bookingWindow: meta.bookingWindow,
     businessDayStartLocal: meta.businessDayStartLocal,
+    guestCountSplit: meta.guestCountSplit,
     zones: layout.zones.map((z, i) => ({ code: z.code, name: z.name, sortOrder: i, isBookable: z.isBookable })),
     tables: [
       ...layout.tables

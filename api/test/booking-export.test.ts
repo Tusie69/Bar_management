@@ -246,6 +246,12 @@ describe('Export text theo thứ tự khu của cơ sở mới', () => {
     expect(text).not.toContain('KHU A')
   })
 
+  it('mốc K sớm/K sau theo quán (biên bản họp anh Bằng 14/12/2026): MID9 22:30', () => {
+    const text = formatDailyBookingText(input([], { guestCountSplit: '22:30' }))
+    expect(text).toContain('Khách vào trước 22:30: 0\nKhách vào sau 22:30: 0')
+    expect(text).not.toContain('21:30')
+  })
+
   it('khu mang tên riêng in đúng tên, không thêm "KHU" lần nữa; khu A của cơ sở khác không có "(sofa)"', () => {
     const text = formatDailyBookingText(input([], {
       venueName: 'Blank',
