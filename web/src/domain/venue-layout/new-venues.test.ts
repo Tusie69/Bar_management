@@ -125,15 +125,13 @@ describe("MID9", () => {
     }
   })
 
-  test("ghế 1–9 một hàng dọc cách đều, ghế 10 ở đầu quầy", () => {
-    const seats = [...l.barSeats].sort((a, b) => b.no - a.no)
-    const line = seats.filter((s) => s.no <= 9)
+  test("ghế 1–9 một hàng dọc cách đều, bàn lớn B10 ở đầu quầy", () => {
+    const line = [...l.barSeats].sort((a, b) => b.no - a.no)
     expect(uniq(line.map((s) => s.x))).toHaveLength(1)
     expect(uniq(steps(line.map((s) => s.y)))).toHaveLength(1)
     const bar = l.barObstacle!
-    const ten = seats.find((s) => s.no === 10)!
-    expect(ten.x).toBe(bar.x + bar.width / 2)
-    expect(ten.y).toBeLessThan(bar.y)
+    const b10 = l.tables.find((t) => t.code === "B10")!
+    expect(b10.y + b10.h / 2).toBeLessThan(bar.y)
   })
 
   test("cửa ở tường trái, giữa khu E và khu G", () => {
@@ -146,10 +144,17 @@ describe("MID9", () => {
 
   test("có đúng bộ mã", () => {
     expect(l.tables.map((t) => t.code).sort()).toEqual(
-      ["D1", "D2", "D3", "D4", "D5", "D6", "E1", "E2", "G1", "G2", "G3", "V1", "V2", "V3", "V4", "V5", "V6", "V7"],
+      ["B10", "D1", "D2", "D3", "D4", "D5", "D6", "E1", "E2", "G1", "G2", "G3", "V1", "V2", "V3", "V4", "V5", "V6", "V7"],
     )
-    expect(l.barSeats.map((s) => s.no).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
-    expect(l.tables.every((t) => t.capacity === 4)).toBe(true)
+    expect(l.barSeats.map((s) => s.no).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+  })
+
+  test("sức chứa theo biên bản họp anh Bằng: B10 10 người, E/G tối đa 5, khu khác 4", () => {
+    const cap = Object.fromEntries(l.tables.map((t) => [t.code, t.capacity]))
+    expect(cap.B10).toBe(10)
+    for (const code of ["E1", "E2", "G1", "G2", "G3"]) expect(cap[code], code).toBe(5)
+    for (const code of ["V1", "V7", "D1", "D6"]) expect(cap[code], code).toBe(4)
+    expect(l.tables.find((t) => t.code === "B10")!.zone).toBe("BAR")
   })
 
   test("thứ tự khu V, D, BAR, E, G", () => {
@@ -172,7 +177,13 @@ describe("Blank", () => {
     expect(l.barSeats).toEqual([])
     expect(l.barObstacle).toBeNull()
     expect(l.barGuestListBounds).toBeNull()
-    expect(l.tables.every((t) => t.capacity === 4)).toBe(true)
+  })
+
+  test("sức chứa theo biên bản họp anh Bằng: Bàn Đứng 10, VIP 6, không bàn nào 1 người", () => {
+    const cap = Object.fromEntries(l.tables.map((t) => [t.code, t.capacity]))
+    expect(cap.DUNG).toBe(10)
+    expect(cap.VIP).toBe(6)
+    expect(l.tables.every((t) => t.capacity >= 2 && t.capacity <= 10)).toBe(true)
   })
 
   test("hai cột thẳng hàng, khu S cách đều, VIP giữa hai cột", () => {

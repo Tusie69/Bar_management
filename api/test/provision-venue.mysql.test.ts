@@ -51,11 +51,12 @@ mysqlDescribe('provisionVenue — dữ liệu nền cơ sở mới (DB _test)', 
 
   it('nạp MID9 hai lần cho cùng kết quả và không đụng cơ sở 1', async () => {
     const before = await venueOneTables()
+    const data11 = venueData(11)
     expect(await provision(venueData(11))).toEqual({ created: true })
     expect(await provision(venueData(11))).toEqual({ created: false })
 
     expect(await count('zones', 11)).toBe(5)
-    expect(await count('dining_tables', 11)).toBe(28)
+    expect(await count('dining_tables', 11)).toBe(data11.tables.length)
     expect(await count('floors', 11)).toBe(1)
     const [sources] = await databasePool.execute<RowDataPacket[]>(
       'SELECT code FROM booking_sources WHERE organization_id = 11 ORDER BY sort_order',
@@ -89,6 +90,21 @@ mysqlDescribe('provisionVenue — dữ liệu nền cơ sở mới (DB _test)', 
     )
     expect(rows[0]!.pos_x).toBe(data.tables.find((t) => t.code === 'VIP')!.posX + 5)
     expect(await count('dining_tables', 12)).toBe(data.tables.length)
+  })
+
+  it('bàn bỏ khỏi file thì thành RETIRED (không xoá), đưa lại vào file thì ACTIVE lại', async () => {
+    const data = venueData(11)
+    await provision({ ...data, tables: [...data.tables, { ...data.tables[0]!, code: 'OLD1', displayName: 'Bàn OLD1' }] })
+    await provision(data)
+    const status = async (code: string) => {
+      const [rows] = await databasePool.execute<RowDataPacket[]>(
+        'SELECT status FROM dining_tables WHERE venue_id = 11 AND code = ?', [code])
+      return rows[0] ? String(rows[0].status) : undefined
+    }
+    expect(await status('OLD1')).toBe('RETIRED')
+    expect(await status('V1')).toBe('ACTIVE')
+    await provision({ ...data, tables: [...data.tables, { ...data.tables[0]!, code: 'OLD1', displayName: 'Bàn OLD1' }] })
+    expect(await status('OLD1')).toBe('ACTIVE')
   })
 
   it('từ chối ghi đè cơ sở 1 và id đã thuộc tổ chức khác', async () => {

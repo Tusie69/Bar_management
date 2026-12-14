@@ -31,6 +31,8 @@ export interface GridTable {
   h?: number
   /** Tên ngắn trên ô bàn thay mã (xem `TableSpec.label`). */
   label?: string
+  /** Số khách tối đa (cảnh báo "Vượt sức chứa", gợi ý bàn). Mặc định 4. */
+  capacity?: number
 }
 
 export interface GridBlock {
@@ -85,7 +87,7 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
     y: t.y,
     w: t.w ?? GRID_TABLE,
     h: t.h ?? GRID_TABLE,
-    capacity: 4,
+    capacity: t.capacity ?? 4,
     isSpare: false,
     seating: "none",
     ...(t.label ? { label: t.label } : {}),

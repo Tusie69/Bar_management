@@ -13,14 +13,14 @@ describe("dữ liệu bàn cho DB khớp sơ đồ web", () => {
     expect(buildVenueData(getVenueLayout(12), VENUE_META[12]!)).toEqual(venue12)
   })
 
-  test("MID9: ghế bar BAR01..BAR10 sức chứa 1, bàn sức chứa 4", () => {
+  test("MID9: ghế bar BAR01..BAR09 sức chứa 1, B10 là bàn lớn 10 người", () => {
     const data = buildVenueData(getVenueLayout(11), VENUE_META[11]!)
     const seats = data.tables.filter((t) => t.kind === "BAR_SEAT")
     expect(seats.map((s) => s.code)).toEqual(
-      ["BAR01", "BAR02", "BAR03", "BAR04", "BAR05", "BAR06", "BAR07", "BAR08", "BAR09", "BAR10"],
+      ["BAR01", "BAR02", "BAR03", "BAR04", "BAR05", "BAR06", "BAR07", "BAR08", "BAR09"],
     )
     expect(seats.every((s) => s.capacity === 1 && s.zone === "BAR")).toBe(true)
-    expect(data.tables.filter((t) => t.kind === "TABLE").every((t) => t.capacity === 4)).toBe(true)
+    expect(data.tables.find((t) => t.code === "B10")).toMatchObject({ kind: "TABLE", zone: "BAR", capacity: 10 })
     expect(data.organization).toEqual({ id: 11, code: "MID9", name: "MID9" })
     expect(data.exportZoneOrder).toEqual(["V", "D", "BAR", "E", "G"])
   })

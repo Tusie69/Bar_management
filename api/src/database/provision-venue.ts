@@ -7,7 +7,8 @@
  *
  * Mọi lệnh ghi đều `ON DUPLICATE KEY UPDATE` theo khoá duy nhất, trong một
  * transaction: chạy lại sau khi sửa sơ đồ chỉ cập nhật đúng các dòng đó. Không
- * xoá bàn/khu nào (bàn cũ có thể đã có booking, visit tham chiếu tới).
+ * xoá bàn/khu nào (bàn cũ có thể đã có booking, visit tham chiếu tới): bàn không còn
+ * trong file thành RETIRED, đưa lại vào file thì ACTIVE lại.
  *
  * Không bao giờ đụng cơ sở 1: dữ liệu thật đang chạy.
  */
@@ -53,6 +54,8 @@ function assertShape(data: VenueData): void {
   }
   const zoneCodes = new Set(data.zones.map((zone) => zone.code))
   if (zoneCodes.size !== data.zones.length) throw new Error('File sơ đồ có mã khu trùng.')
+  // File rỗng sẽ cho nghỉ mọi bàn của cơ sở: chặn từ đầu.
+  if (data.tables.length === 0) throw new Error('File sơ đồ không có bàn nào.')
   const tableCodes = new Set(data.tables.map((table) => table.code))
   if (tableCodes.size !== data.tables.length) throw new Error('File sơ đồ có mã bàn trùng.')
   for (const table of data.tables) {
@@ -147,11 +150,23 @@ export async function provisionVenue(connection: PoolConnection, data: VenueData
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE zone_id = VALUES(zone_id), display_name = VALUES(display_name), kind = VALUES(kind),
            capacity = VALUES(capacity), seq_no = VALUES(seq_no), pos_x = VALUES(pos_x), pos_y = VALUES(pos_y),
-           width = VALUES(width), height = VALUES(height)`,
+           width = VALUES(width), height = VALUES(height),
+           version = version + IF(status = 'RETIRED', 1, 0),
+           status = IF(status = 'RETIRED', 'ACTIVE', status)`,
         [organizationId, venueId, zoneIds.get(table.zone)!, table.code, table.displayName, table.kind, table.capacity,
           table.seqNo, table.posX, table.posY, table.width, table.height],
       )
     }
+
+    // Bàn không còn trong sơ đồ (vd. ghế bar 10 của MID9 thành bàn lớn B10, 14/12/2026): cho nghỉ
+    // (RETIRED) chứ không xoá, vì booking/visit cũ có thể tham chiếu tới. Mọi màn đều bỏ qua bàn RETIRED.
+    const codes = data.tables.map((table) => table.code)
+    await connection.execute<ResultSetHeader>(
+      `UPDATE dining_tables SET version = version + 1, status = 'RETIRED'
+       WHERE organization_id = ? AND venue_id = ? AND status <> 'RETIRED'
+         AND code NOT IN (${codes.map(() => '?').join(', ')})`,
+      [organizationId, venueId, ...codes],
+    )
 
     await connection.commit()
     return { created: existingVenue === undefined }
