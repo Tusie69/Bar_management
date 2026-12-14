@@ -14,11 +14,17 @@
  */
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
+import { shiftServesBookingWindow } from '../modules/venues/venue-settings.repository.js'
+
 /** Cùng dạng với `VenueData` của web (`web/src/domain/venue-layout/venue-data.ts`). */
 export interface VenueData {
   organization: { id: number; code: string; name: string }
   venue: { id: number; code: string; name: string }
   exportZoneOrder: string[]
+  /** Khung giờ nhận đặt bàn (`venue_settings.booking_window`), "HH:MM". */
+  bookingWindow: { start: string; end: string }
+  /** Giờ mở ca (`venues.business_day_start_local`), "HH:MM". */
+  businessDayStartLocal: string
   zones: { code: string; name: string; sortOrder: number; isBookable: boolean }[]
   tables: {
     code: string
@@ -64,6 +70,17 @@ function assertShape(data: VenueData): void {
   for (const code of data.exportZoneOrder) {
     if (!zoneCodes.has(code)) throw new Error(`Thứ tự khu export có khu ${code} không có trong file.`)
   }
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/
+  const window = data.bookingWindow
+  if (!window || !time.test(window.start) || !time.test(window.end) || window.start === window.end) {
+    throw new Error('File sơ đồ thiếu hoặc sai khung giờ nhận đặt bàn (bookingWindow).')
+  }
+  if (!time.test(data.businessDayStartLocal ?? '')) {
+    throw new Error('File sơ đồ thiếu hoặc sai giờ mở ca (businessDayStartLocal).')
+  }
+  if (!shiftServesBookingWindow(`${data.businessDayStartLocal}:00`, '05:00:00', window)) {
+    throw new Error('Giờ mở ca phải bao trọn khung giờ nhận đặt bàn.')
+  }
 }
 
 export async function provisionVenue(connection: PoolConnection, data: VenueData): Promise<{ created: boolean }> {
@@ -98,11 +115,16 @@ export async function provisionVenue(connection: PoolConnection, data: VenueData
       [organizationId, data.organization.code, data.organization.name],
     )
     await connection.execute(
-      `INSERT INTO venues (id, organization_id, code, name) VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE name = VALUES(name)`,
-      [venueId, organizationId, data.venue.code, data.venue.name],
+      `INSERT INTO venues (id, organization_id, code, name, business_day_start_local) VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE name = VALUES(name), business_day_start_local = VALUES(business_day_start_local)`,
+      [venueId, organizationId, data.venue.code, data.venue.name, `${data.businessDayStartLocal}:00`],
     )
-    for (const [key, value] of [['quick_times', QUICK_TIMES], ['export_zone_order', data.exportZoneOrder]] as const) {
+    const settings = [
+      ['quick_times', QUICK_TIMES],
+      ['export_zone_order', data.exportZoneOrder],
+      ['booking_window', data.bookingWindow],
+    ] as const
+    for (const [key, value] of settings) {
       await connection.execute(
         `INSERT INTO venue_settings (organization_id, venue_id, \`key\`, \`value\`) VALUES (?, ?, ?, CAST(? AS JSON))
          ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)`,

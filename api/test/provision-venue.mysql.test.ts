@@ -67,9 +67,14 @@ mysqlDescribe('provisionVenue — dữ liệu nền cơ sở mới (DB _test)', 
       "SELECT `key`, `value` FROM venue_settings WHERE venue_id = 11 ORDER BY `key`",
     )
     expect(Object.fromEntries(settings.map((row) => [row.key, row.value]))).toEqual({
+      booking_window: { start: '19:30', end: '23:30' },
       export_zone_order: ['V', 'D', 'BAR', 'E', 'G'],
       quick_times: ['21:00', '21:30', '22:00', '22:30'],
     })
+    const [venue] = await databasePool.execute<RowDataPacket[]>(
+      "SELECT TIME_FORMAT(business_day_start_local, '%H:%i') AS start FROM venues WHERE id = 11",
+    )
+    expect(venue[0]!.start).toBe('19:30')
 
     const [bar] = await databasePool.execute<RowDataPacket[]>(
       `SELECT dt.code, dt.kind, dt.capacity, dt.seq_no, z.code AS zone FROM dining_tables dt

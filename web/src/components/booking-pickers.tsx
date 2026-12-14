@@ -17,7 +17,9 @@ import {
 } from "react"
 import { SOURCE_LABEL, type BookingSourceCode } from "@/domain/enums"
 import {
+  BOOKING_FIRST_SLOT,
   BOOKING_HOURS,
+  BOOKING_LAST_SLOT,
   BOOKING_MINUTE_STEP,
   BOOKING_MINUTES,
   GUEST_OTHER_MIN,
@@ -26,6 +28,7 @@ import {
   bookingInstant,
   isAfterMidnight,
   isBookingTime,
+  isWithinBookingReceptionWindow,
   parseOtherGuests,
   snapToStrip,
   stripSlots,
@@ -328,7 +331,13 @@ export function BookingTimePicker({
   const quick = usableQuickTimes(quickTimes)
   const [hour = "", minute = ""] = value.split(":")
   const isPast = (hhmm: string) => bookingInstant(date, hhmm).getTime() < now.getTime()
-  const pick = (h: string, m: string) => onChange(`${h}:${h === "01" || !BOOKING_MINUTES.includes(m) ? "00" : m}`)
+  // Giờ đầu/cuối của khung chỉ nhận một phần số phút (MID9: 19 từ :30, 23 tới :30): lỡ chọn phút
+  // ngoài khung thì kẹp về mép khung gần nhất.
+  const pick = (h: string, m: string) => {
+    const time = `${h}:${BOOKING_MINUTES.includes(m) ? m : "00"}`
+    if (isWithinBookingReceptionWindow(time)) return onChange(time)
+    onChange(h === BOOKING_FIRST_SLOT.slice(0, 2) ? BOOKING_FIRST_SLOT : BOOKING_LAST_SLOT)
+  }
   const valid = isBookingTime(value)
 
   return (
@@ -340,7 +349,7 @@ export function BookingTimePicker({
           {compact ? "Giờ" : "Giờ khách dự kiến đến"}
         </span>
         {compact ? null : (
-          <span className="tnum text-xs text-tx-2">{`19:00 đến 01:00 · phút cách ${BOOKING_MINUTE_STEP}`}</span>
+          <span className="tnum text-xs text-tx-2">{`${BOOKING_FIRST_SLOT} đến ${BOOKING_LAST_SLOT} · phút cách ${BOOKING_MINUTE_STEP}`}</span>
         )}
       </div>
       {legacyValue ? (
@@ -412,14 +421,16 @@ export function BookingTimePicker({
             items={BOOKING_HOURS}
             value={hour}
             onPick={(h) => pick(h, minute || "00")}
-            isDisabled={(h) => isPast(h === "01" ? "01:00" : `${h}:${BOOKING_MINUTES[BOOKING_MINUTES.length - 1]}`)}
+            isDisabled={(h) =>
+              isPast(h === BOOKING_LAST_SLOT.slice(0, 2) ? BOOKING_LAST_SLOT : `${h}:${BOOKING_MINUTES[BOOKING_MINUTES.length - 1]}`)
+            }
           />
           <Wheel
             label="Phút"
             items={BOOKING_MINUTES}
             value={minute}
-            onPick={(m) => pick(hour || "19", m)}
-            isDisabled={(m) => (hour === "01" && m !== "00") || (!!hour && isPast(`${hour}:${m}`))}
+            onPick={(m) => pick(hour || BOOKING_HOURS[0]!, m)}
+            isDisabled={(m) => (!!hour && !isWithinBookingReceptionWindow(`${hour}:${m}`)) || (!!hour && isPast(`${hour}:${m}`))}
           />
         </div>
       ) : null}

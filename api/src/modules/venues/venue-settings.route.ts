@@ -3,6 +3,7 @@ import { Router } from 'express'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
+import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
 import {
   getVenueSettings,
   shiftServesBookingWindow,
@@ -13,6 +14,7 @@ import {
   type VenueSettings,
   type VenueSettingsUpdate,
 } from './venue-settings.repository.js'
+import { getVenueShift } from './venue-shift.js'
 
 export const venueSettingsRouter: Router = Router()
 export const settingsRouter: Router = Router()
@@ -28,7 +30,7 @@ function publicSettings(settings: VenueSettings) {
   }
 }
 
-function parseSettingsUpdate(value: unknown): VenueSettingsUpdate {
+function parseSettingsUpdate(value: unknown, window: BookingWindow = DEFAULT_BOOKING_WINDOW): VenueSettingsUpdate {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new AppError(400, 'INVALID_SETTINGS_PAYLOAD', 'Cấu hình phải là một object JSON.')
   }
@@ -46,11 +48,11 @@ function parseSettingsUpdate(value: unknown): VenueSettingsUpdate {
         + ' và cặp businessDayStartLocal/businessDayCutoffLocal.',
     )
   }
-  if (!validQuickTimes(body.quickTimes)) {
+  if (!validQuickTimes(body.quickTimes, window)) {
     throw new AppError(
       400,
       'INVALID_QUICK_TIMES',
-      'quickTimes phải có 1–24 giờ HH:mm không trùng, trong cửa sổ 19:00–01:00.',
+      `quickTimes phải có 1–24 giờ HH:mm không trùng, trong cửa sổ ${window.start}–${window.end}.`,
     )
   }
   if (!Number.isInteger(body.upcomingMinutes) || Number(body.upcomingMinutes) < 1 || Number(body.upcomingMinutes) > 240) {
@@ -86,11 +88,11 @@ function parseSettingsUpdate(value: unknown): VenueSettingsUpdate {
   }
   const startLocal = normalizeShiftBoundary(body.businessDayStartLocal)
   const cutoffLocal = normalizeShiftBoundary(body.businessDayCutoffLocal)
-  if (!shiftServesBookingWindow(startLocal, cutoffLocal)) {
+  if (!shiftServesBookingWindow(startLocal, cutoffLocal, window)) {
     throw new AppError(
       400,
       'SHIFT_CANNOT_SERVE_BOOKING_WINDOW',
-      'Ca vận hành phải bao trọn cửa sổ nhận booking 19:00–01:00.',
+      `Ca vận hành phải bao trọn cửa sổ nhận booking ${window.start}–${window.end}.`,
     )
   }
   return {
@@ -112,10 +114,10 @@ settingsRouter.put(
   requireCsrfProtection,
   requirePermission('venue.configure'),
   async (request, response) => {
-    const settings = await updateVenueSettings(
-      requireAuthenticatedActor(request),
-      parseSettingsUpdate(request.body as unknown),
-    )
+    const actor = requireAuthenticatedActor(request)
+    // Khung giờ nhận đặt bàn là của từng quán (MID9 19:30–23:30, Blank 17:00–23:30).
+    const { bookingWindow } = await getVenueShift(actor)
+    const settings = await updateVenueSettings(actor, parseSettingsUpdate(request.body as unknown, bookingWindow))
     response.set('Cache-Control', 'no-store').json(publicSettings(settings))
   },
 )

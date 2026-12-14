@@ -18,6 +18,7 @@
  * 23:30 cannot change with the opening hour. The 19:00–01:00 arrival window is a separate
  * business rule, not the shift, and the API holds it as its own pair of constants too.
  */
+import { runtimeConfig } from "@/config/runtime"
 import {
   addDays,
   atBusinessTime,
@@ -30,6 +31,7 @@ import {
   type BusinessDate,
   type BusinessShift,
 } from "@/lib/time"
+import { VENUE_META } from "./venue-layout/venue-data"
 
 /** 13/12/2026: nút nhanh 1–8, ô nhập "9+" cho từ 9 khách (trước là 1–7 và "8+"), để chọn 8 không phải gõ. */
 export const GUEST_QUICK = [1, 2, 3, 4, 5, 6, 7, 8] as const
@@ -46,9 +48,24 @@ export const GUEST_OTHER_MIN = GUEST_QUICK_MAX + 1
  */
 export const BOOKING_MINUTE_STEP = 5
 export const BOOKING_SLOT_STEP_MIN = BOOKING_MINUTE_STEP
-export const BOOKING_FIRST_SLOT = "19:00"
-export const BOOKING_LAST_SLOT = "01:00"
-export const BOOKING_HOURS = ["19", "20", "21", "22", "23", "00", "01"] as const
+/**
+ * Khung giờ khách đến được nhận đặt trước, theo quán của bản build (biên bản họp anh Bằng
+ * 14/12/2026): MID9 19:30–23:30, Blank 17:00–23:30, "không giữ bàn sau 23:30". Cơ sở 1 giữ
+ * 19:00–01:00. Cùng nguồn `VENUE_META` mà `venue:provision` ghi vào `venue_settings.booking_window`
+ * cho máy chủ, nên form và máy chủ không lệch nhau.
+ */
+export const BOOKING_WINDOW = VENUE_META[runtimeConfig.venueId]?.bookingWindow ?? { start: "19:00", end: "01:00" }
+export const BOOKING_FIRST_SLOT = BOOKING_WINDOW.start
+export const BOOKING_LAST_SLOT = BOOKING_WINDOW.end
+/** Các giờ của bánh xe, từ giờ đầu tới giờ cuối của khung, qua nửa đêm nếu khung qua. */
+export const BOOKING_HOURS: readonly string[] = (() => {
+  const first = Number(BOOKING_FIRST_SLOT.slice(0, 2))
+  const last = Number(BOOKING_LAST_SLOT.slice(0, 2))
+  const count = ((last - first + 24) % 24) + 1
+  return Array.from({ length: count }, (_, i) => String((first + i) % 24).padStart(2, "0"))
+})()
+/** "Quán chỉ nhận đặt bàn từ 19:30 đến 23:30." — cùng câu với máy chủ. */
+export const BOOKING_WINDOW_MESSAGE = `Quán chỉ nhận đặt bàn từ ${BOOKING_FIRST_SLOT} đến ${BOOKING_LAST_SLOT}.`
 export const BOOKING_MINUTES = Array.from({ length: 60 / BOOKING_MINUTE_STEP }, (_, i) =>
   String(i * BOOKING_MINUTE_STEP).padStart(2, "0"),
 )
@@ -89,13 +106,15 @@ export const isBookingSlot = (hhmm: string | null | undefined): hhmm is string =
 export const isConfiguredQuickTime = (hhmm: string | null | undefined, quickTimes: readonly string[]): hhmm is string =>
   !!hhmm && quickTimes.includes(hhmm) && isBookingSlot(hhmm)
 
-/** Backend-style window check: accepts any minute in 19:00–01:00, independent of the booking slot step. */
+/** Backend-style window check: accepts any minute in the venue's window, independent of the slot step. */
 export function isWithinBookingReceptionWindow(hhmm: string): boolean {
   if (!/^\d{2}:\d{2}$/.test(hhmm)) return false
   const [hour, minute] = hhmm.split(":").map(Number)
   if (hour > 23 || minute > 59) return false
   const minutes = toMin(hhmm)
-  return minutes >= toMin(BOOKING_FIRST_SLOT) || minutes <= toMin(BOOKING_LAST_SLOT)
+  const start = toMin(BOOKING_FIRST_SLOT)
+  const end = toMin(BOOKING_LAST_SLOT)
+  return end > start ? minutes >= start && minutes <= end : minutes >= start || minutes <= end
 }
 
 const shiftBoundaryPattern = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/

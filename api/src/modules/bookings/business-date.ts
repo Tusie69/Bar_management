@@ -1,10 +1,9 @@
 import { AppError } from '../../errors/app-error.js'
+import { bookingWindowAccepts, bookingWindowMessage } from '../venues/booking-window.js'
 import { DEFAULT_VENUE_SHIFT, getVenueShift, shiftLabel, type VenueShift } from '../venues/venue-shift.js'
 import { applicationNow } from '../../time/application-clock.js'
 
 export const bookingTimeZone = 'Asia/Ho_Chi_Minh'
-export const bookingReceptionStartMinutes = 19 * 60
-export const bookingReceptionEndMinutes = 1 * 60
 /**
  * Bước phút của giờ khách đến (06/12/2026, a Tú nhờ a Hưng): 5 phút, khớp tài liệu nguồn
  * S2/S3/S4 và bánh xe phút của web. Trước đây máy chủ chỉ nhận mốc 15 nên 21:05, 00:50… bị từ chối
@@ -221,12 +220,8 @@ export function validateBookingSchedule(
     )
   }
   const localMinutes = local.hour * 60 + local.minute
-  if (localMinutes > bookingReceptionEndMinutes && localMinutes < bookingReceptionStartMinutes) {
-    throw new AppError(
-      400,
-      'EXPECTED_AT_OUTSIDE_BOOKING_WINDOW',
-      'Giờ nhận booking chỉ từ 19:00 đến 01:00 sáng hôm sau.',
-    )
+  if (!bookingWindowAccepts(shift.bookingWindow, localMinutes)) {
+    throw new AppError(400, 'EXPECTED_AT_OUTSIDE_BOOKING_WINDOW', bookingWindowMessage(shift.bookingWindow))
   }
   if (local.minute % bookingMinuteStep !== 0 || local.second !== 0 || expectedAtUtc.getUTCMilliseconds() !== 0) {
     throw new AppError(400, 'EXPECTED_AT_OFF_SLOT', `Giờ đặt bàn phải theo mốc ${bookingMinuteStep} phút.`)

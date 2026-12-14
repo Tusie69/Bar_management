@@ -12,7 +12,10 @@ import { MockCustomerHistory } from "./customer-history"
 import { addDays, atBusinessTime, businessDateOf, fmtTime, fromVenueLocal, MS, type BusinessDate } from "@/lib/time"
 import { roleCan, PERMISSION_LABEL, type Permission } from "@/domain/access"
 import {
+  BOOKING_FIRST_SLOT,
+  BOOKING_LAST_SLOT,
   BOOKING_MINUTE_STEP,
+  BOOKING_WINDOW_MESSAGE,
   isShiftBoundary,
   isWithinBookingReceptionWindow,
   normalizeShiftBoundary,
@@ -1836,7 +1839,7 @@ export class MockGamApi implements GamApi, DemoControls {
         throw new ApiError(
           400,
           "EXPECTED_AT_OUTSIDE_BOOKING_WINDOW",
-          "Giờ nhận booking chỉ từ 19:00 đến 01:00 sáng hôm sau.",
+          BOOKING_WINDOW_MESSAGE,
         )
       }
       this.assertBookingSlot(input.expectedAt)
@@ -1957,7 +1960,7 @@ export class MockGamApi implements GamApi, DemoControls {
             throw new ApiError(
               400,
               "EXPECTED_AT_OUTSIDE_BOOKING_WINDOW",
-              "Giờ nhận booking chỉ từ 19:00 đến 01:00 sáng hôm sau.",
+              BOOKING_WINDOW_MESSAGE,
             )
           }
           const newBd = businessDateOf(input.expectedAt)
@@ -3905,7 +3908,7 @@ export class MockGamApi implements GamApi, DemoControls {
         this.fail("Giờ mở ca và mốc cắt ca phải có dạng HH:mm hoặc HH:mm:ss.")
       if (shiftChanged) {
         if (!shiftServesBookingWindow(startLocal, cutoffLocal))
-          this.fail("Ca vận hành phải bao trọn cửa sổ nhận booking 19:00–01:00.")
+          this.fail(`Ca vận hành phải bao trọn cửa sổ nhận booking ${BOOKING_FIRST_SLOT}–${BOOKING_LAST_SLOT}.`)
         const open = [...this.db.visits.values()].filter(
           (visit) => visit.venueId === this.venue.id && visit.endedAt === null,
         ).length

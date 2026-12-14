@@ -223,6 +223,7 @@ describe('TU-38 business date follows the venue shift, not the constants 17 and 
     startHour: 18,
     cutoffHour: 3,
     timeZone: 'Asia/Ho_Chi_Minh',
+    bookingWindow: DEFAULT_VENUE_SHIFT.bookingWindow,
   }
   /** 04:00 local: inside the default shift, already past the late venue's cutoff. */
   const fourAm = new Date('2026-10-24T21:00:00.000Z')
@@ -301,7 +302,7 @@ describe('TU-38 shift helpers', () => {
     expect(shiftLabel(DEFAULT_VENUE_SHIFT)).toBe('17:00–05:00')
     const sameDay: VenueShift = {
       startLocal: '11:00:00', cutoffLocal: '23:00:00', startHour: 11, cutoffHour: 23,
-      timeZone: 'Asia/Ho_Chi_Minh',
+      timeZone: 'Asia/Ho_Chi_Minh', bookingWindow: DEFAULT_VENUE_SHIFT.bookingWindow,
     }
     expect(shiftSpanHours(sameDay)).toBe(12)
   })
@@ -372,5 +373,37 @@ describe('booking minute step parity with the web wheel', () => {
     // Bug 05/12/2026 "đặt 0h hay trượt": bánh xe web bước 5, máy chủ bước 15. Hai số phải luôn bằng nhau.
     const web = readFileSync(new URL('../../web/src/domain/booking-rules.ts', import.meta.url), 'utf8')
     expect(Number(/export const BOOKING_MINUTE_STEP = (\d+)/.exec(web)?.[1])).toBe(bookingMinuteStep)
+  })
+})
+
+describe('khung giờ nhận đặt bàn riêng từng quán (biên bản họp anh Bằng 14/12/2026)', () => {
+  const mid9: VenueShift = { ...DEFAULT_VENUE_SHIFT, startLocal: '19:30:00', startHour: 19, bookingWindow: { start: '19:30', end: '23:30' } }
+  const blank: VenueShift = { ...DEFAULT_VENUE_SHIFT, bookingWindow: { start: '17:00', end: '23:30' } }
+
+  it.each([['19:30'], ['22:00'], ['23:30']])('MID9 nhận %s', (time) => {
+    expect(validateBookingSchedule(`2026-10-24T${time}:00+07:00`, '2026-10-24', beforeBooking, mid9).businessDate)
+      .toBe('2026-10-24')
+  })
+
+  it.each([['19:00', '2026-10-24'], ['23:35', '2026-10-24'], ['01:00', '2026-10-25']])(
+    'MID9 từ chối %s và ghi rõ khung giờ',
+    (time, calendarDate) => {
+      expect(() => validateBookingSchedule(`${calendarDate}T${time}:00+07:00`, '2026-10-24', beforeBooking, mid9))
+        .toThrowError(expect.objectContaining({
+          code: 'EXPECTED_AT_OUTSIDE_BOOKING_WINDOW',
+          message: 'Quán chỉ nhận đặt bàn từ 19:30 đến 23:30.',
+        }))
+    },
+  )
+
+  it('Blank nhận 17:00 và 23:30, từ chối 23:35', () => {
+    expect(validateBookingSchedule('2026-10-24T17:00:00+07:00', '2026-10-24', beforeBooking, blank).businessDate).toBe('2026-10-24')
+    expect(validateBookingSchedule('2026-10-24T23:30:00+07:00', '2026-10-24', beforeBooking, blank).businessDate).toBe('2026-10-24')
+    expect(() => validateBookingSchedule('2026-10-24T23:35:00+07:00', '2026-10-24', beforeBooking, blank))
+      .toThrowError(expect.objectContaining({ code: 'EXPECTED_AT_OUTSIDE_BOOKING_WINDOW' }))
+  })
+
+  it('cơ sở 1 giữ khung 19:00–01:00', () => {
+    expect(DEFAULT_VENUE_SHIFT.bookingWindow).toEqual({ start: '19:00', end: '01:00' })
   })
 })

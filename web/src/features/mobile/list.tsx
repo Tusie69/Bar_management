@@ -1,6 +1,6 @@
 import { Funnel, MessageSquareText, Search } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { slotLabel } from "@/domain/booking-rules"
+import { BOOKING_FIRST_SLOT, BOOKING_LAST_SLOT, slotLabel } from "@/domain/booking-rules"
 import { SOURCE_LABEL, type BookingSourceCode } from "@/domain/enums"
 import type { ReservationView } from "@/domain/models"
 import { useDayAllocations, useReservations } from "@/hooks/use-data"
@@ -214,7 +214,7 @@ export function ListScreen() {
             ) : (
               <EmptyBox
                 title="Chưa có booking cho ngày này"
-                body="Tạo booking mới, giờ đến từ 19:00 đến 01:00."
+                body={`Tạo booking mới, giờ đến từ ${BOOKING_FIRST_SLOT} đến ${BOOKING_LAST_SLOT}.`}
                 action={{ label: "Đặt bàn", onClick: () => m.openForm({ mode: "booking" }) }}
               />
             )}

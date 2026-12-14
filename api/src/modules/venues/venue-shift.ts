@@ -16,6 +16,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { type BookingWindow, DEFAULT_BOOKING_WINDOW, parseBookingWindow } from './booking-window.js'
 
 export interface VenueShift {
   /** "HH:MM:SS" exactly as the column stores it. */
@@ -25,6 +26,8 @@ export interface VenueShift {
   startHour: number
   cutoffHour: number
   timeZone: string
+  /** Khung giờ khách đến được nhận đặt trước (`venue_settings.booking_window`). */
+  bookingWindow: BookingWindow
 }
 
 /**
@@ -38,6 +41,7 @@ export const DEFAULT_VENUE_SHIFT: VenueShift = {
   startHour: 17,
   cutoffHour: 5,
   timeZone: 'Asia/Ho_Chi_Minh',
+  bookingWindow: DEFAULT_BOOKING_WINDOW,
 }
 
 const shiftCacheTtlMs = 60_000
@@ -98,6 +102,7 @@ interface VenueShiftRow extends RowDataPacket {
   start_local: string
   cutoff_local: string
   timezone: string
+  booking_window: unknown
 }
 
 function toShift(row: VenueShiftRow): VenueShift {
@@ -107,12 +112,16 @@ function toShift(row: VenueShiftRow): VenueShift {
     startHour: shiftBoundaryHour(row.start_local, 'business_day_start_local'),
     cutoffHour: shiftBoundaryHour(row.cutoff_local, 'business_day_cutoff_local'),
     timeZone: row.timezone,
+    bookingWindow: parseBookingWindow(row.booking_window),
   }
 }
 
-const selectShift = `SELECT TIME_FORMAT(business_day_start_local, '%H:%i:%s') AS start_local,
-    TIME_FORMAT(business_day_cutoff_local, '%H:%i:%s') AS cutoff_local, timezone
-  FROM venues WHERE organization_id = ? AND id = ? AND status = 'ACTIVE'`
+const selectShift = `SELECT TIME_FORMAT(v.business_day_start_local, '%H:%i:%s') AS start_local,
+    TIME_FORMAT(v.business_day_cutoff_local, '%H:%i:%s') AS cutoff_local, v.timezone, s.value AS booking_window
+  FROM venues v
+  LEFT JOIN venue_settings s
+    ON s.organization_id = v.organization_id AND s.venue_id = v.id AND s.\`key\` = 'booking_window'
+  WHERE v.organization_id = ? AND v.id = ? AND v.status = 'ACTIVE'`
 
 /**
  * The venue's shift, from cache when warm.

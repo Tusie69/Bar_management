@@ -3,7 +3,8 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
-import { invalidateVenueShift } from './venue-shift.js'
+import { bookingWindowAccepts, bookingWindowEndMinutes, bookingWindowStartMinutes, type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
+import { getVenueShift, invalidateVenueShift } from './venue-shift.js'
 
 export interface VenueSettings {
   quick_times: string[]
@@ -29,17 +30,13 @@ export interface VenueSettingsUpdate {
 
 export const DEFAULT_QUICK_TIMES = ['21:00', '21:30', '22:00', '22:30'] as const
 
-/** The arrival window bookings are accepted in, which the shift has to be able to serve. */
-const bookingWindowStartMinutes = 19 * 60
-const bookingWindowEndMinutes = 60
-
 function minutesOfDay(time: string): number {
   return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
 }
 
-export function isWithinBookingWindow(time: string): boolean {
-  const minutes = minutesOfDay(time)
-  return minutes >= bookingWindowStartMinutes || minutes <= bookingWindowEndMinutes
+/** Giờ có nằm trong khung nhận đặt bàn của quán không (mặc định khung của cơ sở 1). */
+export function isWithinBookingWindow(time: string, window: BookingWindow = DEFAULT_BOOKING_WINDOW): boolean {
+  return bookingWindowAccepts(window, minutesOfDay(time))
 }
 
 const shiftBoundaryPattern = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/
@@ -63,20 +60,24 @@ export function normalizeShiftBoundary(value: string): string {
  * 19:00 it could never seat, and one closing at 23:00 would accept 00:30 the same way — both
  * are rejected here rather than discovered by a receptionist at the door.
  */
-export function shiftServesBookingWindow(startLocal: string, cutoffLocal: string): boolean {
+export function shiftServesBookingWindow(
+  startLocal: string,
+  cutoffLocal: string,
+  window: BookingWindow = DEFAULT_BOOKING_WINDOW,
+): boolean {
   const startMinutes = minutesOfDay(startLocal)
   const span = (minutesOfDay(cutoffLocal) - startMinutes + 1440) % 1440
   if (span === 0) return false
   const offset = (minutes: number) => (minutes - startMinutes + 1440) % 1440
-  const windowStart = offset(bookingWindowStartMinutes)
-  const windowEnd = offset(bookingWindowEndMinutes)
+  const windowStart = offset(bookingWindowStartMinutes(window))
+  const windowEnd = offset(bookingWindowEndMinutes(window))
   return windowStart <= span && windowEnd <= span && windowStart <= windowEnd
 }
 
-export function validQuickTimes(value: unknown): value is string[] {
+export function validQuickTimes(value: unknown, window: BookingWindow = DEFAULT_BOOKING_WINDOW): value is string[] {
   return Array.isArray(value) && value.length >= 1 && value.length <= 24
     && value.every((time) => typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))
-    && value.every(isWithinBookingWindow)
+    && value.every((time: string) => isWithinBookingWindow(time, window))
     && new Set(value).size === value.length
 }
 
@@ -157,11 +158,12 @@ export async function updateVenueSettings(
     const shiftChanged = startLocal !== venue.business_day_start_local
       || cutoffLocal !== venue.business_day_cutoff_local
     if (shiftChanged) {
-      if (!shiftServesBookingWindow(startLocal, cutoffLocal)) {
+      const { bookingWindow } = await getVenueShift(actor, connection)
+      if (!shiftServesBookingWindow(startLocal, cutoffLocal, bookingWindow)) {
         throw new AppError(
           400,
           'SHIFT_CANNOT_SERVE_BOOKING_WINDOW',
-          'Ca vận hành phải bao trọn cửa sổ nhận booking 19:00–01:00.',
+          `Ca vận hành phải bao trọn cửa sổ nhận booking ${bookingWindow.start}–${bookingWindow.end}.`,
         )
       }
       // Moving the cutoff moves which operating day "now" belongs to, which would strand a

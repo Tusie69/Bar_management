@@ -11,7 +11,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { PERMISSION_GROUPS, PERMISSION_LABEL, PERMISSION_MATRIX } from "@/domain/access"
-import { isShiftBoundary, normalizeShiftBoundary, shiftServesBookingWindow } from "@/domain/booking-rules"
+import {
+  BOOKING_FIRST_SLOT,
+  BOOKING_LAST_SLOT,
+  isShiftBoundary,
+  normalizeShiftBoundary,
+  shiftServesBookingWindow,
+} from "@/domain/booking-rules"
 import { AccountsSection } from "./accounts-section"
 import { ROLE_LABEL, type RoleCode } from "@/domain/enums"
 import type { VenueConfig, VenueSettingsView } from "@/domain/models"
@@ -104,7 +110,7 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
     !isShiftBoundary(startLocal) || !isShiftBoundary(cutoffLocal)
       ? "Giờ phải có dạng HH:mm."
       : !shiftServesBookingWindow(startLocal, cutoffLocal)
-        ? "Ca vận hành phải bao trọn cửa sổ nhận booking 19:00–01:00."
+        ? `Ca vận hành phải bao trọn cửa sổ nhận booking ${BOOKING_FIRST_SLOT}–${BOOKING_LAST_SLOT}.`
         : null
 
   const save = async () => {
