@@ -34,6 +34,7 @@ import {
   listLayoutGroups,
   removeLayoutGroupMembers,
 } from '../src/modules/tables/table-layout-group.repository.js'
+import { listTableTurns, summarizeTableTurns } from '../src/modules/visits/table-turn.repository.js'
 import { closeVisit } from '../src/modules/visits/visit.repository.js'
 import { runBusinessDayEndSweep } from '../src/modules/visits/business-day.worker.js'
 import {
@@ -535,6 +536,45 @@ mysqlDescribe('C1 layout table groups', () => {
     expect(await activeMemberTableIds(groupId)).toEqual([b3, b4, b5])
     expect(floorCluster(await getFloorProjection(actor, tomorrow, checkInNow), b3)?.tableIds).toEqual([b3, b4, b5])
     expect(floorCluster(await getFloorProjection(actor, businessDate, checkInNow), b3)?.tableIds).toEqual([b3, b4])
+  })
+
+  async function seatedVisit(): Promise<{ visitId: number; expectedVersion: number }> {
+    const [rows] = await databasePool.execute<(RowDataPacket & { id: number; version: number })[]>(
+      'SELECT id, version FROM visits WHERE venue_id = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1',
+      [actor.venueId],
+    )
+    return { visitId: Number(rows[0]!.id), expectedVersion: Number(rows[0]!.version) }
+  }
+
+  it('keeps a cluster\'s turns when that day gets its own cluster plan mid-shift', async () => {
+    // 14/12/2026: cụm B3+B4 đã có 1 lượt trả bàn; Lễ tân ghép cụm khác trên sơ đồ hôm nay → hôm nay có
+    // bản chép riêng của B3+B4. Số lượt của cụm phải đi theo, không về 0 và không đánh số lại từ 1.
+    const groupId = await defaultCluster([b3, b4])
+    const today = { from: businessDate, to: businessDate, countedOnly: true }
+    await createWalkIn(actor, { guestName: 'Lượt 1', partySize: 4, businessDate, tableIds: [b3] })
+    await closeVisit(actor, { ...await seatedVisit(), mode: 'MANUAL', reason: 'GUEST_LEFT' })
+    expect(floorCluster(await getFloorProjection(actor, businessDate, checkInNow), b3)?.seatedTurnCount).toBe(1)
+
+    await createLayoutGroup(deviceActor, {
+      tableIds: [b5, spare], spareOverrideConfirmed: true, businessDate, now: checkInNow,
+    })
+    const copy = floorCluster(await getFloorProjection(actor, businessDate, checkInNow), b3)!
+    expect(copy.id).not.toBe(groupId)
+    expect(copy.seatedTurnCount).toBe(1)
+
+    // Lượt kế tiếp trên bản chép: đang ngồi đã là lượt 2, trả bàn vẫn là lượt 2.
+    await createWalkIn(actor, { guestName: 'Lượt 2', partySize: 3, businessDate, tableIds: [b4] })
+    expect(floorCluster(await getFloorProjection(actor, businessDate, checkInNow), b3)?.seatedTurnCount).toBe(2)
+    await closeVisit(actor, { ...await seatedVisit(), mode: 'MANUAL', reason: 'GUEST_LEFT' })
+    expect(floorCluster(await getFloorProjection(actor, businessDate, checkInNow), b3)?.seatedTurnCount).toBe(2)
+
+    const turns = await listTableTurns(actor, { ...today, page: 1, pageSize: 10 })
+    expect(turns.turns.map((turn) => [turn.guestName, turn.turnNo, turn.groupId])).toEqual([
+      ['Lượt 2', 2, groupId], ['Lượt 1', 1, groupId],
+    ])
+    const summary = await summarizeTableTurns(actor, today)
+    expect(summary.byScope.filter((row) => row.scope === 'GROUP'))
+      .toEqual([expect.objectContaining({ groupId, turns: 2, guests: 7 })])
   })
 
   it('refuses to edit the clusters of a day that has passed', async () => {

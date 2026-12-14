@@ -7,6 +7,7 @@
  * Bỏ phần mã bàn đầu dòng và dấu ✅ (booking mới chưa tới).
  */
 import type { BookingClassification, BookingSourceCode } from "./enums"
+import type { SessionNo } from "./models"
 
 export interface BookingExportLineInput {
   name: string
@@ -19,7 +20,7 @@ export interface BookingExportLineInput {
   classification: BookingClassification | string
   iconKeys: readonly string[]
   isBirthday: boolean
-  sessionNo: 1 | 2 | 3 | number
+  sessionNo: SessionNo | number
 }
 
 const PHONE_LIKE = /(?:\+?84|0)(?:[\s().-]*\d){8,10}/g
@@ -40,7 +41,6 @@ const SOURCE_SHORT: Record<string, string> = {
   OTHER: "khác",
 }
 
-const ROUND = ["", "1️⃣", "2️⃣", "3️⃣"]
 
 export function bookingExportLine(input: BookingExportLineInput): string {
   const source =
@@ -53,7 +53,6 @@ export function bookingExportLine(input: BookingExportLineInput): string {
     input.iconKeys.includes("pin") ? "📌" : "",
     input.isBirthday ? "🎂" : "",
     input.iconKeys.includes("event") ? "📝" : "",
-    ROUND[input.sessionNo] ?? "",
   ].filter(Boolean)
   return [
     input.honorific === "MR" ? "Mr" : input.honorific === "MS" ? "Ms" : "",

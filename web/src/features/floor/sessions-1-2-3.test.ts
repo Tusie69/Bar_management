@@ -7,7 +7,11 @@
  */
 import { describe, expect, it } from "vitest"
 import type { SessionNo, TableLiveState, TableSessionView } from "@/domain/models"
-import { sessionCheckInBlock, sessionChoices, otherReservedSession, otherReservedSessionView } from "./floor-visual-rules"
+import {
+  getTableCornerGeometry,
+  getTableCornerObstacleBoxes,
+  sessionCheckInBlock, sessionChoices, otherReservedSession, otherReservedSessionView, visibleSessionNumbers,
+} from "./floor-visual-rules"
 
 function session(sessionNo: SessionNo, state: TableLiveState, arrival: string): TableSessionView {
   return {
@@ -54,9 +58,9 @@ describe("otherReservedSession", () => {
 })
 
 describe("sessionChoices", () => {
-  it("chưa chọn bàn thì cả ba phiên đều chọn được", () => {
+  it("chưa chọn bàn thì cả 5 phiên đều chọn được (14/12/2026: tối đa 5 phiên)", () => {
     const choices = sessionChoices([])
-    expect(choices.map((c) => c.sessionNo)).toEqual([1, 2, 3])
+    expect(choices.map((c) => c.sessionNo)).toEqual([1, 2, 3, 4, 5])
     expect(choices.every((c) => !c.disabled && c.label === "Trống")).toBe(true)
   })
 
@@ -96,11 +100,61 @@ describe("sessionCheckInBlock", () => {
   })
 })
 
-describe("otherReservedSessionView — a Hưng chốt 05/12: nửa nền theo trạng thái phiên kia", () => {
+describe("otherReservedSessionView — màu góc gấp theo trạng thái phiên kia (05/12, góc gấp từ 14/12)", () => {
   it("trả cả phiên để ô bàn lấy màu trạng thái (sắp tới → vàng, tới muộn → đỏ, còn xa → xanh)", () => {
     expect(otherReservedSessionView([session(2, "upcoming", "2026-12-04T14:45:00Z")], 1)?.state).toBe("upcoming")
     expect(otherReservedSessionView([session(1, "late", "2026-12-04T14:15:00Z")], 2)?.state).toBe("late")
     expect(otherReservedSessionView([session(3, "reserved", "2026-12-04T16:00:00Z")], 1)?.state).toBe("reserved")
     expect(otherReservedSessionView([], 1)).toBeNull()
+  })
+})
+
+describe("visibleSessionNumbers — 14/12/2026: cửa sổ bàn chỉ hiện phiên đã có khách và một ô trống kế tiếp", () => {
+  const taken = (...numbers: SessionNo[]) => numbers.map((sessionNo) => ({ sessionNo }))
+  it("bàn trống chỉ hiện ô 1", () => {
+    expect(visibleSessionNumbers([], true)).toEqual([1])
+  })
+  it("bàn có phiên 1 hiện 1 và ô 2 để đặt", () => {
+    expect(visibleSessionNumbers(taken(1), true)).toEqual([1, 2])
+  })
+  it("ô trống kế tiếp là số nhỏ nhất còn trống, kể cả khi nằm giữa", () => {
+    expect(visibleSessionNumbers(taken(1, 3, 4), true)).toEqual([1, 2, 3, 4])
+  })
+  it("đủ 5 phiên thì không còn ô trống", () => {
+    expect(visibleSessionNumbers(taken(1, 2, 3, 4, 5), true)).toEqual([1, 2, 3, 4, 5])
+  })
+  it("không được đặt bàn thì chỉ hiện phiên đã có khách", () => {
+    expect(visibleSessionNumbers(taken(2), false)).toEqual([2])
+  })
+})
+
+describe("góc gấp phiên khác (phương án A, 14/12/2026)", () => {
+  it("không có phiên khác thì không có góc gấp, huy hiệu lượt ở chỗ cũ", () => {
+    const geo = getTableCornerGeometry(48, 36)
+    expect(geo.sessionFold).toBeNull()
+  })
+
+  it("có góc gấp thì huy hiệu lượt lùi sang trái, không đè lên góc gấp", () => {
+    const plain = getTableCornerGeometry(48, 36)
+    const folded = getTableCornerGeometry(48, 36, undefined, { sessionFold: true })
+    expect(folded.sessionFold?.leg).toBe(12)
+    const badgeRight = folded.turnBadge.centerXFor(2) + folded.turnBadge.widthFor(2) / 2 + folded.turnBadge.strokeWidth / 2
+    expect(badgeRight).toBeLessThanOrEqual(folded.hw - folded.sessionFold!.leg)
+    expect(folded.turnBadge.centerXFor(2)).toBeLessThan(plain.turnBadge.centerXFor(2))
+  })
+
+  it("ô nhỏ thì góc gấp nhỏ theo", () => {
+    expect(getTableCornerGeometry(24, 22, undefined, { sessionFold: true }).sessionFold?.leg).toBe(7.9)
+  })
+
+  it("góc gấp là vật cản để nhãn cụm bàn né", () => {
+    const table = { x: 100, y: 200, w: 48, h: 36, kind: "TABLE" as const }
+    expect(getTableCornerObstacleBoxes(table, {}).sessionFold).toBeNull()
+    expect(getTableCornerObstacleBoxes(table, { sessionFold: true }, 0).sessionFold).toEqual({
+      left: 112,
+      top: 182,
+      right: 124,
+      bottom: 194,
+    })
   })
 })

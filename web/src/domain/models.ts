@@ -240,8 +240,17 @@ export type WaiterVisitPhase =
 
 export type BookingWarning = "late" | "noshow" | null
 
-/** Feedback 04/12/2026: phiên 1/2/3 của một bàn trong ngày. Nhãn, không phải thứ tự. */
-export type SessionNo = 1 | 2 | 3
+/**
+ * Feedback 04/12/2026: phiên của một bàn trong ngày. Nhãn, không phải thứ tự.
+ * 14/12/2026: tối đa 5 phiên (trước đây 3), cùng giới hạn với máy chủ (migration 0063).
+ */
+export type SessionNo = 1 | 2 | 3 | 4 | 5
+export const SESSION_NUMBERS: readonly SessionNo[] = [1, 2, 3, 4, 5]
+export const MAX_SESSION_NO = 5
+
+export function isSessionNo(value: unknown): value is SessionNo {
+  return typeof value === "number" && (SESSION_NUMBERS as readonly number[]).includes(value)
+}
 
 /**
  * Một phiên của bàn, đủ để cửa sổ đặt bàn tô màu ba icon phiên và để ô bàn biết "phiên khác

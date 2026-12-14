@@ -6,6 +6,7 @@
  * và text xuất ra có ` / ` cùng ký hiệu phiên.
  */
 import { beforeEach, describe, expect, it } from "vitest"
+import type { SessionNo } from "@/domain/models"
 import { atBusinessTime, businessDateOf } from "@/lib/time"
 import { clock } from "../clock"
 import { DEMO_USERS } from "./seed"
@@ -24,7 +25,7 @@ describe("phiên 1/2/3 (mock)", () => {
     tableId = (await api.getCatalog()).tables.find((t) => t.code === "C4")!.id
   })
 
-  const book = (sessionNo: 1 | 2 | 3, contactName: string, time: string) =>
+  const book = (sessionNo: SessionNo, contactName: string, time: string) =>
     api.createReservation({
       contactName,
       partySize: 2,
@@ -73,21 +74,25 @@ describe("phiên 1/2/3 (mock)", () => {
     expect(table.sessions?.map((s) => s.sessionNo)).toEqual([1, 2])
   })
 
-  it("chỉ báo bận khi cả ba phiên đã có khách đặt", async () => {
+  it("chỉ báo bận khi cả 5 phiên đã có khách đặt", async () => {
     await book(1, "Khách A", "22:00")
     await book(2, "Khách B", "22:30")
     await book(3, "Khách C", "23:00")
+    // Còn phiên 4, 5: walk-in vẫn vào được và tự lấy phiên 4.
+    const seated = await api.seatWalkIn({ tableIds: [tableId], guestCount: 2, contactName: "Khách lẻ" })
+    await api.endVisit(seated.visitId, 1)
+    await book(4, "Khách D", "23:30")
+    await book(5, "Khách E", "21:30")
     await expect(
       api.seatWalkIn({ tableIds: [tableId], guestCount: 2, contactName: "Khách walk-in" }),
     ).rejects.toMatchObject({ code: "TABLE_CONFLICT" })
   })
 
-  it("text xuất ra nối hai phiên bằng ' / ' và gắn ký hiệu phiên 2", async () => {
+  it("text xuất ra nối hai phiên bằng ' / ', không ghi số phiên (14/12/2026)", async () => {
     await book(1, "Khách A", "22:00")
     await book(2, "Khách B", "23:00")
     const line = (await api.exportDailyBookingText(bd)).split("\n").find((l) => l.startsWith("-C4:"))!
     expect(line).toContain(" / ")
-    expect(line).toContain("2️⃣")
-    expect(line).not.toContain("1️⃣")
+    expect(line).not.toMatch(/[1-5]\uFE0F\u20E3/u)
   })
 })

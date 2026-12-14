@@ -22,8 +22,10 @@ import type {
   AvailabilityStatus,
   FloorGroup,
   FloorTableState,
+  SessionNo,
   TableAvailability,
   TableLiveState,
+  TableSessionView,
   TableView,
   ZoneView,
 } from "@/domain/models"
@@ -175,6 +177,11 @@ type InteractiveProps = BaseProps & {
   /** 13/12/2026: chạm đúp một bàn (chạm đầu vẫn gọi `onTableClick` như thường). */
   onTableDoubleTap?: (tableId: number) => void
   /**
+   * 14/12/2026: chạm góc gấp phiên khác trên ô bàn → mở bàn ở phiên đó. Không truyền thì góc gấp chỉ
+   * để nhìn, chạm vào vẫn tính là chạm bàn (bảng chi tiết bàn trên máy tính đã liệt kê phiên khác).
+   */
+  onTableSessionClick?: (tableId: number, sessionNo: SessionNo) => void
+  /**
    * 13/12/2026: bàn mà chạm đúp có việc để làm. Chạm đầu lên bàn này chờ `DOUBLE_TAP_MS` rồi mới gọi
    * `onTableClick`, để cửa sổ bàn không bật lên che bàn trước khi kịp chạm lần hai. Bàn khác mở ngay.
    */
@@ -210,6 +217,7 @@ export const TABLE_DRAG_HOLD_MS = 300
 type ReadOnlyProps = BaseProps & {
   readOnly: true
   onTableClick?: never
+  onTableSessionClick?: never
   onBlockedTableClick?: never
   onBackgroundClick?: never
   waitingCount?: never
@@ -389,6 +397,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const pickable = isReadOnly ? null : props.pickable
   const zoneFocus: ZoneCode | "ALL" = isReadOnly ? "ALL" : (props.zoneFocus ?? "ALL")
   const onTableClick = isReadOnly ? undefined : props.onTableClick
+  const onTableSessionClick = isReadOnly ? undefined : props.onTableSessionClick
   const onBlockedTableClick = isReadOnly ? undefined : props.onBlockedTableClick
   const onTableDoubleTap = isReadOnly ? undefined : props.onTableDoubleTap
   const tableAcceptsDoubleTap = isReadOnly ? undefined : props.tableAcceptsDoubleTap
@@ -1117,6 +1126,13 @@ export function FloorCanvas(props: FloorCanvasProps) {
     onTableClick(id)
   }
 
+  const handleTableSession = (id: number, sessionNo: SessionNo) => {
+    if (!onTableSessionClick) return
+    cancelDeferredClick()
+    lastTap.current = null
+    onTableSessionClick(id, sessionNo)
+  }
+
   const zoneOf = useMemo(() => new Map(zones.map((z) => [z.code, z])), [zones])
   const focusZone = zoneFocus === "ALL" ? null : zoneFocus
   const isAllZone = zoneFocus === "ALL"
@@ -1502,6 +1518,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
                 readOnly={isReadOnly}
                 hideGuestNames={hideGuestNames}
                 tone={props.cellTones?.get(t.id)}
+                onSessionActivate={onTableSessionClick && !dim ? handleTableSession : undefined}
               />
             )
           })}
@@ -2199,6 +2216,7 @@ const LiveGlyph = memo(function LiveGlyph({
   readOnly = false,
   hideGuestNames = false,
   tone,
+  onSessionActivate,
 }: GlyphBase & {
   state?: FloorTableState
   now: Date
@@ -2207,6 +2225,8 @@ const LiveGlyph = memo(function LiveGlyph({
   hideGuestNames?: boolean
   /** Tông màu do người gọi quyết (khu vực Phục vụ); thắng `STATE_META`. */
   tone?: FloorCellTone
+  /** 14/12/2026: chạm góc gấp phiên khác. Không có thì góc gấp chỉ để nhìn. */
+  onSessionActivate?: (tableId: number, sessionNo: SessionNo) => void
 }) {
   const rawState: TableLiveState = fs?.state ?? "free"
   const state = rawState === "late_confirmed" ? "late" : rawState
@@ -2232,11 +2252,14 @@ const LiveGlyph = memo(function LiveGlyph({
   const textColor = resolveTableCellTextColor(state, { cellTone })
   const badgeTextColor = resolveBadgeTextColor(state, { cellTone })
   const claim = fs?.claim
-  // Ô chỉ in phiên đại diện; các phiên khác có booking được báo bằng nửa nền đặt bàn.
-  // a Hưng chốt 05/12/2026: nửa nền mang màu trạng thái của phiên kia (Đã đặt / Sắp tới / Tới muộn).
+  // Ô chỉ in phiên đại diện; phiên khác có booking được báo bằng góc gấp (phương án A, 14/12/2026)
+  // mang màu trạng thái của phiên kia (Đã đặt / Sắp tới / Tới muộn) và số phiên. Trước đây là nửa nền.
   const otherSession = otherReservedSessionView(fs?.sessions, claim?.sessionNo)
   const otherSessionNo = otherSession?.sessionNo ?? null
-  const otherSessionTint = otherSession ? STATE_META[otherSession.state].tint : undefined
+  const sessionFoldInteractive = Boolean(onSessionActivate) && !readOnly && !disabled
+  const activateOtherSession = () => {
+    if (otherSessionNo && onSessionActivate) onSessionActivate(t.id, otherSessionNo)
+  }
   const isGroup =
     !!group ||
     (!!claim && ((claim.tableIds && claim.tableIds.length > 1) || !!claim.symbolNo || !!claim.groupDisplayCode))
@@ -2443,14 +2466,15 @@ const LiveGlyph = memo(function LiveGlyph({
           strokeWidth={strokeWidth}
           strokeDasharray={dashed ? "2.5 2" : undefined}
         />
-        {otherSessionNo ? (
-          // Nửa dưới hình tròn báo phiên khác đã có booking; nét viền ghế giữ nguyên.
-          <path
-            d={`M ${-r} 0 A ${r} ${r} 0 0 0 ${r} 0 Z`}
-            fill={otherSessionTint}
-            data-session-state={otherSession?.state}
-            data-session-reserved={otherSessionNo}
-            pointerEvents="none"
+        {otherSession ? (
+          // Ghế tròn quá nhỏ để gấp góc: chấm màu phiên khác trên vành, phía trên phải.
+          <SessionFoldDot
+            x={r * 0.72}
+            y={-r * 0.72}
+            session={otherSession}
+            tableLabel={tableLabel(t.code)}
+            interactive={sessionFoldInteractive}
+            onActivate={activateOtherSession}
           />
         ) : null}
         <text
@@ -2499,7 +2523,7 @@ const LiveGlyph = memo(function LiveGlyph({
 
   const hw = t.w / 2
   const hh = t.h / 2
-  const cornerGeo = getTableCornerGeometry(t.w, t.h, clusterPad)
+  const cornerGeo = getTableCornerGeometry(t.w, t.h, clusterPad, { sessionFold: Boolean(otherSession) })
   const hasStaleMark = Boolean(fs?.staleFromPreviousDay)
   const cellLayout = cellTone
     ? resolveRegularCellLabelLayout({
@@ -2517,6 +2541,7 @@ const LiveGlyph = memo(function LiveGlyph({
         isAnchor,
         hasActiveClaim,
         cornerIcons,
+        hasSessionFold: Boolean(otherSession),
       })
     : resolveReceptionCellLayout({
         table: { code: tableLabel(t.code), w: t.w, h: t.h },
@@ -2634,14 +2659,15 @@ const LiveGlyph = memo(function LiveGlyph({
         strokeWidth={strokeWidth}
         strokeDasharray={dashed ? "3.5 2.5" : undefined}
       />
-      {otherSessionNo ? (
-        // Nửa dưới ô báo phiên khác đã có booking; chữ phiên đang hiện vẫn đọc được.
-        <path
-          d={`M ${-hw} 0 H ${hw} V ${hh - 4.5} A 4.5 4.5 0 0 1 ${hw - 4.5} ${hh} H ${-hw + 4.5} A 4.5 4.5 0 0 1 ${-hw} ${hh - 4.5} Z`}
-          fill={otherSessionTint}
-          data-session-state={otherSession?.state}
-          data-session-reserved={otherSessionNo}
-          pointerEvents="none"
+      {otherSession && cornerGeo.sessionFold ? (
+        <SessionFold
+          hw={hw}
+          hh={hh}
+          leg={cornerGeo.sessionFold.leg}
+          session={otherSession}
+          tableLabel={tableLabel(t.code)}
+          interactive={sessionFoldInteractive}
+          onActivate={activateOtherSession}
         />
       ) : null}
       {cellLayout.codeLine ? (
@@ -2781,6 +2807,123 @@ const LiveGlyph = memo(function LiveGlyph({
     </g>
   )
 })
+
+/** Vùng chạm của góc gấp rộng hơn hình vẽ (đơn vị sơ đồ), để ngón tay trúng được trên điện thoại. */
+const SESSION_FOLD_HIT_PAD = 4
+
+function sessionFoldAria(session: TableSessionView, tableLabelText: string): string {
+  return `${tableLabelText}: xem phiên ${session.sessionNo} (${STATE_META[session.state].label}, ${fmtTime(session.arrivalAt)})`
+}
+
+function sessionFoldEvents(interactive: boolean, onActivate: () => void) {
+  if (!interactive) return { pointerEvents: "none" as const }
+  return {
+    role: "button" as const,
+    tabIndex: 0,
+    style: { cursor: "pointer" },
+    onClick: (e: React.MouseEvent) => {
+      e.stopPropagation()
+      onActivate()
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key !== "Enter" && e.key !== " ") return
+      e.preventDefault()
+      e.stopPropagation()
+      onActivate()
+    },
+  }
+}
+
+/**
+ * 14/12/2026 (phương án A): góc trên phải ô bàn gấp lại, tô màu trạng thái của phiên khác và ghi số
+ * phiên. Chạm vào (khi `interactive`) mở bàn ở phiên đó.
+ */
+function SessionFold({
+  hw,
+  hh,
+  leg,
+  session,
+  tableLabel: label,
+  interactive,
+  onActivate,
+}: {
+  hw: number
+  hh: number
+  leg: number
+  session: TableSessionView
+  tableLabel: string
+  interactive: boolean
+  onActivate: () => void
+}) {
+  const corner = Math.min(4.5, leg / 2)
+  const fontSize = Number((leg * 0.5).toFixed(2))
+  return (
+    <g
+      data-session-fold={session.sessionNo}
+      data-session-state={session.state}
+      aria-label={interactive ? sessionFoldAria(session, label) : undefined}
+      {...sessionFoldEvents(interactive, onActivate)}
+    >
+      {interactive ? (
+        <rect
+          x={hw - leg - SESSION_FOLD_HIT_PAD}
+          y={-hh - SESSION_FOLD_HIT_PAD}
+          width={leg + 2 * SESSION_FOLD_HIT_PAD}
+          height={leg + 2 * SESSION_FOLD_HIT_PAD}
+          fill="transparent"
+        />
+      ) : null}
+      <path
+        d={`M ${hw - leg} ${-hh} H ${hw - corner} A ${corner} ${corner} 0 0 1 ${hw} ${-hh + corner} V ${-hh + leg} Z`}
+        fill={STATE_META[session.state].color}
+      />
+      <line x1={hw - leg} y1={-hh} x2={hw} y2={-hh + leg} stroke="#ffffff" strokeWidth={0.9} />
+      <text
+        x={hw - leg * 0.3}
+        y={-hh + leg * 0.3 + fontSize * 0.36}
+        textAnchor="middle"
+        fontSize={fontSize}
+        fontWeight={800}
+        fontFamily="var(--font-sans)"
+        fill="#ffffff"
+        className="tabular-nums select-none"
+        pointerEvents="none"
+      >
+        {session.sessionNo}
+      </text>
+    </g>
+  )
+}
+
+/** Bản cho ghế/bàn tròn: chấm màu phiên khác trên vành. */
+function SessionFoldDot({
+  x,
+  y,
+  session,
+  tableLabel: label,
+  interactive,
+  onActivate,
+}: {
+  x: number
+  y: number
+  session: TableSessionView
+  tableLabel: string
+  interactive: boolean
+  onActivate: () => void
+}) {
+  return (
+    <g
+      transform={`translate(${x} ${y})`}
+      data-session-fold={session.sessionNo}
+      data-session-state={session.state}
+      aria-label={interactive ? sessionFoldAria(session, label) : undefined}
+      {...sessionFoldEvents(interactive, onActivate)}
+    >
+      {interactive ? <circle r={3.6 + SESSION_FOLD_HIT_PAD} fill="transparent" /> : null}
+      <circle r={3.6} fill={STATE_META[session.state].color} stroke="#ffffff" strokeWidth={0.8} />
+    </g>
+  )
+}
 
 function PaidDot({ x, y, radius = 5.2 }: { x: number; y: number; radius?: number }) {
   return (

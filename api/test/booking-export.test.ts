@@ -109,15 +109,20 @@ describe('daily Zalo booking text formatter', () => {
     })
     const suspiciousName = booking(2, ['A2'], { guestName: 'Boss khách quen sinh nhật vòng 1' })
     const text = formatDailyBookingText(input([explicit, suspiciousName]))
-    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) ⭐️ O 📌 🎂 2️⃣')
+    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) ⭐️ O 📌 🎂\n')
     expect(text).toContain('-A2 (sofa): Boss khách quen sinh nhật vòng 1 2p 20h00 (hotline)\n')
-    expect(text).not.toContain('(hotline) 1️⃣')
   })
 
-  it('a Hưng chốt 05/12/2026: booking phiên 1 in 1️⃣, như phiên 2/3 in 2️⃣/3️⃣', () => {
-    const first = booking(1, ['A1'], { metadata: { ...metadata, round: 1 } })
-    const text = formatDailyBookingText(input([first]))
-    expect(text).toContain('-A1 (sofa): Khách 1 2p 20h00 (hotline) 1️⃣')
+  it('feedback 14/12/2026: form text không in số phiên, kể cả phiên 2–5, và chú giải không còn dòng phiên', () => {
+    const items = ([1, 2, 3, 4, 5] as const).map((round) =>
+      booking(round, [`A${round}`], { metadata: { ...metadata, round } }),
+    )
+    const text = formatDailyBookingText(input(items))
+    for (const round of [1, 2, 3, 4, 5]) {
+      expect(text).toContain(`-A${round} (sofa): Khách ${round} 2p 20h00 (hotline)\n`)
+    }
+    expect(text).not.toMatch(/[1-5]\uFE0F\u20E3/u)
+    expect(text).not.toContain('phiên')
   })
 
   it('prints O for a returning guest, N for a new one and nothing when unclassified', () => {
@@ -213,7 +218,7 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain('_____\nBàn Out:\n\nBàn Huỷ:')
     expect(text.match(/Danh sách bàn đặt 21Gam CN, 1\/11/g)).toHaveLength(2)
     expect(text).toContain('Khách vào trước 21:30: 0\nKhách vào sau 21:30: 0')
-    expect(text).toContain('⭐️Sếp đặt\n💎Khách cổ đông\nO Khách từng đặt bàn\nN Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n📝Khách sự kiện\n✅bàn đã tới\n1️⃣ bàn đặt phiên 1\n2️⃣ bàn đặt phiên 2\n3️⃣ bàn đặt phiên 3')
+    expect(text).toContain('⭐️Sếp đặt\n💎Khách cổ đông\nO Khách từng đặt bàn\nN Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n📝Khách sự kiện\n✅bàn đã tới')
   })
 })
 

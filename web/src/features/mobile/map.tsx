@@ -50,7 +50,7 @@ import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
 import { CallCustomerControl } from "../bookings/call-customer"
 import { CallHistory } from "../bookings/call-history"
-import { groupCode, groupDisplayName, SESSION_NUMBERS, sessionCheckInBlock } from "../floor/floor-visual-rules"
+import { groupCode, groupDisplayName, sessionCheckInBlock, visibleSessionNumbers } from "../floor/floor-visual-rules"
 import { STATE_META } from "@/components/status-meta"
 import { formatServiceReason, TABLE_ACTIVE_REASONS } from "../floor/table-service-reasons"
 import { ReceptionDatePicker, ReceptionSearchField, ReceptionSearchResults } from "../floor/reception-controls"
@@ -86,6 +86,7 @@ function isQuickFormDirty(container: HTMLElement | null): boolean {
 export function MapScreen({
   selected,
   onSelect,
+  onSelectSession,
   pick,
   pickSel,
   onPickSelectionChange,
@@ -96,6 +97,8 @@ export function MapScreen({
 }: {
   selected: number | null
   onSelect: (id: number | null) => void
+  /** 14/12/2026: chạm góc gấp phiên khác trên ô bàn → mở cửa sổ bàn ở phiên đó. */
+  onSelectSession?: (id: number, sessionNo: SessionNo) => void
   pick: TablePick | null
   pickSel: number[]
   /** 12/12/2026: chạm một bàn chọn cả nhóm (togglePickGroup), nên trả cả danh sách đã chọn mới. */
@@ -622,6 +625,17 @@ export function MapScreen({
                       : onSelect(id)
               }
               onBlockedTableClick={draft ? d.onTableClick : undefined}
+              onTableSessionClick={
+                layoutPick || draft || pick || !onSelectSession
+                  ? undefined
+                  : (id, sessionNo) => {
+                      // Giống ô số phiên trong cửa sổ bàn: phiên có đủ chỗ giữ thì mở bàn ở phiên đó,
+                      // nguồn cũ chỉ có booking thì mở booking của phiên.
+                      const session = m.model.states.get(id)?.sessions?.find((s) => s.sessionNo === sessionNo)
+                      if (session && !session.claim && session.reservationId) openSessionBooking(m, session)
+                      else onSelectSession(id, sessionNo)
+                    }
+              }
               tableDrag={tableDrag}
               onBackgroundClick={() => (pick || draft || layoutPick ? undefined : onSelect(null))}
               ariaLabel={
@@ -864,10 +878,16 @@ interface Action {
 export function TableSheet({
   id,
   superseded = false,
+  sessionRequest = null,
   onClose,
 }: {
   id: number | null
   superseded?: boolean
+  /**
+   * 14/12/2026: lần chạm bàn gần nhất. Có `sessionNo` (chạm góc gấp) thì cửa sổ mở ở phiên đó;
+   * `null` (chạm ô bàn) thì về phiên mặc định. Mỗi lần chạm là một object mới.
+   */
+  sessionRequest?: { tableId: number; sessionNo: SessionNo | null } | null
   onClose: () => void
 }) {
   const m = useM()
@@ -880,7 +900,13 @@ export function TableSheet({
   const [reopenOpen, setReopenOpen] = useState(false)
   /** Feedback 05/12/2026: phiên được chọn bằng ô số phiên; null = phiên mặc định của bàn. */
   const [focusSession, setFocusSession] = useState<{ tableId: number; sessionNo: SessionNo } | null>(null)
-  if (!isOpen && focusSession) setFocusSession(null)
+  const [appliedRequest, setAppliedRequest] = useState(sessionRequest)
+  if (sessionRequest !== appliedRequest) {
+    setAppliedRequest(sessionRequest)
+    setFocusSession(
+      sessionRequest?.sessionNo ? { tableId: sessionRequest.tableId, sessionNo: sessionRequest.sessionNo } : null,
+    )
+  } else if (!isOpen && focusSession) setFocusSession(null)
   if (id && m.model.byId.has(id) && id !== cachedId) {
     setCachedId(id)
   }
@@ -1152,12 +1178,7 @@ export function TableSheet({
               m.openForm({ mode: "booking", tableIds: members, date: m.businessDate, sessionNo })
             }
             onFocusSession={(sessionNo) => setFocusSession({ tableId: activeId, sessionNo })}
-            onOpenBooking={(session) => {
-              const target = m.reservations?.find((x) => x.id === session.reservationId)
-              const bd = target?.businessDate ?? m.businessDate
-              if (target && m.can("reservation.update")) m.openBookingEdit(session.reservationId!, bd)
-              else m.openDetail(session.reservationId!, bd)
-            }}
+            onOpenBooking={(session) => openSessionBooking(m, session)}
           />
           <button
             type="button"
@@ -1275,14 +1296,24 @@ export function TableSheet({
  * Chốt 05/12/2026 (a Hưng): check-in phiên khác bấm được ngay tại đây; huỷ và sửa vẫn ở sổ booking.
  */
 /**
- * a Hưng chốt 05/12/2026: góc phải cửa sổ bàn, cạnh nút đóng, luôn có ba ô tròn 1/2/3 để Lễ tân
- * thấy trạng thái cả ba phiên của bàn. Nền và viền mỗi ô lấy đúng màu trạng thái của phiên đó
+ * a Hưng chốt 05/12/2026: góc phải cửa sổ bàn, cạnh nút đóng, có các ô tròn phiên để Lễ tân
+ * thấy trạng thái các phiên của bàn. 14/12/2026 (tối đa 5 phiên): chỉ hiện phiên đã có khách và một ô
+ * trống kế tiếp để đặt (`visibleSessionNumbers`), không còn đủ mọi số. Nền và viền mỗi ô lấy đúng màu trạng thái của phiên đó
  * trên sơ đồ (Chưa đặt, Đã đặt, Sắp tới, Đang dùng, Tới muộn…); phiên đang mở có vòng nhấn.
  *
  * Đề xuất Lễ tân 05/12/2026 (a Hưng duyệt): bấm vào số phiên thì chuyển sang cửa sổ đặt bàn của
  * phiên đó — phiên trống mở form "Đặt bàn" đã chọn sẵn bàn và phiên; phiên đã có booking mở
  * booking đó. Phiên đang hiện (hoặc khách đang ngồi, không có booking) thì không làm gì.
  */
+/** Mở booking của một phiên: sửa nếu được quyền, không thì xem chi tiết. */
+function openSessionBooking(m: ReturnType<typeof useM>, session: TableSessionView) {
+  if (!session.reservationId) return
+  const target = m.reservations?.find((x) => x.id === session.reservationId)
+  const bd = target?.businessDate ?? m.businessDate
+  if (target && m.can("reservation.update")) m.openBookingEdit(session.reservationId, bd)
+  else m.openDetail(session.reservationId, bd)
+}
+
 function SessionDots({
   sessions,
   shownSessionNo,
@@ -1299,8 +1330,8 @@ function SessionDots({
   onOpenBooking: (session: TableSessionView) => void
 }) {
   return (
-    <div className="mt-1.5 flex shrink-0 items-center gap-1" role="group" aria-label="Trạng thái 3 phiên của bàn">
-      {SESSION_NUMBERS.map((sessionNo) => {
+    <div className="mt-1.5 flex shrink-0 items-center gap-1" role="group" aria-label="Các phiên của bàn">
+      {visibleSessionNumbers(sessions, canBookEmpty).map((sessionNo) => {
         const session = sessions?.find((item) => item.sessionNo === sessionNo)
         const state: TableLiveState = session?.state ?? "free"
         const meta = STATE_META[state]

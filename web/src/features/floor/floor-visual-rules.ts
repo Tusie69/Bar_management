@@ -28,6 +28,7 @@ import {
   isEventGuestToken,
   isPhoneLikeGuestName,
 } from "./bar-guest-rows"
+import { SESSION_NUMBERS } from "@/domain/models"
 export { isPhoneLikeGuestName }
 
 /**
@@ -608,6 +609,8 @@ export function resolveRegularCellLabelLayout(params: {
   isAnchor: boolean
   hasActiveClaim: boolean
   cornerIcons: CellCornerIcons
+  /** Bàn còn phiên khác đã đặt (góc gấp ở góc trên phải). */
+  hasSessionFold?: boolean
 }): RegularCellLabelLayout {
   const {
     table,
@@ -624,6 +627,7 @@ export function resolveRegularCellLabelLayout(params: {
     isAnchor,
     hasActiveClaim,
     cornerIcons,
+    hasSessionFold = false,
   } = params
 
   const hw = table.w / 2
@@ -636,8 +640,16 @@ export function resolveRegularCellLabelLayout(params: {
   const safeBottom = hh - halfStroke - pad
   const safeWidth = Math.max(12, safeRight - safeLeft)
 
-  const cornerGeo = getTableCornerGeometry(table.w, table.h, clusterPad)
+  const cornerGeo = getTableCornerGeometry(table.w, table.h, clusterPad, { sessionFold: hasSessionFold })
   const exclusions: ExclusionBox[] = []
+  if (cornerGeo.sessionFold) {
+    exclusions.push({
+      left: hw - cornerGeo.sessionFold.leg - pad,
+      right: hw,
+      top: -hh,
+      bottom: -hh + cornerGeo.sessionFold.leg + pad,
+    })
+  }
 
   const hasTopLeftBadge = showCountBadge && Boolean(claim?.partySize)
   if (hasTopLeftBadge && claim?.partySize) {
@@ -1360,9 +1372,21 @@ export function turnBadgeWidth(count: number, radius = TURN_BADGE_RADIUS): numbe
   return radius * 2
 }
 
+/**
+ * 14/12/2026 (chọn phương án A): bàn còn phiên khác đã đặt thì góc trên phải ô gấp lại, tô màu trạng
+ * thái của phiên đó và ghi số phiên. Cạnh góc gấp tính theo đơn vị sơ đồ; ô nhỏ thì góc gấp nhỏ theo.
+ */
+export const SESSION_FOLD_LEG = 12
+
+export function sessionFoldLeg(w: number, h: number): number {
+  return Math.min(SESSION_FOLD_LEG, Number((Math.min(w, h) * 0.36).toFixed(1)))
+}
+
 export interface TableCornerGeometry {
   hw: number
   hh: number
+  /** Góc gấp phiên khác (góc trên phải); null khi bàn không có phiên khác. */
+  sessionFold: { leg: number } | null
   guestBadge: {
     y: number
     height: number
@@ -1409,7 +1433,12 @@ export interface TableCornerGeometry {
  * measured clearance from the cluster outline's inner stroke and concentric
  * rounded corners without moving any table or changing ungrouped cells.
  */
-export function getTableCornerGeometry(w: number, h: number, clusterPad?: number): TableCornerGeometry {
+export function getTableCornerGeometry(
+  w: number,
+  h: number,
+  clusterPad?: number,
+  options: { sessionFold?: boolean } = {},
+): TableCornerGeometry {
   const hw = w / 2
   const hh = h / 2
 
@@ -1441,8 +1470,10 @@ export function getTableCornerGeometry(w: number, h: number, clusterPad?: number
     cornerRadius === TURN_BADGE_RADIUS ? GUEST_BADGE_HEIGHT : Number((cornerRadius * 2).toFixed(2))
   // Outer left edge of guest badge stays aligned with icon circle outer left edge
   const guestLeftInner = -hw + insetX - cornerRadius
-  // Outer right edge of turn badge stays aligned with icon circle outer right edge
-  const turnRightInner = hw - insetX + cornerRadius
+  // Outer right edge of turn badge stays aligned with icon circle outer right edge.
+  // Có góc gấp phiên khác thì huy hiệu lượt lùi sang trái, đứng ngay trước góc gấp.
+  const foldLeg = options.sessionFold ? sessionFoldLeg(w, h) : 0
+  const turnRightInner = foldLeg > 0 ? hw - foldLeg - 1 : hw - insetX + cornerRadius
 
   const totalIntervalsFor = (count: number, oppositeCount = 0): number => {
     const total = count + oppositeCount
@@ -1471,6 +1502,7 @@ export function getTableCornerGeometry(w: number, h: number, clusterPad?: number
   return {
     hw,
     hh,
+    sessionFold: foldLeg > 0 ? { leg: foldLeg } : null,
     guestBadge: {
       y: topY,
       height: guestBadgeHeight,
@@ -1519,6 +1551,7 @@ export interface TableCornerObstacleBoxes {
   bottomRightIcons: RectBox | null
   paidDot: RectBox | null
   staleMark: RectBox | null
+  sessionFold: RectBox | null
 }
 
 /**
@@ -1534,6 +1567,8 @@ export function getTableCornerObstacleBoxes(
     hasActiveClaim?: boolean
     staleFromPreviousDay?: boolean
     clusterPad?: number
+    /** Bàn còn phiên khác đã đặt: có góc gấp ở góc trên phải. */
+    sessionFold?: boolean
   },
   margin = 0.5,
 ): TableCornerObstacleBoxes {
@@ -1544,10 +1579,11 @@ export function getTableCornerObstacleBoxes(
     bottomRightIcons: null,
     paidDot: null,
     staleMark: null,
+    sessionFold: null,
   }
   if (table.kind === "BAR_SEAT") return empty
 
-  const geo = getTableCornerGeometry(table.w, table.h, opts.clusterPad)
+  const geo = getTableCornerGeometry(table.w, table.h, opts.clusterPad, { sessionFold: opts.sessionFold })
   const isAnchor = opts.isAnchor ?? true
   const hasActiveClaim = opts.hasActiveClaim ?? Boolean(opts.claim)
   const claim = opts.claim ?? null
@@ -1642,7 +1678,16 @@ export function getTableCornerObstacleBoxes(
     }
   }
 
-  return { guestBadge, turnBadge, bottomLeftIcons, bottomRightIcons, paidDot, staleMark }
+  const sessionFold: RectBox | null = geo.sessionFold
+    ? {
+        left: table.x + geo.hw - geo.sessionFold.leg - margin,
+        top: table.y - geo.hh - margin,
+        right: table.x + geo.hw + margin,
+        bottom: table.y - geo.hh + geo.sessionFold.leg + margin,
+      }
+    : null
+
+  return { guestBadge, turnBadge, bottomLeftIcons, bottomRightIcons, paidDot, staleMark, sessionFold }
 }
 
 export type TableIconCanonicalKey = "star" | "shareholder" | "fire" | "pin" | "cake" | "new" | "event"
@@ -2086,12 +2131,14 @@ export function computeClusterDecorations({
           isAnchor,
           hasActiveClaim,
           staleFromPreviousDay: fs?.staleFromPreviousDay,
+          sessionFold: otherReservedSessionView(fs?.sessions, claim?.sessionNo) !== null,
         },
         0,
       )
       const list = [
         boxes.guestBadge,
         boxes.turnBadge,
+        boxes.sessionFold,
         boxes.bottomLeftIcons,
         boxes.bottomRightIcons,
         boxes.paidDot,
@@ -2169,10 +2216,12 @@ export function computeClusterDecorations({
         hasActiveClaim,
         staleFromPreviousDay: fs?.staleFromPreviousDay,
         clusterPad: tableClusterPadMap.get(t.id),
+        sessionFold: otherReservedSessionView(fs?.sessions, claim?.sessionNo) !== null,
       })
       for (const box of [
         boxes.guestBadge,
         boxes.turnBadge,
+        boxes.sessionFold,
         boxes.bottomLeftIcons,
         boxes.bottomRightIcons,
         boxes.paidDot,
@@ -2424,7 +2473,7 @@ export function findNearestTableInHitArea(
 
 /**
  * Phiên 1/2/3: ô bàn chỉ in được MỘT phiên, nên khi Lễ tân đang xem phiên này
- * mà bàn còn có booking ở phiên khác thì ô phải tự báo bằng **nửa nền xanh đặt bàn**.
+ * mà bàn còn có booking ở phiên khác thì ô phải tự báo, bằng **góc gấp** ở góc trên phải (14/12/2026).
  * Áp dụng cả booking còn xa giờ đến (state `reserved`), để không bị ẩn khỏi sơ đồ.
  *
  * Trả về số phiên đến sớm nhất trong các phiên khác đang được giữ; không có thì `null`.
@@ -2437,7 +2486,7 @@ export function otherReservedSession(
 }
 
 /**
- * Như `otherReservedSession` nhưng trả cả phiên, để ô bàn tô nửa nền theo TRẠNG THÁI của phiên
+ * Như `otherReservedSession` nhưng trả cả phiên, để góc gấp tô màu theo TRẠNG THÁI của phiên
  * đó (a Hưng chốt 05/12/2026): còn xa giờ đến → xanh "Đã đặt", sắp tới → vàng, tới muộn → đỏ.
  */
 export function otherReservedSessionView(
@@ -2459,7 +2508,21 @@ export function otherReservedSessionView(
   return sorted[0] ?? null
 }
 
-export const SESSION_NUMBERS: readonly SessionNo[] = [1, 2, 3]
+export { SESSION_NUMBERS }
+
+/**
+ * 14/12/2026: các ô phiên hiện trong cửa sổ bàn. Một bàn có tới 5 phiên, đủ 5 ô tròn thì chật cạnh tên
+ * bàn trên điện thoại, nên chỉ hiện các phiên đã có khách, thêm ô trống nhỏ nhất kế tiếp để đặt bàn
+ * (khi được phép đặt). Bàn chưa có phiên nào thì chỉ còn ô 1.
+ */
+export function visibleSessionNumbers(
+  sessions: readonly Pick<TableSessionView, "sessionNo">[] | null | undefined,
+  includeNextFree: boolean,
+): SessionNo[] {
+  const taken = new Set((sessions ?? []).map((session) => session.sessionNo))
+  const nextFree = SESSION_NUMBERS.find((sessionNo) => !taken.has(sessionNo))
+  return SESSION_NUMBERS.filter((sessionNo) => taken.has(sessionNo) || (includeNextFree && sessionNo === nextFree))
+}
 
 export interface SessionChoice {
   sessionNo: SessionNo
@@ -2472,7 +2535,7 @@ export interface SessionChoice {
 }
 
 /**
- * Ba nút phiên 1/2/3 trong form đặt bàn (feedback 04/12/2026).
+ * Các nút phiên 1–5 trong form đặt bàn (feedback 04/12/2026; 5 phiên từ 14/12/2026).
  *
  * Một bàn nhận được NHIỀU phiên, nhưng mỗi phiên chỉ một khách: ràng buộc
  * `uq_alloc_one_open_claim (venue, business_date, table, session_no)` ở máy chủ.
@@ -2480,7 +2543,7 @@ export interface SessionChoice {
  * ra trạng thái của họ ("Đã đặt", "Tới muộn", "Đã tới") để Lễ tân không phải
  * bấm thử rồi nhận lỗi 409.
  *
- * Chưa chọn bàn nào thì cả ba phiên đều chọn được: lúc ấy chưa có gì để chặn.
+ * Chưa chọn bàn nào thì mọi phiên đều chọn được: lúc ấy chưa có gì để chặn.
  * Nhiều bàn thì lấy trạng thái của bàn đầu tiên có người ở phiên ấy — ghép bàn
  * mà một bàn đã kín phiên là cả cụm không đặt được phiên đó.
  */

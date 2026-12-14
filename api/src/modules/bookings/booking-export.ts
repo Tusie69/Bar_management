@@ -29,6 +29,8 @@ import {
   type GuestCountValues,
 } from '../reception/guest-count.repository.js'
 import { layoutGroupOnDate } from '../tables/layout-day.js'
+import { isSessionNo, type SessionNo } from '../tables/table-occupancy.js'
+
 
 interface ExportRow extends RowDataPacket {
   id: number
@@ -92,10 +94,11 @@ export interface BookingExportMetadata {
   /**
    * Phiên 1/2/3 của bàn (feedback 04/12/2026 — trước đây gọi là "lượt").
    *
-   * a Hưng chốt 05/12/2026: in ký hiệu cho CẢ phiên 1 (1️⃣), đúng như chú giải "1️⃣ bàn đặt
-   * phiên 1". `null` chỉ còn cho dữ liệu không mang số phiên.
+   * Feedback 14/12/2026: form text KHÔNG in số phiên nữa (trước đây 1️⃣ 2️⃣ 3️⃣): chỉ Lễ tân cần biết,
+   * và đã có trên sơ đồ (góc gấp). Các phiên của một bàn vẫn cùng một dòng, ngăn bằng " / ".
+   * Giữ trường này cho dữ liệu; `null` cho dữ liệu không mang số phiên.
    */
-  round: 1 | 2 | 3 | null
+  round: SessionNo | null
 }
 
 /**
@@ -433,9 +436,6 @@ function icons(item: DailyBookingTextItem): string {
     item.metadata.birthday ? '🎂' : '',
     item.metadata.eventGuest ? '📝' : '',
     item.status === 'CHECKED_IN' ? '✅' : '',
-    item.metadata.round === 1 ? '1️⃣' : '',
-    item.metadata.round === 2 ? '2️⃣' : '',
-    item.metadata.round === 3 ? '3️⃣' : '',
   ].filter(Boolean)
   return values.length ? ` ${values.join(' ')}` : ''
 }
@@ -579,7 +579,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     `Bàn khách chưa từng đặt bàn N: ${count.newGuests}`,
     `Tổng khách đã đến: ${count.arrivedTotal}`,
   ].join('\n')
-  const legend = ['⭐️Sếp đặt', '💎Khách cổ đông', 'O Khách từng đặt bàn', 'N Khách chưa từng đặt', '📌Chỉ định', '🎂Sinh nhật', '📝Khách sự kiện', '✅bàn đã tới', '1️⃣ bàn đặt phiên 1', '2️⃣ bàn đặt phiên 2', '3️⃣ bàn đặt phiên 3'].join('\n')
+  const legend = ['⭐️Sếp đặt', '💎Khách cổ đông', 'O Khách từng đặt bàn', 'N Khách chưa từng đặt', '📌Chỉ định', '🎂Sinh nhật', '📝Khách sự kiện', '✅bàn đã tới'].join('\n')
   sections.push('_____\nBàn Out:\n\nBàn Huỷ:', title, statistics, legend)
   return `${sections.join('\n\n')}\n`
 }
@@ -746,8 +746,8 @@ function normalizeBookings(rows: ExportRow[], keys: PhoneKeyRing | null): DailyB
             : row.customer_classification === 'NEW' ? false : null,
           designated: Number(row.is_designated) !== 0,
           birthday: Number(row.is_birthday) !== 0,
-          // a Hưng chốt 05/12/2026: phiên 1 cũng in 1️⃣ (trước đây bỏ qua).
-          round: Number(row.session_no) === 1 ? 1 : Number(row.session_no) === 2 ? 2 : Number(row.session_no) === 3 ? 3 : null,
+          // Giữ số phiên trong dữ liệu; phần in không ghi số phiên (feedback 14/12/2026).
+          round: isSessionNo(Number(row.session_no)) ? Number(row.session_no) as SessionNo : null,
         },
       }
       items.set(item.id, item)

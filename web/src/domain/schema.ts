@@ -8,6 +8,7 @@
  * - This file documents the draft; it does NOT create or change any schema.
  */
 import type { BusinessDate } from "@/lib/time"
+import type { SessionNo } from "./models"
 import type {
   AllocationKind,
   AllocationReleaseReason,
@@ -223,8 +224,8 @@ export interface ReservationRow extends Versioned {
   partySize: number
   expectedAt: Date
   businessDate: BusinessDate
-  /** Phiên 1/2/3 của bàn (migration 0052). Thiếu thì là phiên 1. */
-  sessionNo?: 1 | 2 | 3
+  /** Phiên 1..5 của bàn (migration 0052, 0063). Thiếu thì là phiên 1. */
+  sessionNo?: SessionNo
   customerClassification: BookingClassification
   guestType?: "REGULAR" | "NEW" | null
   isBirthday?: boolean
@@ -380,8 +381,8 @@ export interface TableAllocationRow {
   startsAt: Date
   plannedUntil: Date | null // NULL under SEQUENTIAL policy = open claim
   businessDate: BusinessDate
-  /** Phiên 1/2/3 của bàn (migration 0052). Thiếu thì là phiên 1. */
-  sessionNo?: 1 | 2 | 3
+  /** Phiên 1..5 của bàn (migration 0052, 0063). Thiếu thì là phiên 1. */
+  sessionNo?: SessionNo
   releasedAt: Date | null
   releasedByUserId: Id | null
   releaseReason: AllocationReleaseReason | null

@@ -6,6 +6,7 @@
  * hiện một định dạng khác với production, đúng kiểu lệch mà feedback đang phàn nàn.
  */
 import type { ReservationStatus as BookingStatus } from "@/domain/enums"
+import type { SessionNo } from "@/domain/models"
 import { GUEST_COUNT_SPLIT_LABEL } from "@/features/floor/guest-count"
 
 export interface BookingExportMetadata {
@@ -15,7 +16,7 @@ export interface BookingExportMetadata {
   returningCustomer: boolean | null
   designated: boolean
   birthday: boolean
-  round: 1 | 2 | 3 | null
+  round: SessionNo | null
 }
 
 /**
@@ -324,9 +325,6 @@ function icons(item: DailyBookingTextItem): string {
     item.metadata.birthday ? "🎂" : "",
     item.metadata.eventGuest ? "📝" : "",
     item.status === "CHECKED_IN" ? "✅" : "",
-    item.metadata.round === 1 ? "1️⃣" : "",
-    item.metadata.round === 2 ? "2️⃣" : "",
-    item.metadata.round === 3 ? "3️⃣" : "",
   ].filter(Boolean)
   return values.length ? ` ${values.join(" ")}` : ""
 }
@@ -479,9 +477,6 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     "🎂Sinh nhật",
     "📝Khách sự kiện",
     "✅bàn đã tới",
-    "1️⃣ bàn đặt phiên 1",
-    "2️⃣ bàn đặt phiên 2",
-    "3️⃣ bàn đặt phiên 3",
   ].join("\n")
   sections.push("_____\nBàn Out:\n\nBàn Huỷ:", title, statistics, legend)
   return `${sections.join("\n\n")}\n`

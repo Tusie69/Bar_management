@@ -7,7 +7,7 @@
 import { Clock4, LayoutDashboard, List, ListOrdered, Map as MapIcon, Plus, type LucideIcon } from "lucide-react"
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router"
-import type { ReservationView } from "@/domain/models"
+import type { ReservationView, SessionNo } from "@/domain/models"
 import { useBusinessShift, useNow, useReservations, useWaitlist } from "@/hooks/use-data"
 import { prewarmMotionController } from "@/lib/motion"
 import { businessDateOf, shiftHour, type BusinessDate } from "@/lib/time"
@@ -135,6 +135,11 @@ export default function MobileApp() {
   const [entryDetail, setEntryDetail] = useState<{ id: number; bd: BusinessDate } | null>(null)
   const [form, setForm] = useState<FormRequest | null>(null)
   const [tableSel, setTableSel] = useState<number | null>(null)
+  /** 14/12/2026: phiên được mở khi chạm bàn (góc gấp phiên khác), xem `TableSheet.sessionRequest`. */
+  const [tableSessionRequest, setTableSessionRequest] = useState<{
+    tableId: number
+    sessionNo: SessionNo | null
+  } | null>(null)
   const [pick, setPick] = useState<TablePick | null>(null)
   const [pickSel, setPickSel] = useState<number[]>([])
   const [pickBusy, setPickBusy] = useState(false)
@@ -405,6 +410,11 @@ export default function MobileApp() {
               selected={tableSel}
               onSelect={(id) => {
                 setTableSel(id)
+                setTableSessionRequest(id ? { tableId: id, sessionNo: null } : null)
+              }}
+              onSelectSession={(id, sessionNo) => {
+                setTableSel(id)
+                setTableSessionRequest({ tableId: id, sessionNo })
               }}
               pick={pick}
               pickSel={pickSel}
@@ -462,7 +472,12 @@ export default function MobileApp() {
         ) : null}
 
         {tab === "map" ? (
-          <TableSheet id={tableSel} superseded={tableSheetSuperseded} onClose={() => setTableSel(null)} />
+          <TableSheet
+            id={tableSel}
+            superseded={tableSheetSuperseded}
+            sessionRequest={tableSessionRequest}
+            onClose={() => setTableSel(null)}
+          />
         ) : null}
 
         <FullScreenPresence
