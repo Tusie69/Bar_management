@@ -64,6 +64,11 @@ export interface FixtureSpec {
   d: string // SVG path in floor units
   label?: string
   labelAt?: { x: number; y: number; rotate?: number }
+  /**
+   * Cửa (`entrance`) của cơ sở mới: đoạn tường bị khe cửa cắt, để màn Thanh toán (vẽ bằng khung
+   * CSS chứ không bằng path) che đúng đoạn đó và ghi "Lối vào". Cơ sở 1 không có, dùng vị trí cũ.
+   */
+  gap?: Rect
   estimated: boolean
 }
 

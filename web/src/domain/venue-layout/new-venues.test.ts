@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest"
 import { BAR_SEAT_SIZE, type VenueLayout, getVenueLayout } from "@/domain/venue-layout"
-import { toPortrait } from "./portrait"
 
 interface Box {
   id: string
@@ -19,7 +18,8 @@ function boxesOf(l: VenueLayout): Box[] {
     const r = BAR_SEAT_SIZE / 2
     boxes.push({ id: `seat${s.no}`, left: s.x - r, top: s.y - r, right: s.x + r, bottom: s.y + r })
   }
-  for (const f of l.fixtures.filter((f) => f.kind !== "wall")) {
+  // Tường và cửa là nét vẽ trên tường, không chiếm chỗ trên sàn.
+  for (const f of l.fixtures.filter((f) => f.kind !== "wall" && f.kind !== "entrance")) {
     const nums = [...f.d.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]))
     const xs = nums.filter((_, i) => i % 2 === 0)
     const ys = nums.filter((_, i) => i % 2 === 1)
@@ -71,8 +71,78 @@ describe.each([11, 12])("cơ sở %i", (id) => {
   })
 })
 
+/** Vùng các nút nổi của màn điện thoại đè lên sơ đồ (đo trên ảnh chụp 14/12/2026). */
+const PHONE_CHROME = [
+  { id: "menu + đếm khách", left: 2, top: 2, right: 50, bottom: 70 },
+  { id: "ngày", left: 314, top: 2, right: 372, bottom: 70 },
+  { id: "cột nút phải", left: 336, top: 2, right: 372, bottom: 245 },
+  { id: "hoàn tác", left: 2, top: 672, right: 70, bottom: 704 },
+]
+
+const uniq = (xs: number[]) => [...new Set(xs)]
+const steps = (xs: number[]) => xs.slice(1).map((x, i) => x - xs[i]!)
+
+describe.each([11, 12])("cơ sở %i trên điện thoại", (id) => {
+  const l = getVenueLayout(id)
+
+  test("không bàn, ghế, nút chờ nào nằm dưới các nút nổi", () => {
+    const hits: string[] = []
+    for (const b of boxesOf(l)) {
+      for (const c of PHONE_CHROME) {
+        if (b.left < c.right && c.left < b.right && b.top < c.bottom && c.top < b.bottom) hits.push(`${b.id}~${c.id}`)
+      }
+    }
+    expect(hits).toEqual([])
+  })
+
+  test("ô bàn đủ to để bấm (≥ 42)", () => {
+    for (const t of l.tables) expect(Math.min(t.w, t.h), t.code).toBeGreaterThanOrEqual(42)
+  })
+
+  test("cửa là khe trên tường kiểu cơ sở 1, không còn khối Cửa", () => {
+    expect(l.fixtures.some((f) => f.label === "Cửa")).toBe(false)
+    const entrance = l.fixtures.find((f) => f.kind === "entrance")
+    expect(entrance?.label).toBe("Lối vào")
+    expect(l.entrancePath).not.toBeNull()
+  })
+})
+
 describe("MID9", () => {
   const l = getVenueLayout(11)
+  const at = (code: string) => l.tables.find((t) => t.code === code)!
+
+  test("cột V–D dọc tường trái thẳng hàng, cách đều trong từng khu", () => {
+    const column = ["V4", "V3", "V2", "V1", "D6", "D5", "D4", "D3", "D2", "D1", "G1"]
+    expect(uniq(column.map((c) => at(c).x))).toHaveLength(1)
+    expect(uniq(steps(["V4", "V3", "V2", "V1"].map((c) => at(c).y)))).toHaveLength(1)
+    expect(uniq(steps(["D6", "D5", "D4", "D3", "D2", "D1"].map((c) => at(c).y)))).toHaveLength(1)
+  })
+
+  test("hàng V, E, G thẳng và cách đều", () => {
+    for (const row of [["V4", "V5", "V6", "V7"], ["E1", "E2"], ["G1", "G2", "G3"]]) {
+      expect(uniq(row.map((c) => at(c).y)), row.join()).toHaveLength(1)
+      expect(uniq(steps(row.map((c) => at(c).x))), row.join()).toHaveLength(1)
+    }
+  })
+
+  test("ghế 1–9 một hàng dọc cách đều, ghế 10 ở đầu quầy", () => {
+    const seats = [...l.barSeats].sort((a, b) => b.no - a.no)
+    const line = seats.filter((s) => s.no <= 9)
+    expect(uniq(line.map((s) => s.x))).toHaveLength(1)
+    expect(uniq(steps(line.map((s) => s.y)))).toHaveLength(1)
+    const bar = l.barObstacle!
+    const ten = seats.find((s) => s.no === 10)!
+    expect(ten.x).toBe(bar.x + bar.width / 2)
+    expect(ten.y).toBeLessThan(bar.y)
+  })
+
+  test("cửa ở tường trái, giữa khu E và khu G", () => {
+    const wall = l.outerWallPath(1)
+    expect(wall.startsWith("M2 ")).toBe(true)
+    const entrance = l.fixtures.find((f) => f.kind === "entrance")!
+    expect(entrance.labelAt!.y).toBeGreaterThan(at("E1").y)
+    expect(entrance.labelAt!.y).toBeLessThan(at("G1").y)
+  })
 
   test("có đúng bộ mã", () => {
     expect(l.tables.map((t) => t.code).sort()).toEqual(
@@ -84,13 +154,6 @@ describe("MID9", () => {
 
   test("thứ tự khu V, D, BAR, E, G", () => {
     expect(l.zones.map((z) => z.code)).toEqual(["V", "D", "BAR", "E", "G"])
-  })
-
-  test("xoay dọc: V7 ở trên G1, cửa ở nửa dưới", () => {
-    const at = (code: string) => l.tables.find((t) => t.code === code)!
-    expect(at("V7").y).toBeLessThan(at("G1").y)
-    const door = l.fixtures.find((f) => f.label === "Cửa")!
-    expect(door.labelAt!.y).toBeGreaterThan(l.floorH / 2)
   })
 
   test("có quầy bar và khung khách quầy bar", () => {
@@ -112,41 +175,25 @@ describe("Blank", () => {
     expect(l.tables.every((t) => t.capacity === 4)).toBe(true)
   })
 
+  test("hai cột thẳng hàng, khu S cách đều, VIP giữa hai cột", () => {
+    const at = (code: string) => l.tables.find((t) => t.code === code)!
+    const left = ["S6", "S5", "S4", "S3", "S2", "S1", "DUNG", "N1", "N3"]
+    const right = ["B1", "B2", "A1", "N2", "N4"]
+    expect(uniq(left.map((c) => at(c).x))).toHaveLength(1)
+    expect(uniq(right.map((c) => at(c).x))).toHaveLength(1)
+    expect(uniq(steps(["S6", "S5", "S4", "S3", "S2", "S1"].map((c) => at(c).y)))).toHaveLength(1)
+    expect(at("VIP").x).toBe((at("S1").x + at("B1").x) / 2)
+  })
+
+  test("cửa ở tường phải, giữa khu A và khu N", () => {
+    const at = (code: string) => l.tables.find((t) => t.code === code)!
+    expect(l.outerWallPath(1).startsWith("M372 ")).toBe(true)
+    const entrance = l.fixtures.find((f) => f.kind === "entrance")!
+    expect(entrance.labelAt!.y).toBeGreaterThan(at("A1").y)
+    expect(entrance.labelAt!.y).toBeLessThan(at("N2").y)
+  })
+
   test("thứ tự khu VIP, B, S, A, DUNG, N", () => {
     expect(l.zones.map((z) => z.code)).toEqual(["VIP", "B", "S", "A", "DUNG", "N"])
-  })
-})
-
-describe("toPortrait", () => {
-  test("xoay theo chiều kim đồng hồ: góc trái trên ảnh thành góc phải trên", () => {
-    const r = toPortrait({
-      imageW: 100,
-      imageH: 50,
-      spots: [
-        { code: "TL", displayName: "TL", zone: "Z", kind: "TABLE", cx: 10, cy: 10, w: 10, h: 10 },
-        { code: "BR", displayName: "BR", zone: "Z", kind: "TABLE", cx: 90, cy: 40, w: 10, h: 10 },
-      ],
-      fixtures: [],
-    })
-    const tl = r.tables.find((t) => t.code === "TL")!
-    const br = r.tables.find((t) => t.code === "BR")!
-    expect(tl.x).toBeGreaterThan(br.x)
-    expect(tl.y).toBeLessThan(br.y)
-  })
-
-  test("bàn nhỏ hơn minTable được nâng lên quanh tâm", () => {
-    const r = toPortrait(
-      {
-        imageW: 1000,
-        imageH: 50,
-        spots: [
-          { code: "A", displayName: "A", zone: "Z", kind: "TABLE", cx: 10, cy: 25, w: 4, h: 4 },
-          { code: "B", displayName: "B", zone: "Z", kind: "TABLE", cx: 990, cy: 25, w: 4, h: 4 },
-        ],
-        fixtures: [],
-      },
-      { minTable: 32 },
-    )
-    expect(r.tables.every((t) => t.w >= 32 && t.h >= 32)).toBe(true)
   })
 })

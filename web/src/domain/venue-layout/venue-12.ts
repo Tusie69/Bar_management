@@ -1,10 +1,26 @@
-/** Blank (organization 12 / venue 12): sơ đồ dọc sinh từ `sources/blank.source.ts`. Không có quầy bar. */
-import { portraitVenue } from "./portrait-venue"
-import { BLANK_SOURCE } from "./sources/blank.source"
+/**
+ * Blank (organization 12 / venue 12), sơ đồ dọc cho điện thoại, đặt tay trên lưới (14/12/2026).
+ * Không có quầy bar.
+ *
+ * Theo ảnh người dùng gửi 12/12/2026: hai cột. Cột trái S6 → S1, Bàn Đứng, N1, N3; cột phải
+ * B1, B2, Bếp mở, A1, N2, N4; VIP ở đầu, giữa hai cột; cửa ở tường phải giữa khu A và khu N.
+ *
+ * Sửa toạ độ ở đây rồi chạy `pnpm --dir web venues:export` và provisioning lại trên máy chủ.
+ */
+import { type GridTable, gridVenue } from "./grid-venue"
 
-export const venue12 = portraitVenue({
+const LEFT_X = 105
+const RIGHT_X = 265
+const STEP = 50
+
+const at = (code: string, zone: string, x: number, y: number, extra: Partial<GridTable> = {}): GridTable => ({
+  code, zone, x, y, ...extra,
+})
+
+const S_TOP_Y = 116
+
+export const venue12 = gridVenue({
   venueId: 12,
-  source: BLANK_SOURCE,
   zones: [
     { code: "VIP", name: "VIP" },
     { code: "B", name: "Khu B" },
@@ -13,7 +29,23 @@ export const venue12 = portraitVenue({
     { code: "DUNG", name: "Bàn Đứng" },
     { code: "N", name: "Khu N" },
   ],
-  // Dải trống bên phải sơ đồ.
-  waitlistAt: { x: 310, y: 120 },
-  barFixtureId: null,
+  tables: [
+    at("VIP", "VIP", (LEFT_X + RIGHT_X) / 2, 40, { w: 48, h: 48 }),
+    ...["S6", "S5", "S4", "S3", "S2", "S1"].map((code, i) => at(code, "S", LEFT_X, S_TOP_Y + i * STEP)),
+    at("B1", "B", RIGHT_X, S_TOP_Y),
+    at("B2", "B", RIGHT_X, S_TOP_Y + STEP),
+    at("DUNG", "DUNG", LEFT_X, 465, { w: 48, h: 104, label: "Đứng" }),
+    at("A1", "A", RIGHT_X, 465, { w: 44, h: 60 }),
+    at("N1", "N", LEFT_X, 571),
+    at("N2", "N", RIGHT_X, 571),
+    at("N3", "N", LEFT_X, 571 + STEP),
+    at("N4", "N", RIGHT_X, 571 + STEP),
+  ],
+  barSeats: [],
+  bar: null,
+  // Bếp mở dọc cột phải, ngang S3 → S1.
+  blocks: [{ id: "kitchen", label: "BẾP MỞ", x: RIGHT_X - 17, y: 205, w: 34, h: 182 }],
+  door: { wall: "right", y1: 506, y2: 562 },
+  // Dưới cùng, giữa hai cột.
+  waitlistAt: { x: (LEFT_X + RIGHT_X) / 2, y: 682 },
 })

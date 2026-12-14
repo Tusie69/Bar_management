@@ -430,7 +430,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const planStretchY = useMemo(() => {
     if (!phoneViewport || zoneFocus !== "ALL" || !size.w || !size.h) return 1
     if (preserveWidthFit && selectedTableId !== undefined) return 1
-    const entrance = FIXTURES.find((f) => f.kind === "entrance")
+    // Cửa trên tường bên (cơ sở mới, có `gap`): chữ "Lối vào" nằm giữa tường, không phải mép dưới.
+    const entrance = FIXTURES.find((f) => f.kind === "entrance" && !f.gap)
     const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : FLOOR_H
     return phonePlanFit(size.w, size.h, planBottom).stretchY
   }, [phoneViewport, zoneFocus, size.w, size.h, preserveWidthFit, selectedTableId])
@@ -612,7 +613,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
         //   nối vào dải sàn trước lối vào, nên tường chạm cả mép trên lẫn mép dưới (PO 05/12/2026).
         // - Máy THẤP (thiếu chiều dọc): viền trên cách mép trên 3 mm, "Lối vào" cách đáy 3 mm,
         //   sơ đồ căn giữa theo chiều ngang (trái/phải được đặc cách, hở hơn 3 mm).
-        const entrance = FIXTURES.find((f) => f.kind === "entrance")
+        const entrance = FIXTURES.find((f) => f.kind === "entrance" && !f.gap)
         const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : b.y + b.h
         const fit = phonePlanFit(size.w, size.h, planBottom)
         return { k: fit.k, x: fit.x, y: fit.y, contained: true, stretchY: fit.stretchY }
@@ -1942,6 +1943,13 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
                   x={f.labelAt!.x}
                   y={stretchPlanY(f.labelAt!.y, stretchY)}
                   textAnchor="middle"
+                  dominantBaseline={f.labelAt!.rotate ? "central" : undefined}
+                  // Cửa trên tường bên (cơ sở mới): chữ chạy dọc theo tường.
+                  transform={
+                    f.labelAt!.rotate
+                      ? `rotate(${f.labelAt!.rotate} ${f.labelAt!.x} ${stretchPlanY(f.labelAt!.y, stretchY)})`
+                      : undefined
+                  }
                   fontSize={7.5}
                   fontWeight={600}
                   letterSpacing={1.2}

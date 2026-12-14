@@ -344,15 +344,31 @@ export function PaymentFloorMap({
                 ) : null}
                 {entrance ? (
                   <div
-                    className="pointer-events-none absolute grid place-items-end justify-center font-semibold tracking-[0.08em]"
+                    className={cn(
+                      "pointer-events-none absolute grid font-semibold tracking-[0.08em]",
+                      entrance.gap ? "place-items-center" : "place-items-end justify-center",
+                    )}
                     style={{
-                      ...boxStyle({ x: 82, y: 696, w: 68, h: 14 }),
+                      // Cơ sở mới khai khe cửa trên tường bên; cơ sở 1 giữ vị trí cũ ở tường đáy.
+                      ...boxStyle(
+                        entrance.gap
+                          ? { x: entrance.gap.x, y: entrance.gap.y, w: entrance.gap.width, h: entrance.gap.height }
+                          : { x: 82, y: 696, w: 68, h: 14 },
+                      ),
                       background: "var(--floor)",
                       fontSize: "calc(7 * var(--u))",
                       color: "var(--text-subtle)",
                     }}
                   >
-                    <span>LỐI VÀO</span>
+                    <span
+                      style={
+                        entrance.gap
+                          ? { writingMode: "vertical-rl", ...(entrance.labelAt?.rotate === -90 ? { transform: "rotate(180deg)" } : {}) }
+                          : undefined
+                      }
+                    >
+                      LỐI VÀO
+                    </span>
                   </div>
                 ) : null}
                 {barCounter ? (

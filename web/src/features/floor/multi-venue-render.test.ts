@@ -29,17 +29,19 @@ async function renderFloorFor(venueId: number) {
 }
 
 describe("sơ đồ lễ tân của cơ sở mới", () => {
-  test("MID9 vẽ bàn V1 và khối BAR", async () => {
+  test("MID9 vẽ bàn V1, dải QUẦY BAR và lối vào trên tường", async () => {
     const html = await renderFloorFor(11)
     expect(html).toContain("Bàn V1")
-    expect(html).toContain(">BAR<")
+    expect(html).toContain(">QUẦY BAR<")
+    expect(html).toContain("LỐI VÀO")
   })
 
-  test("Blank vẽ bàn S1, khối Bếp mở và Cửa", async () => {
+  test("Blank vẽ bàn S1, khối Bếp mở và lối vào thay khối Cửa", async () => {
     const html = await renderFloorFor(12)
     expect(html).toContain("Bàn S1")
-    expect(html).toContain(">Bếp mở<")
-    expect(html).toContain(">Cửa<")
+    expect(html).toContain(">BẾP MỞ<")
+    expect(html).toContain("LỐI VÀO")
+    expect(html).not.toContain(">Cửa<")
   })
 
   test("Blank ghi tên ngắn Đứng trên ô bàn đứng, không hiện mã DUNG", async () => {
@@ -59,7 +61,7 @@ describe("sơ đồ màn Thanh toán của cơ sở mới", () => {
     const html = renderToString(
       createElement(PaymentFloorMap, { sessions: [], selectedId: null, onSelectSession: () => {}, onClearSelection: () => {} }),
     )
-    expect(html).toContain("Bếp mở")
+    expect(html).toContain("BẾP MỞ")
     expect(html).not.toContain("QUẦY BAR")
   })
 })

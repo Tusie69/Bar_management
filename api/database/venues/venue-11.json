@@ -50,28 +50,16 @@
   ],
   "tables": [
     {
-      "code": "V7",
-      "displayName": "Bàn V7",
+      "code": "V4",
+      "displayName": "Bàn V4",
       "zone": "V",
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 260,
-      "posY": 136,
-      "width": 32,
-      "height": 32
-    },
-    {
-      "code": "V6",
-      "displayName": "Bàn V6",
-      "zone": "V",
-      "kind": "TABLE",
-      "capacity": 4,
-      "seqNo": null,
-      "posX": 201,
-      "posY": 114,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 35,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "V5",
@@ -80,22 +68,34 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 156,
-      "posY": 114,
-      "width": 32,
-      "height": 32
+      "posX": 128,
+      "posY": 35,
+      "width": 42,
+      "height": 42
     },
     {
-      "code": "V4",
-      "displayName": "Bàn V4",
+      "code": "V6",
+      "displayName": "Bàn V6",
       "zone": "V",
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 103,
-      "posY": 113,
-      "width": 32,
-      "height": 32
+      "posX": 180,
+      "posY": 35,
+      "width": 42,
+      "height": 42
+    },
+    {
+      "code": "V7",
+      "displayName": "Bàn V7",
+      "zone": "V",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 232,
+      "posY": 35,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "V3",
@@ -104,10 +104,10 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 106,
-      "posY": 155,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 85,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "V2",
@@ -116,10 +116,10 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 106,
-      "posY": 195,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 135,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "V1",
@@ -128,10 +128,10 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 105,
-      "posY": 237,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 185,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "D6",
@@ -140,10 +140,10 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 106,
-      "posY": 302,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 253,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "D5",
@@ -152,10 +152,10 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 106,
-      "posY": 345,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 303,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "D4",
@@ -164,10 +164,10 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 106,
-      "posY": 386,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 353,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "D3",
@@ -176,10 +176,10 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 105,
-      "posY": 431,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 403,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "D2",
@@ -188,10 +188,10 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 105,
-      "posY": 492,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 453,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "D1",
@@ -200,22 +200,10 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 105,
-      "posY": 531,
-      "width": 32,
-      "height": 32
-    },
-    {
-      "code": "E2",
-      "displayName": "Bàn E2",
-      "zone": "E",
-      "kind": "TABLE",
-      "capacity": 4,
-      "seqNo": null,
-      "posX": 175,
-      "posY": 571,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 503,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "E1",
@@ -224,34 +212,22 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 136,
+      "posX": 128,
       "posY": 571,
-      "width": 32,
-      "height": 32
+      "width": 42,
+      "height": 42
     },
     {
-      "code": "G3",
-      "displayName": "Bàn G3",
-      "zone": "G",
+      "code": "E2",
+      "displayName": "Bàn E2",
+      "zone": "E",
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 194,
-      "posY": 665,
-      "width": 32,
-      "height": 32
-    },
-    {
-      "code": "G2",
-      "displayName": "Bàn G2",
-      "zone": "G",
-      "kind": "TABLE",
-      "capacity": 4,
-      "seqNo": null,
-      "posX": 149,
-      "posY": 665,
-      "width": 32,
-      "height": 32
+      "posX": 180,
+      "posY": 571,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "G1",
@@ -260,10 +236,34 @@
       "kind": "TABLE",
       "capacity": 4,
       "seqNo": null,
-      "posX": 102,
-      "posY": 665,
-      "width": 32,
-      "height": 32
+      "posX": 76,
+      "posY": 639,
+      "width": 42,
+      "height": 42
+    },
+    {
+      "code": "G2",
+      "displayName": "Bàn G2",
+      "zone": "G",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 128,
+      "posY": 639,
+      "width": 42,
+      "height": 42
+    },
+    {
+      "code": "G3",
+      "displayName": "Bàn G3",
+      "zone": "G",
+      "kind": "TABLE",
+      "capacity": 4,
+      "seqNo": null,
+      "posX": 180,
+      "posY": 639,
+      "width": 42,
+      "height": 42
     },
     {
       "code": "BAR01",
@@ -272,8 +272,8 @@
       "kind": "BAR_SEAT",
       "capacity": 1,
       "seqNo": 1,
-      "posX": 202,
-      "posY": 510,
+      "posX": 190,
+      "posY": 518,
       "width": 20,
       "height": 20
     },
@@ -284,8 +284,8 @@
       "kind": "BAR_SEAT",
       "capacity": 1,
       "seqNo": 2,
-      "posX": 200,
-      "posY": 479,
+      "posX": 190,
+      "posY": 486,
       "width": 20,
       "height": 20
     },
@@ -296,7 +296,7 @@
       "kind": "BAR_SEAT",
       "capacity": 1,
       "seqNo": 3,
-      "posX": 200,
+      "posX": 190,
       "posY": 454,
       "width": 20,
       "height": 20
@@ -308,8 +308,8 @@
       "kind": "BAR_SEAT",
       "capacity": 1,
       "seqNo": 4,
-      "posX": 199,
-      "posY": 428,
+      "posX": 190,
+      "posY": 422,
       "width": 20,
       "height": 20
     },
@@ -320,8 +320,8 @@
       "kind": "BAR_SEAT",
       "capacity": 1,
       "seqNo": 5,
-      "posX": 199,
-      "posY": 394,
+      "posX": 190,
+      "posY": 390,
       "width": 20,
       "height": 20
     },
@@ -332,8 +332,8 @@
       "kind": "BAR_SEAT",
       "capacity": 1,
       "seqNo": 6,
-      "posX": 199,
-      "posY": 364,
+      "posX": 190,
+      "posY": 358,
       "width": 20,
       "height": 20
     },
@@ -344,8 +344,8 @@
       "kind": "BAR_SEAT",
       "capacity": 1,
       "seqNo": 7,
-      "posX": 199,
-      "posY": 332,
+      "posX": 190,
+      "posY": 326,
       "width": 20,
       "height": 20
     },
@@ -356,8 +356,8 @@
       "kind": "BAR_SEAT",
       "capacity": 1,
       "seqNo": 8,
-      "posX": 199,
-      "posY": 302,
+      "posX": 190,
+      "posY": 294,
       "width": 20,
       "height": 20
     },
@@ -368,8 +368,8 @@
       "kind": "BAR_SEAT",
       "capacity": 1,
       "seqNo": 9,
-      "posX": 199,
-      "posY": 270,
+      "posX": 190,
+      "posY": 262,
       "width": 20,
       "height": 20
     },
@@ -380,8 +380,8 @@
       "kind": "BAR_SEAT",
       "capacity": 1,
       "seqNo": 10,
-      "posX": 217,
-      "posY": 224,
+      "posX": 227,
+      "posY": 236,
       "width": 20,
       "height": 20
     }
