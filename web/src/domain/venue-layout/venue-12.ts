@@ -37,8 +37,7 @@ export const venue12 = gridVenue({
     // Mép phải: máy thấp (375 x 667) thì nút đếm khách đè lên mép trái trên của cột.
     { code: "S", name: "Khu S", labelSide: "right" },
     { code: "A", name: "Khu A" },
-    // Mép phải: huy hiệu số khách của Đứng 1 lòi ra ngoài góc trên trái.
-    { code: "DUNG", name: "Bàn Đứng", labelSide: "right" },
+    { code: "DUNG", name: "Bàn Đứng" },
     { code: "N", name: "Khu N" },
   ],
   tables: [

@@ -1402,15 +1402,11 @@ export function sessionFoldLeg(w: number, h: number, large = LARGE_CELLS): numbe
 }
 
 /** Góc gấp trên ô lớn (`LARGE_CELLS`). */
-export const LARGE_SESSION_FOLD_LEG = 15
-/** Bán kính huy hiệu/icon góc trên ô lớn: ~1,4 lần cỡ cũ (thử 1,7 lần thì quá to). */
-export const LARGE_CORNER_RADIUS = 7.8
-/** Ô rộng 80–100 (khu E, G của MID9): nhỏ hơn một nấc để tên khách còn đủ chỗ. */
-export const LARGE_MEDIUM_CORNER_RADIUS = 7.2
-/** Ô lớn nhưng hẹp (hàng V của MID9, rộng 50): chỉ to hơn chút, vì hai dòng chữ phải nằm lọt GIỮA icon trên và icon dưới. */
-export const LARGE_NARROW_CORNER_RADIUS = 6.4
+export const LARGE_SESSION_FOLD_LEG = 13
+/** Bán kính huy hiệu/icon góc, MỘT cỡ cho mọi ô của MID9/Blank (15/12/2026: 1,7 rồi 1,4 lần đều quá to). */
+export const LARGE_CORNER_RADIUS = 5.8
 /** Nửa chiều cao khối hai dòng chữ của ô hẹp, cộng khe hở và nét viền icon. */
-const LARGE_NARROW_TEXT_HALF = 9.2
+const LARGE_NARROW_TEXT_HALF = 7.9
 /** Từ bề rộng này ô đủ chỗ cho chữ nằm giữa hai icon góc cỡ lớn. */
 export const LARGE_CELL_MIN_WIDTH = 80
 /**
@@ -1419,19 +1415,17 @@ export const LARGE_CELL_MIN_WIDTH = 80
  */
 function largeProtrusion(w: number): { x: number; y: number } {
   if (w < LARGE_CELL_MIN_WIDTH) return { x: 1.3, y: 1.4 }
-  return { x: w >= 100 ? 5 : 2.6, y: 2.5 }
+  return { x: 2, y: 2 }
 }
 
 /** Bán kính icon góc của ô lớn; icon trên và dưới cùng một cạnh không được chạm nhau. */
 export function largeCornerRadius(w: number, h: number): number {
   if (w < LARGE_CELL_MIN_WIDTH) {
-    const r = Math.min(LARGE_NARROW_CORNER_RADIUS, (h / 2 - LARGE_NARROW_TEXT_HALF) / 2)
+    const r = Math.min(LARGE_CORNER_RADIUS, (h / 2 - LARGE_NARROW_TEXT_HALF) / 2)
     return Number(Math.max(4.8, r).toFixed(2))
   }
-  const max =
-    w >= 100 ? LARGE_CORNER_RADIUS : LARGE_MEDIUM_CORNER_RADIUS
   const byHeight = (h + largeProtrusion(w).y * 2 - 1) / 4
-  return Number(Math.max(TURN_BADGE_RADIUS, Math.min(max, byHeight)).toFixed(2))
+  return Number(Math.max(TURN_BADGE_RADIUS, Math.min(LARGE_CORNER_RADIUS, byHeight)).toFixed(2))
 }
 
 export interface TableCornerGeometry {
@@ -1989,8 +1983,8 @@ export function computeZoneBounds(tables: TableView[], zone: ZoneCode | "ALL", p
 export const CLUSTER_OUTLINE_STROKE = 1.6
 export const CLUSTER_CODE_STROKE = 1.4
 const CLUSTER_OUTLINE_HALF_STROKE = CLUSTER_OUTLINE_STROKE / 2
-/** Nhãn nhóm (G01…) to hơn một chút ở cơ sở vẽ ô lớn. */
-export const CLUSTER_CODE_SCALE = LARGE_CELLS ? 1.05 : 1
+/** Cỡ nhãn nhóm (G01…), chung cho mọi cơ sở. */
+export const CLUSTER_CODE_SCALE = 1
 const CLUSTER_CODE_HEIGHT = 14 * CLUSTER_CODE_SCALE
 const CLUSTER_CODE_HALF_STROKE = CLUSTER_CODE_STROKE / 2
 const BAR_CLUSTER_PAD = 2

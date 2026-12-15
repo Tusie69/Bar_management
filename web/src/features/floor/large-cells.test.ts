@@ -40,15 +40,12 @@ const sizes = [11, 12].flatMap((id) => {
 })
 const uniqueSizes = [...new Set(sizes.map((s) => s.join("x")))].map((s) => s.split("x").map(Number) as [number, number])
 
-describe("ô lớn MID9/Blank: icon góc to, chữ to, không đè nhau", () => {
-  it("icon góc ô rộng ≥ 100 to vừa phải (1,3–1,5 lần); cơ sở 1 giữ nguyên", () => {
-    for (const w of [108, 116, 132]) {
-      const ratio = getTableCornerGeometry(w, 42, undefined, { large: true }).turnBadge.r / TURN_BADGE_RADIUS
-      expect(ratio, `${w}`).toBeGreaterThan(1.3)
-      expect(ratio, `${w}`).toBeLessThan(1.5)
+describe("ô lớn MID9/Blank: icon góc và chữ không đè nhau", () => {
+  it("15/12/2026: icon góc một cỡ ở mọi ô, xấp xỉ cỡ cơ sở 1", () => {
+    for (const [w, h] of uniqueSizes) {
+      expect(getTableCornerGeometry(w, h, undefined, { large: true }).turnBadge.r, `${w}x${h}`).toBe(5.8)
     }
     expect(getTableCornerGeometry(116, 42).turnBadge.r).toBe(TURN_BADGE_RADIUS)
-    expect(getTableCornerGeometry(50, 46, undefined, { large: true }).turnBadge.r).toBeGreaterThan(TURN_BADGE_RADIUS)
   })
 
   for (const [w, h0] of uniqueSizes) {
@@ -150,7 +147,7 @@ describe("ô lớn MID9/Blank: icon góc to, chữ to, không đè nhau", () => 
           const label = `${code} x${stretch} ${obstacles.length} icon`
           const p = cell.primaryLine
           const s = cell.subLine!
-          expect([p.fontSize, s.fontSize], label).toEqual([10, 9])
+          expect([p.fontSize, s.fontSize], label).toEqual([9, 8])
           expect(p.text, label).toBe(`${code} - ${name}`)
           expect(p.x, label).toBe(0)
           // Khoảng trống trên dòng tên bằng khoảng trống dưới dòng giờ.
@@ -160,11 +157,11 @@ describe("ô lớn MID9/Blank: icon góc to, chữ to, không đè nhau", () => 
     }
   })
 
-  it("ô trống: mã bàn 14 trên ô rộng, 12,5 trên ô hẹp", () => {
+  it("ô trống: mã bàn cùng cỡ 12 ở mọi ô", () => {
     const font = (w: number, h: number) =>
       resolveReceptionCellLayout({ table: { code: "S1", w, h }, strokeWidth: 2, claim: null, subText: "", timeIcon: false, suppressGuestName: false, large: true }).primaryLine.fontSize
-    expect(font(116, 42)).toBe(14)
-    expect(font(50, 46)).toBe(12.5)
+    expect(font(116, 42)).toBe(12)
+    expect(font(50, 46)).toBe(12)
   })
 
   it("cơ sở 1: khung né icon giữ kích thước cũ", () => {

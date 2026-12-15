@@ -236,12 +236,12 @@ export function sharedGroupObstacles(
  * Cỡ chữ ô lớn: [ô rộng ≥ 80, ô hẹp]. 15/12/2026: MỌI ô rộng cùng một cỡ (B10 cao 56 cũng như dải ghế
  * cao 30). Tên dài thì ép nhẹ bề ngang trước; chỉ tên quá dài mới nhỏ dần về `LARGE_TITLE_FLOOR` rồi cắt.
  */
-const LARGE_TITLE_FONT = [10, 8.8] as const
+const LARGE_TITLE_FONT = [9, 8.2] as const
 /** 8,2 đơn vị trên sơ đồ đã căng ra vẫn bằng cỡ chữ trên màn hình trước 15/12/2026. */
 const LARGE_TITLE_FLOOR = 8.2
-const LARGE_SUB_FONT = [9, 7.8] as const
+const LARGE_SUB_FONT = [8, 7.1] as const
 const LARGE_SUB_FLOOR = 7.1
-const LARGE_CODE_FONT = [14, 12.5] as const
+const LARGE_CODE_FONT = [12, 12] as const
 /** Phần cao của chữ hoa/chữ số so với cỡ chữ. */
 const CAP = 0.74
 
