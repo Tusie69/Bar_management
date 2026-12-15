@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest"
 import { BAR_SEAT_SIZE, type VenueLayout, getVenueLayout } from "@/domain/venue-layout"
+import { resolveReceptionCellLayout } from "@/features/floor/reception-cell-layout"
 
 interface Box {
   id: string
@@ -194,6 +195,46 @@ describe("Blank", () => {
     expect(uniq(right.map((c) => at(c).x))).toHaveLength(1)
     expect(uniq(steps(["S6", "S5", "S4", "S3", "S2", "S1"].map((c) => at(c).y)))).toHaveLength(1)
     expect(at("VIP").x).toBe((at("S1").x + at("B1").x) / 2)
+  })
+
+  test("mọi ô bàn rộng 96, hai cột chừa nhãn nhóm bên trái và chữ Lối vào bên phải", () => {
+    expect(uniq(l.tables.map((t) => t.w))).toEqual([96])
+    expect(Math.min(...l.tables.map((t) => t.x - t.w / 2))).toBe(37)
+    expect(Math.max(...l.tables.map((t) => t.x + t.w / 2))).toBe(319)
+  })
+
+  test("nhãn Khu S ở mép phải cột, không bị nút đếm khách che trên máy thấp", () => {
+    expect(l.zones.find((z) => z.code === "S")!.label).toEqual({ x: 133, y: 90, anchor: "end" })
+  })
+
+  test("tên khách thường gặp hiện đủ trên ô bàn", () => {
+    for (const [code, name] of [["S4", "Dương Thị Mai"], ["DUNG1", "Đoàn áo trắng"]] as const) {
+      const t = l.tables.find((t) => t.code === code)!
+      const label = t.label ?? t.code
+      const cell = resolveReceptionCellLayout({
+        table: { code: label, w: t.w, h: t.h },
+        strokeWidth: 2,
+        claim: { displayName: name },
+        subText: "20:30 •257",
+        timeIcon: true,
+        suppressGuestName: false,
+      })
+      expect(cell.primaryLine?.text).toBe(`${label} - ${name}`)
+    }
+  })
+
+  test("Bếp mở ngang S4 → S1 và là ô kéo để hủy; A1 ngang Đứng 1", () => {
+    const at = (code: string) => l.tables.find((t) => t.code === code)!
+    const zone = l.cancelZone!
+    expect(zone).toEqual({ x: 223, y: 195, width: 96, height: 192, guide: "Kéo vào khu Bếp mở" })
+    expect(zone.y).toBe(at("S4").y - at("S4").h / 2)
+    expect(zone.y + zone.height).toBe(at("S1").y + at("S1").h / 2)
+    const kitchen = l.fixtures.find((f) => f.id === "kitchen")!
+    expect(kitchen.d).toBe("M223 195 H319 V387 H223 Z")
+    expect(kitchen.labelAt?.rotate).toBeUndefined()
+    expect(at("A1").y - at("A1").h / 2).toBe(at("DUNG1").y - at("DUNG1").h / 2)
+    expect(getVenueLayout(1).cancelZone).toBeUndefined()
+    expect(getVenueLayout(11).cancelZone).toBeUndefined()
   })
 
   test("Bàn Đứng là 3 bàn liền nhau cùng khu (biên bản: tách 3 bàn hoặc ghép thành 1)", () => {

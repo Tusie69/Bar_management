@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, type ReactNode } from "react"
 import { Info, X } from "lucide-react"
 import type { FloorTableState, TableLiveState, TableView } from "@/domain/models"
+import { CANCEL_ZONE } from "@/domain/venue-layout"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
@@ -137,7 +138,7 @@ export function GestureGuide() {
         </>,
       )}
       {row(
-        "Kéo vào khung khách quầy bar",
+        CANCEL_ZONE?.guide ?? "Kéo vào khung khách quầy bar",
         <p className="text-muted-foreground">
           {DROP_VOCAB.cancel.verb}: tách bàn khỏi cụm, hủy đặt bàn hoặc trả bàn cho khách đang ngồi. Thả ra chỗ trống
           thì tách bàn khỏi cụm.

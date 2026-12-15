@@ -55,6 +55,26 @@ describe("sơ đồ lễ tân của cơ sở mới", () => {
   })
 })
 
+describe("ô kéo để hủy của cơ sở mới", () => {
+  async function guideFor(venueId: number) {
+    vi.stubEnv("VITE_VENUE_ID", String(venueId))
+    vi.resetModules()
+    const { GestureGuide } = await import("./status-legend")
+    return renderToString(createElement(GestureGuide))
+  }
+
+  test("không kéo bàn thì Blank không hiện ô hủy", async () => {
+    expect(await renderFloorFor(12)).not.toContain("data-cancel-zone")
+  })
+
+  test("chú giải ghi đúng chỗ thả của từng cơ sở", async () => {
+    const blank = await guideFor(12)
+    expect(blank).toContain("Kéo vào khu Bếp mở")
+    expect(blank).not.toContain("khung khách quầy bar")
+    expect(await guideFor(11)).toContain("Kéo vào khung khách quầy bar")
+  })
+})
+
 describe("sơ đồ màn Thanh toán của cơ sở mới", () => {
   test("Blank vẽ khối Bếp mở, không vẽ quầy bar kiểu cơ sở 1", async () => {
     vi.stubEnv("VITE_VENUE_ID", "12")

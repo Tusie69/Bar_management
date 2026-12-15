@@ -31,6 +31,7 @@ import type {
 } from "@/domain/models"
 import {
   BAR_SEAT_SIZE,
+  CANCEL_ZONE,
   FIXTURES,
   FLOOR_H,
   FLOOR_W,
@@ -91,6 +92,7 @@ import { nextOverId, placeDragLabel, releaseTarget, DRAG_TARGET_GRACE_MS } from 
 import { DROP_VOCAB, type DropPreview, type DropTone } from "./drop-preview"
 import { DOUBLE_TAP_MS, resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
+import { CancelZoneOverlay } from "./cancel-drop-zone"
 
 export type CanvasMode = "live" | "availability"
 
@@ -500,6 +502,14 @@ export function FloorCanvas(props: FloorCanvasProps) {
     view: { sx: number; sy: number; w: number; h: number }
   } | null>(null)
   const cancelInfo = dragUi && tableDrag?.cancelZone ? tableDrag.cancelZone(dragUi.fromId) : null
+  const cancelDropState =
+    !dragUi || !tableDrag?.onDropCancel
+      ? "off"
+      : !dragUi.overCancel
+        ? "idle"
+        : cancelInfo?.armed
+          ? "armed"
+          : "blocked"
   // 14/12/2026: nhãn + màu khi kéo, từ đúng quyết định lúc thả (vùng huỷ giữ lời nhắc riêng).
   const dragPreview: DropPreview | null = !dragUi
     ? null
@@ -782,7 +792,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
     return !!r && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
   }
 
-  /** Ngón tay đang ở trong vùng huỷ (khung danh sách khách quầy bar đang hiện trạng thái thả). */
+  /** Ngón tay đang ở trong vùng huỷ (khung danh sách khách quầy bar, hoặc `CANCEL_ZONE` của cơ sở). */
   const cancelZoneAtClient = (clientX: number, clientY: number): boolean => {
     if (!tableDrag?.onDropCancel) return false
     const zone = wrapRef.current?.querySelector("[data-cancel-zone]")
@@ -1608,15 +1618,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
           // thì không vẽ gì, có khách thì cao vừa số dòng. Màn to vẫn giữ
           // nguyên khung trong khu pha chế như mockup đã duyệt.
           emptyState={isPhone ? "hidden" : "title-only"}
-          dropZone={
-            !dragUi || !tableDrag?.onDropCancel
-              ? "off"
-              : !dragUi.overCancel
-                ? "idle"
-                : cancelInfo?.armed
-                  ? "armed"
-                  : "blocked"
-          }
+          dropZone={CANCEL_ZONE ? "off" : cancelDropState}
           dropZoneHint={cancelInfo?.hint ?? null}
           fitToRows={isPhone}
           readOnly={isReadOnly}
@@ -1631,6 +1633,16 @@ export function FloorCanvas(props: FloorCanvasProps) {
                   if (table) handleTable(table.id)
                 }
           }
+        />
+      ) : null}
+
+      {CANCEL_ZONE && cancelDropState !== "off" ? (
+        <CancelZoneOverlay
+          state={cancelDropState}
+          hint={cancelInfo?.hint ?? null}
+          zone={CANCEL_ZONE}
+          view={view}
+          stretchY={planStretchY}
         />
       ) : null}
 

@@ -43,18 +43,22 @@ export interface GridBlock {
   y: number
   w: number
   h: number
+  /** Giữ chữ nằm ngang dù khối cao (khối đủ rộng cho nhãn). */
+  horizontalLabel?: boolean
 }
 
 export interface GridVenueOptions {
   venueId: number
-  /** Khu theo thứ tự hiển thị. */
-  zones: { code: string; name: string }[]
+  /** Khu theo thứ tự hiển thị. `labelSide: "right"` đặt nhãn khu ở mép phải khối bàn (mặc định mép trái). */
+  zones: { code: string; name: string; labelSide?: "right" }[]
   tables: GridTable[]
   barSeats: BarSeatSpec[]
   /** Dải quầy bar (nhãn tên khách quầy bar tránh nó); null = không có quầy. */
   bar: GridBlock | null
   /** Khối cố định khác có nhãn (Bếp mở…). */
   blocks: GridBlock[]
+  /** Khối trong `blocks` nhận thao tác kéo để hủy (xem `VenueLayout.cancelZone`). */
+  cancelZone?: { blockId: string; guide: string }
   /** Cửa: khe trên tường trái hoặc phải, từ `y1` tới `y2` (hai cánh bằng nhau). */
   door: { wall: "left" | "right"; y1: number; y2: number }
   /** Tâm nút "Danh sách chờ" (120 x 34). */
@@ -74,7 +78,7 @@ function blockFixture(b: GridBlock): FixtureSpec {
     kind: "block",
     d: rectPath(b),
     label: b.label,
-    labelAt: { x: b.x + b.w / 2, y: b.y + b.h / 2, ...(b.h > b.w * 1.5 ? { rotate: -90 } : {}) },
+    labelAt: { x: b.x + b.w / 2, y: b.y + b.h / 2, ...(!b.horizontalLabel && b.h > b.w * 1.5 ? { rotate: -90 } : {}) },
     estimated: false,
   }
 }
@@ -93,7 +97,7 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
     ...(t.label ? { label: t.label } : {}),
   }))
 
-  const zones: ZoneSpec[] = o.zones.map(({ code, name }) => {
+  const zones: ZoneSpec[] = o.zones.map(({ code, name, labelSide }) => {
     const boxes = [
       ...tables.filter((t) => t.zone === code).map((t) => [t.x - t.w / 2, t.y - t.h / 2, t.w, t.h] as const),
       ...(code === "BAR"
@@ -110,7 +114,12 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
       name,
       rects: [[left, top, right - left, bottom - top]],
       // Nhãn khu sát mép trên khối bàn, trong khe giữa hai khu; khu BAR mang nhãn trên dải quầy.
-      label: code === "BAR" ? null : { x: left, y: top - 5 },
+      label:
+        code === "BAR"
+          ? null
+          : labelSide === "right"
+            ? { x: right, y: top - 5, anchor: "end" }
+            : { x: left, y: top - 5 },
       isBookable: true,
       isWaitingArea: false,
     }
@@ -157,6 +166,9 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
     estimated: false,
   }
 
+  const cancelBlock = o.cancelZone && o.blocks.find((b) => b.id === o.cancelZone!.blockId)
+  if (o.cancelZone && !cancelBlock) throw new Error(`Không có khối ${o.cancelZone.blockId} để làm ô hủy.`)
+
   const barObstacle: Rect | null = o.bar ? { x: o.bar.x, y: o.bar.y, width: o.bar.w, height: o.bar.h } : null
 
   return {
@@ -182,5 +194,16 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
     barGuestListBounds: barObstacle
       ? { x: barObstacle.x, y: barObstacle.y, width: RIGHT - barObstacle.x, height: barObstacle.height }
       : null,
+    ...(o.cancelZone && cancelBlock
+      ? {
+          cancelZone: {
+            x: cancelBlock.x,
+            y: cancelBlock.y,
+            width: cancelBlock.w,
+            height: cancelBlock.h,
+            guide: o.cancelZone.guide,
+          },
+        }
+      : {}),
   }
 }

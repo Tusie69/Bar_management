@@ -422,7 +422,7 @@ export function PaymentFloorMap({
                       key={`${z.code}-lbl`}
                       className="pointer-events-none absolute grid place-items-center font-bold tracking-[0.08em]"
                       style={{
-                        ...boxStyle({ x: z.label.x - 16, y: z.label.y - 9, w: 60, h: 14 }),
+                        ...boxStyle({ x: z.label.x - (z.label.anchor === "end" ? 44 : 16), y: z.label.y - 9, w: 60, h: 14 }),
                         fontSize: "calc(7 * var(--u))",
                         color: "var(--text-subtle)",
                       }}

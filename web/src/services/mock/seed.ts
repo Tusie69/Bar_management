@@ -623,8 +623,8 @@ export function seedDb(now: Date): MockDb {
     }
   }
 
-  // Kịch bản "tối nay" bên dưới viết theo mã bàn của cơ sở 1. Cơ sở khác chỉ có lịch sử.
-  if (venueLayout.venueId !== 1) return db
+  // Kịch bản "tối nay" viết theo mã bàn của từng cơ sở (1 và 12). Cơ sở khác chỉ có lịch sử.
+  if (venueLayout.venueId !== 1 && venueLayout.venueId !== 12) return db
 
   /* ---------- tonight ---------- */
   const T = (code: string) => tableId[code]
@@ -672,6 +672,152 @@ export function seedDb(now: Date): MockDb {
       addAlloc({ tableId: t, kind: "USAGE", visitId: v.id, groupId, startsAt: at(opts.seatedAt), bd }),
     )
     return { v, r }
+  }
+
+  /* ---------- Blank (cơ sở 12): kịch bản tối nay ----------
+     Chỉ để xem sơ đồ lúc đông khách khi chạy mock; mã bàn theo `venue-12.ts`. */
+  if (venueLayout.venueId === 12) {
+    seatReservation({ cust: C[0], time: "18:30", party: 2, source: "HOTLINE", tables: [T("S1")], seatedAt: "18:34" })
+    seatReservation({
+      cust: C[1],
+      time: "19:00",
+      party: 6,
+      source: "ZALO",
+      tables: [T("VIP")],
+      seatedAt: "19:05",
+      note: "Sinh nhật, chuẩn bị nến.",
+    })
+    seatReservation({
+      cust: C[2],
+      time: "19:30",
+      party: 4,
+      source: "FANPAGE",
+      tables: [T("S3"), T("S4")],
+      seatedAt: "19:33",
+      symbol: 2,
+    })
+    seatReservation({
+      cust: C[30],
+      time: "20:00",
+      party: 6,
+      source: "STAFF",
+      tables: [T("A1")],
+      seatedAt: "20:06",
+      paid: true,
+    })
+
+    // Đoàn 10 người ngồi kín Bàn Đứng (ghép cả 3 ô).
+    {
+      const v = addVisit({
+        bd,
+        origin: "WALK_IN",
+        customerId: null,
+        name: "Đoàn áo trắng",
+        guests: 10,
+        startedAt: at("20:40"),
+        endedAt: null,
+      })
+      const g = addGroup(bd, 4, at("20:40"), null)
+      ;[T("DUNG1"), T("DUNG2"), T("DUNG3")].forEach((t) =>
+        addAlloc({ tableId: t, kind: "USAGE", visitId: v.id, groupId: g, startsAt: at("20:40"), bd }),
+      )
+    }
+
+    // Khách lẻ: một bàn đang dùng, một bàn đã báo thanh toán.
+    {
+      const v1 = addVisit({
+        bd,
+        origin: "WALK_IN",
+        customerId: null,
+        name: null,
+        guests: 3,
+        startedAt: at("21:02"),
+        endedAt: null,
+      })
+      addAlloc({ tableId: T("B1"), kind: "USAGE", visitId: v1.id, startsAt: at("21:02"), bd })
+      const v2 = addVisit({
+        bd,
+        origin: "WALK_IN",
+        customerId: null,
+        name: null,
+        guests: 4,
+        startedAt: at("20:15"),
+        endedAt: null,
+        paid: true,
+      })
+      v2.paidMarkedAt = new Date(now.getTime() - 5 * MS.MIN)
+      addAlloc({ tableId: T("N2"), kind: "USAGE", visitId: v2.id, startsAt: at("20:15"), bd })
+    }
+
+    // Bàn đang giữ cho khách đã đặt.
+    const blankLate = addReservation({
+      bd,
+      time: "21:05",
+      party: 4,
+      customerId: C[3],
+      name: nameOf(C[3]) ?? "",
+      source: "HOTLINE",
+      status: "BOOKED",
+    })
+    addReservationHold(blankLate, [T("N1")], null)
+    blankLate.lateWarnedAt = at("21:20")
+    const blankSoon = addReservation({
+      bd,
+      time: "21:40",
+      party: 4,
+      customerId: C[4],
+      name: nameOf(C[4]) ?? "",
+      source: "ZALO",
+      status: "BOOKED",
+      note: "Khách quen, thích bàn sát tường.",
+    })
+    addReservationHold(blankSoon, [T("B2")], null)
+    const blankBig = addReservation({
+      bd,
+      time: "22:30",
+      party: 8,
+      customerId: C[7],
+      name: nameOf(C[7]) ?? "",
+      source: "ZALO",
+      status: "BOOKED",
+      note: "Đoàn công ty, cần 2 bàn sát nhau.",
+    })
+    addReservationHold(blankBig, [T("N3"), T("N4")], 3)
+
+    // Đã đặt nhưng chưa phân bàn.
+    addReservation({
+      bd,
+      time: "22:15",
+      party: 2,
+      customerId: C[8],
+      name: nameOf(C[8]) ?? "",
+      source: "HOTLINE",
+      status: "BOOKED",
+    })
+
+    // Lượt khách trước trong tối, để S6 hiện huy hiệu lượt.
+    {
+      const v = addVisit({
+        bd,
+        origin: "WALK_IN",
+        customerId: C[6],
+        name: nameOf(C[6]),
+        guests: 2,
+        startedAt: at("17:30"),
+        endedAt: at("19:10"),
+        paid: true,
+      })
+      addAlloc({
+        tableId: T("S6"),
+        kind: "USAGE",
+        visitId: v.id,
+        startsAt: at("17:30"),
+        bd,
+        releasedAt: at("19:10"),
+        reason: "GUEST_LEFT",
+      })
+    }
+    return db
   }
 
   // Seated from reservations

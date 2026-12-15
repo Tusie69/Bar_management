@@ -39,6 +39,7 @@ export const COMBINATIONS = venueLayout.combinations
 export const FIXTURES = venueLayout.fixtures
 export const BAR_OBSTACLE = venueLayout.barObstacle
 export const BAR_GUEST_LIST_BOUNDS = venueLayout.barGuestListBounds
+export const CANCEL_ZONE = venueLayout.cancelZone ?? null
 export const outerWallPath = venueLayout.outerWallPath
 export const entrancePath = venueLayout.entrancePath
 

@@ -126,4 +126,9 @@ export interface VenueLayout {
   barObstacle: Rect | null
   /** Khung danh sách "Khách quầy bar"; null = cơ sở không có danh sách này. */
   barGuestListBounds: Rect | null
+  /**
+   * Ô kéo để hủy riêng, cho cơ sở không có quầy bar (Blank: khối Bếp mở). Bỏ trống = dùng khung
+   * "Khách quầy bar". `guide` là tên thao tác trong chú giải.
+   */
+  cancelZone?: Rect & { guide: string }
 }

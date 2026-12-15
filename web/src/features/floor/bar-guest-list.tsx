@@ -14,8 +14,9 @@
  */
 
 import { EVENT_GUEST_EMOJI, EVENT_GUEST_LABEL, EventStickerIcon } from "./event-sticker"
+import { CancelDropZone, type CancelDropState } from "./cancel-drop-zone"
 import { barGuestListPixelScale, planUiScale } from "./phone-plan-fit"
-import { Maximize2, Trash2, Users } from "lucide-react"
+import { Maximize2, Users } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react"
 import { STATE_META } from "@/components/status-meta"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -116,7 +117,7 @@ export interface BarGuestListProps {
    * được; "blocked" = trong khung nhưng thả không làm gì / bị chặn. Có hiệu lực thì khung luôn hiện,
    * kể cả khi chưa có khách quầy (bình thường bị ẩn).
    */
-  dropZone?: "off" | "idle" | "armed" | "blocked"
+  dropZone?: "off" | CancelDropState
   /** Lời nhắc trong vùng huỷ khi đang "armed"/"blocked". */
   dropZoneHint?: string | null
 }
@@ -128,26 +129,6 @@ export interface BarGuestListProps {
  * - "compact" (mặc định): dòng nằm trên sơ đồ, gói gọn trong một hàng, tên dài bị cắt bớt.
  * - "full": dòng trong cửa sổ "xem tất cả", rộng rãi, tên hiện đủ không cắt.
  */
-/** Lớp phủ "Thả vào đây để huỷ" trên khung danh sách khách khi đang kéo bàn. */
-function CancelDropZone({ state, hint }: { state: "idle" | "armed" | "blocked"; hint: string | null }) {
-  return (
-    <div
-      data-testid="cancel-drop-zone"
-      role="status"
-      aria-live="polite"
-      className={cn(
-        "absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed p-2 text-center text-xs font-semibold transition-colors duration-150",
-        state === "armed" && "border-destructive bg-destructive/15 text-destructive",
-        state === "blocked" && "border-border-strong bg-muted/70 text-muted-foreground",
-        state === "idle" && "border-destructive/50 bg-background/40 text-destructive/80",
-      )}
-    >
-      <Trash2 className="size-5" aria-hidden />
-      <span className="leading-tight">{state === "idle" || !hint ? "Thả vào đây để huỷ" : hint}</span>
-    </div>
-  )
-}
-
 function BarGuestRowItem({
   row,
   readOnly,
