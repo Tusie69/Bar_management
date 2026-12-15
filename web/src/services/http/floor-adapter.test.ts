@@ -625,3 +625,16 @@ describe("deriveAvailability", () => {
     },
   )
 })
+
+describe("15/12/2026 — toạ độ bàn của MID9, Blank theo file sơ đồ", () => {
+  it("Blank: mọi bàn có toạ độ trong file, thẳng cột với Bếp mở; cơ sở 1 vẫn theo database", async () => {
+    const { getVenueLayout, layoutTableGeometry } = await import("@/domain/venue-layout")
+    const blank = getVenueLayout(12)
+    const b1 = layoutTableGeometry("B1", blank)!
+    expect(b1.x - b1.w / 2).toBe(blank.cancelZone!.x)
+    expect(b1.x + b1.w / 2).toBe(blank.cancelZone!.x + blank.cancelZone!.width)
+    expect(layoutTableGeometry("BAR09", getVenueLayout(11))).toMatchObject({ w: 132, h: 30 })
+    expect(layoutTableGeometry("KHONG_CO", blank)).toBeNull()
+    expect(layoutTableGeometry("A1", getVenueLayout(1))).toBeNull()
+  })
+})

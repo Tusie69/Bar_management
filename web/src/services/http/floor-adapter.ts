@@ -8,7 +8,7 @@ import type {
   TableSessionView,
   WaiterVisitPhase,
 } from "@/domain/models"
-import { ZONES } from "@/domain/venue-layout"
+import { layoutTableGeometry, ZONES } from "@/domain/venue-layout"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { ApiError } from "../contracts"
 import type { SessionNo } from "@/domain/models"
@@ -260,6 +260,8 @@ export function mapCatalog(
       y: table.y,
       w: table.width,
       h: table.height,
+      // MID9, Blank: file sơ đồ thắng database, để bàn luôn thẳng với Bếp mở / quầy.
+      ...layoutTableGeometry(table.code),
       // Chair orientation is intentionally omitted: the schema does not store it.
       seating: table.kind === "BAR_SEAT" ? ("bar" as const) : undefined,
     }

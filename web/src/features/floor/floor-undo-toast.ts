@@ -8,23 +8,41 @@
 import { toast } from "sonner"
 import { deferredCheckIns } from "./deferred-check-in"
 
-export const FLOOR_UNDO_TOAST_ID = "floor-undo"
 export const FLOOR_UNDO_MS = 6000
 /** Trả bàn qua vùng hủy là thao tác nặng nhất: Hoàn tác giữ lâu hơn. */
 export const END_VISIT_UNDO_MS = 10000
 
+let shownId: string | null = null
+let count = 0
+
+function hideFloorUndo(): void {
+  if (shownId === null) return
+  toast.dismiss(shownId)
+  shownId = null
+}
+
+/**
+ * Ẩn thông báo đang hiện và cấp id cho thông báo mới. 15/12/2026: mỗi thông báo một id. Trước đây dùng
+ * lại một id; sonner gỡ thông báo cũ mất vài khung hình + 200 ms, nên thông báo mới tạo trong lúc đó
+ * (máy chủ trả lời nhanh) bị gỡ theo và Lễ tân không thấy nút Hoàn tác.
+ */
+export function nextFloorUndoId(): string {
+  hideFloorUndo()
+  count += 1
+  shownId = `floor-undo-${count}`
+  return shownId
+}
+
 /** Gọi trước mỗi thao tác chạy ngay trên sơ đồ (kéo thả, chạm đúp, thả vào vùng hủy). */
 export function beginFloorAction(): void {
   deferredCheckIns.flushAll()
-  toast.dismiss(FLOOR_UNDO_TOAST_ID)
+  hideFloorUndo()
 }
 
 export function showFloorUndo(message: string, opts: { onUndo?: () => void; durationMs?: number } = {}): void {
   toast.success(message, {
-    id: FLOOR_UNDO_TOAST_ID,
+    id: nextFloorUndoId(),
     duration: opts.durationMs ?? FLOOR_UNDO_MS,
-    // sonner gộp vào thông báo cùng id còn đang hiện: ghi đè rõ để không giữ lại dòng phụ / nút cũ.
-    description: undefined,
     action: opts.onUndo ? { label: "Hoàn tác", onClick: opts.onUndo } : undefined,
   })
 }

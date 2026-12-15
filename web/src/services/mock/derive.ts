@@ -37,7 +37,7 @@ import type {
   WaitlistEntryView,
 } from "@/domain/models"
 import type { ReservationRow, TableHoldRow, VenueRow, VisitRow, WaitlistEntryRow } from "@/domain/schema"
-import { type ZoneCode, zoneOptions } from "@/domain/venue-layout"
+import { layoutTableGeometry, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import {
   VENUE_ID,
   layoutGroupsOn,
@@ -94,6 +94,7 @@ export function tableView(db: MockDb, t: MockTable): TableView {
     y: t.posY ?? 0,
     w: t.width ?? 20,
     h: t.height ?? 20,
+    ...layoutTableGeometry(t.code),
     seating: t.seating,
   }
 }

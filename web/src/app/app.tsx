@@ -183,14 +183,14 @@ function AppToaster() {
       richColors={false}
       /**
        * a Luân 05/12/2026 — thông báo trên điện thoại:
-       * - Bỏ nút đóng: sonner vẽ nó LỌT RA NGOÀI mép thẻ (thẻ ở 16,16 mà nút ở 9.7,9.7) thành một
-       *   vòng tròn lơ lửng ở góc màn, lại chỉ 20 px (dưới chuẩn chạm 24). Thông báo tự tắt sau
-       *   3 giây và vuốt là mất, nên nút này vốn đã thừa. Màn to vẫn giữ nút.
+       * - Nút đóng: sonner mặc định vẽ nó lọt ra ngoài mép thẻ, chỉ 20 px, nên từng bị bỏ. 15/12/2026
+       *   người dùng cần cách tắt rõ ràng: nút X nằm trong thẻ (xem `ui/sonner.tsx`), hoặc vuốt lên.
        * - `mobileOffset`: chừa vùng an toàn tai thỏ/Dynamic Island (trước đây top cứng 16 px nên
        *   trên iPhone 16 thông báo chui xuống dưới đảo), và lề hai bên 18 px cho khớp đúng mép sơ
        *   đồ (quy định 3 mm của a Hưng) thay vì 16 px lệch 2 px.
        */
-      closeButton={!isPhone}
+      closeButton
+      swipeDirections={isPhone ? ["top", "left", "right"] : undefined}
       mobileOffset={{ top: "calc(env(safe-area-inset-top) + 8px)", left: "18px", right: "18px" }}
       visibleToasts={3}
       duration={3000}

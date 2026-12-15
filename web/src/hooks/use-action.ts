@@ -99,13 +99,14 @@ export async function undoOperation(id: number, summary: string) {
 
 /** 14/12/2026: id + thời gian cho thông báo thành công (sơ đồ giữ một thông báo Hoàn tác duy nhất). */
 export interface ActionToastOptions {
-  id: string
+  /** Gọi lúc hiện thông báo: ẩn cái cũ cùng nhóm và trả id mới. */
+  nextId: () => string
   durationMs: number
 }
 
 export function useAction(defaults: { toast?: ActionToastOptions } = {}) {
   // Phụ thuộc theo giá trị (không theo object): `useAction({ toast: {...} })` tạo object mới mỗi lần vẽ.
-  const defaultToastId = defaults.toast?.id
+  const defaultNextId = defaults.toast?.nextId
   const defaultToastMs = defaults.toast?.durationMs
   const qc = useQueryClient()
   const [pending, setPending] = useState(false)
@@ -118,8 +119,8 @@ export function useAction(defaults: { toast?: ActionToastOptions } = {}) {
     ): Promise<T | null> => {
       const toastOptions =
         opts.toast ??
-        (defaultToastId !== undefined && defaultToastMs !== undefined
-          ? { id: defaultToastId, durationMs: defaultToastMs }
+        (defaultNextId !== undefined && defaultToastMs !== undefined
+          ? { nextId: defaultNextId, durationMs: defaultToastMs }
           : undefined)
       if (inFlight.current) return null
       inFlight.current = true
@@ -163,7 +164,7 @@ export function useAction(defaults: { toast?: ActionToastOptions } = {}) {
         }
         if (!opts.silent) {
           toast.success(result.summary, {
-            ...(toastOptions ? { id: toastOptions.id, duration: toastOptions.durationMs } : {}),
+            ...(toastOptions ? { id: toastOptions.nextId(), duration: toastOptions.durationMs } : {}),
             description: api.mode === "mock" ? MOCK_NOTE : undefined,
             action:
               result.undoable && result.operationId
@@ -194,7 +195,7 @@ export function useAction(defaults: { toast?: ActionToastOptions } = {}) {
         }
       }
     },
-    [qc, defaultToastId, defaultToastMs],
+    [qc, defaultNextId, defaultToastMs],
   )
 
   return { run, pending }

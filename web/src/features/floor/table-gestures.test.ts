@@ -55,6 +55,13 @@ describe("13/12/2026 — chạm đúp trên sơ đồ", () => {
     expect(planDoubleTap(model(), 4, TODAY, none, NOW)).toMatchObject({ kind: "checkin", claim: { reservationId: 1 } })
   })
 
+  it("15/12/2026: booking đang chờ gửi check-in — chạm đúp lần nữa là hủy check-in", () => {
+    expect(planDoubleTap(model(), 4, TODAY, new Set([4]), NOW)).toMatchObject({
+      kind: "cancelPending",
+      claim: { reservationId: 1 },
+    })
+  })
+
   it("booking ngày khác: báo chỉ check-in được hôm nay", () => {
     expect(planDoubleTap(model("2026-12-14"), 4, TODAY, none, NOW)).toEqual({
       kind: "blocked",
@@ -62,10 +69,9 @@ describe("13/12/2026 — chạm đúp trên sơ đồ", () => {
     })
   })
 
-  it("booking giữ từ Bàn chờ, khách walk-in, bàn đang chờ gửi check-in: không làm gì", () => {
+  it("booking giữ từ Bàn chờ, khách walk-in: không làm gì", () => {
     expect(planDoubleTap(model(), 6, TODAY, none, NOW)).toEqual({ kind: "none" })
     expect(planDoubleTap(model(), 3, TODAY, none, NOW)).toEqual({ kind: "none" })
-    expect(planDoubleTap(model(), 4, TODAY, new Set([4]), NOW)).toEqual({ kind: "none" })
   })
 })
 

@@ -126,7 +126,7 @@ describe("MID9", () => {
   test("15/12/2026 hai cột: V3–V1 và D6–D1 một cột trái rộng, cách đều trong từng khu", () => {
     const left = ["V3", "V2", "V1", "D6", "D5", "D4", "D3", "D2", "D1"]
     expect(uniq(left.map((c) => at(c).x))).toHaveLength(1)
-    for (const c of left) expect(at(c).w, c).toBeGreaterThanOrEqual(110)
+    for (const c of left) expect(at(c).w, c).toBeGreaterThanOrEqual(104)
     expect(uniq(steps(["V3", "V2", "V1"].map((c) => at(c).y)))).toHaveLength(1)
     expect(uniq(steps(["D6", "D5", "D4", "D3", "D2", "D1"].map((c) => at(c).y)))).toHaveLength(1)
   })
@@ -169,8 +169,8 @@ describe("MID9", () => {
     const leftColRight = at("D1").x + at("D1").w / 2
     const seatRight = l.barSeats[0]!.x + l.barSeatStrip!.w / 2
     const seatTop = Math.min(...l.barSeats.map((s) => s.y)) - l.barSeatStrip!.h / 2
-    expect(bar.x - leftColRight).toBeGreaterThanOrEqual(34)
-    // Nhãn nhóm ghế bar (rộng ~25) vừa giữa dải ghế và tường phải (372).
+    expect(bar.x - leftColRight).toBeGreaterThanOrEqual(38)
+    // Nhãn nhóm ghế bar (rộng ~29) vừa giữa dải ghế và tường phải (372).
     expect(372 - seatRight).toBeGreaterThanOrEqual(40)
     // Nút − kết thúc ~y 255 khi màn không giãn dọc: nhãn nhóm (cao 14, ngang giữa ghế trên cùng)
     // không bị che.
@@ -282,14 +282,16 @@ describe("Blank", () => {
     expect(at("VIP").x).toBe((at("S1").x + at("B1").x) / 2)
   })
 
-  test("mọi ô bàn rộng 96, hai cột chừa nhãn nhóm bên trái và chữ Lối vào bên phải", () => {
-    expect(uniq(l.tables.map((t) => t.w))).toEqual([96])
-    expect(Math.min(...l.tables.map((t) => t.x - t.w / 2))).toBe(37)
+  test("mọi ô bàn rộng 116, khe giữa hai cột chừa nhãn nhóm, cột phải dừng trước cột nút nổi", () => {
+    expect(uniq(l.tables.map((t) => t.w))).toEqual([116])
+    expect(Math.min(...l.tables.map((t) => t.x - t.w / 2))).toBe(14)
+    const at = (code: string) => l.tables.find((t) => t.code === code)!
+    expect(at("B1").x - 58 - (at("S1").x + 58)).toBeGreaterThanOrEqual(38)
     expect(Math.max(...l.tables.map((t) => t.x + t.w / 2))).toBe(319)
   })
 
   test("nhãn Khu S ở mép phải cột, không bị nút đếm khách che trên máy thấp", () => {
-    expect(l.zones.find((z) => z.code === "S")!.label).toEqual({ x: 133, y: 90, anchor: "end" })
+    expect(l.zones.find((z) => z.code === "S")!.label).toEqual({ x: 130, y: 90, anchor: "end" })
   })
 
   test("tên khách thường gặp hiện đủ trên ô bàn", () => {
@@ -308,16 +310,20 @@ describe("Blank", () => {
     }
   })
 
-  test("Bếp mở ngang S4 → S1 và là ô kéo để hủy; A1 ngang Đứng 1", () => {
+  test("Bếp mở thẳng cột phải, từ S4 xuống quá Đứng 1, là ô kéo để hủy; đáy A1 ngang đáy Đứng 3", () => {
     const at = (code: string) => l.tables.find((t) => t.code === code)!
     const zone = l.cancelZone!
-    expect(zone).toEqual({ x: 223, y: 195, width: 96, height: 192, guide: "Kéo vào khu Bếp mở" })
+    expect(zone).toEqual({ x: 203, y: 195, width: 116, height: 264, guide: "Kéo vào khu Bếp mở" })
     expect(zone.y).toBe(at("S4").y - at("S4").h / 2)
-    expect(zone.y + zone.height).toBe(at("S1").y + at("S1").h / 2)
+    // 15/12/2026: bếp kéo dài xuống ngang Đứng 1 để dễ thả vào hủy.
+    expect(zone.y + zone.height).toBeGreaterThan(at("DUNG1").y)
+    expect([zone.x, zone.x + zone.width]).toEqual([at("B1").x - at("B1").w / 2, at("B1").x + at("B1").w / 2])
     const kitchen = l.fixtures.find((f) => f.id === "kitchen")!
-    expect(kitchen.d).toBe("M223 195 H319 V387 H223 Z")
+    expect(kitchen.d).toBe("M203 195 H319 V459 H203 Z")
     expect(kitchen.labelAt?.rotate).toBeUndefined()
-    expect(at("A1").y - at("A1").h / 2).toBe(at("DUNG1").y - at("DUNG1").h / 2)
+    expect(at("A1").y + at("A1").h / 2).toBe(at("DUNG3").y + at("DUNG3").h / 2)
+    // Khe cho nhãn KHU A giữa bếp và A1.
+    expect(at("A1").y - at("A1").h / 2 - (zone.y + zone.height)).toBeGreaterThanOrEqual(20)
     expect(getVenueLayout(1).cancelZone).toBeUndefined()
     // MID9 (15/12/2026) bỏ khung khách quầy bar nên có ô huỷ riêng, xem khối MID9.
     expect(getVenueLayout(11).cancelZone?.guide).toBe("Kéo vào ô Huỷ")

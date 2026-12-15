@@ -4,7 +4,7 @@
  * pinch), fit-to-screen, zoom-to-zone, keyboard focus per table.
  */
 import { List } from "lucide-react"
-import { PHONE_EDGE_PX, phonePlanFit } from "./phone-plan-fit"
+import { PHONE_EDGE_PX, PLAN_BOTTOM, phonePlanFit } from "./phone-plan-fit"
 import {
   memo,
   useCallback,
@@ -45,6 +45,7 @@ import {
   stretchPlanY,
   stretchRectPath,
   tableLabel,
+  LARGE_CELLS,
   WALL_BOUNDS,
   ZONES,
   type ZoneCode,
@@ -59,6 +60,7 @@ import {
   AVAIL_TIME_FONT_SIZE,
   CELL_EMPTY_CODE_FONT_SIZE,
   CELL_INNER_PADDING,
+  CLUSTER_CODE_SCALE,
   CLUSTER_CODE_STROKE,
   CLUSTER_OUTLINE_STROKE,
   computeClusterDecorations,
@@ -70,11 +72,14 @@ import {
   formatGroupCode,
   cellPhoneDigits,
   getTableCornerGeometry,
+  getTableCornerObstacleBoxes,
   GUEST_BADGE_HEIGHT,
   GUEST_BADGE_STROKE,
   GUEST_FLAG_META,
   guestBadgeWidth,
   isPhoneLikeGuestName,
+  LARGE_CELL_MIN_WIDTH,
+  type RectBox,
   MIN_TABLE_HIT_PX,
   resolveBadgeTextColor,
   resolveBarSeatLabelLayout,
@@ -86,7 +91,7 @@ import {
   otherReservedSessionView,
   type GuestFlag,
 } from "./floor-visual-rules"
-import { resolveReceptionCellLayout } from "./reception-cell-layout"
+import { resolveReceptionCellLayout, sharedGroupObstacles } from "./reception-cell-layout"
 import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
@@ -449,10 +454,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const planStretchY = useMemo(() => {
     if (!phoneViewport || zoneFocus !== "ALL" || !size.w || !size.h) return 1
     if (preserveWidthFit && selectedTableId !== undefined) return 1
-    // Cửa trên tường bên (cơ sở mới, có `gap`): chữ "Lối vào" nằm giữa tường, không phải mép dưới.
-    const entrance = FIXTURES.find((f) => f.kind === "entrance" && !f.gap)
-    const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : FLOOR_H
-    return phonePlanFit(size.w, size.h, planBottom).stretchY
+    return phonePlanFit(size.w, size.h, PLAN_BOTTOM).stretchY
   }, [phoneViewport, zoneFocus, size.w, size.h, preserveWidthFit, selectedTableId])
   const sy = useCallback((y: number) => stretchPlanY(y, planStretchY), [planStretchY])
 
@@ -640,9 +642,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
         //   nối vào dải sàn trước lối vào, nên tường chạm cả mép trên lẫn mép dưới (PO 05/12/2026).
         // - Máy THẤP (thiếu chiều dọc): viền trên cách mép trên 3 mm, "Lối vào" cách đáy 3 mm,
         //   sơ đồ căn giữa theo chiều ngang (trái/phải được đặc cách, hở hơn 3 mm).
-        const entrance = FIXTURES.find((f) => f.kind === "entrance" && !f.gap)
-        const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : b.y + b.h
-        const fit = phonePlanFit(size.w, size.h, planBottom)
+        const fit = phonePlanFit(size.w, size.h, PLAN_BOTTOM)
         return { k: fit.k, x: fit.x, y: fit.y, contained: true, stretchY: fit.stretchY }
       }
 
@@ -1241,6 +1241,24 @@ export function FloorCanvas(props: FloorCanvasProps) {
     return map
   }, [clusterOutlines])
 
+  const groupObstacleMap = useMemo(() => {
+    if (!LARGE_CELLS || !states) return null
+    return sharedGroupObstacles(
+      tables,
+      (id) => states.get(id)?.claim?.tableIds,
+      (id) => {
+        const t = tableById.get(id)
+        const fs = states.get(id)
+        if (!t) return []
+        return largeCellObstacles(t, fs, {
+          isAnchor: groupRepresentativeMap.get(id) ?? true,
+          turnCount: fs?.seatedTurnCount ?? tableGroupMap.get(id)?.seatedTurnCount,
+          clusterPad: tableClusterPadMap.get(id),
+        })
+      },
+    )
+  }, [groupRepresentativeMap, states, tableById, tableClusterPadMap, tableGroupMap, tables])
+
   // Zone tracking chip state (Item 2b)
   const isZoomed = userView !== null && Math.abs(userView.view.k - baseK) > 0.05
   const isZoneActive = zoneFocus !== "ALL"
@@ -1336,7 +1354,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
         ref={svgRef}
         width={size.w}
         height={svgHeight}
-        className="block"
+        // Chrome Android tô khung xanh quanh ô vừa chạm, trông như bàn đang được chọn/ghép.
+        className="block [-webkit-tap-highlight-color:transparent]"
         role="group"
         aria-label={ariaLabel ?? "Sơ đồ bàn 21GAM"}
         onClick={
@@ -1399,7 +1418,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
                     x={z.label.x}
                     y={sy(z.label.y)}
                     textAnchor={z.label.anchor ?? "start"}
-                    fontSize={8.5}
+                    fontSize={LARGE_CELLS ? 9.2 : 8.5}
                     fontWeight={600}
                     letterSpacing={1.1}
                     fill="var(--text-subtle)"
@@ -1533,6 +1552,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
                 state={states?.get(t.id)}
                 now={now}
                 clusterPad={tableClusterPadMap.get(t.id)}
+                groupObstacles={groupObstacleMap?.get(t.id)}
                 readOnly={isReadOnly}
                 hideGuestNames={hideGuestNames}
                 tone={props.cellTones?.get(t.id)}
@@ -1566,10 +1586,10 @@ export function FloorCanvas(props: FloorCanvasProps) {
                 />
                 <text
                   x={c.label.x + c.label.width / 2}
-                  y={c.label.y + 9.9}
+                  y={c.label.y + 9.9 * CLUSTER_CODE_SCALE}
                   textAnchor="middle"
                   className="tnum"
-                  fontSize={8.5}
+                  fontSize={8.5 * CLUSTER_CODE_SCALE}
                   fontWeight={700}
                   fill="var(--primary-foreground)"
                 >
@@ -1989,7 +2009,7 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
                       ? `rotate(${f.labelAt!.rotate} ${f.labelAt!.x} ${stretchPlanY(f.labelAt!.y, stretchY)})`
                       : undefined
                   }
-                  fontSize={7.5}
+                  fontSize={LARGE_CELLS ? 8 : 7.5}
                   fontWeight={600}
                   letterSpacing={1.2}
                   fill="var(--text-subtle)"
@@ -2043,7 +2063,8 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
                   transform={rotate ? `rotate(${rotate} ${x} ${y})` : undefined}
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fontSize={8}
+                  // Chữ xoay dọc (dải quầy) giữ cỡ cũ vì dải hẹp.
+                  fontSize={LARGE_CELLS && !rotate ? 9.2 : 8}
                   fontWeight={700}
                   letterSpacing={1}
                   fill="var(--text-subtle)"
@@ -2220,6 +2241,29 @@ function GuestCountBadge({
   )
 }
 
+/** Khung các icon góc của một ô lớn (toạ độ quanh tâm ô) mà chữ phải né. */
+function largeCellObstacles(
+  t: TableView,
+  fs: FloorTableState | undefined,
+  opts: { isAnchor: boolean; turnCount?: number | null; clusterPad?: number },
+): RectBox[] {
+  const claim = fs?.claim
+  const boxes = getTableCornerObstacleBoxes(
+    { x: 0, y: 0, w: t.w, h: t.h, kind: t.kind },
+    {
+      claim,
+      turnCount: opts.isAnchor ? opts.turnCount : null,
+      isAnchor: opts.isAnchor,
+      hasActiveClaim: !!claim && fs.state !== "free" && fs.state !== "spare" && fs.state !== "oos",
+      staleFromPreviousDay: Boolean(fs?.staleFromPreviousDay),
+      clusterPad: opts.clusterPad,
+      sessionFold: Boolean(otherReservedSessionView(fs?.sessions, claim?.sessionNo)),
+    },
+    1,
+  )
+  return Object.values(boxes).filter((box) => box !== null)
+}
+
 const LiveGlyph = memo(function LiveGlyph({
   table: t,
   group,
@@ -2235,6 +2279,7 @@ const LiveGlyph = memo(function LiveGlyph({
   onActivate,
   state: fs,
   clusterPad,
+  groupObstacles,
   readOnly = false,
   hideGuestNames = false,
   tone,
@@ -2243,6 +2288,8 @@ const LiveGlyph = memo(function LiveGlyph({
   state?: FloorTableState
   now: Date
   clusterPad?: number
+  /** Icon của mọi ô cùng nhóm, để chữ trong nhóm cùng cỡ (`sharedGroupObstacles`). */
+  groupObstacles?: readonly RectBox[]
   readOnly?: boolean
   hideGuestNames?: boolean
   /** Tông màu do người gọi quyết (khu vực Phục vụ); thắng `STATE_META`. */
@@ -2565,7 +2612,10 @@ const LiveGlyph = memo(function LiveGlyph({
   const hh = t.h / 2
   const cornerGeo = getTableCornerGeometry(t.w, t.h, clusterPad, { sessionFold: Boolean(otherSession) })
   const hasStaleMark = Boolean(fs?.staleFromPreviousDay)
-  const cellLayout = cellTone
+  const cellObstacles = LARGE_CELLS
+    ? (groupObstacles ?? largeCellObstacles(t, fs, { isAnchor, turnCount, clusterPad }))
+    : []
+  const cellLayout = cellTone && !LARGE_CELLS
     ? resolveRegularCellLabelLayout({
         table: { code: tableLabel(t.code), w: t.w, h: t.h },
         strokeWidth,
@@ -2586,9 +2636,10 @@ const LiveGlyph = memo(function LiveGlyph({
     : resolveReceptionCellLayout({
         table: { code: tableLabel(t.code), w: t.w, h: t.h },
         strokeWidth,
-        claim: hasActiveClaim ? claim : null,
+        claim: hasActiveClaim && !cellTone ? claim : null,
         subText: cellSubText,
         phoneDigits,
+        obstacles: cellObstacles,
         timeIcon: preferTimeIcon,
         suppressGuestName,
       })
@@ -2748,7 +2799,9 @@ const LiveGlyph = memo(function LiveGlyph({
         <g>
           {cellLayout.subLine.showTimeIcon ? (
             <g
-              transform={`translate(${cellLayout.subLine.iconX} ${cellLayout.subLine.iconY})`}
+              transform={`translate(${cellLayout.subLine.iconX} ${cellLayout.subLine.iconY})${
+                cellLayout.subLine.iconScale ? ` scale(${cellLayout.subLine.iconScale})` : ""
+              }`}
               aria-hidden
               pointerEvents="none"
             >
@@ -2787,6 +2840,7 @@ const LiveGlyph = memo(function LiveGlyph({
               <CellPhoneIcon
                 x={cellLayout.subLine.phone.iconX}
                 y={cellLayout.subLine.phone.iconY}
+                scale={cellLayout.subLine.iconScale}
                 color={textColor}
               />
               <text
@@ -3045,6 +3099,7 @@ function PaidDot({ x, y, radius = 5.2 }: { x: number; y: number; radius?: number
     <g transform={`translate(${x} ${y})`} aria-hidden pointerEvents="none">
       <circle r={radius} fill="var(--background)" stroke="var(--st-seated)" strokeWidth={0.9} />
       <path
+        transform={radius > 5.5 ? `scale(${Number((radius / 5.5).toFixed(2))})` : undefined}
         d={radius < 5 ? "M-1.9 0.1 L-0.4 1.5 L2.0 -1.2" : "M-2.2 0.1 L-0.5 1.7 L2.3 -1.4"}
         fill="none"
         stroke="var(--st-seated)"
@@ -3226,15 +3281,17 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
   const hh = t.h / 2
   const isReservedTime = status === "reserved" && Boolean(avail?.claimStartsAt)
   const availSafeWidth = Math.max(12, t.w - strokeWidth - CELL_INNER_PADDING * 2 - 3.6)
-  const availCodeFontSize = isReservedTime ? (hh <= 16 ? 9.8 : 10.5) : CELL_EMPTY_CODE_FONT_SIZE
-  const availCodeY = sub ? (isReservedTime ? (hh <= 16 ? -2.2 : -2.6) : -2.6) : 4
-  const availSubFontSize = isReservedTime
-    ? AVAIL_TIME_FONT_SIZE
-    : t.w <= 48 && sub.length >= 7
-      ? 9.6
-      : AVAIL_SUB_FONT_SIZE
+  // Ô lớn (MID9, Blank): phóng cả cỡ chữ lẫn vị trí dòng quanh tâm ô, vừa chiều cao ô.
+  const availScale = LARGE_CELLS
+    ? Math.max(1, Math.min(t.w >= LARGE_CELL_MIN_WIDTH ? 1.15 : 1.05, t.h / 32))
+    : 1
+  const availCodeFontSize = availScale * (isReservedTime ? (hh <= 16 ? 9.8 : 10.5) : CELL_EMPTY_CODE_FONT_SIZE)
+  const availCodeY = availScale * (sub ? (isReservedTime ? (hh <= 16 ? -2.2 : -2.6) : -2.6) : 4)
+  const availSubFontSize =
+    availScale *
+    (isReservedTime ? AVAIL_TIME_FONT_SIZE : t.w <= 48 && sub.length >= 7 ? 9.6 : AVAIL_SUB_FONT_SIZE)
   const availSubLetterSpacing = isReservedTime ? -0.35 : -0.35
-  const availSubY = isReservedTime ? (hh <= 16 ? 9.8 : 10.2) : hh <= 16 ? 8.3 : 8.8
+  const availSubY = availScale * (isReservedTime ? (hh <= 16 ? 9.8 : 10.2) : hh <= 16 ? 8.3 : 8.8)
   return (
     <g
       transform={`translate(${t.x} ${t.y})`}
@@ -3408,10 +3465,10 @@ export function ReadOnlyFloorMap({
  * Ống nghe điện thoại nhỏ (~5,4 đơn vị, cao bằng chữ hoa) trước 3 số cuối SĐT trên ô bàn, cùng cỡ với đồng hồ trước
  * giờ. Đặc ruột để còn rõ ở cỡ này. Hình theo biểu tượng `phone` của lucide (ISC).
  */
-function CellPhoneIcon({ x, y, color }: { x: number; y: number; color: string }) {
+function CellPhoneIcon({ x, y, color, scale = 1 }: { x: number; y: number; color: string; scale?: number }) {
   return (
     <path
-      transform={`translate(${x - 2.7} ${y - 2.7}) scale(0.225)`}
+      transform={`translate(${x - 2.7 * scale} ${y - 2.7 * scale}) scale(${0.225 * scale})`}
       d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"
       fill={color}
       aria-hidden

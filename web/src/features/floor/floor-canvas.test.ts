@@ -1238,8 +1238,8 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       expect(html).toContain(">22:30<")
       // 05/12/2026: ô khu B rộng 55 đủ chỗ ghi "B3 - Nam" trên một dòng ở cỡ chữ lớn nhất.
       expect(html).toContain(">B3 - Anh Nam<")
-      // Walk-in without a real name shows "Khách lẻ", never fake name or "N khách"
-      expect(html).toContain(">A3 - Khách lẻ<")
+      // Walk-in without a real name shows "Walk-in", never fake name or "N khách"
+      expect(html).toContain(">A3 - Walk-in<")
       expect(html).not.toContain("4 khách<")
       expect(html).not.toContain("2 khách<")
       expect(html).not.toContain('font-size="7.3"')

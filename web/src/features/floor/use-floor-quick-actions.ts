@@ -9,7 +9,8 @@
  * - Kéo bàn trống thả lên bàn có khách/đã đặt: ghép thêm bàn cho khách; Hoàn tác = trả khách về bàn cũ.
  * - Kéo bàn vào vùng huỷ (khung danh sách khách quầy bar): tách bàn khỏi nhóm, huỷ booking hoặc trả bàn
  *   (`planDropOnCancelZone`). Huỷ booking và trả bàn hỏi xác nhận qua `DropCancelDialog`.
- * - Chạm đúp bàn trống: bật chế độ Ghép. Chạm đúp booking hôm nay: check-in sau 5 giây, Hoàn tác = huỷ.
+ * - Chạm đúp bàn trống: bật chế độ Ghép. Chạm đúp booking hôm nay: check-in sau 5 giây, Hoàn tác
+ *   hoặc chạm đúp lần nữa = huỷ.
  */
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
@@ -39,7 +40,7 @@ import {
   type TableDropPlan,
 } from "./table-drag"
 import { previewTableDrop, type DropPreview } from "./drop-preview"
-import { beginFloorAction, END_VISIT_UNDO_MS, FLOOR_UNDO_MS, FLOOR_UNDO_TOAST_ID, showFloorUndo } from "./floor-undo-toast"
+import { beginFloorAction, END_VISIT_UNDO_MS, FLOOR_UNDO_MS, nextFloorUndoId, showFloorUndo } from "./floor-undo-toast"
 import { planDoubleTap } from "./table-gestures"
 import type { FloorModel } from "./use-floor-model"
 
@@ -53,8 +54,8 @@ export interface FloorQuickActionsOptions {
 }
 
 export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsOptions) {
-  // 14/12/2026: mọi thông báo thành công của sơ đồ dùng chung một id — thao tác mới thay thông báo cũ.
-  const { run, pending } = useAction({ toast: { id: FLOOR_UNDO_TOAST_ID, durationMs: FLOOR_UNDO_MS } })
+  // 14/12/2026: mọi thông báo thành công của sơ đồ đi qua `nextFloorUndoId` — thao tác mới thay thông báo cũ.
+  const { run, pending } = useAction({ toast: { nextId: nextFloorUndoId, durationMs: FLOOR_UNDO_MS } })
   const qc = useQueryClient()
   const canMoveVisit = useCan("visit.move")
   const canAssign = useCan("table.assign")
@@ -325,8 +326,13 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     } catch (e) {
       reportError(e)
     } finally {
-      useUi.getState().setPendingCheckIn(claim.tableIds, false)
-      void qc.invalidateQueries()
+      // Giữ cờ "đang chờ" tới khi sơ đồ có dữ liệu mới: bỏ sớm thì chạm đúp trong khe đó lại gửi
+      // thêm một lượt check-in cho booking cũ.
+      try {
+        await qc.invalidateQueries()
+      } finally {
+        useUi.getState().setPendingCheckIn(claim.tableIds, false)
+      }
     }
   }
 
@@ -334,7 +340,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   const acceptsDoubleTap = (tableId: number): boolean => {
     const plan = planDoubleTap(model, tableId, opts.today, new Set(useUi.getState().pendingCheckInTables), clock.now())
     if (plan.kind === "merge") return canGroup
-    if (plan.kind === "checkin" || plan.kind === "undoCheckin") return canCheckIn
+    if (plan.kind === "checkin" || plan.kind === "undoCheckin" || plan.kind === "cancelPending") return canCheckIn
     return plan.kind === "blocked"
   }
 
@@ -352,6 +358,16 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
       return
     }
     if (!canCheckIn) return
+    if (plan.kind === "cancelPending") {
+      // Không gọi `beginFloorAction`: nó gửi luôn check-in đang chờ.
+      if (deferredCheckIns.cancel(`res-${plan.claim.reservationId}`)) {
+        ui.setPendingCheckIn(plan.claim.tableIds, false)
+        showFloorUndo(`Đã hủy check-in ${plan.claim.displayName}`)
+      } else {
+        toast.info("Đang gửi check-in. Đợi một chút rồi chạm đúp lại để hủy.")
+      }
+      return
+    }
     if (plan.kind === "undoCheckin") {
       // Review 14/12/2026: thao tác trước còn đang gửi thì `run` bỏ qua lặng lẽ — báo cho Lễ tân, và giữ
       // nguyên thông báo Hoàn tác cũ. (Check-in không qua `run` nên không cần chặn.)
@@ -518,7 +534,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         const { claim } = plan
         beginFloorAction()
         void run(() => api.endVisit(claim.visitId!, claim.version), {
-          toast: { id: FLOOR_UNDO_TOAST_ID, durationMs: END_VISIT_UNDO_MS },
+          toast: { nextId: nextFloorUndoId, durationMs: END_VISIT_UNDO_MS },
         })
         return
       }

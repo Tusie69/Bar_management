@@ -7,11 +7,11 @@
  * Bố cục hai cột (15/12/2026, theo kiểu sơ đồ Blank): ô bàn đủ rộng để hiện đủ tên khách, nên bỏ
  * danh sách "Khách quầy bar" — ghế bar vẽ thành dải có tên dọc quầy.
  * - Hàng V4–V7 giữ sát tường trên (đúng vị trí thật), nên vẫn hẹp: kẹp giữa nút ☰/chip đếm khách
- *   (góc trên trái, tới ~62) và nút ngày (góc trên phải, từ ~297). Nhãn "KHU V" đặt trên V3 vì
+ *   (góc trên trái, tới ~62) và nút ngày (góc trên phải, từ ~297). Nhãn "KHU V" đặt trên V3, mép phải (mép trái bị chip đếm khách che trên máy thấp), vì
  *   chỗ mặc định (trên hàng V, mép trái khu) nằm dưới nút ☰ và đè lên tường.
- * - Cột trái (rộng 110): V3–V1 rồi D6–D1, bắt đầu dưới chip đếm khách. Khe 34 bên phải cột cho
+ * - Cột trái (rộng 108): V3–V1 rồi D6–D1, bắt đầu dưới chip đếm khách. Khe 46 bên phải cột cho
  *   nhãn nhóm của cụm khu D.
- * - Cột phải (168–320): dải quầy, bên phải nó B10 (đầu quầy) rồi 9 dải ghế, cùng mép; khu E. Nhãn nhóm ghế bar (G05,
+ * - Cột phải (168–310): dải quầy, bên phải nó B10 (đầu quầy) rồi 9 dải ghế, cùng mép; khu E. Nhãn nhóm ghế bar (G05,
  *   G07…) nằm bên phải dải ghế.
  * - Khu G một hàng ngang ở đáy, chừa góc dưới trái cho cửa và nút hoàn tác.
  *
@@ -33,16 +33,16 @@ const V_GAP = 6
 const V_X0 = 72 + V_W / 2
 const V_ROW_Y = 37
 
-/** Cột trái, cách tường trái 22. */
-const LEFT = 24
-const LEFT_W = 110
+/** Cột trái, cách tường trái 12. */
+const LEFT = 14
+const LEFT_W = 108
 const LEFT_X = LEFT + LEFT_W / 2
-/** Khe bên phải cột trái cho nhãn nhóm (rộng ~25 + viền cụm + khe hở). */
-const LABEL_GUTTER = 34
+/** Khe bên phải cột trái cho nhãn nhóm (rộng ~29 + viền cụm + khe hở). */
+const LABEL_GUTTER = 46
 
-/** Cột phải từ 168. Còn ngang cột nút nổi (tới y ~200) thì dừng ở 320. */
+/** Cột phải từ 168. Còn ngang cột nút nổi (tới y ~200) thì dừng ở 310. */
 const RIGHT_L = LEFT + LEFT_W + LABEL_GUTTER // 168
-const RIGHT_R = 320
+const RIGHT_R = 310
 
 const cell = (code: string, zone: string, x: number, y: number, w: number, extra: Partial<GridTable> = {}): GridTable => ({
   code,
@@ -60,12 +60,12 @@ const D6_Y = V3_Y + 3 * STEP_Y + 16 // 293
 
 /**
  * Quầy bar: dải quầy hẹp, ngay bên phải nó 9 dải ghế; nhãn nhóm ghế bar nằm bên phải dải ghế (khe
- * 320–372). Dải ghế bắt đầu dưới cột nút nổi bên phải (nút − kết thúc ~y 255 khi màn không giãn
+ * 310–372). Dải ghế bắt đầu dưới cột nút nổi bên phải (nút − kết thúc ~y 255 khi màn không giãn
  * dọc), để nhãn nhóm bên phải không bị nút che.
  */
 const COUNTER_W = 6
 const SEAT_L = RIGHT_L + COUNTER_W + 4 // 178
-const SEAT_W = RIGHT_R - SEAT_L // 142
+const SEAT_W = RIGHT_R - SEAT_L // 132
 /** Khe 6 giữa các dải ghế (15/12/2026: khe 3 trông dính liền, khó phân biệt ghế). */
 const SEAT_H = 30
 const SEAT_GAP = 6
@@ -89,16 +89,18 @@ const BAR = { id: "bar", label: "QUẦY BAR", x: RIGHT_L, y: B10_TOP, w: COUNTER
 const CANCEL = { id: "cancel", label: "KÉO VÀO ĐỂ HUỶ", x: RIGHT_L, y: V3_Y - H / 2, w: RIGHT_R - RIGHT_L, h: 42, horizontalLabel: true }
 
 const E_Y = 612
-const E_W = 86
-/** Khu G bắt đầu từ 80: góc dưới trái dành cho cửa và nút hoàn tác. */
-const G_L = 80
-const G_W = 83
+const E_W = 94
+const E_GAP = 8
+/** Khu G bắt đầu từ 84: góc dưới trái dành cho cửa và nút hoàn tác. */
+const G_L = 84
+const G_W = 89
+const G_GAP = 7
 const G_Y = 677
 
 export const venue11 = gridVenue({
   venueId: 11,
   zones: [
-    { code: "V", name: "Khu V", labelAt: { x: LEFT, y: V3_Y - H / 2 - 5 } },
+    { code: "V", name: "Khu V", labelAt: { x: LEFT + LEFT_W, y: V3_Y - H / 2 - 5, anchor: "end" } },
     { code: "D", name: "Khu D" },
     { code: "BAR", name: "Quầy Bar" },
     { code: "E", name: "Khu E" },
@@ -110,8 +112,8 @@ export const venue11 = gridVenue({
     ...["D6", "D5", "D4", "D3", "D2", "D1"].map((code, i) => cell(code, "D", LEFT_X, D6_Y + i * STEP_Y, LEFT_W)),
     // Bàn lớn ở đầu quầy, chỗ ghế bar 10 cũ (mã BAR10 trong DB đã cho nghỉ).
     cell("B10", "BAR", SEAT_L + SEAT_W / 2, B10_TOP + B10_H / 2, SEAT_W, { h: B10_H, capacity: 10 }),
-    ...["E1", "E2"].map((code, i) => cell(code, "E", RIGHT_L + E_W / 2 + i * (E_W + 10), E_Y, E_W, { capacity: 5 })),
-    ...["G1", "G2", "G3"].map((code, i) => cell(code, "G", G_L + G_W / 2 + i * (G_W + 10), G_Y, G_W, { capacity: 5 })),
+    ...["E1", "E2"].map((code, i) => cell(code, "E", RIGHT_L + E_W / 2 + i * (E_W + E_GAP), E_Y, E_W, { capacity: 5 })),
+    ...["G1", "G2", "G3"].map((code, i) => cell(code, "G", G_L + G_W / 2 + i * (G_W + G_GAP), G_Y, G_W, { capacity: 5 })),
   ],
   // Ghế 9 → 1 dọc quầy từ trên xuống.
   barSeats: Array.from({ length: 9 }, (_, i) => ({
@@ -123,7 +125,7 @@ export const venue11 = gridVenue({
   bar: BAR,
   blocks: [CANCEL],
   cancelZone: { blockId: "cancel", guide: "Kéo vào ô Huỷ" },
-  // Tường trái, giữa D1 (đáy 566) và khu G; khu G bắt đầu từ x 80 nên chữ "Lối vào" không đè nhãn.
+  // Tường trái, giữa D1 (đáy 566) và khu G; khu G bắt đầu từ x 84 nên chữ "Lối vào" không đè nhãn.
   door: { wall: "left", y1: 596, y2: 646 },
   // Giữa ô huỷ và B10.
   waitlistAt: { x: (RIGHT_L + RIGHT_R) / 2, y: (V3_Y - H / 2 + 42 + B10_TOP) / 2 },

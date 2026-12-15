@@ -124,7 +124,7 @@ export function BillRoundsCard({
               bill.openedAt && bill.openedAt !== "—" ? `mở ${bill.openedAt}` : "",
               `${rounds.length} đơn`,
               bill.guests > 0 ? `${bill.guests} khách` : "",
-              "Khách lẻ",
+              "Walk-in",
             ]
               .filter(Boolean)
               .join(" · ")}

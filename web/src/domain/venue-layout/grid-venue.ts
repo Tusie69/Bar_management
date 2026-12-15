@@ -54,7 +54,7 @@ export interface GridVenueOptions {
    * trái). `labelAt` đặt nhãn khu bằng tay (góc trái, đường chân chữ) khi chỗ mặc định — ngay trên
    * ô cao nhất — bị nút nổi che hay đè lên tường (MID9 15/12/2026).
    */
-  zones: { code: string; name: string; labelSide?: "right"; labelAt?: { x: number; y: number } }[]
+  zones: { code: string; name: string; labelSide?: "right"; labelAt?: { x: number; y: number; anchor?: "end" } }[]
   tables: GridTable[]
   barSeats: BarSeatSpec[]
   /**
@@ -226,6 +226,10 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
         }
       : {}),
     barGuestListFill: true,
+    // 15/12/2026: viền tường sát mép màn hình, chữ và icon góc ô to hơn.
+    phoneFit: { edgePx: 6, minStretchY: 0.85 },
+    largeCells: true,
+    ownsTableGeometry: true,
     ...(o.barSeatStrip ? { barSeatStrip: o.barSeatStrip } : {}),
   }
 }

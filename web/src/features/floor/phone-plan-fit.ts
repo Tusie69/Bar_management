@@ -1,11 +1,21 @@
-import { WALL_BOUNDS } from "@/domain/venue-layout"
+import { FIXTURES, PHONE_FIT, WALL_BOUNDS } from "@/domain/venue-layout"
 import { BAR_SEAT_SIZE, stretchPlanY } from "@/domain/venue-layout/types"
 
 /**
- * a Hưng 05/12/2026 (yêu cầu cứng): viền sơ đồ cách mép màn hình điện thoại 3 mm trên mọi máy.
+ * a Hưng 05/12/2026 (yêu cầu cứng, cơ sở 1): viền sơ đồ cách mép màn hình điện thoại 3 mm trên mọi máy.
  * 18 px CSS ≈ 2,8–3 mm trên iPhone/Android phổ biến (~6 px/mm). Đo từ VIỀN TƯỜNG của sơ đồ.
+ * 15/12/2026: MID9 và Blank căng sát hơn, 6 px (`VenueLayout.phoneFit`).
  */
-export const PHONE_EDGE_PX = 18
+export const PHONE_EDGE_PX = PHONE_FIT.edgePx
+
+/**
+ * Mép dưới của bản vẽ. Cơ sở 1 có chữ "Lối vào" nằm dưới tường nên phải chừa chỗ cho nó; cơ sở có
+ * cửa trên tường bên (`gap`) thì hết ở viền tường dưới — trước 15/12/2026 vẫn chừa 28 đơn vị trống.
+ */
+export const PLAN_BOTTOM = (() => {
+  const entrance = FIXTURES.find((f) => f.kind === "entrance" && !f.gap)
+  return entrance?.labelAt ? entrance.labelAt.y + 1.5 : WALL_BOUNDS.y + WALL_BOUNDS.h
+})()
 
 /**
  * Khớp sơ đồ toàn quán trên điện thoại (a Hưng chốt 05/12/2026). Một hệ số k cho cả sơ đồ.
@@ -29,24 +39,31 @@ export const PHONE_EDGE_PX = 18
  * ô bàn và nhãn khu giữ đúng tỷ lệ. Đổi lại ghế quầy bar từ tròn thành hơi bầu dục (20 x 23,6) —
  * a Luân chốt chấp nhận 05/12/2026.
  *
- * Máy thấp: `stretchY` = 1, không đổi gì.
+ * Máy thấp: `stretchY` = 1, không đổi gì. Riêng cơ sở có `minStretchY` < 1 (MID9, Blank) thì nén dọc
+ * tới mức đó để viền vẫn chạm hai mép bên; máy quá thấp thì dừng ở mức ấy và căn giữa ngang.
  */
-export function phonePlanFit(width: number, height: number, planBottom: number) {
-  const edge = PHONE_EDGE_PX
+export function phonePlanFit(
+  width: number,
+  height: number,
+  planBottom: number = PLAN_BOTTOM,
+  { edgePx: edge, minStretchY }: { edgePx: number; minStretchY: number } = PHONE_FIT,
+) {
   const natural = planBottom - WALL_BOUNDS.y
   const kWidth = (width - edge * 2) / WALL_BOUNDS.w
   const kHeight = (height - edge * 2) / natural
   const tall = kWidth <= kHeight
-  const k = tall ? kWidth : kHeight
+  const stretchY = Math.max(minStretchY, kHeight / kWidth)
+  const k = kHeight / stretchY
   return {
     k,
     tall,
     /**
      * Hệ số nhân RIÊNG CHIỀU DỌC của bản vẽ, neo ở viền tường trên (y = 2).
-     * 1 = đúng bản vẽ gốc (máy thấp); > 1 trên máy cao.
+     * 1 = đúng bản vẽ gốc (máy thấp); > 1 trên máy cao;
+     * < 1 khi máy thấp được nén dọc.
      */
-    stretchY: tall ? kHeight / kWidth : 1,
-    x: tall ? edge - WALL_BOUNDS.x * k : (width - WALL_BOUNDS.w * k) / 2 - WALL_BOUNDS.x * k,
+    stretchY,
+    x: (width - WALL_BOUNDS.w * k) / 2 - WALL_BOUNDS.x * k,
     // Sau khi giãn, sơ đồ luôn cao đúng (height - 2·18) nên mép trên cách đúng 18 px ở mọi máy.
     y: edge - WALL_BOUNDS.y * k,
   }
@@ -58,6 +75,13 @@ export const PLAN_UI_BASE_K = 357 / 370
 export function planUiScale(mapScale: number | undefined): number {
   const fitScale = Math.max(0.1, mapScale || 1)
   return Math.max(0.75, Math.min(1, fitScale / PLAN_UI_BASE_K))
+}
+/**
+ * Hệ số để co các nút nổi theo khung sơ đồ đang vẽ. Khung nén dọc thì chỗ trống theo chiều dọc ít hơn
+ * bề ngang, nên lấy chiều chật hơn.
+ */
+export function planRectScale(rect: { width: number; height: number }): number {
+  return Math.min(rect.width / WALL_BOUNDS.w, rect.height / WALL_BOUNDS.h)
 }
 /** Không co cột nút dưới mức này: nút 36px còn 24px, đúng ngưỡng chạm tối thiểu. */
 export const PLAN_UI_MIN_FIT_SCALE = 24 / 36
