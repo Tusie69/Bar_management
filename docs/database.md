@@ -49,7 +49,7 @@ Database tách `phone_encrypted` và `phone_last3`. Lễ tân chỉ tìm/xem ba 
 
 ## Undo và Redo
 
-`action_logs` lưu thiết bị, người thao tác, dữ liệu trước/sau và thời điểm hoàn tác. Điều này đáp ứng quy tắc mỗi thiết bị chỉ hoàn tác thao tác gần nhất do chính thiết bị đó tạo.
+`action_logs` lưu thiết bị, người thao tác, dữ liệu trước/sau và thời điểm hoàn tác. Mỗi thiết bị chỉ hoàn tác thao tác do chính nó tạo, lần lượt từ thao tác mới nhất, tối đa 20 bước liên tiếp (15/12/2026). Index `ix_oplog_session` (migration 0064) phục vụ việc đọc nhật ký theo phiên đăng nhập.
 
 ## Chạy migration
 

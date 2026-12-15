@@ -3785,6 +3785,18 @@ export class MockGamApi implements GamApi, DemoControls {
       },
     )
     op.compensatedBy = result.operationId
+    // Hoàn tác nhiều bước: dữ liệu vừa trở về đúng bản trước `op` nhưng số phiên bản tăng thêm, nên thao tác
+    // để lại bản đó phải được ghi nhận phiên bản mới — nếu không bước kế tiếp bị coi là "đã thay đổi sau đó".
+    for (const { col, id, before } of op.undo) {
+      const restoredFrom = (before as { version: number } | undefined)?.version
+      const current = (this.db[col] as unknown as Map<number, { version: number }>).get(id)
+      if (restoredFrom === undefined || !current) continue
+      for (const other of this.db.ops) {
+        if (other.id === result.operationId || other.compensatedBy) continue
+        for (const entry of other.undo)
+          if (entry.col === col && entry.id === id && entry.afterVersion === restoredFrom) entry.afterVersion = current.version
+      }
+    }
     return result
   }
 

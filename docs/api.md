@@ -1270,15 +1270,20 @@ Contact recording uses the existing `waitlist_contact_attempts` table. Its chann
 | POST   | `/operations/undo`       | `operation.undo` | Body `{operationId}`; `{operationId,changeSeq,summary,undoable}` |
 | POST   | `/operations/redo`       | `operation.undo` | Body `{operationId}`; same shape                                 |
 
-Undo is a compensating mutation with its own audit row; nothing is deleted and no past audit row is rewritten. Only the
-single latest `operation_log` row of the caller's organization, venue and server-side `auth_session_id` is eligible, so
-a device undoes only its own last step and never another device's. The device is resolved from the authenticated
-session, never from the body or client storage. Only table reassignment and merge for a booking or a visit are
-undoable; everything else answers `NOT_UNDOABLE`. The entity version and its complete active table set must still match
-the recorded operation, and the restored tables are re-validated under lock, otherwise `UNDO_CONFLICT_MODIFIED`. Other
-errors are `NOT_LATEST_DEVICE_OPERATION`, `UNDO_SESSION_REQUIRED`, `REDO_REQUIRED`, `UNDO_REQUIRED` and
-`INSUFFICIENT_TABLE_CAPACITY`. Both mutations accept `Idempotency-Key` and advance the venue `change_seq`. How many
-steps may be undone and any time window remain open with the PO; the API exposes only the session's current step.
+Undo is a compensating mutation with its own audit row; nothing is deleted and no past audit row is rewritten. A device
+walks back one step at a time from its own latest operation, up to 20 consecutive undos (15/12/2026; the server reads the
+latest 40 `operation_log` rows of the caller's organization, venue and server-side `auth_session_id`). `undo` is the next
+operation to undo and `redo` the next one to redo, so both can be set at once. Never another device's operation, and
+never out of order. The device is resolved from the authenticated session, never from the body or client storage.
+
+Only table reassignment and merge for a booking or a visit, and a manual table release (undo only, no redo), are undoable;
+everything else answers `NOT_UNDOABLE`. An operation that is not undoable (check-in, cancellation, swap, table cluster
+edits…) stops the walk: steps before it are out of reach. A new operation clears redo. If a party was changed by someone
+else between two steps, or its complete active table set no longer matches, the step answers `UNDO_CONFLICT_MODIFIED` and
+earlier steps stay out of reach. Restored tables are re-validated under lock. Other errors are
+`NOT_LATEST_DEVICE_OPERATION` (not the next step), `UNDO_SESSION_REQUIRED`, `REDO_REQUIRED`, `UNDO_REQUIRED` and
+`INSUFFICIENT_TABLE_CAPACITY`. Both mutations accept `Idempotency-Key` and advance the venue `change_seq`. There is no time
+window.
 
 ## Accounts
 

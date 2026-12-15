@@ -1,8 +1,8 @@
 /**
  * 14/12/2026 — một thông báo Hoàn tác của sơ đồ tại một thời điểm.
  *
- * Nút ↶ của máy chủ chỉ hoàn tác được thao tác mới nhất của máy, nên Hoàn tác trên thông báo cũ thường
- * bị từ chối: có thao tác mới thì thông báo cũ ẩn. Check-in chạm đúp đang chờ gửi (5 giây) thì gửi ngay —
+ * Máy chủ chỉ hoàn tác lần lượt từ thao tác mới nhất của máy (nút ↶ lùi nhiều bước, 15/12/2026), nên Hoàn
+ * tác trên thông báo cũ thường bị từ chối: có thao tác mới thì thông báo cũ ẩn. Check-in chạm đúp đang chờ gửi (5 giây) thì gửi ngay —
  * làm thao tác khác coi như Lễ tân đã chấp nhận check-in kia.
  */
 import { toast } from "sonner"

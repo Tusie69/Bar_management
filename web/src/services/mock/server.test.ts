@@ -1288,6 +1288,35 @@ describe("MockGamApi", () => {
     expect(floor.tables.find((t) => t.tableId === b5)!.state).toBe("seated")
   })
 
+  it("undo and redo walk through several operations on the same party", async () => {
+    const cat = await api.getCatalog()
+    const free = (await api.getFloorState(clock.now())).tables.filter((t) => t.state === "free").map((t) => t.tableId)
+    const [first, second, third] = cat.tables.filter((t) => t.kind === "TABLE" && free.includes(t.id)).map((t) => t.id)
+    const tables = async () => (await api.getFloorState(clock.now())).tables
+    const tableOf = async (visitId: number) => (await tables()).find((t) => t.claim?.visitId === visitId)?.tableId
+    const walk = await api.seatWalkIn({ tableIds: [first], guestCount: 2 })
+    const visitId = (await tables()).find((t) => t.tableId === first)!.claim!.visitId!
+    const move = async (tableId: number) => {
+      const version = (await tables()).find((t) => t.claim?.visitId === visitId)!.claim!.version
+      return api.moveClaim({ claim: { visitId, version }, tableIds: [tableId] })
+    }
+    const toSecond = await move(second)
+    const toThird = await move(third)
+
+    const undoThird = await api.undo(toThird.operationId!)
+    expect(await tableOf(visitId)).toBe(second)
+    const undoSecond = await api.undo(toSecond.operationId!)
+    expect(await tableOf(visitId)).toBe(first)
+    const redoSecond = await api.redo(undoSecond.operationId!)
+    expect(await tableOf(visitId)).toBe(second)
+    const redoThird = await api.redo(undoThird.operationId!)
+    expect(await tableOf(visitId)).toBe(third)
+    await api.undo(redoThird.operationId!)
+    await api.undo(redoSecond.operationId!)
+    await api.undo(walk.operationId!)
+    expect(await tableOf(visitId)).toBeUndefined()
+  })
+
   it("no-show confirmation only after 30 minutes", async () => {
     const list = await api.listReservations({ businessDate: bd })
     const notYet = list.find((r) => r.status === "BOOKED" && r.warning === "late")!
