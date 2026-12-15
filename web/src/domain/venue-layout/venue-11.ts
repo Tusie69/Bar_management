@@ -66,17 +66,27 @@ const D6_Y = V3_Y + 3 * STEP_Y + 16 // 293
 const COUNTER_W = 6
 const SEAT_L = RIGHT_L + COUNTER_W + 4 // 178
 const SEAT_W = RIGHT_R - SEAT_L // 142
-const SEAT_H = 32
-const SEAT_STEP = SEAT_H + 3
-const SEAT_TOP = 256
+/** Khe 6 giữa các dải ghế (15/12/2026: khe 3 trông dính liền, khó phân biệt ghế). */
+const SEAT_H = 30
+const SEAT_GAP = 6
+const SEAT_STEP = SEAT_H + SEAT_GAP
+/** Nhãn nhóm của ghế trên cùng nằm ngang giữa dải (y ~258), dưới nút − (~255). */
+const SEAT_TOP = 250
 /**
  * B10 (vị trí số 10, bàn 10 người) là đầu quầy: thẳng hàng với dải ghế, ngay trên Bar9, cao hơn dải
  * ghế một chút. Dải quầy chạy suốt từ B10 xuống Bar1 (15/12/2026: B10 to và lệch khỏi dải ghế
  * trông lạc).
  */
 const B10_H = 56
-const B10_TOP = SEAT_TOP - 3 - B10_H
-const BAR = { id: "bar", label: "QUẦY BAR", x: RIGHT_L, y: B10_TOP, w: COUNTER_W, h: SEAT_TOP + 9 * SEAT_STEP - 3 - B10_TOP }
+const B10_TOP = SEAT_TOP - SEAT_GAP - B10_H
+const BAR = { id: "bar", label: "QUẦY BAR", x: RIGHT_L, y: B10_TOP, w: COUNTER_W, h: SEAT_TOP + 9 * SEAT_STEP - SEAT_GAP - B10_TOP }
+
+/**
+ * Ô huỷ (15/12/2026): MID9 không còn khung "Khách quầy bar" để kéo vào huỷ, nên dành chỗ trống góc
+ * trên phải (giữa hàng V và B10, ngang V3) làm ô huỷ cố định — kéo bàn vào đây để trả bàn / huỷ giữ
+ * bàn, như khối Bếp mở của Blank. Nút danh sách chờ nằm ngay dưới ô.
+ */
+const CANCEL = { id: "cancel", label: "KÉO VÀO ĐỂ HUỶ", x: RIGHT_L, y: V3_Y - H / 2, w: RIGHT_R - RIGHT_L, h: 42, horizontalLabel: true }
 
 const E_Y = 612
 const E_W = 86
@@ -111,9 +121,10 @@ export const venue11 = gridVenue({
   })),
   barSeatStrip: { w: SEAT_W, h: SEAT_H },
   bar: BAR,
-  blocks: [],
+  blocks: [CANCEL],
+  cancelZone: { blockId: "cancel", guide: "Kéo vào ô Huỷ" },
   // Tường trái, giữa D1 (đáy 566) và khu G; khu G bắt đầu từ x 80 nên chữ "Lối vào" không đè nhãn.
   door: { wall: "left", y1: 596, y2: 646 },
-  // Khoảng trống giữa hàng V và B10.
-  waitlistAt: { x: 240, y: 120 },
+  // Giữa ô huỷ và B10.
+  waitlistAt: { x: (RIGHT_L + RIGHT_R) / 2, y: (V3_Y - H / 2 + 42 + B10_TOP) / 2 },
 })

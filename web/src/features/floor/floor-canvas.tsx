@@ -95,7 +95,7 @@ import { nextOverId, placeDragLabel, releaseTarget, DRAG_TARGET_GRACE_MS } from 
 import { DROP_VOCAB, type DropPreview, type DropTone } from "./drop-preview"
 import { DOUBLE_TAP_MS, resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
-import { CancelDropZone, CancelZoneOverlay } from "./cancel-drop-zone"
+import { CancelZoneOverlay } from "./cancel-drop-zone"
 
 export type CanvasMode = "live" | "availability"
 
@@ -1654,16 +1654,6 @@ export function FloorCanvas(props: FloorCanvasProps) {
           view={view}
           stretchY={planStretchY}
         />
-      ) : !HAS_BAR_GUEST_LIST && cancelDropState !== "off" ? (
-        // Không có khung "Khách quầy bar" lẫn ô hủy riêng (MID9: ghế bar dạng dải): vùng huỷ ở đáy
-        // sơ đồ, chỉ hiện trong lúc kéo bàn (15/12/2026).
-        <div
-          data-testid="floor-cancel-zone"
-          data-cancel-zone={cancelDropState}
-          className="pointer-events-none absolute bottom-4 left-1/2 z-[3] h-16 w-[min(60%,240px)] -translate-x-1/2 rounded-md bg-background/90"
-        >
-          <CancelDropZone state={cancelDropState} hint={cancelInfo?.hint ?? null} />
-        </div>
       ) : null}
 
       {allowPlanOverlay && planOverlay

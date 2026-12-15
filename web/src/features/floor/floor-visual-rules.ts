@@ -2333,9 +2333,10 @@ export function computeClusterDecorations({
     } else {
       const sortedMembers = [...c.members].sort((a, b) => a.y - b.y || a.x - b.x)
       // 15/12/2026 MID9: ghế bar dạng dải nằm sát dải quầy bên trái, nên nhãn nhóm của cụm ghế đặt
-      // bên phải cụm trước, ngang ghế trên cùng.
+      // bên phải cụm trước, ngang ghế DƯỚI cùng: ghế trên cùng quầy nằm sát mép dưới nút − của cột
+      // nút nổi, nhãn ngang nó bị nút che.
       if (c.members.length > 0 && c.members.every((m) => m.kind === "BAR_SEAT")) {
-        for (const m of sortedMembers) {
+        for (const m of [...sortedMembers].reverse()) {
           candidates.push({ x: c.x + c.w + 3, y: m.y - ph / 2, side: "right" })
         }
       }

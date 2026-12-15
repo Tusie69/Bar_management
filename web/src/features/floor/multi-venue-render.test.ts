@@ -71,7 +71,11 @@ describe("ô kéo để hủy của cơ sở mới", () => {
     const blank = await guideFor(12)
     expect(blank).toContain("Kéo vào khu Bếp mở")
     expect(blank).not.toContain("khung khách quầy bar")
-    expect(await guideFor(11)).toContain("Kéo vào khung khách quầy bar")
+    // MID9 (15/12/2026): ghế bar dạng dải, không còn khung khách quầy bar → ô Huỷ riêng.
+    const mid9 = await guideFor(11)
+    expect(mid9).toContain("Kéo vào ô Huỷ")
+    expect(mid9).not.toContain("khung khách quầy bar")
+    expect(await guideFor(1)).toContain("Kéo vào khung khách quầy bar")
   })
 })
 

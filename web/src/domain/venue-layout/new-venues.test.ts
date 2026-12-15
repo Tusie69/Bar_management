@@ -172,9 +172,26 @@ describe("MID9", () => {
     expect(bar.x - leftColRight).toBeGreaterThanOrEqual(34)
     // Nhãn nhóm ghế bar (rộng ~25) vừa giữa dải ghế và tường phải (372).
     expect(372 - seatRight).toBeGreaterThanOrEqual(40)
-    // Nút − kết thúc ~y 255 khi màn không giãn dọc: nhãn bên phải ghế trên cùng không bị che.
-    expect(seatTop).toBeGreaterThanOrEqual(255)
-    expect(l.barSeatStrip!.h).toBeGreaterThanOrEqual(32)
+    // Nút − kết thúc ~y 255 khi màn không giãn dọc: nhãn nhóm (cao 14, ngang giữa ghế trên cùng)
+    // không bị che.
+    expect(seatTop + l.barSeatStrip!.h / 2 - 7).toBeGreaterThanOrEqual(255)
+    expect(l.barSeatStrip!.h).toBeGreaterThanOrEqual(30)
+    // Khe giữa hai dải ghế liền nhau ≥ 6, để không trông dính liền.
+    const ys = l.barSeats.map((s) => s.y).sort((a, b) => a - b)
+    for (let i = 1; i < ys.length; i++) expect(ys[i]! - ys[i - 1]! - l.barSeatStrip!.h).toBeGreaterThanOrEqual(6)
+  })
+
+  test("15/12/2026: ô huỷ cố định ở góc trên phải, giữa hàng V và B10, không đè nút chờ", () => {
+    const zone = l.cancelZone!
+    expect(zone).toBeTruthy()
+    expect(zone.guide).toBe("Kéo vào ô Huỷ")
+    const b10 = at("B10")
+    expect(zone.y).toBeGreaterThan(at("V4").y + at("V4").h / 2)
+    expect(zone.y + zone.height).toBeLessThan(b10.y - b10.h / 2)
+    expect(zone.x + zone.width).toBeLessThanOrEqual(320)
+    const m = l.waitlistMarker
+    expect(m.y - m.height / 2).toBeGreaterThanOrEqual(zone.y + zone.height)
+    expect(m.y + m.height / 2).toBeLessThanOrEqual(b10.y - b10.h / 2)
   })
 
   test("15/12/2026: B10 là đầu quầy — cùng mép với dải ghế, ngay trên Bar9, dải quầy chạy dọc cả B10", () => {
@@ -183,7 +200,7 @@ describe("MID9", () => {
     const strip = l.barSeatStrip!
     expect(b10.x - b10.w / 2).toBe(seat9.x - strip.w / 2)
     expect(b10.w).toBe(strip.w)
-    expect(seat9.y - strip.h / 2 - (b10.y + b10.h / 2)).toBeLessThanOrEqual(4)
+    expect(seat9.y - strip.h / 2 - (b10.y + b10.h / 2)).toBeLessThanOrEqual(6)
     const bar = l.barObstacle!
     expect(bar.y).toBeLessThanOrEqual(b10.y - b10.h / 2)
   })
@@ -302,7 +319,8 @@ describe("Blank", () => {
     expect(kitchen.labelAt?.rotate).toBeUndefined()
     expect(at("A1").y - at("A1").h / 2).toBe(at("DUNG1").y - at("DUNG1").h / 2)
     expect(getVenueLayout(1).cancelZone).toBeUndefined()
-    expect(getVenueLayout(11).cancelZone).toBeUndefined()
+    // MID9 (15/12/2026) bỏ khung khách quầy bar nên có ô huỷ riêng, xem khối MID9.
+    expect(getVenueLayout(11).cancelZone?.guide).toBe("Kéo vào ô Huỷ")
   })
 
   test("Bàn Đứng là 3 bàn liền nhau cùng khu (biên bản: tách 3 bàn hoặc ghép thành 1)", () => {

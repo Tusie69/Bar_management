@@ -219,7 +219,7 @@
       "capacity": 10,
       "seqNo": null,
       "posX": 249,
-      "posY": 225,
+      "posY": 216,
       "width": 142,
       "height": 56
     },
@@ -291,9 +291,9 @@
       "capacity": 1,
       "seqNo": 1,
       "posX": 249,
-      "posY": 552,
+      "posY": 553,
       "width": 142,
-      "height": 32
+      "height": 30
     },
     {
       "code": "BAR02",
@@ -305,7 +305,7 @@
       "posX": 249,
       "posY": 517,
       "width": 142,
-      "height": 32
+      "height": 30
     },
     {
       "code": "BAR03",
@@ -315,9 +315,9 @@
       "capacity": 1,
       "seqNo": 3,
       "posX": 249,
-      "posY": 482,
+      "posY": 481,
       "width": 142,
-      "height": 32
+      "height": 30
     },
     {
       "code": "BAR04",
@@ -327,9 +327,9 @@
       "capacity": 1,
       "seqNo": 4,
       "posX": 249,
-      "posY": 447,
+      "posY": 445,
       "width": 142,
-      "height": 32
+      "height": 30
     },
     {
       "code": "BAR05",
@@ -339,9 +339,9 @@
       "capacity": 1,
       "seqNo": 5,
       "posX": 249,
-      "posY": 412,
+      "posY": 409,
       "width": 142,
-      "height": 32
+      "height": 30
     },
     {
       "code": "BAR06",
@@ -351,9 +351,9 @@
       "capacity": 1,
       "seqNo": 6,
       "posX": 249,
-      "posY": 377,
+      "posY": 373,
       "width": 142,
-      "height": 32
+      "height": 30
     },
     {
       "code": "BAR07",
@@ -363,9 +363,9 @@
       "capacity": 1,
       "seqNo": 7,
       "posX": 249,
-      "posY": 342,
+      "posY": 337,
       "width": 142,
-      "height": 32
+      "height": 30
     },
     {
       "code": "BAR08",
@@ -375,9 +375,9 @@
       "capacity": 1,
       "seqNo": 8,
       "posX": 249,
-      "posY": 307,
+      "posY": 301,
       "width": 142,
-      "height": 32
+      "height": 30
     },
     {
       "code": "BAR09",
@@ -387,9 +387,9 @@
       "capacity": 1,
       "seqNo": 9,
       "posX": 249,
-      "posY": 272,
+      "posY": 265,
       "width": 142,
-      "height": 32
+      "height": 30
     }
   ]
 }
