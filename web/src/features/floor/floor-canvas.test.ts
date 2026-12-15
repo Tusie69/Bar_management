@@ -1415,11 +1415,14 @@ describe("Group border redesign - status-colored thick borders and neutral selec
 
       const live = renderCanvas({ tables: [tA7, tB5], mode: "live", states, selectedIds: [] })
       // 05/12/2026 (a Hưng): một dòng "mã - tên" (giữ danh xưng), dòng 2 giờ + đuôi số.
+      // 15/12/2026: đuôi số là chữ riêng sau giờ, có biểu tượng điện thoại đứng trước.
       expect(live).toContain(">A7 - Mr Tùng</text>")
-      expect(live).toContain(">22:00 •321<")
+      expect(live).toContain(">22:00<")
+      expect(live).toMatch(/data-cell-label="phone"[^>]*>321</)
       // Bàn đã tới cũng ghi giờ vào + đuôi số (05/12/2026).
       expect(live).toMatch(/>B5 - (Ms )?Lan<\/text>/)
-      expect(live).toMatch(/>\d\d:\d\d •777</)
+      expect(live).toMatch(/data-cell-label="phone"[^>]*>777</)
+      expect(live).not.toContain("•321")
 
       // Sơ đồ read-only của Admin: chỉ tên, không đuôi số (ADM-02/ADM-05).
       const adminHtml = renderToString(

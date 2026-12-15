@@ -68,7 +68,7 @@ import {
   findNearestTableInHitArea,
   fitSvgTextToWidth,
   formatGroupCode,
-  formatCellPhoneLast3,
+  cellPhoneDigits,
   getTableCornerGeometry,
   GUEST_BADGE_HEIGHT,
   GUEST_BADGE_STROKE,
@@ -2349,13 +2349,18 @@ const LiveGlyph = memo(function LiveGlyph({
    * - `readOnly`: sơ đồ read-only của Admin, đã chốt chỉ xem tên (ADM-02/ADM-05);
    * - `suppressGuestName`: không có quyền xem tên khách thì cũng không thấy đuôi số.
    */
-  const phoneTail =
-    cellTone || readOnly || suppressGuestName || !claim || isRoundBarSeat(t)
+  // 15/12/2026: đuôi số vẽ riêng sau giờ, có biểu tượng điện thoại trước (`resolveReceptionCellLayout`).
+  const phoneDigits =
+    cellTone ||
+    readOnly ||
+    suppressGuestName ||
+    !claim ||
+    isRoundBarSeat(t) ||
+    state === "free" ||
+    state === "spare" ||
+    state === "oos"
       ? ""
-      : formatCellPhoneLast3(claim.phoneLast3)
-  if (phoneTail && state !== "free" && state !== "spare" && state !== "oos") {
-    cellSubText = cellSubText ? `${cellSubText} ${phoneTail}` : phoneTail
-  }
+      : cellPhoneDigits(claim.phoneLast3)
 
   const stroke = cellTone ? cellTone.color : state === "free" || isSpare ? "var(--table-line)" : meta.color
   const strokeWidth = isGroup ? 3 : 2
@@ -2583,6 +2588,7 @@ const LiveGlyph = memo(function LiveGlyph({
         strokeWidth,
         claim: hasActiveClaim ? claim : null,
         subText: cellSubText,
+        phoneDigits,
         timeIcon: preferTimeIcon,
         suppressGuestName,
       })
@@ -2776,6 +2782,29 @@ const LiveGlyph = memo(function LiveGlyph({
           >
             {cellLayout.subLine.text}
           </text>
+          {cellLayout.subLine.phone ? (
+            <>
+              <CellPhoneIcon
+                x={cellLayout.subLine.phone.iconX}
+                y={cellLayout.subLine.phone.iconY}
+                color={textColor}
+              />
+              <text
+                data-cell-label="phone"
+                x={cellLayout.subLine.phone.x || undefined}
+                y={cellLayout.subLine.y}
+                textAnchor="middle"
+                fontSize={cellLayout.subLine.fontSize}
+                fontWeight={cellLayout.subLine.fontWeight}
+                fontFamily="var(--font-sans)"
+                letterSpacing={cellLayout.subLine.letterSpacing}
+                fill={textColor}
+                {...oosHaloProps}
+              >
+                {cellLayout.subLine.phone.text}
+              </text>
+            </>
+          ) : null}
         </g>
       ) : null}
 
@@ -3371,6 +3400,22 @@ export function ReadOnlyFloorMap({
       now={now}
       className={className}
       ariaLabel={ariaLabel}
+    />
+  )
+}
+
+/**
+ * Ống nghe điện thoại nhỏ (~5,4 đơn vị, cao bằng chữ hoa) trước 3 số cuối SĐT trên ô bàn, cùng cỡ với đồng hồ trước
+ * giờ. Đặc ruột để còn rõ ở cỡ này. Hình theo biểu tượng `phone` của lucide (ISC).
+ */
+function CellPhoneIcon({ x, y, color }: { x: number; y: number; color: string }) {
+  return (
+    <path
+      transform={`translate(${x - 2.7} ${y - 2.7}) scale(0.225)`}
+      d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"
+      fill={color}
+      aria-hidden
+      pointerEvents="none"
     />
   )
 }

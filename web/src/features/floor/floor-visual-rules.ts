@@ -116,7 +116,13 @@ const BBOX_OVERHANG_SLACK = 2.6
  * một phần số điện thoại thật hay rác dữ liệu.
  */
 export function formatCellPhoneLast3(last3?: string | null): string {
-  return typeof last3 === "string" && /^\d{3}$/.test(last3) ? `•${last3}` : ""
+  const digits = cellPhoneDigits(last3)
+  return digits ? `•${digits}` : ""
+}
+
+/** Đúng ba chữ số của đuôi SĐT, hoặc chuỗi rỗng (xem `formatCellPhoneLast3`). */
+export function cellPhoneDigits(last3?: string | null): string {
+  return typeof last3 === "string" && /^\d{3}$/.test(last3) ? last3 : ""
 }
 
 /**
@@ -572,6 +578,11 @@ export interface RegularCellLabelLayout {
     showTimeIcon: boolean
     iconX: number
     iconY: number
+    /**
+     * 3 số cuối SĐT vẽ riêng sau giờ, có biểu tượng điện thoại đứng trước (15/12/2026: "•785" không
+     * nhìn ra là số điện thoại). Không có khi ô hẹp quá — lúc đó đuôi số nằm trong `text` dạng "•785".
+     */
+    phone?: { text: string; x: number; iconX: number; iconY: number }
   }
 }
 

@@ -4,7 +4,7 @@
  *   ┌─────────────────┐
  *   │④               │   góc trên trái: số khách · góc trên phải: số lượt
  *   │   B3 - Hưng     │   dòng 1: mã bàn - tên khách (một dòng)
- *   │  ⊟ 21:30 •257   │   dòng 2: đồng hồ + giờ đến + 3 số cuối SĐT
+ *   │ ⊟ 21:30 ✆257    │   dòng 2: đồng hồ + giờ đến, điện thoại + 3 số cuối SĐT
  *   │O             🎂│   góc dưới: chữ O/N trái, ⭐📌🎂 phải
  *   └─────────────────┘
  *
@@ -33,6 +33,10 @@ const TITLE_LETTER_SPACING = -0.4
 const SUB_LETTER_SPACING = -0.3
 const CLOCK_W = 4.8
 const CLOCK_GAP = 1.6
+/** Biểu tượng điện thoại trước đuôi số: rộng bằng đồng hồ, cách giờ một khoảng như dấu cách. */
+const PHONE_W = 5.4
+const PHONE_GAP = 1.2
+const PHONE_SEP = 2.6
 /** Lề trong của chữ so với viền ô (đã tính nửa nét viền). */
 const SIDE_PADDING = 1.9
 /** Ép chữ ngang tối đa 14% trước khi cắt tên (vẫn đọc rõ). */
@@ -68,14 +72,21 @@ export function resolveReceptionCellLayout(params: {
   strokeWidth: number
   /** Khách của ô; null khi ô trống / sơ cua / ngưng phục vụ. */
   claim?: { displayName?: string | null; honorific?: "MR" | "MS" | null } | null
-  /** Dòng 2: giờ đến (+ 3 số cuối SĐT). Không bao giờ là tên trạng thái. */
+  /** Dòng 2: giờ đến. Không bao giờ là tên trạng thái. */
   subText: string
+  /**
+   * 3 chữ số cuối SĐT (đã kiểm tra, xem `cellPhoneDigits`), vẽ sau giờ với biểu tượng điện thoại.
+   * Ô hẹp không đủ chỗ cho biểu tượng thì ghép vào dòng 2 dạng "•785" như trước.
+   */
+  phoneDigits?: string
   /** Có vẽ đồng hồ trước giờ không (khi dòng 2 bắt đầu bằng giờ). */
   timeIcon: boolean
   /** Không có quyền xem tên khách: dòng 1 chỉ ghi mã bàn. */
   suppressGuestName: boolean
 }): RegularCellLabelLayout {
-  const { table, strokeWidth, claim, subText, timeIcon, suppressGuestName } = params
+  const { table, strokeWidth, claim, timeIcon, suppressGuestName } = params
+  const phoneDigits = params.phoneDigits ?? ""
+  const hasSub = Boolean(params.subText || phoneDigits)
   const k = scaleFor(table.w, table.h)
   const titleFont = round(Math.min(MAX_TITLE_FONT, BASE_TITLE_FONT * k))
   const subFont = round(Math.min(MAX_SUB_FONT, BASE_SUB_FONT * k))
@@ -85,7 +96,54 @@ export function resolveReceptionCellLayout(params: {
   const titleY = round(-0.9 - (table.h - 34) * 0.1)
   const subY = round(titleY + titleFont * 0.88)
 
+  const est = (s: string) => (s ? estimateSvgTextWidth(s, subFont, SUB_LETTER_SPACING, 600) : 0)
+
+  /** Giờ + biểu tượng điện thoại + đuôi số, khi vừa ô (chưa ép chữ). */
+  const subLineWithPhone = (): RegularCellLabelLayout["subLine"] | null => {
+    const time = params.subText
+    const timeW = est(time)
+    const phoneW = est(phoneDigits)
+    const phoneBlock = PHONE_W + PHONE_GAP + phoneW
+    const bare = (time ? timeW + PHONE_SEP : 0) + phoneBlock
+    if (bare > maxWidth) return null
+    const withIcon = Boolean(time) && timeIcon && bare + CLOCK_W + CLOCK_GAP <= maxWidth
+    const total = bare + (withIcon ? CLOCK_W + CLOCK_GAP : 0)
+    const start = -total / 2
+    const timeLeft = start + (withIcon ? CLOCK_W + CLOCK_GAP : 0)
+    const phoneLeft = time ? timeLeft + timeW + PHONE_SEP : start
+    const iconY = round(subY - subFont * 0.34)
+    return {
+      text: time,
+      x: round(timeLeft + timeW / 2),
+      y: subY,
+      fontSize: subFont,
+      letterSpacing: SUB_LETTER_SPACING,
+      fontWeight: 600,
+      maxWidth: round(timeW),
+      showTimeIcon: withIcon,
+      iconX: round(start + CLOCK_W / 2),
+      iconY,
+      fit: {},
+      phone: {
+        text: phoneDigits,
+        x: round(phoneLeft + PHONE_W + PHONE_GAP + phoneW / 2),
+        iconX: round(phoneLeft + PHONE_W / 2),
+        iconY,
+      },
+    }
+  }
+
   const subLine = (): RegularCellLabelLayout["subLine"] => {
+    if (phoneDigits) {
+      const split = subLineWithPhone()
+      if (split) return split
+    }
+    // Không có đuôi số, hoặc ô hẹp quá cho biểu tượng: một dòng chữ, đuôi số dạng "•785".
+    const subText = phoneDigits
+      ? params.subText
+        ? `${params.subText} •${phoneDigits}`
+        : `•${phoneDigits}`
+      : params.subText
     if (!subText) return undefined
     const textW = estimateSvgTextWidth(subText, subFont, SUB_LETTER_SPACING, 600)
     const withIcon = timeIcon && textW * 0.88 + CLOCK_GAP + CLOCK_W <= maxWidth
@@ -109,8 +167,8 @@ export function resolveReceptionCellLayout(params: {
   }
 
   if (!claim || suppressGuestName) {
-    const font = subText ? titleFont : round(BASE_CODE_ONLY_FONT * Math.min(k, 1.1))
-    const y = subText ? titleY : round(font * 0.36)
+    const font = hasSub ? titleFont : round(BASE_CODE_ONLY_FONT * Math.min(k, 1.1))
+    const y = hasSub ? titleY : round(font * 0.36)
     return {
       mode: "code_only",
       primaryLine: {
@@ -134,7 +192,7 @@ export function resolveReceptionCellLayout(params: {
     primaryLine: {
       text: title,
       x: 0,
-      y: subText ? titleY : round(titleFont * 0.36),
+      y: hasSub ? titleY : round(titleFont * 0.36),
       fontSize: titleFont,
       letterSpacing: TITLE_LETTER_SPACING,
       fontWeight: 700,
