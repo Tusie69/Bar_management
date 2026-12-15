@@ -49,10 +49,19 @@ export interface GridBlock {
 
 export interface GridVenueOptions {
   venueId: number
-  /** Khu theo thứ tự hiển thị. `labelSide: "right"` đặt nhãn khu ở mép phải khối bàn (mặc định mép trái). */
-  zones: { code: string; name: string; labelSide?: "right" }[]
+  /**
+   * Khu theo thứ tự hiển thị. `labelSide: "right"` đặt nhãn khu ở mép phải khối bàn (mặc định mép
+   * trái). `labelAt` đặt nhãn khu bằng tay (góc trái, đường chân chữ) khi chỗ mặc định — ngay trên
+   * ô cao nhất — bị nút nổi che hay đè lên tường (MID9 15/12/2026).
+   */
+  zones: { code: string; name: string; labelSide?: "right"; labelAt?: { x: number; y: number } }[]
   tables: GridTable[]
   barSeats: BarSeatSpec[]
+  /**
+   * Ghế bar vẽ thành dải có tên (rộng x cao), tâm tại (x, y) của từng ghế. Có dải thì không có
+   * khung danh sách "Khách quầy bar": tên khách đã nằm trên dải.
+   */
+  barSeatStrip?: { w: number; h: number }
   /** Dải quầy bar (nhãn tên khách quầy bar tránh nó); null = không có quầy. */
   bar: GridBlock | null
   /** Khối cố định khác có nhãn (Bếp mở…). */
@@ -69,6 +78,8 @@ const WALL_BOUNDS = { x: 2, y: 2, w: 370, h: 702 } as const
 const LEFT = WALL_BOUNDS.x
 const RIGHT = WALL_BOUNDS.x + WALL_BOUNDS.w
 const BOTTOM = WALL_BOUNDS.y + WALL_BOUNDS.h
+/** Khe giữa khung "Khách quầy bar" với dải quầy và với tường phải. */
+const BAR_LIST_GAP = 6
 
 const rectPath = (b: GridBlock) => `M${b.x} ${b.y} H${b.x + b.w} V${b.y + b.h} H${b.x} Z`
 
@@ -97,11 +108,15 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
     ...(t.label ? { label: t.label } : {}),
   }))
 
-  const zones: ZoneSpec[] = o.zones.map(({ code, name, labelSide }) => {
+  const zones: ZoneSpec[] = o.zones.map(({ code, name, labelSide, labelAt }) => {
     const boxes = [
       ...tables.filter((t) => t.zone === code).map((t) => [t.x - t.w / 2, t.y - t.h / 2, t.w, t.h] as const),
       ...(code === "BAR"
-        ? o.barSeats.map((s) => [s.x - BAR_SEAT_SIZE / 2, s.y - BAR_SEAT_SIZE / 2, BAR_SEAT_SIZE, BAR_SEAT_SIZE] as const)
+        ? o.barSeats.map((s) => {
+            const w = o.barSeatStrip?.w ?? BAR_SEAT_SIZE
+            const h = o.barSeatStrip?.h ?? BAR_SEAT_SIZE
+            return [s.x - w / 2, s.y - h / 2, w, h] as const
+          })
         : []),
     ]
     if (!boxes.length) throw new Error(`Khu ${code} không có bàn nào.`)
@@ -117,9 +132,8 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
       label:
         code === "BAR"
           ? null
-          : labelSide === "right"
-            ? { x: right, y: top - 5, anchor: "end" }
-            : { x: left, y: top - 5 },
+          : (labelAt ??
+            (labelSide === "right" ? { x: right, y: top - 5, anchor: "end" as const } : { x: left, y: top - 5 })),
       isBookable: true,
       isWaitingArea: false,
     }
@@ -190,9 +204,15 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
     outerWallPath,
     entrancePath,
     barObstacle,
-    // Như cơ sở 1: khung "Khách quầy bar" phủ lên dải quầy và kéo tới tường phải.
-    barGuestListBounds: barObstacle
-      ? { x: barObstacle.x, y: barObstacle.y, width: RIGHT - barObstacle.x, height: barObstacle.height }
+    // Khung "Khách quầy bar" nằm bên phải dải quầy, kéo tới sát tường phải. Khác cơ sở 1 (khung
+    // phủ lên dải quầy đã ẩn): ở đây dải quầy vẫn vẽ, phủ lên thì nửa dưới dải thừa ra (15/12/2026).
+    barGuestListBounds: barObstacle && !o.barSeatStrip
+      ? {
+          x: barObstacle.x + barObstacle.width + BAR_LIST_GAP,
+          y: barObstacle.y,
+          width: RIGHT - BAR_LIST_GAP - (barObstacle.x + barObstacle.width + BAR_LIST_GAP),
+          height: barObstacle.height,
+        }
       : null,
     ...(o.cancelZone && cancelBlock
       ? {
@@ -205,5 +225,7 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
           },
         }
       : {}),
+    barGuestListFill: true,
+    ...(o.barSeatStrip ? { barSeatStrip: o.barSeatStrip } : {}),
   }
 }

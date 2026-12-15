@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmAction } from "@/components/dialogs"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
-import { tableLabel, WALL_BOUNDS, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
+import { BAR_GUEST_LIST_BOUNDS, tableLabel, WALL_BOUNDS, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import { PLAN_UI_MIN_FIT_SCALE, planUiScale, rightColumnRoomPx } from "@/features/floor/phone-plan-fit"
 import { useAvailability } from "@/hooks/use-data"
 import {
@@ -1417,6 +1417,8 @@ function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionVi
  * cao thật của cột không vừa khoảng trống phía trên dải ghế bên dưới (13/12/2026: nút − đè G13 trên
  * Android mở trong Chrome). Đo `offsetHeight` vì nó không bị `transform: scale` ảnh hưởng.
  */
+const BAR_GUEST_LIST_OBSTACLES = BAR_GUEST_LIST_BOUNDS ? [BAR_GUEST_LIST_BOUNDS] : []
+
 function RightPlanColumn({
   tables,
   rect,
@@ -1441,7 +1443,8 @@ function RightPlanColumn({
     return () => observer.disconnect()
   }, [])
   const inset = 6
-  const room = rightColumnRoomPx(tables, rect, 36 * baseScale, inset) - inset
+  // Khung "Khách quầy bar" cũng nằm dưới cột (MID9: kéo từ đầu quầy tới tường phải).
+  const room = rightColumnRoomPx(tables, rect, 36 * baseScale, inset, BAR_GUEST_LIST_OBSTACLES) - inset
   const fitScale = naturalHeight > 0 && Number.isFinite(room) ? room / naturalHeight : Infinity
   const scale = Math.max(PLAN_UI_MIN_FIT_SCALE, Math.min(baseScale, fitScale))
   return (

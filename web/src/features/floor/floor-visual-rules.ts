@@ -18,6 +18,7 @@ import {
   WALL_BOUNDS,
   ZONES,
   getVenueLayout,
+  isRoundBarSeat,
   stretchPlanY,
   venueLayout,
   type ZoneCode,
@@ -1581,7 +1582,7 @@ export function getTableCornerObstacleBoxes(
     staleMark: null,
     sessionFold: null,
   }
-  if (table.kind === "BAR_SEAT") return empty
+  if (isRoundBarSeat(table)) return empty
 
   const geo = getTableCornerGeometry(table.w, table.h, opts.clusterPad, { sessionFold: opts.sessionFold })
   const isAnchor = opts.isAnchor ?? true
@@ -2051,12 +2052,13 @@ export function computeClusterDecorations({
     const key = [...ids].sort((a, b) => a - b).join(",")
     if (seen.has(key)) return
     seen.add(key)
-    const isBar = members.every((t) => t.kind === "BAR_SEAT")
+    // Ghế dạng dải (MID9) ghép nhóm như ô bàn: khung chữ nhật, không phải viên thuốc dọc.
+    const isBar = members.every(isRoundBarSeat)
     const spreadX = Math.max(...members.map((t) => t.x)) - Math.min(...members.map((t) => t.x))
     const spreadY = Math.max(...members.map((t) => t.y)) - Math.min(...members.map((t) => t.y))
     const orientation = isBar ? (spreadY > spreadX ? "vertical" : "horizontal") : null
     // Ghế bar vẽ thành hình tròn theo kích thước gốc, không giãn theo chiều dọc như ô bàn.
-    const halfH = (t: TableView) => (t.kind === "BAR_SEAT" ? t.h / stretchY : t.h) / 2
+    const halfH = (t: TableView) => (isRoundBarSeat(t) ? t.h / stretchY : t.h) / 2
     const raw: RectBox = {
       left: Math.min(...members.map((t) => t.x - t.w / 2)),
       right: Math.max(...members.map((t) => t.x + t.w / 2)),
@@ -2116,7 +2118,7 @@ export function computeClusterDecorations({
   const nonMemberObstacleBoxes = new Map<number, RectBox[]>()
   if (mode === "live") {
     for (const t of tables) {
-      if (t.kind === "BAR_SEAT" || clusteredTableIds.has(t.id)) continue
+      if (isRoundBarSeat(t) || clusteredTableIds.has(t.id)) continue
       const fs = states?.get(t.id)
       const rawState: TableLiveState = fs?.state ?? "free"
       const state = rawState === "late_confirmed" ? "late" : rawState
@@ -2185,7 +2187,7 @@ export function computeClusterDecorations({
   const baseObstacles: RectBox[] = []
   const cornerObstacles: RectBox[] = []
   for (const t of tables) {
-    if (t.kind === "BAR_SEAT") {
+    if (isRoundBarSeat(t)) {
       const r = Math.max(9, (t.w || 20) / 2)
       baseObstacles.push({ left: t.x - r - 1.5, top: t.y - r - 1.5, right: t.x + r + 1.5, bottom: t.y + r + 1.5 })
     } else {
@@ -2208,7 +2210,7 @@ export function computeClusterDecorations({
     const isAnchor = groupRepresentativeMap.get(t.id) ?? true
     const hasActiveClaim = !!claim && state !== "free" && state !== "spare" && state !== "oos"
 
-    if (t.kind !== "BAR_SEAT") {
+    if (!isRoundBarSeat(t)) {
       const boxes = getTableCornerObstacleBoxes(t, {
         claim,
         turnCount: fs?.seatedTurnCount ?? groupTurnMap.get(t.id),
@@ -2330,6 +2332,13 @@ export function computeClusterDecorations({
       )
     } else {
       const sortedMembers = [...c.members].sort((a, b) => a.y - b.y || a.x - b.x)
+      // 15/12/2026 MID9: ghế bar dạng dải nằm sát dải quầy bên trái, nên nhãn nhóm của cụm ghế đặt
+      // bên phải cụm trước, ngang ghế trên cùng.
+      if (c.members.length > 0 && c.members.every((m) => m.kind === "BAR_SEAT")) {
+        for (const m of sortedMembers) {
+          candidates.push({ x: c.x + c.w + 3, y: m.y - ph / 2, side: "right" })
+        }
+      }
       candidates.push(
         { x: c.x + 2, y: c.y - ph - 1.2, side: "top" },
         { x: c.x + c.w - pw - 2, y: c.y - ph - 1.2, side: "top" },
@@ -2423,7 +2432,7 @@ export function computeClusterDecorations({
 export const MIN_TABLE_HIT_PX = 44.5
 
 export function computeTableHitBox(t: TableView, minHitSvg: number): { w: number; h: number } {
-  if (t.kind === "BAR_SEAT") {
+  if (isRoundBarSeat(t)) {
     const r = Math.max(9, (t.w || 20) / 2)
     const side = Math.max(r * 2 + 10, minHitSvg)
     return { w: side, h: side }
@@ -2435,7 +2444,7 @@ export function computeTableHitBox(t: TableView, minHitSvg: number): { w: number
 }
 
 function distanceToTableVisual(t: TableView, svgX: number, svgY: number): number {
-  if (t.kind === "BAR_SEAT") {
+  if (isRoundBarSeat(t)) {
     const r = Math.max(9, (t.w || 20) / 2)
     return Math.max(0, Math.hypot(svgX - t.x, svgY - t.y) - r)
   }

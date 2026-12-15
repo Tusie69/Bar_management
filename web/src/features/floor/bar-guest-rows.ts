@@ -82,8 +82,6 @@ export const HAS_BAR_GUEST_LIST = BAR_GUEST_LIST_BOUNDS !== null
  * nên phóng to hay thu nhỏ sơ đồ vẫn giữ đúng ~2 mm.
  */
 export const BAR_GUEST_LIST_GAP_PX = 12
-/** Mép dưới dãy ghế 15–21 theo sơ đồ chuẩn (tâm y = 326, ghế cao 20) khi chưa có dữ liệu bàn. */
-export const DEFAULT_BAR_TOP_SEAT_ROW_BOTTOM = 336
 const MIN_BAR_SEAT_SIZE = 20
 
 /**
@@ -92,11 +90,14 @@ const MIN_BAR_SEAT_SIZE = 20
  *
  * `frameTop` là mép trên của khung danh sách: chỉ xét ghế nằm trên nó. Truyền vào thay vì đọc hằng
  * số, vì trên điện thoại máy cao bản vẽ đã được kéo giãn dọc nên khung lẫn ghế đều tụt xuống.
+ *
+ * `null` khi không có ghế nào phía trên khung: MID9 (15/12/2026) không có dãy 15–21, khung bắt đầu
+ * ngay đầu quầy. Trước đây trả số 336 của cơ sở 1 nên khung trôi xuống giữa quầy bar MID9.
  */
 export function barTopSeatRowBottom(
   tables: readonly TableView[] | undefined | null,
   frameTop: number = DEFAULT_BAR_GUEST_LIST_BOUNDS.y,
-): number {
+): number | null {
   const { x, width } = DEFAULT_BAR_GUEST_LIST_BOUNDS
   const y = frameTop
   let bottom: number | null = null
@@ -106,7 +107,7 @@ export function barTopSeatRowBottom(
     const seatBottom = t.y + Math.max(t.h, MIN_BAR_SEAT_SIZE) / 2
     bottom = bottom == null ? seatBottom : Math.max(bottom, seatBottom)
   }
-  return bottom ?? DEFAULT_BAR_TOP_SEAT_ROW_BOTTOM
+  return bottom
 }
 
 /**
@@ -125,10 +126,11 @@ export function extractBarSeatNumber(table: TableView): number | null {
 }
 
 /**
- * Checks if a table belongs to the bar seating zone or is a bar seat.
+ * Ghế quầy bar, theo `kind`. Không suy từ khu: MID9 có bàn lớn B10 nằm trong khu BAR (15/12/2026),
+ * trước đây lên danh sách khách quầy bar thành "Bar10".
  */
 export function isBarSeat(table: TableView): boolean {
-  return table.kind === "BAR_SEAT" || table.zoneCode === "BAR" || /^BAR/i.test(table.code)
+  return table.kind === "BAR_SEAT"
 }
 
 /**

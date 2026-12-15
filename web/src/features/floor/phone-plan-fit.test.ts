@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { stretchPlanY, WALL_BOUNDS } from "@/domain/venue-layout"
-import { PHONE_EDGE_PX, phonePlanFit, planUiScale } from "./phone-plan-fit"
+import { PHONE_EDGE_PX, phonePlanFit, planUiScale, rightColumnRoomPx } from "./phone-plan-fit"
 
 // Mép dưới chữ "Lối vào": nhãn y = 718, + 1,5 đơn vị.
 const PLAN_BOTTOM = 719.5
@@ -73,5 +73,23 @@ describe("phonePlanFit — a Hưng chốt 05/12/2026", () => {
     expect(planUiScale(1.1)).toBe(1)
     expect(planUiScale(0.5)).toBe(0.75)
     expect(planUiScale(0.8)).toBeCloseTo(0.8 / (357 / 370), 6)
+  })
+})
+
+describe("rightColumnRoomPx", () => {
+  const rect = { width: WALL_BOUNDS.w, height: WALL_BOUNDS.h } // k = 1, không giãn dọc
+  const table = { x: 330, y: 400, w: 42, h: 42 }
+
+  it("MID9 15/12/2026: cột nút co lại trên khung khách quầy bar, không chỉ trên bàn", () => {
+    const withoutList = rightColumnRoomPx([table], rect, 36)
+    const listTop = 250
+    const withList = rightColumnRoomPx([table], rect, 36, 6, [{ x: 214, y: listTop, width: 158, height: 280 }])
+    expect(withList).toBeLessThan(withoutList)
+    expect(withList).toBeLessThanOrEqual(listTop - WALL_BOUNDS.y)
+  })
+
+  it("khung nằm ngoài bề ngang cột thì không ảnh hưởng", () => {
+    const far = rightColumnRoomPx([table], rect, 36, 6, [{ x: 10, y: 100, width: 50, height: 50 }])
+    expect(far).toBe(rightColumnRoomPx([table], rect, 36))
   })
 })

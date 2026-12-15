@@ -6,7 +6,7 @@
  * Thêm cơ sở: tạo `venue-<id>.ts` xuất một `VenueLayout`, rồi đăng ký vào `LAYOUTS`.
  */
 import { runtimeConfig } from "@/config/runtime"
-import type { VenueLayout, ZoneCode } from "./types"
+import { barSeatCode, type VenueLayout, type ZoneCode } from "./types"
 import { barCounterPath, venue1 } from "./venue-1"
 import { venue11 } from "./venue-11"
 import { venue12 } from "./venue-12"
@@ -40,6 +40,14 @@ export const FIXTURES = venueLayout.fixtures
 export const BAR_OBSTACLE = venueLayout.barObstacle
 export const BAR_GUEST_LIST_BOUNDS = venueLayout.barGuestListBounds
 export const CANCEL_ZONE = venueLayout.cancelZone ?? null
+export const BAR_GUEST_LIST_FILL = venueLayout.barGuestListFill === true
+/** Kích thước dải ghế bar khi cơ sở vẽ ghế thành dải có tên; null = ghế tròn. */
+export const BAR_SEAT_STRIP = venueLayout.barSeatStrip ?? null
+
+/** Ghế bar vẽ thành vòng tròn (cơ sở 1). Ghế dạng dải (MID9) vẽ, ghép nhóm và bấm như ô bàn. */
+export function isRoundBarSeat(t: { kind: string }): boolean {
+  return t.kind === "BAR_SEAT" && BAR_SEAT_STRIP === null
+}
 export const outerWallPath = venueLayout.outerWallPath
 export const entrancePath = venueLayout.entrancePath
 
@@ -47,9 +55,11 @@ export const entrancePath = venueLayout.entrancePath
  * Danh sách khu theo thứ tự hiển thị của cơ sở, cho tab và bộ lọc.
  * `barLabel` thay nhãn của khu `BAR` (tab sơ đồ gọi ngắn là "Bar").
  */
-const TABLE_LABELS = new Map(
-  venueLayout.tables.flatMap((table) => (table.label ? [[table.code, table.label] as const] : [])),
-)
+const TABLE_LABELS = new Map([
+  ...venueLayout.tables.flatMap((table) => (table.label ? [[table.code, table.label] as const] : [])),
+  // Ghế dạng dải mang nhãn như ô bàn: "Bar1 - tên khách" thay vì mã "BAR01".
+  ...(venueLayout.barSeatStrip ? venueLayout.barSeats.map((s) => [barSeatCode(s.no), `Bar${s.no}`] as const) : []),
+])
 
 /** Tên hiện trên ô bàn và trong "Bàn …": tên ngắn của sơ đồ nếu có, không thì mã bàn. */
 export function tableLabel(code: string): string {

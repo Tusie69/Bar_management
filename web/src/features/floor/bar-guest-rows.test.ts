@@ -286,6 +286,17 @@ describe("buildBarGuestRows", () => {
     expect(rows[0]!.time).toBe("21:00")
   })
 
+  it("MID9 15/12/2026: bàn lớn B10 thuộc khu BAR nhưng là bàn, không lên danh sách thành Bar10", () => {
+    const tables = [makeTable(1, 1), makeTable(2, 0, "B10", "TABLE", "BAR")]
+    const states = new Map([
+      [1, makeState(1, "seated", makeClaim({ displayName: "Nam", partySize: 1 }))],
+      [2, makeState(2, "seated", makeClaim({ displayName: "Đoàn công ty", partySize: 9, tableIds: [2] }))],
+    ])
+
+    const rows = buildBarGuestRows(tables, states)
+    expect(rows.map((r) => r.seatsLabel)).toEqual(["Bar1"])
+  })
+
   it("handles two seats for one booking", () => {
     const tables = [makeTable(7, 7), makeTable(8, 8)]
     const claim = makeClaim({

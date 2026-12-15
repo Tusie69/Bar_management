@@ -69,15 +69,19 @@ export const PLAN_UI_MIN_FIT_SCALE = 24 / 36
  *
  * Trả về số px từ viền tường trên tới mép trên của ô bàn/ghế đầu tiên nằm dưới cột (đã trừ chỗ cho
  * nhãn cụm G.. vẽ phía trên ô), để cột tự co lại vừa khoảng đó. `rect` là khung viền tường đang vẽ.
+ *
+ * `obstacles`: khung khác cũng nằm dưới cột (toạ độ sơ đồ chưa giãn). 15/12/2026 MID9: khung
+ * "Khách quầy bar" bắt đầu ngay đầu quầy và kéo tới tường phải, nút − đè lên mép trên khung.
  */
 export function rightColumnRoomPx(
   tables: readonly { x: number; y: number; w: number; h: number }[],
   rect: { width: number; height: number },
   columnWidthPx: number,
   insetPx = 6,
+  obstacles: readonly { x: number; y: number; width: number; height: number }[] = [],
 ): number {
   const k = rect.width / WALL_BOUNDS.w
-  if (!(k > 0) || !tables.length) return Infinity
+  if (!(k > 0) || (!tables.length && !obstacles.length)) return Infinity
   const stretch = rect.height / (WALL_BOUNDS.h * k) || 1
   const columnLeft = WALL_BOUNDS.x + WALL_BOUNDS.w - (columnWidthPx + insetPx) / k
   // Nhãn cụm (G13…) nằm ngay trên ô, cao ~14 đơn vị sơ đồ; chừa thêm chút hở.
@@ -88,6 +92,10 @@ export function rightColumnRoomPx(
     const h = Math.max(t.h, BAR_SEAT_SIZE) * stretch
     const y = stretchPlanY(t.y, stretch)
     top = Math.min(top, y - h / 2 - badgeClearance)
+  }
+  for (const o of obstacles) {
+    if (o.x + o.width <= columnLeft) continue
+    top = Math.min(top, stretchPlanY(o.y, stretch))
   }
   return top === Infinity ? Infinity : (top - WALL_BOUNDS.y) * k
 }

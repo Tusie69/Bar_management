@@ -16,8 +16,10 @@ function boxesOf(l: VenueLayout): Box[] {
     boxes.push({ id: t.code, left: t.x - t.w / 2, top: t.y - t.h / 2, right: t.x + t.w / 2, bottom: t.y + t.h / 2 })
   }
   for (const s of l.barSeats) {
-    const r = BAR_SEAT_SIZE / 2
-    boxes.push({ id: `seat${s.no}`, left: s.x - r, top: s.y - r, right: s.x + r, bottom: s.y + r })
+    // Ghế dạng dải (MID9) chiếm cả dải, không phải vòng tròn.
+    const hw = (l.barSeatStrip?.w ?? BAR_SEAT_SIZE) / 2
+    const hh = (l.barSeatStrip?.h ?? BAR_SEAT_SIZE) / 2
+    boxes.push({ id: `seat${s.no}`, left: s.x - hw, top: s.y - hh, right: s.x + hw, bottom: s.y + hh })
   }
   // Tường và cửa là nét vẽ trên tường, không chiếm chỗ trên sàn.
   for (const f of l.fixtures.filter((f) => f.kind !== "wall" && f.kind !== "entrance")) {
@@ -112,27 +114,93 @@ describe("MID9", () => {
   const l = getVenueLayout(11)
   const at = (code: string) => l.tables.find((t) => t.code === code)!
 
-  test("cột V–D dọc tường trái thẳng hàng, cách đều trong từng khu", () => {
-    const column = ["V4", "V3", "V2", "V1", "D6", "D5", "D4", "D3", "D2", "D1", "G1"]
-    expect(uniq(column.map((c) => at(c).x))).toHaveLength(1)
-    expect(uniq(steps(["V4", "V3", "V2", "V1"].map((c) => at(c).y)))).toHaveLength(1)
+  /** Ô bàn và dải ghế bar, để kiểm không chồng nhau. */
+  const boxes = () => [
+    ...l.tables.map((t) => ({ code: t.code, l: t.x - t.w / 2, t: t.y - t.h / 2, r: t.x + t.w / 2, b: t.y + t.h / 2 })),
+    ...l.barSeats.map((s) => {
+      const { w, h } = l.barSeatStrip!
+      return { code: `BAR${s.no}`, l: s.x - w / 2, t: s.y - h / 2, r: s.x + w / 2, b: s.y + h / 2 }
+    }),
+  ]
+
+  test("15/12/2026 hai cột: V3–V1 và D6–D1 một cột trái rộng, cách đều trong từng khu", () => {
+    const left = ["V3", "V2", "V1", "D6", "D5", "D4", "D3", "D2", "D1"]
+    expect(uniq(left.map((c) => at(c).x))).toHaveLength(1)
+    for (const c of left) expect(at(c).w, c).toBeGreaterThanOrEqual(110)
+    expect(uniq(steps(["V3", "V2", "V1"].map((c) => at(c).y)))).toHaveLength(1)
     expect(uniq(steps(["D6", "D5", "D4", "D3", "D2", "D1"].map((c) => at(c).y)))).toHaveLength(1)
   })
 
-  test("hàng V, E, G thẳng và cách đều", () => {
+  test("hàng V4–V7 giữ sát tường trên, nằm giữa chip đếm khách và nút ngày", () => {
+    for (const c of ["V4", "V5", "V6", "V7"]) expect(at(c).y - at(c).h / 2, c).toBeLessThan(20)
+    // Chip đếm khách tới ~62 đơn vị, nút ngày từ ~297 trên máy 375 px.
+    expect(at("V4").x - at("V4").w / 2).toBeGreaterThanOrEqual(72)
+    expect(at("V7").x + at("V7").w / 2).toBeLessThanOrEqual(292)
+    // Cột trái bắt đầu dưới chip đếm khách (chip cao tới ~95 đơn vị).
+    expect(at("V3").y - at("V3").h / 2).toBeGreaterThanOrEqual(100)
+  })
+
+  test("không ô bàn / dải ghế nào chồng nhau, tất cả nằm trong tường", () => {
+    const all = boxes()
+    for (const a of all) {
+      expect(a.l, a.code).toBeGreaterThan(2)
+      expect(a.r, a.code).toBeLessThan(372)
+      expect(a.b, a.code).toBeLessThan(704)
+      for (const b of all) {
+        if (a === b) continue
+        expect(a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b, `${a.code}/${b.code}`).toBe(false)
+      }
+    }
+  })
+
+  test("cột phải không lấn vào cột nút nổi bên phải (từ ~326) khi còn ngang cột nút", () => {
+    for (const a of boxes()) if (a.t < 300) expect(a.r, a.code).toBeLessThanOrEqual(320)
+  })
+
+  test("15/12/2026: ghế bar là dải có tên, không còn danh sách khách quầy bar", () => {
+    expect(l.barSeatStrip!.w).toBeGreaterThanOrEqual(100)
+    expect(l.barGuestListBounds).toBeNull()
+    expect(getVenueLayout(1).barSeatStrip).toBeUndefined()
+    expect(getVenueLayout(1).barGuestListBounds).not.toBeNull()
+  })
+
+  test("15/12/2026: khe nhãn nhóm bên phải cột trái và bên phải dải ghế bar, dải ghế bắt đầu dưới cột nút", () => {
+    const bar = l.barObstacle!
+    const leftColRight = at("D1").x + at("D1").w / 2
+    const seatRight = l.barSeats[0]!.x + l.barSeatStrip!.w / 2
+    const seatTop = Math.min(...l.barSeats.map((s) => s.y)) - l.barSeatStrip!.h / 2
+    expect(bar.x - leftColRight).toBeGreaterThanOrEqual(34)
+    // Nhãn nhóm ghế bar (rộng ~25) vừa giữa dải ghế và tường phải (372).
+    expect(372 - seatRight).toBeGreaterThanOrEqual(40)
+    // Nút − kết thúc ~y 255 khi màn không giãn dọc: nhãn bên phải ghế trên cùng không bị che.
+    expect(seatTop).toBeGreaterThanOrEqual(255)
+    expect(l.barSeatStrip!.h).toBeGreaterThanOrEqual(32)
+  })
+
+  test("15/12/2026: B10 là đầu quầy — cùng mép với dải ghế, ngay trên Bar9, dải quầy chạy dọc cả B10", () => {
+    const b10 = at("B10")
+    const seat9 = l.barSeats.find((s) => s.no === 9)!
+    const strip = l.barSeatStrip!
+    expect(b10.x - b10.w / 2).toBe(seat9.x - strip.w / 2)
+    expect(b10.w).toBe(strip.w)
+    expect(seat9.y - strip.h / 2 - (b10.y + b10.h / 2)).toBeLessThanOrEqual(4)
+    const bar = l.barObstacle!
+    expect(bar.y).toBeLessThanOrEqual(b10.y - b10.h / 2)
+  })
+
+  test("hàng E, G thẳng và cách đều", () => {
     for (const row of [["V4", "V5", "V6", "V7"], ["E1", "E2"], ["G1", "G2", "G3"]]) {
       expect(uniq(row.map((c) => at(c).y)), row.join()).toHaveLength(1)
       expect(uniq(steps(row.map((c) => at(c).x))), row.join()).toHaveLength(1)
     }
   })
 
-  test("ghế 1–9 một hàng dọc cách đều, bàn lớn B10 ở đầu quầy", () => {
+  test("dải ghế 9 → 1 dọc quầy cách đều, sát bên phải dải quầy", () => {
     const line = [...l.barSeats].sort((a, b) => b.no - a.no)
     expect(uniq(line.map((s) => s.x))).toHaveLength(1)
     expect(uniq(steps(line.map((s) => s.y)))).toHaveLength(1)
     const bar = l.barObstacle!
-    const b10 = l.tables.find((t) => t.code === "B10")!
-    expect(b10.y + b10.h / 2).toBeLessThan(bar.y)
+    expect(line[0]!.x - l.barSeatStrip!.w / 2).toBeGreaterThan(bar.x + bar.width)
   })
 
   test("cửa ở tường trái, giữa khu E và khu G", () => {
@@ -162,9 +230,9 @@ describe("MID9", () => {
     expect(l.zones.map((z) => z.code)).toEqual(["V", "D", "BAR", "E", "G"])
   })
 
-  test("có quầy bar và khung khách quầy bar", () => {
+  test("có quầy bar, không có khung khách quầy bar", () => {
     expect(l.barObstacle).not.toBeNull()
-    expect(l.barGuestListBounds).not.toBeNull()
+    expect(l.barGuestListBounds).toBeNull()
   })
 })
 

@@ -131,4 +131,14 @@ export interface VenueLayout {
    * "Khách quầy bar". `guide` là tên thao tác trong chú giải.
    */
   cancelZone?: Rect & { guide: string }
+  /**
+   * Khung "Khách quầy bar" giữ nguyên chiều cao `barGuestListBounds` trên điện thoại thay vì co theo
+   * số khách. MID9 (15/12/2026): khung co lại để trống cả mảng bên phải quầy. Cơ sở 1 giữ cách co.
+   */
+  barGuestListFill?: boolean
+  /**
+   * Ghế bar vẽ thành dải chữ nhật có tên khách (như ô bàn) thay vì vòng tròn 20. Kích thước dải.
+   * MID9 (15/12/2026): bỏ danh sách "Khách quầy bar", tên khách nằm ngay trên dải ghế.
+   */
+  barSeatStrip?: { w: number; h: number }
 }

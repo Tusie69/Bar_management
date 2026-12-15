@@ -34,6 +34,9 @@ import {
   CANCEL_ZONE,
   FIXTURES,
   FLOOR_H,
+  BAR_GUEST_LIST_FILL,
+  BAR_SEAT_STRIP,
+  isRoundBarSeat,
   FLOOR_W,
   TABLES,
   WAITLIST_MARKER,
@@ -92,7 +95,7 @@ import { nextOverId, placeDragLabel, releaseTarget, DRAG_TARGET_GRACE_MS } from 
 import { DROP_VOCAB, type DropPreview, type DropTone } from "./drop-preview"
 import { DOUBLE_TAP_MS, resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
-import { CancelZoneOverlay } from "./cancel-drop-zone"
+import { CancelDropZone, CancelZoneOverlay } from "./cancel-drop-zone"
 
 export type CanvasMode = "live" | "availability"
 
@@ -366,6 +369,11 @@ const TABLE_SPEC_BY_CODE = new Map(TABLES.map((s) => [s.code, s]))
  * seats touching, because the seat pitch is 24 as well.
  */
 function normalizeTableGeometry(t: TableView): TableView {
+  // Ghế dạng dải (MID9): kích thước do sơ đồ quyết định, như ô bàn.
+  if (t.kind === "BAR_SEAT" && BAR_SEAT_STRIP) {
+    if (t.w === BAR_SEAT_STRIP.w && t.h === BAR_SEAT_STRIP.h) return t
+    return { ...t, w: BAR_SEAT_STRIP.w, h: BAR_SEAT_STRIP.h }
+  }
   if (t.kind === "BAR_SEAT") {
     if (t.w >= BAR_SEAT_SIZE && t.h >= BAR_SEAT_SIZE) return t
     return { ...t, w: Math.max(t.w, BAR_SEAT_SIZE), h: Math.max(t.h, BAR_SEAT_SIZE) }
@@ -1617,10 +1625,12 @@ export function FloorCanvas(props: FloorCanvasProps) {
           // Điện thoại: khung mặc định che 44% x 46% bản vẽ. Chưa có khách
           // thì không vẽ gì, có khách thì cao vừa số dòng. Màn to vẫn giữ
           // nguyên khung trong khu pha chế như mockup đã duyệt.
-          emptyState={isPhone ? "hidden" : "title-only"}
+          // MID9 (BAR_GUEST_LIST_FILL, 15/12/2026): khung có chỗ riêng bên phải quầy, nên luôn
+          // hiện và cao bằng quầy, kể cả khi chưa có khách ("Chưa có khách").
+          emptyState={isPhone && !BAR_GUEST_LIST_FILL ? "hidden" : "title-only"}
           dropZone={CANCEL_ZONE ? "off" : cancelDropState}
           dropZoneHint={cancelInfo?.hint ?? null}
-          fitToRows={isPhone}
+          fitToRows={isPhone && !BAR_GUEST_LIST_FILL}
           readOnly={isReadOnly}
           hideGuestNames={hideGuestNames}
           onRowClick={
@@ -1644,6 +1654,16 @@ export function FloorCanvas(props: FloorCanvasProps) {
           view={view}
           stretchY={planStretchY}
         />
+      ) : !HAS_BAR_GUEST_LIST && cancelDropState !== "off" ? (
+        // Không có khung "Khách quầy bar" lẫn ô hủy riêng (MID9: ghế bar dạng dải): vùng huỷ ở đáy
+        // sơ đồ, chỉ hiện trong lúc kéo bàn (15/12/2026).
+        <div
+          data-testid="floor-cancel-zone"
+          data-cancel-zone={cancelDropState}
+          className="pointer-events-none absolute bottom-4 left-1/2 z-[3] h-16 w-[min(60%,240px)] -translate-x-1/2 rounded-md bg-background/90"
+        >
+          <CancelDropZone state={cancelDropState} hint={cancelInfo?.hint ?? null} />
+        </div>
       ) : null}
 
       {allowPlanOverlay && planOverlay
@@ -1774,7 +1794,7 @@ function TableDragHighlight({
         y={t.y - h / 2}
         width={w}
         height={h}
-        rx={t.kind === "BAR_SEAT" ? w / 2 : 6}
+        rx={isRoundBarSeat(t) ? w / 2 : 6}
         fill={part === "over" && !blocked ? overColor : "none"}
         fillOpacity={part === "over" && !blocked ? 0.18 : 0}
         stroke={part === "over" ? overColor : "var(--st-late, #d97706)"}
@@ -1805,7 +1825,7 @@ function highlightBox(t: TableView, color: string, extra: SVGProps<SVGRectElemen
       y={t.y - h / 2}
       width={w}
       height={h}
-      rx={t.kind === "BAR_SEAT" ? w / 2 : 7}
+      rx={isRoundBarSeat(t) ? w / 2 : 7}
       stroke={color}
       {...extra}
     />
@@ -1900,7 +1920,7 @@ function MoveHighlight({
         y={t.y - h / 2}
         width={w}
         height={h}
-        rx={t.kind === "BAR_SEAT" ? w / 2 : 7}
+        rx={isRoundBarSeat(t) ? w / 2 : 7}
         fill={color}
         fillOpacity={0.16}
         stroke={color}
@@ -2340,7 +2360,7 @@ const LiveGlyph = memo(function LiveGlyph({
    * - `suppressGuestName`: không có quyền xem tên khách thì cũng không thấy đuôi số.
    */
   const phoneTail =
-    cellTone || readOnly || suppressGuestName || !claim || t.kind === "BAR_SEAT"
+    cellTone || readOnly || suppressGuestName || !claim || isRoundBarSeat(t)
       ? ""
       : formatCellPhoneLast3(claim.phoneLast3)
   if (phoneTail && state !== "free" && state !== "spare" && state !== "oos") {
@@ -2370,7 +2390,7 @@ const LiveGlyph = memo(function LiveGlyph({
 
   const hitBox = readOnly ? null : computeTableHitBox(t, minHitSvg)
 
-  if (t.kind === "BAR_SEAT") {
+  if (isRoundBarSeat(t)) {
     const r = Math.max(9, (t.w || 20) / 2)
     const hasRoom = r >= 10
     const BAR_PHASE_SHORT: Record<string, string> = {
@@ -3103,7 +3123,7 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
 
   const hitBox = computeTableHitBox(t, minHitSvg)
 
-  if (t.kind === "BAR_SEAT") {
+  if (isRoundBarSeat(t)) {
     const r = Math.max(9, (t.w || 20) / 2)
     return (
       <g

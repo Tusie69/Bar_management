@@ -8,7 +8,6 @@ import {
   BAR_GUEST_LIST_GAP_PX,
   barTopSeatRowBottom,
   DEFAULT_BAR_GUEST_LIST_BOUNDS,
-  DEFAULT_BAR_TOP_SEAT_ROW_BOTTOM,
   type BarGuestRow,
 } from "./bar-guest-rows"
 
@@ -444,7 +443,10 @@ describe("khung trên điện thoại (TU-39 follow-up 16/11)", () => {
       ({ id: seqNo, code: `BAR${seqNo}`, kind: "BAR_SEAT", seqNo, x, y, w: 20, h: 20 }) as unknown as TableView
     const tables = [seat(15, 180, 326), seat(21, 356, 326), seat(14, 156, 350)]
     expect(barTopSeatRowBottom(tables)).toBe(336)
-    expect(barTopSeatRowBottom([])).toBe(DEFAULT_BAR_TOP_SEAT_ROW_BOTTOM)
+    // MID9 15/12/2026: không có dãy ghế nào phía trên khung thì không neo — khung giữ mép trên của
+    // nó (đầu quầy), không lấy số 336 của cơ sở 1 rồi trôi xuống giữa quầy.
+    expect(barTopSeatRowBottom([])).toBeNull()
+    expect(barTopSeatRowBottom([seat(14, 156, 350)])).toBeNull()
 
     const boxOf = (mapScale: number) => {
       const html = renderToString(
@@ -464,6 +466,20 @@ describe("khung trên điện thoại (TU-39 follow-up 16/11)", () => {
     // Ít khách thì khung co lại nhưng mép trên vẫn bám dãy ghế, không trôi xuống giữa.
     const { y: boundsY, height: boundsHeight } = DEFAULT_BAR_GUEST_LIST_BOUNDS
     expect(boxOf(1).y + boxOf(1).h).toBeLessThan(boundsY + boundsHeight)
+
+    // Không có dãy ghế phía trên (MID9): khung bắt đầu đúng tại mép trên của nó.
+    const unanchoredY = Number(
+      /<foreignObject[^>]*\sy="([\d.]+)"/.exec(
+        renderToString(
+          createElement(
+            "svg",
+            null,
+            createElement(BarGuestList, { rows: [makeSampleRow()], tables: [], as: "svg", fitToRows: true, mapScale: 1 }),
+          ),
+        ),
+      )?.[1],
+    )
+    expect(unanchoredY).toBeCloseTo(boundsY, 5)
   })
 
   it("Feedback 04/12/2026: hiện đuôi ba số cạnh tên, và bỏ nó khi tên bị che", () => {

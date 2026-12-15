@@ -25,6 +25,12 @@
       "runtimeExecutable": "cmd",
       "runtimeArgs": ["/c", "set VITE_API_MODE=mock&& set VITE_VENUE_ID=12&& pnpm --dir web dev --port 5175"],
       "port": 5175
+    },
+    {
+      "name": "web-mock-mid9",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set VITE_API_MODE=mock&& set VITE_VENUE_ID=11&& pnpm --dir web dev --port 5176"],
+      "port": 5176
     }
   ]
 }

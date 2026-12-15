@@ -89,8 +89,8 @@ export function buildVenueData(layout: VenueLayout, meta: VenueMeta): VenueData 
           seqNo: s.no,
           posX: s.x,
           posY: s.y,
-          width: BAR_SEAT_SIZE,
-          height: BAR_SEAT_SIZE,
+          width: layout.barSeatStrip?.w ?? BAR_SEAT_SIZE,
+          height: layout.barSeatStrip?.h ?? BAR_SEAT_SIZE,
         })),
     ],
   }
