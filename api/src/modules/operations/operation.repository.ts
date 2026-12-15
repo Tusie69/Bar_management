@@ -10,7 +10,10 @@ import {
   lockAndValidateAssignableTables,
   lockAndValidateSameKindTables,
 } from '../tables/table-group.repository.js'
-import { lockOccupancyConflicts, pickSeatedSession, toSessionNo, type OccupancyIntent } from '../tables/table-occupancy.js'
+import {
+  findSameTimeSessionConflicts, lockOccupancyConflicts, pickSeatedSession, toSessionNo, type OccupancyIntent, type SessionNo,
+} from '../tables/table-occupancy.js'
+import { resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
 
 const supportedActions = new Set([
   'RESERVATION_TABLES_REASSIGNED',
@@ -167,6 +170,26 @@ async function nextVenueChangeSequence(connection: PoolConnection, actor: Authen
   return Number(next)
 }
 
+/**
+ * REC-BUG-022 (15/12/2026): nhóm cho các bàn được khôi phục. Các bàn đúng bằng một cụm sơ đồ (LAYOUT) của ngày
+ * thì dùng lại cụm đó — trước đây hoàn tác luôn lập cụm tạm (CLAIM) mới, nên hoàn tác việc rời cụm sơ đồ để lại
+ * một cụm tạm thừa trùng bàn với cụm sơ đồ. Còn lại: hai bàn trở lên lập cụm tạm, một bàn thì không nhóm.
+ */
+async function groupForRestoredTables(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  tableIds: number[],
+  businessDate: string,
+): Promise<number | null> {
+  if (tableIds.length < 2) return null
+  const expansion = await resolveLayoutExpansion(connection, actor, tableIds, businessDate)
+  const desired = [...new Set(tableIds)].sort((left, right) => left - right)
+  if (expansion.layoutGroupId !== null && expansion.tableIds.join(',') === desired.join(',')) {
+    return expansion.layoutGroupId
+  }
+  return (await createTableGroup(connection, actor, { businessDate })).id
+}
+
 async function validateTables(
   connection: PoolConnection,
   actor: AuthenticatedActor,
@@ -188,11 +211,12 @@ async function assertNoConflicts(
   businessDate: string,
   desiredTableIds: number[],
   currentAllocationIds: number[],
+  sessionNo?: SessionNo,
 ): Promise<void> {
   // Same occupancy policy as every other allocation command, so a compensation
   // cannot restore a table an unreleased carry-over USAGE still holds.
   const rows = await lockOccupancyConflicts(
-    connection, actor, intent, desiredTableIds, businessDate, currentAllocationIds,
+    connection, actor, intent, desiredTableIds, businessDate, currentAllocationIds, undefined, sessionNo,
   )
   if (rows.length) throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Không thể hoàn tác vì bàn cũ đã được sử dụng bởi thao tác khác.')
 }
@@ -205,7 +229,7 @@ async function compensateReservation(
   desiredTableIds: number[],
 ): Promise<number> {
   const [entities] = await connection.execute<EntityRow[]>(
-    `SELECT id, version, business_date, expected_at, party_size, status FROM reservations
+    `SELECT id, version, business_date, expected_at, party_size, status, session_no FROM reservations
      WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
     [actor.organizationId, actor.venueId, operation.entity_id],
   )
@@ -230,8 +254,20 @@ async function compensateReservation(
     throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Bàn của booking đã được thay đổi sau thao tác cần hoàn tác.')
   }
   const businessDate = dateOnly(entity.business_date)
+  // REC-BUG-001 (15/12/2026): booking giữ nguyên số phiên khi hoàn tác đổi bàn. Trước đây chỗ giữ khôi phục
+  // không ghi `session_no` nên database đặt mặc định phiên 1, và mọi chỗ giữ phiên khác trên bàn cũ đều
+  // chặn hoàn tác. Nay chỉ chỗ giữ CÙNG phiên mới chặn, như lúc gán bàn.
+  const sessionNo = toSessionNo(entity.session_no)
   await validateTables(connection, actor, desiredTableIds, Number(entity.party_size))
-  await assertNoConflicts(connection, actor, 'HOLD', businessDate, desiredTableIds, allocations.map((row) => Number(row.id)))
+  await assertNoConflicts(
+    connection, actor, 'HOLD', businessDate, desiredTableIds, allocations.map((row) => Number(row.id)), sessionNo,
+  )
+  const sameTime = await findSameTimeSessionConflicts(
+    connection, actor, desiredTableIds, businessDate, new Date(startsAt), Number(operation.entity_id),
+  )
+  if (sameTime.length) {
+    throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Không thể hoàn tác vì bàn cũ đã có phiên khác hẹn đúng giờ này.')
+  }
   await connection.execute(
     `UPDATE table_allocations SET released_at = UTC_TIMESTAMP(3), released_by_user_id = ?, release_reason = 'UNDO'
      WHERE organization_id = ? AND venue_id = ? AND kind = 'HOLD' AND released_at IS NULL
@@ -249,14 +285,15 @@ async function compensateReservation(
      VALUES (?, ?, 'RESERVATION', ?, ?, ?)`,
     [actor.organizationId, actor.venueId, operation.entity_id, startsAt, actor.userId],
   )
-  const group = desiredTableIds.length > 1 ? await createTableGroup(connection, actor, { businessDate }) : null
+  const groupId = await groupForRestoredTables(connection, actor, desiredTableIds, businessDate)
   for (const tableId of desiredTableIds) {
     await connection.execute(
       `INSERT INTO table_allocations
-        (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date, created_by_user_id)
-       VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?)`,
-      [actor.organizationId, actor.venueId, tableId, hold.insertId, group?.id ?? null,
-        startsAt, businessDate, actor.userId],
+        (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date, session_no,
+         created_by_user_id)
+       VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?, ?)`,
+      [actor.organizationId, actor.venueId, tableId, hold.insertId, groupId,
+        startsAt, businessDate, sessionNo, actor.userId],
     )
   }
   await connection.execute(
@@ -310,14 +347,14 @@ async function compensateVisit(
     [actor.userId, actor.organizationId, actor.venueId, operation.entity_id],
   )
   await dissolveUnusedGroups(connection, actor, allocations.map((row) => row.group_id))
-  const group = desiredTableIds.length > 1 ? await createTableGroup(connection, actor, { businessDate }) : null
+  const groupId = await groupForRestoredTables(connection, actor, desiredTableIds, businessDate)
   for (const tableId of desiredTableIds) {
     await connection.execute(
       `INSERT INTO table_allocations
         (organization_id, venue_id, table_id, kind, session_no, visit_id, group_id, starts_at, business_date,
          created_by_user_id)
        VALUES (?, ?, ?, 'USAGE', ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
-      [actor.organizationId, actor.venueId, tableId, sessionNo, operation.entity_id, group?.id ?? null, businessDate,
+      [actor.organizationId, actor.venueId, tableId, sessionNo, operation.entity_id, groupId, businessDate,
         actor.userId],
     )
   }
@@ -416,7 +453,12 @@ async function reopenClosedVisit(
     [actor.organizationId, actor.venueId, ...tableIds, operation.entity_id, visit.ended_at],
   )
   if (usedAfter.length) throw conflict('Không thể hoàn tác vì bàn đã có khách khác ngồi sau khi trả.')
-  await assertNoConflicts(connection, actor, 'USAGE', businessDate, tableIds, [])
+  // REC-BUG-006 (15/12/2026): cùng luật phiên với hoàn tác chuyển bàn (`compensateVisit`) — booking phiên
+  // khác đang giữ bàn không chặn mở lại lượt khách. Khách giữ phiên cũ nếu còn trống, không thì lấy số
+  // còn trống; bàn đang có khách ngồi hoặc đã đủ 5 phiên thì vẫn từ chối.
+  const occupancy = await lockOccupancyConflicts(connection, actor, 'USAGE', tableIds, businessDate)
+  const sessionNo = pickSeatedSession(occupancy, toSessionNo(released[0]?.session_no))
+  if (sessionNo === null) throw conflict('Không thể hoàn tác vì bàn cũ đã được sử dụng bởi thao tác khác.')
 
   if (turnId !== null) {
     const [later] = await connection.execute<RowDataPacket[]>(
@@ -451,7 +493,7 @@ async function reopenClosedVisit(
          session_no, created_by_user_id)
        VALUES (?, ?, ?, 'USAGE', ?, ?, ?, ?, ?, ?)`,
       [actor.organizationId, actor.venueId, row.table_id, operation.entity_id, groupId,
-        row.starts_at, dateOnly(row.business_date), row.session_no, actor.userId],
+        row.starts_at, dateOnly(row.business_date), sessionNo, actor.userId],
     )
   }
   const [update] = await connection.execute<ResultSetHeader>(

@@ -75,7 +75,9 @@ mysqlDescribe('business-day auto-close reconciles canonical floor and waitlist H
       "SELECT action FROM operation_log WHERE entity_type <> 'auth_session' ORDER BY change_seq",
     )
     expect(audits.map((row) => String(row.action))).toEqual([
-      'WAITLIST_ADDED', 'WAITLIST_ASSIGNED_TO_RESERVATION', 'WAITLIST_SEATED', 'VISIT_AUTO_CLOSED_BUSINESS_DAY',
+      // REC-BUG-002 (15/12/2026): check-in booking tự ghi nhật ký; khách chờ gắn với booking vẫn có dòng riêng.
+      'WAITLIST_ADDED', 'WAITLIST_ASSIGNED_TO_RESERVATION', 'RESERVATION_CHECKED_IN', 'WAITLIST_SEATED',
+      'VISIT_AUTO_CLOSED_BUSINESS_DAY',
     ])
     expect(await runBusinessDayEndSweep({ organizationId: actor.organizationId, venueId: actor.venueId, now: cutoff }))
       .toEqual({ closed: 0, skipped: 0 })

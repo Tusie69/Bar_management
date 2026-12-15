@@ -284,6 +284,70 @@ describe("Phase 2A floor adapter", () => {
     expect(floor.tables.find((table) => table.tableId === 1)!.claim).toMatchObject({ visitId: 122, groupId: 9 })
   })
 
+  it("HF-1412 (báo cáo 15/12): phiên 2 mang mã cụm không chứa bàn được gỡ dù phiên 1 bình thường", () => {
+    const catalog = mapCatalog(catalogPayload, sources)
+    const claimOf = (groupId: number | null) => ({
+      kind: "RESERVATION" as const,
+      reservationId: groupId === null ? 31 : 32,
+      visitId: null,
+      waitlistEntryId: null,
+      holdId: 5,
+      guestName: "Lan",
+      phoneLast3: null,
+      partySize: 2,
+      turnNo: 1,
+      flags: [],
+      groupId,
+      groupDisplayCode: groupId === null ? null : "G27",
+      groupMemberTableIds: groupId === null ? [] : [1],
+      startsAt: new Date("2026-10-28T14:00:00.000Z"),
+      deadlineAt: null,
+      holdOverdue: false,
+      paid: false,
+      origin: null,
+      sourceCode: "HOTLINE",
+      version: 1,
+    })
+    const session = (sessionNo: 1 | 2, groupId: number | null) => ({
+      sessionNo,
+      kind: "RESERVATION",
+      displayState: "RESERVED",
+      arrivalPhase: "UPCOMING",
+      partySize: 2,
+      arrivalTime: "2026-10-28T14:00:00.000Z",
+      reservationId: groupId === null ? 31 : 32,
+      visitId: null,
+      claim: claimOf(groupId),
+    })
+    const projection: BackendFloorProjection = {
+      businessDate: "2026-10-28",
+      serverNow: "2026-10-28T13:00:00.000Z",
+      changeSeq: "12",
+      groups: [{ id: 9, symbolNo: 27, displayCode: "G27", tableIds: [1] }],
+      tables: [{
+        tableId: 2,
+        tableCode: "A10",
+        catalogStatus: "ACTIVE",
+        isSpare: false,
+        displayState: "RESERVED",
+        arrivalPhase: "UPCOMING",
+        arrivalTime: null,
+        minutesLate: 0,
+        claim: claimOf(null),
+        groupId: null,
+        groupDisplayCode: null,
+        groupMemberTableIds: [],
+        staleFromPreviousDay: false,
+        claimOwner: "TABLE",
+        sessions: [session(1, null), session(2, 9)],
+      }] as unknown as BackendFloorTableProjection[],
+    }
+    const floor = mapFloorProjection(projection, catalog)
+    const sessions = floor.tables[0]!.sessions!
+    expect(sessions).toHaveLength(2)
+    expect(sessions[1]!.claim).toMatchObject({ groupId: null, groupDisplayCode: null })
+  })
+
   it("keeps an overdue waitlist hold occupied without mapping it to NO_SHOW", () => {
     const catalog = mapCatalog(catalogPayload, sources)
     const projection: BackendFloorProjection = {

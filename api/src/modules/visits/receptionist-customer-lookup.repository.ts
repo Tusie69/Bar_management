@@ -373,8 +373,10 @@ interface VisitHistoryRow extends RowDataPacket {
 /**
  * `GROUP_CONCAT` hai cột song song, ghép lại theo vị trí.
  *
- * Cả hai dùng cùng `ORDER BY a.table_id`, nên phần tử thứ i của hai chuỗi
- * thuộc cùng một bàn. Dòng nào lệch độ dài thì bỏ, thà thiếu một bàn còn hơn
+ * Cả hai dùng cùng `ORDER BY a.table_id` và cùng `DISTINCT` (mã bàn là duy nhất trong
+ * quán), nên phần tử thứ i của hai chuỗi thuộc cùng một bàn. REC-BUG-012 (15/12/2026):
+ * trước đây chỉ mã bàn thiếu `DISTINCT` — booking đã check-in có cả dòng HOLD lẫn USAGE
+ * trên cùng bàn nên ra "1" với "A1,A1", lệch độ dài và hiện "Chưa ghi bàn". Dòng nào lệch độ dài thì bỏ, thà thiếu một bàn còn hơn
  * gán sai mã bàn cho một lượt.
  */
 function toTables(ids: string | null, codes: string | null): LookupTableView[] {
@@ -422,7 +424,7 @@ export async function getCustomerLookupHistory(
     const [reservationRows] = await connection.execute<ReservationHistoryRow[]>(
       `SELECT r.id, r.business_date, r.expected_at,
          GROUP_CONCAT(DISTINCT a.table_id ORDER BY a.table_id) AS table_ids,
-         GROUP_CONCAT(t.code ORDER BY a.table_id) AS table_codes
+         GROUP_CONCAT(DISTINCT t.code ORDER BY a.table_id) AS table_codes
        FROM reservations AS r
        LEFT JOIN table_holds AS h ON h.venue_id = r.venue_id AND h.reservation_id = r.id
        LEFT JOIN table_allocations AS a ON a.venue_id = r.venue_id
@@ -437,7 +439,7 @@ export async function getCustomerLookupHistory(
     const [visitRows] = await connection.execute<VisitHistoryRow[]>(
       `SELECT v.id, v.business_date, v.started_at, v.ended_at, v.end_reason,
          GROUP_CONCAT(DISTINCT a.table_id ORDER BY a.table_id) AS table_ids,
-         GROUP_CONCAT(t.code ORDER BY a.table_id) AS table_codes
+         GROUP_CONCAT(DISTINCT t.code ORDER BY a.table_id) AS table_codes
        FROM visits AS v
        LEFT JOIN table_allocations AS a ON a.venue_id = v.venue_id AND a.visit_id = v.id AND a.kind = 'USAGE'
        LEFT JOIN dining_tables AS t ON t.venue_id = a.venue_id AND t.id = a.table_id

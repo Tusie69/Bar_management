@@ -832,8 +832,12 @@ export async function updateBooking(
     const tableIds = holdRows.map((row) => Number(row.table_id))
     if (scheduleChanged && allocationIds.length) {
       const allocationPlaceholders = allocationIds.map(() => '?').join(',')
+      // REC-BUG-003 (15/12/2026): sửa giờ chỉ va với CÙNG phiên của booking, như lúc gán bàn
+      // (`writeBookingAssignment`). Trước đây không truyền số phiên nên phiên 2 trên bàn chặn sửa
+      // giờ phiên 1 dù không đụng tới nó.
       const conflicts = await lockOccupancyConflicts(
         connection, actor, 'HOLD', tableIds, schedule.businessDate, allocationIds, now,
+        toSessionNo(reservation.session_no),
       )
       if (conflicts.length) {
         throw new AppError(
@@ -842,6 +846,10 @@ export async function updateBooking(
           'Bàn đang giữ đã có booking hoặc lượt sử dụng trong ngày làm việc mới.',
         )
       }
+      // Giờ hẹn mới không được trùng giờ hẹn của phiên khác trên cùng bàn (chốt 05/12/2026).
+      await assertSessionTimesDiffer(
+        connection, actor, tableIds, schedule.businessDate, schedule.expectedAtUtc, id,
+      )
       const holdId = Number(holdRows[0]?.hold_id)
       const [holdUpdate] = await connection.execute<ResultSetHeader>(
         `UPDATE table_holds
@@ -2108,6 +2116,26 @@ export async function checkInBooking(
        checked_in_by_user_id = ?, updated_by_user_id = ?, version = version + 1 WHERE id = ?`,
       [visitResult.insertId, actor.userId, actor.userId, id],
     )
+    // REC-BUG-002 (15/12/2026): check-in đổi sơ đồ bàn nên phải tăng `change_seq` và ghi nhật ký như
+    // walk-in — không thì máy Lễ tân khác không nhận tín hiệu realtime và chỉ thấy khách tới ở lần tải
+    // lại 15 giây sau. Trước đây chỉ booking có khách chờ mới tăng (dòng WAITLIST_SEATED bên dưới).
+    const checkInSequence = await nextVenueChangeSequence(connection, actor)
+    await connection.execute(
+      `INSERT INTO operation_log
+        (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,
+         auth_session_id, action, entity_type, entity_id, entity_version_before,
+         entity_version_after, changes, reason_code, is_undoable)
+       VALUES (?, ?, ?, 'USER', ?, ?, ?, 'RESERVATION_CHECKED_IN', 'reservation', ?, ?, ?, ?, 'CHECK_IN', 0)`,
+      [
+        actor.organizationId, actor.venueId, checkInSequence, actor.userId, actor.membershipId,
+        actor.authSessionId ?? null, id, reservation.version, reservation.version + 1,
+        JSON.stringify([
+          { type: 'reservation', id, versionBefore: reservation.version, versionAfter: reservation.version + 1 },
+          { type: 'visit', id: visitResult.insertId },
+          { type: 'table_allocation', tableIds: allocationRows.map((allocation) => Number(allocation.table_id)) },
+        ]),
+      ],
+    )
     const [entries] = await connection.execute<(RowDataPacket & { id: number; version: number })[]>(
       `SELECT id, version FROM waitlist_entries WHERE organization_id = ? AND venue_id = ?
        AND reservation_id = ? AND status NOT IN ('SEATED', 'DECLINED', 'CANCELLED') FOR UPDATE`,
@@ -2263,6 +2291,12 @@ export async function undoBookingCheckIn(
     const sessionNo = taken.has(current) ? firstFreeSession(taken) : current
     if (sessionNo === null)
       throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', ALL_SESSIONS_TAKEN_MESSAGE)
+    // REC-BUG-004: khách đã đổi sang bàn khác rồi mới hủy check-in thì chỗ giữ trở lại ở bàn MỚI — bàn
+    // đó có thể đã có phiên khác hẹn đúng giờ này. Hai phiên cùng giờ trên một bàn bị cấm (chốt 05/12/2026).
+    await assertSessionTimesDiffer(
+      connection, actor, restoreTableIds, dateOnly(previous.business_date),
+      new Date(reservation.expected_at), reservationId,
+    )
     if (sessionNo !== current) {
       await connection.execute(
         'UPDATE reservations SET session_no = ? WHERE organization_id = ? AND venue_id = ? AND id = ?',

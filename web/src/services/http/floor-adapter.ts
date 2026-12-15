@@ -544,21 +544,32 @@ function detachInconsistentGroup(
   table: BackendFloorTableProjection,
   groupsById: ReadonlyMap<number, BackendFloorGroup>,
 ): BackendFloorTableProjection {
-  if (table.groupId === null) return table
-  const group = groupsById.get(table.groupId)
-  if (group && group.displayCode === table.groupDisplayCode && group.tableIds.includes(table.tableId)) return table
+  // Báo cáo 15/12/2026: xét từng mã nhóm riêng — của bàn, của claim và của TỪNG phiên. Trước đây chỉ xét khi
+  // bàn mang mã nhóm lệch, nên phiên 2–5 mang mã một cụm không chứa bàn này vẫn lọt qua khi phiên 1 bình thường.
+  const consistent = (ref: GroupRef): boolean => {
+    if (ref.groupId === null) return true
+    const group = groupsById.get(ref.groupId)
+    return Boolean(group && group.tableIds.includes(table.tableId))
+  }
+  const tableGroup = table.groupId === null ? undefined : groupsById.get(table.groupId)
+  const tableOk = table.groupId === null
+    || Boolean(tableGroup && tableGroup.displayCode === table.groupDisplayCode && consistent(table))
+  const claimOk = !table.claim || consistent(table.claim)
+  const sessionsOk = (table.sessions ?? []).every((session) => !session.claim || consistent(session.claim))
+  if (tableOk && claimOk && sessionsOk) return table
   console.warn(`[floor] Nhóm của bàn ${table.tableCode} không nhất quán (nhóm #${table.groupId}); hiển thị như bàn đơn.`)
-  const strayGroupId = table.groupId
+  // Mã nhóm lệch của bàn kéo theo claim / phiên cùng mã, như trước.
+  const strayGroupId = tableOk ? null : table.groupId
+  const fix = <T extends GroupRef>(ref: T): T =>
+    (strayGroupId !== null && ref.groupId === strayGroupId) || !consistent(ref) ? withoutGroup(ref) : ref
   return {
-    ...withoutGroup(table),
-    claim: table.claim && table.claim.groupId === strayGroupId ? withoutGroup(table.claim) : table.claim,
+    ...(tableOk ? table : withoutGroup(table)),
+    claim: table.claim ? fix(table.claim) : table.claim,
     ...(table.sessions === undefined
       ? {}
       : {
           sessions: table.sessions.map((session) =>
-            session.claim && session.claim.groupId === strayGroupId
-              ? { ...session, claim: withoutGroup(session.claim) }
-              : session,
+            session.claim ? { ...session, claim: fix(session.claim) } : session,
           ),
         }),
   }

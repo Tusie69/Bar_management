@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { openFloorStream } from "./floor-stream"
+import { openFloorStream, reconnectDelay } from "./floor-stream"
 
 type Listener = (event: MessageEvent<string>) => void
 
 class FakeEventSource {
   static last: FakeEventSource | null = null
+  static created = 0
   readonly url: string
   readonly withCredentials: boolean
   closed = false
@@ -15,6 +16,7 @@ class FakeEventSource {
     this.url = url
     this.withCredentials = init?.withCredentials ?? false
     FakeEventSource.last = this
+    FakeEventSource.created += 1
   }
 
   addEventListener(type: string, listener: Listener): void {
@@ -41,6 +43,7 @@ class FakeEventSource {
 describe("floor change stream (AC09)", () => {
   beforeEach(() => {
     FakeEventSource.last = null
+    FakeEventSource.created = 0
     ;(globalThis as { EventSource?: unknown }).EventSource = FakeEventSource
   })
 
@@ -110,10 +113,86 @@ describe("floor change stream (AC09)", () => {
   })
 
   it("stops native EventSource from retrying forever after an auth or transport error", () => {
+    vi.useFakeTimers()
     openFloorStream("/api/v1", () => {})
     const source = FakeEventSource.last!
     source.emit("error", "")
     expect(source.closed).toBe(true)
+    expect(FakeEventSource.created).toBe(1)
+    vi.useRealTimers()
+  })
+
+  describe("REC-BUG-011: reconnects by itself after a network drop", () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      // Test chạy trên Node: `window` chỉ cần nhận sự kiện "online".
+      vi.stubGlobal("window", new EventTarget())
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    it("opens a new stream after a backoff and resyncs on its hello frame", () => {
+      const seen: number[] = []
+      openFloorStream("/api/v1", (event) => seen.push(event.latestSeq))
+      FakeEventSource.last!.emit("hello", JSON.stringify({ changeSeq: "4" }))
+      FakeEventSource.last!.emit("error", "")
+
+      vi.advanceTimersByTime(999)
+      expect(FakeEventSource.created).toBe(1)
+      vi.advanceTimersByTime(1)
+      expect(FakeEventSource.created).toBe(2)
+      expect(FakeEventSource.last!.closed).toBe(false)
+
+      // Không có gì đổi trong lúc rớt: không tải lại. Có đổi: tải lại đúng một lần.
+      FakeEventSource.last!.emit("hello", JSON.stringify({ changeSeq: "4" }))
+      FakeEventSource.last!.emit("floor-changed", JSON.stringify({ changeSeq: "6" }))
+      expect(seen).toEqual([4, 6])
+    })
+
+    it("waits longer after each failed attempt, capped, and starts over once a frame arrives", () => {
+      expect([0, 1, 2, 3, 4, 5, 10].map(reconnectDelay)).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000])
+
+      openFloorStream("/api/v1", () => {})
+      FakeEventSource.last!.emit("error", "")
+      vi.advanceTimersByTime(1000)
+      FakeEventSource.last!.emit("error", "")
+      vi.advanceTimersByTime(1999)
+      expect(FakeEventSource.created).toBe(2)
+      vi.advanceTimersByTime(1)
+      expect(FakeEventSource.created).toBe(3)
+
+      FakeEventSource.last!.emit("hello", JSON.stringify({ changeSeq: "1" }))
+      FakeEventSource.last!.emit("error", "")
+      vi.advanceTimersByTime(1000)
+      expect(FakeEventSource.created).toBe(4)
+    })
+
+    it("reconnects at once when the device comes back online", () => {
+      openFloorStream("/api/v1", () => {})
+      FakeEventSource.last!.emit("error", "")
+      window.dispatchEvent(new Event("online"))
+      expect(FakeEventSource.created).toBe(2)
+      vi.advanceTimersByTime(60_000)
+      expect(FakeEventSource.created).toBe(2)
+    })
+
+    it("does not reconnect after the session ended or the subscriber closed", () => {
+      openFloorStream("/api/v1", () => {}, () => {})
+      FakeEventSource.last!.emit("session-ended", JSON.stringify({ code: "SESSION_REPLACED" }))
+      FakeEventSource.last!.emit("error", "")
+      window.dispatchEvent(new Event("online"))
+      vi.advanceTimersByTime(60_000)
+      expect(FakeEventSource.created).toBe(1)
+
+      const handle = openFloorStream("/api/v1", () => {})
+      FakeEventSource.last!.emit("error", "")
+      handle.close()
+      vi.advanceTimersByTime(60_000)
+      window.dispatchEvent(new Event("online"))
+      expect(FakeEventSource.created).toBe(2)
+    })
   })
 
   it("degrades to a no-op where EventSource does not exist, leaving the 15s poll", () => {

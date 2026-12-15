@@ -91,20 +91,36 @@ async function assertVisitPermission(
   actor: AuthenticatedActor,
   permissionCode: 'visit.end' | 'visit.move' | 'visit.combine',
 ): Promise<void> {
+  // REC-BUG-009 (15/12/2026): cùng luật quyền hiệu dụng với `listPermissions` (TU-32/TU-34) —
+  // (quyền vai trò trừ quyền bị tắt riêng) ∪ quyền được bật riêng. Trước đây chỉ đọc quyền vai trò:
+  // tài khoản được bật riêng Trả / Đổi / Ghép bàn vẫn bị 403, còn tài khoản bị tắt riêng vẫn làm được.
   const [rows] = await connection.execute<RowDataPacket[]>(
     `SELECT 1
      FROM memberships AS m
      JOIN users AS u ON u.id = m.user_id
      JOIN membership_roles AS mr
        ON mr.organization_id = m.organization_id AND mr.membership_id = m.id
-     JOIN role_permissions AS rp ON rp.role_id = mr.role_id
-     JOIN permissions AS p ON p.id = rp.permission_id
+     JOIN permissions AS p ON p.code = ?
      WHERE m.organization_id = ? AND m.id = ? AND m.user_id = ?
        AND m.status = 'ACTIVE' AND u.status = 'ACTIVE'
        AND mr.revoked_at IS NULL AND (mr.venue_id IS NULL OR mr.venue_id = ?)
-       AND p.code = ?
+       AND (
+         (
+           EXISTS (SELECT 1 FROM role_permissions AS rp WHERE rp.role_id = mr.role_id AND rp.permission_id = p.id)
+           AND NOT EXISTS (
+             SELECT 1 FROM user_permission_overrides AS o
+             WHERE o.organization_id = m.organization_id AND o.user_id = m.user_id
+               AND o.permission_id = p.id AND o.is_enabled = 0
+           )
+         )
+         OR EXISTS (
+           SELECT 1 FROM user_permission_overrides AS o
+           WHERE o.organization_id = m.organization_id AND o.user_id = m.user_id
+             AND o.permission_id = p.id AND o.is_enabled = 1
+         )
+       )
      LIMIT 1`,
-    [actor.organizationId, actor.membershipId, actor.userId, actor.venueId, permissionCode],
+    [permissionCode, actor.organizationId, actor.membershipId, actor.userId, actor.venueId],
   )
   if (!rows[0]) {
     throw new AppError(

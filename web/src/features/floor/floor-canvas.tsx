@@ -2394,6 +2394,7 @@ const LiveGlyph = memo(function LiveGlyph({
       strokeWidth,
     })
     return (
+      <>
       <g
         transform={`translate(${t.x} ${t.y})`}
         role={readOnly ? "img" : "button"}
@@ -2473,7 +2474,7 @@ const LiveGlyph = memo(function LiveGlyph({
             y={-r * 0.72}
             session={otherSession}
             tableLabel={tableLabel(t.code)}
-            interactive={sessionFoldInteractive}
+            interactive={false}
             onActivate={activateOtherSession}
           />
         ) : null}
@@ -2518,6 +2519,18 @@ const LiveGlyph = memo(function LiveGlyph({
             details for the bar live in the "Khách quầy bar" panel beside the counter. */}
         {claim?.paid ? <PaidDot x={r * 0.72} y={r * 0.72} radius={4.3} /> : null}
       </g>
+      {otherSession && sessionFoldInteractive ? (
+        <SessionFoldHit
+          x={t.x + r * 0.72}
+          y={t.y - r * 0.72}
+          session={otherSession}
+          tableLabel={tableLabel(t.code)}
+          onActivate={activateOtherSession}
+        >
+          <circle r={3.6 + SESSION_FOLD_HIT_PAD} fill="transparent" />
+        </SessionFoldHit>
+      ) : null}
+      </>
     )
   }
 
@@ -2561,6 +2574,7 @@ const LiveGlyph = memo(function LiveGlyph({
         }
       : {}
   return (
+    <>
     <g
       transform={`translate(${t.x} ${t.y})`}
       role={readOnly ? "img" : "button"}
@@ -2666,7 +2680,7 @@ const LiveGlyph = memo(function LiveGlyph({
           leg={cornerGeo.sessionFold.leg}
           session={otherSession}
           tableLabel={tableLabel(t.code)}
-          interactive={sessionFoldInteractive}
+          interactive={false}
           onActivate={activateOtherSession}
         />
       ) : null}
@@ -2805,6 +2819,24 @@ const LiveGlyph = memo(function LiveGlyph({
         />
       ) : null}
     </g>
+    {otherSession && cornerGeo.sessionFold && sessionFoldInteractive ? (
+      <SessionFoldHit
+        x={t.x}
+        y={t.y}
+        session={otherSession}
+        tableLabel={tableLabel(t.code)}
+        onActivate={activateOtherSession}
+      >
+        <rect
+          x={hw - cornerGeo.sessionFold.leg - SESSION_FOLD_HIT_PAD}
+          y={-hh - SESSION_FOLD_HIT_PAD}
+          width={cornerGeo.sessionFold.leg + 2 * SESSION_FOLD_HIT_PAD}
+          height={cornerGeo.sessionFold.leg + 2 * SESSION_FOLD_HIT_PAD}
+          fill="transparent"
+        />
+      </SessionFoldHit>
+    ) : null}
+    </>
   )
 })
 
@@ -2891,6 +2923,38 @@ function SessionFold({
       >
         {session.sessionNo}
       </text>
+    </g>
+  )
+}
+
+/**
+ * REC-BUG-016 (15/12/2026): vùng chạm của góc gấp phiên khác. Nó nằm NGANG HÀNG với ô bàn chứ không lồng bên
+ * trong — ô bàn đã là một nút (`role="button"`), nút lồng trong nút làm trình đọc màn hình và axe báo lỗi
+ * nested-interactive. Hình vẽ góc gấp vẫn nằm trong ô (không nhận chạm), nên thứ tự vẽ giữ nguyên.
+ */
+function SessionFoldHit({
+  x,
+  y,
+  session,
+  tableLabel: label,
+  onActivate,
+  children,
+}: {
+  x: number
+  y: number
+  session: TableSessionView
+  tableLabel: string
+  onActivate: () => void
+  children: ReactNode
+}) {
+  return (
+    <g
+      transform={`translate(${x} ${y})`}
+      data-session-fold-hit={session.sessionNo}
+      aria-label={sessionFoldAria(session, label)}
+      {...sessionFoldEvents(true, onActivate)}
+    >
+      {children}
     </g>
   )
 }

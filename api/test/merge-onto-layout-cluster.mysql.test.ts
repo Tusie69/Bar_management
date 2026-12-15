@@ -20,7 +20,7 @@ import { checkInBooking, createAndAssignBooking, mergeBookingTables } from '../s
 import { compensateOperation, getUndoState } from '../src/modules/operations/operation.repository.js'
 import { getFloorProjection, type FloorProjection } from '../src/modules/tables/floor-projection.repository.js'
 import { createLayoutGroup } from '../src/modules/tables/table-layout-group.repository.js'
-import { mergeVisitTables } from '../src/modules/visits/visit.repository.js'
+import { mergeVisitTables, moveVisit } from '../src/modules/visits/visit.repository.js'
 import { actor, businessDate, clearFixture, initializeFixture, resetFixture, tableId } from './support/integration-fixture.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
@@ -222,5 +222,30 @@ mysqlDescribe('sự cố 14/12/2026: ghép thêm bàn cho khách đang ngồi tr
     // Cụm và các bàn đúng của nó giữ nguyên.
     expect(projection.groups.find((group) => group.id === clusterId)?.tableIds).toEqual([b3, b4])
     expect(projection.tables.find((table) => table.tableId === b3)!.groupId).toBe(clusterId)
+  })
+
+  it('REC-BUG-022: hoàn tác chuyển khách rời cụm sơ đồ dùng lại cụm sơ đồ, không lập cụm tạm thừa', async () => {
+    const { visitId } = await seatOnCluster()
+    const seatedGroups = async () => {
+      const [rows] = await databasePool.execute<(RowDataPacket & { table_id: number; group_id: number | null; origin: string | null })[]>(
+        `SELECT a.table_id, a.group_id, g.origin FROM table_allocations a
+         LEFT JOIN table_groups g ON g.id = a.group_id
+         WHERE a.visit_id = ? AND a.kind = 'USAGE' AND a.released_at IS NULL ORDER BY a.table_id`,
+        [visitId],
+      )
+      return rows.map((row) => [Number(row.table_id), Number(row.group_id), row.origin])
+    }
+    const before = await seatedGroups()
+    expect(before.map((row) => row[2])).toEqual(['LAYOUT', 'LAYOUT'])
+
+    await moveVisit(deviceActor, { visitId, expectedVersion: await visitVersion(visitId), tableIds: [tableId] })
+    await compensateOperation(deviceActor, (await getUndoState(deviceActor)).undo!.operationId, 'undo')
+
+    expect(await seatedGroups()).toEqual(before)
+    const [claims] = await databasePool.execute<RowDataPacket[]>(
+      "SELECT id FROM table_groups WHERE venue_id = ? AND origin = 'CLAIM' AND dissolved_at IS NULL",
+      [actor.venueId],
+    )
+    expect(claims).toHaveLength(0)
   })
 })

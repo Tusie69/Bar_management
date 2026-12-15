@@ -29,6 +29,9 @@ import {
   type GuestCountValues,
 } from '../reception/guest-count.repository.js'
 import { layoutGroupOnDate } from '../tables/layout-day.js'
+import { getVenueShift } from '../venues/venue-shift.js'
+import { applicationNow } from '../../time/application-clock.js'
+import { businessDateAt } from './business-date.js'
 import { isSessionNo, type SessionNo } from '../tables/table-occupancy.js'
 
 
@@ -617,8 +620,18 @@ async function loadLayout(connection: PoolConnection, actor: AuthenticatedActor,
 /**
  * Fix 13/12/2026: cụm `CLAIM` đang mở trong ngày nghiệp vụ, cùng điều kiện sơ đồ dùng để vẽ
  * (chỗ giữ HOLD của đúng ngày, lượt ngồi USAGE còn mở từ ngày đó trở về trước).
+ *
+ * REC-BUG-007 (15/12/2026): lượt ngồi còn mở chỉ mang sang ngày đang chạy hoặc ngày đã qua, đúng luật của
+ * `lockOccupancyConflicts` và sơ đồ ngày tương lai. Trước đây xuất text cho NGÀY MAI vẫn kéo cụm ghép đang
+ * ngồi tối nay (vd. C1+C2) vào bảng ngày mai.
  */
-async function loadClaimGroups(connection: PoolConnection, actor: AuthenticatedActor, businessDate: string) {
+async function loadClaimGroups(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  businessDate: string,
+  now: Date = applicationNow(),
+) {
+  const currentBusinessDate = businessDateAt(now, await getVenueShift(actor, connection))
   const [rows] = await connection.execute<ClaimGroupRow[]>(
     `SELECT DISTINCT dt.code, g.id AS group_id
      FROM table_allocations AS a
@@ -627,8 +640,9 @@ async function loadClaimGroups(connection: PoolConnection, actor: AuthenticatedA
      JOIN dining_tables AS dt ON dt.organization_id = a.organization_id AND dt.venue_id = a.venue_id
        AND dt.id = a.table_id
      WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
-       AND ((a.kind = 'HOLD' AND a.business_date = ?) OR (a.kind = 'USAGE' AND a.business_date <= ?))`,
-    [actor.organizationId, actor.venueId, businessDate, businessDate],
+       AND ((a.kind = 'HOLD' AND a.business_date = ?)
+         OR (a.kind = 'USAGE' AND a.business_date <= ? AND (? <= ? OR a.business_date = ?)))`,
+    [actor.organizationId, actor.venueId, businessDate, businessDate, businessDate, currentBusinessDate, businessDate],
   )
   return rows
 }
@@ -862,7 +876,11 @@ export async function getDailyBookingTextInput(
     const guestCount = await getReceptionGuestCount(actor, businessDate, connection)
     const zoneSettings = await loadZoneSettings(connection, actor)
     const bookings = normalizeBookings(rows, keys)
-    const phoneBookingIds = bookings.filter((item) => item.phoneNumber).map((item) => item.id)
+    // REC-BUG-008 (15/12/2026): chỉ ghi dấu vết cho SĐT thật sự in ra text — `formatDailyBookingText` chỉ in
+    // booking BOOKED / CHECKED_IN; booking đã huỷ hay no-show có SĐT nhưng không ra text, không được ghi là đã xuất.
+    const phoneBookingIds = bookings
+      .filter((item) => item.phoneNumber && (item.status === 'BOOKED' || item.status === 'CHECKED_IN'))
+      .map((item) => item.id)
     if (phoneBookingIds.length) {
       // Xuất text có SĐT là mở số hàng loạt nên phải để lại dấu vết như `phone:reveal`.
       // Mỗi booking một dòng, cùng dạng với `CUSTOMER_PHONE_REVEAL`, để tra theo booking vẫn thấy.

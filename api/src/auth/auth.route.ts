@@ -44,6 +44,14 @@ function assertLoginAllowed(key: string): void {
   }
 }
 
+/**
+ * Chỉ dùng trong test: bộ đếm nằm trong RAM của tiến trình nên dồn qua các test cùng file. REC-BUG-018 tính
+ * cả lần sai cổng, nên test quét ma trận cấp × cổng phải xoá bộ đếm trước mỗi test.
+ */
+export function clearLoginAttemptsForTests(): void {
+  attempts.clear()
+}
+
 function recordFailure(key: string): void {
   const current = attempts.get(key)
   const now = Date.now()
@@ -119,7 +127,11 @@ authRouter.post('/login', async (request, response) => {
       expiresAt: result.expiresAt,
     })
   } catch (error) {
-    if (error instanceof AppError && error.code === 'INVALID_CREDENTIALS') recordFailure(key)
+    // REC-BUG-018 (15/12/2026): sai cổng (403) cũng tính một lần thử. 403 chỉ trả khi mật khẩu ĐÚNG, nên không
+    // tính thì kẻ đã đoán đúng mật khẩu thử tiếp các cổng không giới hạn để dò tài khoản thuộc vai trò nào.
+    if (error instanceof AppError && (error.code === 'INVALID_CREDENTIALS' || error.code === 'PORTAL_ACCESS_DENIED')) {
+      recordFailure(key)
+    }
     throw error
   }
 })
