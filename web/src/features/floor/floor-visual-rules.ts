@@ -1401,6 +1401,16 @@ export function sessionFoldLeg(w: number, h: number, large = LARGE_CELLS): numbe
   return Math.min(SESSION_FOLD_LEG, Number((Math.min(w, h) * 0.36).toFixed(1)))
 }
 
+/**
+ * Độ dày viền ô bàn (16/12/2026). Ô bàn to của MID9 / Blank (`LARGE_CELLS`) viền 2–3 trông nặng,
+ * các ô sát nhau dính thành khối: viền 1.25, bàn ghép 2 (vẫn dày hơn bàn đơn để nhận ra).
+ * Sơ đồ ô nhỏ (cơ sở 1) giữ 2 / 3.
+ */
+export function cellStrokeWidth(isGroup: boolean, large = LARGE_CELLS): number {
+  if (large) return isGroup ? 2 : 1.25
+  return isGroup ? 3 : 2
+}
+
 /** Góc gấp trên ô lớn (`LARGE_CELLS`). */
 export const LARGE_SESSION_FOLD_LEG = 13
 /** Bán kính huy hiệu/icon góc, MỘT cỡ cho mọi ô của MID9/Blank (15/12/2026: 1,7 rồi 1,4 lần đều quá to). */

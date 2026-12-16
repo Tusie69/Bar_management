@@ -79,6 +79,7 @@ import {
   guestBadgeWidth,
   isPhoneLikeGuestName,
   LARGE_CELL_MIN_WIDTH,
+  cellStrokeWidth,
   type RectBox,
   MIN_TABLE_HIT_PX,
   resolveBadgeTextColor,
@@ -2410,7 +2411,7 @@ const LiveGlyph = memo(function LiveGlyph({
       : cellPhoneDigits(claim.phoneLast3)
 
   const stroke = cellTone ? cellTone.color : state === "free" || isSpare ? "var(--table-line)" : meta.color
-  const strokeWidth = isGroup ? 3 : 2
+  const strokeWidth = cellStrokeWidth(isGroup)
   const hasActiveClaim = !!claim && state !== "free" && state !== "spare" && state !== "oos"
   const showCountBadgeOnCell = hasActiveClaim && isAnchor
 
@@ -3166,7 +3167,7 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
       : blocked
         ? "var(--st-reserved)"
         : "var(--table-line)"
-  const strokeWidth = isGroup ? 3 : 2
+  const strokeWidth = cellStrokeWidth(isGroup)
   const fill = selected
     ? "var(--st-reserved-tint)"
     : ok
