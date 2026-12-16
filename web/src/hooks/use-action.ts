@@ -3,7 +3,8 @@
  * - success toast that is honest about the mock ("bản mô phỏng"),
  *   with an inline Undo when the operation is undoable;
  * - OVERRIDE_REQUIRED -> asks for a reason, then retries once;
- * - 409 conflicts -> conflict dialog naming who changed what;
+ * - data changed on another device -> conflict dialog naming who changed what;
+ * - a rule the server refused (cross-zone merge…) -> short error toast (`error-presentation.ts`);
  * - everything else -> error toast.
  */
 import { useQueryClient } from "@tanstack/react-query"
@@ -12,6 +13,7 @@ import { toast } from "sonner"
 import type { MutationResult } from "@/domain/models"
 import { api, isApiError } from "@/services"
 import { useUi } from "@/state/ui"
+import { errorPresentation } from "./error-presentation"
 
 /**
  * Codes where the server refused the write until an operator takes
@@ -38,21 +40,12 @@ export interface ActionConfirmations {
   swapWarningsConfirmed?: boolean
 }
 
-const CONFLICT_TITLE: Record<string, string> = {
-  TABLE_CONFLICT: "Bàn không còn trống",
-  VERSION_CONFLICT: "Dữ liệu vừa thay đổi",
-  // Ba mã dưới đây là luật ghép bàn từ chối, không phải dữ liệu đổi trên máy
-  // khác. Gọi đúng tên để lễ tân biết tải lại trang cũng không giúp được gì.
-  TABLE_GROUP_MULTIPLE_CLAIMS: "Không ghép được hai booking",
-  TABLE_GROUP_MIXED_STATE: "Không ghép bàn trống với bàn đang có khách",
-  TABLE_ALREADY_GROUPED: "Bàn đã thuộc cụm khác",
-  ENTRY_ALREADY_CLAIMED: "Người khác đang liên hệ",
-  NO_SYMBOL_AVAILABLE: "Hết ký hiệu ghép bàn",
-  // Backend trả mã này, mock trả `NO_SYMBOL_AVAILABLE`. Thiếu dòng dưới đây
-  // thì lỗi từ máy chủ rơi vào nhánh mặc định và hiện "Dữ liệu vừa thay đổi" —
-  // một câu sai: không có dữ liệu nào vừa đổi, và tải lại trang không giúp gì.
-  GROUP_SYMBOL_UNAVAILABLE: "Hết ký hiệu ghép bàn",
-  UNDO_CONFLICT_MODIFIED: "Không thể hoàn tác",
+function ruleDescription(code: string, message: string | undefined): string | undefined {
+  if (code === "PERMISSION_DENIED") return "Quyền do máy chủ kiểm tra (RBAC)."
+  if (code === "GROUP_SYMBOL_UNAVAILABLE" || code === "NO_SYMBOL_AVAILABLE") {
+    return "Ký hiệu được trả lại khi một nhóm tan. Tách một nhóm đã xong, hoặc tăng “Số ký hiệu ghép bàn trong ca” ở Cài đặt."
+  }
+  return message
 }
 
 export const MOCK_NOTE = "Bản mô phỏng: chỉ cập nhật dữ liệu trên máy này, chưa gửi máy chủ."
@@ -60,9 +53,10 @@ export const MOCK_NOTE = "Bản mô phỏng: chỉ cập nhật dữ liệu trê
 export function reportError(e: unknown) {
   const ui = useUi.getState()
   if (isApiError(e)) {
-    if (e.status === 409 || CONFLICT_TITLE[e.code]) {
+    const shown = errorPresentation(e.code, e.status)
+    if (shown.kind === "dialog") {
       ui.showConflict({
-        title: CONFLICT_TITLE[e.code] ?? "Dữ liệu vừa thay đổi",
+        title: shown.title,
         message: e.message,
         by: typeof e.details.by === "string" ? e.details.by : undefined,
         hint:
@@ -70,15 +64,12 @@ export function reportError(e: unknown) {
             ? "Thao tác gốc vẫn giữ nguyên. Kiểm tra lại trên sơ đồ rồi xử lý thủ công nếu cần. Liên hệ đã gửi cho khách (gọi, Zalo) không hoàn tác được."
             : e.code === "TABLE_CONFLICT"
               ? "Chọn bàn khác, nhận trước xếp sau, hoặc thêm khách vào danh sách chờ."
-              : e.code === "GROUP_SYMBOL_UNAVAILABLE" || e.code === "NO_SYMBOL_AVAILABLE"
-                ? "Ký hiệu được trả lại khi một nhóm tan. Tách một nhóm đã xong, hoặc tăng “Số ký hiệu ghép bàn trong ca” ở Cài đặt."
-                : undefined,
+              : undefined,
       })
       return
     }
-    toast.error(e.message, {
-      description: e.code === "PERMISSION_DENIED" ? "Quyền do máy chủ kiểm tra (RBAC)." : undefined,
-    })
+    // Luật từ chối: một thông báo ngắn. Có tiêu đề riêng thì tiêu đề trên, câu chi tiết dưới.
+    toast.error(shown.title ?? e.message, { description: ruleDescription(e.code, shown.title ? e.message : undefined) })
     return
   }
   toast.error("Có lỗi không mong muốn", { description: e instanceof Error ? e.message : String(e) })
