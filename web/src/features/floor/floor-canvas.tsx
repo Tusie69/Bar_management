@@ -102,6 +102,7 @@ import { DROP_VOCAB, type DropPreview, type DropTone } from "./drop-preview"
 import { DOUBLE_TAP_MS, resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
 import { CancelZoneOverlay } from "./cancel-drop-zone"
+import { tablesAlongSegment } from "./sweep-select"
 
 export type CanvasMode = "live" | "availability"
 
@@ -203,6 +204,12 @@ type InteractiveProps = BaseProps & {
   pendingIds?: number[]
   /** 13/12/2026: Sửa cụm — bàn của cụm đang bị bỏ chọn, sẽ tách ra khi lưu. */
   removedIds?: number[]
+  /**
+   * 16/12/2026 — chế độ Ghép bàn: chạm vào bàn rồi rê ngón tay qua các bàn khác. Có prop này thì
+   * chạm-rồi-di trên một bàn là rê chọn (không di sơ đồ, không kéo bàn); chạm không di vẫn là chạm.
+   * `sweptIds`: bàn đã đi qua theo thứ tự, bàn đầu tiên trước. `"end"` khi nhấc tay / huỷ.
+   */
+  onTableSweep?: (sweptIds: number[], phase: "move" | "end") => void
 }
 
 export interface TableDragHandlers {
@@ -425,6 +432,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const onOpenWaitlist = isReadOnly ? undefined : props.onOpenWaitlist
   const planOverlay = isReadOnly ? undefined : props.planOverlay
   const tableDrag = isReadOnly ? undefined : props.tableDrag
+  const onTableSweep = isReadOnly ? undefined : props.onTableSweep
   const allowWaitlist = !isReadOnly && Boolean(onOpenWaitlist)
   const allowPlanOverlay = !isReadOnly && Boolean(planOverlay)
 
@@ -488,6 +496,15 @@ export function FloorCanvas(props: FloorCanvasProps) {
     pinchMid?: { x: number; y: number }
   } | null>(null)
   const suppressNextClick = useRef(false)
+  /** 16/12/2026: rê chọn bàn ở chế độ Ghép (`onTableSweep`). `active` khi đã di quá 6px. */
+  const sweep = useRef<{
+    pointerId: number
+    last: { x: number; y: number }
+    ids: number[]
+    active: boolean
+    /** Số bàn đã báo qua `onTableSweep`. */
+    reported: number
+  } | null>(null)
   /** Nhấn giữ đang chờ đủ thời gian để thành kéo bàn. */
   const dragHold = useRef<{ pointerId: number; fromId: number; timer: number } | null>(null)
   /** Đang kéo một bàn: thả lên `overId` thì Đổi bàn. */
@@ -818,6 +835,25 @@ export function FloorCanvas(props: FloorCanvasProps) {
     return findNearestTableInHitArea(tables, svgX, svgY, minHitSvg, focusZone)?.id ?? null
   }
 
+  /** Điểm trên sơ đồ (toạ độ của `tables`) dưới ngón tay. */
+  const planPointAtClient = (clientX: number, clientY: number) => {
+    const rect = svgRef.current?.getBoundingClientRect()
+    if (!rect || view.k <= 0) return null
+    return { x: (clientX - rect.left - view.x) / view.k, y: (clientY - rect.top - view.y) / view.k }
+  }
+
+  const sweepableTables = () => (pickable ? tables.filter((t) => pickable.has(t.id)) : tables)
+
+  /** Kết thúc lượt rê chọn: báo `"end"` nếu đã rê thật, nhả tay không tính là chạm. */
+  const endSweep = (pointerId?: number) => {
+    const sw = sweep.current
+    if (!sw || (pointerId !== undefined && sw.pointerId !== pointerId)) return
+    sweep.current = null
+    if (!sw.active) return
+    suppressNextClick.current = true
+    onTableSweep?.(sw.ids, "end")
+  }
+
   /** Toạ độ trong khung cuộn của canvas, cho nhãn kéo (absolute) bám đúng ngón tay. */
   const overlayPoint = (clientX: number, clientY: number) => {
     const el = wrapRef.current
@@ -904,9 +940,16 @@ export function FloorCanvas(props: FloorCanvasProps) {
     const pts = [...pointers.current.values()]
     if (pts.length === 1) {
       gesture.current = { startX: pt.x, startY: pt.y, view, dragging: false }
-      armTableDrag(e.pointerId, e.clientX, e.clientY)
+      const startId = onTableSweep ? tableAtClient(e.clientX, e.clientY) : null
+      const startAt = startId === null ? null : planPointAtClient(e.clientX, e.clientY)
+      if (startId !== null && startAt && (!pickable || pickable.has(startId))) {
+        sweep.current = { pointerId: e.pointerId, last: startAt, ids: [startId], active: false, reported: 0 }
+      } else {
+        armTableDrag(e.pointerId, e.clientX, e.clientY)
+      }
     } else if (pts.length === 2) {
-      // Ngón thứ hai: là chụm/zoom, không kéo bàn nữa.
+      // Ngón thứ hai: là chụm/zoom, không kéo bàn hay rê chọn nữa.
+      endSweep()
       endTableDrag()
       for (const [id, entry] of pointers.current) {
         entry.dragged = true
@@ -976,6 +1019,26 @@ export function FloorCanvas(props: FloorCanvasProps) {
       setDragUi({ fromId: drag.fromId, overId: drag.overId, overCancel, ...overlayPoint(e.clientX, e.clientY) })
       return
     }
+    const sw = sweep.current
+    if (sw && sw.pointerId === e.pointerId) {
+      const at = local(e)
+      if (!sw.active) {
+        if (Math.hypot(at.x - entry.startX, at.y - entry.startY) <= 6) return
+        sw.active = true
+        entry.dragged = true
+        capturePointer(e.pointerId)
+      }
+      const to = planPointAtClient(e.clientX, e.clientY)
+      if (!to) return
+      for (const id of tablesAlongSegment(sweepableTables(), sw.last, to)) if (!sw.ids.includes(id)) sw.ids.push(id)
+      sw.last = to
+      // Báo khi vừa bắt đầu rê (bàn đầu tiên) và mỗi khi đi qua thêm bàn mới.
+      if (sw.ids.length !== sw.reported) {
+        sw.reported = sw.ids.length
+        onTableSweep?.([...sw.ids], "move")
+      }
+      return
+    }
     const pt = local(e)
     entry.x = pt.x
     entry.y = pt.y
@@ -1025,6 +1088,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   useEffect(() => {
     releaseElsewhere.current = (pointerId) => {
       if (!pointers.current.has(pointerId)) return
+      endSweep(pointerId)
       if (dragActive.current?.pointerId === pointerId || dragHold.current?.pointerId === pointerId) endTableDrag()
       removePointer(pointerId, false)
     }
@@ -1059,16 +1123,19 @@ export function FloorCanvas(props: FloorCanvasProps) {
     } else if (dragHold.current?.pointerId === e.pointerId) {
       cancelDragHold()
     }
+    endSweep(e.pointerId)
     removePointer(e.pointerId, true, e)
   }
 
   const onPointerCancelCapture = (e: React.PointerEvent) => {
+    endSweep(e.pointerId)
     endTableDrag()
     removePointer(e.pointerId, false)
   }
 
   const onLostPointerCapture = (e: React.PointerEvent) => {
     if (e.target !== e.currentTarget) return
+    endSweep(e.pointerId)
     endTableDrag()
     removePointer(e.pointerId, false)
   }

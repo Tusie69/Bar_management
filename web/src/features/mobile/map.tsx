@@ -45,6 +45,7 @@ import {
   removedFromEditGroup,
 } from "../floor/layout-merge"
 import { GuestCountCard, GuestCountStepButton } from "../floor/guest-count-card"
+import { useLayoutSweep } from "../floor/use-layout-sweep"
 import { useGuestCountStep } from "../floor/use-guest-count-step"
 import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
@@ -211,6 +212,8 @@ export function MapScreen({
     [m.model.floor?.groups, editGroupId, layoutIds],
   )
   const pendingCheckInIds = useUi((s) => s.pendingCheckInTables)
+  // 16/12/2026: chế độ Ghép bàn — chạm vào bàn rồi rê để chọn/bỏ nhiều bàn một lượt.
+  const onTableSweep = useLayoutSweep(m.model, layoutPick)
 
   const onPickTap = (id: number) => {
     if (!pick) return
@@ -484,6 +487,7 @@ export function MapScreen({
               flashIds={flashIds}
               pendingIds={pendingCheckInIds}
               removedIds={removedFromGroup}
+              onTableSweep={onTableSweep}
               pickable={layoutPick ? null : d.bookingDraft ? d.pickable : draft ? null : pickable}
               zoneFocus={receptionist ? (draftZone ?? "ALL") : zone}
               preserveWidthFit={!!draft}
