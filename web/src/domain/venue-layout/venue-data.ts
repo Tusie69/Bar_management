@@ -54,6 +54,13 @@ export const VENUE_META: Record<number, VenueMeta> = {
     bookingWindow: { start: "17:00", end: "23:30" }, businessDayStartLocal: "17:00", guestCountSplit: "21:30" },
 }
 
+/**
+ * Cột `pos_x`, `pos_y`, `width`, `height` của `dining_tables` là SMALLINT: toạ độ lẻ (128.5) bị
+ * MySQL làm tròn khi ghi, nên file nạp không khớp database và test provisioning chặn deploy
+ * (16/12/2026). Làm tròn ngay khi xuất; lệch tối đa 0,5 đơn vị sơ đồ, mắt không thấy.
+ */
+const dbInt = (n: number): number => Math.round(n)
+
 export function buildVenueData(layout: VenueLayout, meta: VenueMeta): VenueData {
   return {
     organization: { id: meta.organizationId, code: meta.code, name: meta.name },
@@ -73,10 +80,10 @@ export function buildVenueData(layout: VenueLayout, meta: VenueMeta): VenueData 
           kind: "TABLE" as const,
           capacity: t.capacity,
           seqNo: null,
-          posX: t.x,
-          posY: t.y,
-          width: t.w,
-          height: t.h,
+          posX: dbInt(t.x),
+          posY: dbInt(t.y),
+          width: dbInt(t.w),
+          height: dbInt(t.h),
         })),
       ...[...layout.barSeats]
         .sort((a, b) => a.no - b.no)
@@ -87,10 +94,10 @@ export function buildVenueData(layout: VenueLayout, meta: VenueMeta): VenueData 
           kind: "BAR_SEAT" as const,
           capacity: 1,
           seqNo: s.no,
-          posX: s.x,
-          posY: s.y,
-          width: layout.barSeatStrip?.w ?? BAR_SEAT_SIZE,
-          height: layout.barSeatStrip?.h ?? BAR_SEAT_SIZE,
+          posX: dbInt(s.x),
+          posY: dbInt(s.y),
+          width: dbInt(layout.barSeatStrip?.w ?? BAR_SEAT_SIZE),
+          height: dbInt(layout.barSeatStrip?.h ?? BAR_SEAT_SIZE),
         })),
     ],
   }
