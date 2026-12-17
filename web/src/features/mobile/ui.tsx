@@ -40,7 +40,7 @@ export function UndoRedoButtons({ glass, square, compact }: { glass?: boolean; s
     "gm-press grid shrink-0 place-items-center text-tx-1 disabled:pointer-events-none disabled:text-[var(--text-muted)] disabled:opacity-40",
     compact ? "size-[34px]" : "size-11",
     square
-      ? "rounded-xl border border-border bg-surface-1 shadow-[var(--shadow-xs)] enabled:hover:border-border-strong enabled:hover:bg-surface-2"
+      ? "gm-glass-chrome rounded-xl enabled:hover:bg-surface-1"
       : "rounded-full",
     !square &&
       (glass

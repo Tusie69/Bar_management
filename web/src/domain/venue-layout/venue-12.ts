@@ -29,13 +29,13 @@ const S_TOP_Y = 116
 /** Khu N dừng ở 657 để khung nhóm của N3 không chạm nút hoàn tác trên máy thấp. */
 const N_TOP_Y = 586
 
-export const venue12 = gridVenue({
+const venue12Base = gridVenue({
   venueId: 12,
   zones: [
     { code: "VIP", name: "VIP" },
     { code: "B", name: "Khu B" },
-    // Mép phải: máy thấp (375 x 667) thì nút đếm khách đè lên mép trái trên của cột.
-    { code: "S", name: "Khu S", labelSide: "right" },
+    // 17/12/2026: đếm khách đã vào dock phải → nhãn "Khu S" canh trái, thẳng dọc với "Bàn Đứng".
+    { code: "S", name: "Khu S" },
     { code: "A", name: "Khu A" },
     { code: "DUNG", name: "Bàn Đứng" },
     { code: "N", name: "Khu N" },
@@ -67,3 +67,10 @@ export const venue12 = gridVenue({
   // Dưới cùng, giữa hai cột.
   waitlistAt: { x: (LEFT_X + RIGHT_X) / 2, y: 682 },
 })
+
+/** 17/12/2026: Blank thả bàn vào khối Bếp mở để huỷ (không dùng thùng rác). */
+export const venue12: typeof venue12Base = {
+  ...venue12Base,
+  cancelZoneRect: { x: RIGHT_X - TABLE_W / 2, y: 195, width: TABLE_W, height: 264 },
+  receptionToolsInDock: true,
+}

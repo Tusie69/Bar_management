@@ -16,6 +16,7 @@
 import { EVENT_GUEST_EMOJI, EVENT_GUEST_LABEL, EventStickerIcon } from "./event-sticker"
 import { barGuestListPixelScale, planUiScale } from "./phone-plan-fit"
 import { Maximize2, Users } from "lucide-react"
+import { CancelDropBox } from "./cancel-drop-zone"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react"
 import { STATE_META } from "@/components/status-meta"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -115,6 +116,9 @@ export interface BarGuestListProps {
    * xem `trash-placement.ts`), nhưng vẫn phải để pointermove/pointerup đi tiếp tới sơ đồ.
    */
   dragging?: boolean
+  /** 17/12/2026: 21GAM thả bàn vào khung này để huỷ / trả bàn (`cancelOnBarGuestList`). */
+  dropZone?: "off" | "idle" | "armed" | "blocked"
+  dropZoneHint?: string | null
 }
 
 /**
@@ -322,6 +326,8 @@ export function BarGuestList({
   className,
   "data-testid": testId = "bar-guest-list",
   dragging = false,
+  dropZone = "off",
+  dropZoneHint = null,
 }: BarGuestListProps): ReactElement | null {
   const rows = useMemo(() => {
     if (directRows) {
@@ -406,7 +412,7 @@ export function BarGuestList({
     }
   }, [])
 
-  if (rows.length === 0 && emptyState === "hidden") {
+  if (rows.length === 0 && emptyState === "hidden" && (dropZone === "off" || as !== "overlay")) {
     return null
   }
 
@@ -470,7 +476,7 @@ export function BarGuestList({
       data-testid={testId}
       style={containerStyle}
       className={cn(
-        "pointer-events-auto relative flex flex-col overflow-hidden rounded-lg border border-border bg-surface-1/95 text-card-foreground shadow-xs select-none",
+        "pointer-events-auto relative flex flex-col overflow-hidden rounded-xl border border-border/80 bg-surface-1 text-card-foreground shadow-[var(--shadow-sm)] select-none",
         className,
       )}
       onPointerDown={(e) => e.stopPropagation()}
@@ -589,20 +595,27 @@ export function BarGuestList({
         data-testid={`${testId}-overlay`}
         // Thùng rác lúc kéo bàn né khung này (`trash-placement.ts`).
         data-plan-obstacle=""
-        className="pointer-events-none absolute z-[1] overflow-hidden"
+        data-cancel-zone={dropZone === "off" ? undefined : dropZone}
+        className={cn("pointer-events-none absolute z-[1] overflow-hidden", dropZone !== "off" && "rounded-xl")}
         style={{
           left: `${cam.x + x * cam.k}px`,
           top: `${cam.y + effectiveY * cam.k}px`,
           width: `${width * cam.k}px`,
-          height: `${effectiveHeight * cam.k}px`,
+          // 17/12/2026: đang kéo bàn thì khung giãn hết chiều cao vùng quầy (xuống ngang ghế 1).
+          height: `${(dropZone !== "off" ? Math.max(effectiveHeight, height) : effectiveHeight) * cam.k}px`,
           transition: overlayTransition,
         }}
       >
         {/* Ngoài SVG nên phải tự nhân thêm k của sơ đồ (việc SVG cha làm ở chế độ "svg"). Cộng với
             scale(1 / scale) của khung bên trong, danh sách hiện đúng cỡ uiScale như trước. */}
-        <div style={{ transform: `scale(${cam.k})`, transformOrigin: "top left", transition: overlayContentTransition }}>
+        <div
+          className={cn("transition-opacity duration-150", dropZone !== "off" && "opacity-25")}
+          style={{ transform: `scale(${cam.k})`, transformOrigin: "top left", transition: overlayContentTransition }}
+          aria-hidden={dropZone !== "off" ? true : undefined}
+        >
           {content}
         </div>
+        {dropZone !== "off" ? <CancelDropBox state={dropZone} hint={dropZoneHint} /> : null}
       </div>
     )
   }

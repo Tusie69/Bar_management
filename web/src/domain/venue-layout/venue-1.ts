@@ -84,8 +84,9 @@ const C = (code: string, x: number, y: number): TableSpec => ({
   x,
   y,
   // 05/12/2026 (a Hưng): phóng to ~20% (40 x 32 -> 48 x 38), migration 0055.
-  w: 48,
-  h: 38,
+  // 17/12/2026 (Hưng): giãn Khu C sang chỗ trống bên trái, ô 58 x 40, vẫn hình chữ L nằm ngang.
+  w: 58,
+  h: 40,
   capacity: 4,
   isSpare: false,
   seating: "none",
@@ -104,23 +105,24 @@ export const TABLES: TableSpec[] = [
   A("A0", 627, true),
   { code: "A10", zone: "A", x: 111, y: 627, w: 54, h: 34, capacity: 4, isSpare: true, seating: "none" },
 
+  // 17/12/2026 (Design System): cột B3/B4 +18, cột B21–B12 +10 để chia đều khoảng trống Khu B.
   // Khu B: left cluster (B7, B8, B6, B5) and right cluster (B3, B4, B21, B22, B11, B12)
   B("B7", 66, 144),
   B("B8", 37, 191, true),
   B("B6", 96, 191),
   B("B5", 66, 238),
-  B("B3", 163, 144),
-  B("B4", 163, 200),
-  B("B21", 257, 127),
-  B("B22", 257, 174),
-  B("B11", 257, 223),
-  B("B12", 257, 270),
+  B("B3", 181, 144),
+  B("B4", 181, 200),
+  B("B21", 267, 127),
+  B("B22", 267, 174),
+  B("B11", 267, 223),
+  B("B12", 267, 270),
 
   // Khu C (C4, C5 normal per HU-32)
-  C("C4", 168, 27),
-  C("C5", 168, 71),
-  C("C1", 220, 27),
-  C("C2", 272, 27),
+  C("C4", 131, 28),
+  C("C5", 131, 74),
+  C("C1", 201, 28),
+  C("C2", 271, 28),
 ]
 
 /**
@@ -163,8 +165,9 @@ export const ZONES: ZoneSpec[] = [
   {
     code: "C",
     name: "Khu C",
-    rects: [[144, 8, 152, 82]],
-    label: { x: 200, y: 95 },
+    rects: [[102, 8, 198, 86]],
+    // 17/12/2026: nhãn nhích lên ~15 (2–3 mm), nằm dưới C1 bên phải C5.
+    label: { x: 178, y: 80 },
     // Khu C nhận đặt bàn từ migration 0019; HTTP vẫn dùng cờ do server trả về.
     isBookable: true,
     isWaitingArea: false,
@@ -276,4 +279,5 @@ export const venue1: VenueLayout = {
   // Dải quầy bar (170, 340, 26 x 334) — vật cản cho nhãn tên khách.
   barObstacle: { x: 170, y: 340, width: 26, height: 334 },
   barGuestListBounds: BAR_GUEST_LIST_BOUNDS,
+  cancelOnBarGuestList: true,
 }

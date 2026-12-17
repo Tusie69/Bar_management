@@ -634,7 +634,7 @@ describe("15/12/2026 — toạ độ bàn của MID9, Blank theo file sơ đồ"
     // Thẳng cột với Bếp mở (x 203, rộng 116).
     expect(b1.x - b1.w / 2).toBe(203)
     expect(b1.x + b1.w / 2).toBe(203 + 116)
-    expect(layoutTableGeometry("BAR09", getVenueLayout(11))).toMatchObject({ w: 132, h: 30 })
+    expect(layoutTableGeometry("BAR09", getVenueLayout(11))).toMatchObject({ w: 120, h: 41 })
     expect(layoutTableGeometry("KHONG_CO", blank)).toBeNull()
     expect(layoutTableGeometry("A1", getVenueLayout(1))).toBeNull()
   })

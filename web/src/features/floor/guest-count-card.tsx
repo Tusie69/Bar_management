@@ -1,5 +1,5 @@
 import { Check, ChevronUp, Minus, Pencil, Plus, Users, X } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -279,6 +279,7 @@ export function GuestCountCard({
   defaultExpanded = false,
   className,
   step,
+  popover = false,
 }: {
   businessDate: BusinessDate
   onOpen?: () => void
@@ -287,6 +288,11 @@ export function GuestCountCard({
   className?: string
   /** Bộ đếm + − dùng chung với `GuestCountStepButton` đặt ngoài thẻ. Có thì thẻ không vẽ nút. */
   step?: GuestCountStep
+  /**
+   * 17/12/2026 (dock phải): nút hình người giữ nguyên chỗ, bảng đếm khách bật ra bên trái nút.
+   * Nhấn giữ → mở, thả tay → thu vào nút; chạm một lần → mở / chạm lần nữa → thu.
+   */
+  popover?: boolean
 }): ReactElement {
   const query = useReceptionGuestCount(businessDate)
   const canEdit = useCan("reservation.update")
@@ -354,47 +360,8 @@ export function GuestCountCard({
     return () => document.removeEventListener("pointerdown", onPointerDown, true)
   }, [expanded])
 
-  if (!expanded) {
-    return (
-      <div data-testid="guest-count-card" className={cn("flex items-center gap-1.5", className)}>
-        <button
-          ref={toggleRef}
-          type="button"
-          onClick={() => {
-            setExpanded(true)
-            window.requestAnimationFrame(() => collapseRef.current?.focus({ preventScroll: true }))
-          }}
-          aria-expanded={false}
-          aria-label={`Đếm khách, ${guestCountTotal(count)} đã tới. Chạm để mở rộng`}
-          data-testid="guest-count-toggle"
-          className={cn(
-            shell,
-            // 13/12/2026: thu gọn chỉ còn icon + số khách đã tới; chữ nằm trong aria-label.
-            "gm-press inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 px-2.5 py-1 text-sm text-tx-strong",
-            "animate-in duration-150 fade-in motion-reduce:animate-none",
-          )}
-        >
-          <Users className="size-4 shrink-0" aria-hidden />
-          <span className="tnum font-bold whitespace-nowrap">{guestCountTotal(count)}</span>
-        </button>
-        {/* 13/12/2026: − + cùng nằm bên phải số khách. */}
-        {stepButtons("before")}
-        {stepButtons("after")}
-      </div>
-    )
-  }
-
-  return (
-    <div ref={expandedRef} className={cn("flex items-start gap-1.5", className)}>
-      <div
-        data-testid="guest-count-card"
-        className={cn(
-          shell,
-          "flex w-[268px] max-w-[calc(100vw-16px)] flex-col gap-1 px-2.5 py-1.5 text-left md:w-[296px] md:px-3 md:py-2",
-          // Mở ra mượt từ góc nút thu gọn (13/12/2026).
-          "origin-top-left animate-in duration-200 ease-out zoom-in-90 fade-in slide-in-from-top-1 motion-reduce:animate-none",
-        )}
-      >
+  const panelBody = (
+    <>
         <div className="flex items-center justify-between gap-1">
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
             <Users className="size-3.5 shrink-0" aria-hidden />
@@ -444,6 +411,64 @@ export function GuestCountCard({
           ))}
         </button>
         <LiveRow live={count.live} size="card" />
+    </>
+  )
+
+  if (popover) {
+    return (
+      <GuestCountPopover
+        total={guestCountTotal(count)}
+        className={className}
+        panelClassName={shell}
+        toggleClassName={shell}
+      >
+        {panelBody}
+      </GuestCountPopover>
+    )
+  }
+
+  if (!expanded) {
+    return (
+      <div data-testid="guest-count-card" className={cn("flex items-center gap-1.5", className)}>
+        <button
+          ref={toggleRef}
+          type="button"
+          onClick={() => {
+            setExpanded(true)
+            window.requestAnimationFrame(() => collapseRef.current?.focus({ preventScroll: true }))
+          }}
+          aria-expanded={false}
+          aria-label={`Đếm khách, ${guestCountTotal(count)} đã tới. Chạm để mở rộng`}
+          data-testid="guest-count-toggle"
+          className={cn(
+            shell,
+            // 13/12/2026: thu gọn chỉ còn icon + số khách đã tới; chữ nằm trong aria-label.
+            "gm-press inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 px-2.5 py-1 text-sm text-tx-strong",
+            "animate-in duration-150 fade-in motion-reduce:animate-none",
+          )}
+        >
+          <Users className="size-4 shrink-0" aria-hidden />
+          <span className="tnum font-bold whitespace-nowrap">{guestCountTotal(count)}</span>
+        </button>
+        {/* 13/12/2026: − + cùng nằm bên phải số khách. */}
+        {stepButtons("before")}
+        {stepButtons("after")}
+      </div>
+    )
+  }
+
+  return (
+    <div ref={expandedRef} className={cn("flex items-start gap-1.5", className)}>
+      <div
+        data-testid="guest-count-card"
+        className={cn(
+          shell,
+          "flex w-[268px] max-w-[calc(100vw-16px)] flex-col gap-1 px-2.5 py-1.5 text-left md:w-[296px] md:px-3 md:py-2",
+          // Mở ra mượt từ góc nút thu gọn (13/12/2026).
+          "origin-top-left animate-in duration-200 ease-out zoom-in-90 fade-in slide-in-from-top-1 motion-reduce:animate-none",
+        )}
+      >
+        {panelBody}
       </div>
       {/* Thẻ mở rộng đã kín bề ngang: + − đứng thành cột ngay bên phải thẻ. */}
       <div className="flex flex-col gap-1.5">
@@ -793,5 +818,133 @@ export function GuestCountSheet({
         />
       ) : null}
     </Sheet>
+  )
+}
+
+
+/**
+ * 17/12/2026: nút hình người + bảng đếm khách bật ra bên trái nút.
+ * - Nhấn giữ ≥ 300 ms: bảng mọc ra từ nút, rõ dần; thả ngón tay: bảng thu vào dưới nút và mờ dần.
+ * - Chạm một lần: mở và giữ nguyên; chạm lần nữa (hoặc chạm ra ngoài): thu vào.
+ */
+const HOLD_MS = 300
+const POP_OUT_MS = 200
+function GuestCountPopover({
+  total,
+  className,
+  panelClassName,
+  toggleClassName,
+  children,
+}: {
+  total: number
+  className?: string
+  panelClassName: string
+  toggleClassName: string
+  children: ReactNode
+}) {
+  const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed")
+  const rootRef = useRef<HTMLDivElement>(null)
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const heldOpen = useRef(false)
+  const openNow = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    setPhase("open")
+  }
+  const closeNow = () => {
+    setPhase((p) => (p === "closed" ? p : "closing"))
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    closeTimer.current = setTimeout(() => setPhase("closed"), POP_OUT_MS)
+  }
+  useEffect(
+    () => () => {
+      if (holdTimer.current) clearTimeout(holdTimer.current)
+      if (closeTimer.current) clearTimeout(closeTimer.current)
+    },
+    [],
+  )
+  // Đang mở do chạm: chạm ra ngoài (trừ nút + −) thì thu vào.
+  useEffect(() => {
+    if (phase !== "open") return
+    const onDown = (event: PointerEvent) => {
+      if (heldOpen.current) return
+      const root = rootRef.current
+      if (!root || !(event.target instanceof Node) || root.contains(event.target)) return
+      if (event.target instanceof Element && event.target.closest("[data-guest-count-step]")) return
+      closeNow()
+    }
+    document.addEventListener("pointerdown", onDown, true)
+    return () => document.removeEventListener("pointerdown", onDown, true)
+  }, [phase])
+  const endPress = () => {
+    if (holdTimer.current) {
+      // Nhả trước khi đủ giữ = một lần chạm: bật / tắt.
+      clearTimeout(holdTimer.current)
+      holdTimer.current = null
+      if (phase === "open") closeNow()
+      else openNow()
+      return
+    }
+    if (heldOpen.current) {
+      heldOpen.current = false
+      closeNow()
+    }
+  }
+  return (
+    <div ref={rootRef} data-testid="guest-count-card" className={cn("relative", className)}>
+      <button
+        type="button"
+        data-testid="guest-count-toggle"
+        aria-expanded={phase === "open"}
+        aria-label={`Đếm khách, ${total} đã tới. Chạm để mở, nhấn giữ để xem nhanh`}
+        onContextMenu={(event) => event.preventDefault()}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+          heldOpen.current = false
+          holdTimer.current = setTimeout(() => {
+            holdTimer.current = null
+            heldOpen.current = true
+            openNow()
+          }, HOLD_MS)
+        }}
+        onPointerUp={endPress}
+        onPointerCancel={() => {
+          if (holdTimer.current) clearTimeout(holdTimer.current)
+          holdTimer.current = null
+          if (heldOpen.current) {
+            heldOpen.current = false
+            closeNow()
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault()
+            if (phase === "open") closeNow()
+            else openNow()
+          }
+        }}
+        className={cn(
+          toggleClassName,
+          "gm-press relative z-[1] inline-flex min-h-[44px] w-9 touch-none flex-col items-center justify-center gap-0.5 px-0 text-[13px] text-tx-strong select-none",
+          phase === "open" && "ring-2 ring-primary/40",
+        )}
+      >
+        <Users className="size-4 shrink-0" aria-hidden />
+        <span className="tnum font-bold">{total}</span>
+      </button>
+      {phase !== "closed" ? (
+        <div
+          role="dialog"
+          aria-label="Đếm khách"
+          data-pop={phase}
+          className={cn(
+            panelClassName,
+            "gm-count-pop absolute top-1/2 right-[calc(100%+8px)] flex w-[268px] max-w-[calc(100vw-72px)] flex-col gap-1 px-2.5 py-1.5 text-left shadow-[var(--shadow-float)]",
+          )}
+        >
+          {children}
+        </div>
+      ) : null}
+    </div>
   )
 }

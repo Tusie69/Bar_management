@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmAction } from "@/components/dialogs"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
-import { BAR_GUEST_LIST_BOUNDS, BAR_SEAT_STRIP, BAR_SEATS, tableLabel, WALL_BOUNDS, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
+import { BAR_GUEST_LIST_BOUNDS, MENU_IN_DOCK, RECEPTION_TOOLS_IN_DOCK, tableLabel, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import { PLAN_UI_MIN_FIT_SCALE, planRectScale, planUiScale, rightColumnRoomPx } from "@/features/floor/phone-plan-fit"
 import { useAvailability } from "@/hooks/use-data"
 import {
@@ -514,91 +514,132 @@ export function MapScreen({
                           } as CSSProperties
                         }
                       >
-                        <div className="pointer-events-auto absolute top-1.5 left-1.5 z-10 flex origin-top-left scale-[var(--plan-ui-scale)] flex-col items-start gap-1.5">
-                          <button
-                            type="button"
-                            onClick={m.openAccount}
-                            onPointerEnter={() => void prewarmMotionController()}
-                            onPointerDown={() => void prewarmMotionController()}
-                            aria-label={menuButtonLabel("Menu", m.unread)}
-                            className="gm-press relative grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-1 text-tx-strong shadow-[var(--shadow-xs)] hover:border-border-strong hover:bg-surface-2"
-                          >
-                            <Menu className="size-[18px]" aria-hidden />
-                            <MenuUnreadDot unread={m.unread} />
-                          </button>
-                          <GuestCountCard
-                            businessDate={m.businessDate}
-                            onOpen={m.openCount}
-                            onEdit={m.openCountEdit}
-                            step={guestStep}
-                          />
-                        </div>
-                        <RightPlanColumn
-                          tables={m.model.tables}
-                          rect={rect}
-                          baseScale={planUiScale(planRectScale(rect))}
-                        >
-                          <StatusLegend
-                            variant="badge"
-                            tables={m.model.tables}
-                            states={m.model.states}
-                            className="size-9"
-                          />
-                          <ReceptionDatePicker
-                            onDateChange={() => onSelect(null)}
-                            className="[&>button]:h-9 [&>button]:min-h-[36px] [&>button]:gap-1 [&>button]:rounded-lg [&>button]:border-border/80 [&>button]:bg-surface-1 [&>button]:px-1.5 [&>button]:text-[12px] [&>button]:font-semibold [&>button]:shadow-[var(--shadow-xs)] dark:[&>button]:border-slate-700/80 dark:[&>button]:bg-[#1e232d]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => m.go("wait")}
-                            onPointerEnter={() => void prewarmMotionController()}
-                            onPointerDown={() => void prewarmMotionController()}
-                            aria-label={`Bàn chờ, ${waitingCount} nhóm đang đợi`}
-                            className="gm-press inline-flex h-9 min-h-[36px] min-w-[36px] items-center gap-1 rounded-lg border border-border/80 bg-surface-1 px-1.5 text-xs font-semibold text-tx-strong shadow-[var(--shadow-xs)] dark:border-slate-700/80 dark:bg-[#1e232d]"
-                          >
-                            {/* Chip gọn (05/12/2026) để nằm trọn trong khoảng trống bên phải, không chạm B21. */}
-                            <span>Chờ</span>
-                            {waitingCount > 0 ? <span className="tnum">+{waitingCount}</span> : null}
-                          </button>
-                          {/* a Luân 05/12/2026: ô "Tìm 3 số cuối" dọn về đây. Nút vuông xếp CUỐI cột phải
-                              (x 329-366, y 137-174 đơn vị sơ đồ) nên không chạm B21/B22 và không đổi chỗ
-                              của ⓘ / ngày / Chờ. */}
-                          <button
-                            type="button"
-                            onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-                            aria-label="Tìm khách theo 3 số cuối SĐT hoặc tên"
-                            aria-expanded={searchOpen}
-                            title="Tìm khách"
-                            className="gm-press grid size-9 min-h-[36px] min-w-[36px] shrink-0 place-items-center rounded-lg border border-border/80 bg-surface-1 text-tx-strong shadow-[var(--shadow-xs)] dark:border-slate-700/80 dark:bg-[#1e232d]"
-                          >
-                            <Search className="size-4" aria-hidden />
-                          </button>
-                          {/* a Luân 06/12/2026: Xuất Text dọn từ góc dưới phải lên ngay dưới kính lúp, cùng cỡ
-                              36x36, chỉ còn icon. Giữ icon bong bóng tin nhắn có chữ (MessageSquareText) — chính
-                              icon đứng cạnh chữ "Xuất Text" trên nút cũ — và nền xanh chính để Lễ tân vẫn nhận ra
-                              đây là thao tác xuất text gửi nhóm Zalo. Tên đọc màn hình giữ "Xuất text Zalo". */}
-                          <ZaloBookingExport businessDate={m.businessDate} enabled={canExport}>
-                            {({ copy, loading }) => (
-                              <button
-                                type="button"
-                                disabled={!canExport || loading}
-                                onClick={() => void copy()}
-                                aria-label="Xuất text Zalo"
-                                title="Xuất text booking để gửi nhóm Zalo"
-                                data-testid="plan-export-text"
-                                className={cn(
-                                  "gm-press grid size-9 min-h-[36px] min-w-[36px] shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)]",
-                                  (!canExport || loading) && "cursor-not-allowed opacity-50",
-                                )}
+                        {(() => {
+                          // 17/12/2026 (Hưng chốt): bố cục nút nổi mới.
+                          // - Đếm khách nằm giữa + và − ở dock phải; + / − có hiệu ứng +1 / −1.
+                          // - Bàn chờ và Tìm khách dọn về góc trên trái, dưới ☰ (21GAM).
+                          // - MID9: ☰ đứng cạnh ⓘ ở góc trên phải để hàng V4–V7 rộng ra; Bàn chờ, Tìm khách vào dock.
+                          // Theo sơ đồ cơ sở: MID9 ☰ vào dock; MID9 và Blank Bàn chờ + Tìm khách vào dock.
+                          const mid9 = MENU_IN_DOCK
+                          const toolsInDock = RECEPTION_TOOLS_IN_DOCK
+                          const glass = "gm-press gm-glass-chrome grid size-9 shrink-0 place-items-center rounded-xl text-tx-strong hover:bg-surface-1"
+                          const menuButton = (inDock = false) => (
+                            <button
+                              type="button"
+                              onClick={m.openAccount}
+                              onPointerEnter={() => void prewarmMotionController()}
+                              onPointerDown={() => void prewarmMotionController()}
+                              aria-label={menuButtonLabel("Menu", m.unread)}
+                              className={cn(
+                                inDock ? "gm-press relative grid size-9 shrink-0 place-items-center rounded-xl text-tx-strong hover:bg-surface-3/70" : cn(glass, "relative"),
+                              )}
+                            >
+                              <Menu className="size-[18px]" strokeWidth={2} aria-hidden />
+                              <MenuUnreadDot unread={m.unread} />
+                            </button>
+                          )
+                          const waitButton = (inDock: boolean) => (
+                            <button
+                              type="button"
+                              onClick={() => m.go("wait")}
+                              onPointerEnter={() => void prewarmMotionController()}
+                              onPointerDown={() => void prewarmMotionController()}
+                              aria-label={`Bàn chờ, ${waitingCount} nhóm đang đợi`}
+                              className={cn(
+                                "gm-press flex min-h-[40px] w-9 flex-col items-center justify-center rounded-xl text-[11px] leading-tight font-semibold text-tx-strong",
+                                inDock ? "hover:bg-surface-3/70" : "gm-glass-chrome hover:bg-surface-1",
+                              )}
+                            >
+                              <span>Chờ</span>
+                              {waitingCount > 0 ? (
+                                <span className="tnum rounded-full bg-[var(--primary-tint)] px-1 text-[10.5px] font-bold text-primary-ink">
+                                  +{waitingCount}
+                                </span>
+                              ) : null}
+                            </button>
+                          )
+                          const searchButton = (inDock: boolean) => (
+                            <button
+                              type="button"
+                              onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+                              aria-label="Tìm khách theo 3 số cuối SĐT hoặc tên"
+                              aria-expanded={searchOpen}
+                              title="Tìm khách"
+                              className={inDock ? "gm-press grid size-9 shrink-0 place-items-center rounded-xl text-tx-strong hover:bg-surface-3/70" : glass}
+                            >
+                              <Search className="size-4" aria-hidden />
+                            </button>
+                          )
+                          return (
+                            <>
+                              {!mid9 ? (
+                                <div className="pointer-events-auto absolute top-1.5 left-1.5 z-10 flex origin-top-left scale-[var(--plan-ui-scale)] flex-col items-start gap-1.5">
+                                  {menuButton()}
+                                  {toolsInDock ? null : waitButton(false)}
+                                  {toolsInDock ? null : searchButton(false)}
+                                </div>
+                              ) : null}
+                              <RightPlanColumn
+                                tables={m.model.tables}
+                                rect={rect}
+                                baseScale={planUiScale(planRectScale(rect))}
                               >
-                                <MessageSquareText className="size-4" aria-hidden />
-                              </button>
-                            )}
-                          </ZaloBookingExport>
-                          {/* 13/12/2026: + − đếm khách dọn từ cạnh thẻ Đếm khách sang cột phải, ngay dưới Xuất Text. */}
-                          <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={1} />
-                          <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={-1} />
-                        </RightPlanColumn>
+                                <div className="relative">
+                                  {/* MID9: ☰ đứng ngay bên trái ⓘ nhưng không làm cột rộng ra (cột co giãn theo bề rộng). */}
+                                  <div
+                                    data-ds-dock=""
+                                    className="gm-glass-chrome flex w-11 flex-col items-center gap-1 rounded-2xl p-1 [&_[data-guest-count-step]]:rounded-xl [&_[data-guest-count-step]]:shadow-none"
+                                  >
+                                    {/* MID9 (Hưng 17/12/2026): ☰ gộp vào đầu dock để hàng V4–V7 rộng ra. */}
+                                    {mid9 ? menuButton(true) : null}
+                                    <StatusLegend
+                                      variant="badge"
+                                      tables={m.model.tables}
+                                      states={m.model.states}
+                                      className="size-9 min-h-9 min-w-9 rounded-xl border-0 bg-transparent shadow-none hover:bg-surface-3/70"
+                                    />
+                                    <ReceptionDatePicker
+                                      onDateChange={() => onSelect(null)}
+                                      className="[&>button]:h-9 [&>button]:min-h-[36px] [&>button]:w-9 [&>button]:min-w-9 [&>button]:justify-center [&>button]:rounded-xl [&>button]:border-0 [&>button]:bg-transparent [&>button]:px-0 [&>button]:text-[11.5px] [&>button]:font-bold [&>button]:tracking-tight [&>button]:shadow-none hover:[&>button]:bg-surface-3/70 [&>button_svg]:hidden"
+                                    />
+                                    {toolsInDock ? waitButton(true) : null}
+                                    {toolsInDock ? searchButton(true) : null}
+                                    <ZaloBookingExport businessDate={m.businessDate} enabled={canExport}>
+                                      {({ copy, loading }) => (
+                                        <button
+                                          type="button"
+                                          disabled={!canExport || loading}
+                                          onClick={() => void copy()}
+                                          aria-label="Xuất text Zalo"
+                                          title="Xuất text booking để gửi nhóm Zalo"
+                                          data-testid="plan-export-text"
+                                          className={cn(
+                                            "gm-press grid size-9 min-h-[36px] min-w-[36px] shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)]",
+                                            (!canExport || loading) && "cursor-not-allowed opacity-50",
+                                          )}
+                                        >
+                                          <MessageSquareText className="size-4" aria-hidden />
+                                        </button>
+                                      )}
+                                    </ZaloBookingExport>
+                                    <GuestCountDockGroup>
+                                      <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={1} />
+                                      <GuestCountCard
+                                        businessDate={m.businessDate}
+                                        onOpen={m.openCount}
+                                        onEdit={m.openCountEdit}
+                                        step={guestStep}
+                                        popover
+                                        className="[&_[data-testid=guest-count-toggle]]:border-0 [&_[data-testid=guest-count-toggle]]:bg-[var(--primary-tint)] [&_[data-testid=guest-count-toggle]]:shadow-none"
+                                      />
+                                      <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={-1} />
+                                    </GuestCountDockGroup>
+                                  </div>
+                                </div>
+                              </RightPlanColumn>
+                            </>
+                          )
+                        })()}
                         <div className="pointer-events-auto absolute bottom-1.5 left-1.5 z-10 flex origin-bottom-left scale-[var(--plan-ui-scale)] gap-1.5">
                           <UndoRedoButtons square compact />
                         </div>
@@ -1423,11 +1464,8 @@ function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionVi
  */
 const RIGHT_COLUMN_OBSTACLES = [
   ...(BAR_GUEST_LIST_BOUNDS ? [BAR_GUEST_LIST_BOUNDS] : []),
-  // Ghế bar dạng dải (MID9): nhãn nhóm (G07…) nằm bên phải dải, ngang ghế dưới cùng của cụm. Nhãn cao
-  // nhất có thể là ngang ghế thứ hai từ trên (cụm hai ghế đầu).
-  ...(BAR_SEAT_STRIP && BAR_SEATS.length > 1
-    ? [{ x: WALL_BOUNDS.x, y: [...BAR_SEATS].sort((a, b) => a.y - b.y)[1]!.y - 10, width: WALL_BOUNDS.w, height: 20 }]
-    : []),
+  // 17/12/2026: bỏ vật cản "nhãn nhóm ghế bar" của MID9 — dải ghế đã hẹp lại, nhãn G0x nằm giữa dải
+  // ghế và dọc nút nên không còn chặn chiều cao cột nút.
 ]
 
 function RightPlanColumn({
@@ -1464,6 +1502,53 @@ function RightPlanColumn({
       data-testid="plan-right-column"
       className="pointer-events-auto absolute top-1.5 right-1.5 flex origin-top-right flex-col items-end gap-1.5"
       style={{ transform: `scale(${scale})` }}
+    >
+      {children}
+    </div>
+  )
+}
+
+
+/**
+ * 17/12/2026: nhóm + / Đếm khách / − trong dock. Bấm + hoặc − thì ô số khách nảy lên, loé viền
+ * xanh / đỏ và một nhãn "+1" / "−1" bay ra bên trái, để người mới nhìn là hiểu nút này cộng / trừ khách.
+ * Vẽ thẳng bằng DOM (gắn vào body) vì lớp nút nổi được dựng lại mỗi lần sơ đồ vẽ lại; không đổi logic đếm.
+ */
+function playCountFx(group: Element, delta: 1 | -1) {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return
+  const toggle = group.querySelector<HTMLElement>('[data-testid="guest-count-toggle"]')
+  if (!toggle) return
+  const color = delta > 0 ? "var(--st-seated)" : "var(--st-late)"
+  toggle.animate(
+    [
+      { transform: "scale(1)", boxShadow: `0 0 0 0 color-mix(in oklab, ${color} 70%, transparent)` },
+      { transform: "scale(1.25)", offset: 0.3 },
+      { transform: "scale(0.95)", offset: 0.6 },
+      { transform: "scale(1)", boxShadow: "0 0 0 10px transparent" },
+    ],
+    { duration: 520, easing: "ease-out" },
+  )
+  const r = toggle.getBoundingClientRect()
+  const pill = document.createElement("span")
+  pill.textContent = delta > 0 ? "+1" : "−1"
+  pill.setAttribute("aria-hidden", "true")
+  pill.className = `gm-count-fly ${delta > 0 ? "gm-count-fly-plus" : "gm-count-fly-minus"}`
+  pill.style.top = `${r.top + r.height / 2}px`
+  pill.style.right = `${window.innerWidth - r.left + 10}px`
+  document.body.appendChild(pill)
+  pill.addEventListener("animationend", () => pill.remove(), { once: true })
+  window.setTimeout(() => pill.remove(), 8000)
+}
+
+function GuestCountDockGroup({ children }: { children: ReactNode }) {
+  return (
+    <div
+      className="relative flex flex-col items-center gap-1"
+      onClickCapture={(event) => {
+        const button = event.target instanceof Element ? event.target.closest("[data-guest-count-step]") : null
+        if (!button || (button as HTMLButtonElement).disabled) return
+        playCountFx(event.currentTarget, button.getAttribute("aria-label")?.startsWith("Thêm") ? 1 : -1)
+      }}
     >
       {children}
     </div>

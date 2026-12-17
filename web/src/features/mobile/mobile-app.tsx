@@ -49,6 +49,7 @@ import { EntryDetailScreen, WaitScreen } from "./wait"
 import { PaymentShellFrame } from "../cashier/cashier-shell"
 import { keyboardViewportMetrics } from "./keyboard-viewport"
 import "./mobile.css"
+import "./reception-ds.css"
 
 /** Khoá localStorage cho cảnh báo đã xem (chuông) và toast "tới muộn" đã xử lý. */
 const SEEN_STORAGE_KEY = "21gam.mobile.alerts.seen.v1"
