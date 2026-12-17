@@ -338,3 +338,75 @@ export async function getBookingCounts(
     newGuests: Number(row?.new_guests ?? 0),
   }
 }
+
+/**
+ * Yêu cầu 17/12/2026: bốn số toàn ca cho Xuất text.
+ *
+ * - `tables` / `guests` ("Tổng bàn/Tổng khách"): gộp cả bàn đặt trước lẫn Walk-in. Phần đặt trước đếm
+ *   như `getBookingCounts` (booking Đã đặt / Đã tới, số khách theo `party_size`); phần Walk-in đếm như
+ *   `walkInTables` của `getLiveTableCounts` (lượt khách không booking nào trỏ tới, kể cả đã trả bàn,
+ *   bỏ lượt đóng vì nhập sai), số khách theo `guest_count` của lượt.
+ * - `cancelledTables` ("Bàn hủy"): booking trong ngày đã bị huỷ. Trạng thái `CANCELLED` chỉ đến từ
+ *   nút "Hủy booking" (kể cả thả bàn vào thùng rác — cùng một lệnh), booking chưa check-in; Hoàn tác
+ *   không huỷ và không khôi phục booking, nên mỗi lần huỷ là đúng +1.
+ * - `outTables` ("Bàn out"): lượt khách trong ngày đang kết thúc bằng "Nhả bàn" (khách rời, thao tác
+ *   `VISIT_CLOSED` là lần đóng gần nhất). Nhả bàn rồi Hoàn tác thì lượt mở lại nên không còn tính;
+ *   đóng do thanh toán bill, nhập sai, gộp lượt hay tự đóng cuối ngày không phải Nhả bàn nên không tính.
+ */
+export interface ShiftTotals {
+  tables: number
+  guests: number
+  cancelledTables: number
+  outTables: number
+}
+
+interface ShiftTotalsRow extends RowDataPacket {
+  booked_tables: number | string
+  booked_guests: number | string | null
+  walk_in_tables: number | string
+  walk_in_guests: number | string | null
+  cancelled_tables: number | string
+  out_tables: number | string
+}
+
+export async function getShiftTotals(
+  actor: Pick<AuthenticatedActor, 'organizationId' | 'venueId'>,
+  businessDate: string,
+  executor: QueryExecutor = databasePool,
+): Promise<ShiftTotals> {
+  const scope = [actor.organizationId, actor.venueId, businessDate]
+  const [rows] = await executor.execute<ShiftTotalsRow[]>(
+    `SELECT b.booked_tables, b.booked_guests, w.walk_in_tables, w.walk_in_guests,
+       (SELECT COUNT(*) FROM reservations AS r
+         WHERE r.organization_id = ? AND r.venue_id = ? AND r.business_date = ? AND r.status = 'CANCELLED'
+       ) AS cancelled_tables,
+       (SELECT COUNT(*) FROM visits AS v
+         WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ?
+           AND v.ended_at IS NOT NULL AND v.end_reason = 'GUEST_LEFT'
+           AND (SELECT ol.action FROM operation_log AS ol
+             WHERE ol.organization_id = v.organization_id AND ol.entity_type = 'visit' AND ol.entity_id = v.id
+               AND ol.venue_id = v.venue_id AND ol.action IN ('VISIT_CLOSED', 'VISIT_CLOSED_AFTER_PAYMENT')
+             ORDER BY ol.id DESC LIMIT 1) = 'VISIT_CLOSED'
+       ) AS out_tables
+     FROM
+       (SELECT COUNT(*) AS booked_tables, COALESCE(SUM(party_size), 0) AS booked_guests
+         FROM reservations
+         WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND status IN ('BOOKED', 'CHECKED_IN')
+       ) AS b,
+       (SELECT COUNT(*) AS walk_in_tables, COALESCE(SUM(v.guest_count), 0) AS walk_in_guests
+         FROM visits AS v
+         WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ?
+           AND (v.end_reason IS NULL OR v.end_reason <> 'ENTRY_ERROR')
+           AND NOT EXISTS (SELECT 1 FROM reservations AS r
+             WHERE r.organization_id = v.organization_id AND r.venue_id = v.venue_id AND r.visit_id = v.id)
+       ) AS w`,
+    [...scope, ...scope, ...scope, ...scope],
+  )
+  const row = rows[0]
+  return {
+    tables: Number(row?.booked_tables ?? 0) + Number(row?.walk_in_tables ?? 0),
+    guests: Number(row?.booked_guests ?? 0) + Number(row?.walk_in_guests ?? 0),
+    cancelledTables: Number(row?.cancelled_tables ?? 0),
+    outTables: Number(row?.out_tables ?? 0),
+  }
+}

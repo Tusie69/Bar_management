@@ -55,7 +55,7 @@ describe("sơ đồ lễ tân của cơ sở mới", () => {
   })
 })
 
-describe("ô kéo để hủy của cơ sở mới", () => {
+describe("kéo để hủy: thùng rác chung cho mọi cơ sở (17/12/2026)", () => {
   async function guideFor(venueId: number) {
     vi.stubEnv("VITE_VENUE_ID", String(venueId))
     vi.resetModules()
@@ -63,19 +63,17 @@ describe("ô kéo để hủy của cơ sở mới", () => {
     return renderToString(createElement(GestureGuide))
   }
 
-  test("không kéo bàn thì Blank không hiện ô hủy", async () => {
+  test("không kéo bàn thì không hiện thùng rác", async () => {
     expect(await renderFloorFor(12)).not.toContain("data-cancel-zone")
   })
 
-  test("chú giải ghi đúng chỗ thả của từng cơ sở", async () => {
-    const blank = await guideFor(12)
-    expect(blank).toContain("Kéo vào khu Bếp mở")
-    expect(blank).not.toContain("khung khách quầy bar")
-    // MID9 (15/12/2026): ghế bar dạng dải, không còn khung khách quầy bar → ô Huỷ riêng.
-    const mid9 = await guideFor(11)
-    expect(mid9).toContain("Kéo vào ô Huỷ")
-    expect(mid9).not.toContain("khung khách quầy bar")
-    expect(await guideFor(1)).toContain("Kéo vào khung khách quầy bar")
+  test("chú giải của cả ba cơ sở chỉ chỗ thả là thùng rác", async () => {
+    for (const venueId of [1, 11, 12]) {
+      const guide = await guideFor(venueId)
+      expect(guide).toContain("Kéo vào thùng rác")
+      expect(guide).not.toContain("khung khách quầy bar")
+      expect(guide).not.toContain("Bếp mở")
+    }
   })
 })
 

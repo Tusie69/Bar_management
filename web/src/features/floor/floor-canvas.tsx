@@ -31,7 +31,6 @@ import type {
 } from "@/domain/models"
 import {
   BAR_SEAT_SIZE,
-  CANCEL_ZONE,
   FIXTURES,
   FLOOR_H,
   BAR_GUEST_LIST_FILL,
@@ -101,8 +100,9 @@ import { nextOverId, placeDragLabel, releaseTarget, DRAG_TARGET_GRACE_MS } from 
 import { DROP_VOCAB, type DropPreview, type DropTone } from "./drop-preview"
 import { DOUBLE_TAP_MS, resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
-import { CancelZoneOverlay } from "./cancel-drop-zone"
 import { tablesAlongSegment } from "./sweep-select"
+import { CancelTrash } from "./cancel-drop-zone"
+import { placeTrash, type PlainRect } from "./trash-placement"
 
 export type CanvasMode = "live" | "availability"
 
@@ -222,8 +222,9 @@ export interface TableDragHandlers {
   /** 13/12/2026: thả vào chỗ trống trên sơ đồ (không trúng bàn nào). */
   onDropOutside?: (fromTableId: number) => void
   /**
-   * 13/12/2026 — vùng kéo-để-huỷ: khung danh sách khách quầy bar. `cancelZone` cho biết thả bàn này
-   * vào đó có làm gì không (`armed`) và lời nhắc; `onDropCancel` chạy khi thả trong khung.
+   * Kéo-để-huỷ (13/12/2026; 17/12/2026 đổi thành thùng rác hiện lúc kéo, xem `trash-placement.ts`).
+   * `cancelZone` cho biết thả bàn này vào thùng có làm gì không (`armed`) và lời nhắc; `onDropCancel`
+   * chạy khi thả vào thùng.
    */
   cancelZone?: (fromTableId: number) => { armed: boolean; hint: string | null }
   onDropCancel?: (fromTableId: number) => void
@@ -538,6 +539,35 @@ export function FloorCanvas(props: FloorCanvasProps) {
         : cancelInfo?.armed
           ? "armed"
           : "blocked"
+  // 17/12/2026: chỗ của thùng rác, đo lại mỗi lần bắt đầu kéo một bàn (sơ đồ có thể đã đổi).
+  const [trashAt, setTrashAt] = useState<{ rect: PlainRect; scroll: { left: number; top: number } } | null>(null)
+  const dragFromId = dragUi && tableDrag?.onDropCancel ? dragUi.fromId : null
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current
+    if (dragFromId === null || !wrap) {
+      setTrashAt(null)
+      return
+    }
+    const box = wrap.getBoundingClientRect()
+    const local = (r: DOMRect): PlainRect => ({ x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height })
+    const obstacles: PlainRect[] = []
+    // Bàn, khối trên sơ đồ, khung khách quầy bar…
+    wrap.querySelectorAll("[data-table-id], [data-plan-obstacle]").forEach((el) => obstacles.push(local(el.getBoundingClientRect())))
+    // …và mọi nút đang nổi trên sơ đồ (menu, ngày, Chờ, +/−, hoàn tác…), kể cả nút nằm ngoài canvas.
+    document
+      .querySelectorAll('button, a[href], [role="button"], input, textarea, select')
+      .forEach((el) => {
+        if (el.closest("[data-cancel-zone]")) return
+        const r = el.getBoundingClientRect()
+        if (r.width <= 0 || r.height <= 0) return
+        if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) return
+        obstacles.push(local(r))
+      })
+    setTrashAt({
+      rect: placeTrash({ w: wrap.clientWidth, h: wrap.clientHeight }, obstacles),
+      scroll: { left: wrap.scrollLeft, top: wrap.scrollTop },
+    })
+  }, [dragFromId])
   // 14/12/2026: nhãn + màu khi kéo, từ đúng quyết định lúc thả (vùng huỷ giữ lời nhắc riêng).
   const dragPreview: DropPreview | null = !dragUi
     ? null
@@ -818,12 +848,23 @@ export function FloorCanvas(props: FloorCanvasProps) {
     return !!r && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
   }
 
-  /** Ngón tay đang ở trong vùng huỷ (khung danh sách khách quầy bar, hoặc `CANCEL_ZONE` của cơ sở). */
+  /**
+   * Ngón tay đang ở trong thùng rác (17/12/2026). Nới thêm một chút quanh thùng: đầu ngón tay che
+   * mất thùng nên Lễ tân hay thả sát mép.
+   */
   const cancelZoneAtClient = (clientX: number, clientY: number): boolean => {
     if (!tableDrag?.onDropCancel) return false
     const zone = wrapRef.current?.querySelector("[data-cancel-zone]")
     const r = zone?.getBoundingClientRect()
-    return !!r && r.width > 0 && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
+    const slop = 10
+    return (
+      !!r &&
+      r.width > 0 &&
+      clientX >= r.left - slop &&
+      clientX <= r.right + slop &&
+      clientY >= r.top - slop &&
+      clientY <= r.bottom + slop
+    )
   }
 
   const tableAtClient = (clientX: number, clientY: number): number | null => {
@@ -1716,8 +1757,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
           // MID9 (BAR_GUEST_LIST_FILL, 15/12/2026): khung có chỗ riêng bên phải quầy, nên luôn
           // hiện và cao bằng quầy, kể cả khi chưa có khách ("Chưa có khách").
           emptyState={isPhone && !BAR_GUEST_LIST_FILL ? "hidden" : "title-only"}
-          dropZone={CANCEL_ZONE ? "off" : cancelDropState}
-          dropZoneHint={cancelInfo?.hint ?? null}
+          dragging={Boolean(dragUi)}
           fitToRows={isPhone && !BAR_GUEST_LIST_FILL}
           readOnly={isReadOnly}
           hideGuestNames={hideGuestNames}
@@ -1734,13 +1774,12 @@ export function FloorCanvas(props: FloorCanvasProps) {
         />
       ) : null}
 
-      {CANCEL_ZONE && cancelDropState !== "off" ? (
-        <CancelZoneOverlay
+      {cancelDropState !== "off" ? (
+        <CancelTrash
           state={cancelDropState}
           hint={cancelInfo?.hint ?? null}
-          zone={CANCEL_ZONE}
-          view={view}
-          stretchY={planStretchY}
+          at={trashAt?.rect ?? null}
+          scroll={trashAt?.scroll}
         />
       ) : null}
 
@@ -2088,7 +2127,14 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
             )
           case "sofa":
             return (
-              <path key={f.id} d={f.d} fill="var(--floor-fixture)" stroke="var(--border-strong)" strokeWidth={0.8} />
+              <path
+                key={f.id}
+                data-plan-obstacle=""
+                d={f.d}
+                fill="var(--floor-fixture)"
+                stroke="var(--border-strong)"
+                strokeWidth={0.8}
+              />
             )
           case "bar-counter":
             // a Luân 05/12/2026: bỏ hẳn dải "QUẦY BAR" khỏi sơ đồ, nhường toàn bộ chỗ đó cho danh
@@ -2097,7 +2143,7 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
             return null
           case "back-bar":
             return (
-              <g key={f.id}>
+              <g key={f.id} data-plan-obstacle="">
                 <path d={f.d} fill="var(--floor-fixture)" stroke="var(--border-strong)" strokeWidth={0.8} />
                 <text
                   x={f.labelAt!.x}
@@ -2118,7 +2164,7 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
             const { x, rotate } = f.labelAt
             const y = stretchPlanY(f.labelAt.y, stretchY)
             return (
-              <g key={f.id}>
+              <g key={f.id} data-plan-obstacle="">
                 <path
                   d={stretchRectPath(f.d, stretchY)}
                   fill="var(--floor-fixture)"

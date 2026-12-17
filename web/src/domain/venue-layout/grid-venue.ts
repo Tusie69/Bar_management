@@ -66,8 +66,6 @@ export interface GridVenueOptions {
   bar: GridBlock | null
   /** Khối cố định khác có nhãn (Bếp mở…). */
   blocks: GridBlock[]
-  /** Khối trong `blocks` nhận thao tác kéo để hủy (xem `VenueLayout.cancelZone`). */
-  cancelZone?: { blockId: string; guide: string }
   /** Cửa: khe trên tường trái hoặc phải, từ `y1` tới `y2` (hai cánh bằng nhau). */
   door: { wall: "left" | "right"; y1: number; y2: number }
   /** Tâm nút "Danh sách chờ" (120 x 34). */
@@ -180,9 +178,6 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
     estimated: false,
   }
 
-  const cancelBlock = o.cancelZone && o.blocks.find((b) => b.id === o.cancelZone!.blockId)
-  if (o.cancelZone && !cancelBlock) throw new Error(`Không có khối ${o.cancelZone.blockId} để làm ô hủy.`)
-
   const barObstacle: Rect | null = o.bar ? { x: o.bar.x, y: o.bar.y, width: o.bar.w, height: o.bar.h } : null
 
   return {
@@ -214,17 +209,6 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
           height: barObstacle.height,
         }
       : null,
-    ...(o.cancelZone && cancelBlock
-      ? {
-          cancelZone: {
-            x: cancelBlock.x,
-            y: cancelBlock.y,
-            width: cancelBlock.w,
-            height: cancelBlock.h,
-            guide: o.cancelZone.guide,
-          },
-        }
-      : {}),
     barGuestListFill: true,
     // 15/12/2026: viền tường sát mép màn hình, chữ và icon góc ô to hơn.
     phoneFit: { edgePx: 6, minStretchY: 0.85 },

@@ -14,7 +14,6 @@
  */
 
 import { EVENT_GUEST_EMOJI, EVENT_GUEST_LABEL, EventStickerIcon } from "./event-sticker"
-import { CancelDropZone, type CancelDropState } from "./cancel-drop-zone"
 import { barGuestListPixelScale, planUiScale } from "./phone-plan-fit"
 import { Maximize2, Users } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react"
@@ -112,14 +111,10 @@ export interface BarGuestListProps {
   /** Optional test identifier */
   "data-testid"?: string
   /**
-   * 13/12/2026 — vùng kéo-để-huỷ (chỉ áp dụng cho `as="overlay"`). Trong lúc kéo bàn, khung mờ đi và
-   * thành chỗ thả để huỷ: "idle" = đang kéo, chưa vào khung; "armed" = ngón tay trong khung và thả
-   * được; "blocked" = trong khung nhưng thả không làm gì / bị chặn. Có hiệu lực thì khung luôn hiện,
-   * kể cả khi chưa có khách quầy (bình thường bị ẩn).
+   * 17/12/2026: đang kéo bàn trên sơ đồ. Khung không còn là chỗ thả để huỷ (thay bằng thùng rác,
+   * xem `trash-placement.ts`), nhưng vẫn phải để pointermove/pointerup đi tiếp tới sơ đồ.
    */
-  dropZone?: "off" | CancelDropState
-  /** Lời nhắc trong vùng huỷ khi đang "armed"/"blocked". */
-  dropZoneHint?: string | null
+  dragging?: boolean
 }
 
 /**
@@ -326,8 +321,7 @@ export function BarGuestList({
   hideGuestNames = false,
   className,
   "data-testid": testId = "bar-guest-list",
-  dropZone = "off",
-  dropZoneHint = null,
+  dragging = false,
 }: BarGuestListProps): ReactElement | null {
   const rows = useMemo(() => {
     if (directRows) {
@@ -381,11 +375,11 @@ export function BarGuestList({
     }
   }, [shouldMeasure, rows])
 
-  // Đang là vùng kéo-để-huỷ: để pointermove/pointerup đi tiếp tới sơ đồ, không chặn như lúc cuộn danh sách.
+  // Đang kéo bàn: để pointermove/pointerup đi tiếp tới sơ đồ, không chặn như lúc cuộn danh sách.
   const dropZoneActive = useRef(false)
   useEffect(() => {
-    dropZoneActive.current = dropZone !== "off"
-  }, [dropZone])
+    dropZoneActive.current = dragging
+  }, [dragging])
 
   useEffect(() => {
     const el = containerRef.current
@@ -412,7 +406,7 @@ export function BarGuestList({
     }
   }, [])
 
-  if (rows.length === 0 && emptyState === "hidden" && (dropZone === "off" || as !== "overlay")) {
+  if (rows.length === 0 && emptyState === "hidden") {
     return null
   }
 
@@ -593,11 +587,9 @@ export function BarGuestList({
     return (
       <div
         data-testid={`${testId}-overlay`}
-        data-cancel-zone={dropZone === "off" ? undefined : dropZone}
-        className={cn(
-          "pointer-events-none absolute z-[1] overflow-hidden",
-          dropZone !== "off" && "rounded-md",
-        )}
+        // Thùng rác lúc kéo bàn né khung này (`trash-placement.ts`).
+        data-plan-obstacle=""
+        className="pointer-events-none absolute z-[1] overflow-hidden"
         style={{
           left: `${cam.x + x * cam.k}px`,
           top: `${cam.y + effectiveY * cam.k}px`,
@@ -608,14 +600,9 @@ export function BarGuestList({
       >
         {/* Ngoài SVG nên phải tự nhân thêm k của sơ đồ (việc SVG cha làm ở chế độ "svg"). Cộng với
             scale(1 / scale) của khung bên trong, danh sách hiện đúng cỡ uiScale như trước. */}
-        <div
-          className={cn("transition-opacity duration-150", dropZone !== "off" && "opacity-25")}
-          style={{ transform: `scale(${cam.k})`, transformOrigin: "top left", transition: overlayContentTransition }}
-          aria-hidden={dropZone !== "off" ? true : undefined}
-        >
+        <div style={{ transform: `scale(${cam.k})`, transformOrigin: "top left", transition: overlayContentTransition }}>
           {content}
         </div>
-        {dropZone !== "off" ? <CancelDropZone state={dropZone} hint={dropZoneHint} /> : null}
       </div>
     )
   }

@@ -58,12 +58,11 @@ export const venue12 = gridVenue({
   ],
   barSeats: [],
   bar: null,
-  // Bếp mở rộng bằng cột phải, từ S4 xuống quá Đứng 1 (15/12/2026: kéo dài để dễ thả bàn vào hủy);
+  // Bếp mở rộng bằng cột phải, từ S4 xuống quá Đứng 1 (15/12/2026);
   // A1 dời xuống, đáy ngang đáy Đứng 3.
   blocks: [
     { id: "kitchen", label: "BẾP MỞ", x: RIGHT_X - TABLE_W / 2, y: 195, w: TABLE_W, h: 264, horizontalLabel: true },
   ],
-  cancelZone: { blockId: "kitchen", guide: "Kéo vào khu Bếp mở" },
   door: { wall: "right", y1: 506, y2: 562 },
   // Dưới cùng, giữa hai cột.
   waitlistAt: { x: (LEFT_X + RIGHT_X) / 2, y: 682 },

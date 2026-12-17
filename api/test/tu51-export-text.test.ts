@@ -5,7 +5,7 @@
  *   §4.1 thứ tự Khu A theo sơ đồ thực tế: A0 → A10 → A1 → A2 → …, kể cả mã nhiều chữ số.
  *   §4.3 dấu `+` chỉ dành cho cụm ghép ĐANG hoạt động. Cùng booking không phải là ghép, và
  *        lịch sử ghép không được làm bàn đã tách dính lại với nhau.
- *   §4.2 / §4.4 Bàn Out, Bàn Huỷ và hai mốc 21:30 để trống.
+ *   §4.2 / §4.4 (17/12/2026) Bàn Out, Bàn Huỷ tự đếm từ `shiftTotals`.
  *   §4.5 / §4.6 nhãn khách đổi tên; từ 08/12/2026 các số lấy từ cửa sổ Đếm khách.
  *
  * `groupId` ở đây là trạng thái ghép đang hiệu lực mà read model cung cấp — xem câu SQL trong
@@ -235,12 +235,12 @@ describe('TU-51 §4.3 dấu + chỉ dành cho cụm ghép đang hoạt động',
     expect(filledRows(text)).toEqual([])
   })
 
-  it('a Hưng 08/12/2026: ba dòng bàn tự đếm nằm ngay dưới Tổng bàn đặt/ Tổng khách đặt', () => {
+  it('a Hưng 08/12/2026: ba dòng bàn tự đếm nằm ngay dưới Tổng bàn/ Tổng khách', () => {
     const text = formatDailyBookingText(input([booking(1, ['A5'])], {
       liveCounts: { walkInTables: 3, bookedTables: 1, inUseTables: 4 },
     }))
     expect(text).toContain(
-      'Tổng bàn đặt/ Tổng khách đặt: 0/0\nTổng bàn Walk-in: 3\nTổng bàn Đã đặt: 1\nTổng bàn Đang sử dụng: 4\nBàn khách từng đặt bàn O:',
+      'Tổng bàn/ Tổng khách: 3/0\nTổng bàn Walk-in: 3\nTổng bàn Đã đặt: 1\nTổng bàn Đang sử dụng: 4\nBàn khách từng đặt bàn O:',
     )
   })
 
@@ -250,14 +250,17 @@ describe('TU-51 §4.3 dấu + chỉ dành cho cụm ghép đang hoạt động',
 })
 
 describe('TU-51 §4.2 §4.4 các mục để trống', () => {
-  it('Bàn Out và Bàn Huỷ để trống dù có booking đã huỷ', () => {
-    const text = formatDailyBookingText(input([
-      booking(1, ['A1']),
-      booking(2, ['A2'], { status: 'CANCELLED' }),
-      booking(3, ['A3'], { status: 'CANCELLED' }),
-    ]))
-    expect(text).toContain('_____\nBàn Out:\n\nBàn Huỷ:')
-    expect(text).not.toMatch(/Bàn (Out|Huỷ): ?\d/)
+  it('17/12/2026: Bàn Out và Bàn Huỷ in số đã đếm (shiftTotals)', () => {
+    const text = formatDailyBookingText({
+      ...input([
+        booking(1, ['A1']),
+        booking(2, ['A2'], { status: 'CANCELLED' }),
+        booking(3, ['A3'], { status: 'CANCELLED' }),
+      ]),
+      shiftTotals: { tables: 7, guests: 25, cancelledTables: 2, outTables: 4 },
+    })
+    expect(text).toContain('_____\nBàn Out: 4\n\nBàn Huỷ: 2')
+    expect(text).toContain('Tổng bàn/ Tổng khách: 7/25')
   })
 
   it('a Hưng 08/12/2026: hai mốc 21:30 lấy số Lễ tân nhập ở cửa sổ Đếm khách, không tự tính', () => {
@@ -294,16 +297,16 @@ describe('TU-51 §4.5 §4.6 nhãn khách và các số tự tính', () => {
       booking(2, ['A2'], { partySize: 3 }),
     ]))
     for (const line of [
-      'Khách vào trước 21:30: 0', 'Khách vào sau 21:30: 0', 'Tổng bàn đặt/ Tổng khách đặt: 0/0',
+      'Khách vào trước 21:30: 0', 'Khách vào sau 21:30: 0', 'Tổng bàn/ Tổng khách: 0/0',
       'Bàn khách từng đặt bàn O: 0', 'Bàn khách chưa từng đặt bàn N: 0', 'Tổng khách đã đến: 0',
     ]) expect(text).toContain(`${line}\n`)
   })
 
-  it('Tổng bàn đặt/ Tổng khách đặt và Tổng khách đã đến in đúng số Lễ tân nhập', () => {
+  it('Tổng bàn/ Tổng khách (không có shiftTotals: theo bàn/khách đặt) và Tổng khách đã đến', () => {
     const text = formatDailyBookingText(input([booking(1, ['A5#7', 'A6#7'], { partySize: 8 })], {
       guestCount: { ...zeroCount, bookedTables: 9, bookedGuests: 42, arrivedTotal: 18 },
     }))
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 9/42')
+    expect(text).toContain('Tổng bàn/ Tổng khách: 9/42')
     expect(text).toContain('Tổng khách đã đến: 18')
   })
 })
@@ -313,8 +316,8 @@ describe('TU-51 §5 kiểm tra đầu ra text', () => {
     const text = formatDailyBookingText(input([]))
     expect(text.split('\n')[0]).toBe('Danh sách bàn đặt 21Gam T7, 28/11')
     for (const zone of ['KHU A', 'KHU B', 'KHU C', 'QUẦY BAR']) expect(text).toContain(zone)
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
-    expect(text).toContain('Bàn Out:\n')
+    expect(text).toContain('Tổng bàn/ Tổng khách: 0/0')
+    expect(text).toContain('Bàn Out: 0\n')
     expect(filledRows(text)).toEqual([])
     expect(text.endsWith('\n')).toBe(true)
   })

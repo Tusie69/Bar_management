@@ -39,7 +39,6 @@ export const COMBINATIONS = venueLayout.combinations
 export const FIXTURES = venueLayout.fixtures
 export const BAR_OBSTACLE = venueLayout.barObstacle
 export const BAR_GUEST_LIST_BOUNDS = venueLayout.barGuestListBounds
-export const CANCEL_ZONE = venueLayout.cancelZone ?? null
 export const BAR_GUEST_LIST_FILL = venueLayout.barGuestListFill === true
 /** Kích thước dải ghế bar khi cơ sở vẽ ghế thành dải có tên; null = ghế tròn. */
 export const BAR_SEAT_STRIP = venueLayout.barSeatStrip ?? null

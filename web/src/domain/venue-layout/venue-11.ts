@@ -82,11 +82,10 @@ const B10_TOP = SEAT_TOP - SEAT_GAP - B10_H
 const BAR = { id: "bar", label: "QUẦY BAR", x: RIGHT_L, y: B10_TOP, w: COUNTER_W, h: SEAT_TOP + 9 * SEAT_STEP - SEAT_GAP - B10_TOP }
 
 /**
- * Ô huỷ (15/12/2026): MID9 không còn khung "Khách quầy bar" để kéo vào huỷ, nên dành chỗ trống góc
- * trên phải (giữa hàng V và B10, ngang V3) làm ô huỷ cố định — kéo bàn vào đây để trả bàn / huỷ giữ
- * bàn, như khối Bếp mở của Blank. Nút danh sách chờ nằm ngay dưới ô.
+ * 17/12/2026: bỏ ô "KÉO VÀO ĐỂ HUỶ" cố định ở góc trên phải (15/12/2026) — kéo để huỷ giờ thả vào
+ * thùng rác hiện lúc kéo, chung cho cả ba cơ sở. Nút danh sách chờ giữ nguyên chỗ cũ (dưới ô huỷ cũ).
  */
-const CANCEL = { id: "cancel", label: "KÉO VÀO ĐỂ HUỶ", x: RIGHT_L, y: V3_Y - H / 2, w: RIGHT_R - RIGHT_L, h: 42, horizontalLabel: true }
+const OLD_CANCEL_BOTTOM = V3_Y - H / 2 + 42
 
 const E_Y = 612
 const E_W = 94
@@ -123,10 +122,9 @@ export const venue11 = gridVenue({
   })),
   barSeatStrip: { w: SEAT_W, h: SEAT_H },
   bar: BAR,
-  blocks: [CANCEL],
-  cancelZone: { blockId: "cancel", guide: "Kéo vào ô Huỷ" },
+  blocks: [],
   // Tường trái, giữa D1 (đáy 566) và khu G; khu G bắt đầu từ x 84 nên chữ "Lối vào" không đè nhãn.
   door: { wall: "left", y1: 596, y2: 646 },
-  // Giữa ô huỷ và B10.
-  waitlistAt: { x: (RIGHT_L + RIGHT_R) / 2, y: (V3_Y - H / 2 + 42 + B10_TOP) / 2 },
+  // Giữa chỗ ô huỷ cũ và B10.
+  waitlistAt: { x: (RIGHT_L + RIGHT_R) / 2, y: (OLD_CANCEL_BOTTOM + B10_TOP) / 2 },
 })

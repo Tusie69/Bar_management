@@ -595,9 +595,9 @@ describe("MockGamApi", () => {
     const counted = await api.getReceptionGuestCount(bd)
     expect(counted.newGuests).toBeGreaterThan(0)
     expect(exported).toContain(`Bàn khách chưa từng đặt bàn N: ${counted.newGuests}`)
-    // a Hưng 07–08/12/2026: ba dòng bàn tự đếm nằm ngay dưới Tổng bàn đặt/ Tổng khách đặt.
+    // a Hưng 07–08/12/2026: ba dòng bàn tự đếm nằm ngay dưới Tổng bàn/ Tổng khách (17/12/2026: gộp Walk-in).
     expect(exported).toMatch(
-      /Tổng bàn đặt\/ Tổng khách đặt: \d+\/\d+\nTổng bàn Walk-in: \d+\nTổng bàn Đã đặt: \d+\nTổng bàn Đang sử dụng: \d+\n/,
+      /Tổng bàn\/ Tổng khách: \d+\/\d+\nTổng bàn Walk-in: \d+\nTổng bàn Đã đặt: \d+\nTổng bàn Đang sử dụng: \d+\n/,
     )
     expect(exported).not.toContain("CHƯA GÁN BÀN")
     // 13/12/2026: Lễ tân có quyền xem số gốc, nên text in đủ SĐT ngay sau giờ tới.
@@ -642,12 +642,19 @@ describe("MockGamApi", () => {
       returningGuests: before.returningGuests,
       newGuests: before.newGuests,
     })
+    // 17/12/2026: Tổng bàn/Tổng khách gộp booking Đã đặt / Đã tới và mọi Walk-in trong ca (bỏ nhập sai).
+    const visits = await api.listVisits(bd)
+    const walkInGuests = visits
+      .filter((v) => v.businessDate === bd && !v.reservationId && v.endReason !== "ENTRY_ERROR")
+      .reduce((sum, v) => sum + v.guestCount, 0)
+    const shiftTables = saved.bookedTables + afterWalkIn.live.walkInTables
+    const shiftGuests = saved.bookedGuests + walkInGuests
     const text = await api.exportDailyBookingText(bd)
     expect(text).toContain(
       [
         "Khách vào trước 21:30: 1",
         "Khách vào sau 21:30: 2",
-        `Tổng bàn đặt/ Tổng khách đặt: ${saved.bookedTables}/${saved.bookedGuests}`,
+        `Tổng bàn/ Tổng khách: ${shiftTables}/${shiftGuests}`,
         `Tổng bàn Walk-in: ${afterWalkIn.live.walkInTables}`,
         `Tổng bàn Đã đặt: ${afterWalkIn.live.bookedTables}`,
         `Tổng bàn Đang sử dụng: ${afterWalkIn.live.inUseTables}`,
@@ -656,6 +663,19 @@ describe("MockGamApi", () => {
         "Tổng khách đã đến: 3",
       ].join("\n"),
     )
+  })
+
+  it("17/12/2026: Bàn Huỷ +1 mỗi lần Hủy booking, Bàn Out +1 mỗi lần Nhả bàn", async () => {
+    const numberAfter = (text: string, label: string) => Number(new RegExp(`${label}: (\\d+)`).exec(text)?.[1])
+    const before = await api.exportDailyBookingText(bd)
+    const booked = (await api.listReservations({ businessDate: bd })).find((r) => r.status === "BOOKED")!
+    await api.cancelReservation(booked.id, booked.version, "CUSTOMER_REQUEST")
+    const floor = await api.getFloorState(clock.now(), bd)
+    const seated = floor.tables.find((row) => row.claim?.kind === "visit" && row.claim.visitId)!.claim!
+    await api.endVisit(seated.visitId!, seated.version)
+    const after = await api.exportDailyBookingText(bd)
+    expect(numberAfter(after, "Bàn Huỷ")).toBe(numberAfter(before, "Bàn Huỷ") + 1)
+    expect(numberAfter(after, "Bàn Out")).toBe(numberAfter(before, "Bàn Out") + 1)
   })
 
   it("a Hưng 08/12/2026: bàn A7 đã bỏ khỏi sơ đồ và text", async () => {

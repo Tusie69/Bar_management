@@ -120,7 +120,8 @@ mysqlDescribe('Đếm khách 08/12/2026: ô N, ba số tự đếm, text, bàn R
     expect(text).toContain([
       'Khách vào trước 21:30: 8',
       'Khách vào sau 21:30: 0',
-      'Tổng bàn đặt/ Tổng khách đặt: 1/6',
+      // 17/12/2026: Tổng bàn/Tổng khách gộp Walk-in: booking 6 khách + Walk-in 3 khách.
+      'Tổng bàn/ Tổng khách: 2/9',
       'Tổng bàn Walk-in: 1',
       'Tổng bàn Đã đặt: 1',
       'Tổng bàn Đang sử dụng: 1',

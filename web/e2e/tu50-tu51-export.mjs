@@ -320,14 +320,14 @@ try {
     assert.ok(!copied.text.includes("A5+A6"), "hai bàn chưa ghép không được nối bằng dấu +")
 
     // TU-51 §4.2 §4.4 các mục để trống, §4.5 nhãn khách, §4.6 số tự tính.
-    assert.ok(copied.text.includes("_____\nBàn Out:\n\nBàn Huỷ:"), "Bàn Out / Bàn Huỷ phải để trống")
+    assert.ok(/_____\nBàn Out: \d+\n\nBàn Huỷ: \d+/.test(copied.text), "Bàn Out / Bàn Huỷ phải có số tự đếm (17/12/2026)")
     assert.ok(copied.text.includes("Khách vào trước 21:30:\nKhách vào sau 21:30:"), "hai mốc 21:30 phải để trống")
     assert.ok(!/21:30: ?\d/.test(copied.text), "hai mốc 21:30 không được kèm số")
     assert.ok(copied.text.includes("Bàn khách từng đặt bàn O: 0"))
     assert.ok(copied.text.includes("Bàn khách chưa từng đặt bàn N: 0"))
     assert.ok(copied.text.includes("O Khách từng đặt bàn"))
     assert.ok(!copied.text.includes("Khách quen"), "nhãn cũ không được còn")
-    assert.ok(copied.text.includes("Tổng bàn đặt/ Tổng khách đặt: 3/13"), "tổng phải tự tính theo booking")
+    assert.ok(copied.text.includes("Tổng bàn/ Tổng khách: 3/13"), "tổng phải tự tính theo booking")
     return { requestUrl: copied.requestUrl, businessDateHeader: copied.businessDateHeader }
   })
 
@@ -376,7 +376,7 @@ try {
     assert.equal(copied.businessDateHeader, businessDate)
     assert.equal(copied.text.split("\n")[0], expectedTitle)
     assert.deepEqual(tableLabels(copied.text), ["A10", "A1", "A5+A6"])
-    assert.ok(copied.text.includes("Tổng bàn đặt/ Tổng khách đặt: 3/13"), "cụm ghép không được đổi tổng bàn đặt")
+    assert.ok(copied.text.includes("Tổng bàn/ Tổng khách: 3/13"), "cụm ghép không được đổi tổng bàn đặt")
     return { labels: tableLabels(copied.text) }
   })
 

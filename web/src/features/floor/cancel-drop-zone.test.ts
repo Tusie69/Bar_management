@@ -1,29 +1,29 @@
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
 import { describe, expect, test } from "vitest"
-import { CancelZoneOverlay, type CancelDropState } from "./cancel-drop-zone"
+import { CancelTrash, type CancelDropState } from "./cancel-drop-zone"
 
-const zone = { x: 223, y: 195, width: 96, height: 192 }
-const render = (state: CancelDropState, hint: string | null, stretchY = 1) =>
-  renderToString(createElement(CancelZoneOverlay, { state, hint, zone, view: { x: 10, y: 20, k: 2 }, stretchY }))
+const at = { x: 303, y: 620, w: 64, h: 64 }
+const render = (state: CancelDropState, hint: string | null, scroll = { left: 0, top: 0 }) =>
+  renderToString(createElement(CancelTrash, { state, hint, at, scroll }))
 
-describe("ô kéo để hủy riêng của cơ sở", () => {
-  test("phủ đúng khối trên sơ đồ theo khung nhìn", () => {
-    expect(render("idle", null)).toContain("left:456px;top:410px;width:192px;height:384px")
+describe("17/12/2026 — thùng rác khi kéo bàn", () => {
+  test("đặt đúng chỗ đã chọn, cộng độ cuộn của khung", () => {
+    expect(render("idle", null)).toContain("left:303px;top:620px;width:64px;height:64px")
+    expect(render("idle", null, { left: 0, top: 120 })).toContain("left:303px;top:740px")
   })
 
-  test("máy cao: giãn dọc cùng sơ đồ, neo ở tường trên", () => {
-    // y = 2 + (195 - 2) * 1.5 = 291.5; cao = 192 * 1.5
-    expect(render("idle", null, 1.5)).toContain("left:456px;top:603px;width:192px;height:576px")
+  test("chưa đo xong chỗ thì ẩn", () => {
+    expect(renderToString(createElement(CancelTrash, { state: "idle", hint: null, at: null }))).toContain(
+      "visibility:hidden",
+    )
   })
 
-  test("chưa vào ô thì mời thả, vào ô thì ghi việc sẽ làm", () => {
+  test("chưa vào thùng thì mời thả, vào thùng thì ghi việc sẽ làm", () => {
     const hint = "Thả để huỷ booking Minh"
-    expect(render("idle", hint)).toContain("Thả vào đây để huỷ")
+    expect(render("idle", hint)).toContain("Thả vào thùng rác để huỷ")
     const armed = render("armed", hint)
     expect(armed).toContain(hint)
-    // Nhãn bám ngón tay đã ghi lời nhắc này, ô hẹp không in lại.
-    expect(armed).toMatch(/sr-only[^>]*>Thả để huỷ booking Minh/)
     expect(armed).toContain('data-cancel-zone="armed"')
     expect(render("blocked", "B1 không có gì để huỷ")).toContain("B1 không có gì để huỷ")
   })

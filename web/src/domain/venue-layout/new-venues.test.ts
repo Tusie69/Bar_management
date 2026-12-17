@@ -181,16 +181,11 @@ describe("MID9", () => {
     for (let i = 1; i < ys.length; i++) expect(ys[i]! - ys[i - 1]! - l.barSeatStrip!.h).toBeGreaterThanOrEqual(6)
   })
 
-  test("15/12/2026: ô huỷ cố định ở góc trên phải, giữa hàng V và B10, không đè nút chờ", () => {
-    const zone = l.cancelZone!
-    expect(zone).toBeTruthy()
-    expect(zone.guide).toBe("Kéo vào ô Huỷ")
+  test("17/12/2026: bỏ ô huỷ cố định (thay bằng thùng rác lúc kéo); nút chờ vẫn nằm trên B10", () => {
+    expect(l.fixtures.some((f) => f.id === "cancel")).toBe(false)
     const b10 = at("B10")
-    expect(zone.y).toBeGreaterThan(at("V4").y + at("V4").h / 2)
-    expect(zone.y + zone.height).toBeLessThan(b10.y - b10.h / 2)
-    expect(zone.x + zone.width).toBeLessThanOrEqual(320)
     const m = l.waitlistMarker
-    expect(m.y - m.height / 2).toBeGreaterThanOrEqual(zone.y + zone.height)
+    expect(m.y - m.height / 2).toBeGreaterThan(at("V4").y + at("V4").h / 2)
     expect(m.y + m.height / 2).toBeLessThanOrEqual(b10.y - b10.h / 2)
   })
 
@@ -310,10 +305,9 @@ describe("Blank", () => {
     }
   })
 
-  test("Bếp mở thẳng cột phải, từ S4 xuống quá Đứng 1, là ô kéo để hủy; đáy A1 ngang đáy Đứng 3", () => {
+  test("Bếp mở thẳng cột phải, từ S4 xuống quá Đứng 1; đáy A1 ngang đáy Đứng 3", () => {
     const at = (code: string) => l.tables.find((t) => t.code === code)!
-    const zone = l.cancelZone!
-    expect(zone).toEqual({ x: 203, y: 195, width: 116, height: 264, guide: "Kéo vào khu Bếp mở" })
+    const zone = { x: 203, y: 195, width: 116, height: 264 }
     expect(zone.y).toBe(at("S4").y - at("S4").h / 2)
     // 15/12/2026: bếp kéo dài xuống ngang Đứng 1 để dễ thả vào hủy.
     expect(zone.y + zone.height).toBeGreaterThan(at("DUNG1").y)
@@ -324,9 +318,6 @@ describe("Blank", () => {
     expect(at("A1").y + at("A1").h / 2).toBe(at("DUNG3").y + at("DUNG3").h / 2)
     // Khe cho nhãn KHU A giữa bếp và A1.
     expect(at("A1").y - at("A1").h / 2 - (zone.y + zone.height)).toBeGreaterThanOrEqual(20)
-    expect(getVenueLayout(1).cancelZone).toBeUndefined()
-    // MID9 (15/12/2026) bỏ khung khách quầy bar nên có ô huỷ riêng, xem khối MID9.
-    expect(getVenueLayout(11).cancelZone?.guide).toBe("Kéo vào ô Huỷ")
   })
 
   test("Bàn Đứng là 3 bàn liền nhau cùng khu (biên bản: tách 3 bàn hoặc ghép thành 1)", () => {

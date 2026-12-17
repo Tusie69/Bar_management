@@ -1552,7 +1552,35 @@ export class MockGamApi implements GamApi, DemoControls {
       ).length,
       guestCount,
       liveCounts,
+      shiftTotals: this.shiftTotals(bd),
     })
+  }
+
+  /**
+   * Yêu cầu 17/12/2026: bản mock của `getShiftTotals` phía máy chủ. Tổng bàn/Tổng khách = booking Đã
+   * đặt / Đã tới + Walk-in (bỏ lượt nhập sai); Bàn hủy = booking đã huỷ; Bàn out = lượt khách kết thúc
+   * bằng Nhả bàn (khách rời, không qua thanh toán bill — Nhả bàn tay bị chặn khi đã thanh toán).
+   */
+  private shiftTotals(bd: BusinessDate) {
+    const booked = [...this.db.reservations.values()].filter(
+      (row) => row.businessDate === bd && (row.status === "BOOKED" || row.status === "CHECKED_IN"),
+    )
+    const bookedVisitIds = new Set(
+      [...this.db.reservations.values()].map((row) => row.visitId).filter((id): id is number => id !== null),
+    )
+    const visits = [...this.db.visits.values()].filter((visit) => visit.businessDate === bd)
+    const walkIns = visits.filter((visit) => !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR")
+    return {
+      tables: booked.length + walkIns.length,
+      guests:
+        booked.reduce((sum, row) => sum + row.partySize, 0) + walkIns.reduce((sum, visit) => sum + visit.guestCount, 0),
+      cancelledTables: [...this.db.reservations.values()].filter(
+        (row) => row.businessDate === bd && row.status === "CANCELLED",
+      ).length,
+      outTables: visits.filter(
+        (visit) => visit.endedAt !== null && visit.endReason === "GUEST_LEFT" && !visit.paidMarkedAt,
+      ).length,
+    }
   }
 
   async listVisits(bd: BusinessDate) {

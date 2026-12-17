@@ -127,11 +127,6 @@ export interface VenueLayout {
   /** Khung danh sách "Khách quầy bar"; null = cơ sở không có danh sách này. */
   barGuestListBounds: Rect | null
   /**
-   * Ô kéo để hủy riêng, cho cơ sở không có quầy bar (Blank: khối Bếp mở). Bỏ trống = dùng khung
-   * "Khách quầy bar". `guide` là tên thao tác trong chú giải.
-   */
-  cancelZone?: Rect & { guide: string }
-  /**
    * Khung "Khách quầy bar" giữ nguyên chiều cao `barGuestListBounds` trên điện thoại thay vì co theo
    * số khách. MID9 (15/12/2026): khung co lại để trống cả mảng bên phải quầy. Cơ sở 1 giữ cách co.
    */
