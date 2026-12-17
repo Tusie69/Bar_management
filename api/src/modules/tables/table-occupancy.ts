@@ -181,17 +181,26 @@ export async function findSameTimeSessionConflicts(
   if (tableIds.length === 0) return []
   const tablePlaceholders = tableIds.map(() => '?').join(',')
   const exclusion = excludeReservationId === undefined ? '' : ' AND r.id <> ?'
+  // REC-BUG-004 (15/12/2026): booking đã check-in không còn chỗ giữ HOLD (đã đổi thành USAGE), nên
+  // phải tìm cả allocation USAGE của lượt khách sinh ra từ booking — không thì đặt được phiên khác
+  // đúng giờ của phiên vừa check-in.
+  //
+  // REC-BUG-005: đọc có khoá (`FOR UPDATE`) để là "current read". Lệnh gọi đã khoá bàn nên hai lễ
+  // tân đặt cùng bàn chạy lần lượt, nhưng SELECT thường dưới REPEATABLE READ đọc ảnh chụp lúc đầu
+  // transaction và không thấy booking máy kia vừa ghi.
   const [rows] = await connection.execute<SameTimeSessionConflict[]>(
     `SELECT a.table_id, a.session_no, r.id AS reservation_id
-     FROM table_allocations AS a
-     JOIN table_holds AS h ON h.id = a.hold_id
-     JOIN reservations AS r ON r.id = h.reservation_id
-     WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
+     FROM reservations AS r
+     LEFT JOIN table_holds AS h ON h.venue_id = r.venue_id AND h.reservation_id = r.id
+     JOIN table_allocations AS a ON a.venue_id = r.venue_id AND a.released_at IS NULL
+       AND (a.hold_id = h.id OR (r.visit_id IS NOT NULL AND a.kind = 'USAGE' AND a.visit_id = r.visit_id))
+     WHERE a.organization_id = ? AND a.venue_id = ?
        AND a.business_date = ?
        AND a.table_id IN (${tablePlaceholders})
        AND r.expected_at = ?
        AND r.status IN ('BOOKED', 'CHECKED_IN')${exclusion}
-     ORDER BY a.table_id, a.session_no`,
+     ORDER BY a.table_id, a.session_no
+     FOR UPDATE`,
     [
       actor.organizationId, actor.venueId, businessDate, ...tableIds, expectedAt,
       ...(excludeReservationId === undefined ? [] : [excludeReservationId]),

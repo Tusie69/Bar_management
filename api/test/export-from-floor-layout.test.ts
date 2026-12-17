@@ -94,7 +94,7 @@ describe('xuất text đi từ sơ đồ bàn', () => {
     expect(allLabels(text)).not.toContain('C1')
     // Không có khách thì dòng vẫn ở đó, chỉ là ô trống cho Lễ tân điền.
     expect(text).toContain('-C1+C2:\n')
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
+    expect(text).toContain('Tổng bàn/ Tổng khách: 0/0')
   })
 
   it('cụm ghép khu B và khu C không biến mất khi khách đã vào bàn', () => {
@@ -140,7 +140,7 @@ describe('xuất text đi từ sơ đồ bàn', () => {
     const text = formatDailyBookingText(input({ walkIns: [walkIn(1, ['A5'])] }))
     expect(text).toContain('-A5 (sofa): Vãng lai 1 3p 21h00 (walk-in) ✅')
     // Walk-in không phải booking: không được cộng vào tổng bàn đặt / khách đặt.
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
+    expect(text).toContain('Tổng bàn/ Tổng khách: 0/0')
   })
 
   it('nhiều khách trên cùng một dòng xếp theo giờ đến và ngăn bằng dấu /', () => {

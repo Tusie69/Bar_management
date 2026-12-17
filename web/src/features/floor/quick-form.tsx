@@ -605,15 +605,17 @@ export function QuickForm({
           <GuestPicker value={guest} onChange={onGuest} showErrors={tried} />
         </section>
 
-        {/* Tên và SĐT chung một hàng, không nhãn riêng (12/12/2026): chữ gợi ý trong ô đã đủ nói. */}
+        {/* Tên và SĐT chung một hàng, không nhãn riêng (12/12/2026): chữ gợi ý trong ô đã đủ nói.
+            REC-BUG-013 (15/12/2026): máy hẹp dưới 400px (360px) không đủ chỗ cho bốn ô — "Số điện thoại" bị
+            cắt — nên Tên chiếm riêng hàng đầu, SĐT và Mr/Ms xuống hàng hai. */}
         <section className="flex shrink-0 flex-col gap-1.5" aria-label="Khách">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 min-[400px]:flex-nowrap">
             <label htmlFor="qf-name" className="sr-only">
               {isB ? "Tên khách" : "Tên hoặc đặc điểm (tùy chọn)"}
             </label>
             <Input
               id="qf-name"
-              className={cn(inputCls, "min-w-0 flex-1 px-2.5")}
+              className={cn(inputCls, "min-w-0 flex-1 basis-full px-2.5 min-[400px]:basis-0")}
               autoComplete="off"
               placeholder={isB ? "Tên khách" : "Tên / đặc điểm"}
               value={name}
@@ -779,7 +781,12 @@ export function QuickForm({
           <>
             {/* Phiên và Nguồn chung một hàng, hai cột có tiêu đề như Loại khách | Icon (13/12/2026).
                 Nguồn thành ô chọn để vừa một cột; Social thì hiện thêm ô chọn nền tảng ngay dưới. */}
-            <section className="grid shrink-0 grid-cols-[auto_1fr] gap-2" aria-label="Phiên và nguồn">
+            {/* REC-BUG-013 (15/12/2026): dưới 400px hai cột không đủ chỗ — 4 ô Nguồn còn ~31px, chữ đè nhau —
+                nên Phiên và Nguồn xếp thành hai hàng; từ 400px giữ hai cột như cũ. */}
+            <section
+              className="grid shrink-0 grid-cols-1 gap-2 min-[400px]:grid-cols-[auto_1fr]"
+              aria-label="Phiên và nguồn"
+            >
               <div className="flex min-w-0 flex-col gap-1.5">
                 <span id="qf-session-label" className={label12}>
                   Phiên
@@ -796,7 +803,7 @@ export function QuickForm({
                         disabled={option.disabled && !on}
                         aria-label={`Phiên ${option.sessionNo} · ${option.label}`}
                         title={option.label}
-                        className={cn(chip(on), "h-10 w-8 px-0 disabled:opacity-45")}
+                        className={cn(chip(on), "h-10 flex-1 px-0 disabled:opacity-45 min-[400px]:w-8 min-[400px]:flex-none")}
                         onClick={() => ui.setDraft({ sessionNo: option.sessionNo })}
                       >
                         {option.sessionNo}
@@ -805,7 +812,7 @@ export function QuickForm({
                   })}
                 </div>
               </div>
-              <div className="flex min-w-0 flex-col gap-1.5 border-l border-border pl-2">
+              <div className="flex min-w-0 flex-col gap-1.5 border-border min-[400px]:border-l min-[400px]:pl-2">
                 <span id="qf-source-label" className={label12}>
                   Nguồn
                 </span>

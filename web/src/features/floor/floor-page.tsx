@@ -24,6 +24,7 @@ import { INITIAL_BOTTOM_PANEL_STATE, nextBottomPanelState } from "./bottom-panel
 import { FloorCanvas, type TableDragHandlers } from "./floor-canvas"
 import { SESSION_NUMBERS } from "./floor-visual-rules"
 import { LayoutMergeControls } from "./layout-merge-controls"
+import { useLayoutSweep } from "./use-layout-sweep"
 import {
   independentLayoutEnabled,
   layoutMembers,
@@ -219,6 +220,9 @@ export function FloorPage() {
     [model.floor?.groups, editGroupId, ui.pickSelection],
   )
   const pendingCheckInIds = useUi((s) => s.pendingCheckInTables)
+
+  // 16/12/2026: chế độ Ghép bàn — chạm vào bàn rồi rê để chọn/bỏ nhiều bàn một lượt.
+  const onTableSweep = useLayoutSweep(model, ui.pick?.intent === "layout" && !draft)
 
   const onTableClick = (id: number) => {
     if (draft) return onDraftTableClick(id)
@@ -514,6 +518,7 @@ export function FloorPage() {
                   flashIds={flashIds}
                   pendingIds={pendingCheckInIds}
                   removedIds={removedFromGroup}
+                  onTableSweep={onTableSweep}
                   onBackgroundClick={() => !ui.pick && !draft && live && ui.selectTable(null)}
                   ariaLabel={
                     bookingDraft

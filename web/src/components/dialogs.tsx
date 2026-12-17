@@ -24,6 +24,7 @@ import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
 import { NOTE_PHONE_ERROR, noteHasPhoneNumber } from "@/lib/text"
+import { cn } from "@/lib/utils"
 import { useUi } from "@/state/ui"
 
 /** Global conflict dialog (409s): who changed what, and what to do next. */
@@ -174,13 +175,19 @@ export interface ReasonOption {
 
 interface ConfirmProps {
   title: string
-  description: ReactNode
+  /** Bỏ trống: chỉ có tiêu đề (mô tả cho trình đọc màn hình lấy lại tiêu đề). */
+  description?: ReactNode
   confirmLabel: string
   destructive?: boolean
   reasons?: ReasonOption[]
   requireNoteFor?: string
   onConfirm: (reason: string | null, note: string) => Promise<unknown> | void
   children?: ReactNode
+  /**
+   * 17/12/2026: gọn trong một màn điện thoại, không phải cuộn — biểu tượng cạnh tiêu đề, lý do xếp
+   * hai cột, ghi chú một dòng, hai nút nằm ngang.
+   */
+  compact?: boolean
 }
 
 /**
@@ -204,7 +211,11 @@ export function ConfirmAction({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        className={
+          props.compact ? "max-h-[calc(100dvh-1rem)] gap-3 overflow-y-auto p-4 sm:max-w-sm" : undefined
+        }
+      >
         {sessionId > 0 ? <ConfirmBody key={sessionId} {...props} close={() => onOpenChange(false)} /> : null}
       </AlertDialogContent>
     </AlertDialog>
@@ -220,6 +231,7 @@ function ConfirmBody({
   requireNoteFor,
   onConfirm,
   children,
+  compact = false,
   close,
 }: ConfirmProps & { close: () => void }) {
   const [reason, setReason] = useState<string | null>(reasons?.[0]?.value ?? null)
@@ -227,6 +239,83 @@ function ConfirmBody({
   const [busy, setBusy] = useState(false)
   const noteInvalid = noteHasPhoneNumber(note)
   const needsNote = !!requireNoteFor && reason === requireNoteFor && !note.trim()
+  if (compact) {
+    return (
+      <>
+        <AlertDialogHeader className="flex-row items-center gap-3 text-left">
+          {destructive ? (
+            <div className="grid size-10 shrink-0 place-items-center rounded-full bg-st-late-tint text-st-late">
+              <AlertTriangle className="size-5" aria-hidden />
+            </div>
+          ) : null}
+          <AlertDialogTitle className="text-[17px] leading-snug">{title}</AlertDialogTitle>
+          <AlertDialogDescription className="sr-only">{description ?? title}</AlertDialogDescription>
+        </AlertDialogHeader>
+        {children}
+        {reasons ? (
+          <RadioGroup
+            value={reason ?? undefined}
+            onValueChange={setReason}
+            className="grid grid-cols-2 gap-1.5"
+            aria-label="Lý do"
+          >
+            {reasons.map((r, i) => (
+              <Label
+                key={r.value}
+                htmlFor={`reason-${r.value}`}
+                className={cn(
+                  "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface-1 px-2 py-1.5 text-[13px] leading-tight tracking-[-0.01em] whitespace-nowrap font-normal transition-colors duration-[var(--duration-press)] hover:bg-surface-2/60 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary-tint has-[[data-state=checked]]:font-semibold",
+                  // Số lý do lẻ: lý do cuối trải hết hàng.
+                  reasons.length % 2 === 1 && i === reasons.length - 1 && "col-span-2",
+                )}
+              >
+                <RadioGroupItem id={`reason-${r.value}`} value={r.value} />
+                {r.label}
+              </Label>
+            ))}
+          </RadioGroup>
+        ) : null}
+        {reasons ? (
+          <div className="grid gap-1">
+            <Textarea
+              id="confirm-note"
+              rows={1}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              aria-invalid={noteInvalid}
+              aria-label={`Ghi chú ${requireNoteFor && reason === requireNoteFor ? "(bắt buộc)" : "(tùy chọn)"}`}
+              placeholder={requireNoteFor && reason === requireNoteFor ? "Ghi chú (bắt buộc)" : "Ghi chú (tùy chọn)"}
+              className="min-h-11 resize-none text-base md:text-sm"
+            />
+            {noteInvalid ? (
+              <p className="text-xs font-medium tracking-[0.008em] text-destructive" role="alert">
+                {NOTE_PHONE_ERROR}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        <AlertDialogFooter className="grid grid-cols-2 gap-2 sm:flex">
+          <AlertDialogCancel className="h-11">Quay lại</AlertDialogCancel>
+          <Button
+            className="h-11"
+            variant={destructive ? "destructive" : "default"}
+            disabled={busy || noteInvalid || needsNote}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await onConfirm(reason, note.trim())
+                close()
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {confirmLabel}
+          </Button>
+        </AlertDialogFooter>
+      </>
+    )
+  }
   return (
     <>
       <AlertDialogHeader>

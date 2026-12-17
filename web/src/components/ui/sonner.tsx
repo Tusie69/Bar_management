@@ -17,7 +17,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
         loading: <Loader2Icon className="size-4 animate-spin text-muted-foreground" />,
       }}
       toastOptions={{
+        closeButtonAriaLabel: "Đóng thông báo",
         classNames: {
+          // Điện thoại: nút X nằm TRONG thẻ, cuối hàng, vùng chạm 40 px. Màn to giữ chỗ mặc định của sonner.
+          closeButton:
+            "max-md:static! max-md:order-last max-md:-my-2 max-md:-mr-2 max-md:size-10! max-md:shrink-0 max-md:transform-none! max-md:border-0! max-md:bg-transparent! max-md:text-[var(--muted-foreground)]! max-md:[&>svg]:size-4",
           toast:
             "shadow-[var(--shadow-float)] border border-[var(--border)] bg-[var(--popover)] text-[var(--popover-foreground)] rounded-[var(--radius-lg)] font-sans text-sm",
           description: "text-xs text-[var(--muted-foreground)]",

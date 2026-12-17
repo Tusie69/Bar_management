@@ -510,4 +510,26 @@ mysqlDescribe('session authentication and RBAC MySQL integration', () => {
     expect(blocked.status).toBe(429)
     expect(responseBody<ErrorResponse>(blocked).error.code).toBe('LOGIN_RATE_LIMITED')
   })
+
+  it('REC-BUG-018: an attempt at the wrong portal counts toward the rate limit', async () => {
+    await createUser('wrong_portal_user')
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await login(request.agent(app), 'wrong_portal_user', undefined, 'cashier')
+      expect(response.status).toBe(403)
+      expect(responseBody<ErrorResponse>(response).error.code).toBe('PORTAL_ACCESS_DENIED')
+    }
+    const blocked = await login(request.agent(app), 'wrong_portal_user')
+    expect(blocked.status).toBe(429)
+  })
+
+  it('REC-BUG-017: /auth/me and the receptionist lookup are never cached', async () => {
+    await createUser('no_store_user', { roleCode: 'RECEPTIONIST' })
+    const agent = request.agent(app)
+    expect((await login(agent, 'no_store_user')).status).toBe(200)
+    const me = await agent.get('/api/v1/auth/me')
+    expect(me.status).toBe(200)
+    expect(me.headers['cache-control']).toMatch(/no-store/)
+    const lookup = await agent.get('/api/v1/le-tan/co-dong')
+    expect(lookup.headers['cache-control']).toMatch(/no-store/)
+  })
 })

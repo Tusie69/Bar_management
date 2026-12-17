@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { stretchPlanY, WALL_BOUNDS } from "@/domain/venue-layout"
-import { PHONE_EDGE_PX, phonePlanFit, planUiScale } from "./phone-plan-fit"
+import { PHONE_EDGE_PX, phonePlanFit, planUiScale, rightColumnRoomPx } from "./phone-plan-fit"
 
 // Mép dưới chữ "Lối vào": nhãn y = 718, + 1,5 đơn vị.
 const PLAN_BOTTOM = 719.5
@@ -73,5 +73,51 @@ describe("phonePlanFit — a Hưng chốt 05/12/2026", () => {
     expect(planUiScale(1.1)).toBe(1)
     expect(planUiScale(0.5)).toBe(0.75)
     expect(planUiScale(0.8)).toBeCloseTo(0.8 / (357 / 370), 6)
+  })
+})
+
+describe("phonePlanFit của MID9, Blank — viền sát mép (15/12/2026)", () => {
+  const BOTTOM = WALL_BOUNDS.y + WALL_BOUNDS.h
+  const fitOf = (w: number, h: number) => phonePlanFit(w, h, BOTTOM, { edgePx: 6, minStretchY: 0.85 })
+
+  it.each([
+    { w: 428, h: 757 },
+    { w: 393, h: 852 },
+    { w: 360, h: 640 },
+  ])("$w×$h: cả bốn viền tường cách mép đúng 6 px", ({ w, h }) => {
+    const f = fitOf(w, h)
+    expect(f.x + WALL_BOUNDS.x * f.k).toBeCloseTo(6, 6)
+    expect(w - (f.x + (WALL_BOUNDS.x + WALL_BOUNDS.w) * f.k)).toBeCloseTo(6, 6)
+    expect(f.y + WALL_BOUNDS.y * f.k).toBeCloseTo(6, 6)
+    expect(h - (f.y + stretchPlanY(BOTTOM, f.stretchY) * f.k)).toBeCloseTo(6, 6)
+  })
+
+  it("máy quá thấp (375×553): nén dọc tối đa 0,85, vẫn trọn chiều dọc và căn giữa ngang", () => {
+    const f = fitOf(375, 553)
+    expect(f.stretchY).toBe(0.85)
+    expect(h(f)).toBeCloseTo(553 - 6, 6)
+    const left = f.x + WALL_BOUNDS.x * f.k
+    expect(left).toBeGreaterThan(6)
+    expect(375 - (left + WALL_BOUNDS.w * f.k)).toBeCloseTo(left, 6)
+  })
+
+  const h = (f: ReturnType<typeof phonePlanFit>) => f.y + stretchPlanY(BOTTOM, f.stretchY) * f.k
+})
+
+describe("rightColumnRoomPx", () => {
+  const rect = { width: WALL_BOUNDS.w, height: WALL_BOUNDS.h } // k = 1, không giãn dọc
+  const table = { x: 330, y: 400, w: 42, h: 42 }
+
+  it("MID9 15/12/2026: cột nút co lại trên khung khách quầy bar, không chỉ trên bàn", () => {
+    const withoutList = rightColumnRoomPx([table], rect, 36)
+    const listTop = 250
+    const withList = rightColumnRoomPx([table], rect, 36, 6, [{ x: 214, y: listTop, width: 158, height: 280 }])
+    expect(withList).toBeLessThan(withoutList)
+    expect(withList).toBeLessThanOrEqual(listTop - WALL_BOUNDS.y)
+  })
+
+  it("khung nằm ngoài bề ngang cột thì không ảnh hưởng", () => {
+    const far = rightColumnRoomPx([table], rect, 36, 6, [{ x: 10, y: 100, width: 50, height: 50 }])
+    expect(far).toBe(rightColumnRoomPx([table], rect, 36))
   })
 })

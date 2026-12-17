@@ -230,6 +230,124 @@ describe("Phase 2A floor adapter", () => {
     expect(floor.tables[0]?.claim).not.toHaveProperty("phoneNumber")
   })
 
+  it("HF-1412: một bàn lệch nhóm chỉ hiện như bàn đơn, không làm mất cả sơ đồ", () => {
+    const catalog = mapCatalog(catalogPayload, sources)
+    // Như sự cố 14/12/2026: cụm G27 chỉ có bàn 1, nhưng bàn 2 có khách mang mã G27.
+    const claim = {
+      kind: "VISIT" as const,
+      reservationId: null,
+      visitId: 122,
+      waitlistEntryId: null,
+      holdId: null,
+      guestName: "Huy",
+      phoneLast3: null,
+      partySize: 3,
+      turnNo: 1,
+      flags: [],
+      groupId: 9,
+      groupDisplayCode: "G27",
+      groupMemberTableIds: [1],
+      startsAt: new Date("2026-10-28T12:30:00.000Z"),
+      deadlineAt: null,
+      holdOverdue: false,
+      paid: false,
+      origin: "WALK_IN",
+      sourceCode: null,
+      version: 1,
+    }
+    const projection: BackendFloorProjection = {
+      businessDate: "2026-10-28",
+      serverNow: "2026-10-28T13:00:00.000Z",
+      changeSeq: "12",
+      groups: [{ id: 9, symbolNo: 27, displayCode: "G27", tableIds: [1] }],
+      tables: [1, 2].map((tableId) => ({
+        tableId,
+        tableCode: tableId === 1 ? "A1" : "A10",
+        catalogStatus: "ACTIVE",
+        isSpare: false,
+        displayState: "IN_USE",
+        arrivalPhase: null,
+        arrivalTime: claim.startsAt,
+        minutesLate: 0,
+        claim,
+        groupId: 9,
+        groupDisplayCode: "G27",
+        groupMemberTableIds: [1],
+        staleFromPreviousDay: false,
+        claimOwner: "GROUP",
+      })) as unknown as BackendFloorTableProjection[],
+    }
+    const floor = mapFloorProjection(projection, catalog)
+    expect(floor.tables).toHaveLength(2)
+    const stray = floor.tables.find((table) => table.tableId === 2)!
+    expect(stray.claim).toMatchObject({ visitId: 122, groupId: null, groupDisplayCode: null })
+    expect(floor.tables.find((table) => table.tableId === 1)!.claim).toMatchObject({ visitId: 122, groupId: 9 })
+  })
+
+  it("HF-1412 (báo cáo 15/12): phiên 2 mang mã cụm không chứa bàn được gỡ dù phiên 1 bình thường", () => {
+    const catalog = mapCatalog(catalogPayload, sources)
+    const claimOf = (groupId: number | null) => ({
+      kind: "RESERVATION" as const,
+      reservationId: groupId === null ? 31 : 32,
+      visitId: null,
+      waitlistEntryId: null,
+      holdId: 5,
+      guestName: "Lan",
+      phoneLast3: null,
+      partySize: 2,
+      turnNo: 1,
+      flags: [],
+      groupId,
+      groupDisplayCode: groupId === null ? null : "G27",
+      groupMemberTableIds: groupId === null ? [] : [1],
+      startsAt: new Date("2026-10-28T14:00:00.000Z"),
+      deadlineAt: null,
+      holdOverdue: false,
+      paid: false,
+      origin: null,
+      sourceCode: "HOTLINE",
+      version: 1,
+    })
+    const session = (sessionNo: 1 | 2, groupId: number | null) => ({
+      sessionNo,
+      kind: "RESERVATION",
+      displayState: "RESERVED",
+      arrivalPhase: "UPCOMING",
+      partySize: 2,
+      arrivalTime: "2026-10-28T14:00:00.000Z",
+      reservationId: groupId === null ? 31 : 32,
+      visitId: null,
+      claim: claimOf(groupId),
+    })
+    const projection: BackendFloorProjection = {
+      businessDate: "2026-10-28",
+      serverNow: "2026-10-28T13:00:00.000Z",
+      changeSeq: "12",
+      groups: [{ id: 9, symbolNo: 27, displayCode: "G27", tableIds: [1] }],
+      tables: [{
+        tableId: 2,
+        tableCode: "A10",
+        catalogStatus: "ACTIVE",
+        isSpare: false,
+        displayState: "RESERVED",
+        arrivalPhase: "UPCOMING",
+        arrivalTime: null,
+        minutesLate: 0,
+        claim: claimOf(null),
+        groupId: null,
+        groupDisplayCode: null,
+        groupMemberTableIds: [],
+        staleFromPreviousDay: false,
+        claimOwner: "TABLE",
+        sessions: [session(1, null), session(2, 9)],
+      }] as unknown as BackendFloorTableProjection[],
+    }
+    const floor = mapFloorProjection(projection, catalog)
+    const sessions = floor.tables[0]!.sessions!
+    expect(sessions).toHaveLength(2)
+    expect(sessions[1]!.claim).toMatchObject({ groupId: null, groupDisplayCode: null })
+  })
+
   it("keeps an overdue waitlist hold occupied without mapping it to NO_SHOW", () => {
     const catalog = mapCatalog(catalogPayload, sources)
     const projection: BackendFloorProjection = {
@@ -506,4 +624,18 @@ describe("deriveAvailability", () => {
       expect(deriveAvailability(at, 2, floor, [], catalog).tables[0]?.status).toBe("reserved")
     },
   )
+})
+
+describe("15/12/2026 — toạ độ bàn của MID9, Blank theo file sơ đồ", () => {
+  it("Blank: mọi bàn có toạ độ trong file, thẳng cột với Bếp mở; cơ sở 1 vẫn theo database", async () => {
+    const { getVenueLayout, layoutTableGeometry } = await import("@/domain/venue-layout")
+    const blank = getVenueLayout(12)
+    const b1 = layoutTableGeometry("B1", blank)!
+    // Thẳng cột với Bếp mở (x 203, rộng 116).
+    expect(b1.x - b1.w / 2).toBe(203)
+    expect(b1.x + b1.w / 2).toBe(203 + 116)
+    expect(layoutTableGeometry("BAR09", getVenueLayout(11))).toMatchObject({ w: 132, h: 30 })
+    expect(layoutTableGeometry("KHONG_CO", blank)).toBeNull()
+    expect(layoutTableGeometry("A1", getVenueLayout(1))).toBeNull()
+  })
 })

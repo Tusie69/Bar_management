@@ -595,9 +595,9 @@ describe("MockGamApi", () => {
     const counted = await api.getReceptionGuestCount(bd)
     expect(counted.newGuests).toBeGreaterThan(0)
     expect(exported).toContain(`Bàn khách chưa từng đặt bàn N: ${counted.newGuests}`)
-    // a Hưng 07–08/12/2026: ba dòng bàn tự đếm nằm ngay dưới Tổng bàn đặt/ Tổng khách đặt.
+    // a Hưng 07–08/12/2026: ba dòng bàn tự đếm nằm ngay dưới Tổng bàn/ Tổng khách (17/12/2026: gộp Walk-in).
     expect(exported).toMatch(
-      /Tổng bàn đặt\/ Tổng khách đặt: \d+\/\d+\nTổng bàn Walk-in: \d+\nTổng bàn Đã đặt: \d+\nTổng bàn Đang sử dụng: \d+\n/,
+      /Tổng bàn\/ Tổng khách: \d+\/\d+\nTổng bàn Walk-in: \d+\nTổng bàn Đã đặt: \d+\nTổng bàn Đang sử dụng: \d+\n/,
     )
     expect(exported).not.toContain("CHƯA GÁN BÀN")
     // 13/12/2026: Lễ tân có quyền xem số gốc, nên text in đủ SĐT ngay sau giờ tới.
@@ -642,12 +642,19 @@ describe("MockGamApi", () => {
       returningGuests: before.returningGuests,
       newGuests: before.newGuests,
     })
+    // 17/12/2026: Tổng bàn/Tổng khách gộp booking Đã đặt / Đã tới và mọi Walk-in trong ca (bỏ nhập sai).
+    const visits = await api.listVisits(bd)
+    const walkInGuests = visits
+      .filter((v) => v.businessDate === bd && !v.reservationId && v.endReason !== "ENTRY_ERROR")
+      .reduce((sum, v) => sum + v.guestCount, 0)
+    const shiftTables = saved.bookedTables + afterWalkIn.live.walkInTables
+    const shiftGuests = saved.bookedGuests + walkInGuests
     const text = await api.exportDailyBookingText(bd)
     expect(text).toContain(
       [
         "Khách vào trước 21:30: 1",
         "Khách vào sau 21:30: 2",
-        `Tổng bàn đặt/ Tổng khách đặt: ${saved.bookedTables}/${saved.bookedGuests}`,
+        `Tổng bàn/ Tổng khách: ${shiftTables}/${shiftGuests}`,
         `Tổng bàn Walk-in: ${afterWalkIn.live.walkInTables}`,
         `Tổng bàn Đã đặt: ${afterWalkIn.live.bookedTables}`,
         `Tổng bàn Đang sử dụng: ${afterWalkIn.live.inUseTables}`,
@@ -656,6 +663,19 @@ describe("MockGamApi", () => {
         "Tổng khách đã đến: 3",
       ].join("\n"),
     )
+  })
+
+  it("17/12/2026: Bàn Huỷ +1 mỗi lần Hủy booking, Bàn Out +1 mỗi lần Nhả bàn", async () => {
+    const numberAfter = (text: string, label: string) => Number(new RegExp(`${label}: (\\d+)`).exec(text)?.[1])
+    const before = await api.exportDailyBookingText(bd)
+    const booked = (await api.listReservations({ businessDate: bd })).find((r) => r.status === "BOOKED")!
+    await api.cancelReservation(booked.id, booked.version, "CUSTOMER_REQUEST")
+    const floor = await api.getFloorState(clock.now(), bd)
+    const seated = floor.tables.find((row) => row.claim?.kind === "visit" && row.claim.visitId)!.claim!
+    await api.endVisit(seated.visitId!, seated.version)
+    const after = await api.exportDailyBookingText(bd)
+    expect(numberAfter(after, "Bàn Huỷ")).toBe(numberAfter(before, "Bàn Huỷ") + 1)
+    expect(numberAfter(after, "Bàn Out")).toBe(numberAfter(before, "Bàn Out") + 1)
   })
 
   it("a Hưng 08/12/2026: bàn A7 đã bỏ khỏi sơ đồ và text", async () => {
@@ -1286,6 +1306,35 @@ describe("MockGamApi", () => {
     await api.redo(undo.operationId!)
     floor = await api.getFloorState(clock.now())
     expect(floor.tables.find((t) => t.tableId === b5)!.state).toBe("seated")
+  })
+
+  it("undo and redo walk through several operations on the same party", async () => {
+    const cat = await api.getCatalog()
+    const free = (await api.getFloorState(clock.now())).tables.filter((t) => t.state === "free").map((t) => t.tableId)
+    const [first, second, third] = cat.tables.filter((t) => t.kind === "TABLE" && free.includes(t.id)).map((t) => t.id)
+    const tables = async () => (await api.getFloorState(clock.now())).tables
+    const tableOf = async (visitId: number) => (await tables()).find((t) => t.claim?.visitId === visitId)?.tableId
+    const walk = await api.seatWalkIn({ tableIds: [first], guestCount: 2 })
+    const visitId = (await tables()).find((t) => t.tableId === first)!.claim!.visitId!
+    const move = async (tableId: number) => {
+      const version = (await tables()).find((t) => t.claim?.visitId === visitId)!.claim!.version
+      return api.moveClaim({ claim: { visitId, version }, tableIds: [tableId] })
+    }
+    const toSecond = await move(second)
+    const toThird = await move(third)
+
+    const undoThird = await api.undo(toThird.operationId!)
+    expect(await tableOf(visitId)).toBe(second)
+    const undoSecond = await api.undo(toSecond.operationId!)
+    expect(await tableOf(visitId)).toBe(first)
+    const redoSecond = await api.redo(undoSecond.operationId!)
+    expect(await tableOf(visitId)).toBe(second)
+    const redoThird = await api.redo(undoThird.operationId!)
+    expect(await tableOf(visitId)).toBe(third)
+    await api.undo(redoThird.operationId!)
+    await api.undo(redoSecond.operationId!)
+    await api.undo(walk.operationId!)
+    expect(await tableOf(visitId)).toBeUndefined()
   })
 
   it("no-show confirmation only after 30 minutes", async () => {

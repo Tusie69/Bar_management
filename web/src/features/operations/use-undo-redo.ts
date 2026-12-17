@@ -3,8 +3,9 @@
  *
  * Desktop (AppShell top bar) and Mobile V1 (its own shell) both drive undo/redo
  * through this hook so there is exactly one HTTP contract and one eligibility
- * rule. Eligibility is never decided on the client: the server returns the only
- * operation this device/session may compensate, and the buttons mirror it.
+ * rule. Eligibility is never decided on the client: the server returns the next
+ * step this device/session may undo and redo, and the buttons mirror it. Pressing
+ * again after the state refreshes walks one operation further back (15/12/2026).
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useState } from "react"

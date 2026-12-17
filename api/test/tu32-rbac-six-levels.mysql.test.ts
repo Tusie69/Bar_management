@@ -13,6 +13,7 @@ import request, { type Agent } from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { app } from '../src/app.js'
+import { clearLoginAttemptsForTests } from '../src/auth/auth.route.js'
 import { hashPassword } from '../src/auth/password.js'
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
@@ -126,6 +127,7 @@ mysqlDescribe('TU-32 — sáu cấp tài khoản', () => {
     await initializeFixture()
   })
   beforeEach(async () => {
+    clearLoginAttemptsForTests()
     await resetFixture()
     await seedLevels()
   })

@@ -1,5 +1,6 @@
 import type { ClaimView } from "@/domain/models"
 import { useUi } from "@/state/ui"
+import { sweepSelection } from "./sweep-select"
 import type { FloorModel } from "./use-floor-model"
 
 /**
@@ -154,6 +155,18 @@ export function toggleLayoutTable(model: FloorModel, id: number) {
       members: layoutMembers(model, id),
       editMembers,
     }),
+  })
+}
+
+/**
+ * 16/12/2026: rê chọn trong chế độ Ghép (xem `sweepSelection`). `base` là lựa chọn lúc bắt đầu rê,
+ * để mỗi lần đi qua thêm bàn tính lại từ đầu thay vì bật/tắt chồng lên nhau.
+ */
+export function applyLayoutSweep(model: FloorModel, base: readonly number[], swept: readonly number[]) {
+  const { pick } = useUi.getState()
+  const editMembers = model.floor?.groups.find((g) => g.id === pick?.editGroupId)?.tableIds
+  useUi.setState({
+    pickSelection: sweepSelection({ base, swept, membersOf: (id) => layoutMembers(model, id), editMembers }),
   })
 }
 

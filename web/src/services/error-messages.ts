@@ -8,7 +8,7 @@ const messages: Record<string, string> = {
   TABLE_GROUP_MIXED_STATE: "Không thể ghép bàn trống với bàn đang có khách hoặc đang được giữ.",
   TABLE_GROUP_MULTIPLE_CLAIMS: "Các bàn đang thuộc những booking hoặc lượt khách khác nhau, không thể ghép.",
   TABLE_NOT_ADJACENT: "Các bàn đã chọn không liền nhau theo sơ đồ mặt bằng.",
-  CROSS_ZONE_MERGE_DISABLED: "Ghép bàn khác khu đang tắt. Liên hệ quản lý để bật.",
+  CROSS_ZONE_MERGE_DISABLED: "Không ghép được bàn khác khu.",
   TABLE_GROUP_NOT_FOUND: "Cụm bàn không còn tồn tại. Vui lòng tải lại sơ đồ.",
   TABLE_GROUP_ALREADY_DISSOLVED: "Cụm bàn đã được tách trước đó.",
   TABLE_GROUP_IN_USE: "Cụm bàn đang có khách hoặc đang giữ cho booking. Nhả bàn hoặc đổi bàn trước khi tách.",

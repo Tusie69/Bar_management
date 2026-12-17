@@ -9,50 +9,60 @@
  * chỗ cho 1 khách lẻ; bàn đôi và bàn nhóm 2 → 5–6. Biên bản không ghi từng bàn, nên tạm: khu S
  * (dãy bàn nhỏ) 2, A1 (bàn dài) 6, khu B và N 4. Chờ anh Bằng xác nhận.
  *
+ * Từ 15/12/2026 mọi ô bàn rộng 116 (thử 126 thì quá to) để chữ và icon góc vẽ to hơn mà vẫn đủ tên khách. Cột trái sát tường,
+ * nhãn nhóm (G02…) nằm trong khe giữa hai cột; cột phải dừng trước cột nút nổi và chữ "Lối vào". Khối Bếp mở cũng là ô kéo để hủy.
+ *
  * Sửa toạ độ ở đây rồi chạy `pnpm --dir web venues:export` và provisioning lại trên máy chủ.
  */
 import { type GridTable, gridVenue } from "./grid-venue"
 
-const LEFT_X = 105
-const RIGHT_X = 265
+const TABLE_W = 116
+const LEFT_X = 72
+const RIGHT_X = 261
 const STEP = 50
 
 const at = (code: string, zone: string, x: number, y: number, extra: Partial<GridTable> = {}): GridTable => ({
-  code, zone, x, y, ...extra,
+  code, zone, x, y, w: TABLE_W, ...extra,
 })
 
 const S_TOP_Y = 116
+/** Khu N dừng ở 657 để khung nhóm của N3 không chạm nút hoàn tác trên máy thấp. */
+const N_TOP_Y = 586
 
 export const venue12 = gridVenue({
   venueId: 12,
   zones: [
     { code: "VIP", name: "VIP" },
     { code: "B", name: "Khu B" },
-    { code: "S", name: "Khu S" },
+    // Mép phải: máy thấp (375 x 667) thì nút đếm khách đè lên mép trái trên của cột.
+    { code: "S", name: "Khu S", labelSide: "right" },
     { code: "A", name: "Khu A" },
     { code: "DUNG", name: "Bàn Đứng" },
     { code: "N", name: "Khu N" },
   ],
   tables: [
-    at("VIP", "VIP", (LEFT_X + RIGHT_X) / 2, 40, { w: 48, h: 48, capacity: 6 }),
+    at("VIP", "VIP", (LEFT_X + RIGHT_X) / 2, 43, { h: 48, capacity: 6 }),
     ...["S6", "S5", "S4", "S3", "S2", "S1"].map((code, i) => at(code, "S", LEFT_X, S_TOP_Y + i * STEP, { capacity: 2 })),
     at("B1", "B", RIGHT_X, S_TOP_Y),
     at("B2", "B", RIGHT_X, S_TOP_Y + STEP),
     // Bàn Đứng (biên bản 14/12/2026): một bàn dài 10 người, tách được thành 3 bàn nhỏ. Vẽ 3 ô sát
     // nhau (khe 3); lễ tân "Ghép bàn" cả 3 khi đoàn ngồi chung, "Tách" khi chia 3 nhóm.
     ...[3, 3, 4].map((capacity, i) =>
-      at(`DUNG${i + 1}`, "DUNG", LEFT_X, 432 + i * 45, { w: 48, h: 42, label: `Đứng ${i + 1}`, capacity }),
+      at(`DUNG${i + 1}`, "DUNG", LEFT_X, 432 + i * 45, { label: `Đứng ${i + 1}`, capacity }),
     ),
-    at("A1", "A", RIGHT_X, 465, { w: 44, h: 60, capacity: 6 }),
-    at("N1", "N", LEFT_X, 590),
-    at("N2", "N", RIGHT_X, 590),
-    at("N3", "N", LEFT_X, 590 + STEP),
-    at("N4", "N", RIGHT_X, 590 + STEP),
+    at("A1", "A", RIGHT_X, 513, { h: 60, capacity: 6 }),
+    at("N1", "N", LEFT_X, N_TOP_Y),
+    at("N2", "N", RIGHT_X, N_TOP_Y),
+    at("N3", "N", LEFT_X, N_TOP_Y + STEP),
+    at("N4", "N", RIGHT_X, N_TOP_Y + STEP),
   ],
   barSeats: [],
   bar: null,
-  // Bếp mở dọc cột phải, ngang S3 → S1.
-  blocks: [{ id: "kitchen", label: "BẾP MỞ", x: RIGHT_X - 17, y: 205, w: 34, h: 182 }],
+  // Bếp mở rộng bằng cột phải, từ S4 xuống quá Đứng 1 (15/12/2026);
+  // A1 dời xuống, đáy ngang đáy Đứng 3.
+  blocks: [
+    { id: "kitchen", label: "BẾP MỞ", x: RIGHT_X - TABLE_W / 2, y: 195, w: TABLE_W, h: 264, horizontalLabel: true },
+  ],
   door: { wall: "right", y1: 506, y2: 562 },
   // Dưới cùng, giữa hai cột.
   waitlistAt: { x: (LEFT_X + RIGHT_X) / 2, y: 682 },

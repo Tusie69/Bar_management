@@ -37,6 +37,7 @@ import {
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
 import { resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
 import {
+  claimGroupForTables,
   createTableGroup,
   dissolveUnusedGroups,
   lockAndValidateAssignableTables,
@@ -831,8 +832,12 @@ export async function updateBooking(
     const tableIds = holdRows.map((row) => Number(row.table_id))
     if (scheduleChanged && allocationIds.length) {
       const allocationPlaceholders = allocationIds.map(() => '?').join(',')
+      // REC-BUG-003 (15/12/2026): sửa giờ chỉ va với CÙNG phiên của booking, như lúc gán bàn
+      // (`writeBookingAssignment`). Trước đây không truyền số phiên nên phiên 2 trên bàn chặn sửa
+      // giờ phiên 1 dù không đụng tới nó.
       const conflicts = await lockOccupancyConflicts(
         connection, actor, 'HOLD', tableIds, schedule.businessDate, allocationIds, now,
+        toSessionNo(reservation.session_no),
       )
       if (conflicts.length) {
         throw new AppError(
@@ -841,6 +846,10 @@ export async function updateBooking(
           'Bàn đang giữ đã có booking hoặc lượt sử dụng trong ngày làm việc mới.',
         )
       }
+      // Giờ hẹn mới không được trùng giờ hẹn của phiên khác trên cùng bàn (chốt 05/12/2026).
+      await assertSessionTimesDiffer(
+        connection, actor, tableIds, schedule.businessDate, schedule.expectedAtUtc, id,
+      )
       const holdId = Number(holdRows[0]?.hold_id)
       const [holdUpdate] = await connection.execute<ResultSetHeader>(
         `UPDATE table_holds
@@ -1844,6 +1853,18 @@ export async function mergeBookingTables(
       )
       if (!rows[0]) throw new AppError(409, 'GROUP_STATE_INCONSISTENT', 'Group của booking không còn hoạt động.')
       group = { id: groupIds[0], symbolNo: Number(rows[0].symbol_no) }
+      // HF-1412: booking đặt trên CỤM SƠ ĐỒ ghép thêm bàn ngoài cụm thì chuyển sang nhóm tạm mới, như ghép bàn
+      // của khách đang ngồi (visit.repository mergeVisitTables).
+      const regrouped = await claimGroupForTables(
+        connection, actor, group.id, requested, dateOnly(reservation.business_date),
+      )
+      if (regrouped.changed && regrouped.groupId !== null) {
+        group = { id: regrouped.groupId, symbolNo: regrouped.symbolNo! }
+        await connection.execute(
+          `UPDATE table_allocations SET group_id = ? WHERE venue_id = ? AND id IN (${allocations.map(() => '?').join(',')})`,
+          [group.id, actor.venueId, ...allocations.map((row) => Number(row.id))],
+        )
+      }
     } else {
       group = await createTableGroup(connection, actor, { businessDate: dateOnly(reservation.business_date) })
       await connection.execute(
@@ -2063,6 +2084,14 @@ export async function checkInBooking(
        WHERE venue_id = ? AND id = ?`,
       [visitResult.insertId, actor.venueId, holdId],
     )
+    // HF-1412: cụm có thể đã đổi thành viên từ lúc đặt; chỗ ngồi chỉ mang mã cụm khi các bàn vẫn thuộc cụm.
+    const usageGroupIds = [...new Set(allocationRows.map((allocation) => allocation.group_id))]
+    const usageGroupId = usageGroupIds.length === 1
+      ? (await claimGroupForTables(
+        connection, actor, usageGroupIds[0] ?? null, allocationRows.map((allocation) => Number(allocation.table_id)),
+        dateOnly(reservation.business_date),
+      )).groupId
+      : null
     for (const allocation of allocationRows) {
       await connection.execute(
         `INSERT INTO table_allocations
@@ -2074,7 +2103,7 @@ export async function checkInBooking(
           actor.venueId,
           allocation.table_id,
           visitResult.insertId,
-          allocation.group_id,
+          usageGroupIds.length === 1 ? usageGroupId : allocation.group_id,
           dateOnly(reservation.business_date),
           // Phiên đi theo chỗ giữ vừa đổi thành lượt sử dụng, không đánh số lại.
           Number(allocation.session_no),
@@ -2086,6 +2115,26 @@ export async function checkInBooking(
       `UPDATE reservations SET status = 'CHECKED_IN', visit_id = ?, checked_in_at = UTC_TIMESTAMP(3),
        checked_in_by_user_id = ?, updated_by_user_id = ?, version = version + 1 WHERE id = ?`,
       [visitResult.insertId, actor.userId, actor.userId, id],
+    )
+    // REC-BUG-002 (15/12/2026): check-in đổi sơ đồ bàn nên phải tăng `change_seq` và ghi nhật ký như
+    // walk-in — không thì máy Lễ tân khác không nhận tín hiệu realtime và chỉ thấy khách tới ở lần tải
+    // lại 15 giây sau. Trước đây chỉ booking có khách chờ mới tăng (dòng WAITLIST_SEATED bên dưới).
+    const checkInSequence = await nextVenueChangeSequence(connection, actor)
+    await connection.execute(
+      `INSERT INTO operation_log
+        (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,
+         auth_session_id, action, entity_type, entity_id, entity_version_before,
+         entity_version_after, changes, reason_code, is_undoable)
+       VALUES (?, ?, ?, 'USER', ?, ?, ?, 'RESERVATION_CHECKED_IN', 'reservation', ?, ?, ?, ?, 'CHECK_IN', 0)`,
+      [
+        actor.organizationId, actor.venueId, checkInSequence, actor.userId, actor.membershipId,
+        actor.authSessionId ?? null, id, reservation.version, reservation.version + 1,
+        JSON.stringify([
+          { type: 'reservation', id, versionBefore: reservation.version, versionAfter: reservation.version + 1 },
+          { type: 'visit', id: visitResult.insertId },
+          { type: 'table_allocation', tableIds: allocationRows.map((allocation) => Number(allocation.table_id)) },
+        ]),
+      ],
     )
     const [entries] = await connection.execute<(RowDataPacket & { id: number; version: number })[]>(
       `SELECT id, version FROM waitlist_entries WHERE organization_id = ? AND venue_id = ?
@@ -2242,12 +2291,25 @@ export async function undoBookingCheckIn(
     const sessionNo = taken.has(current) ? firstFreeSession(taken) : current
     if (sessionNo === null)
       throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', ALL_SESSIONS_TAKEN_MESSAGE)
+    // REC-BUG-004: khách đã đổi sang bàn khác rồi mới hủy check-in thì chỗ giữ trở lại ở bàn MỚI — bàn
+    // đó có thể đã có phiên khác hẹn đúng giờ này. Hai phiên cùng giờ trên một bàn bị cấm (chốt 05/12/2026).
+    await assertSessionTimesDiffer(
+      connection, actor, restoreTableIds, dateOnly(previous.business_date),
+      new Date(reservation.expected_at), reservationId,
+    )
     if (sessionNo !== current) {
       await connection.execute(
         'UPDATE reservations SET session_no = ? WHERE organization_id = ? AND venue_id = ? AND id = ?',
         [sessionNo, actor.organizationId, actor.venueId, reservationId],
       )
     }
+    // HF-1412: như check-in — chỗ giữ chỉ mang mã cụm khi mọi bàn vẫn thuộc cụm.
+    const holdGroupIds = [...new Set(usageRows.map((usage) => usage.group_id ?? null))]
+    const holdGroupId = holdGroupIds.length === 1
+      ? (await claimGroupForTables(
+        connection, actor, holdGroupIds[0] ?? null, restoreTableIds, dateOnly(previous.business_date),
+      )).groupId
+      : null
     for (const usage of usageRows) {
       await connection.execute(
         `INSERT INTO table_allocations
@@ -2255,7 +2317,8 @@ export async function undoBookingCheckIn(
            session_no, created_by_user_id)
          VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?, ?, ?)`,
         [
-          actor.organizationId, actor.venueId, usage.table_id, hold.id, usage.group_id ?? null,
+          actor.organizationId, actor.venueId, usage.table_id, hold.id,
+          holdGroupIds.length === 1 ? holdGroupId : usage.group_id ?? null,
           previous.starts_at, previous.planned_until, dateOnly(previous.business_date),
           sessionNo, actor.userId,
         ],

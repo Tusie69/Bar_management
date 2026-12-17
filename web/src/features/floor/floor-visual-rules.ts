@@ -15,9 +15,11 @@ import {
   FLOOR_H,
   FLOOR_W,
   WAITLIST_MARKER,
+  LARGE_CELLS,
   WALL_BOUNDS,
   ZONES,
   getVenueLayout,
+  isRoundBarSeat,
   stretchPlanY,
   venueLayout,
   type ZoneCode,
@@ -49,7 +51,7 @@ export const GUEST_FLAG_META: Record<GuestFlag, { glyph: string; label: string }
 
 /**
  * Formats the guest name shown only on a compact floor/table label.
- * - Walk-ins without a real customer name show a short suitable label ("Khách lẻ" / "Lẻ"), never a fake name.
+ * - Walk-ins without a real customer name show a short suitable label ("Walk-in" / "Lẻ"), never a fake name.
  * - Whitespace is normalized for display without changing the source value.
  * - Non-bar table cells preserve the beginning of the name (including honorifics like "Anh", "Chị") and truncate at the end with "…".
  * - Bar seats keep the compact trailing word when long.
@@ -58,7 +60,7 @@ export const GUEST_FLAG_META: Record<GuestFlag, { glyph: string; label: string }
 export function formatCellGuestName(displayName?: string | null, maxChars = 9, isBarSeat = false): string {
   const raw = (displayName ?? "").trim().replace(/\s+/gu, " ")
   if (!raw || /^(khách walk-in|walk-in|khách vãng lai|khách lẻ|khách)$/i.test(raw)) {
-    return isBarSeat ? "Lẻ" : "Khách lẻ"
+    return isBarSeat ? "Lẻ" : "Walk-in"
   }
   const candidate = isBarSeat && Array.from(raw).length > maxChars ? (raw.split(" ").at(-1) ?? raw) : raw
   const chars = Array.from(candidate)
@@ -115,7 +117,13 @@ const BBOX_OVERHANG_SLACK = 2.6
  * một phần số điện thoại thật hay rác dữ liệu.
  */
 export function formatCellPhoneLast3(last3?: string | null): string {
-  return typeof last3 === "string" && /^\d{3}$/.test(last3) ? `•${last3}` : ""
+  const digits = cellPhoneDigits(last3)
+  return digits ? `•${digits}` : ""
+}
+
+/** Đúng ba chữ số của đuôi SĐT, hoặc chuỗi rỗng (xem `formatCellPhoneLast3`). */
+export function cellPhoneDigits(last3?: string | null): string {
+  return typeof last3 === "string" && /^\d{3}$/.test(last3) ? last3 : ""
 }
 
 /**
@@ -168,7 +176,7 @@ export function normalizeGuestDisplay(
 } {
   const rawInput = (displayName ?? "").trim().replace(/\s+/gu, " ")
   if (!rawInput || WALKIN_RE.test(rawInput)) {
-    return { full: "Khách lẻ", rawName: "Khách lẻ", honorificPrefix: "", honorificWord: "", isWalkIn: true }
+    return { full: "Walk-in", rawName: "Walk-in", honorificPrefix: "", honorificWord: "", isWalkIn: true }
   }
   const full = formatHonorificName(rawInput, honorific).trim().replace(/\s+/gu, " ")
   const m = full.match(HONORIFIC_PREFIX_RE)
@@ -571,6 +579,13 @@ export interface RegularCellLabelLayout {
     showTimeIcon: boolean
     iconX: number
     iconY: number
+    /** Hệ số cỡ của đồng hồ và biểu tượng điện thoại trên ô lớn; bỏ trống = 1. */
+    iconScale?: number
+    /**
+     * 3 số cuối SĐT vẽ riêng sau giờ, có biểu tượng điện thoại đứng trước (15/12/2026: "•785" không
+     * nhìn ra là số điện thoại). Không có khi ô hẹp quá — lúc đó đuôi số nằm trong `text` dạng "•785".
+     */
+    phone?: { text: string; x: number; iconX: number; iconY: number }
   }
 }
 
@@ -1378,8 +1393,49 @@ export function turnBadgeWidth(count: number, radius = TURN_BADGE_RADIUS): numbe
  */
 export const SESSION_FOLD_LEG = 12
 
-export function sessionFoldLeg(w: number, h: number): number {
+export function sessionFoldLeg(w: number, h: number, large = LARGE_CELLS): number {
+  if (large) {
+    const max = w >= LARGE_CELL_MIN_WIDTH ? LARGE_SESSION_FOLD_LEG : 14
+    return Math.min(max, Number((Math.min(w, h) * 0.42).toFixed(1)))
+  }
   return Math.min(SESSION_FOLD_LEG, Number((Math.min(w, h) * 0.36).toFixed(1)))
+}
+
+/**
+ * Độ dày viền ô bàn (16/12/2026). Ô bàn to của MID9 / Blank (`LARGE_CELLS`) viền 2–3 trông nặng,
+ * các ô sát nhau dính thành khối: viền 1.25, bàn ghép 2 (vẫn dày hơn bàn đơn để nhận ra).
+ * Sơ đồ ô nhỏ (cơ sở 1) giữ 2 / 3.
+ */
+export function cellStrokeWidth(isGroup: boolean, large = LARGE_CELLS): number {
+  if (large) return isGroup ? 2 : 1.25
+  return isGroup ? 3 : 2
+}
+
+/** Góc gấp trên ô lớn (`LARGE_CELLS`). */
+export const LARGE_SESSION_FOLD_LEG = 13
+/** Bán kính huy hiệu/icon góc, MỘT cỡ cho mọi ô của MID9/Blank (15/12/2026: 1,7 rồi 1,4 lần đều quá to). */
+export const LARGE_CORNER_RADIUS = 5.8
+/** Nửa chiều cao khối hai dòng chữ của ô hẹp, cộng khe hở và nét viền icon. */
+const LARGE_NARROW_TEXT_HALF = 7.9
+/** Từ bề rộng này ô đủ chỗ cho chữ nằm giữa hai icon góc cỡ lớn. */
+export const LARGE_CELL_MIN_WIDTH = 80
+/**
+ * Phần icon góc lòi ra ngoài mép ô lớn, để chữ đứng giữa mà không phải co lại. Bề ngang theo khe với ô
+ * bên cạnh: cột dọc (rộng ≥ 100) hai bên trống, khu E/G khe 7–8, hàng V khe 6. Bề dọc theo khe 4–8.
+ */
+function largeProtrusion(w: number): { x: number; y: number } {
+  if (w < LARGE_CELL_MIN_WIDTH) return { x: 1.3, y: 1.4 }
+  return { x: 2, y: 2 }
+}
+
+/** Bán kính icon góc của ô lớn; icon trên và dưới cùng một cạnh không được chạm nhau. */
+export function largeCornerRadius(w: number, h: number): number {
+  if (w < LARGE_CELL_MIN_WIDTH) {
+    const r = Math.min(LARGE_CORNER_RADIUS, (h / 2 - LARGE_NARROW_TEXT_HALF) / 2)
+    return Number(Math.max(4.8, r).toFixed(2))
+  }
+  const byHeight = (h + largeProtrusion(w).y * 2 - 1) / 4
+  return Number(Math.max(TURN_BADGE_RADIUS, Math.min(LARGE_CORNER_RADIUS, byHeight)).toFixed(2))
 }
 
 export interface TableCornerGeometry {
@@ -1437,16 +1493,30 @@ export function getTableCornerGeometry(
   w: number,
   h: number,
   clusterPad?: number,
-  options: { sessionFold?: boolean } = {},
+  options: { sessionFold?: boolean; large?: boolean } = {},
 ): TableCornerGeometry {
+  const large = options.large ?? LARGE_CELLS
   const hw = w / 2
   const hh = h / 2
 
   let insetX = CELL_CORNER_INSET_X
   let insetY = CELL_CORNER_INSET_Y
   let cornerRadius = TURN_BADGE_RADIUS
+  let letterInset: { x: number; y: number } | null = null
 
-  if (typeof clusterPad === "number" && Number.isFinite(clusterPad)) {
+  if (large) {
+    // 15/12/2026: icon lòi ra ngoài mép bàn để chừa chỗ cho chữ; trong nhóm cũng vậy, icon vẽ đè lên khung nhóm.
+    const protrude = largeProtrusion(w)
+    cornerRadius = Number(largeCornerRadius(w, h).toFixed(2))
+    insetX = Number((cornerRadius - protrude.x).toFixed(2))
+    insetY = Number((cornerRadius - protrude.y).toFixed(2))
+    // Chữ O/N trơn, không nền: nằm hẳn trong ô, lòi ra thì viền ô cắt ngang chữ. Ô thấp thì sát đáy hơn
+    // để không chạm huy hiệu số khách phía trên.
+    letterInset = {
+      x: cornerRadius - 1.3,
+      y: cornerRadius - Math.max(1.4, cornerRadius * 4 - h - protrude.y + 0.5),
+    }
+  } else if (typeof clusterPad === "number" && Number.isFinite(clusterPad)) {
     insetX = CLUSTER_CORNER_INSET_X
     const inner = clusterPad - CLUSTER_OUTLINE_HALF_STROKE
     const maxProtrude = inner - CLUSTER_DECORATION_CLEARANCE
@@ -1466,13 +1536,15 @@ export function getTableCornerGeometry(
 
   const topY = -hh + insetY
   const bottomY = hh - insetY
+  const letterInsetX = Number((letterInset?.x ?? insetX).toFixed(2))
+  const letterInsetY = Number((letterInset?.y ?? insetY).toFixed(2))
   const guestBadgeHeight =
     cornerRadius === TURN_BADGE_RADIUS ? GUEST_BADGE_HEIGHT : Number((cornerRadius * 2).toFixed(2))
   // Outer left edge of guest badge stays aligned with icon circle outer left edge
   const guestLeftInner = -hw + insetX - cornerRadius
   // Outer right edge of turn badge stays aligned with icon circle outer right edge.
   // Có góc gấp phiên khác thì huy hiệu lượt lùi sang trái, đứng ngay trước góc gấp.
-  const foldLeg = options.sessionFold ? sessionFoldLeg(w, h) : 0
+  const foldLeg = options.sessionFold ? sessionFoldLeg(w, h, large) : 0
   const turnRightInner = foldLeg > 0 ? hw - foldLeg - 1 : hw - insetX + cornerRadius
 
   const totalIntervalsFor = (count: number, oppositeCount = 0): number => {
@@ -1481,6 +1553,7 @@ export function getTableCornerGeometry(
   }
 
   const iconStepFor = (count: number, oppositeCount = 0): number => {
+    if (large) return Number((iconRadiusFor(count, oppositeCount) * 2 + 1).toFixed(2))
     if (count <= 1) return TABLE_ICON_MAX_STEP
     const fullSpan = w - 2 * insetX
     const candidate = fullSpan / totalIntervalsFor(count, oppositeCount)
@@ -1488,6 +1561,12 @@ export function getTableCornerGeometry(
   }
 
   const iconRadiusFor = (count: number, oppositeCount = 0): number => {
+    if (large) {
+      // Hai icon đầu giữ cỡ lớn; từ ba icon trở lên co dần để hàng icon chừa chỗ cho dòng giờ.
+      const crowded = count > 2 ? Math.max(TABLE_ICON_RADIUS, (w * 0.2) / count) : cornerRadius
+      const perIcon = (w - 2 * (insetX - cornerRadius)) / (count + oppositeCount)
+      return Number(Math.min(cornerRadius, crowded, (perIcon - 1) / 2).toFixed(2))
+    }
     const baseRadius = Math.min(TABLE_ICON_RADIUS, cornerRadius)
     const total = count + oppositeCount
     if (total <= 1) return baseRadius
@@ -1497,7 +1576,8 @@ export function getTableCornerGeometry(
     return Math.min(baseRadius, Number(maxRadiusForGap.toFixed(2)))
   }
 
-  const staleRadius = Math.min(5, cornerRadius)
+  const staleRadius = large ? Number((cornerRadius * 0.9).toFixed(2)) : Math.min(5, cornerRadius)
+  const iconRadius = large ? cornerRadius : Math.min(TABLE_ICON_RADIUS, cornerRadius)
 
   return {
     hw,
@@ -1508,7 +1588,11 @@ export function getTableCornerGeometry(
       height: guestBadgeHeight,
       strokeWidth: GUEST_BADGE_STROKE,
       widthFor: (count: number) => guestBadgeWidth(count, cornerRadius),
-      centerXFor: (count: number) => guestLeftInner + guestBadgeWidth(count, cornerRadius) / 2,
+      // Cột dọc của ô lớn: số hai chữ số nở ra ngoài (tối đa 5), để mép trong không lấn vào tên khách.
+      centerXFor: (count: number) =>
+        guestLeftInner +
+        guestBadgeWidth(count, cornerRadius) / 2 -
+        (large && w >= 100 ? Math.min(5, Math.max(0, guestBadgeWidth(count, cornerRadius) - cornerRadius * 2)) : 0),
     },
     turnBadge: {
       y: topY,
@@ -1518,9 +1602,9 @@ export function getTableCornerGeometry(
       centerXFor: (count: number) => turnRightInner - turnBadgeWidth(count, cornerRadius) / 2,
     },
     bottomLeftIcons: {
-      x: -hw + insetX,
-      y: bottomY,
-      radius: Math.min(TABLE_ICON_RADIUS, cornerRadius),
+      x: -hw + letterInsetX,
+      y: hh - letterInsetY,
+      radius: iconRadius,
       strokeWidth: TABLE_ICON_STROKE,
       radiusFor: iconRadiusFor,
       stepFor: iconStepFor,
@@ -1528,7 +1612,7 @@ export function getTableCornerGeometry(
     bottomRightIcons: {
       x: hw - insetX,
       y: bottomY,
-      radius: Math.min(TABLE_ICON_RADIUS, cornerRadius),
+      radius: iconRadius,
       strokeWidth: TABLE_ICON_STROKE,
       radiusFor: iconRadiusFor,
       stepFor: iconStepFor,
@@ -1581,7 +1665,7 @@ export function getTableCornerObstacleBoxes(
     staleMark: null,
     sessionFold: null,
   }
-  if (table.kind === "BAR_SEAT") return empty
+  if (isRoundBarSeat(table)) return empty
 
   const geo = getTableCornerGeometry(table.w, table.h, opts.clusterPad, { sessionFold: opts.sessionFold })
   const isAnchor = opts.isAnchor ?? true
@@ -1640,7 +1724,7 @@ export function getTableCornerObstacleBoxes(
   if (claim?.paid && icons.bottomRight.length === 0) {
     const cx = table.x + geo.bottomRightIcons.x
     const cy = table.y + geo.bottomRightIcons.y
-    const iconPad = TABLE_ICON_RADIUS + TABLE_ICON_STROKE / 2 + margin
+    const iconPad = Math.max(TABLE_ICON_RADIUS, geo.bottomRightIcons.radius) + TABLE_ICON_STROKE / 2 + margin
     paidDot = {
       left: cx - iconPad,
       top: cy - iconPad,
@@ -1909,7 +1993,9 @@ export function computeZoneBounds(tables: TableView[], zone: ZoneCode | "ALL", p
 export const CLUSTER_OUTLINE_STROKE = 1.6
 export const CLUSTER_CODE_STROKE = 1.4
 const CLUSTER_OUTLINE_HALF_STROKE = CLUSTER_OUTLINE_STROKE / 2
-const CLUSTER_CODE_HEIGHT = 14
+/** Cỡ nhãn nhóm (G01…), chung cho mọi cơ sở. */
+export const CLUSTER_CODE_SCALE = 1
+const CLUSTER_CODE_HEIGHT = 14 * CLUSTER_CODE_SCALE
 const CLUSTER_CODE_HALF_STROKE = CLUSTER_CODE_STROKE / 2
 const BAR_CLUSTER_PAD = 2
 const TABLE_CLUSTER_MAX_PAD = 3.6
@@ -1918,7 +2004,7 @@ const TIGHT_CLUSTER_MIN_PAD = 1.05
 const CLUSTER_MIN_STROKE_GAP = 1.2
 const CLUSTER_NON_MEMBER_OBSTACLE_CLEARANCE = 0.4
 
-interface RectBox {
+export interface RectBox {
   left: number
   top: number
   right: number
@@ -1949,7 +2035,7 @@ export interface ClusterDecoration {
 
 /** Pill width for a cluster code such as "G01" or "◆A". */
 export function formatGroupCodeWidth(code: string): number {
-  return Math.max(18, code.length * 5.6 + 8)
+  return Math.max(18, code.length * 5.6 + 8) * CLUSTER_CODE_SCALE
 }
 
 function rectsOverlapWithGap(a: RectBox, b: RectBox, gap = 0): boolean {
@@ -2051,12 +2137,13 @@ export function computeClusterDecorations({
     const key = [...ids].sort((a, b) => a - b).join(",")
     if (seen.has(key)) return
     seen.add(key)
-    const isBar = members.every((t) => t.kind === "BAR_SEAT")
+    // Ghế dạng dải (MID9) ghép nhóm như ô bàn: khung chữ nhật, không phải viên thuốc dọc.
+    const isBar = members.every(isRoundBarSeat)
     const spreadX = Math.max(...members.map((t) => t.x)) - Math.min(...members.map((t) => t.x))
     const spreadY = Math.max(...members.map((t) => t.y)) - Math.min(...members.map((t) => t.y))
     const orientation = isBar ? (spreadY > spreadX ? "vertical" : "horizontal") : null
     // Ghế bar vẽ thành hình tròn theo kích thước gốc, không giãn theo chiều dọc như ô bàn.
-    const halfH = (t: TableView) => (t.kind === "BAR_SEAT" ? t.h / stretchY : t.h) / 2
+    const halfH = (t: TableView) => (isRoundBarSeat(t) ? t.h / stretchY : t.h) / 2
     const raw: RectBox = {
       left: Math.min(...members.map((t) => t.x - t.w / 2)),
       right: Math.max(...members.map((t) => t.x + t.w / 2)),
@@ -2116,7 +2203,7 @@ export function computeClusterDecorations({
   const nonMemberObstacleBoxes = new Map<number, RectBox[]>()
   if (mode === "live") {
     for (const t of tables) {
-      if (t.kind === "BAR_SEAT" || clusteredTableIds.has(t.id)) continue
+      if (isRoundBarSeat(t) || clusteredTableIds.has(t.id)) continue
       const fs = states?.get(t.id)
       const rawState: TableLiveState = fs?.state ?? "free"
       const state = rawState === "late_confirmed" ? "late" : rawState
@@ -2185,7 +2272,7 @@ export function computeClusterDecorations({
   const baseObstacles: RectBox[] = []
   const cornerObstacles: RectBox[] = []
   for (const t of tables) {
-    if (t.kind === "BAR_SEAT") {
+    if (isRoundBarSeat(t)) {
       const r = Math.max(9, (t.w || 20) / 2)
       baseObstacles.push({ left: t.x - r - 1.5, top: t.y - r - 1.5, right: t.x + r + 1.5, bottom: t.y + r + 1.5 })
     } else {
@@ -2208,7 +2295,7 @@ export function computeClusterDecorations({
     const isAnchor = groupRepresentativeMap.get(t.id) ?? true
     const hasActiveClaim = !!claim && state !== "free" && state !== "spare" && state !== "oos"
 
-    if (t.kind !== "BAR_SEAT") {
+    if (!isRoundBarSeat(t)) {
       const boxes = getTableCornerObstacleBoxes(t, {
         claim,
         turnCount: fs?.seatedTurnCount ?? groupTurnMap.get(t.id),
@@ -2235,10 +2322,11 @@ export function computeClusterDecorations({
   for (const z of ZONES) {
     if (!z.label) continue
     const ly = sy(z.label.y)
+    const labelW = LARGE_CELLS ? z.name.length * 8 + 4 : 42
     if (z.label.anchor === "end") {
-      baseObstacles.push({ left: z.label.x - 42, top: ly - 9, right: z.label.x + 2, bottom: ly + 3 })
+      baseObstacles.push({ left: z.label.x - labelW, top: ly - 9, right: z.label.x + 2, bottom: ly + 3 })
     } else {
-      baseObstacles.push({ left: z.label.x - 2, top: ly - 9, right: z.label.x + 42, bottom: ly + 3 })
+      baseObstacles.push({ left: z.label.x - 2, top: ly - 9, right: z.label.x + labelW, bottom: ly + 3 })
     }
   }
   if (BAR_OBSTACLE) {
@@ -2330,6 +2418,14 @@ export function computeClusterDecorations({
       )
     } else {
       const sortedMembers = [...c.members].sort((a, b) => a.y - b.y || a.x - b.x)
+      // 15/12/2026 MID9: ghế bar dạng dải nằm sát dải quầy bên trái, nên nhãn nhóm của cụm ghế đặt
+      // bên phải cụm trước, ngang ghế DƯỚI cùng: ghế trên cùng quầy nằm sát mép dưới nút − của cột
+      // nút nổi, nhãn ngang nó bị nút che.
+      if (c.members.length > 0 && c.members.every((m) => m.kind === "BAR_SEAT")) {
+        for (const m of [...sortedMembers].reverse()) {
+          candidates.push({ x: c.x + c.w + 3, y: m.y - ph / 2, side: "right" })
+        }
+      }
       candidates.push(
         { x: c.x + 2, y: c.y - ph - 1.2, side: "top" },
         { x: c.x + c.w - pw - 2, y: c.y - ph - 1.2, side: "top" },
@@ -2423,7 +2519,7 @@ export function computeClusterDecorations({
 export const MIN_TABLE_HIT_PX = 44.5
 
 export function computeTableHitBox(t: TableView, minHitSvg: number): { w: number; h: number } {
-  if (t.kind === "BAR_SEAT") {
+  if (isRoundBarSeat(t)) {
     const r = Math.max(9, (t.w || 20) / 2)
     const side = Math.max(r * 2 + 10, minHitSvg)
     return { w: side, h: side }
@@ -2435,7 +2531,7 @@ export function computeTableHitBox(t: TableView, minHitSvg: number): { w: number
 }
 
 function distanceToTableVisual(t: TableView, svgX: number, svgY: number): number {
-  if (t.kind === "BAR_SEAT") {
+  if (isRoundBarSeat(t)) {
     const r = Math.max(9, (t.w || 20) / 2)
     return Math.max(0, Math.hypot(svgX - t.x, svgY - t.y) - r)
   }

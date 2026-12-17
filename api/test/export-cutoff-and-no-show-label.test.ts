@@ -77,7 +77,7 @@ describe('Dòng 21:30 lấy từ cửa sổ Đếm khách', () => {
 describe('BE-05 no-show handling in the compact export', () => {
   it('does not count a no-show as an active or cancelled booking', () => {
     const text = formatDailyBookingText(input([booking(1, '2026-10-31T13:00:00.000Z', 2, 'NO_SHOW')]))
-    // TU-51: ô trống, nên một booking NO_SHOW cũng không thể làm nó thành một con số.
-    expect(text).toContain('Bàn Huỷ:\n')
+    // 17/12/2026: Bàn Huỷ đếm từ `shiftTotals` (booking CANCELLED), không từ danh sách — NO_SHOW không vào.
+    expect(text).toContain('Bàn Huỷ: 0\n')
   })
 })

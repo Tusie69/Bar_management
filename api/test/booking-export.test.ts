@@ -96,10 +96,10 @@ describe('daily Zalo booking text formatter', () => {
     const text = formatDailyBookingText(input([checkedIn, cancelled]))
     expect(text).toContain('-A1 (sofa): Khách 1 4p 20h00 (hotline) ✅')
     // TU-51: hai mục này là ô trống cho Lễ tân tự điền, không còn đếm tự động.
-    expect(text).toContain('Bàn Out:\n')
-    expect(text).toContain('Bàn Huỷ:\n')
+    expect(text).toContain('Bàn Out: 0\n')
+    expect(text).toContain('Bàn Huỷ: 0\n')
     // a Hưng 08/12/2026: số tổng lấy từ cửa sổ Đếm khách (ở đây chưa nhập nên 0), không đếm booking.
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
+    expect(text).toContain('Tổng bàn/ Tổng khách: 0/0')
     expect(text).toContain('Tổng khách đã đến: 0\n\n')
   })
 
@@ -175,7 +175,8 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain([
       'Khách vào trước 21:30: 12',
       'Khách vào sau 21:30: 6',
-      'Tổng bàn đặt/ Tổng khách đặt: 9/42',
+      // Không có `shiftTotals`: bàn đặt 9 + Walk-in 2.
+      'Tổng bàn/ Tổng khách: 11/42',
       'Tổng bàn Walk-in: 2',
       'Tổng bàn Đã đặt: 3',
       'Tổng bàn Đang sử dụng: 4',
@@ -215,7 +216,7 @@ describe('daily Zalo booking text formatter', () => {
     expect(text).toContain('-A6 (sofa): Mr abc 4p 21h20 (hotline) ✅')
     expect(text).toContain('QUẦY BAR\n\n-1+2:')
     expect(text).toContain('-9+10: vũ 3p 21h15 (FB)')
-    expect(text).toContain('_____\nBàn Out:\n\nBàn Huỷ:')
+    expect(text).toContain('_____\nBàn Out: 0\n\nBàn Huỷ: 0')
     expect(text.match(/Danh sách bàn đặt 21Gam CN, 1\/11/g)).toHaveLength(2)
     expect(text).toContain('Khách vào trước 21:30: 0\nKhách vào sau 21:30: 0')
     expect(text).toContain('⭐️Sếp đặt\n💎Khách cổ đông\nO Khách từng đặt bàn\nN Khách chưa từng đặt\n📌Chỉ định\n🎂Sinh nhật\n📝Khách sự kiện\n✅bàn đã tới')

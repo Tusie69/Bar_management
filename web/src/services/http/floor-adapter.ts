@@ -8,7 +8,7 @@ import type {
   TableSessionView,
   WaiterVisitPhase,
 } from "@/domain/models"
-import { ZONES } from "@/domain/venue-layout"
+import { layoutTableGeometry, ZONES } from "@/domain/venue-layout"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { ApiError } from "../contracts"
 import type { SessionNo } from "@/domain/models"
@@ -260,6 +260,8 @@ export function mapCatalog(
       y: table.y,
       w: table.width,
       h: table.height,
+      // MID9, Blank: file sơ đồ thắng database, để bàn luôn thẳng với Bếp mở / quầy.
+      ...layoutTableGeometry(table.code),
       // Chair orientation is intentionally omitted: the schema does not store it.
       seating: table.kind === "BAR_SEAT" ? ("bar" as const) : undefined,
     }
@@ -529,6 +531,52 @@ function safeChangeSequence(value: string): number {
   return sequence
 }
 
+type GroupRef = { groupId: number | null; groupDisplayCode: string | null; groupMemberTableIds: number[] }
+
+function withoutGroup<T extends GroupRef>(ref: T): T {
+  return { ...ref, groupId: null, groupDisplayCode: null, groupMemberTableIds: [] }
+}
+
+/**
+ * HF-1412 (sự cố 14/12/2026): bàn mang mã một nhóm không có, hoặc nhóm không chứa bàn đó (ghế bar 18 mang mã
+ * cụm G17 = ghế 19+20). Trước đây cả sơ đồ bị từ chối (INCONSISTENT_FLOOR_GROUP) và Lễ tân thấy mất hết booking.
+ * Giờ chỉ bàn đó hiện như bàn đơn — khách/booking của nó vẫn hiện — và lỗi được ghi ra console để còn sửa dữ liệu.
+ */
+function detachInconsistentGroup(
+  table: BackendFloorTableProjection,
+  groupsById: ReadonlyMap<number, BackendFloorGroup>,
+): BackendFloorTableProjection {
+  // Báo cáo 15/12/2026: xét từng mã nhóm riêng — của bàn, của claim và của TỪNG phiên. Trước đây chỉ xét khi
+  // bàn mang mã nhóm lệch, nên phiên 2–5 mang mã một cụm không chứa bàn này vẫn lọt qua khi phiên 1 bình thường.
+  const consistent = (ref: GroupRef): boolean => {
+    if (ref.groupId === null) return true
+    const group = groupsById.get(ref.groupId)
+    return Boolean(group && group.tableIds.includes(table.tableId))
+  }
+  const tableGroup = table.groupId === null ? undefined : groupsById.get(table.groupId)
+  const tableOk = table.groupId === null
+    || Boolean(tableGroup && tableGroup.displayCode === table.groupDisplayCode && consistent(table))
+  const claimOk = !table.claim || consistent(table.claim)
+  const sessionsOk = (table.sessions ?? []).every((session) => !session.claim || consistent(session.claim))
+  if (tableOk && claimOk && sessionsOk) return table
+  console.warn(`[floor] Nhóm của bàn ${table.tableCode} không nhất quán (nhóm #${table.groupId}); hiển thị như bàn đơn.`)
+  // Mã nhóm lệch của bàn kéo theo claim / phiên cùng mã, như trước.
+  const strayGroupId = tableOk ? null : table.groupId
+  const fix = <T extends GroupRef>(ref: T): T =>
+    (strayGroupId !== null && ref.groupId === strayGroupId) || !consistent(ref) ? withoutGroup(ref) : ref
+  return {
+    ...(tableOk ? table : withoutGroup(table)),
+    claim: table.claim ? fix(table.claim) : table.claim,
+    ...(table.sessions === undefined
+      ? {}
+      : {
+          sessions: table.sessions.map((session) =>
+            session.claim ? { ...session, claim: fix(session.claim) } : session,
+          ),
+        }),
+  }
+}
+
 /** Maps only server-derived projection fields; no browser clock or booking-list inference is used. */
 export function mapFloorProjection(payload: BackendFloorProjection, catalog: Catalog): FloorState {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.businessDate)) {
@@ -539,17 +587,12 @@ export function mapFloorProjection(payload: BackendFloorProjection, catalog: Cat
   const catalogIds = new Set(catalog.tables.map((table) => table.id))
   const groupsById = new Map(payload.groups.map((group) => [group.id, group]))
   const seenTableIds = new Set<number>()
-  const tables = payload.tables.map((table): FloorTableState => {
-    if (!catalogIds.has(table.tableId)) contractError("UNKNOWN_TABLE", `Projection chứa bàn lạ #${table.tableId}.`)
-    if (seenTableIds.has(table.tableId)) contractError("DUPLICATE_TABLE", `Projection lặp bàn #${table.tableId}.`)
-    seenTableIds.add(table.tableId)
+  const tables = payload.tables.map((rawTable): FloorTableState => {
+    if (!catalogIds.has(rawTable.tableId)) contractError("UNKNOWN_TABLE", `Projection chứa bàn lạ #${rawTable.tableId}.`)
+    if (seenTableIds.has(rawTable.tableId)) contractError("DUPLICATE_TABLE", `Projection lặp bàn #${rawTable.tableId}.`)
+    seenTableIds.add(rawTable.tableId)
+    const table = detachInconsistentGroup(rawTable, groupsById)
     const group = table.groupId === null ? undefined : groupsById.get(table.groupId)
-    if (
-      table.groupId !== null &&
-      (!group || group.displayCode !== table.groupDisplayCode || !group.tableIds.includes(table.tableId))
-    ) {
-      contractError("INCONSISTENT_FLOOR_GROUP", `Nhóm của bàn ${table.tableCode} không nhất quán.`)
-    }
     return {
       tableId: table.tableId,
       state: projectionState(table),

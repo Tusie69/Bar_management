@@ -17,8 +17,8 @@ import { Button } from "@/components/ui/button"
 import { ConfirmAction } from "@/components/dialogs"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
-import { tableLabel, WALL_BOUNDS, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
-import { PLAN_UI_MIN_FIT_SCALE, planUiScale, rightColumnRoomPx } from "@/features/floor/phone-plan-fit"
+import { BAR_GUEST_LIST_BOUNDS, BAR_SEAT_STRIP, BAR_SEATS, tableLabel, WALL_BOUNDS, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
+import { PLAN_UI_MIN_FIT_SCALE, planRectScale, planUiScale, rightColumnRoomPx } from "@/features/floor/phone-plan-fit"
 import { useAvailability } from "@/hooks/use-data"
 import {
   OverlayMotionMount,
@@ -45,6 +45,7 @@ import {
   removedFromEditGroup,
 } from "../floor/layout-merge"
 import { GuestCountCard, GuestCountStepButton } from "../floor/guest-count-card"
+import { useLayoutSweep } from "../floor/use-layout-sweep"
 import { useGuestCountStep } from "../floor/use-guest-count-step"
 import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
@@ -211,6 +212,8 @@ export function MapScreen({
     [m.model.floor?.groups, editGroupId, layoutIds],
   )
   const pendingCheckInIds = useUi((s) => s.pendingCheckInTables)
+  // 16/12/2026: chế độ Ghép bàn — chạm vào bàn rồi rê để chọn/bỏ nhiều bàn một lượt.
+  const onTableSweep = useLayoutSweep(m.model, layoutPick)
 
   const onPickTap = (id: number) => {
     if (!pick) return
@@ -484,6 +487,7 @@ export function MapScreen({
               flashIds={flashIds}
               pendingIds={pendingCheckInIds}
               removedIds={removedFromGroup}
+              onTableSweep={onTableSweep}
               pickable={layoutPick ? null : d.bookingDraft ? d.pickable : draft ? null : pickable}
               zoneFocus={receptionist ? (draftZone ?? "ALL") : zone}
               preserveWidthFit={!!draft}
@@ -506,7 +510,7 @@ export function MapScreen({
                             // Máy thấp thì sơ đồ nhỏ lại; các nút co theo cùng tỷ lệ (tối đa 100%, tối thiểu
                             // 75% — nút 36px còn 27px, trên ngưỡng 24px) để vẫn nằm trong góc trống, không
                             // đè ô bàn. Mốc 100% là sơ đồ rộng 357px (iPhone 393px).
-                            "--plan-ui-scale": planUiScale(rect.width / WALL_BOUNDS.w),
+                            "--plan-ui-scale": planUiScale(planRectScale(rect)),
                           } as CSSProperties
                         }
                       >
@@ -532,7 +536,7 @@ export function MapScreen({
                         <RightPlanColumn
                           tables={m.model.tables}
                           rect={rect}
-                          baseScale={planUiScale(rect.width / WALL_BOUNDS.w)}
+                          baseScale={planUiScale(planRectScale(rect))}
                         >
                           <StatusLegend
                             variant="badge"
@@ -1417,6 +1421,15 @@ function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionVi
  * cao thật của cột không vừa khoảng trống phía trên dải ghế bên dưới (13/12/2026: nút − đè G13 trên
  * Android mở trong Chrome). Đo `offsetHeight` vì nó không bị `transform: scale` ảnh hưởng.
  */
+const RIGHT_COLUMN_OBSTACLES = [
+  ...(BAR_GUEST_LIST_BOUNDS ? [BAR_GUEST_LIST_BOUNDS] : []),
+  // Ghế bar dạng dải (MID9): nhãn nhóm (G07…) nằm bên phải dải, ngang ghế dưới cùng của cụm. Nhãn cao
+  // nhất có thể là ngang ghế thứ hai từ trên (cụm hai ghế đầu).
+  ...(BAR_SEAT_STRIP && BAR_SEATS.length > 1
+    ? [{ x: WALL_BOUNDS.x, y: [...BAR_SEATS].sort((a, b) => a.y - b.y)[1]!.y - 10, width: WALL_BOUNDS.w, height: 20 }]
+    : []),
+]
+
 function RightPlanColumn({
   tables,
   rect,
@@ -1441,7 +1454,8 @@ function RightPlanColumn({
     return () => observer.disconnect()
   }, [])
   const inset = 6
-  const room = rightColumnRoomPx(tables, rect, 36 * baseScale, inset) - inset
+  // Khung "Khách quầy bar" cũng nằm dưới cột (MID9: kéo từ đầu quầy tới tường phải).
+  const room = rightColumnRoomPx(tables, rect, 36 * baseScale, inset, RIGHT_COLUMN_OBSTACLES) - inset
   const fitScale = naturalHeight > 0 && Number.isFinite(room) ? room / naturalHeight : Infinity
   const scale = Math.max(PLAN_UI_MIN_FIT_SCALE, Math.min(baseScale, fitScale))
   return (

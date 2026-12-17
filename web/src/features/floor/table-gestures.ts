@@ -2,7 +2,7 @@
  * 13/12/2026 — chạm đúp trên ô bàn.
  *
  * Bàn trống: bật chế độ Ghép bàn với bàn này chọn sẵn. Bàn đã đặt của hôm nay: check-in (gửi sau
- * 5 giây, có Hoàn tác). 14/12/2026: bàn đang có khách đến từ booking, check-in chưa quá 15 phút: hủy
+ * 5 giây, có Hoàn tác); chạm đúp lần nữa trong lúc chờ là hủy. 14/12/2026: bàn đang có khách đến từ booking, check-in chưa quá 15 phút: hủy
  * check-in (booking về Đã đặt, máy chủ còn chặn nếu đã gọi món/có hoá đơn). Walk-in: không làm gì.
  *
  * File này chỉ quyết định; màn gọi lo API và thông báo.
@@ -25,6 +25,8 @@ export type DoubleTapPlan =
   | { kind: "none" }
   | { kind: "merge"; tableId: number }
   | { kind: "checkin"; claim: ClaimView }
+  /** Check-in vừa chạm đúp còn đang chờ 5 giây (hoặc đang gửi). */
+  | { kind: "cancelPending"; claim: ClaimView }
   | { kind: "undoCheckin"; claim: ClaimView }
   | { kind: "blocked"; message: string }
 
@@ -35,8 +37,9 @@ export function planDoubleTap(
   pending: ReadonlySet<number>,
   now: Date,
 ): DoubleTapPlan {
-  if (pending.has(tableId)) return { kind: "none" }
   const claim = model.states.get(tableId)?.claim
+  // 15/12/2026: trước đây trả "none" nên chạm đúp lần hai mở cửa sổ bàn thay vì hủy check-in.
+  if (pending.has(tableId)) return claim?.reservationId ? { kind: "cancelPending", claim } : { kind: "none" }
   if (!claim) return model.freeIds.has(tableId) ? { kind: "merge", tableId } : { kind: "none" }
   if (claim.visitId) {
     // Chỉ khách đến từ booking; walk-in chạm nhầm không được đuổi khách đang ngồi.

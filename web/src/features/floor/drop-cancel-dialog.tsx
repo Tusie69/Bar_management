@@ -8,7 +8,6 @@ import { ConfirmAction } from "@/components/dialogs"
 import { CANCEL_REASONS, type ReservationCloseReason } from "@/domain/enums"
 import type { ClaimView } from "@/domain/models"
 import { useAction } from "@/hooks/use-action"
-import { fmtTime } from "@/lib/time"
 import { api } from "@/services"
 
 export type DropCancelRequest = { kind: "cancelBooking"; claim: ClaimView } | null
@@ -30,15 +29,9 @@ export function DropCancelDialog({
       <ConfirmAction
         open={request?.kind === "cancelBooking"}
         onOpenChange={(open) => (open ? undefined : onClose())}
-        title="Hủy booking?"
-        description={
-          claim ? (
-            <>
-              Booking của <b className="text-foreground">{claim.displayName}</b> lúc {fmtTime(claim.startsAt)} ở {tables}.
-              Bàn đang giữ sẽ được nhả.
-            </>
-          ) : null
-        }
+        // 17/12/2026: gọn trong một màn, không mô tả — chỉ cảnh báo huỷ booking bàn nào.
+        title={tables ? `Hủy booking bàn ${tables}?` : "Hủy booking?"}
+        compact
         confirmLabel="Hủy booking"
         reasons={CANCEL_REASONS}
         requireNoteFor="OTHER"

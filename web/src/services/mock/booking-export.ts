@@ -88,6 +88,15 @@ export interface DailyBookingTextInput {
   guestCount: ExportGuestCount
   /** Feedback 08/12/2026: ba số hệ thống tự đếm, đếm theo tốp khách. */
   liveCounts: ExportLiveCounts
+  /** Yêu cầu 17/12/2026: Tổng bàn/Tổng khách toàn ca, Bàn hủy, Bàn out (`getShiftTotals` phía máy chủ). */
+  shiftTotals?: ExportShiftTotals
+}
+
+export interface ExportShiftTotals {
+  tables: number
+  guests: number
+  cancelledTables: number
+  outTables: number
 }
 
 export interface ExportGuestCount {
@@ -386,6 +395,8 @@ function lineLabel(line: TableLine): string {
 /**
  * Pure, deterministic and privacy-allowlisted formatter for US-07.
  *
+ * 17/12/2026: `Bàn Out`, `Bàn Huỷ` tự đếm và `Tổng bàn/ Tổng khách` gộp Walk-in (`shiftTotals`).
+ *
  * Bốn mục `Bàn Out`, `Bàn Huỷ`, `Khách vào trước 21:30` và `Khách vào sau 21:30` (TU-51) cùng
  * `Tổng khách đã đến` (feedback 04/12/2026) cố ý để trống: Lễ tân tự điền khi chốt ca, vì chỉ
  * họ biết số thật.
@@ -457,10 +468,16 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   // tay) và ba dòng bàn tự đếm; không còn tự tính từ danh sách booking.
   const count = input.guestCount
   const live = input.liveCounts
+  const totals: ExportShiftTotals = input.shiftTotals ?? {
+    tables: count.bookedTables + live.walkInTables,
+    guests: count.bookedGuests,
+    cancelledTables: 0,
+    outTables: 0,
+  }
   const statistics = [
     `Khách vào trước ${GUEST_COUNT_SPLIT_LABEL}: ${count.arrivedBefore}`,
     `Khách vào sau ${GUEST_COUNT_SPLIT_LABEL}: ${count.arrivedAfter}`,
-    `Tổng bàn đặt/ Tổng khách đặt: ${count.bookedTables}/${count.bookedGuests}`,
+    `Tổng bàn/ Tổng khách: ${totals.tables}/${totals.guests}`,
     `Tổng bàn Walk-in: ${live.walkInTables}`,
     `Tổng bàn Đã đặt: ${live.bookedTables}`,
     `Tổng bàn Đang sử dụng: ${live.inUseTables}`,
@@ -478,6 +495,6 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     "📝Khách sự kiện",
     "✅bàn đã tới",
   ].join("\n")
-  sections.push("_____\nBàn Out:\n\nBàn Huỷ:", title, statistics, legend)
+  sections.push(`_____\nBàn Out: ${totals.outTables}\n\nBàn Huỷ: ${totals.cancelledTables}`, title, statistics, legend)
   return `${sections.join("\n\n")}\n`
 }

@@ -126,4 +126,31 @@ export interface VenueLayout {
   barObstacle: Rect | null
   /** Khung danh sách "Khách quầy bar"; null = cơ sở không có danh sách này. */
   barGuestListBounds: Rect | null
+  /**
+   * Khung "Khách quầy bar" giữ nguyên chiều cao `barGuestListBounds` trên điện thoại thay vì co theo
+   * số khách. MID9 (15/12/2026): khung co lại để trống cả mảng bên phải quầy. Cơ sở 1 giữ cách co.
+   */
+  barGuestListFill?: boolean
+  /**
+   * Ghế bar vẽ thành dải chữ nhật có tên khách (như ô bàn) thay vì vòng tròn 20. Kích thước dải.
+   * MID9 (15/12/2026): bỏ danh sách "Khách quầy bar", tên khách nằm ngay trên dải ghế.
+   */
+  barSeatStrip?: { w: number; h: number }
+  /**
+   * Cách khớp sơ đồ vào điện thoại (`phonePlanFit`). Bỏ trống = cơ sở 1: cách mép 18 px, không nén dọc.
+   * - `edgePx`: khoảng từ viền tường tới mép màn hình.
+   * - `minStretchY` (< 1): máy thấp được nén dọc tới mức này để viền vẫn sát cả hai mép bên.
+   */
+  phoneFit?: { edgePx: number; minStretchY: number }
+  /**
+   * 15/12/2026: ô bàn đủ lớn để chữ và huy hiệu/icon ở bốn góc vẽ to hơn (MID9, Blank). Cơ sở 1 ô
+   * nhỏ (~46–56) nên giữ cỡ cũ.
+   */
+  largeCells?: boolean
+  /**
+   * Vị trí và kích thước bàn lấy từ file sơ đồ này, không lấy từ database. Các khối cố định (Bếp mở,
+   * cửa, quầy) luôn vẽ theo file, nên database chưa nạp lại toạ độ là bàn lệch khỏi khối
+   * (Blank 15/12/2026). Cơ sở 1 không bật: toạ độ của nó do migration quản lý.
+   */
+  ownsTableGeometry?: boolean
 }

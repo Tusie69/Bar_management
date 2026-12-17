@@ -4,33 +4,27 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import {
+  claimGroupForTables,
   createTableGroup,
   dissolveUnusedGroups,
   lockAndValidateAssignableTables,
   lockAndValidateSameKindTables,
 } from '../tables/table-group.repository.js'
-import { lockOccupancyConflicts, pickSeatedSession, toSessionNo, type OccupancyIntent } from '../tables/table-occupancy.js'
+import {
+  findSameTimeSessionConflicts, lockOccupancyConflicts, pickSeatedSession, toSessionNo, type OccupancyIntent, type SessionNo,
+} from '../tables/table-occupancy.js'
+import { resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
+import {
+  baseAction, resolveUndoHistory, supportedActions, UNDO_HISTORY_ROWS, type UndoHistoryRow, type UndoStep,
+} from './undo-history.js'
 
-const supportedActions = new Set([
-  'RESERVATION_TABLES_REASSIGNED',
-  'RESERVATION_TABLES_MERGED',
-  'VISIT_TABLES_MOVED',
-  'VISIT_TABLES_MERGED',
-  // 13/12/2026: Trả bàn bằng tay. Chỉ hoàn tác (mở lại lượt khách), không làm lại:
-  // dòng UNDO_VISIT_CLOSED ghi is_undoable = 0.
-  'VISIT_CLOSED',
-])
-
-interface OperationRow extends RowDataPacket {
-  id: number
-  action: string
+interface OperationRow extends RowDataPacket, UndoHistoryRow {
   entity_type: 'reservation' | 'visit'
-  entity_id: number
-  entity_version_after: number
   changes: unknown
-  is_undoable: number
-  compensated_by: number | null
 }
+
+/** Dòng sắp bù: `entity_version_after` là phiên bản khách/booking đang mang (requireNextStep). */
+type CompensableRow = OperationRow & { entity_version_after: number }
 
 interface EntityRow extends RowDataPacket {
   id: number
@@ -85,12 +79,6 @@ function requireSession(actor: AuthenticatedActor): number {
   return actor.authSessionId
 }
 
-function baseAction(action: string): string {
-  let result = action
-  while (result.startsWith('UNDO_') || result.startsWith('REDO_')) result = result.slice(5)
-  return result
-}
-
 function actionSummary(action: string): string {
   const base = baseAction(action)
   if (base === 'RESERVATION_TABLES_REASSIGNED') return 'đổi bàn booking'
@@ -120,36 +108,69 @@ function parseChange(value: unknown): TableChange {
   }
 }
 
-async function latestForSession(connection: PoolConnection, actor: AuthenticatedActor, lock = false): Promise<OperationRow | undefined> {
+/** Nhật ký gần nhất của phiên đăng nhập này, dòng mới nhất trước. */
+async function recentForSession(connection: PoolConnection, actor: AuthenticatedActor, lock = false): Promise<OperationRow[]> {
   const sessionId = requireSession(actor)
   const [rows] = await connection.execute<OperationRow[]>(
-    `SELECT o.id, o.action, o.entity_type, o.entity_id, o.entity_version_after, o.changes,
+    `SELECT o.id, o.action, o.entity_type, o.entity_id, o.entity_version_before, o.entity_version_after, o.changes,
        o.is_undoable, compensation.id AS compensated_by
      FROM operation_log AS o
      LEFT JOIN operation_log AS compensation ON compensation.compensates_operation_id = o.id
      WHERE o.organization_id = ? AND o.venue_id = ? AND o.auth_session_id = ?
        AND o.actor_kind = 'USER'
-     ORDER BY o.id DESC LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
+     ORDER BY o.id DESC LIMIT ${UNDO_HISTORY_ROWS}${lock ? ' FOR UPDATE' : ''}`,
     [actor.organizationId, actor.venueId, sessionId],
   )
-  return rows[0]
+  return rows
 }
 
-function stateFor(row: OperationRow | undefined): UndoState {
-  if (!row || !row.is_undoable || row.compensated_by !== null || !supportedActions.has(baseAction(row.action))) {
-    return { undo: null, redo: null }
+function stateItem(step: UndoStep<OperationRow> | null): UndoStateItem | null {
+  return step && {
+    operationId: Number(step.row.id), action: step.row.action, summary: actionSummary(step.row.action),
   }
-  const item = { operationId: Number(row.id), action: row.action, summary: actionSummary(row.action) }
-  return row.action.startsWith('UNDO_') ? { undo: null, redo: item } : { undo: item, redo: null }
 }
 
 export async function getUndoState(actor: AuthenticatedActor): Promise<UndoState> {
   const connection = await databasePool.getConnection()
   try {
-    return stateFor(await latestForSession(connection, actor))
+    const { undo, redo } = resolveUndoHistory(await recentForSession(connection, actor))
+    return { undo: stateItem(undo), redo: stateItem(redo) }
   } finally {
     connection.release()
   }
+}
+
+/**
+ * Thao tác được yêu cầu phải đúng là bước kế tiếp của phiên này. Trả về dòng nhật ký với phiên bản mà
+ * khách/booking đang mang (các thao tác sau nó đã hoàn tác thì phiên bản đã tăng thêm).
+ */
+function requireNextStep(
+  rows: OperationRow[],
+  operationId: number,
+  mode: 'undo' | 'redo',
+): CompensableRow {
+  const step = resolveUndoHistory(rows)[mode]
+  if (!step || Number(step.row.id) !== operationId) {
+    const latest = rows[0]
+    if (!latest || Number(latest.id) !== operationId) {
+      throw new AppError(
+        409, 'NOT_LATEST_DEVICE_OPERATION', 'Chỉ được hoàn tác lần lượt từ thao tác mới nhất của thiết bị này.',
+      )
+    }
+    if (!latest.is_undoable || latest.compensated_by !== null || !supportedActions.has(baseAction(latest.action))) {
+      throw new AppError(409, 'NOT_UNDOABLE', 'Thao tác này không thể hoàn tác an toàn.')
+    }
+    throw mode === 'undo'
+      ? new AppError(409, 'REDO_REQUIRED', 'Thao tác mới nhất đang chờ làm lại.')
+      : new AppError(409, 'UNDO_REQUIRED', 'Không có thao tác hoàn tác nào để làm lại.')
+  }
+  if (step.currentVersion === null) {
+    throw new AppError(
+      409, 'UNDO_CONFLICT_MODIFIED',
+      `${step.row.entity_type === 'reservation' ? 'Booking' : 'Lượt khách'} đã được thay đổi sau thao tác cần hoàn tác.`,
+    )
+  }
+  return { ...step.row, entity_version_after: step.currentVersion }
 }
 
 async function nextVenueChangeSequence(connection: PoolConnection, actor: AuthenticatedActor): Promise<number> {
@@ -164,6 +185,26 @@ async function nextVenueChangeSequence(connection: PoolConnection, actor: Authen
     [next.toString(), actor.organizationId, actor.venueId],
   )
   return Number(next)
+}
+
+/**
+ * REC-BUG-022 (15/12/2026): nhóm cho các bàn được khôi phục. Các bàn đúng bằng một cụm sơ đồ (LAYOUT) của ngày
+ * thì dùng lại cụm đó — trước đây hoàn tác luôn lập cụm tạm (CLAIM) mới, nên hoàn tác việc rời cụm sơ đồ để lại
+ * một cụm tạm thừa trùng bàn với cụm sơ đồ. Còn lại: hai bàn trở lên lập cụm tạm, một bàn thì không nhóm.
+ */
+async function groupForRestoredTables(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  tableIds: number[],
+  businessDate: string,
+): Promise<number | null> {
+  if (tableIds.length < 2) return null
+  const expansion = await resolveLayoutExpansion(connection, actor, tableIds, businessDate)
+  const desired = [...new Set(tableIds)].sort((left, right) => left - right)
+  if (expansion.layoutGroupId !== null && expansion.tableIds.join(',') === desired.join(',')) {
+    return expansion.layoutGroupId
+  }
+  return (await createTableGroup(connection, actor, { businessDate })).id
 }
 
 async function validateTables(
@@ -187,11 +228,12 @@ async function assertNoConflicts(
   businessDate: string,
   desiredTableIds: number[],
   currentAllocationIds: number[],
+  sessionNo?: SessionNo,
 ): Promise<void> {
   // Same occupancy policy as every other allocation command, so a compensation
   // cannot restore a table an unreleased carry-over USAGE still holds.
   const rows = await lockOccupancyConflicts(
-    connection, actor, intent, desiredTableIds, businessDate, currentAllocationIds,
+    connection, actor, intent, desiredTableIds, businessDate, currentAllocationIds, undefined, sessionNo,
   )
   if (rows.length) throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Không thể hoàn tác vì bàn cũ đã được sử dụng bởi thao tác khác.')
 }
@@ -199,12 +241,12 @@ async function assertNoConflicts(
 async function compensateReservation(
   connection: PoolConnection,
   actor: AuthenticatedActor,
-  operation: OperationRow,
+  operation: CompensableRow,
   currentTableIds: number[],
   desiredTableIds: number[],
 ): Promise<number> {
   const [entities] = await connection.execute<EntityRow[]>(
-    `SELECT id, version, business_date, expected_at, party_size, status FROM reservations
+    `SELECT id, version, business_date, expected_at, party_size, status, session_no FROM reservations
      WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
     [actor.organizationId, actor.venueId, operation.entity_id],
   )
@@ -229,8 +271,20 @@ async function compensateReservation(
     throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Bàn của booking đã được thay đổi sau thao tác cần hoàn tác.')
   }
   const businessDate = dateOnly(entity.business_date)
+  // REC-BUG-001 (15/12/2026): booking giữ nguyên số phiên khi hoàn tác đổi bàn. Trước đây chỗ giữ khôi phục
+  // không ghi `session_no` nên database đặt mặc định phiên 1, và mọi chỗ giữ phiên khác trên bàn cũ đều
+  // chặn hoàn tác. Nay chỉ chỗ giữ CÙNG phiên mới chặn, như lúc gán bàn.
+  const sessionNo = toSessionNo(entity.session_no)
   await validateTables(connection, actor, desiredTableIds, Number(entity.party_size))
-  await assertNoConflicts(connection, actor, 'HOLD', businessDate, desiredTableIds, allocations.map((row) => Number(row.id)))
+  await assertNoConflicts(
+    connection, actor, 'HOLD', businessDate, desiredTableIds, allocations.map((row) => Number(row.id)), sessionNo,
+  )
+  const sameTime = await findSameTimeSessionConflicts(
+    connection, actor, desiredTableIds, businessDate, new Date(startsAt), Number(operation.entity_id),
+  )
+  if (sameTime.length) {
+    throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Không thể hoàn tác vì bàn cũ đã có phiên khác hẹn đúng giờ này.')
+  }
   await connection.execute(
     `UPDATE table_allocations SET released_at = UTC_TIMESTAMP(3), released_by_user_id = ?, release_reason = 'UNDO'
      WHERE organization_id = ? AND venue_id = ? AND kind = 'HOLD' AND released_at IS NULL
@@ -248,14 +302,15 @@ async function compensateReservation(
      VALUES (?, ?, 'RESERVATION', ?, ?, ?)`,
     [actor.organizationId, actor.venueId, operation.entity_id, startsAt, actor.userId],
   )
-  const group = desiredTableIds.length > 1 ? await createTableGroup(connection, actor, { businessDate }) : null
+  const groupId = await groupForRestoredTables(connection, actor, desiredTableIds, businessDate)
   for (const tableId of desiredTableIds) {
     await connection.execute(
       `INSERT INTO table_allocations
-        (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date, created_by_user_id)
-       VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?)`,
-      [actor.organizationId, actor.venueId, tableId, hold.insertId, group?.id ?? null,
-        startsAt, businessDate, actor.userId],
+        (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date, session_no,
+         created_by_user_id)
+       VALUES (?, ?, ?, 'HOLD', ?, ?, ?, ?, ?, ?)`,
+      [actor.organizationId, actor.venueId, tableId, hold.insertId, groupId,
+        startsAt, businessDate, sessionNo, actor.userId],
     )
   }
   await connection.execute(
@@ -269,7 +324,7 @@ async function compensateReservation(
 async function compensateVisit(
   connection: PoolConnection,
   actor: AuthenticatedActor,
-  operation: OperationRow,
+  operation: CompensableRow,
   currentTableIds: number[],
   desiredTableIds: number[],
 ): Promise<number> {
@@ -309,14 +364,14 @@ async function compensateVisit(
     [actor.userId, actor.organizationId, actor.venueId, operation.entity_id],
   )
   await dissolveUnusedGroups(connection, actor, allocations.map((row) => row.group_id))
-  const group = desiredTableIds.length > 1 ? await createTableGroup(connection, actor, { businessDate }) : null
+  const groupId = await groupForRestoredTables(connection, actor, desiredTableIds, businessDate)
   for (const tableId of desiredTableIds) {
     await connection.execute(
       `INSERT INTO table_allocations
         (organization_id, venue_id, table_id, kind, session_no, visit_id, group_id, starts_at, business_date,
          created_by_user_id)
        VALUES (?, ?, ?, 'USAGE', ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
-      [actor.organizationId, actor.venueId, tableId, sessionNo, operation.entity_id, group?.id ?? null, businessDate,
+      [actor.organizationId, actor.venueId, tableId, sessionNo, operation.entity_id, groupId, businessDate,
         actor.userId],
     )
   }
@@ -372,7 +427,7 @@ function parseCloseChange(value: unknown): { allocationIds: number[]; turnId: nu
 async function reopenClosedVisit(
   connection: PoolConnection,
   actor: AuthenticatedActor,
-  operation: OperationRow,
+  operation: CompensableRow,
 ): Promise<number> {
   const conflict = (message: string) => new AppError(409, 'UNDO_CONFLICT_MODIFIED', message)
   const { allocationIds, turnId } = parseCloseChange(operation.changes)
@@ -405,17 +460,24 @@ async function reopenClosedVisit(
   if (tableIds.length > 1) await lockAndValidateSameKindTables(connection, actor, tableIds)
   else await lockAndValidateAssignableTables(connection, actor, tableIds)
 
-  // Có ai đã ngồi vào các bàn này sau khi trả — kể cả đã đi — thì không mở lại.
+  // Có ai đã ngồi vào các bàn này sau khi trả — kể cả đã đi — thì không mở lại. Không tính chỗ đã gỡ bằng
+  // Hoàn tác: kéo khách khác vào rồi hoàn tác việc kéo đó thì coi như họ chưa ngồi bàn này.
   const [usedAfter] = await connection.execute<RowDataPacket[]>(
     `SELECT 1 FROM table_allocations
      WHERE organization_id = ? AND venue_id = ? AND kind = 'USAGE'
        AND table_id IN (${tableIds.map(() => '?').join(',')})
        AND (visit_id IS NULL OR visit_id <> ?) AND created_at >= ?
+       AND (release_reason IS NULL OR release_reason <> 'UNDO')
      LIMIT 1 FOR UPDATE`,
     [actor.organizationId, actor.venueId, ...tableIds, operation.entity_id, visit.ended_at],
   )
   if (usedAfter.length) throw conflict('Không thể hoàn tác vì bàn đã có khách khác ngồi sau khi trả.')
-  await assertNoConflicts(connection, actor, 'USAGE', businessDate, tableIds, [])
+  // REC-BUG-006 (15/12/2026): cùng luật phiên với hoàn tác chuyển bàn (`compensateVisit`) — booking phiên
+  // khác đang giữ bàn không chặn mở lại lượt khách. Khách giữ phiên cũ nếu còn trống, không thì lấy số
+  // còn trống; bàn đang có khách ngồi hoặc đã đủ 5 phiên thì vẫn từ chối.
+  const occupancy = await lockOccupancyConflicts(connection, actor, 'USAGE', tableIds, businessDate)
+  const sessionNo = pickSeatedSession(occupancy, toSessionNo(released[0]?.session_no))
+  if (sessionNo === null) throw conflict('Không thể hoàn tác vì bàn cũ đã được sử dụng bởi thao tác khác.')
 
   if (turnId !== null) {
     const [later] = await connection.execute<RowDataPacket[]>(
@@ -439,8 +501,10 @@ async function reopenClosedVisit(
   const keepGroup = groupIds.length === 1 && groupIds[0] !== null && !Number(released[0]!.group_dissolved)
     ? Number(groupIds[0])
     : null
-  const groupId = keepGroup
-    ?? (tableIds.length > 1 ? (await createTableGroup(connection, actor, { businessDate })).id : null)
+  // HF-1412: cụm sơ đồ chỉ dùng lại khi các bàn vẫn thuộc cụm (cụm có thể đã đổi thành viên sau khi trả bàn).
+  const groupId = keepGroup !== null
+    ? (await claimGroupForTables(connection, actor, keepGroup, tableIds, businessDate)).groupId
+    : tableIds.length > 1 ? (await createTableGroup(connection, actor, { businessDate })).id : null
   for (const row of released) {
     await connection.execute(
       `INSERT INTO table_allocations
@@ -448,7 +512,7 @@ async function reopenClosedVisit(
          session_no, created_by_user_id)
        VALUES (?, ?, ?, 'USAGE', ?, ?, ?, ?, ?, ?)`,
       [actor.organizationId, actor.venueId, row.table_id, operation.entity_id, groupId,
-        row.starts_at, dateOnly(row.business_date), row.session_no, actor.userId],
+        row.starts_at, dateOnly(row.business_date), sessionNo, actor.userId],
     )
   }
   const [update] = await connection.execute<ResultSetHeader>(
@@ -471,22 +535,9 @@ export async function compensateOperation(
   const ownsTransaction = transaction === undefined
   try {
     if (ownsTransaction) await connection.beginTransaction()
-    const latest = await latestForSession(connection, actor, true)
-    if (!latest || Number(latest.id) !== operationId) {
-      throw new AppError(409, 'NOT_LATEST_DEVICE_OPERATION', 'Chỉ được hoàn tác thao tác mới nhất của thiết bị này.')
-    }
-    if (!latest.is_undoable || latest.compensated_by !== null || !supportedActions.has(baseAction(latest.action))) {
-      throw new AppError(409, 'NOT_UNDOABLE', 'Thao tác này không thể hoàn tác an toàn.')
-    }
-    if (mode === 'undo' && latest.action.startsWith('UNDO_')) {
-      throw new AppError(409, 'REDO_REQUIRED', 'Thao tác mới nhất đang chờ làm lại.')
-    }
-    if (mode === 'redo' && !latest.action.startsWith('UNDO_')) {
-      throw new AppError(409, 'UNDO_REQUIRED', 'Không có thao tác hoàn tác nào để làm lại.')
-    }
-    if (baseAction(latest.action) === 'VISIT_CLOSED') {
-      if (mode !== 'undo') throw new AppError(409, 'NOT_UNDOABLE', 'Trả bàn chỉ hoàn tác được, không làm lại.')
-      const nextVersion = await reopenClosedVisit(connection, actor, latest)
+    const operation = requireNextStep(await recentForSession(connection, actor, true), operationId, mode)
+    if (baseAction(operation.action) === 'VISIT_CLOSED') {
+      const nextVersion = await reopenClosedVisit(connection, actor, operation)
       const changeSeq = await nextVenueChangeSequence(connection, actor)
       const [insert] = await connection.execute<ResultSetHeader>(
         `INSERT INTO operation_log
@@ -495,19 +546,19 @@ export async function compensateOperation(
            is_undoable, compensates_operation_id)
          VALUES (?, ?, ?, 'USER', ?, ?, ?, 'UNDO_VISIT_CLOSED', 'visit', ?, ?, ?, CAST(? AS JSON), 'UNDO', 0, ?)`,
         [actor.organizationId, actor.venueId, changeSeq, actor.userId, actor.membershipId, requireSession(actor),
-          latest.entity_id, latest.entity_version_after, nextVersion,
-          JSON.stringify([{ type: 'operation_compensation', reopenedVisitId: latest.entity_id, sourceOperationId: latest.id }]),
-          latest.id],
+          operation.entity_id, operation.entity_version_after, nextVersion,
+          JSON.stringify([{ type: 'operation_compensation', reopenedVisitId: operation.entity_id, sourceOperationId: operation.id }]),
+          operation.id],
       )
       if (ownsTransaction) await connection.commit()
       return { operationId: insert.insertId, changeSeq, summary: 'Đã hoàn tác trả bàn.', undoable: true }
     }
-    const change = parseChange(latest.changes)
-    const nextVersion = latest.entity_type === 'reservation'
-      ? await compensateReservation(connection, actor, latest, change.newTableIds, change.previousTableIds)
-      : await compensateVisit(connection, actor, latest, change.newTableIds, change.previousTableIds)
+    const change = parseChange(operation.changes)
+    const nextVersion = operation.entity_type === 'reservation'
+      ? await compensateReservation(connection, actor, operation, change.newTableIds, change.previousTableIds)
+      : await compensateVisit(connection, actor, operation, change.newTableIds, change.previousTableIds)
     const changeSeq = await nextVenueChangeSequence(connection, actor)
-    const action = `${mode === 'undo' ? 'UNDO' : 'REDO'}_${baseAction(latest.action)}`
+    const action = `${mode === 'undo' ? 'UNDO' : 'REDO'}_${baseAction(operation.action)}`
     const [insert] = await connection.execute<ResultSetHeader>(
       `INSERT INTO operation_log
         (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
@@ -515,16 +566,16 @@ export async function compensateOperation(
          is_undoable, compensates_operation_id)
        VALUES (?, ?, ?, 'USER', ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, 1, ?)`,
       [actor.organizationId, actor.venueId, changeSeq, actor.userId, actor.membershipId, requireSession(actor),
-        action, latest.entity_type, latest.entity_id, latest.entity_version_after, nextVersion,
+        action, operation.entity_type, operation.entity_id, operation.entity_version_after, nextVersion,
         JSON.stringify([{ type: 'operation_compensation', previousTableIds: change.newTableIds,
-          newTableIds: change.previousTableIds, sourceOperationId: latest.id }]),
-        mode === 'undo' ? 'UNDO' : 'REDO', latest.id],
+          newTableIds: change.previousTableIds, sourceOperationId: operation.id }]),
+        mode === 'undo' ? 'UNDO' : 'REDO', operation.id],
     )
     if (ownsTransaction) await connection.commit()
     return {
       operationId: insert.insertId,
       changeSeq,
-      summary: `${mode === 'undo' ? 'Đã hoàn tác' : 'Đã làm lại'} ${actionSummary(latest.action)}.`,
+      summary: `${mode === 'undo' ? 'Đã hoàn tác' : 'Đã làm lại'} ${actionSummary(operation.action)}.`,
       undoable: true,
     }
   } catch (error) {

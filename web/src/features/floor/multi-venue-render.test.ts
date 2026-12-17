@@ -55,6 +55,28 @@ describe("sơ đồ lễ tân của cơ sở mới", () => {
   })
 })
 
+describe("kéo để hủy: thùng rác chung cho mọi cơ sở (17/12/2026)", () => {
+  async function guideFor(venueId: number) {
+    vi.stubEnv("VITE_VENUE_ID", String(venueId))
+    vi.resetModules()
+    const { GestureGuide } = await import("./status-legend")
+    return renderToString(createElement(GestureGuide))
+  }
+
+  test("không kéo bàn thì không hiện thùng rác", async () => {
+    expect(await renderFloorFor(12)).not.toContain("data-cancel-zone")
+  })
+
+  test("chú giải của cả ba cơ sở chỉ chỗ thả là thùng rác", async () => {
+    for (const venueId of [1, 11, 12]) {
+      const guide = await guideFor(venueId)
+      expect(guide).toContain("Kéo vào thùng rác")
+      expect(guide).not.toContain("khung khách quầy bar")
+      expect(guide).not.toContain("Bếp mở")
+    }
+  })
+})
+
 describe("sơ đồ màn Thanh toán của cơ sở mới", () => {
   test("Blank vẽ khối Bếp mở, không vẽ quầy bar kiểu cơ sở 1", async () => {
     vi.stubEnv("VITE_VENUE_ID", "12")

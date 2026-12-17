@@ -137,10 +137,10 @@ export function GestureGuide() {
         </>,
       )}
       {row(
-        "Kéo vào khung khách quầy bar",
+        "Kéo vào thùng rác",
         <p className="text-muted-foreground">
-          {DROP_VOCAB.cancel.verb}: tách bàn khỏi cụm, hủy đặt bàn hoặc trả bàn cho khách đang ngồi. Thả ra chỗ trống
-          thì tách bàn khỏi cụm.
+          Thùng rác hiện ở góc trống của sơ đồ khi bắt đầu kéo. {DROP_VOCAB.cancel.verb}: tách bàn khỏi cụm, hủy đặt bàn
+          hoặc trả bàn cho khách đang ngồi. Thả ra chỗ trống thì tách bàn khỏi cụm.
         </p>,
       )}
       {row(

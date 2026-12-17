@@ -340,7 +340,7 @@ describe("14/12/2026 — chú giải có trang 2 Thao tác", () => {
       "Chạm đúp",
       "hủy check-in",
       "Nhấn giữ rồi kéo",
-      "khung khách quầy bar",
+      "Kéo vào thùng rác",
       "Hoàn tác",
     ])
       expect(html).toContain(text)

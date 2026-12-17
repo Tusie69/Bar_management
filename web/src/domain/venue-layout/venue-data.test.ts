@@ -13,6 +13,14 @@ describe("dữ liệu bàn cho DB khớp sơ đồ web", () => {
     expect(buildVenueData(getVenueLayout(12), VENUE_META[12]!)).toEqual(venue12)
   })
 
+  test("toạ độ và kích thước là số nguyên: cột pos_x/pos_y/width/height trong DB là SMALLINT", () => {
+    for (const id of [11, 12]) {
+      for (const t of buildVenueData(getVenueLayout(id), VENUE_META[id]!).tables) {
+        for (const n of [t.posX, t.posY, t.width, t.height]) expect(Number.isInteger(n), `${t.code} ${n}`).toBe(true)
+      }
+    }
+  })
+
   test("MID9: ghế bar BAR01..BAR09 sức chứa 1, B10 là bàn lớn 10 người", () => {
     const data = buildVenueData(getVenueLayout(11), VENUE_META[11]!)
     const seats = data.tables.filter((t) => t.kind === "BAR_SEAT")

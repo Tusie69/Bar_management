@@ -4,7 +4,7 @@
  * pinch), fit-to-screen, zoom-to-zone, keyboard focus per table.
  */
 import { List } from "lucide-react"
-import { PHONE_EDGE_PX, phonePlanFit } from "./phone-plan-fit"
+import { PHONE_EDGE_PX, PLAN_BOTTOM, phonePlanFit } from "./phone-plan-fit"
 import {
   memo,
   useCallback,
@@ -33,6 +33,9 @@ import {
   BAR_SEAT_SIZE,
   FIXTURES,
   FLOOR_H,
+  BAR_GUEST_LIST_FILL,
+  BAR_SEAT_STRIP,
+  isRoundBarSeat,
   FLOOR_W,
   TABLES,
   WAITLIST_MARKER,
@@ -41,6 +44,7 @@ import {
   stretchPlanY,
   stretchRectPath,
   tableLabel,
+  LARGE_CELLS,
   WALL_BOUNDS,
   ZONES,
   type ZoneCode,
@@ -55,6 +59,7 @@ import {
   AVAIL_TIME_FONT_SIZE,
   CELL_EMPTY_CODE_FONT_SIZE,
   CELL_INNER_PADDING,
+  CLUSTER_CODE_SCALE,
   CLUSTER_CODE_STROKE,
   CLUSTER_OUTLINE_STROKE,
   computeClusterDecorations,
@@ -64,13 +69,17 @@ import {
   findNearestTableInHitArea,
   fitSvgTextToWidth,
   formatGroupCode,
-  formatCellPhoneLast3,
+  cellPhoneDigits,
   getTableCornerGeometry,
+  getTableCornerObstacleBoxes,
   GUEST_BADGE_HEIGHT,
   GUEST_BADGE_STROKE,
   GUEST_FLAG_META,
   guestBadgeWidth,
   isPhoneLikeGuestName,
+  LARGE_CELL_MIN_WIDTH,
+  cellStrokeWidth,
+  type RectBox,
   MIN_TABLE_HIT_PX,
   resolveBadgeTextColor,
   resolveBarSeatLabelLayout,
@@ -82,7 +91,7 @@ import {
   otherReservedSessionView,
   type GuestFlag,
 } from "./floor-visual-rules"
-import { resolveReceptionCellLayout } from "./reception-cell-layout"
+import { resolveReceptionCellLayout, sharedGroupObstacles } from "./reception-cell-layout"
 import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
 import { BarGuestList } from "./bar-guest-list"
@@ -91,6 +100,9 @@ import { nextOverId, placeDragLabel, releaseTarget, DRAG_TARGET_GRACE_MS } from 
 import { DROP_VOCAB, type DropPreview, type DropTone } from "./drop-preview"
 import { DOUBLE_TAP_MS, resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
+import { tablesAlongSegment } from "./sweep-select"
+import { CancelTrash } from "./cancel-drop-zone"
+import { placeTrash, type PlainRect } from "./trash-placement"
 
 export type CanvasMode = "live" | "availability"
 
@@ -192,6 +204,12 @@ type InteractiveProps = BaseProps & {
   pendingIds?: number[]
   /** 13/12/2026: Sửa cụm — bàn của cụm đang bị bỏ chọn, sẽ tách ra khi lưu. */
   removedIds?: number[]
+  /**
+   * 16/12/2026 — chế độ Ghép bàn: chạm vào bàn rồi rê ngón tay qua các bàn khác. Có prop này thì
+   * chạm-rồi-di trên một bàn là rê chọn (không di sơ đồ, không kéo bàn); chạm không di vẫn là chạm.
+   * `sweptIds`: bàn đã đi qua theo thứ tự, bàn đầu tiên trước. `"end"` khi nhấc tay / huỷ.
+   */
+  onTableSweep?: (sweptIds: number[], phase: "move" | "end") => void
 }
 
 export interface TableDragHandlers {
@@ -204,8 +222,9 @@ export interface TableDragHandlers {
   /** 13/12/2026: thả vào chỗ trống trên sơ đồ (không trúng bàn nào). */
   onDropOutside?: (fromTableId: number) => void
   /**
-   * 13/12/2026 — vùng kéo-để-huỷ: khung danh sách khách quầy bar. `cancelZone` cho biết thả bàn này
-   * vào đó có làm gì không (`armed`) và lời nhắc; `onDropCancel` chạy khi thả trong khung.
+   * Kéo-để-huỷ (13/12/2026; 17/12/2026 đổi thành thùng rác hiện lúc kéo, xem `trash-placement.ts`).
+   * `cancelZone` cho biết thả bàn này vào thùng có làm gì không (`armed`) và lời nhắc; `onDropCancel`
+   * chạy khi thả vào thùng.
    */
   cancelZone?: (fromTableId: number) => { armed: boolean; hint: string | null }
   onDropCancel?: (fromTableId: number) => void
@@ -364,6 +383,11 @@ const TABLE_SPEC_BY_CODE = new Map(TABLES.map((s) => [s.code, s]))
  * seats touching, because the seat pitch is 24 as well.
  */
 function normalizeTableGeometry(t: TableView): TableView {
+  // Ghế dạng dải (MID9): kích thước do sơ đồ quyết định, như ô bàn.
+  if (t.kind === "BAR_SEAT" && BAR_SEAT_STRIP) {
+    if (t.w === BAR_SEAT_STRIP.w && t.h === BAR_SEAT_STRIP.h) return t
+    return { ...t, w: BAR_SEAT_STRIP.w, h: BAR_SEAT_STRIP.h }
+  }
   if (t.kind === "BAR_SEAT") {
     if (t.w >= BAR_SEAT_SIZE && t.h >= BAR_SEAT_SIZE) return t
     return { ...t, w: Math.max(t.w, BAR_SEAT_SIZE), h: Math.max(t.h, BAR_SEAT_SIZE) }
@@ -409,6 +433,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const onOpenWaitlist = isReadOnly ? undefined : props.onOpenWaitlist
   const planOverlay = isReadOnly ? undefined : props.planOverlay
   const tableDrag = isReadOnly ? undefined : props.tableDrag
+  const onTableSweep = isReadOnly ? undefined : props.onTableSweep
   const allowWaitlist = !isReadOnly && Boolean(onOpenWaitlist)
   const allowPlanOverlay = !isReadOnly && Boolean(planOverlay)
 
@@ -439,10 +464,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const planStretchY = useMemo(() => {
     if (!phoneViewport || zoneFocus !== "ALL" || !size.w || !size.h) return 1
     if (preserveWidthFit && selectedTableId !== undefined) return 1
-    // Cửa trên tường bên (cơ sở mới, có `gap`): chữ "Lối vào" nằm giữa tường, không phải mép dưới.
-    const entrance = FIXTURES.find((f) => f.kind === "entrance" && !f.gap)
-    const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : FLOOR_H
-    return phonePlanFit(size.w, size.h, planBottom).stretchY
+    return phonePlanFit(size.w, size.h, PLAN_BOTTOM).stretchY
   }, [phoneViewport, zoneFocus, size.w, size.h, preserveWidthFit, selectedTableId])
   const sy = useCallback((y: number) => stretchPlanY(y, planStretchY), [planStretchY])
 
@@ -475,6 +497,15 @@ export function FloorCanvas(props: FloorCanvasProps) {
     pinchMid?: { x: number; y: number }
   } | null>(null)
   const suppressNextClick = useRef(false)
+  /** 16/12/2026: rê chọn bàn ở chế độ Ghép (`onTableSweep`). `active` khi đã di quá 6px. */
+  const sweep = useRef<{
+    pointerId: number
+    last: { x: number; y: number }
+    ids: number[]
+    active: boolean
+    /** Số bàn đã báo qua `onTableSweep`. */
+    reported: number
+  } | null>(null)
   /** Nhấn giữ đang chờ đủ thời gian để thành kéo bàn. */
   const dragHold = useRef<{ pointerId: number; fromId: number; timer: number } | null>(null)
   /** Đang kéo một bàn: thả lên `overId` thì Đổi bàn. */
@@ -500,6 +531,43 @@ export function FloorCanvas(props: FloorCanvasProps) {
     view: { sx: number; sy: number; w: number; h: number }
   } | null>(null)
   const cancelInfo = dragUi && tableDrag?.cancelZone ? tableDrag.cancelZone(dragUi.fromId) : null
+  const cancelDropState =
+    !dragUi || !tableDrag?.onDropCancel
+      ? "off"
+      : !dragUi.overCancel
+        ? "idle"
+        : cancelInfo?.armed
+          ? "armed"
+          : "blocked"
+  // 17/12/2026: chỗ của thùng rác, đo lại mỗi lần bắt đầu kéo một bàn (sơ đồ có thể đã đổi).
+  const [trashAt, setTrashAt] = useState<{ rect: PlainRect; scroll: { left: number; top: number } } | null>(null)
+  const dragFromId = dragUi && tableDrag?.onDropCancel ? dragUi.fromId : null
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current
+    if (dragFromId === null || !wrap) {
+      setTrashAt(null)
+      return
+    }
+    const box = wrap.getBoundingClientRect()
+    const local = (r: DOMRect): PlainRect => ({ x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height })
+    const obstacles: PlainRect[] = []
+    // Bàn, khối trên sơ đồ, khung khách quầy bar…
+    wrap.querySelectorAll("[data-table-id], [data-plan-obstacle]").forEach((el) => obstacles.push(local(el.getBoundingClientRect())))
+    // …và mọi nút đang nổi trên sơ đồ (menu, ngày, Chờ, +/−, hoàn tác…), kể cả nút nằm ngoài canvas.
+    document
+      .querySelectorAll('button, a[href], [role="button"], input, textarea, select')
+      .forEach((el) => {
+        if (el.closest("[data-cancel-zone]")) return
+        const r = el.getBoundingClientRect()
+        if (r.width <= 0 || r.height <= 0) return
+        if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) return
+        obstacles.push(local(r))
+      })
+    setTrashAt({
+      rect: placeTrash({ w: wrap.clientWidth, h: wrap.clientHeight }, obstacles),
+      scroll: { left: wrap.scrollLeft, top: wrap.scrollTop },
+    })
+  }, [dragFromId])
   // 14/12/2026: nhãn + màu khi kéo, từ đúng quyết định lúc thả (vùng huỷ giữ lời nhắc riêng).
   const dragPreview: DropPreview | null = !dragUi
     ? null
@@ -622,9 +690,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
         //   nối vào dải sàn trước lối vào, nên tường chạm cả mép trên lẫn mép dưới (PO 05/12/2026).
         // - Máy THẤP (thiếu chiều dọc): viền trên cách mép trên 3 mm, "Lối vào" cách đáy 3 mm,
         //   sơ đồ căn giữa theo chiều ngang (trái/phải được đặc cách, hở hơn 3 mm).
-        const entrance = FIXTURES.find((f) => f.kind === "entrance" && !f.gap)
-        const planBottom = entrance?.labelAt ? entrance.labelAt.y + 1.5 : b.y + b.h
-        const fit = phonePlanFit(size.w, size.h, planBottom)
+        const fit = phonePlanFit(size.w, size.h, PLAN_BOTTOM)
         return { k: fit.k, x: fit.x, y: fit.y, contained: true, stretchY: fit.stretchY }
       }
 
@@ -782,12 +848,23 @@ export function FloorCanvas(props: FloorCanvasProps) {
     return !!r && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
   }
 
-  /** Ngón tay đang ở trong vùng huỷ (khung danh sách khách quầy bar đang hiện trạng thái thả). */
+  /**
+   * Ngón tay đang ở trong thùng rác (17/12/2026). Nới thêm một chút quanh thùng: đầu ngón tay che
+   * mất thùng nên Lễ tân hay thả sát mép.
+   */
   const cancelZoneAtClient = (clientX: number, clientY: number): boolean => {
     if (!tableDrag?.onDropCancel) return false
     const zone = wrapRef.current?.querySelector("[data-cancel-zone]")
     const r = zone?.getBoundingClientRect()
-    return !!r && r.width > 0 && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom
+    const slop = 10
+    return (
+      !!r &&
+      r.width > 0 &&
+      clientX >= r.left - slop &&
+      clientX <= r.right + slop &&
+      clientY >= r.top - slop &&
+      clientY <= r.bottom + slop
+    )
   }
 
   const tableAtClient = (clientX: number, clientY: number): number | null => {
@@ -797,6 +874,25 @@ export function FloorCanvas(props: FloorCanvasProps) {
     const svgX = (clientX - rect.left - view.x) / view.k
     const svgY = (clientY - rect.top - view.y) / view.k
     return findNearestTableInHitArea(tables, svgX, svgY, minHitSvg, focusZone)?.id ?? null
+  }
+
+  /** Điểm trên sơ đồ (toạ độ của `tables`) dưới ngón tay. */
+  const planPointAtClient = (clientX: number, clientY: number) => {
+    const rect = svgRef.current?.getBoundingClientRect()
+    if (!rect || view.k <= 0) return null
+    return { x: (clientX - rect.left - view.x) / view.k, y: (clientY - rect.top - view.y) / view.k }
+  }
+
+  const sweepableTables = () => (pickable ? tables.filter((t) => pickable.has(t.id)) : tables)
+
+  /** Kết thúc lượt rê chọn: báo `"end"` nếu đã rê thật, nhả tay không tính là chạm. */
+  const endSweep = (pointerId?: number) => {
+    const sw = sweep.current
+    if (!sw || (pointerId !== undefined && sw.pointerId !== pointerId)) return
+    sweep.current = null
+    if (!sw.active) return
+    suppressNextClick.current = true
+    onTableSweep?.(sw.ids, "end")
   }
 
   /** Toạ độ trong khung cuộn của canvas, cho nhãn kéo (absolute) bám đúng ngón tay. */
@@ -885,9 +981,16 @@ export function FloorCanvas(props: FloorCanvasProps) {
     const pts = [...pointers.current.values()]
     if (pts.length === 1) {
       gesture.current = { startX: pt.x, startY: pt.y, view, dragging: false }
-      armTableDrag(e.pointerId, e.clientX, e.clientY)
+      const startId = onTableSweep ? tableAtClient(e.clientX, e.clientY) : null
+      const startAt = startId === null ? null : planPointAtClient(e.clientX, e.clientY)
+      if (startId !== null && startAt && (!pickable || pickable.has(startId))) {
+        sweep.current = { pointerId: e.pointerId, last: startAt, ids: [startId], active: false, reported: 0 }
+      } else {
+        armTableDrag(e.pointerId, e.clientX, e.clientY)
+      }
     } else if (pts.length === 2) {
-      // Ngón thứ hai: là chụm/zoom, không kéo bàn nữa.
+      // Ngón thứ hai: là chụm/zoom, không kéo bàn hay rê chọn nữa.
+      endSweep()
       endTableDrag()
       for (const [id, entry] of pointers.current) {
         entry.dragged = true
@@ -957,6 +1060,26 @@ export function FloorCanvas(props: FloorCanvasProps) {
       setDragUi({ fromId: drag.fromId, overId: drag.overId, overCancel, ...overlayPoint(e.clientX, e.clientY) })
       return
     }
+    const sw = sweep.current
+    if (sw && sw.pointerId === e.pointerId) {
+      const at = local(e)
+      if (!sw.active) {
+        if (Math.hypot(at.x - entry.startX, at.y - entry.startY) <= 6) return
+        sw.active = true
+        entry.dragged = true
+        capturePointer(e.pointerId)
+      }
+      const to = planPointAtClient(e.clientX, e.clientY)
+      if (!to) return
+      for (const id of tablesAlongSegment(sweepableTables(), sw.last, to)) if (!sw.ids.includes(id)) sw.ids.push(id)
+      sw.last = to
+      // Báo khi vừa bắt đầu rê (bàn đầu tiên) và mỗi khi đi qua thêm bàn mới.
+      if (sw.ids.length !== sw.reported) {
+        sw.reported = sw.ids.length
+        onTableSweep?.([...sw.ids], "move")
+      }
+      return
+    }
     const pt = local(e)
     entry.x = pt.x
     entry.y = pt.y
@@ -1006,6 +1129,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   useEffect(() => {
     releaseElsewhere.current = (pointerId) => {
       if (!pointers.current.has(pointerId)) return
+      endSweep(pointerId)
       if (dragActive.current?.pointerId === pointerId || dragHold.current?.pointerId === pointerId) endTableDrag()
       removePointer(pointerId, false)
     }
@@ -1040,16 +1164,19 @@ export function FloorCanvas(props: FloorCanvasProps) {
     } else if (dragHold.current?.pointerId === e.pointerId) {
       cancelDragHold()
     }
+    endSweep(e.pointerId)
     removePointer(e.pointerId, true, e)
   }
 
   const onPointerCancelCapture = (e: React.PointerEvent) => {
+    endSweep(e.pointerId)
     endTableDrag()
     removePointer(e.pointerId, false)
   }
 
   const onLostPointerCapture = (e: React.PointerEvent) => {
     if (e.target !== e.currentTarget) return
+    endSweep(e.pointerId)
     endTableDrag()
     removePointer(e.pointerId, false)
   }
@@ -1223,6 +1350,24 @@ export function FloorCanvas(props: FloorCanvasProps) {
     return map
   }, [clusterOutlines])
 
+  const groupObstacleMap = useMemo(() => {
+    if (!LARGE_CELLS || !states) return null
+    return sharedGroupObstacles(
+      tables,
+      (id) => states.get(id)?.claim?.tableIds,
+      (id) => {
+        const t = tableById.get(id)
+        const fs = states.get(id)
+        if (!t) return []
+        return largeCellObstacles(t, fs, {
+          isAnchor: groupRepresentativeMap.get(id) ?? true,
+          turnCount: fs?.seatedTurnCount ?? tableGroupMap.get(id)?.seatedTurnCount,
+          clusterPad: tableClusterPadMap.get(id),
+        })
+      },
+    )
+  }, [groupRepresentativeMap, states, tableById, tableClusterPadMap, tableGroupMap, tables])
+
   // Zone tracking chip state (Item 2b)
   const isZoomed = userView !== null && Math.abs(userView.view.k - baseK) > 0.05
   const isZoneActive = zoneFocus !== "ALL"
@@ -1318,7 +1463,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
         ref={svgRef}
         width={size.w}
         height={svgHeight}
-        className="block"
+        // Chrome Android tô khung xanh quanh ô vừa chạm, trông như bàn đang được chọn/ghép.
+        className="block [-webkit-tap-highlight-color:transparent]"
         role="group"
         aria-label={ariaLabel ?? "Sơ đồ bàn 21GAM"}
         onClick={
@@ -1381,7 +1527,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
                     x={z.label.x}
                     y={sy(z.label.y)}
                     textAnchor={z.label.anchor ?? "start"}
-                    fontSize={8.5}
+                    fontSize={LARGE_CELLS ? 9.2 : 8.5}
                     fontWeight={600}
                     letterSpacing={1.1}
                     fill="var(--text-subtle)"
@@ -1515,6 +1661,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
                 state={states?.get(t.id)}
                 now={now}
                 clusterPad={tableClusterPadMap.get(t.id)}
+                groupObstacles={groupObstacleMap?.get(t.id)}
                 readOnly={isReadOnly}
                 hideGuestNames={hideGuestNames}
                 tone={props.cellTones?.get(t.id)}
@@ -1548,10 +1695,10 @@ export function FloorCanvas(props: FloorCanvasProps) {
                 />
                 <text
                   x={c.label.x + c.label.width / 2}
-                  y={c.label.y + 9.9}
+                  y={c.label.y + 9.9 * CLUSTER_CODE_SCALE}
                   textAnchor="middle"
                   className="tnum"
-                  fontSize={8.5}
+                  fontSize={8.5 * CLUSTER_CODE_SCALE}
                   fontWeight={700}
                   fill="var(--primary-foreground)"
                 >
@@ -1607,18 +1754,11 @@ export function FloorCanvas(props: FloorCanvasProps) {
           // Điện thoại: khung mặc định che 44% x 46% bản vẽ. Chưa có khách
           // thì không vẽ gì, có khách thì cao vừa số dòng. Màn to vẫn giữ
           // nguyên khung trong khu pha chế như mockup đã duyệt.
-          emptyState={isPhone ? "hidden" : "title-only"}
-          dropZone={
-            !dragUi || !tableDrag?.onDropCancel
-              ? "off"
-              : !dragUi.overCancel
-                ? "idle"
-                : cancelInfo?.armed
-                  ? "armed"
-                  : "blocked"
-          }
-          dropZoneHint={cancelInfo?.hint ?? null}
-          fitToRows={isPhone}
+          // MID9 (BAR_GUEST_LIST_FILL, 15/12/2026): khung có chỗ riêng bên phải quầy, nên luôn
+          // hiện và cao bằng quầy, kể cả khi chưa có khách ("Chưa có khách").
+          emptyState={isPhone && !BAR_GUEST_LIST_FILL ? "hidden" : "title-only"}
+          dragging={Boolean(dragUi)}
+          fitToRows={isPhone && !BAR_GUEST_LIST_FILL}
           readOnly={isReadOnly}
           hideGuestNames={hideGuestNames}
           onRowClick={
@@ -1631,6 +1771,15 @@ export function FloorCanvas(props: FloorCanvasProps) {
                   if (table) handleTable(table.id)
                 }
           }
+        />
+      ) : null}
+
+      {cancelDropState !== "off" ? (
+        <CancelTrash
+          state={cancelDropState}
+          hint={cancelInfo?.hint ?? null}
+          at={trashAt?.rect ?? null}
+          scroll={trashAt?.scroll}
         />
       ) : null}
 
@@ -1762,7 +1911,7 @@ function TableDragHighlight({
         y={t.y - h / 2}
         width={w}
         height={h}
-        rx={t.kind === "BAR_SEAT" ? w / 2 : 6}
+        rx={isRoundBarSeat(t) ? w / 2 : 6}
         fill={part === "over" && !blocked ? overColor : "none"}
         fillOpacity={part === "over" && !blocked ? 0.18 : 0}
         stroke={part === "over" ? overColor : "var(--st-late, #d97706)"}
@@ -1793,7 +1942,7 @@ function highlightBox(t: TableView, color: string, extra: SVGProps<SVGRectElemen
       y={t.y - h / 2}
       width={w}
       height={h}
-      rx={t.kind === "BAR_SEAT" ? w / 2 : 7}
+      rx={isRoundBarSeat(t) ? w / 2 : 7}
       stroke={color}
       {...extra}
     />
@@ -1888,7 +2037,7 @@ function MoveHighlight({
         y={t.y - h / 2}
         width={w}
         height={h}
-        rx={t.kind === "BAR_SEAT" ? w / 2 : 7}
+        rx={isRoundBarSeat(t) ? w / 2 : 7}
         fill={color}
         fillOpacity={0.16}
         stroke={color}
@@ -1967,7 +2116,7 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
                       ? `rotate(${f.labelAt!.rotate} ${f.labelAt!.x} ${stretchPlanY(f.labelAt!.y, stretchY)})`
                       : undefined
                   }
-                  fontSize={7.5}
+                  fontSize={LARGE_CELLS ? 8 : 7.5}
                   fontWeight={600}
                   letterSpacing={1.2}
                   fill="var(--text-subtle)"
@@ -1978,7 +2127,14 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
             )
           case "sofa":
             return (
-              <path key={f.id} d={f.d} fill="var(--floor-fixture)" stroke="var(--border-strong)" strokeWidth={0.8} />
+              <path
+                key={f.id}
+                data-plan-obstacle=""
+                d={f.d}
+                fill="var(--floor-fixture)"
+                stroke="var(--border-strong)"
+                strokeWidth={0.8}
+              />
             )
           case "bar-counter":
             // a Luân 05/12/2026: bỏ hẳn dải "QUẦY BAR" khỏi sơ đồ, nhường toàn bộ chỗ đó cho danh
@@ -1987,7 +2143,7 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
             return null
           case "back-bar":
             return (
-              <g key={f.id}>
+              <g key={f.id} data-plan-obstacle="">
                 <path d={f.d} fill="var(--floor-fixture)" stroke="var(--border-strong)" strokeWidth={0.8} />
                 <text
                   x={f.labelAt!.x}
@@ -2008,7 +2164,7 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
             const { x, rotate } = f.labelAt
             const y = stretchPlanY(f.labelAt.y, stretchY)
             return (
-              <g key={f.id}>
+              <g key={f.id} data-plan-obstacle="">
                 <path
                   d={stretchRectPath(f.d, stretchY)}
                   fill="var(--floor-fixture)"
@@ -2021,7 +2177,8 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
                   transform={rotate ? `rotate(${rotate} ${x} ${y})` : undefined}
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fontSize={8}
+                  // Chữ xoay dọc (dải quầy) giữ cỡ cũ vì dải hẹp.
+                  fontSize={LARGE_CELLS && !rotate ? 9.2 : 8}
                   fontWeight={700}
                   letterSpacing={1}
                   fill="var(--text-subtle)"
@@ -2198,6 +2355,29 @@ function GuestCountBadge({
   )
 }
 
+/** Khung các icon góc của một ô lớn (toạ độ quanh tâm ô) mà chữ phải né. */
+function largeCellObstacles(
+  t: TableView,
+  fs: FloorTableState | undefined,
+  opts: { isAnchor: boolean; turnCount?: number | null; clusterPad?: number },
+): RectBox[] {
+  const claim = fs?.claim
+  const boxes = getTableCornerObstacleBoxes(
+    { x: 0, y: 0, w: t.w, h: t.h, kind: t.kind },
+    {
+      claim,
+      turnCount: opts.isAnchor ? opts.turnCount : null,
+      isAnchor: opts.isAnchor,
+      hasActiveClaim: !!claim && fs.state !== "free" && fs.state !== "spare" && fs.state !== "oos",
+      staleFromPreviousDay: Boolean(fs?.staleFromPreviousDay),
+      clusterPad: opts.clusterPad,
+      sessionFold: Boolean(otherReservedSessionView(fs?.sessions, claim?.sessionNo)),
+    },
+    1,
+  )
+  return Object.values(boxes).filter((box) => box !== null)
+}
+
 const LiveGlyph = memo(function LiveGlyph({
   table: t,
   group,
@@ -2213,6 +2393,7 @@ const LiveGlyph = memo(function LiveGlyph({
   onActivate,
   state: fs,
   clusterPad,
+  groupObstacles,
   readOnly = false,
   hideGuestNames = false,
   tone,
@@ -2221,6 +2402,8 @@ const LiveGlyph = memo(function LiveGlyph({
   state?: FloorTableState
   now: Date
   clusterPad?: number
+  /** Icon của mọi ô cùng nhóm, để chữ trong nhóm cùng cỡ (`sharedGroupObstacles`). */
+  groupObstacles?: readonly RectBox[]
   readOnly?: boolean
   hideGuestNames?: boolean
   /** Tông màu do người gọi quyết (khu vực Phục vụ); thắng `STATE_META`. */
@@ -2327,16 +2510,21 @@ const LiveGlyph = memo(function LiveGlyph({
    * - `readOnly`: sơ đồ read-only của Admin, đã chốt chỉ xem tên (ADM-02/ADM-05);
    * - `suppressGuestName`: không có quyền xem tên khách thì cũng không thấy đuôi số.
    */
-  const phoneTail =
-    cellTone || readOnly || suppressGuestName || !claim || t.kind === "BAR_SEAT"
+  // 15/12/2026: đuôi số vẽ riêng sau giờ, có biểu tượng điện thoại trước (`resolveReceptionCellLayout`).
+  const phoneDigits =
+    cellTone ||
+    readOnly ||
+    suppressGuestName ||
+    !claim ||
+    isRoundBarSeat(t) ||
+    state === "free" ||
+    state === "spare" ||
+    state === "oos"
       ? ""
-      : formatCellPhoneLast3(claim.phoneLast3)
-  if (phoneTail && state !== "free" && state !== "spare" && state !== "oos") {
-    cellSubText = cellSubText ? `${cellSubText} ${phoneTail}` : phoneTail
-  }
+      : cellPhoneDigits(claim.phoneLast3)
 
   const stroke = cellTone ? cellTone.color : state === "free" || isSpare ? "var(--table-line)" : meta.color
-  const strokeWidth = isGroup ? 3 : 2
+  const strokeWidth = cellStrokeWidth(isGroup)
   const hasActiveClaim = !!claim && state !== "free" && state !== "spare" && state !== "oos"
   const showCountBadgeOnCell = hasActiveClaim && isAnchor
 
@@ -2358,7 +2546,7 @@ const LiveGlyph = memo(function LiveGlyph({
 
   const hitBox = readOnly ? null : computeTableHitBox(t, minHitSvg)
 
-  if (t.kind === "BAR_SEAT") {
+  if (isRoundBarSeat(t)) {
     const r = Math.max(9, (t.w || 20) / 2)
     const hasRoom = r >= 10
     const BAR_PHASE_SHORT: Record<string, string> = {
@@ -2394,6 +2582,7 @@ const LiveGlyph = memo(function LiveGlyph({
       strokeWidth,
     })
     return (
+      <>
       <g
         transform={`translate(${t.x} ${t.y})`}
         role={readOnly ? "img" : "button"}
@@ -2473,7 +2662,7 @@ const LiveGlyph = memo(function LiveGlyph({
             y={-r * 0.72}
             session={otherSession}
             tableLabel={tableLabel(t.code)}
-            interactive={sessionFoldInteractive}
+            interactive={false}
             onActivate={activateOtherSession}
           />
         ) : null}
@@ -2518,6 +2707,18 @@ const LiveGlyph = memo(function LiveGlyph({
             details for the bar live in the "Khách quầy bar" panel beside the counter. */}
         {claim?.paid ? <PaidDot x={r * 0.72} y={r * 0.72} radius={4.3} /> : null}
       </g>
+      {otherSession && sessionFoldInteractive ? (
+        <SessionFoldHit
+          x={t.x + r * 0.72}
+          y={t.y - r * 0.72}
+          session={otherSession}
+          tableLabel={tableLabel(t.code)}
+          onActivate={activateOtherSession}
+        >
+          <circle r={3.6 + SESSION_FOLD_HIT_PAD} fill="transparent" />
+        </SessionFoldHit>
+      ) : null}
+      </>
     )
   }
 
@@ -2525,7 +2726,10 @@ const LiveGlyph = memo(function LiveGlyph({
   const hh = t.h / 2
   const cornerGeo = getTableCornerGeometry(t.w, t.h, clusterPad, { sessionFold: Boolean(otherSession) })
   const hasStaleMark = Boolean(fs?.staleFromPreviousDay)
-  const cellLayout = cellTone
+  const cellObstacles = LARGE_CELLS
+    ? (groupObstacles ?? largeCellObstacles(t, fs, { isAnchor, turnCount, clusterPad }))
+    : []
+  const cellLayout = cellTone && !LARGE_CELLS
     ? resolveRegularCellLabelLayout({
         table: { code: tableLabel(t.code), w: t.w, h: t.h },
         strokeWidth,
@@ -2546,8 +2750,10 @@ const LiveGlyph = memo(function LiveGlyph({
     : resolveReceptionCellLayout({
         table: { code: tableLabel(t.code), w: t.w, h: t.h },
         strokeWidth,
-        claim: hasActiveClaim ? claim : null,
+        claim: hasActiveClaim && !cellTone ? claim : null,
         subText: cellSubText,
+        phoneDigits,
+        obstacles: cellObstacles,
         timeIcon: preferTimeIcon,
         suppressGuestName,
       })
@@ -2561,6 +2767,7 @@ const LiveGlyph = memo(function LiveGlyph({
         }
       : {}
   return (
+    <>
     <g
       transform={`translate(${t.x} ${t.y})`}
       role={readOnly ? "img" : "button"}
@@ -2666,7 +2873,7 @@ const LiveGlyph = memo(function LiveGlyph({
           leg={cornerGeo.sessionFold.leg}
           session={otherSession}
           tableLabel={tableLabel(t.code)}
-          interactive={sessionFoldInteractive}
+          interactive={false}
           onActivate={activateOtherSession}
         />
       ) : null}
@@ -2706,7 +2913,9 @@ const LiveGlyph = memo(function LiveGlyph({
         <g>
           {cellLayout.subLine.showTimeIcon ? (
             <g
-              transform={`translate(${cellLayout.subLine.iconX} ${cellLayout.subLine.iconY})`}
+              transform={`translate(${cellLayout.subLine.iconX} ${cellLayout.subLine.iconY})${
+                cellLayout.subLine.iconScale ? ` scale(${cellLayout.subLine.iconScale})` : ""
+              }`}
               aria-hidden
               pointerEvents="none"
             >
@@ -2740,6 +2949,30 @@ const LiveGlyph = memo(function LiveGlyph({
           >
             {cellLayout.subLine.text}
           </text>
+          {cellLayout.subLine.phone ? (
+            <>
+              <CellPhoneIcon
+                x={cellLayout.subLine.phone.iconX}
+                y={cellLayout.subLine.phone.iconY}
+                scale={cellLayout.subLine.iconScale}
+                color={textColor}
+              />
+              <text
+                data-cell-label="phone"
+                x={cellLayout.subLine.phone.x || undefined}
+                y={cellLayout.subLine.y}
+                textAnchor="middle"
+                fontSize={cellLayout.subLine.fontSize}
+                fontWeight={cellLayout.subLine.fontWeight}
+                fontFamily="var(--font-sans)"
+                letterSpacing={cellLayout.subLine.letterSpacing}
+                fill={textColor}
+                {...oosHaloProps}
+              >
+                {cellLayout.subLine.phone.text}
+              </text>
+            </>
+          ) : null}
         </g>
       ) : null}
 
@@ -2805,6 +3038,24 @@ const LiveGlyph = memo(function LiveGlyph({
         />
       ) : null}
     </g>
+    {otherSession && cornerGeo.sessionFold && sessionFoldInteractive ? (
+      <SessionFoldHit
+        x={t.x}
+        y={t.y}
+        session={otherSession}
+        tableLabel={tableLabel(t.code)}
+        onActivate={activateOtherSession}
+      >
+        <rect
+          x={hw - cornerGeo.sessionFold.leg - SESSION_FOLD_HIT_PAD}
+          y={-hh - SESSION_FOLD_HIT_PAD}
+          width={cornerGeo.sessionFold.leg + 2 * SESSION_FOLD_HIT_PAD}
+          height={cornerGeo.sessionFold.leg + 2 * SESSION_FOLD_HIT_PAD}
+          fill="transparent"
+        />
+      </SessionFoldHit>
+    ) : null}
+    </>
   )
 })
 
@@ -2895,6 +3146,38 @@ function SessionFold({
   )
 }
 
+/**
+ * REC-BUG-016 (15/12/2026): vùng chạm của góc gấp phiên khác. Nó nằm NGANG HÀNG với ô bàn chứ không lồng bên
+ * trong — ô bàn đã là một nút (`role="button"`), nút lồng trong nút làm trình đọc màn hình và axe báo lỗi
+ * nested-interactive. Hình vẽ góc gấp vẫn nằm trong ô (không nhận chạm), nên thứ tự vẽ giữ nguyên.
+ */
+function SessionFoldHit({
+  x,
+  y,
+  session,
+  tableLabel: label,
+  onActivate,
+  children,
+}: {
+  x: number
+  y: number
+  session: TableSessionView
+  tableLabel: string
+  onActivate: () => void
+  children: ReactNode
+}) {
+  return (
+    <g
+      transform={`translate(${x} ${y})`}
+      data-session-fold-hit={session.sessionNo}
+      aria-label={sessionFoldAria(session, label)}
+      {...sessionFoldEvents(true, onActivate)}
+    >
+      {children}
+    </g>
+  )
+}
+
 /** Bản cho ghế/bàn tròn: chấm màu phiên khác trên vành. */
 function SessionFoldDot({
   x,
@@ -2930,6 +3213,7 @@ function PaidDot({ x, y, radius = 5.2 }: { x: number; y: number; radius?: number
     <g transform={`translate(${x} ${y})`} aria-hidden pointerEvents="none">
       <circle r={radius} fill="var(--background)" stroke="var(--st-seated)" strokeWidth={0.9} />
       <path
+        transform={radius > 5.5 ? `scale(${Number((radius / 5.5).toFixed(2))})` : undefined}
         d={radius < 5 ? "M-1.9 0.1 L-0.4 1.5 L2.0 -1.2" : "M-2.2 0.1 L-0.5 1.7 L2.3 -1.4"}
         fill="none"
         stroke="var(--st-seated)"
@@ -2996,7 +3280,7 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
       : blocked
         ? "var(--st-reserved)"
         : "var(--table-line)"
-  const strokeWidth = isGroup ? 3 : 2
+  const strokeWidth = cellStrokeWidth(isGroup)
   const fill = selected
     ? "var(--st-reserved-tint)"
     : ok
@@ -3027,7 +3311,7 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
 
   const hitBox = computeTableHitBox(t, minHitSvg)
 
-  if (t.kind === "BAR_SEAT") {
+  if (isRoundBarSeat(t)) {
     const r = Math.max(9, (t.w || 20) / 2)
     return (
       <g
@@ -3111,15 +3395,17 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
   const hh = t.h / 2
   const isReservedTime = status === "reserved" && Boolean(avail?.claimStartsAt)
   const availSafeWidth = Math.max(12, t.w - strokeWidth - CELL_INNER_PADDING * 2 - 3.6)
-  const availCodeFontSize = isReservedTime ? (hh <= 16 ? 9.8 : 10.5) : CELL_EMPTY_CODE_FONT_SIZE
-  const availCodeY = sub ? (isReservedTime ? (hh <= 16 ? -2.2 : -2.6) : -2.6) : 4
-  const availSubFontSize = isReservedTime
-    ? AVAIL_TIME_FONT_SIZE
-    : t.w <= 48 && sub.length >= 7
-      ? 9.6
-      : AVAIL_SUB_FONT_SIZE
+  // Ô lớn (MID9, Blank): phóng cả cỡ chữ lẫn vị trí dòng quanh tâm ô, vừa chiều cao ô.
+  const availScale = LARGE_CELLS
+    ? Math.max(1, Math.min(t.w >= LARGE_CELL_MIN_WIDTH ? 1.15 : 1.05, t.h / 32))
+    : 1
+  const availCodeFontSize = availScale * (isReservedTime ? (hh <= 16 ? 9.8 : 10.5) : CELL_EMPTY_CODE_FONT_SIZE)
+  const availCodeY = availScale * (sub ? (isReservedTime ? (hh <= 16 ? -2.2 : -2.6) : -2.6) : 4)
+  const availSubFontSize =
+    availScale *
+    (isReservedTime ? AVAIL_TIME_FONT_SIZE : t.w <= 48 && sub.length >= 7 ? 9.6 : AVAIL_SUB_FONT_SIZE)
   const availSubLetterSpacing = isReservedTime ? -0.35 : -0.35
-  const availSubY = isReservedTime ? (hh <= 16 ? 9.8 : 10.2) : hh <= 16 ? 8.3 : 8.8
+  const availSubY = availScale * (isReservedTime ? (hh <= 16 ? 9.8 : 10.2) : hh <= 16 ? 8.3 : 8.8)
   return (
     <g
       transform={`translate(${t.x} ${t.y})`}
@@ -3285,6 +3571,22 @@ export function ReadOnlyFloorMap({
       now={now}
       className={className}
       ariaLabel={ariaLabel}
+    />
+  )
+}
+
+/**
+ * Ống nghe điện thoại nhỏ (~5,4 đơn vị, cao bằng chữ hoa) trước 3 số cuối SĐT trên ô bàn, cùng cỡ với đồng hồ trước
+ * giờ. Đặc ruột để còn rõ ở cỡ này. Hình theo biểu tượng `phone` của lucide (ISC).
+ */
+function CellPhoneIcon({ x, y, color, scale = 1 }: { x: number; y: number; color: string; scale?: number }) {
+  return (
+    <path
+      transform={`translate(${x - 2.7 * scale} ${y - 2.7 * scale}) scale(${0.225 * scale})`}
+      d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"
+      fill={color}
+      aria-hidden
+      pointerEvents="none"
     />
   )
 }

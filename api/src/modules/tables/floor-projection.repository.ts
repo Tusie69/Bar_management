@@ -967,8 +967,11 @@ async function readProjection(
     claim.groupDisplayCode = null
     claim.groupMemberTableIds = []
   }
-  const detach = (claim: GroupRef | null) => {
-    if (!claim || claim.groupId === null || shownGroupIds.has(claim.groupId)) return
+  // Báo cáo 15/12/2026: một mã nhóm còn phải là nhóm CHỨA bàn này — xét cho từng phiên, không chỉ khi
+  // mã nhóm của bàn lệch (phiên 1 bình thường mà phiên 2–5 mang mã cụm khác thì trước đây lọt qua).
+  const detach = (claim: GroupRef | null, tableId: number) => {
+    if (!claim || claim.groupId === null) return
+    if (shownGroupIds.has(claim.groupId) && shownGroupTables.get(claim.groupId)!.has(tableId)) return
     clear(claim)
   }
   for (const table of tables) {
@@ -980,8 +983,8 @@ async function readProjection(
       if (table.claim?.groupId === strayGroupId) clear(table.claim)
       for (const session of table.sessions ?? []) if (session.claim.groupId === strayGroupId) clear(session.claim)
     }
-    detach(table.claim)
-    for (const session of table.sessions ?? []) detach(session.claim)
+    detach(table.claim, table.tableId)
+    for (const session of table.sessions ?? []) detach(session.claim, table.tableId)
     if (table.groupId !== null && (!shownGroupIds.has(table.groupId) || strayGroupId !== null)) {
       table.groupId = null
       table.groupDisplayCode = null

@@ -1,5 +1,5 @@
 import cors from 'cors'
-import express, { type Express } from 'express'
+import express, { type Express, type RequestHandler } from 'express'
 
 import { authRouter } from './auth/auth.route.js'
 import { requireTrustedOrigin } from './auth/auth.middleware.js'
@@ -39,6 +39,14 @@ app.use('/api/v1', requireTrustedOrigin)
 
 app.use('/api/v1/health', healthRouter)
 app.use('/api/v1', customerHistoryRouter)
+// REC-BUG-017 (15/12/2026): thông tin tài khoản (/auth/me) và tra cứu khách của Lễ tân (tên, SĐT che, cổ
+// đông) không được để trình duyệt hay proxy giữ lại — máy Lễ tân dùng chung, đăng xuất rồi vẫn mở lại được.
+const noStore: RequestHandler = (_request, response, next) => {
+  response.set('Cache-Control', 'no-store, private, max-age=0')
+  next()
+}
+app.use('/api/v1/auth', noStore)
+app.use('/api/v1/le-tan', noStore)
 app.use('/api/v1/auth', authRouter)
 app.use('/api/v1/tables', tableRouter)
 app.use('/api/v1/bookings', bookingRouter)

@@ -1238,8 +1238,8 @@ describe("Group border redesign - status-colored thick borders and neutral selec
       expect(html).toContain(">22:30<")
       // 05/12/2026: ô khu B rộng 55 đủ chỗ ghi "B3 - Nam" trên một dòng ở cỡ chữ lớn nhất.
       expect(html).toContain(">B3 - Anh Nam<")
-      // Walk-in without a real name shows "Khách lẻ", never fake name or "N khách"
-      expect(html).toContain(">A3 - Khách lẻ<")
+      // Walk-in without a real name shows "Walk-in", never fake name or "N khách"
+      expect(html).toContain(">A3 - Walk-in<")
       expect(html).not.toContain("4 khách<")
       expect(html).not.toContain("2 khách<")
       expect(html).not.toContain('font-size="7.3"')
@@ -1415,11 +1415,14 @@ describe("Group border redesign - status-colored thick borders and neutral selec
 
       const live = renderCanvas({ tables: [tA7, tB5], mode: "live", states, selectedIds: [] })
       // 05/12/2026 (a Hưng): một dòng "mã - tên" (giữ danh xưng), dòng 2 giờ + đuôi số.
+      // 15/12/2026: đuôi số là chữ riêng sau giờ, có biểu tượng điện thoại đứng trước.
       expect(live).toContain(">A7 - Mr Tùng</text>")
-      expect(live).toContain(">22:00 •321<")
+      expect(live).toContain(">22:00<")
+      expect(live).toMatch(/data-cell-label="phone"[^>]*>321</)
       // Bàn đã tới cũng ghi giờ vào + đuôi số (05/12/2026).
       expect(live).toMatch(/>B5 - (Ms )?Lan<\/text>/)
-      expect(live).toMatch(/>\d\d:\d\d •777</)
+      expect(live).toMatch(/data-cell-label="phone"[^>]*>777</)
+      expect(live).not.toContain("•321")
 
       // Sơ đồ read-only của Admin: chỉ tên, không đuôi số (ADM-02/ADM-05).
       const adminHtml = renderToString(

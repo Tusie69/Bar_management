@@ -380,4 +380,103 @@ mysqlDescribe('BA-020 server-authoritative Undo/Redo', () => {
     expect(undo.status).toBe(200)
     expect(await activeVisitTables(visit.visitId)).toEqual([tableTwoId])
   })
+
+  // 15/12/2026: bấm ↶ nhiều lần lùi lần lượt qua từng thao tác, ↷ đi lại đúng thứ tự.
+  async function step(mode: 'undo' | 'redo') {
+    const state = await getUndoState(deviceActor)
+    return compensateOperation(deviceActor, state[mode]!.operationId, mode)
+  }
+
+  it('walks back and forward through several operations on one party and another', async () => {
+    const visit = await createWalkIn(actor, {
+      guestName: 'BA020 nhiều bước', partySize: 4, businessDate, tableIds: [tableId],
+    })
+    const created = await createBooking(actor, bookingInput('BA020 booking nhiều bước'))
+    const assigned = await assignBookingTables(actor, created.id, created.version, [tableFourId])
+
+    await moveVisit(deviceActor, { visitId: visit.visitId, expectedVersion: 1, tableIds: [tableTwoId] })
+    await assignBookingTables(deviceActor, assigned.id, assigned.version, [tableFiveId])
+    await mergeVisitTables(deviceActor, {
+      visitId: visit.visitId, expectedVersion: 2, tableIds: [tableTwoId, tableThreeId],
+    })
+
+    const layout = async () => [await activeVisitTables(visit.visitId), await activeReservationTables(created.id)]
+    const states = [
+      [[tableId], [tableFourId]],
+      [[tableTwoId], [tableFourId]],
+      [[tableTwoId], [tableFiveId]],
+      [[tableTwoId, tableThreeId], [tableFiveId]],
+    ]
+    expect(await layout()).toEqual(states[3])
+    // Đi hết hai lượt để chắc phiên bản vẫn khớp sau nhiều lần bù.
+    for (let round = 0; round < 2; round += 1) {
+      for (const expected of [states[2], states[1], states[0]]) {
+        await step('undo')
+        expect(await layout()).toEqual(expected)
+      }
+      expect((await getUndoState(deviceActor)).undo).toBeNull()
+      for (const expected of [states[1], states[2], states[3]]) {
+        await step('redo')
+        expect(await layout()).toEqual(expected)
+      }
+      expect((await getUndoState(deviceActor)).redo).toBeNull()
+    }
+  })
+
+  it('only accepts the next step, never an older one out of order', async () => {
+    const visit = await createWalkIn(actor, {
+      guestName: 'BA020 sai thứ tự', partySize: 4, businessDate, tableIds: [tableId],
+    })
+    await moveVisit(deviceActor, { visitId: visit.visitId, expectedVersion: 1, tableIds: [tableTwoId] })
+    const older = (await getUndoState(deviceActor)).undo!.operationId
+    await moveVisit(deviceActor, { visitId: visit.visitId, expectedVersion: 2, tableIds: [tableThreeId] })
+    await expect(compensateOperation(deviceActor, older, 'undo'))
+      .rejects.toMatchObject({ code: 'NOT_LATEST_DEVICE_OPERATION' })
+    expect(await activeVisitTables(visit.visitId)).toEqual([tableThreeId])
+  })
+
+  it('refuses the second step when another device changed the party in between', async () => {
+    const visit = await createWalkIn(actor, {
+      guestName: 'BA020 máy khác chen', partySize: 4, businessDate, tableIds: [tableId],
+    })
+    await moveVisit(deviceActor, { visitId: visit.visitId, expectedVersion: 1, tableIds: [tableTwoId] })
+    await moveVisit(actor, { visitId: visit.visitId, expectedVersion: 2, tableIds: [tableThreeId] })
+    await moveVisit(deviceActor, { visitId: visit.visitId, expectedVersion: 3, tableIds: [tableFourId] })
+    await step('undo')
+    expect(await activeVisitTables(visit.visitId)).toEqual([tableThreeId])
+    await expect(step('undo')).rejects.toMatchObject({ code: 'UNDO_CONFLICT_MODIFIED' })
+    expect(await activeVisitTables(visit.visitId)).toEqual([tableThreeId])
+  })
+
+  it('stops at an operation that cannot be undone', async () => {
+    const visit = await createWalkIn(actor, {
+      guestName: 'BA020 vách ngăn', partySize: 4, businessDate, tableIds: [tableId],
+    })
+    await moveVisit(deviceActor, { visitId: visit.visitId, expectedVersion: 1, tableIds: [tableTwoId] })
+    await createWalkIn(deviceActor, { guestName: 'BA020 walk-in', partySize: 2, businessDate, tableIds: [tableFiveId] })
+    await moveVisit(deviceActor, { visitId: visit.visitId, expectedVersion: 2, tableIds: [tableThreeId] })
+    await step('undo')
+    expect(await activeVisitTables(visit.visitId)).toEqual([tableTwoId])
+    expect((await getUndoState(deviceActor)).undo).toBeNull()
+  })
+
+  it('undoes Trả bàn after undoing the move that took the freed table, then the step before it', async () => {
+    const leaving = await createWalkIn(actor, {
+      guestName: 'BA020 khách về', partySize: 4, businessDate, tableIds: [tableId],
+    })
+    const staying = await createWalkIn(actor, {
+      guestName: 'BA020 khách ở lại', partySize: 4, businessDate, tableIds: [tableFiveId],
+    })
+    await moveVisit(deviceActor, { visitId: leaving.visitId, expectedVersion: 1, tableIds: [tableTwoId] })
+    await closeVisit(deviceActor, { visitId: leaving.visitId, expectedVersion: 2, mode: 'MANUAL', reason: 'GUEST_LEFT' })
+    await moveVisit(deviceActor, { visitId: staying.visitId, expectedVersion: 1, tableIds: [tableTwoId] })
+
+    await step('undo')
+    expect(await activeVisitTables(staying.visitId)).toEqual([tableFiveId])
+    await step('undo')
+    expect(await activeVisitTables(leaving.visitId)).toEqual([tableTwoId])
+    expect(await turnsOf(leaving.visitId)).toBe(0)
+    await step('undo')
+    expect(await activeVisitTables(leaving.visitId)).toEqual([tableId])
+  })
 })

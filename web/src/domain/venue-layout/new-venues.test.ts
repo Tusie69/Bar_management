@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest"
 import { BAR_SEAT_SIZE, type VenueLayout, getVenueLayout } from "@/domain/venue-layout"
+import { resolveReceptionCellLayout } from "@/features/floor/reception-cell-layout"
 
 interface Box {
   id: string
@@ -15,8 +16,10 @@ function boxesOf(l: VenueLayout): Box[] {
     boxes.push({ id: t.code, left: t.x - t.w / 2, top: t.y - t.h / 2, right: t.x + t.w / 2, bottom: t.y + t.h / 2 })
   }
   for (const s of l.barSeats) {
-    const r = BAR_SEAT_SIZE / 2
-    boxes.push({ id: `seat${s.no}`, left: s.x - r, top: s.y - r, right: s.x + r, bottom: s.y + r })
+    // Ghế dạng dải (MID9) chiếm cả dải, không phải vòng tròn.
+    const hw = (l.barSeatStrip?.w ?? BAR_SEAT_SIZE) / 2
+    const hh = (l.barSeatStrip?.h ?? BAR_SEAT_SIZE) / 2
+    boxes.push({ id: `seat${s.no}`, left: s.x - hw, top: s.y - hh, right: s.x + hw, bottom: s.y + hh })
   }
   // Tường và cửa là nét vẽ trên tường, không chiếm chỗ trên sàn.
   for (const f of l.fixtures.filter((f) => f.kind !== "wall" && f.kind !== "entrance")) {
@@ -111,27 +114,105 @@ describe("MID9", () => {
   const l = getVenueLayout(11)
   const at = (code: string) => l.tables.find((t) => t.code === code)!
 
-  test("cột V–D dọc tường trái thẳng hàng, cách đều trong từng khu", () => {
-    const column = ["V4", "V3", "V2", "V1", "D6", "D5", "D4", "D3", "D2", "D1", "G1"]
-    expect(uniq(column.map((c) => at(c).x))).toHaveLength(1)
-    expect(uniq(steps(["V4", "V3", "V2", "V1"].map((c) => at(c).y)))).toHaveLength(1)
+  /** Ô bàn và dải ghế bar, để kiểm không chồng nhau. */
+  const boxes = () => [
+    ...l.tables.map((t) => ({ code: t.code, l: t.x - t.w / 2, t: t.y - t.h / 2, r: t.x + t.w / 2, b: t.y + t.h / 2 })),
+    ...l.barSeats.map((s) => {
+      const { w, h } = l.barSeatStrip!
+      return { code: `BAR${s.no}`, l: s.x - w / 2, t: s.y - h / 2, r: s.x + w / 2, b: s.y + h / 2 }
+    }),
+  ]
+
+  test("15/12/2026 hai cột: V3–V1 và D6–D1 một cột trái rộng, cách đều trong từng khu", () => {
+    const left = ["V3", "V2", "V1", "D6", "D5", "D4", "D3", "D2", "D1"]
+    expect(uniq(left.map((c) => at(c).x))).toHaveLength(1)
+    for (const c of left) expect(at(c).w, c).toBeGreaterThanOrEqual(104)
+    expect(uniq(steps(["V3", "V2", "V1"].map((c) => at(c).y)))).toHaveLength(1)
     expect(uniq(steps(["D6", "D5", "D4", "D3", "D2", "D1"].map((c) => at(c).y)))).toHaveLength(1)
   })
 
-  test("hàng V, E, G thẳng và cách đều", () => {
+  test("hàng V4–V7 giữ sát tường trên, nằm giữa chip đếm khách và nút ngày", () => {
+    for (const c of ["V4", "V5", "V6", "V7"]) expect(at(c).y - at(c).h / 2, c).toBeLessThan(20)
+    // Chip đếm khách tới ~62 đơn vị, nút ngày từ ~297 trên máy 375 px.
+    expect(at("V4").x - at("V4").w / 2).toBeGreaterThanOrEqual(72)
+    expect(at("V7").x + at("V7").w / 2).toBeLessThanOrEqual(292)
+    // Cột trái bắt đầu dưới chip đếm khách (chip cao tới ~95 đơn vị).
+    expect(at("V3").y - at("V3").h / 2).toBeGreaterThanOrEqual(100)
+  })
+
+  test("không ô bàn / dải ghế nào chồng nhau, tất cả nằm trong tường", () => {
+    const all = boxes()
+    for (const a of all) {
+      expect(a.l, a.code).toBeGreaterThan(2)
+      expect(a.r, a.code).toBeLessThan(372)
+      expect(a.b, a.code).toBeLessThan(704)
+      for (const b of all) {
+        if (a === b) continue
+        expect(a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b, `${a.code}/${b.code}`).toBe(false)
+      }
+    }
+  })
+
+  test("cột phải không lấn vào cột nút nổi bên phải (từ ~326) khi còn ngang cột nút", () => {
+    for (const a of boxes()) if (a.t < 300) expect(a.r, a.code).toBeLessThanOrEqual(320)
+  })
+
+  test("15/12/2026: ghế bar là dải có tên, không còn danh sách khách quầy bar", () => {
+    expect(l.barSeatStrip!.w).toBeGreaterThanOrEqual(100)
+    expect(l.barGuestListBounds).toBeNull()
+    expect(getVenueLayout(1).barSeatStrip).toBeUndefined()
+    expect(getVenueLayout(1).barGuestListBounds).not.toBeNull()
+  })
+
+  test("15/12/2026: khe nhãn nhóm bên phải cột trái và bên phải dải ghế bar, dải ghế bắt đầu dưới cột nút", () => {
+    const bar = l.barObstacle!
+    const leftColRight = at("D1").x + at("D1").w / 2
+    const seatRight = l.barSeats[0]!.x + l.barSeatStrip!.w / 2
+    const seatTop = Math.min(...l.barSeats.map((s) => s.y)) - l.barSeatStrip!.h / 2
+    expect(bar.x - leftColRight).toBeGreaterThanOrEqual(38)
+    // Nhãn nhóm ghế bar (rộng ~29) vừa giữa dải ghế và tường phải (372).
+    expect(372 - seatRight).toBeGreaterThanOrEqual(40)
+    // Nút − kết thúc ~y 255 khi màn không giãn dọc: nhãn nhóm (cao 14, ngang giữa ghế trên cùng)
+    // không bị che.
+    expect(seatTop + l.barSeatStrip!.h / 2 - 7).toBeGreaterThanOrEqual(255)
+    expect(l.barSeatStrip!.h).toBeGreaterThanOrEqual(30)
+    // Khe giữa hai dải ghế liền nhau ≥ 6, để không trông dính liền.
+    const ys = l.barSeats.map((s) => s.y).sort((a, b) => a - b)
+    for (let i = 1; i < ys.length; i++) expect(ys[i]! - ys[i - 1]! - l.barSeatStrip!.h).toBeGreaterThanOrEqual(6)
+  })
+
+  test("17/12/2026: bỏ ô huỷ cố định (thay bằng thùng rác lúc kéo); nút chờ vẫn nằm trên B10", () => {
+    expect(l.fixtures.some((f) => f.id === "cancel")).toBe(false)
+    const b10 = at("B10")
+    const m = l.waitlistMarker
+    expect(m.y - m.height / 2).toBeGreaterThan(at("V4").y + at("V4").h / 2)
+    expect(m.y + m.height / 2).toBeLessThanOrEqual(b10.y - b10.h / 2)
+  })
+
+  test("15/12/2026: B10 là đầu quầy — cùng mép với dải ghế, ngay trên Bar9, dải quầy chạy dọc cả B10", () => {
+    const b10 = at("B10")
+    const seat9 = l.barSeats.find((s) => s.no === 9)!
+    const strip = l.barSeatStrip!
+    expect(b10.x - b10.w / 2).toBe(seat9.x - strip.w / 2)
+    expect(b10.w).toBe(strip.w)
+    expect(seat9.y - strip.h / 2 - (b10.y + b10.h / 2)).toBeLessThanOrEqual(6)
+    const bar = l.barObstacle!
+    expect(bar.y).toBeLessThanOrEqual(b10.y - b10.h / 2)
+  })
+
+  test("hàng E, G thẳng và cách đều", () => {
     for (const row of [["V4", "V5", "V6", "V7"], ["E1", "E2"], ["G1", "G2", "G3"]]) {
       expect(uniq(row.map((c) => at(c).y)), row.join()).toHaveLength(1)
       expect(uniq(steps(row.map((c) => at(c).x))), row.join()).toHaveLength(1)
     }
   })
 
-  test("ghế 1–9 một hàng dọc cách đều, bàn lớn B10 ở đầu quầy", () => {
+  test("dải ghế 9 → 1 dọc quầy cách đều, sát bên phải dải quầy", () => {
     const line = [...l.barSeats].sort((a, b) => b.no - a.no)
     expect(uniq(line.map((s) => s.x))).toHaveLength(1)
     expect(uniq(steps(line.map((s) => s.y)))).toHaveLength(1)
     const bar = l.barObstacle!
-    const b10 = l.tables.find((t) => t.code === "B10")!
-    expect(b10.y + b10.h / 2).toBeLessThan(bar.y)
+    expect(line[0]!.x - l.barSeatStrip!.w / 2).toBeGreaterThan(bar.x + bar.width)
   })
 
   test("cửa ở tường trái, giữa khu E và khu G", () => {
@@ -161,9 +242,9 @@ describe("MID9", () => {
     expect(l.zones.map((z) => z.code)).toEqual(["V", "D", "BAR", "E", "G"])
   })
 
-  test("có quầy bar và khung khách quầy bar", () => {
+  test("có quầy bar, không có khung khách quầy bar", () => {
     expect(l.barObstacle).not.toBeNull()
-    expect(l.barGuestListBounds).not.toBeNull()
+    expect(l.barGuestListBounds).toBeNull()
   })
 })
 
@@ -194,6 +275,49 @@ describe("Blank", () => {
     expect(uniq(right.map((c) => at(c).x))).toHaveLength(1)
     expect(uniq(steps(["S6", "S5", "S4", "S3", "S2", "S1"].map((c) => at(c).y)))).toHaveLength(1)
     expect(at("VIP").x).toBe((at("S1").x + at("B1").x) / 2)
+  })
+
+  test("mọi ô bàn rộng 116, khe giữa hai cột chừa nhãn nhóm, cột phải dừng trước cột nút nổi", () => {
+    expect(uniq(l.tables.map((t) => t.w))).toEqual([116])
+    expect(Math.min(...l.tables.map((t) => t.x - t.w / 2))).toBe(14)
+    const at = (code: string) => l.tables.find((t) => t.code === code)!
+    expect(at("B1").x - 58 - (at("S1").x + 58)).toBeGreaterThanOrEqual(38)
+    expect(Math.max(...l.tables.map((t) => t.x + t.w / 2))).toBe(319)
+  })
+
+  test("nhãn Khu S ở mép phải cột, không bị nút đếm khách che trên máy thấp", () => {
+    expect(l.zones.find((z) => z.code === "S")!.label).toEqual({ x: 130, y: 90, anchor: "end" })
+  })
+
+  test("tên khách thường gặp hiện đủ trên ô bàn", () => {
+    for (const [code, name] of [["S4", "Dương Thị Mai"], ["DUNG1", "Đoàn áo trắng"]] as const) {
+      const t = l.tables.find((t) => t.code === code)!
+      const label = t.label ?? t.code
+      const cell = resolveReceptionCellLayout({
+        table: { code: label, w: t.w, h: t.h },
+        strokeWidth: 2,
+        claim: { displayName: name },
+        subText: "20:30 •257",
+        timeIcon: true,
+        suppressGuestName: false,
+      })
+      expect(cell.primaryLine?.text).toBe(`${label} - ${name}`)
+    }
+  })
+
+  test("Bếp mở thẳng cột phải, từ S4 xuống quá Đứng 1; đáy A1 ngang đáy Đứng 3", () => {
+    const at = (code: string) => l.tables.find((t) => t.code === code)!
+    const zone = { x: 203, y: 195, width: 116, height: 264 }
+    expect(zone.y).toBe(at("S4").y - at("S4").h / 2)
+    // 15/12/2026: bếp kéo dài xuống ngang Đứng 1 để dễ thả vào hủy.
+    expect(zone.y + zone.height).toBeGreaterThan(at("DUNG1").y)
+    expect([zone.x, zone.x + zone.width]).toEqual([at("B1").x - at("B1").w / 2, at("B1").x + at("B1").w / 2])
+    const kitchen = l.fixtures.find((f) => f.id === "kitchen")!
+    expect(kitchen.d).toBe("M203 195 H319 V459 H203 Z")
+    expect(kitchen.labelAt?.rotate).toBeUndefined()
+    expect(at("A1").y + at("A1").h / 2).toBe(at("DUNG3").y + at("DUNG3").h / 2)
+    // Khe cho nhãn KHU A giữa bếp và A1.
+    expect(at("A1").y - at("A1").h / 2 - (zone.y + zone.height)).toBeGreaterThanOrEqual(20)
   })
 
   test("Bàn Đứng là 3 bàn liền nhau cùng khu (biên bản: tách 3 bàn hoặc ghép thành 1)", () => {
