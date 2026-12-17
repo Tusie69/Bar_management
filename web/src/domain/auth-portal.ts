@@ -53,6 +53,15 @@ const UNAVAILABLE_PORTALS: Readonly<Record<string, string>> = {
   warehouse: "Kho",
 }
 
+/**
+ * Tra bảng bằng khoá do người dùng gõ vào URL. Object thường còn có khoá kế thừa
+ * (constructor, toString, __proto__…), nên `PORTAL_ALIASES["constructor"]` là một hàm
+ * chứ không phải undefined. Chỉ nhận khoá khai báo trực tiếp trong bảng.
+ */
+function ownValue<T>(table: Readonly<Record<string, T>>, key: string): T | null {
+  return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : null
+}
+
 export const PORTAL_CONFIG: Record<AuthPortal, { label: string; roles: readonly PortalRole[]; home: string }> = {
   // Một cổng /admin dùng chung cho ba cấp quản trị. Biên bản mô tả ba cấp
   // khác nhau về QUYỀN, không về cổng vào: SuperAdmin, Admin Edit và Admin
@@ -91,13 +100,13 @@ function slugFromPath(pathname: string): string | null {
   // TU-39: một cổng có thể có nhiều trang dưới tiền tố của nó (/admin/audit).
   // Deep link vào trang con khi chưa đăng nhập phải ra form đăng nhập ĐÚNG
   // cổng đó; nếu không, người dùng rơi về form lễ tân và tưởng mình gõ sai URL.
-  if (parts[0] && PORTAL_ALIASES[parts[0]]) return parts[0]
+  if (parts[0] && ownValue(PORTAL_ALIASES, parts[0])) return parts[0]
   return null
 }
 
 export function portalFromPath(pathname: string): AuthPortal | null {
   const slug = slugFromPath(pathname)
-  return slug ? (PORTAL_ALIASES[slug] ?? null) : null
+  return slug ? ownValue(PORTAL_ALIASES, slug) : null
 }
 
 export function resolvePortalLoginDestination(
@@ -129,8 +138,8 @@ export function resolvePortalLoginDestination(
 export function unavailablePortalFromPath(pathname: string): string | null {
   const slug = slugFromPath(pathname)
   if (!slug) return null
-  if (PORTAL_ALIASES[slug]) return null
-  return UNAVAILABLE_PORTALS[slug] ?? null
+  if (ownValue(PORTAL_ALIASES, slug)) return null
+  return ownValue(UNAVAILABLE_PORTALS, slug)
 }
 
 /** Cổng chuẩn tắc của một URL alias, để redirect về URL công bố. */

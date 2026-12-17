@@ -42,6 +42,17 @@ describe("portal-bound login routes", () => {
     expect(unavailablePortalFromPath(path)).toBe(label)
   })
 
+  it.each(["/constructor/login", "/__proto__", "/toString", "/login/hasOwnProperty", "/valueOf/abc"])(
+    "ignores the built-in object key in %s",
+    (path) => {
+      // Tên khoá có sẵn của object JS không phải cổng đăng nhập, cũng không phải
+      // cổng "đang xây dựng"; trước đây "/constructor/login" bị chuyển sang "/undefined/login".
+      expect(portalFromPath(path)).toBeNull()
+      expect(unavailablePortalFromPath(path)).toBeNull()
+      expect(canonicalPortalPath(path)).toBeNull()
+    },
+  )
+
   it("no longer treats Phục vụ as an unavailable portal", () => {
     // Trước TU-32 cổng này hiện trang "đang xây dựng"; giờ nó có vai trò thật.
     expect(unavailablePortalFromPath("/phucvu")).toBeNull()
