@@ -122,13 +122,27 @@ server {
     # viễn — đổi logo xong khách vẫn thấy logo cũ. Không khai gì thì nginx
     # cũng không gửi Cache-Control, và trình duyệt tự đoán thời gian cache,
     # thường là nhiều ngày. Nói rõ ra: giữ 1 giờ rồi hỏi lại.
-    location ~* ^/(favicon\.svg|21gam-logo\.png)$ {
+    location ~* ^/(favicon\.svg|21gam-logo\.png|icons/[a-z0-9-]+\.png)$ {
         add_header X-Content-Type-Options nosniff always;
         add_header X-Frame-Options DENY always;
         add_header Referrer-Policy strict-origin-when-cross-origin always;
         add_header Strict-Transport-Security "max-age=31536000" always;
         expires off;
         add_header Cache-Control "public, max-age=3600, must-revalidate" always;
+        try_files $uri =404;
+    }
+
+    # PWA manifest (chung và từng cổng): trả đúng MIME và không cache lâu, để đổi
+    # tên/icon có hiệu lực ngay. Không có location này thì nginx 1.24 có thể trả sai
+    # Content-Type cho đuôi .webmanifest.
+    location ~ ^/manifest(-[a-z-]+)?\.webmanifest$ {
+        types { application/manifest+json webmanifest; }
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options DENY always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        expires off;
+        add_header Cache-Control "no-cache" always;
         try_files $uri =404;
     }
 
