@@ -12,6 +12,7 @@ import { waiterLegacyRoute, waiterRoute } from "@/features/waiter/waiter-routes"
 import { useRealtimeSync } from "@/hooks/use-data"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { DevClock } from "@/components/dev-clock"
+import { InstallIdentitySync } from "./install-identity"
 import { AppShell } from "./shell"
 import { receptionistCanOpen, shouldUseMobileShell } from "./shell-mode"
 import { useSession } from "@/state/session"
@@ -202,6 +203,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delayDuration={300}>
+        <InstallIdentitySync />
         <AuthBoundary>
           <GlobalLayer />
           <RouterProvider router={router} />

@@ -6,6 +6,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#0f0e0c" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="21GAM" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180.png" />
+    <script>
+      // Chạy ngay khi trang mở, trước React: đổi tên app và manifest theo cổng trong URL
+      // (/letan/login → "21GAM - Lễ Tân"), để "Thêm vào Màn hình chính" không phụ thuộc vào
+      // lúc nào iPhone đọc manifest. Sau khi đăng nhập, InstallIdentitySync đổi tiếp theo
+      // cổng của phiên. Bảng này phải khớp src/domain/install-identity.ts (có test ràng buộc).
+      ;(function () {
+        var labels = {
+          letan: "Lễ Tân",
+          thungan: "Thu Ngân",
+          phucvu: "Phục Vụ",
+          chebien: "Chế Biến",
+          admin: "Quản Trị",
+          "customer-care": "Chăm Sóc KH",
+        }
+        var aliases = { receptionist: "letan", cashier: "thungan", waiter: "phucvu", preparation: "chebien" }
+        var parts = location.pathname.split("/").filter(Boolean)
+        var slug = parts[0] === "login" ? parts[1] : parts[0]
+        slug = aliases[slug] || slug
+        if (!slug || !Object.prototype.hasOwnProperty.call(labels, slug)) return
+        var title = document.querySelector('meta[name="apple-mobile-web-app-title"]')
+        var manifest = document.querySelector('link[rel="manifest"]')
+        if (title) title.setAttribute("content", "21GAM - " + labels[slug])
+        if (manifest) manifest.setAttribute("href", "/manifest-" + slug + ".webmanifest")
+      })()
+    </script>
     <meta name="description" content="21GAM - quản lý sơ đồ bàn, đặt bàn, danh sách chờ (prototype)" />
     <title>21GAM Service</title>
   </head>
