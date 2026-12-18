@@ -695,29 +695,26 @@ async function readProjection(
   const groupTurnCount = (groupId: number): number | undefined =>
     turnCounts.byGroup.get(turnKeyByGroup.get(groupId) ?? groupId)
 
-  const groupMembers = new Map<number, number[]>()
-  for (const [tableId, row] of selectedByTable) {
-    if (!row || row.group_id === null || row.group_symbol_no === null || row.group_dissolved_at !== null) continue
-    const groupId = Number(row.group_id)
-    const members = groupMembers.get(groupId) ?? []
-    members.push(tableId)
-    groupMembers.set(groupId, members)
-  }
-  for (const members of groupMembers.values()) members.sort((left, right) => left - right)
-
   // Thành viên nhóm theo MỌI chỗ giữ (không chỉ chỗ được hiển thị), để phiên 2/3 của một bàn ghép
   // vẫn biết đủ các bàn trong nhóm của nó.
-  const claimGroupMembers = new Map<number, Set<number>>()
+  const claimGroupMembers = new Map<number, Map<string, Set<number>>>()
+  const claimGroupSymbols = new Map<number, number>()
+  const allocationOwner = (row: ProjectionRow) => `${row.allocation_kind}:${row.visit_id ?? row.hold_id}`
   for (const [tableId, tableRows] of rowsByTable) {
     for (const row of tableRows) {
       if (row.group_id === null || row.group_symbol_no === null || row.group_dissolved_at !== null) continue
-      const members = claimGroupMembers.get(Number(row.group_id)) ?? new Set<number>()
+      const groupId = Number(row.group_id)
+      const owners = claimGroupMembers.get(groupId) ?? new Map<string, Set<number>>()
+      const owner = allocationOwner(row)
+      const members = owners.get(owner) ?? new Set<number>()
       members.add(tableId)
-      claimGroupMembers.set(Number(row.group_id), members)
+      owners.set(owner, members)
+      claimGroupMembers.set(groupId, owners)
+      claimGroupSymbols.set(groupId, Number(row.group_symbol_no))
     }
   }
   const claimMembersOf = (row: ProjectionRow): number[] =>
-    row.group_id === null ? [] : [...(claimGroupMembers.get(Number(row.group_id)) ?? [])].sort((left, right) => left - right)
+    row.group_id === null ? [] : [...(claimGroupMembers.get(Number(row.group_id))?.get(allocationOwner(row)) ?? [])].sort((left, right) => left - right)
 
   const visitMembers = new Map<number, number[]>()
   for (const [tableId, row] of selectedByTable) {
@@ -787,7 +784,7 @@ async function readProjection(
     const base = tableRows[0]!
     const selected = selectedByTable.get(tableId) ?? null
     const kind = selected ? claimKind(selected) : null
-    const memberIds = selected?.group_id === null ? [] : groupMembers.get(Number(selected?.group_id)) ?? []
+    const memberIds = selected ? claimMembersOf(selected) : []
     const claim = selected && kind ? buildClaim(selected, kind, now, memberIds) : null
     const reservation = kind === 'RESERVATION' && selected?.reservation_expected_at
       ? {
@@ -818,33 +815,26 @@ async function readProjection(
       claim.canCall = target !== null && claim.phoneLast3 !== null
     }
     const allocationDate = dateOnly(selected?.allocation_business_date ?? null)
-    // A LAYOUT cluster is the table's layout identity whether or not a guest is
-    // involved, so it wins over the allocation-derived CLAIM grouping. The two
-    // agree whenever a booking was placed on the cluster, because the allocation
-    // then carries the cluster's own id.
     const layoutGroupId = layoutGroupByTable.get(tableId) ?? null
     const layoutGroup = layoutGroupId === null ? undefined : layoutGroups.get(layoutGroupId)
-    const groupId = layoutGroupId ?? claim?.groupId ?? null
-    const groupCode = layoutGroup
-      ? groupDisplayCode(layoutGroup.symbolNo)
-      : claim?.groupDisplayCode ?? null
-    const groupMemberTableIds = layoutGroup
-      ? [...layoutGroup.tableIds]
-      : claim?.groupMemberTableIds ?? []
-    if (claim) {
-      claim.groupId = groupId
-      claim.groupDisplayCode = groupCode
-      claim.groupMemberTableIds = groupMemberTableIds
+    // A claim extended beyond its layout cluster has its own group (HF-1412).
+    // Resolve each session independently so a later booking cannot inherit the displayed visit's group.
+    const applyLayout = (item: FloorClaimProjection) => {
+      if (layoutGroup && item.groupId === layoutGroupId) {
+        item.groupId = layoutGroupId
+        item.groupDisplayCode = groupDisplayCode(layoutGroup.symbolNo)
+        item.groupMemberTableIds = [...layoutGroup.tableIds]
+      }
     }
+    if (claim) applyLayout(claim)
+    const groupId = claim ? claim.groupId : layoutGroupId
+    const groupCode = claim ? claim.groupDisplayCode : (layoutGroup ? groupDisplayCode(layoutGroup.symbolNo) : null)
+    const groupMemberTableIds = claim ? claim.groupMemberTableIds : (layoutGroup ? [...layoutGroup.tableIds] : [])
     for (const session of sessions) {
       const sessionClaim = session.claim
       const target = sessionClaim.reservationId ?? sessionClaim.waitlistEntryId ?? sessionClaim.visitId
       sessionClaim.canCall = target !== null && sessionClaim.phoneLast3 !== null
-      if (layoutGroup) {
-        sessionClaim.groupId = layoutGroupId
-        sessionClaim.groupDisplayCode = groupCode
-        sessionClaim.groupMemberTableIds = [...layoutGroup.tableIds]
-      }
+      applyLayout(sessionClaim)
     }
     const visitTableIds = selected?.active_visit_id === null
       ? []
@@ -897,7 +887,7 @@ async function readProjection(
       groupId,
       groupDisplayCode: groupCode,
       groupMemberTableIds,
-      claimOwner: claim === null ? null : groupId === null ? 'TABLE' : 'GROUP',
+      claimOwner: claim === null ? null : claim.groupId === null ? 'TABLE' : 'GROUP',
       // A member of a LAYOUT cluster shows the cluster's count; the client draws it
       // once, on the cluster's anchor cell, so the number is never multiplied.
       seatedTurnCount:
@@ -917,7 +907,7 @@ async function readProjection(
     const memberTables = layout.tableIds
       .map((tableId) => tableById.get(tableId))
       .filter((table): table is FloorTableProjection => table !== undefined)
-    const owner = memberTables.find((table) => table.claim !== null)
+    const owner = memberTables.find((table) => table.claim?.groupId === groupId) ?? null
     groups.push({
       id: groupId,
       symbolNo: layout.symbolNo,
@@ -937,10 +927,13 @@ async function readProjection(
     })
   }
 
-  for (const [groupId, tableIds] of groupMembers) {
+  for (const [groupId, owners] of claimGroupMembers) {
+    // A stray single-table allocation carrying another owner's CLAIM id must not
+    // expand that group. Legitimate groups in non-displayed sessions still appear.
+    const tableIds = [...new Set([...owners.values()].filter((members) => members.size >= 2).flatMap((members) => [...members]))]
+      .sort((left, right) => left - right)
     if (tableIds.length < 2 || layoutGroups.has(groupId)) continue
-    const row = selectedByTable.get(tableIds[0]!)!
-    const symbolNo = Number(row?.group_symbol_no)
+    const symbolNo = claimGroupSymbols.get(groupId)!
     groups.push({
       id: groupId,
       symbolNo,

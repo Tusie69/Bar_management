@@ -16,12 +16,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { AuthenticatedActor } from '../src/auth/authenticated-actor.js'
 import { databasePool } from '../src/database/pool.js'
-import { checkInBooking, createAndAssignBooking, mergeBookingTables } from '../src/modules/bookings/booking.repository.js'
+import { checkInBooking, createAndAssignBooking, createWalkIn, mergeBookingTables } from '../src/modules/bookings/booking.repository.js'
 import { compensateOperation, getUndoState } from '../src/modules/operations/operation.repository.js'
 import { getFloorProjection, type FloorProjection } from '../src/modules/tables/floor-projection.repository.js'
 import { createLayoutGroup } from '../src/modules/tables/table-layout-group.repository.js'
+import { splitTableGroup } from '../src/modules/tables/table-split.repository.js'
 import { mergeVisitTables, moveVisit } from '../src/modules/visits/visit.repository.js'
-import { actor, businessDate, clearFixture, initializeFixture, resetFixture, tableId } from './support/integration-fixture.js'
+import { actor, businessDate, clearFixture, foreignTableId, initializeFixture, otherVenueId, resetFixture, tableId } from './support/integration-fixture.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
   ? describe
@@ -122,6 +123,112 @@ mysqlDescribe('sự cố 14/12/2026: ghép thêm bàn cho khách đang ngồi tr
   })
   afterAll(clearFixture)
 
+  it.each([false, true])('protects default layout across dates (legacy=%s)', async (legacy) => {
+    const { visitId, clusterId } = await seatOnCluster()
+    await databasePool.execute('UPDATE table_groups SET day_business_date = NULL WHERE id = ?', [clusterId])
+    await databasePool.execute('UPDATE table_group_members SET day_business_date = NULL WHERE group_id = ?', [clusterId])
+    if (!legacy) {
+      await databasePool.execute('DELETE FROM table_group_day_plans WHERE venue_id = ?', [actor.venueId])
+      const tomorrow = new Date(Date.parse(businessDate) + 86400000).toISOString().slice(0, 10)
+      await createAndAssignBooking(deviceActor, {
+        guestName: 'Tomorrow', partySize: 2, expectedAt: tomorrow + 'T21:30:00+07:00', businessDate: tomorrow,
+        sourceCode: 'HOTLINE', tableIds: [b3, b4],
+      }, checkInNow)
+    }
+    await splitTableGroup(deviceActor, { groupId: clusterId, owner: { kind: 'VISIT', id: visitId }, keepTableIds: [b3] })
+    expect(await clusterMembers(clusterId)).toEqual([b3, b4])
+    const [rows] = await databasePool.execute<RowDataPacket[]>('SELECT group_id FROM table_allocations WHERE venue_id = ? AND released_at IS NULL AND hold_id IS NOT NULL', [actor.venueId])
+    expect(rows.map((r) => Number(r.group_id))).toEqual(legacy ? [] : [clusterId, clusterId])
+    expect((await getFloorProjection(actor, businessDate, checkInNow)).groups.find((g) => g.id === clusterId)).toBeUndefined()
+  })
+
+  it('preserves session 2 when splitting the only hold on a cluster', async () => {
+    const cluster = await createLayoutGroup(deviceActor, { tableIds: [b3, b4], now: checkInNow })
+    await createAndAssignBooking(deviceActor, {
+      guestName: 'Phien hai', partySize: 2, expectedAt: `${businessDate}T23:30:00+07:00`, businessDate,
+      sourceCode: 'HOTLINE', tableIds: [b3, b4], sessionNo: 2,
+    }, checkInNow)
+    await splitTableGroup(deviceActor, { groupId: cluster.group.groupId, keepTableIds: [b3] })
+    const [rows] = await databasePool.execute<(RowDataPacket & { table_id: number; session_no: number })[]>(
+      'SELECT table_id, session_no FROM table_allocations WHERE venue_id = ? AND released_at IS NULL', [actor.venueId],
+    )
+    expect(rows.map((row) => ({ tableId: Number(row.table_id), sessionNo: row.session_no }))).toEqual([{ tableId: b3, sessionNo: 2 }])
+  })
+
+  it('refuses an unrelated owner and an owner from another venue', async () => {
+    const { visitId, clusterId } = await seatOnCluster()
+    const unrelated = await createWalkIn(actor, { guestName: 'Other', partySize: 1, businessDate, tableIds: [tableId] })
+    const foreign = await createWalkIn({ ...actor, venueId: otherVenueId }, { guestName: 'Foreign', partySize: 1, businessDate, tableIds: [foreignTableId] })
+    for (const id of [unrelated.visitId, foreign.visitId]) {
+      await expect(splitTableGroup(deviceActor, { groupId: clusterId, keepTableIds: [b3], owner: { kind: 'VISIT', id } }))
+        .rejects.toMatchObject({ code: 'GROUP_NOT_FOUND' })
+    }
+    await expect(splitTableGroup({ ...deviceActor, venueId: otherVenueId }, { groupId: clusterId, keepTableIds: [b3], owner: { kind: 'VISIT', id: visitId } }))
+      .rejects.toMatchObject({ code: 'GROUP_NOT_FOUND' })
+    expect((await openGroups('visit_id', visitId)).map((row) => row.tableId)).toEqual([b3, b4])
+  })
+
+  it.each([b3, b4, b5])('projects and splits the expanded claim from table %s', async (selectedTableId) => {
+    const { visitId, clusterId } = await seatOnCluster()
+    const merged = await mergeVisitTables(deviceActor, {
+      visitId, expectedVersion: await visitVersion(visitId), tableIds: [b3, b4, b5], capacityOverrideConfirmed: true,
+    })
+    const projection = await getFloorProjection(actor, businessDate, checkInNow)
+    for (const id of [b3, b4, b5]) {
+      const table = projection.tables.find((row) => row.tableId === id)!
+      expect(table.claim).toMatchObject({ groupId: merged.group.id, groupMemberTableIds: [b3, b4, b5] })
+      expect(table.sessions[0]!.claim).toMatchObject({ groupId: merged.group.id, groupMemberTableIds: [b3, b4, b5] })
+    }
+    const claim = projection.tables.find((row) => row.tableId === selectedTableId)!.claim!
+    await splitTableGroup(deviceActor, { groupId: claim.groupId!, keepTableIds: [b3, b4] })
+    expect(await clusterMembers(clusterId)).toEqual([b3, b4])
+    expect((await openGroups('visit_id', visitId)).map((row) => row.tableId)).toEqual([b3, b4])
+  })
+
+  it.each([false, true].flatMap((isDefault) => [1, 2].flatMap((sessionNo) => [1, 2].map((keepCount) => ({ isDefault, sessionNo, keepCount })))))('splits only session $sessionNo, retaining $keepCount tables (default=$isDefault)', async ({ isDefault, sessionNo, keepCount }) => {
+    const cluster = await createLayoutGroup(deviceActor, { tableIds: [b3, b4, b5], now: checkInNow })
+    const groupId = cluster.group.groupId
+    if (isDefault) {
+      await databasePool.execute('UPDATE table_groups SET day_business_date = NULL WHERE id = ?', [groupId])
+      await databasePool.execute('UPDATE table_group_members SET day_business_date = NULL WHERE group_id = ?', [groupId])
+      await databasePool.execute('DELETE FROM table_group_day_plans WHERE venue_id = ?', [actor.venueId])
+    }
+    const first = await createAndAssignBooking(deviceActor, {
+      guestName: 'Phien mot', partySize: 3, expectedAt: `${businessDate}T21:30:00+07:00`, businessDate,
+      sourceCode: 'HOTLINE', tableIds: [b3, b4, b5], sessionNo: 1,
+    }, checkInNow)
+    await checkInBooking(deviceActor, first.id, first.version, checkInNow)
+    await createAndAssignBooking(deviceActor, {
+      guestName: 'Phien hai', partySize: 2, expectedAt: `${businessDate}T23:30:00+07:00`, businessDate,
+      sourceCode: 'HOTLINE', tableIds: [b3, b4, b5], sessionNo: 2,
+    }, checkInNow)
+    const read = async () => (await databasePool.execute<(RowDataPacket & { id: number; table_id: number; visit_id: number | null; hold_id: number | null; group_id: number | null; session_no: number })[]>(
+      'SELECT id, table_id, visit_id, hold_id, group_id, session_no FROM table_allocations WHERE venue_id = ? AND released_at IS NULL ORDER BY session_no, table_id', [actor.venueId],
+    ))[0]
+    const before = await read()
+    const selected = before.find((row) => row.session_no === sessionNo)!
+    const owner = selected.visit_id ? { kind: 'VISIT' as const, id: Number(selected.visit_id) } : { kind: 'HOLD' as const, id: Number(selected.hold_id) }
+    const keepTableIds = [b3, b4].slice(0, keepCount)
+    await expect(splitTableGroup(deviceActor, { groupId, keepTableIds })).rejects.toMatchObject({ code: 'GROUP_STATE_INCONSISTENT' })
+    await expect(splitTableGroup(deviceActor, { groupId, keepTableIds, owner: { ...owner, id: 99999999 } })).rejects.toMatchObject({ code: 'GROUP_NOT_FOUND' })
+    const outcome = await splitTableGroup(deviceActor, { groupId, keepTableIds, owner })
+    const after = await read()
+    expect(after.filter((row) => row.session_no !== sessionNo)).toEqual(before.filter((row) => row.session_no !== sessionNo))
+    const kept = after.filter((row) => row.session_no === sessionNo)
+    expect(kept.map((row) => Number(row.table_id))).toEqual(keepTableIds)
+    expect(kept.every((row) => (row.group_id === null ? null : Number(row.group_id)) === (outcome.group?.id ?? null))).toBe(true)
+    expect(await clusterMembers(groupId)).toEqual([b3, b4, b5])
+    expect(outcome.group === null).toBe(keepCount === 1)
+    if (sessionNo === 1 && keepCount === 1) {
+      const floor = await getFloorProjection(actor, businessDate, checkInNow)
+      const table = floor.tables.find((r) => r.tableId === b3)!
+      expect(table).toMatchObject({ groupId: null, groupDisplayCode: null, claimOwner: 'TABLE' })
+      expect(table.claim?.groupMemberTableIds).not.toContain(b4)
+      expect(table.sessions.find((r) => r.sessionNo === 2)?.claim).toMatchObject({ groupId, groupMemberTableIds: [b3, b4, b5] })
+      await mergeVisitTables(deviceActor, { visitId: owner.id, expectedVersion: outcome.owner.version, tableIds: [b3, b4, b5], capacityOverrideConfirmed: true })
+    }
+  })
+
   it('khách chuyển sang nhóm tạm mới gồm cả ba bàn, cụm giữ nguyên, sơ đồ không lệch', async () => {
     const { visitId, clusterId } = await seatOnCluster()
 
@@ -159,6 +266,110 @@ mysqlDescribe('sự cố 14/12/2026: ghép thêm bàn cho khách đang ngồi tr
     expect(await strayClusterAllocations()).toEqual([])
     expect(await clusterMembers(clusterId)).toEqual([b3, b4])
     expect(inconsistentTables(await getFloorProjection(actor, businessDate, checkInNow))).toEqual([])
+  })
+
+  it('R2-01 preserves a day group when session 2 commits after the idempotency snapshot', async () => {
+    const { clusterId, visitId } = await seatOnCluster()
+    const tx = await databasePool.getConnection()
+    try {
+      await tx.query('START TRANSACTION WITH CONSISTENT SNAPSHOT')
+      await createAndAssignBooking(deviceActor, {
+        guestName: 'New session', partySize: 2, expectedAt: businessDate + 'T23:30:00+07:00', businessDate,
+        sourceCode: 'HOTLINE', tableIds: [b3, b4], sessionNo: 2,
+      }, checkInNow)
+      const holds = async () => (await databasePool.execute<RowDataPacket[]>(
+        'SELECT id, table_id, group_id, hold_id FROM table_allocations WHERE group_id = ? AND session_no = 2 AND released_at IS NULL ORDER BY id',
+        [clusterId],
+      ))[0]
+      const before = await holds()
+      expect(before).toHaveLength(2)
+      await splitTableGroup(deviceActor, { groupId: clusterId, owner: { kind: 'VISIT', id: visitId }, keepTableIds: [b3] }, tx)
+      await tx.commit()
+      expect(await clusterMembers(clusterId)).toEqual([b3, b4])
+      expect(await holds()).toEqual(before)
+    } finally {
+      await tx.rollback()
+      tx.release()
+    }
+  })
+
+  it('R2-01 refuses a stale split when a concurrent merge adds a table to the same CLAIM', async () => {
+    const { visitId } = await seatOnCluster()
+    const { group } = await mergeVisitTables(deviceActor, {
+      visitId, expectedVersion: await visitVersion(visitId), tableIds: [b3, b4, b5], capacityOverrideConfirmed: true,
+    })
+    const tx = await databasePool.getConnection()
+    try {
+      await tx.query('START TRANSACTION WITH CONSISTENT SNAPSHOT')
+      const merged = await mergeVisitTables(deviceActor, {
+        visitId, expectedVersion: await visitVersion(visitId), tableIds: [b3, b4, b5, tableId], capacityOverrideConfirmed: true,
+      })
+      expect(Number(merged.group.id)).toBe(group.id)
+      await expect(splitTableGroup(deviceActor, {
+        groupId: group.id, owner: { kind: 'VISIT', id: visitId }, keepTableIds: [b3],
+      }, tx)).rejects.toMatchObject({ status: 409, code: 'GROUP_STATE_CHANGED' })
+    } finally {
+      await tx.rollback()
+      tx.release()
+    }
+    const active = await openGroups('visit_id', visitId)
+    expect(active.map((a) => a.tableId)).toEqual([tableId, b3, b4, b5])
+    expect(active.every((a) => a.groupId === group.id)).toBe(true)
+    const [groups] = await databasePool.execute<RowDataPacket[]>('SELECT id FROM table_groups WHERE id = ? AND dissolved_at IS NULL', [group.id])
+    expect(groups).toHaveLength(1)
+  })
+
+  it.each(['merge', 'checkIn', 'locked'] as const)('splits without locking session 2 during %s', async (action) => {
+    const { clusterId, visitId } = await seatOnCluster()
+    const booking = await createAndAssignBooking(deviceActor, {
+      guestName: 'Phien hai', partySize: 2, expectedAt: businessDate + 'T23:30:00+07:00', businessDate,
+      sourceCode: 'HOTLINE', tableIds: [b3, b4], sessionNo: 2,
+    }, checkInNow)
+    const input = { groupId: clusterId, owner: { kind: 'VISIT' as const, id: visitId }, keepTableIds: [b3] }
+    if (action === 'locked') {
+      const other = await databasePool.getConnection()
+      const split = await databasePool.getConnection()
+      try {
+        await other.beginTransaction()
+        const [rows] = await other.execute<RowDataPacket[]>('SELECT id FROM table_allocations WHERE group_id = ? AND session_no = 2 AND released_at IS NULL', [clusterId])
+        await other.execute('SELECT id FROM table_allocations WHERE id = ? FOR UPDATE', [rows[0]!.id])
+        await split.query('SET SESSION innodb_lock_wait_timeout = 1')
+        await split.beginTransaction()
+        await splitTableGroup(deviceActor, input, split)
+      } finally {
+        await other.rollback()
+        await split.rollback()
+        await split.query('SET SESSION innodb_lock_wait_timeout = DEFAULT')
+        other.release()
+        split.release()
+      }
+      return
+    }
+    const results = await Promise.allSettled([
+      splitTableGroup(deviceActor, input),
+      action === 'merge' ? mergeBookingTables(deviceActor, booking.id, booking.version, [b3, b4, b5], true)
+        : checkInBooking(deviceActor, booking.id, booking.version, checkInNow),
+    ])
+    for (const result of results) {
+      if (result.status === 'rejected') expect(result.reason).toMatchObject({ status: 409 })
+    }
+    expect(results.some((result) => result.status === 'fulfilled')).toBe(true)
+  })
+
+  it('projects an expanded session 2 group independently of the seated session 1', async () => {
+    const { clusterId } = await seatOnCluster()
+    const booking = await createAndAssignBooking(deviceActor, {
+      guestName: 'Phien hai', partySize: 2, expectedAt: `${businessDate}T23:30:00+07:00`, businessDate,
+      sourceCode: 'HOTLINE', tableIds: [b3, b4], sessionNo: 2,
+    }, checkInNow)
+    const merged = await mergeBookingTables(deviceActor, booking.id, booking.version, [b3, b4, b5], true)
+    const projection = await getFloorProjection(actor, businessDate, checkInNow)
+    for (const id of [b3, b4, b5]) {
+      const table = projection.tables.find((row) => row.tableId === id)!
+      const session2 = table.sessions.find((session) => session.sessionNo === 2)!
+      expect(session2.claim).toMatchObject({ groupId: merged.group.id, groupMemberTableIds: [b3, b4, b5] })
+      if (id !== b5) expect(table.claim).toMatchObject({ groupId: clusterId, groupMemberTableIds: [b3, b4] })
+    }
   })
 
   it('hoàn tác ghép thêm: khách về lại hai bàn, cụm không có bàn thừa', async () => {

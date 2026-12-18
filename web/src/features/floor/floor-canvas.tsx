@@ -1,3 +1,4 @@
+import { visibleFloorCanvas } from "./visible-floor-groups"
 /**
  * FloorCanvas: the 21GAM floorplan rebuilt as SVG from venue-layout.ts.
  * Coordinate space 589 x 754 (the survey image). Pan (drag), zoom (wheel,
@@ -406,8 +407,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const {
     tables: rawTables,
     zones,
-    states,
-    groups = [],
+    states: rawStates,
+    groups: rawGroups,
     now,
     compact,
     mobileShell,
@@ -415,6 +416,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
     className,
     ariaLabel,
   } = props
+  const { groups, states } = useMemo(() => visibleFloorCanvas(rawGroups ?? [], rawStates), [rawGroups, rawStates])
   const mode: CanvasMode = isReadOnly ? "live" : (props.mode ?? "live")
   const availability = isReadOnly ? undefined : props.availability
   const selectedIds = isReadOnly ? EMPTY_IDS : (props.selectedIds ?? EMPTY_IDS)
@@ -1213,10 +1215,14 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const tableGroupMap = useMemo(() => {
     const map = new Map<number, FloorGroup>()
     for (const g of groups) {
-      for (const id of g.tableIds) map.set(id, g)
+      for (const id of g.tableIds) {
+        const claim = states?.get(id)?.claim
+        if (claim?.groupId === g.id || !map.has(id)
+          || (!claim && g.version !== undefined)) map.set(id, g)
+      }
     }
     return map
-  }, [groups])
+  }, [groups, states])
   const tableById = useMemo(() => new Map(tables.map((t) => [t.id, t])), [tables])
 
   const lastTap = useRef<LastTap>(null)

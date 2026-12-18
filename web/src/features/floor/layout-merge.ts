@@ -1,4 +1,4 @@
-import type { ClaimView } from "@/domain/models"
+import type { ClaimView, FloorGroup } from "@/domain/models"
 import { useUi } from "@/state/ui"
 import { sweepSelection } from "./sweep-select"
 import type { FloorModel } from "./use-floor-model"
@@ -10,35 +10,34 @@ import type { FloorModel } from "./use-floor-model"
 export const independentLayoutEnabled = true
 
 export function layoutMembers(model: FloorModel, id: number) {
-  return model.floor?.groups.find((g) => g.tableIds.includes(id))?.tableIds ?? [id]
+  const groups = model.floor?.groups ?? []
+  return groups.find((g) => g.version !== undefined && g.tableIds.includes(id))?.tableIds ?? [id]
 }
 
-/**
- * Những bàn mà màn chi tiết coi là MỘT cụm.
- *
- * `layoutMembers` chỉ đọc thành viên cụm (`table_group_members`). Khi lễ tân
- * ghép thêm một bàn cho khách đang ngồi trên cụm, máy chủ dùng lại `group_id`
- * nhưng không thêm thành viên, nên sheet hiện "8 chỗ" cho một tốp đang chiếm
- * ba bàn — con số lễ tân nhìn để quyết có nhận thêm khách được không.
- *
- * Hợp hai danh sách, không bao giờ cắt bớt: có khách thì cụm to ra theo đúng
- * số bàn khách chiếm; khách trả bàn thì claim biến mất và cụm tự về nguyên
- * vẹn như lễ tân đã dựng. Dữ liệu không bị đụng tới, nên không cần cơ chế nào
- * kéo cụm co lại — nó chưa từng to ra trong database.
- *
- * CHỈ dùng cho hiển thị. Chọn bàn để ghép cụm, đặt bàn hay mở Walk-in vẫn
- * phải đi qua `layoutMembers`: đó là thao tác trên layout, không phải trên
- * tốp khách đang ngồi.
- */
+export function groupForClaim(model: Pick<FloorModel, "floor">, tableId: number, claim: ClaimView | null) {
+  return model.floor?.groups.find((g) => g.tableIds.includes(tableId)
+    && (claim ? g.id === claim.groupId : g.version !== undefined))
+}
+
+export function consumeStaleSplit(opened: { current: string | null }, target: string | null, submitting: boolean) {
+  if (opened.current === null || opened.current === target) return false
+  opened.current = null
+  return !submitting
+}
+
+export function splitTargetKey(group: FloorGroup | undefined, claim: ClaimView | null) {
+  if (!group) return null
+  const identity = group.version === undefined ? group.id : group.displayCode ?? group.symbolNo
+  return JSON.stringify([identity, group.version, [...group.tableIds].sort((a, b) => a - b), claim?.visitId, claim?.holdId, claim?.sessionNo])
+}
+
+/** Có khách thì chỉ hiện những bàn khách thực sự giữ, kể cả khi phiên khác giữ cả cụm. */
 export function clusterMembersForDisplay(
   model: FloorModel,
   id: number,
   claimTableIds?: readonly number[] | null,
 ): number[] {
-  const members = layoutMembers(model, id)
-  if (!claimTableIds || claimTableIds.length === 0) return members
-  const extra = claimTableIds.filter((tableId) => !members.includes(tableId))
-  return extra.length === 0 ? members : [...members, ...extra]
+  return claimTableIds?.length ? [...claimTableIds] : layoutMembers(model, id)
 }
 
 /**
@@ -46,7 +45,7 @@ export function clusterMembersForDisplay(
  * Chỉ cụm như vậy mới sửa được trên sơ đồ; cụm có khách đi qua hộp Tách bàn để chọn bàn giữ lại.
  */
 export function editableLayoutGroup(model: Pick<FloorModel, "floor" | "states">, tableId: number) {
-  const group = model.floor?.groups.find((g) => g.tableIds.includes(tableId))
+  const group = groupForClaim(model, tableId, null)
   if (!group || group.version === undefined || group.tableIds.length < 2) return undefined
   return group.tableIds.some((id) => model.states.get(id)?.claim) ? undefined : group
 }

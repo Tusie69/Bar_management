@@ -98,9 +98,9 @@ describe("cụm to ra khi ghép thêm bàn cho khách", () => {
     expect(clusterMembersForDisplay(model, 2, undefined)).toEqual([1, 2, 3])
   })
 
-  it("khách chỉ chiếm một phần cụm thì cụm KHÔNG nhỏ đi", () => {
-    // Cụm là bàn kê sát nhau, nó vẫn là ba bàn dù khách ngồi mấy bàn.
-    expect(clusterMembersForDisplay(model, 2, [2])).toEqual([1, 2, 3])
+  it("khách giữ một bàn thì chỉ hiện đúng bàn đó", () => {
+    expect(clusterMembersForDisplay(model, 2, [2])).toEqual([2])
+    expect(layoutMembers(model, 2)).toEqual([1, 2, 3])
   })
 
   it("bàn lẻ có khách ghép thì vẫn ra đúng nhóm của khách", () => {
@@ -108,6 +108,6 @@ describe("cụm to ra khi ghép thêm bàn cho khách", () => {
   })
 
   it("danh sách trùng nhau thì không nhân đôi bàn", () => {
-    expect(clusterMembersForDisplay(model, 2, [3, 2, 1])).toEqual([1, 2, 3])
+    expect(clusterMembersForDisplay(model, 2, [3, 2, 1])).toEqual([3, 2, 1])
   })
 })

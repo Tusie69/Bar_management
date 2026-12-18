@@ -454,6 +454,7 @@ export function floorState(
   for (const t of db.tables.values()) {
     if (t.status === "RETIRED") continue
     const blocking = blockingAllocations(db, t.id, bd, includeStale)
+    const layoutGroup = dayLayout.find((g) => g.layoutTableIds!.length > 1 && g.layoutTableIds!.includes(t.id))
     // Một allocation = một phiên. Dữ liệu lạ có hai allocation cùng số phiên thì phiên nào dựng
     // được chỗ giữ trước thì thắng — `uq_alloc_one_open_claim` của database không cho chuyện đó.
     const built = new Map<SessionNo, { state: TableLiveState; claim: ClaimView; stale: boolean }>()
@@ -461,6 +462,12 @@ export function floorState(
       const sessionNo = allocationSessionNo(alloc)
       if (built.has(sessionNo)) continue
       const resolved = claimOfAllocation(db, venue, now, bd, t, alloc)
+      if (resolved && layoutGroup && resolved.claim.groupId === layoutGroup.id) {
+        resolved.claim.groupId = layoutGroup.id
+        resolved.claim.symbolNo = layoutGroup.symbolNo
+        resolved.claim.groupDisplayCode = groupDisplayCode(db, layoutGroup.id)
+        resolved.claim.tableIds = [...layoutGroup.layoutTableIds!]
+      }
       if (resolved) built.set(sessionNo, resolved)
     }
     const sessions: TableSessionView[] = [...built.entries()]
@@ -475,6 +482,7 @@ export function floorState(
         reservationId: resolved.claim.reservationId,
         visitId: resolved.claim.visitId,
         version: resolved.claim.version,
+        claim: resolved.claim,
       }))
     // Ô bàn hiện phiên đang sử dụng; không có thì phiên có giờ đến sớm nhất. Số phiên không
     // quyết định thứ tự — phiên 2 được phép đến trước phiên 1.
@@ -489,7 +497,6 @@ export function floorState(
     const stale = displayed?.stale ?? false
     if (t.status === "OUT_OF_SERVICE") state = "oos"
 
-    const layoutGroup = dayLayout.find((g) => g.layoutTableIds!.length > 1 && g.layoutTableIds!.includes(t.id))
     const seatedTurnCount = scopeCount(
       layoutGroup?.layoutTableIds ?? claim?.tableIds ?? [t.id],
       layoutGroup?.id ?? claim?.groupId ?? null,
@@ -511,10 +518,10 @@ export function floorState(
   const groups = [...db.groups.values()]
     .filter((g) => !g.dissolvedAt && (!g.layoutTableIds || dayLayout.includes(g)))
     .map((g) => {
-      const tableIds = g.layoutTableIds ?? live.filter((a) => a.groupId === g.id).map((a) => a.tableId)
+      const tableIds = g.layoutTableIds ?? [...new Set(live.filter((a) => a.groupId === g.id).map((a) => a.tableId))]
       return {
         id: g.id,
-        version: g.version,
+        ...(g.layoutTableIds ? { version: g.version } : {}),
         name: g.name ?? groupDisplayCode(db, g.id)!,
         symbolNo: g.symbolNo,
         displayCode: groupDisplayCode(db, g.id)!,

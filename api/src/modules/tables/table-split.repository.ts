@@ -24,6 +24,7 @@ export interface SplitTableGroupInput {
   groupId: number
   /** Tables that stay with the party. Every other table of the group is released. */
   keepTableIds: number[]
+  owner?: { kind: 'VISIT' | 'HOLD'; id: number }
   /**
    * Module Phục vụ 1 — người gọi chỉ có `visit.split`, không có
    * `table.group.manage`.
@@ -71,6 +72,7 @@ interface GroupAllocationRow extends RowDataPacket {
   hold_id: number | null
   visit_id: number | null
   business_date: Date | string
+  session_no: number
 }
 
 function dateOnly(value: Date | string): string {
@@ -92,20 +94,19 @@ async function nextVenueChangeSequence(connection: PoolConnection, actor: Authen
   return next
 }
 
-/** Active allocations of one group, optionally locked. */
+/** Read table metadata without taking locks on dining_tables. */
 async function groupAllocations(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   groupId: number,
-  lock: boolean,
 ): Promise<GroupAllocationRow[]> {
   const [rows] = await connection.execute<GroupAllocationRow[]>(
     `SELECT a.id, a.table_id, dt.code AS table_code, dt.capacity AS table_capacity,
-            a.kind, a.hold_id, a.visit_id, a.business_date
+            a.kind, a.hold_id, a.visit_id, a.business_date, a.session_no
      FROM table_allocations AS a
      JOIN dining_tables AS dt ON dt.venue_id = a.venue_id AND dt.id = a.table_id
      WHERE a.organization_id = ? AND a.venue_id = ? AND a.group_id = ? AND a.released_at IS NULL
-     ORDER BY a.table_id, a.id${lock ? ' FOR UPDATE' : ''}`,
+     ORDER BY a.table_id, a.id`,
     [actor.organizationId, actor.venueId, groupId],
   )
   return rows
@@ -158,28 +159,20 @@ async function lockOwner(
  * Cụm mà Tách bàn (khách đang ngồi) thật sự sửa. Cụm LAYOUT mặc định: đổi sang bản chép trên sơ đồ ngày của
  * lượt khách / lượt giữ (tạo sơ đồ ngày đó nếu chưa có). Cụm của một ngày hoặc cụm CLAIM: giữ nguyên.
  */
-async function dayGroupForSplit(connection: PoolConnection, actor: AuthenticatedActor, groupId: number): Promise<number> {
+async function dayGroupForSplit(connection: PoolConnection, actor: AuthenticatedActor, groupId: number, day: string, probeId: number, ownersOnDay: number): Promise<number> {
   const [groups] = await connection.execute<(RowDataPacket & { origin: string; day_business_date: Date | string | null })[]>(
     `SELECT origin, day_business_date FROM table_groups WHERE organization_id = ? AND venue_id = ? AND id = ?`,
     [actor.organizationId, actor.venueId, groupId],
   )
   const group = groups[0]
-  if (!group || group.origin !== 'LAYOUT' || group.day_business_date !== null) return groupId
-  const [claims] = await connection.execute<(RowDataPacket & { business_date: Date | string })[]>(
-    `SELECT business_date FROM table_allocations
-     WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND released_at IS NULL
-     ORDER BY id LIMIT 1`,
-    [actor.organizationId, actor.venueId, groupId],
-  )
-  if (!claims[0]) return groupId
-  const day = dateOnly(claims[0].business_date)
+  if (!group || group.origin !== 'LAYOUT' || group.day_business_date !== null || ownersOnDay > 1) return groupId
   await ensureDayPlan(connection, actor, day)
   const [copies] = await connection.execute<(RowDataPacket & { id: number })[]>(
     `SELECT id FROM table_groups
      WHERE organization_id = ? AND venue_id = ? AND day_business_date = ? AND day_source_group_id = ?
-       AND dissolved_at IS NULL
+       AND dissolved_at IS NULL AND id = (SELECT group_id FROM table_allocations WHERE id = ? AND released_at IS NULL)
      ORDER BY id DESC LIMIT 1`,
-    [actor.organizationId, actor.venueId, day, groupId],
+    [actor.organizationId, actor.venueId, day, groupId, probeId],
   )
   // Ngày đó đã có sơ đồ riêng từ trước mà lượt này vẫn trỏ cụm mặc định (dữ liệu cũ): tách như trước.
   return copies[0] ? Number(copies[0].id) : groupId
@@ -209,45 +202,80 @@ export async function splitTableGroup(
     // 13/12/2026 (mỗi ngày một sơ đồ cụm): tách cụm mặc định đang có khách chỉ sửa sơ đồ của ngày
     // lượt khách đó — chép sơ đồ ngày đó ra (ensureDayPlan chuyển luôn lượt khách sang bản chép) rồi tách
     // trên bản chép, để các ngày khác vẫn giữ cụm.
-    input = { ...input, groupId: await dayGroupForSplit(connection, actor, input.groupId) }
-
     // Discovery only: find the owning entity so the locks below are taken in the
     // same order the merge path uses. Everything is re-validated after locking.
-    const probe = await groupAllocations(connection, actor, input.groupId, false)
-    if (!probe.length) throw new AppError(404, 'GROUP_NOT_FOUND', 'Nhóm ghép không còn tồn tại.')
-    const owners = new Set(probe.map((row) => `${row.kind}:${row.visit_id ?? row.hold_id}`))
-    if (owners.size !== 1) {
+    const allProbe = await groupAllocations(connection, actor, input.groupId)
+    if (!allProbe.length) throw new AppError(404, 'GROUP_NOT_FOUND', 'Nhóm ghép không còn tồn tại.')
+    const ownerKey = (row: GroupAllocationRow) => `${row.kind === 'USAGE' ? 'VISIT' : 'HOLD'}:${row.visit_id ?? row.hold_id}`
+    const owners = new Set(allProbe.map(ownerKey))
+    if (!input.owner && owners.size > 1) {
       throw new AppError(409, 'GROUP_STATE_INCONSISTENT', 'Nhóm ghép đang thuộc nhiều chủ sở hữu.')
     }
+    const key = input.owner ? `${input.owner.kind}:${input.owner.id}` : ownerKey(allProbe[0]!)
+    const probe = allProbe.filter((row) => ownerKey(row) === key)
+    if (!probe.length) throw new AppError(404, 'GROUP_NOT_FOUND', 'Nhóm ghép không còn tồn tại.')
+    // A shared group must stay intact, including its default/day identity and other owners' allocations.
+    const originalGroupId = input.groupId
+    const targetDay = dateOnly(probe[0]!.business_date)
+    const ownersOnDay = new Set(allProbe.filter((row) => dateOnly(row.business_date) === targetDay).map(ownerKey))
+    input = { ...input, groupId: await dayGroupForSplit(connection, actor, input.groupId, targetDay, probe[0]!.id, ownersOnDay.size) }
 
     const owner = await lockOwner(connection, actor, probe[0]!)
     if (input.requireSeatedVisit === true && owner.kind !== 'VISIT') {
       throw new AppError(403, 'SPLIT_REQUIRES_SEATED_VISIT',
         'Chỉ tách được cụm bàn đang có khách. Cụm bàn trống hoặc đang giữ cho booking do Lễ tân sắp xếp.')
     }
-    const allocations = await groupAllocations(connection, actor, input.groupId, true)
+    // Lock the owner's full current set, including rows added after the initial read.
+    const ownerColumn = owner.kind === 'VISIT' ? 'visit_id' : 'hold_id'
+    const ownerIndex = owner.kind === 'VISIT' ? 'ix_alloc_visit' : 'ix_alloc_hold'
+    const [allocations] = await connection.execute<(GroupAllocationRow & { group_id: number | null })[]>(
+      `SELECT id, table_id, group_id, kind, hold_id, visit_id, business_date, session_no
+       FROM table_allocations FORCE INDEX (${ownerIndex})
+       WHERE organization_id = ? AND venue_id = ? AND ${ownerColumn} = ? AND released_at IS NULL
+       ORDER BY table_id, id FOR UPDATE`,
+      [actor.organizationId, actor.venueId, owner.id],
+    )
+    if (allocations.length !== probe.length
+      || allocations.some((row, index) => row.id !== probe[index]!.id || String(row.group_id) !== String(input.groupId))) {
+      throw new AppError(409, 'GROUP_STATE_CHANGED', 'Nhóm ghép vừa được thay đổi, hãy tải lại sơ đồ.')
+    }
     const [groups] = await connection.execute<GroupRow[]>(
       `SELECT id, origin, business_date, day_business_date, symbol_no, dissolved_at FROM table_groups
        WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
       [actor.organizationId, actor.venueId, input.groupId],
     )
     const group = groups[0]
-    if (!group || group.dissolved_at !== null || !allocations.length) {
+    if (!group || group.dissolved_at !== null) {
       throw new AppError(404, 'GROUP_NOT_FOUND', 'Nhóm ghép không còn tồn tại.')
     }
 
-    // A concurrent split, move or release may have changed the group meanwhile.
-    const groupTableIds = allocations.map((row) => Number(row.table_id))
-    const probeTableIds = probe.map((row) => Number(row.table_id))
-    if (groupTableIds.length !== probeTableIds.length
-      || groupTableIds.some((id, index) => id !== probeTableIds[index])) {
+    const allAllocations = await groupAllocations(connection, actor, input.groupId)
+    let shared = allAllocations.some((row) => ownerKey(row) !== key)
+    if (!shared && originalGroupId === input.groupId) {
+      // The idempotency transaction may have an old REPEATABLE READ snapshot.
+      // Read committed additions without locking other owners. A new day copy
+      // is still private to this transaction and was checked above.
+      const [others] = await databasePool.execute<RowDataPacket[]>(
+        `SELECT 1 FROM table_allocations
+         WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND released_at IS NULL
+           AND NOT (${ownerColumn} <=> ?) LIMIT 1`,
+        [actor.organizationId, actor.venueId, input.groupId, owner.id],
+      )
+      shared = others.length > 0
+    }
+    if (shared && (!input.owner || originalGroupId !== input.groupId)) {
+      throw new AppError(409, 'GROUP_STATE_INCONSISTENT', 'Nhóm ghép đang thuộc nhiều chủ sở hữu.')
+    }
+    if (!shared && ownersOnDay.size > 1) {
       throw new AppError(409, 'GROUP_STATE_CHANGED', 'Nhóm ghép vừa được thay đổi, hãy tải lại sơ đồ.')
     }
+
+    const groupTableIds = allocations.map((row) => Number(row.table_id))
     if (keep.some((id) => !groupTableIds.includes(id))) {
       throw new AppError(409, 'SPLIT_TABLE_NOT_IN_GROUP', 'Bàn giữ lại không thuộc nhóm ghép.')
     }
 
-    const businessDate = dateOnly(group.business_date)
+    const businessDate = dateOnly(allocations[0]!.business_date)
     const released = groupTableIds.filter((id) => !keep.includes(id))
 
     // SPL-02 (PO 07/11/2026): a Split must actually release a table. Keeping the
@@ -264,13 +292,14 @@ export async function splitTableGroup(
     // Release every allocation of the group, then re-allocate the kept tables.
     // Released rows are kept, so usage history survives the split.
     await connection.execute(
-      `UPDATE table_allocations
+      `UPDATE table_allocations FORCE INDEX (PRIMARY)
        SET released_at = UTC_TIMESTAMP(3), released_by_user_id = ?, release_reason = 'SPLIT'
        WHERE organization_id = ? AND venue_id = ? AND released_at IS NULL
          AND id IN (${allocations.map(() => '?').join(',')})`,
       [actor.userId, actor.organizationId, actor.venueId, ...allocations.map((row) => Number(row.id))],
     )
-    await connection.execute(
+    const preserveGroup = shared || (group.origin === 'LAYOUT' && group.day_business_date === null)
+    if (!preserveGroup) await connection.execute(
       `UPDATE table_groups SET dissolved_at = UTC_TIMESTAMP(3), dissolved_by_user_id = ?,
          version = version + 1
        WHERE organization_id = ? AND venue_id = ? AND id = ? AND dissolved_at IS NULL`,
@@ -279,7 +308,7 @@ export async function splitTableGroup(
     // C1: releasing tables out of a LAYOUT cluster reshapes the floor, so the
     // cluster's membership ends with it. The kept tables, if still two or more,
     // form a new LAYOUT cluster, which keeps "a cluster is always used whole".
-    const isLayout = group.origin === 'LAYOUT'
+    const isLayout = group.origin === 'LAYOUT' && !preserveGroup
     if (isLayout) {
       await connection.execute(
         `UPDATE table_group_members
@@ -310,12 +339,12 @@ export async function splitTableGroup(
       await connection.execute(
         `INSERT INTO table_allocations
           (organization_id, venue_id, table_id, kind, hold_id, visit_id, group_id,
-           starts_at, business_date, created_by_user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+           starts_at, business_date, session_no, created_by_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, ?, ?)`,
         [actor.organizationId, actor.venueId, tableId, source.kind,
           source.hold_id === null ? null : Number(source.hold_id),
           source.visit_id === null ? null : Number(source.visit_id),
-          newGroup?.id ?? null, dateOnly(source.business_date), actor.userId],
+          newGroup?.id ?? null, dateOnly(source.business_date), Number(source.session_no), actor.userId],
       )
     }
 
@@ -357,7 +386,7 @@ export async function splitTableGroup(
     )
 
     const codes = (ids: number[]): string => ids
-      .map((id) => allocations.find((row) => Number(row.table_id) === id)?.table_code ?? String(id))
+      .map((id) => probe.find((row) => Number(row.table_id) === id)?.table_code ?? String(id))
       .join(', ')
     const summary = released.length
       ? `Đã tách nhóm bàn, giữ ${codes(keep)} và nhả ${codes(released)}.`

@@ -31,7 +31,7 @@ function model(extra: { busyMember?: boolean } = {}) {
     states: new Map(ids.map((id) => [id, { tableId: id, claim: claims.get(id) ?? null }])),
     freeIds: new Set(ids.filter((id) => !claims.has(id))),
     label: (id: number) => ({ 2: "A2", 4: "B4", 5: "B5", 6: "B6", 19: "Bar 19", 20: "Bar 20" })[id] ?? String(id),
-    floor: { groups: [{ id: 1, symbolNo: 1, tableIds: [19, 20] }] },
+    floor: { groups: [{ id: 1, symbolNo: 1, version: 1, tableIds: [19, 20] }] },
   } as unknown as FloorModel
 }
 
@@ -231,7 +231,9 @@ describe("13/12/2026 — kéo bàn của cụm trống ra chỗ trống để t�
   it("bàn lẻ, booking, cụm chưa có phiên bản hay cụm có khách: không làm gì", () => {
     expect(planDropOutside(withVersion(), 5)).toEqual({ kind: "none" })
     expect(planDropOutside(withVersion(), 4)).toEqual({ kind: "none" })
-    expect(planDropOutside(model(), 20)).toEqual({ kind: "none" })
+    const unversioned = model()
+    unversioned.floor!.groups = [{ id: 1, symbolNo: 1, tableIds: [19, 20] }]
+    expect(planDropOutside(unversioned, 20)).toEqual({ kind: "none" })
     const busy = model({ busyMember: true })
     ;(busy.floor as { groups: unknown[] }).groups = [{ id: 1, symbolNo: 1, version: 4, tableIds: [19, 20] }]
     expect(planDropOutside(busy, 19)).toEqual({ kind: "none" })

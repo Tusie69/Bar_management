@@ -102,7 +102,7 @@ export function WaiterPage() {
     setPending(true)
     try {
       if (isSplitRequest(plan.request)) {
-        await api.splitGroup({ groupId: plan.request.groupId, keepTableIds: plan.request.keepTableIds })
+        await api.splitGroup(plan.request)
         toast.success("Đã tách bàn.")
       } else {
         const result = await api.updateWaiterVisitTables(plan.request)

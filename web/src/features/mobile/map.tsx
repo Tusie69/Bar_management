@@ -38,6 +38,7 @@ import { SpareButton } from "../floor/spare-button"
 import { LayoutActions, LayoutMergeControls } from "../floor/layout-merge-controls"
 import {
   clusterMembersForDisplay,
+  groupForClaim,
   independentLayoutEnabled,
   layoutMembers,
   toggleLayoutTable,
@@ -1015,7 +1016,7 @@ export function TableSheet({
   const members = clusterMembersForDisplay(m.model, activeId, c?.tableIds)
   const isGroup = members.length > 1
   const memberTables = members.map((mid) => m.model.byId.get(mid)).filter((x): x is TableView => !!x)
-  const group = m.model.floor?.groups.find((g) => g.tableIds.includes(activeId))
+  const group = groupForClaim(m.model, activeId, c)
   const groupName = isGroup ? groupDisplayName(memberTables, group) : ""
   const isBar = t.kind === "BAR_SEAT"
   const groupTitle = isGroup ? `Bàn ${groupName}` : isBar ? `Ghế Bar ${t.seqNo}` : `Bàn ${tableLabel(t.code)}`
@@ -1291,7 +1292,7 @@ export function TableSheet({
         ) : null}
         <OtherSessions sessions={fs?.sessions} shownSessionNo={c?.sessionNo} />
         {info ? <span className="text-[13px] leading-relaxed text-pretty text-[var(--text-muted)]">{info}</span> : null}
-        <LayoutActions model={m.model} tableId={activeId} />
+        <LayoutActions model={m.model} tableId={activeId} claim={c} />
         {actions.length || t ? (
           <div className="flex flex-col gap-2">
             {leadActions.map((x) => actionButton(x))}

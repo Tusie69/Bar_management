@@ -56,6 +56,12 @@ describe("13/12/2026 — thả bàn vào vùng huỷ", () => {
     expect(planDropOnCancelZone(model(), 7)).toMatchObject({ kind: "cancelBooking", claim: { reservationId: 2 } })
   })
 
+  it("khách giữ một bàn trên cụm của phiên khác: trả bàn", () => {
+    const m = model()
+    m.floor!.groups.push({ id: 99, version: 1, symbolNo: 3, tableIds: [30, 40] })
+    expect(planDropOnCancelZone(m, 30)).toMatchObject({ kind: "endVisit" })
+  })
+
   it("khách đang ngồi một bàn: trả bàn", () => {
     expect(planDropOnCancelZone(model(), 30)).toMatchObject({ kind: "endVisit", claim: { visitId: 10 } })
   })

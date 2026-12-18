@@ -28,6 +28,18 @@ mysqlDescribe('Wave 2 owner-approved integration', () => {
   })
   afterAll(clearFixture)
 
+  it('retains session 2 when assigning a waiting reservation to a table', async () => {
+    const booking = await createBooking(actor, { ...bookingInput, sessionNo: 2 })
+    const entry = await createWaitlistEntry(actor, {
+      kind: 'ADVANCE_RESERVATION', reservationId: booking.id, businessDate, contactChannel: 'IN_PERSON',
+    })
+    await seatWaitlistEntry(actor, { entryId: entry.id, expectedVersion: 1, tableIds: [tableId] })
+    const [allocations] = await databasePool.execute<RowDataPacket[]>(
+      'SELECT session_no FROM table_allocations WHERE venue_id = ? AND released_at IS NULL', [actor.venueId],
+    )
+    expect(allocations).toEqual([{ session_no: 2 }])
+  })
+
   it('separates receptionist calling from phone reveal and keeps venue configuration owner-only', async () => {
     const [grants] = await databasePool.execute<RowDataPacket[]>(
       `SELECT r.code AS role, p.code AS permission FROM role_permissions rp

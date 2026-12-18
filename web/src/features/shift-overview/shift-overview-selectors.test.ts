@@ -239,6 +239,28 @@ describe("shift-overview selectors", () => {
     expect(occB).toMatchObject({ inUse: 0, available: 1, percent: 0 })
   })
 
+  it("không gộp hai bàn trống theo nhóm của phiên chưa hiển thị", () => {
+    const tables = [1, 2].map((id) => makeTable({ id, code: "A" + id, zoneCode: "A", seqNo: id }))
+    const states = new Map(tables.map((t) => [t.id, makeFloorState(t.id, "free")]))
+    const hidden = { id: 7, symbolNo: 1, tableIds: [1, 2] }
+    expect(selectFloorMetrics(tables, states, [hidden]).freeTables).toBe(2)
+    expect(selectFloorMetrics(tables, states, [{ ...hidden, version: 1 }]).freeTables).toBe(1)
+  })
+
+  it("05-session2-expanded counts G03 seated and B6 reserved as two units in B", () => {
+    const tables = [8, 5, 6].map((id) => makeTable({ id, code: "B" + id, zoneCode: "B", seqNo: id }))
+    const layout = { id: 3, symbolNo: 3, version: 1, tableIds: [8, 5] }
+    const expanded = { id: 5, symbolNo: 5, tableIds: [8, 5, 6] }
+    const seated = makeClaim({ kind: "visit", visitId: 9, sessionNo: 1, groupId: 3, tableIds: layout.tableIds })
+    const reserved = makeClaim({ kind: "reservation", reservationId: 10, sessionNo: 2, groupId: 5, tableIds: expanded.tableIds })
+    const states = new Map([[8, makeFloorState(8, "seated", seated)], [5, makeFloorState(5, "seated", seated)],
+      [6, makeFloorState(6, "reserved", reserved)]])
+    const summary = selectFloorMetrics(tables, states, [layout, expanded])
+    expect(summary.seatedNow).toBe(1)
+    expect(summary.freeTables).toBe(0)
+    expect(summary.occupancyByZone.find((item) => item.zone === "B")).toMatchObject({ inUse: 1, available: 2, percent: 50 })
+  })
+
   it("counts table groups once across Đang ngồi, Bàn trống, and zone occupancy", () => {
     const tables: TableView[] = [
       makeTable({ id: 1, code: "A1", zoneCode: "A", seqNo: 1 }),

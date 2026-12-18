@@ -153,6 +153,18 @@ function allStrings(value: unknown, found: string[] = []): string[] {
 }
 
 describe('toWaiterFloorProjection — dữ liệu khách không rời máy chủ', () => {
+  it('chỉ giữ nhóm của khách đang ngồi và cụm mặt bằng', () => {
+    const groups = [7, 8, 9].map((id) => ({
+      id, symbolNo: id, displayCode: 'G0' + id, tableIds: [11, 12], origin: id === 9 ? 'LAYOUT' as const : 'CLAIM' as const,
+    }))
+    const result = toWaiterFloorProjection(projection({ groups, tables: [
+      table({ claim: claim({ groupId: 7 }) }),
+      table({ tableId: 12, displayState: 'BOOKED', groupId: 8, claim: claim({ groupId: 8 }) }),
+    ] }))
+    expect(result.groups.map((g) => g.id)).toEqual([7, 9])
+    expect(result.tables[1]!.groupId).toBeNull()
+  })
+
   it('không có khoá nào thuộc danh sách cấm, ở bất kỳ độ sâu nào', () => {
     const keys = allKeys(toWaiterFloorProjection(projection({
       tables: [table(), table({ tableId: 12, tableCode: 'A2', claim: claim({ visitId: 9002 }) })],

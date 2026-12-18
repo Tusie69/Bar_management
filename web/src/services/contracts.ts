@@ -425,7 +425,7 @@ export type SplitInput = {
   /** SPL-03: same key + same payload on a retry replays the committed split. */
   idempotencyKey?: string
 } & (
-  | { keepTableIds: number[]; mode?: never; version?: never }
+  | { keepTableIds: number[]; mode?: never; version?: never; owner?: { kind: "VISIT" | "HOLD"; id: number } }
   | {
       version: number
       mode: "ALL_TO_SINGLE"
@@ -452,9 +452,15 @@ export interface AddTableGroupMembersInput {
   spareOverrideConfirmed?: boolean
   /** 13/12/2026: bàn thêm vào là TRỌN một cụm trống khác: cụm đó giải tán, bàn của nó vào cụm này. */
   absorbGroups?: boolean
+  /** Remove members in the same transaction as the additions. */
+  removeTableIds?: number[]
   /** 13/12/2026: ngày của sơ đồ cụm đang xem; thay đổi chỉ áp dụng cho ngày đó. Thiếu là hôm nay. */
   businessDate?: BusinessDate
   idempotencyKey?: string
+}
+
+export interface LayoutMutationResult extends MutationResult {
+  group?: { groupId: number; version: number; tableIds: number[] }
 }
 
 /** 13/12/2026: bỏ riêng bàn khỏi cụm trống; còn dưới hai bàn thì cụm giải tán. */
@@ -732,8 +738,8 @@ export interface GamApi {
   seatWalkIn(input: WalkInInput): Promise<MutationResult & { visitId: number }>
   moveClaim(input: MoveInput): Promise<MutationResult>
   combineTables(input: CombineInput): Promise<MutationResult>
-  createTableGroup(input: CreateTableGroupInput): Promise<MutationResult>
-  addTableGroupMembers(input: AddTableGroupMembersInput): Promise<MutationResult>
+  createTableGroup(input: CreateTableGroupInput): Promise<LayoutMutationResult>
+  addTableGroupMembers(input: AddTableGroupMembersInput): Promise<LayoutMutationResult>
   splitGroup(input: SplitInput): Promise<MutationResult>
   /** Tách bàn: ends a layout cluster and returns every member to a single table. */
   dissolveTableGroup(input: DissolveTableGroupInput): Promise<MutationResult>

@@ -1,3 +1,4 @@
+import { visibleFloorCanvas } from "./visible-floor-groups"
 import { STATE_META } from "@/components/status-meta"
 import { formatHonorificName } from "@/domain/booking-identity"
 import { groupCodeFromSymbol, normalizeGroupCode } from "@/domain/group-code"
@@ -2168,13 +2169,14 @@ export function computeClusterDecorations({
   // nhau: ghép thêm bàn cho khách đang ngồi trên cụm dùng lại `group_id` nhưng
   // không thêm thành viên vào cụm. Khi đó sơ đồ vẽ hai khung lồng nhau và hai
   // chữ mã cụm đè khít lên nhau. Xem `oneOutlinePerCluster`.
-  const candidates: ClusterOutlineCandidate[] = groups.map((g) => ({
+  const { groups: visibleGroups, states: visibleStates } = visibleFloorCanvas(groups, states)
+  const candidates: ClusterOutlineCandidate[] = visibleGroups.map((g) => ({
     groupId: g.id ?? null,
     tableIds: g.tableIds,
     code: formatGroupCode(g.displayCode ?? g.symbolNo),
   }))
-  if (states) {
-    for (const fs of states.values()) {
+  if (visibleStates) {
+    for (const fs of visibleStates.values()) {
       const claim = fs?.claim
       if (claim?.tableIds && claim.tableIds.length > 1) {
         candidates.push({
@@ -2188,7 +2190,7 @@ export function computeClusterDecorations({
   for (const candidate of oneOutlinePerCluster(candidates)) add(candidate.tableIds, candidate.code)
 
   const groupTurnMap = new Map<number, FloorGroup["seatedTurnCount"]>()
-  for (const g of groups) {
+  for (const g of visibleGroups) {
     for (const id of g.tableIds) {
       groupTurnMap.set(id, g.seatedTurnCount)
     }

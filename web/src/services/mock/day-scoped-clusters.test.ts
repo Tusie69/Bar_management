@@ -73,6 +73,47 @@ describe("sơ đồ cụm theo từng ngày (mock)", () => {
     expect((await groupOn(today, id("C1")))?.tableIds).toEqual([id("C1"), id("C2")])
   })
 
+  it("cập nhật cụm mặc định trả đúng id và phiên bản của bản chép", async () => {
+    const group = await defaultCluster()
+    const result = await api.addTableGroupMembers({ groupId: group.id, version: group.version!,
+      tableIds: [id("C4")], removeTableIds: [id("C2")], businessDate: tomorrow })
+    const edited = await groupOn(tomorrow, id("C1"))
+    expect(result.group).toEqual({ groupId: edited!.id, version: group.version! + 2, tableIds: [id("C1"), id("C4")] })
+    expect(result.group?.groupId).not.toBe(group.id)
+    expect(await groupOn(today, id("C1"))).toMatchObject({ id: group.id, tableIds: [id("C1"), id("C2")] })
+  })
+
+  it.each([true, false])("giữ cụm mặc định khi tách hôm nay (legacy=%s)", async (legacy) => {
+    const group = await defaultCluster()
+    const visit = await api.seatWalkIn({ tableIds: [id("C1")], guestCount: 2 })
+    if (legacy) {
+      const db = (api as unknown as { db: MockDb }).db
+      db.groups.set(99999, { ...db.groups.get(group.id)!, id: 99999, layoutDay: today, layoutSourceId: group.id })
+    } else {
+      await api.createReservation({ contactName: "Tomorrow", partySize: 2, sourceCode: "HOTLINE",
+        expectedAt: atBusinessTime(tomorrow, "21:30"), tableIds: [id("C1"), id("C2")] })
+    }
+    await api.splitGroup({ groupId: group.id, keepTableIds: [id("C1")], owner: { kind: "VISIT", id: visit.visitId } })
+    expect((await groupOn(tomorrow, id("C1")))?.id).toBe(group.id)
+    if (!legacy) expect(await groupOn(today, id("C1"))).toBeUndefined()
+  })
+
+  it("tách một phiên trên cụm chung giữ nguyên allocation của phiên kia", async () => {
+    const group = await defaultCluster()
+    await api.createReservation({ contactName: "Phiên 2", partySize: 2, sourceCode: "HOTLINE",
+      expectedAt: atBusinessTime(today, "23:50"), sessionNo: 2, tableIds: [id("C1"), id("C2")] })
+    const visit = await api.seatWalkIn({ tableIds: [id("C1")], guestCount: 2 })
+    const db = (api as unknown as { db: MockDb }).db
+    const before = structuredClone([...db.allocations.values()].filter((a) => a.groupId === group.id && !a.releasedAt))
+    const hold = before.find((a) => a.sessionNo === 2)!
+    await expect(api.splitGroup({ groupId: group.id, keepTableIds: [id("C1")] })).rejects.toMatchObject({ code: "GROUP_STATE_INCONSISTENT" })
+    await api.splitGroup({ groupId: group.id, keepTableIds: [id("C1")], owner: { kind: "HOLD", id: hold.holdId! } })
+    const after = [...db.allocations.values()].filter((a) => !a.releasedAt)
+    expect(after.filter((a) => a.visitId === visit.visitId)).toEqual(before.filter((a) => a.visitId === visit.visitId))
+    expect(after.filter((a) => a.holdId === hold.holdId)).toMatchObject([{ tableId: id("C1"), sessionNo: 2, groupId: null }])
+    expect(await groupOn(today, id("C1"))).toMatchObject({ id: group.id, tableIds: [id("C1"), id("C2")] })
+  })
+
   it("ngày đó có booking giữ cụm thì từ chối tách", async () => {
     const group = await defaultCluster()
     await api.createReservation({

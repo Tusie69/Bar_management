@@ -1,3 +1,4 @@
+import { visibleFloorGroups } from "../floor/visible-floor-groups"
 import type {
   ClaimView,
   FloorGroup,
@@ -146,7 +147,7 @@ export function selectFloorMetrics(
   states: Map<number, FloorTableState>,
   groups: FloorGroup[] = [],
 ): FloorMetricsSummary {
-  const floorGroupByTable = buildGroupLookup(groups)
+  const floorGroupByTable = buildGroupLookup(visibleFloorGroups(groups, states))
   const seatedUnits = new Set<string>()
   const freeUnits = new Set<string>()
 

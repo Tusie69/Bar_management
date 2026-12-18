@@ -322,7 +322,7 @@ describe("ShiftOverviewPage", () => {
       at: mockState.now,
       businessDate: "2026-11-15",
       tables: [],
-      groups: [{ id: 10, displayCode: "G01", symbolNo: 1, tableIds: [1, 4] }],
+      groups: [{ id: 10, displayCode: "G01", version: 1, symbolNo: 1, tableIds: [1, 4] }],
       changeSeq: 1,
     }
     mockState.floorModel.tables = tables

@@ -190,12 +190,16 @@ export function toWaiterFloorProjection(
   projection: FloorProjection,
   phases: ReadonlyMap<number, WaiterVisitPhase> = new Map(),
 ): WaiterFloorProjection {
+  const seatedGroups = new Set(projection.tables.filter(isSeated).map((table) => table.claim?.groupId))
+  const groups = projection.groups.filter((group) => group.origin === 'LAYOUT' || seatedGroups.has(group.id))
+  const visibleIds = new Set(groups.map((group) => group.id))
   return {
     businessDate: projection.businessDate,
     serverNow: projection.serverNow,
     changeSeq: projection.changeSeq,
     tables: projection.tables.map((table) => {
       const seated = isSeated(table)
+      const hidden = !seated && table.groupId !== null && !visibleIds.has(table.groupId)
       const claim = seated ? toWaiterClaim(table.claim) : null
       const visitId = claim?.visitId ?? null
       return {
@@ -208,10 +212,10 @@ export function toWaiterFloorProjection(
         waiterPhase: visitId === null ? null : (phases.get(visitId) ?? 'ARRIVED'),
         staleFromPreviousDay: table.staleFromPreviousDay,
         seatedTurnCount: table.seatedTurnCount,
-        claimOwner: table.claimOwner,
-        groupId: table.groupId,
-        groupDisplayCode: table.groupDisplayCode,
-        groupMemberTableIds: [...table.groupMemberTableIds],
+        claimOwner: hidden ? null : table.claimOwner,
+        groupId: hidden ? null : table.groupId,
+        groupDisplayCode: hidden ? null : table.groupDisplayCode,
+        groupMemberTableIds: hidden ? [] : [...table.groupMemberTableIds],
         claim,
         sessions: [],
         arrivalPhase: null,
@@ -219,7 +223,7 @@ export function toWaiterFloorProjection(
         minutesLate: 0,
       }
     }),
-    groups: projection.groups.map((group) => ({
+    groups: groups.map((group) => ({
       id: group.id,
       symbolNo: group.symbolNo,
       displayCode: group.displayCode,

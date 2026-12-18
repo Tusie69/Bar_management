@@ -54,7 +54,7 @@ export function waiterCurrentTables(state: FloorTableState | undefined): number[
 
 export interface WaiterRearrangePlan {
   /** `null` khi lựa chọn hiện tại chưa gửi được; `reason` nói vì sao. */
-  request: WaiterVisitTablesInput | { groupId: number; keepTableIds: number[] } | null
+  request: WaiterVisitTablesInput | { groupId: number; keepTableIds: number[]; owner: { kind: "VISIT"; id: number } } | null
   reason: string | null
   /** Câu xác nhận hiện trên nút, bằng mã bàn. */
   summary: string
@@ -84,6 +84,7 @@ export function waiterRearrangePlan(input: {
   const selected = [...new Set(selectedTableIds)].sort((left, right) => left - right)
 
   if (mode === "SPLIT") {
+    if (visitId === null) return { request: null, reason: "Phiên không còn mở. Hãy tải lại sơ đồ.", summary: "" }
     if (groupId === null) {
       return { request: null, reason: "Phiên này chỉ dùng một bàn, không có gì để tách.", summary: "" }
     }
@@ -98,7 +99,7 @@ export function waiterRearrangePlan(input: {
       return { request: null, reason: "Chỉ chọn được bàn đang thuộc cụm này.", summary: "" }
     }
     return {
-      request: { groupId, keepTableIds: selected },
+      request: { groupId, keepTableIds: selected, owner: { kind: "VISIT", id: visitId } },
       reason: null,
       summary: `Giữ ${codes(selected, byId)}, nhả ${codes(released, byId)}`,
     }
@@ -133,6 +134,6 @@ export function waiterRearrangePlan(input: {
 /** Phân biệt hai loại yêu cầu mà `waiterRearrangePlan` trả về. */
 export function isSplitRequest(
   request: WaiterRearrangePlan["request"],
-): request is { groupId: number; keepTableIds: number[] } {
+): request is { groupId: number; keepTableIds: number[]; owner: { kind: "VISIT"; id: number } } {
   return request !== null && "keepTableIds" in request
 }

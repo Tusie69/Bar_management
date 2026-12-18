@@ -303,6 +303,54 @@ mysqlDescribe('C1 layout table groups', () => {
       expect(response.status).toBe(200)
       expect(response.body).toMatchObject({ group: { tableIds: [b3, b4, b5, b6] } })
     })
+
+    it.each([false, true])('edits and absorbs in one transaction, rolling back if removal fails (default=%s)', async (isDefault) => {
+      const target = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+      const other = await createLayoutGroup(deviceActor, { tableIds: [b5, b6] })
+      if (isDefault) {
+        await databasePool.execute('UPDATE table_groups SET day_business_date = NULL WHERE id IN (?, ?)', [target.group.groupId, other.group.groupId])
+        await databasePool.execute('UPDATE table_group_members SET day_business_date = NULL WHERE group_id IN (?, ?)', [target.group.groupId, other.group.groupId])
+        await databasePool.execute('DELETE FROM table_group_day_plans WHERE venue_id = ?', [actor.venueId])
+      }
+      for (const [low, high] of [[b3, b4], [b4, b5], [b5, b6]] as const) {
+        await databasePool.execute('INSERT INTO table_adjacencies (organization_id, venue_id, low_table_id, high_table_id) VALUES (?, ?, ?, ?)', [actor.organizationId, actor.venueId, low, high])
+      }
+      const receptionist = await login()
+      const path = `/api/v1/tables/groups/${target.group.groupId}/members`
+      const send = (removeTableIds: number[]) => receptionist.agent.post(path)
+        .set('Origin', env.webOrigin).set('X-CSRF-Token', receptionist.csrfToken)
+        .send({ version: target.group.version, tableIds: [b5, b6], absorbGroups: true, removeTableIds })
+      const invalid = await send([b4])
+      expect(invalid.status).toBe(409)
+      expect(invalid.body).toMatchObject({ error: { code: 'TABLE_NOT_ADJACENT' } })
+      expect(await activeMemberTableIds(target.group.groupId)).toEqual([b3, b4])
+      expect(await activeMemberTableIds(other.group.groupId)).toEqual([b5, b6])
+      const edited = await send([b3])
+      expect(edited.status).toBe(200)
+      expect(edited.body).toMatchObject({ group: { tableIds: [b4, b5, b6] } })
+      expect(await activeMemberTableIds(other.group.groupId)).toEqual(isDefault ? [b5, b6] : [])
+    })
+  })
+
+  it('updates membership without confirming a removed spare and replays the edit', async () => {
+    const target = await createLayoutGroup(deviceActor, { tableIds: [b3, spare], spareOverrideConfirmed: true })
+    const receptionist = await login()
+    const send = (removeTableIds: number[]) => receptionist.agent.post(`/api/v1/tables/groups/${target.group.groupId}/members`)
+      .set('Origin', env.webOrigin).set('X-CSRF-Token', receptionist.csrfToken)
+      .set('Idempotency-Key', 'edit-remove-spare-001')
+      .send({ version: target.group.version, tableIds: [b4], removeTableIds })
+    const first = await send([spare])
+    expect(first.status).toBe(200)
+    expect(first.body).toMatchObject({ group: { tableIds: [b3, b4] } })
+    expect((first.body as { summary: string }).summary).toContain('cập nhật')
+    expect(first.body).not.toHaveProperty('releasedTableIds')
+    const replay = await send([spare])
+    expect(replay.status).toBe(200)
+    expect(replay.headers['idempotent-replayed']).toBe('true')
+    expect(replay.body).toEqual(first.body)
+    const reused = await send([b3])
+    expect(reused.status).toBe(422)
+    expect(reused.body).toMatchObject({ error: { code: 'IDEMPOTENCY_KEY_REUSED' } })
   })
 
   it('AC06 refuses an add at a stale version and leaves the cluster untouched', async () => {

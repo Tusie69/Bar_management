@@ -19,13 +19,14 @@ import type { ClaimView } from "@/domain/models"
 import { reportError, useAction } from "@/hooks/use-action"
 import { fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { api, clock } from "@/services"
+import type { LayoutMutationResult } from "@/services/contracts"
 import { useCan } from "@/state/session"
 import { useUi } from "@/state/ui"
 import { CHECK_IN_DELAY_MS, deferredCheckIns } from "./deferred-check-in"
 import { floorViewDay } from "./floor-view-date"
 import type { DropCancelRequest } from "./drop-cancel-dialog"
 import { groupCode, startLayoutMerge } from "./layout-merge"
-import { absorbedGroups, mergeIdleTables, mergeTargetGroup } from "./layout-merge-run"
+import { absorbedGroups, layoutUndoTarget, mergeIdleTables, mergeTargetGroup } from "./layout-merge-run"
 import {
   cancelZoneHint,
   canDragTable,
@@ -87,12 +88,12 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
       overId === null
         ? null
         : resolveTableDrop(m, fromId, overId, useUi.getState().pendingCheckInTables, perms, saving.current)
-    const group = m.floor?.groups.find((g) => g.tableIds.includes(fromId))
+    const group = m.floor?.groups.find((g) => g.version !== undefined && g.tableIds.includes(fromId))
     return previewTableDrop(plan, {
       fromIds: m.states.get(fromId)?.claim?.tableIds ?? [fromId],
       overId,
       label: m.label,
-      groupOf: (id) => m.floor?.groups.find((g) => g.tableIds.includes(id))?.tableIds ?? [id],
+      groupOf: (id) => m.floor?.groups.find((g) => g.version !== undefined && g.tableIds.includes(id))?.tableIds ?? [id],
       idleGroup:
         !m.states.get(fromId)?.claim &&
         group?.version !== undefined &&
@@ -172,13 +173,20 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     )
   }
 
-  const dissolve = (tableId: number) => {
-    const group = latest.current.floor?.groups.find((g) => g.tableIds.includes(tableId))
-    if (!group || group.version === undefined) {
+  const undoGroup = (snapshot: LayoutMutationResult["group"], day: BusinessDate | undefined) => {
+    const current = latest.current
+    const group = current.floor?.businessDate === day ? layoutUndoTarget(current, snapshot) : undefined
+    if (!group || group.version === undefined || group.tableIds.some((id) => current.states.get(id)?.claim)) {
       toast.error("Không hoàn tác được: cụm bàn đã thay đổi.")
-      return
+      return undefined
     }
-    void run(() => api.dissolveTableGroup({ groupId: group.id, version: group.version!, ...floorViewDay() }))
+    return group
+  }
+
+  const dissolve = (snapshot: LayoutMutationResult["group"], day: BusinessDate | undefined) => {
+    const group = undoGroup(snapshot, day)
+    if (!group) return
+    void run(() => api.dissolveTableGroup({ groupId: group.id, version: group.version!, ...(day ? { businessDate: day } : {}) }))
   }
 
   // Bàn nguồn lúc bắt đầu kéo (xem `dragSourceKey`).
@@ -298,18 +306,19 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         // Gộp hai cụm: Hoàn tác bỏ bàn ra rồi ghép lại cụm kia (cụm kia nhận ký hiệu mới).
         const existing = mergeTargetGroup(model, tableIds, toId)
         const absorbed = absorbedGroups(model, tableIds, existing)
-        void run((_o, c) => mergeIdleTables(latest.current, tableIds, c, toId), { silent: true }).then((r) => {
+        const day = model.floor?.businessDate
+        void run((_o, c) => mergeIdleTables(model, tableIds, c, toId, day ? { businessDate: day } : {}), { silent: true }).then((r) => {
           if (!r) return
           if (existing && absorbed.length) {
-            showFloorUndo(`Đã gộp ${codes(tableIds)} thành một cụm`, { onUndo: () => unmerge(existing.id, absorbed.map((g) => g.tableIds)) })
+            showFloorUndo(`Đã gộp ${codes(tableIds)} thành một cụm`, { onUndo: () => unmerge(r.group, day, absorbed.map((g) => g.tableIds)) })
             return
           }
           if (existing) {
             const added = tableIds.filter((id) => !existing.tableIds.includes(id))
-            showFloorUndo(`Đã ghép ${codes(tableIds)}`, { onUndo: () => removeFromGroup(existing.id, added) })
+            showFloorUndo(`Đã ghép ${codes(tableIds)}`, { onUndo: () => removeFromGroup(r.group, day, added) })
             return
           }
-          showFloorUndo(`Đã ghép ${codes(tableIds)}`, { onUndo: () => dissolve(tableIds[0]) })
+          showFloorUndo(`Đã ghép ${codes(tableIds)}`, { onUndo: () => dissolve(r.group, day) })
         })
         return
       }
@@ -410,30 +419,26 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
   }
 
   /** Bỏ các bàn này khỏi cụm (phiên bản mới nhất của cụm). Dùng cho Hoàn tác ghép thêm. */
-  const removeFromGroup = (groupId: number, tableIds: number[]) => {
-    const group = latest.current.floor?.groups.find((g) => g.id === groupId)
-    const ids = tableIds.filter((id) => group?.tableIds.includes(id))
-    if (!group || group.version === undefined || !ids.length) return
-    void run(() => api.removeTableGroupMembers({ groupId, version: group.version!, tableIds: ids, ...floorViewDay() }))
+  const removeFromGroup = (snapshot: LayoutMutationResult["group"], day: BusinessDate | undefined, tableIds: number[]) => {
+    const group = undoGroup(snapshot, day)
+    if (!group) return
+    void run(() => api.removeTableGroupMembers({ groupId: group.id, version: group.version!, tableIds, ...(day ? { businessDate: day } : {}) }))
   }
 
   /** Hoàn tác gộp hai cụm: bỏ bàn của cụm kia ra khỏi cụm đích, rồi ghép chúng lại thành cụm riêng. */
-  const unmerge = (groupId: number, parts: number[][]) => {
-    const group = latest.current.floor?.groups.find((g) => g.id === groupId)
-    const ids = parts.flat().filter((id) => group?.tableIds.includes(id))
-    if (!group || group.version === undefined || !ids.length) {
-      toast.error("Không hoàn tác được: cụm bàn đã thay đổi.")
-      return
-    }
+  const unmerge = (snapshot: LayoutMutationResult["group"], day: BusinessDate | undefined, parts: number[][]) => {
+    const group = undoGroup(snapshot, day)
+    if (!group) return
+    const ids = parts.flat()
     void run(async () => {
       let result = await api.removeTableGroupMembers({
-        groupId,
+        groupId: group.id,
         version: group.version!,
         tableIds: ids,
-        ...floorViewDay(),
+        ...(day ? { businessDate: day } : {}),
       })
       for (const part of parts)
-        if (part.length >= 2) result = await api.createTableGroup({ tableIds: part, ...floorViewDay() })
+        if (part.length >= 2) result = await api.createTableGroup({ tableIds: part, ...(day ? { businessDate: day } : {}) })
       return result
     })
   }
@@ -520,7 +525,8 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         beginFloorAction()
         const { claim, groupId, keepTableIds } = plan
         const before = [...claim.tableIds]
-        void run(() => api.splitGroup({ groupId, keepTableIds }), { silent: true }).then((r) => {
+        const owner = claim.visitId ? { kind: "VISIT" as const, id: claim.visitId } : claim.holdId ? { kind: "HOLD" as const, id: claim.holdId } : undefined
+        void run(() => api.splitGroup({ groupId, keepTableIds, ...(owner ? { owner } : {}) }), { silent: true }).then((r) => {
           if (!r) return
           showFloorUndo(`Đã tách ${model.label(fromId)} khỏi nhóm của ${claim.displayName}`, { onUndo: () => uncombine(claim, before) })
         })

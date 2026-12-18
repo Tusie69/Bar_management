@@ -370,6 +370,10 @@ tableRouter.post(
   async (request, response) => {
     const body = parseBody(request.body)
     const actor = requireAuthenticatedActor(request)
+    if (body.removeTableIds !== undefined && (!Array.isArray(body.removeTableIds)
+      || body.removeTableIds.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0))) {
+      throw new AppError(400, 'INVALID_TABLE_CODES', 'Danh sách bàn tách khỏi cụm không hợp lệ.')
+    }
     const result = await addLayoutGroupMembers(
       actor,
       {
@@ -378,6 +382,7 @@ tableRouter.post(
         ...parseTableSelection(body),
         ...parseSpareOverride(body),
         ...parseAbsorbGroups(body),
+        ...(body.removeTableIds === undefined ? {} : { removeTableIds: body.removeTableIds as number[] }),
         ...parseViewedBusinessDate(body),
       },
       idempotencyTransaction(response),
@@ -486,11 +491,17 @@ tableRouter.post(
     if (!Array.isArray(body.keepTableIds)) {
       throw new AppError(400, 'TABLES_REQUIRED', 'Danh sách bàn giữ lại không hợp lệ.')
     }
+    const owner = body.owner === undefined ? undefined : parseBody(body.owner)
+    if (owner && ((owner.kind !== 'VISIT' && owner.kind !== 'HOLD')
+      || typeof owner.id !== 'number' || !Number.isSafeInteger(owner.id) || owner.id <= 0)) {
+      throw new AppError(400, 'INVALID_SPLIT_OWNER', 'Chủ sở hữu nhóm ghép không hợp lệ.')
+    }
     const result = await splitTableGroup(
       actor,
       {
         groupId,
         keepTableIds: body.keepTableIds.map(Number),
+        ...(owner ? { owner: { kind: owner.kind as 'VISIT' | 'HOLD', id: owner.id as number } } : {}),
         ...(canManageLayout ? {} : { requireSeatedVisit: true }),
       },
       idempotencyTransaction(response),

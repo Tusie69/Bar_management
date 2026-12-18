@@ -37,6 +37,7 @@ import {
   type BusinessReportView,
   type ReconciliationView,
   type GamApi,
+  type LayoutMutationResult,
   type UndoState,
 } from "../contracts"
 import type { HttpBooking } from "./booking-adapter"
@@ -492,7 +493,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         )
       } else {
         const current = await floor(businessDateOf(clock.now()))
-        const group = current.groups.find((g) => g.tableIds.some((id) => input.addTableIds.includes(id)))
+        const group = current.groups.find((g) => g.version !== undefined && g.tableIds.some((id) => input.addTableIds.includes(id)))
         if (group) {
           if (group.version === undefined) unsupported("phiên bản nhóm mặt bằng")
           await post(`/tables/groups/${group.id}/members`, {
@@ -505,7 +506,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       return result("Đã ghép bàn.")
     },
     createTableGroup: async (input) => {
-      await post(
+      const response = await post<LayoutMutationResult>(
         "/tables/groups",
         {
           tableIds: input.tableIds,
@@ -515,21 +516,22 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         },
         input.idempotencyKey,
       )
-      return result("Đã ghép nhóm bàn.")
+      return { ...result("Đã ghép nhóm bàn."), ...(response?.group ? { group: response.group } : {}) }
     },
     addTableGroupMembers: async (input) => {
-      await post(
+      const response = await post<LayoutMutationResult>(
         `/tables/groups/${input.groupId}/members`,
         {
           version: input.version,
           tableIds: input.tableIds,
           ...spareConfirmation(input),
           ...(input.absorbGroups ? { absorbGroups: true } : {}),
+          ...(input.removeTableIds?.length ? { removeTableIds: input.removeTableIds } : {}),
           ...(input.businessDate ? { businessDate: input.businessDate } : {}),
         },
         input.idempotencyKey,
       )
-      return result(input.absorbGroups ? "Đã gộp hai cụm bàn." : "Đã thêm bàn vào nhóm.")
+      return { ...result(input.absorbGroups ? "Đã gộp hai cụm bàn." : "Đã thêm bàn vào nhóm."), ...(response?.group ? { group: response.group } : {}) }
     },
     removeTableGroupMembers: (input) =>
       post<MutationResult>(
@@ -738,7 +740,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
               mode: input.mode,
               ...(input.businessDate ? { businessDate: input.businessDate } : {}),
             }
-          : { keepTableIds: input.keepTableIds },
+          : { keepTableIds: input.keepTableIds, ...(input.owner ? { owner: input.owner } : {}) },
         input.idempotencyKey,
       ),
     markPaid: rejectUnsupported("xác minh thanh toán"),

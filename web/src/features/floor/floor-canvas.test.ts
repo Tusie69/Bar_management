@@ -1,3 +1,4 @@
+import { visibleFloorGroups } from "./visible-floor-groups"
 import { resolveReceptionCellLayout } from "./reception-cell-layout"
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
@@ -877,6 +878,39 @@ describe("adaptive floor visual rules", () => {
   })
 })
 describe("Group border redesign - status-colored thick borders and neutral selection ring", () => {
+  it("05-session2-expanded renders B8+B5 as G03 and B6 as a single booking", () => {
+    const tables = ["B8", "B5", "B6"].map((code) => realTables.find((t) => t.code === code)!)
+    const ids = tables.map((t) => t.id)
+    const layout = { id: 3, symbolNo: 3, version: 1, displayCode: "G03", tableIds: ids.slice(0, 2) }
+    const expanded = { id: 5, symbolNo: 5, displayCode: "G05", tableIds: ids }
+    const states = new Map(ids.map((id, index) => {
+      const group = index === 2 ? expanded : layout
+      return [id, {
+        tableId: id, state: index === 2 ? "reserved" : "seated",
+        claim: {
+          kind: index === 2 ? "reservation" : "visit", displayName: "Test", partySize: 4,
+          startsAt: new Date("2026-11-09T19:30:00Z"), sessionNo: index === 2 ? 2 : 1,
+          groupId: group.id, symbolNo: group.symbolNo, groupDisplayCode: group.displayCode, tableIds: group.tableIds,
+        },
+      } as FloorTableState] as const
+    }))
+    const groups = [layout, expanded]
+    const props = { tables, mode: "live" as const, selectedIds: [ids[2]] }
+    const single = new Map(states)
+    const b6 = states.get(ids[2])!
+    single.set(ids[2], { ...b6, claim: { ...b6.claim!, groupId: null, groupDisplayCode: null, symbolNo: null, tableIds: [ids[2]] } })
+    const html = renderCanvas({ ...props, states, groups })
+    expect(html).toContain('data-cluster-code-value="G03"')
+    expect(html).not.toContain('data-cluster-code-value="G05"')
+    expect(html === renderCanvas({ ...props, states: single, groups: [layout] })).toBe(true)
+    expect(visibleFloorGroups(groups, states)).toEqual([layout])
+    expect(b6.claim!.tableIds).toEqual(ids)
+    states.set(ids[1], { ...b6, tableId: ids[1] })
+    expect(visibleFloorGroups(groups, states)).toEqual([layout, { ...expanded, tableIds: ids.slice(1) }])
+    states.set(ids[0], { ...b6, tableId: ids[0] })
+    expect(visibleFloorGroups(groups, states)).toEqual([expanded])
+  })
+
   it("keeps adjacent tables in one booking as separate cells with 3px status border and no data-group-color", () => {
     const tB5 = realTables.find((t) => t.code === "B5")!
     const tB6 = realTables.find((t) => t.code === "B6")!
@@ -974,7 +1008,7 @@ describe("Group border redesign - status-colored thick borders and neutral selec
   it("keeps Bar seats in one booking as separate circles with 3px status border", () => {
     const bar = realTables.filter((t) => t.kind === "BAR_SEAT")
     const pair = bar.slice(0, 2) // Bar 1, Bar 2
-    const group = { id: 103, symbolNo: 1, tableIds: pair.map((t) => t.id) }
+    const group = { id: 103, version: 1, symbolNo: 1, tableIds: pair.map((t) => t.id) }
 
     const html = renderCanvas({
       tables: realTables,
@@ -995,8 +1029,8 @@ describe("Group border redesign - status-colored thick borders and neutral selec
     const lower = [4, 3, 2, 1].map(barSeat)
     const seat5 = barSeat(5)
     const groups = [
-      { id: 201, symbolNo: 1, tableIds: upper.map((t) => t.id) },
-      { id: 202, symbolNo: 2, tableIds: lower.map((t) => t.id) },
+      { id: 201, version: 1, symbolNo: 1, tableIds: upper.map((t) => t.id) },
+      { id: 202, version: 1, symbolNo: 2, tableIds: lower.map((t) => t.id) },
     ]
 
     const html = renderCanvas({
@@ -1024,7 +1058,7 @@ describe("Group border redesign - status-colored thick borders and neutral selec
   it("renders normal 2px border for single tables versus 3px for grouped tables", () => {
     const single = realTables.find((t) => t.code === "C4")!
     const pair = [realTables.find((t) => t.code === "B3")!, realTables.find((t) => t.code === "B4")!]
-    const group = { id: 104, symbolNo: 1, tableIds: pair.map((t) => t.id) }
+    const group = { id: 104, version: 1, symbolNo: 1, tableIds: pair.map((t) => t.id) }
 
     const html = renderCanvas({
       tables: [single, ...pair],
@@ -1040,7 +1074,7 @@ describe("Group border redesign - status-colored thick borders and neutral selec
   it("shows neutral #64748B selection ring on all members when selected, and removes it on deselect", () => {
     const bar = realTables.filter((t) => t.kind === "BAR_SEAT")
     const pair = bar.slice(0, 2) // Bar 1, Bar 2
-    const group = { id: 105, symbolNo: 1, tableIds: pair.map((t) => t.id) }
+    const group = { id: 105, version: 1, symbolNo: 1, tableIds: pair.map((t) => t.id) }
 
     // When selecting Bar 1:
     const htmlSelected = renderCanvas({
@@ -1794,7 +1828,7 @@ describe("cluster outline & label collision clearance (F-02)", () => {
     }))
     const [group] = computeClusterDecorations({
       tables,
-      groups: [{ id: 7, symbolNo: 7, tableIds: [1, 2] }],
+      groups: [{ id: 7, version: 1, symbolNo: 7, tableIds: [1, 2] }],
       mode: "live",
       groupRepresentativeMap: new Map(),
       tableById: new Map(tables.map((table) => [table.id, table])),
@@ -2068,6 +2102,8 @@ describe("cluster outline & label collision clearance (F-02)", () => {
         } as any,
       ],
     ])
+    states.set(tB22.id, { ...states.get(tB21.id)!, tableId: tB22.id })
+    states.set(tB8.id, { ...states.get(tB6.id)!, tableId: tB8.id })
     const tableById = new Map(realTables.map((t) => [t.id, t]))
     const repMap = new Map<number, boolean>([
       [tB21.id, true],

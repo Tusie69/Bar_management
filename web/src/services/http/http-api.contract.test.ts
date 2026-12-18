@@ -84,11 +84,13 @@ let api: GamApi
 let tableState: "AVAILABLE" | "RESERVED" | "IN_USE"
 let failure: { path: string; status: number; code: string } | null
 let floorSequence: number
+let floorGroups: { id: number; symbolNo: number; tableIds: number[]; version?: number }[]
 
 beforeEach(() => {
   calls = []
   tableState = "AVAILABLE"
   floorSequence = 0
+  floorGroups = []
   failure = null
   vi.spyOn(clock, "now").mockReturnValue(at)
   vi.stubGlobal(
@@ -166,7 +168,7 @@ beforeEach(() => {
           businessDate: parsed.searchParams.get("date"),
           serverNow: new Date(at.getTime() + floorSequence * 1000).toISOString(),
           changeSeq: String(floorSequence++),
-          groups: [],
+          groups: floorGroups,
           tables: [1, 2].map((id) => ({
             tableId: id,
             tableCode: `A${id}`,
@@ -898,6 +900,15 @@ describe("canonical contract writes", () => {
     await api.checkIn({ reservationId: 11, version: 1, guestCount: 4, tableIds: [1] })
     expect(writes()).toEqual([{ method: "POST", path: "/bookings/11/check-in", body: { version: 1 } }])
   })
+  it("combines idle tables using the layout even when a hidden claim comes first", async () => {
+    floorGroups = [
+      { id: 70, symbolNo: 7, tableIds: [1, 2] },
+      { id: 80, symbolNo: 8, version: 3, tableIds: [1, 3] },
+    ]
+    await api.combineTables({ claim: {}, addTableIds: [1, 2] })
+    expect(writes()).toEqual([{ method: "POST", path: "/tables/groups/80/members", body: { version: 3, tableIds: [2] } }])
+  })
+
   it.each(["visit", "reservation"] as const)("moves and combines a %s through its real endpoints", async (kind) => {
     tableState = "IN_USE"
     const claim = kind === "visit" ? { visitId: 31 } : { reservationId: 11 }

@@ -1,5 +1,6 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Combine, Split } from "lucide-react"
+import { toast } from "sonner"
 import { GuardedButton } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { useAction } from "@/hooks/use-action"
@@ -7,19 +8,32 @@ import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
 import { api } from "@/services"
 import { cn } from "@/lib/utils"
 import { useUi } from "@/state/ui"
-import { groupCode, layoutEditLabel, layoutEditPlan, layoutSelection, startLayoutMerge } from "./layout-merge"
+import { consumeStaleSplit, groupCode, groupForClaim, layoutEditLabel, layoutEditPlan, layoutSelection, splitTargetKey, startLayoutMerge } from "./layout-merge"
+import type { ClaimView } from "@/domain/models"
 import { mergeIdleTables, saveLayoutEdit } from "./layout-merge-run"
 import { SplitDialog } from "./floor-dialogs"
 import { floorViewDay } from "./floor-view-date"
 import type { FloorModel } from "./use-floor-model"
 
 /** Shared by the desktop detail and phone sheet; BA-021 keeps its existing owner/keep rules. */
-export function LayoutActions({ model, tableId }: { model: FloorModel; tableId: number }) {
+export function LayoutActions({ model, tableId, claim = model.states.get(tableId)?.claim ?? null }: { model: FloorModel; tableId: number; claim?: ClaimView | null }) {
   const { run, pending } = useAction()
-  const [open, setOpen] = useState(false)
+  const [openedTarget, setOpenedTarget] = useState<string | null>(null)
+  const openedRef = useRef<string | null>(null)
+  const submittingRef = useRef(false)
   const [key, renew] = useIdempotencyKey()
-  const group = model.floor?.groups.find((g) => g.tableIds.includes(tableId))
-  const claim = model.states.get(tableId)?.claim
+  const group = groupForClaim(model, tableId, claim)
+  const target = splitTargetKey(group, claim)
+  const stale = openedTarget !== null && openedTarget !== target
+  if (stale) setOpenedTarget(null)
+  const open = openedTarget !== null && !stale
+  const setOpen = (value: boolean) => {
+    openedRef.current = value ? target : null
+    setOpenedTarget(openedRef.current)
+  }
+  useEffect(() => {
+    if (consumeStaleSplit(openedRef, target, submittingRef.current)) toast.error("Cụm bàn vừa được thay đổi trên máy khác.")
+  }, [target])
   const idle = !claim
   return (
     <>
@@ -47,7 +61,12 @@ export function LayoutActions({ model, tableId }: { model: FloorModel; tableId: 
         idle={idle}
         tables={(group?.tableIds ?? []).map((id) => ({ id, label: model.label(id) }))}
         onConfirm={async (keep) => {
-          if (!group) return
+          if (!group || stale || target !== openedTarget) {
+            toast.error("Cụm bàn vừa được thay đổi trên máy khác.")
+            setOpen(false)
+            return
+          }
+          submittingRef.current = true
           const result = await run(() => {
             if (idle) {
               if (group.version === undefined)
@@ -60,12 +79,14 @@ export function LayoutActions({ model, tableId }: { model: FloorModel; tableId: 
                 idempotencyKey: key,
               })
             }
-            return api.splitGroup({ groupId: group.id, keepTableIds: keep, idempotencyKey: key })
-          })
-          if (result) {
-            renew()
+            const owner = claim?.visitId ? { kind: "VISIT" as const, id: claim.visitId }
+              : claim?.holdId ? { kind: "HOLD" as const, id: claim.holdId } : undefined
+            return api.splitGroup({ groupId: group.id, keepTableIds: keep, idempotencyKey: key, ...(owner ? { owner } : {}) })
+          }).finally(() => {
             setOpen(false)
-          }
+            submittingRef.current = false
+          })
+          if (result) renew()
         }}
       />
     </>

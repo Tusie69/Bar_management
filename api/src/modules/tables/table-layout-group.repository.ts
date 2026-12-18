@@ -108,6 +108,8 @@ export interface AddLayoutGroupMembersInput {
    * của nó vào cụm này, trong cùng giao dịch. Phải lấy TRỌN cụm kia; lấy một phần vẫn bị từ chối.
    */
   absorbGroups?: boolean
+  /** Optional removals from the original cluster, committed together with the additions. */
+  removeTableIds?: number[]
   /** Ngày của sơ đồ đang sửa (ngày Lễ tân đang xem); mặc định hôm nay. Thay đổi chỉ áp dụng cho ngày đó. */
   businessDate?: string
   /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
@@ -271,6 +273,7 @@ async function lockLayoutTables(
   actor: AuthenticatedActor,
   tableIds: number[],
   spareOverrideConfirmed: boolean | undefined,
+  removals: readonly number[] = [],
 ): Promise<GroupTableRow[]> {
   const placeholders = tableIds.map(() => '?').join(',')
   const [tables] = await connection.execute<GroupTableRow[]>(
@@ -292,7 +295,7 @@ async function lockLayoutTables(
   // A spare table may join a cluster (anh Luân, 10/11/2026), but never silently:
   // the operator has to see the warning and confirm it, and the confirmation is
   // checked here rather than trusted from the browser.
-  const spareTables = tables.filter((table) => Boolean(table.is_spare))
+  const spareTables = tables.filter((table) => Boolean(table.is_spare) && !removals.includes(Number(table.id)))
   if (spareTables.length && !spareOverrideConfirmed) {
     throw new AppError(
       409,
@@ -933,9 +936,16 @@ export async function addLayoutGroupMembers(
     if (!additions.length) {
       throw new AppError(409, 'TABLE_ASSIGNMENT_UNCHANGED', 'Các bàn đã chọn đều đã thuộc cụm này.')
     }
+    const removals = [...new Set(input.removeTableIds ?? [])]
+    if (removals.some((id) => !existingIds.includes(id))) {
+      throw new AppError(409, 'TABLE_NOT_IN_GROUP', 'Bàn đã chọn không thuộc cụm này.')
+    }
+    if (removals.length && existingIds.length + additions.length - removals.length < 2) {
+      throw new AppError(400, 'INVALID_TABLE_CODES', 'Cần chọn ít nhất hai bàn để ghép cụm.')
+    }
 
     const combined = [...new Set([...existingIds, ...additions])].sort((left, right) => left - right)
-    const tables = await lockLayoutTables(connection, actor, combined, input.spareOverrideConfirmed)
+    const tables = await lockLayoutTables(connection, actor, combined, input.spareOverrideConfirmed, removals)
     assertZonePolicy(tables)
     await assertAdjacency(connection, actor, combined)
     const absorbedGroups = input.absorbGroups
@@ -986,6 +996,22 @@ export async function addLayoutGroupMembers(
         }])],
     )
 
+    if (removals.length) {
+      // The id may be the new day copy. Both mutations share the same transaction,
+      // including their logs, so a refused removal also rolls back absorption.
+      const removed = await removeLayoutGroupMembers(actor, {
+        groupId, version: view.version, tableIds: removals, businessDate: day, ...(input.now ? { now: input.now } : {}),
+      }, connection)
+      if (!removed.group) throw new AppError(409, 'TABLE_GROUP_ALREADY_DISSOLVED', 'Cụm bàn đã được tách trước đó.')
+      if (ownsTransaction) await connection.commit()
+      return {
+        operationId: removed.operationId,
+        changeSeq: removed.changeSeq,
+        summary: `Đã cập nhật cụm ${removed.group.displayCode} gồm ${removed.group.tableCodes.join(' + ')} (${removed.group.totalCapacity} chỗ).`,
+        undoable: false,
+        group: removed.group,
+      }
+    }
     if (ownsTransaction) await connection.commit()
     return {
       operationId: logged.insertId,

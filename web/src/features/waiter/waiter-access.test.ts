@@ -390,7 +390,7 @@ describe("đổi / ghép / tách bàn", () => {
     }
     const ok = waiterRearrangePlan({ ...base, selectedTableIds: [11] })
     expect(isSplitRequest(ok.request)).toBe(true)
-    expect(ok.request).toEqual({ groupId: 7, keepTableIds: [11] })
+    expect(ok.request).toEqual({ groupId: 7, keepTableIds: [11], owner: { kind: "VISIT", id: 9001 } })
 
     expect(waiterRearrangePlan({ ...base, selectedTableIds: [11, 12] }).request).toBeNull()
     expect(waiterRearrangePlan({ ...base, selectedTableIds: [] }).request).toBeNull()

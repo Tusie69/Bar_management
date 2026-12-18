@@ -452,8 +452,8 @@ export async function seatWaitlistEntry(
       [actor.organizationId, actor.venueId, input.entryId],
     )
     const [reservations] = linked[0]?.reservation_id
-      ? await connection.execute<(RowDataPacket & { id: number; status: string; party_size: number; business_date: Date | string; version: number })[]>(
-        'SELECT id, status, party_size, business_date, version FROM reservations WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE',
+      ? await connection.execute<(RowDataPacket & { id: number; status: string; party_size: number; business_date: Date | string; version: number; session_no: number })[]>(
+        'SELECT id, status, party_size, business_date, version, session_no FROM reservations WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE',
         [actor.organizationId, actor.venueId, linked[0].reservation_id],
       )
       : [[]]
@@ -594,9 +594,10 @@ export async function seatWaitlistEntry(
     for (const tableId of tableIds) {
       const [allocation] = await connection.execute<ResultSetHeader>(
         `INSERT INTO table_allocations
-          (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date, created_by_user_id)
-         VALUES (?, ?, ?, 'HOLD', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
-        [actor.organizationId, actor.venueId, tableId, hold.insertId, group?.id ?? null, businessDate, actor.userId],
+          (organization_id, venue_id, table_id, kind, hold_id, group_id, starts_at, business_date, session_no, created_by_user_id)
+         VALUES (?, ?, ?, 'HOLD', ?, ?, UTC_TIMESTAMP(3), ?, ?, ?)`,
+        [actor.organizationId, actor.venueId, tableId, hold.insertId, group?.id ?? null, businessDate,
+          linkedReservation ? Number(linkedReservation.session_no) : 1, actor.userId],
       )
       allocationIds.push(allocation.insertId)
     }

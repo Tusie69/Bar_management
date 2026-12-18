@@ -592,13 +592,12 @@ export function mapFloorProjection(payload: BackendFloorProjection, catalog: Cat
     if (seenTableIds.has(rawTable.tableId)) contractError("DUPLICATE_TABLE", `Projection lặp bàn #${rawTable.tableId}.`)
     seenTableIds.add(rawTable.tableId)
     const table = detachInconsistentGroup(rawTable, groupsById)
-    const group = table.groupId === null ? undefined : groupsById.get(table.groupId)
     return {
       tableId: table.tableId,
       state: projectionState(table),
       ...(table.seatedTurnCount === undefined ? {} : { seatedTurnCount: table.seatedTurnCount }),
       ...(table.claimOwner === undefined ? {} : { claimOwner: table.claimOwner }),
-      claim: projectionClaim(table, group),
+      claim: projectionClaim(table, table.claim?.groupId == null ? undefined : groupsById.get(table.claim.groupId)),
       ...(table.sessions === undefined ? {} : { sessions: projectionSessions(table, groupsById) ?? [] }),
       staleFromPreviousDay: Boolean(table.staleFromPreviousDay),
       ...(table.waiterPhase === undefined ? {} : { waiterPhase: table.waiterPhase }),
@@ -647,7 +646,7 @@ export function mapFloorProjection(payload: BackendFloorProjection, catalog: Cat
                     ? Math.max(0, Math.floor((serverNow.getTime() - group.claim.reservedExpectedAt.getTime()) / 60_000))
                     : 0,
                 },
-                group,
+                claim?.groupId == null ? undefined : groupsById.get(claim.groupId),
               ),
             }),
       }

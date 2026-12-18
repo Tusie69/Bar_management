@@ -84,7 +84,7 @@ import { api } from "@/services"
 import { useCan, useSession } from "@/state/session"
 import { useUi } from "@/state/ui"
 import { LayoutActions } from "./layout-merge-controls"
-import { clusterMembersForDisplay, layoutMembers } from "./layout-merge"
+import { clusterMembersForDisplay, groupForClaim, layoutMembers } from "./layout-merge"
 import { SpareButton } from "./spare-button"
 import { GuestCountDialog } from "./floor-dialogs"
 import { claimCallTarget } from "@/domain/call-target"
@@ -130,7 +130,7 @@ export function TableDetail({ tableId, model, onBack }: { tableId: number; model
   const memberIds = clusterMembersForDisplay(model, tableId, claim?.tableIds)
   const isGroup = memberIds.length > 1
   const memberTables = memberIds.map((id) => model.byId.get(id)).filter((x): x is TableView => !!x)
-  const group = model.floor?.groups.find((g) => g.tableIds.includes(tableId))
+  const group = groupForClaim(model, tableId, claim)
   const groupName = isGroup ? groupDisplayName(memberTables, group) : ""
   const title = isGroup ? `Bàn ${groupName}` : t.kind === "BAR_SEAT" ? `Ghế Bar ${t.seqNo}` : `Bàn ${tableLabel(t.code)}`
   const totalCapacity = memberTables.reduce((sum, m) => sum + m.capacity, 0)

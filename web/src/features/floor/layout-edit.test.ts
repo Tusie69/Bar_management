@@ -8,12 +8,18 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock("@/services", () => ({ api, clock: { now: () => new Date("2026-12-13T12:00:00Z") } }))
 
+import { visibleFloorGroups } from "./visible-floor-groups"
 import { useUi } from "@/state/ui"
 import {
+  clusterMembersForDisplay,
   editableLayoutGroup,
+  layoutMembers,
   layoutEditLabel,
   layoutEditPlan,
   startLayoutMerge,
+  splitTargetKey,
+  consumeStaleSplit,
+  groupForClaim,
   toggleLayoutSelection,
 } from "./layout-merge"
 import { saveLayoutEdit } from "./layout-merge-run"
@@ -42,6 +48,33 @@ beforeEach(() => {
 })
 
 describe("13/12/2026 — Sửa cụm: bỏ riêng bàn khỏi cụm trên sơ đồ", () => {
+  it("bàn giữ lại không hiện thành viên hoặc nút tách của phiên khác", () => {
+    const m = model(1)
+    expect(groupForClaim(m, 1, m.states.get(1)!.claim!)).toBeUndefined()
+    expect(clusterMembersForDisplay(m, 1, [1])).toEqual([1])
+  })
+
+  it("chỉ thay khung mặt bằng khi nhóm khách đang hiển thị bao trọn cụm", () => {
+    const m = model(1)
+    const expanded = { id: 99, symbolNo: 9, tableIds: [1, 2, 3, 4] }
+    const groups = [group, expanded]
+    expect(visibleFloorGroups(groups, m.states)).toEqual([group])
+    for (const id of expanded.tableIds) {
+      m.states.get(id)!.claim = { ...m.states.get(1)!.claim!, groupId: expanded.id, tableIds: expanded.tableIds }
+    }
+    expect(visibleFloorGroups(groups, m.states)).toEqual([expanded])
+    m.states.get(2)!.claim = null
+    m.states.get(3)!.claim = null
+    expect(visibleFloorGroups([group, { ...expanded, tableIds: [1, 4] }], m.states)).toHaveLength(2)
+  })
+
+  it("thao tác mặt bằng bỏ qua nhóm CLAIM của phiên khác", () => {
+    const m = model()
+    m.floor!.groups = [{ id: 99, symbolNo: 9, tableIds: [1, 2] }]
+    expect(layoutMembers(m, 1)).toEqual([1])
+    expect(groupForClaim(m, 1, null)).toBeUndefined()
+  })
+
   it("chỉ cụm trống có phiên bản mới sửa được", () => {
     expect(editableLayoutGroup(model(), 2)?.id).toBe(7)
     expect(editableLayoutGroup(model(), 4)).toBeUndefined()
@@ -81,21 +114,61 @@ describe("13/12/2026 — Sửa cụm: bỏ riêng bàn khỏi cụm trên sơ đ
     expect(label([1, 2, 3, 4])).toBe("Ghép 4 bàn")
   })
 
-  it("lưu: chỉ bỏ thì gọi bỏ bàn; bỏ và thêm thì bỏ rồi thêm ở phiên bản kế tiếp", async () => {
+  it("lưu: chỉ bỏ thì gọi bỏ bàn; bỏ và thêm thì cập nhật nguyên tử", async () => {
     await saveLayoutEdit(model(), group, [1, 2])
     expect(api.removeTableGroupMembers).toHaveBeenCalledWith({ groupId: 7, version: 3, tableIds: [3] })
     expect(api.addTableGroupMembers).not.toHaveBeenCalled()
 
     vi.clearAllMocks()
     await saveLayoutEdit(model(), group, [1, 2, 4])
-    expect(api.removeTableGroupMembers).toHaveBeenCalledWith({ groupId: 7, version: 3, tableIds: [3] })
-    expect(api.addTableGroupMembers).toHaveBeenCalledWith({ groupId: 7, version: 4, tableIds: [4] })
+    expect(api.removeTableGroupMembers).not.toHaveBeenCalled()
+    expect(api.addTableGroupMembers).toHaveBeenCalledWith({ groupId: 7, version: 3, tableIds: [4], removeTableIds: [3] })
   })
 
-  it("lưu: phần giữ lại dưới hai bàn thì cụm giải tán, bàn thêm vào tạo cụm mới cùng bàn giữ lại", async () => {
+  it("lưu: giữ một bàn và thêm bàn mới vẫn cập nhật nguyên tử", async () => {
     await saveLayoutEdit(model(), group, [1, 4])
-    expect(api.removeTableGroupMembers).toHaveBeenCalledWith({ groupId: 7, version: 3, tableIds: [2, 3] })
-    expect(api.createTableGroup).toHaveBeenCalledWith({ tableIds: [1, 4] })
-    expect(api.addTableGroupMembers).not.toHaveBeenCalled()
+    expect(api.removeTableGroupMembers).not.toHaveBeenCalled()
+    expect(api.createTableGroup).not.toHaveBeenCalled()
+    expect(api.addTableGroupMembers).toHaveBeenCalledWith({ groupId: 7, version: 3, tableIds: [4], removeTableIds: [2, 3] })
+  })
+
+  it("cập nhật và gộp cụm khác bằng một yêu cầu nguyên tử", async () => {
+    const m = model()
+    m.floor!.groups.push({ ...group, id: 8, tableIds: [4, 5] })
+    await saveLayoutEdit(m, group, [2, 4, 5])
+    expect(api.addTableGroupMembers).toHaveBeenCalledWith({
+      groupId: 7, version: 3, tableIds: [4, 5], absorbGroups: true, removeTableIds: [1, 3],
+    })
+    expect(api.removeTableGroupMembers).not.toHaveBeenCalled()
+    expect(api.createTableGroup).not.toHaveBeenCalled()
+  })
+
+  it("bản chép cùng ký hiệu không làm hộp tách hết hạn", () => {
+    expect(splitTargetKey({ ...group, id: 33 }, null)).toBe(splitTargetKey(group, null))
+  })
+
+  it("thay đổi từ máy khác chỉ báo một lần", () => {
+    const target = { current: splitTargetKey(group, null) }
+    const changed = splitTargetKey({ ...group, version: 4 }, null)
+    expect(consumeStaleSplit(target, changed, false)).toBe(true)
+    expect(consumeStaleSplit(target, changed, false)).toBe(false)
+  })
+
+  it.each(["success", "error"])("không báo thêm khi tự tách - %s", (result) => {
+    const target = { current: splitTargetKey(group, null) }
+    expect(consumeStaleSplit(target, result === "success" ? null : "updated", true)).toBe(false)
+    expect(target.current).toBeNull()
+  })
+
+  it("hộp tách dùng mã nhóm của phiên đang mở, và phát hiện nhóm đã mất qua SSE", () => {
+    const m = model()
+    const claim = { groupId: 8, visitId: 25, tableIds: [1, 2, 3, 4] } as never
+    m.floor!.groups.push({ ...group, id: 8, tableIds: [1, 2, 3, 4] })
+    const current = groupForClaim(m, 1, claim)
+    expect(current?.id).toBe(8)
+    const key = splitTargetKey(current, claim)
+    m.floor!.groups = [group]
+    expect(groupForClaim(m, 1, claim)).toBeUndefined()
+    expect(splitTargetKey(groupForClaim(m, 1, claim), claim)).not.toBe(key)
   })
 })
