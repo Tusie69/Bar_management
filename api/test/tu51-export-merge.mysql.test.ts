@@ -194,7 +194,7 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
   })
 
   /** Feedback 04/12/2026: khách walk-in đang ngồi mà không có booking vẫn phải có dòng. */
-  it('khách walk-in không có booking vẫn có dòng, và không vào tổng bàn đặt', async () => {
+  it('khách walk-in không có booking vẫn có dòng, và được tính vào Tổng bàn/ Tổng khách', async () => {
     await createLayoutGroup(deviceActor, { tableIds: [b3, b4], businessDate })
     await createWalkIn(deviceActor, {
       guestName: 'Khach vang lai',
@@ -207,7 +207,8 @@ mysqlDescribe('TU-51 trạng thái ghép bàn trong text xuất', () => {
     expect(tableLabels(text)).toEqual(['B3+B4'])
     expect(text).toContain('Khach vang lai 5p')
     expect(text).toContain('(walk-in)')
-    expect(text).toContain('Tổng bàn đặt/ Tổng khách đặt: 0/0')
+    // Yêu cầu 17/12/2026: Tổng bàn/ Tổng khách gộp booking và Walk-in toàn ca — một tốp Walk-in 5 khách.
+    expect(text).toContain('Tổng bàn/ Tổng khách: 1/5')
   })
 
   it('kéo bàn trống thả lên khách (cụm CLAIM) in một dòng như sơ đồ; tách ra thì về dòng riêng', async () => {
