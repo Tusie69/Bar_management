@@ -1,4 +1,5 @@
 // Hình học venue 1 chụp ngày 12/12/2026 TRƯỚC khi tách sơ đồ theo cơ sở. Không sửa tay.
+// 17/12/2026 (Hưng chốt): cập nhật Khu B (cột B3/B4 +18, cột B21–B12 +10) và Khu C (ô 58 x 40, giãn sang trái, nhãn nhích lên).
 export const venue1Geometry = {
   "FLOOR_W": 374,
   "FLOOR_H": 732,
@@ -163,7 +164,7 @@ export const venue1Geometry = {
     {
       "code": "B3",
       "zone": "B",
-      "x": 163,
+      "x": 181,
       "y": 144,
       "w": 55,
       "h": 41,
@@ -174,7 +175,7 @@ export const venue1Geometry = {
     {
       "code": "B4",
       "zone": "B",
-      "x": 163,
+      "x": 181,
       "y": 200,
       "w": 55,
       "h": 41,
@@ -185,7 +186,7 @@ export const venue1Geometry = {
     {
       "code": "B21",
       "zone": "B",
-      "x": 257,
+      "x": 267,
       "y": 127,
       "w": 55,
       "h": 41,
@@ -196,7 +197,7 @@ export const venue1Geometry = {
     {
       "code": "B22",
       "zone": "B",
-      "x": 257,
+      "x": 267,
       "y": 174,
       "w": 55,
       "h": 41,
@@ -207,7 +208,7 @@ export const venue1Geometry = {
     {
       "code": "B11",
       "zone": "B",
-      "x": 257,
+      "x": 267,
       "y": 223,
       "w": 55,
       "h": 41,
@@ -218,7 +219,7 @@ export const venue1Geometry = {
     {
       "code": "B12",
       "zone": "B",
-      "x": 257,
+      "x": 267,
       "y": 270,
       "w": 55,
       "h": 41,
@@ -229,10 +230,10 @@ export const venue1Geometry = {
     {
       "code": "C4",
       "zone": "C",
-      "x": 168,
-      "y": 27,
-      "w": 48,
-      "h": 38,
+      "x": 131,
+      "y": 28,
+      "w": 58,
+      "h": 40,
       "capacity": 4,
       "isSpare": false,
       "seating": "none"
@@ -240,10 +241,10 @@ export const venue1Geometry = {
     {
       "code": "C5",
       "zone": "C",
-      "x": 168,
-      "y": 71,
-      "w": 48,
-      "h": 38,
+      "x": 131,
+      "y": 74,
+      "w": 58,
+      "h": 40,
       "capacity": 4,
       "isSpare": false,
       "seating": "none"
@@ -251,10 +252,10 @@ export const venue1Geometry = {
     {
       "code": "C1",
       "zone": "C",
-      "x": 220,
-      "y": 27,
-      "w": 48,
-      "h": 38,
+      "x": 201,
+      "y": 28,
+      "w": 58,
+      "h": 40,
       "capacity": 4,
       "isSpare": false,
       "seating": "none"
@@ -262,10 +263,10 @@ export const venue1Geometry = {
     {
       "code": "C2",
       "zone": "C",
-      "x": 272,
-      "y": 27,
-      "w": 48,
-      "h": 38,
+      "x": 271,
+      "y": 28,
+      "w": 58,
+      "h": 40,
       "capacity": 4,
       "isSpare": false,
       "seating": "none"
@@ -384,15 +385,15 @@ export const venue1Geometry = {
       "name": "Khu C",
       "rects": [
         [
-          144,
+          102,
           8,
-          152,
-          82
+          198,
+          86
         ]
       ],
       "label": {
-        "x": 200,
-        "y": 95
+        "x": 178,
+        "y": 80
       },
       "isBookable": true,
       "isWaitingArea": false

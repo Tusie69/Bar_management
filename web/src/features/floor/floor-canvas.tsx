@@ -31,6 +31,8 @@ import type {
 } from "@/domain/models"
 import {
   BAR_SEAT_SIZE,
+  CANCEL_ON_BAR_GUEST_LIST,
+  CANCEL_ZONE_RECT,
   FIXTURES,
   FLOOR_H,
   BAR_GUEST_LIST_FILL,
@@ -101,7 +103,7 @@ import { DROP_VOCAB, type DropPreview, type DropTone } from "./drop-preview"
 import { DOUBLE_TAP_MS, resolveTableTap, type LastTap } from "./table-gestures"
 import { DEFAULT_BAR_GUEST_LIST_BOUNDS, HAS_BAR_GUEST_LIST } from "./bar-guest-rows"
 import { tablesAlongSegment } from "./sweep-select"
-import { CancelTrash } from "./cancel-drop-zone"
+import { CancelTrash, CancelZoneRectOverlay } from "./cancel-drop-zone"
 import { placeTrash, type PlainRect } from "./trash-placement"
 
 export type CanvasMode = "live" | "availability"
@@ -1502,6 +1504,10 @@ export function FloorCanvas(props: FloorCanvasProps) {
           <pattern id="avail-lines" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
             <line x1="0" y1="0" x2="0" y2="7" stroke="var(--floor-grid)" strokeWidth="0.8" />
           </pattern>
+          {/* Design System 17/12/2026: bóng khuếch tán rất nhẹ cho ô bàn và ghế bar. */}
+          <filter id="table-elevation" x="-20%" y="-20%" width="140%" height="150%">
+            <feDropShadow dx="0" dy="1.2" stdDeviation="1.2" floodColor="#2d251a" floodOpacity="0.12" />
+          </filter>
         </defs>
         <g
           transform={`translate(${view.x} ${view.y}) scale(${view.k})`}
@@ -1529,7 +1535,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
                     textAnchor={z.label.anchor ?? "start"}
                     fontSize={LARGE_CELLS ? 9.2 : 8.5}
                     fontWeight={600}
-                    letterSpacing={1.1}
+                    letterSpacing={1.6}
                     fill="var(--text-subtle)"
                     style={{ textTransform: "uppercase" }}
                   >
@@ -1758,6 +1764,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
           // hiện và cao bằng quầy, kể cả khi chưa có khách ("Chưa có khách").
           emptyState={isPhone && !BAR_GUEST_LIST_FILL ? "hidden" : "title-only"}
           dragging={Boolean(dragUi)}
+          dropZone={CANCEL_ON_BAR_GUEST_LIST ? cancelDropState : "off"}
+          dropZoneHint={cancelInfo?.hint ?? null}
           fitToRows={isPhone && !BAR_GUEST_LIST_FILL}
           readOnly={isReadOnly}
           hideGuestNames={hideGuestNames}
@@ -1774,7 +1782,16 @@ export function FloorCanvas(props: FloorCanvasProps) {
         />
       ) : null}
 
-      {cancelDropState !== "off" ? (
+      {cancelDropState !== "off" && CANCEL_ZONE_RECT ? (
+        <CancelZoneRectOverlay
+          state={cancelDropState}
+          hint={cancelInfo?.hint ?? null}
+          zone={CANCEL_ZONE_RECT}
+          view={view}
+          stretchY={planStretchY}
+        />
+      ) : null}
+      {cancelDropState !== "off" && !CANCEL_ON_BAR_GUEST_LIST && !CANCEL_ZONE_RECT ? (
         <CancelTrash
           state={cancelDropState}
           hint={cancelInfo?.hint ?? null}
@@ -2091,8 +2108,9 @@ const Fixtures = memo(function Fixtures({ stretchY = 1 }: { stretchY?: number })
                 d={f.id === "outer-wall" ? outerWallPath(stretchY) : f.d}
                 fill="none"
                 stroke="var(--floor-wall)"
-                strokeWidth={2.4}
+                strokeWidth={2}
                 strokeLinejoin="round"
+                strokeLinecap="round"
               />
             )
           case "entrance":
@@ -2654,6 +2672,7 @@ const LiveGlyph = memo(function LiveGlyph({
           stroke={stroke}
           strokeWidth={strokeWidth}
           strokeDasharray={dashed ? "2.5 2" : undefined}
+          filter={!dim && !dashed ? "url(#table-elevation)" : undefined}
         />
         {otherSession ? (
           // Ghế tròn quá nhỏ để gấp góc: chấm màu phiên khác trên vành, phía trên phải.
@@ -2860,11 +2879,12 @@ const LiveGlyph = memo(function LiveGlyph({
         y={-hh}
         width={t.w}
         height={t.h}
-        rx={4.5}
+        rx={8}
         fill={fill}
         stroke={stroke}
         strokeWidth={strokeWidth}
         strokeDasharray={dashed ? "3.5 2.5" : undefined}
+        filter={!dim && !dashed ? "url(#table-elevation)" : undefined}
       />
       {otherSession && cornerGeo.sessionFold ? (
         <SessionFold
@@ -3483,11 +3503,12 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
         y={-hh}
         width={t.w}
         height={t.h}
-        rx={4.5}
+        rx={8}
         fill={fill}
         stroke={stroke}
         strokeWidth={strokeWidth}
         strokeDasharray={status === "spare" ? "3.5 2.5" : undefined}
+        filter={!dim && status !== "spare" ? "url(#table-elevation)" : undefined}
       />
       <text
         data-cell-label="primary"

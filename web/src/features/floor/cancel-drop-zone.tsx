@@ -1,6 +1,7 @@
 import { Trash2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { PlainRect } from "./trash-placement"
+import { type Rect, stretchPlanY } from "@/domain/venue-layout/types"
 
 /** "idle" = đang kéo, chưa vào thùng; "armed" = thả được; "blocked" = thả không làm gì hoặc bị chặn. */
 export type CancelDropState = "idle" | "armed" | "blocked"
@@ -45,6 +46,60 @@ export function CancelTrash({
     >
       <Trash2 className="size-7" strokeWidth={2.2} aria-hidden />
       <span className="sr-only">{label}</span>
+    </div>
+  )
+}
+
+
+/**
+ * 17/12/2026: khung nét đứt "Thả vào đây để huỷ" — thiết kế chung cho khung khách quầy bar
+ * (21GAM), ô huỷ cố định (MID9) và khối Bếp mở (Blank). Phủ kín khung chứa nó.
+ */
+export function CancelDropBox({ state, hint }: { state: CancelDropState; hint: string | null }) {
+  return (
+    <div
+      data-testid="cancel-drop-zone"
+      role="status"
+      aria-live="polite"
+      className={cn(
+        "absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-2 text-center text-xs font-semibold transition-colors duration-150",
+        state === "armed" && "border-destructive bg-destructive/15 text-destructive",
+        state === "blocked" && "border-border-strong bg-muted/70 text-muted-foreground",
+        state === "idle" && "border-destructive/50 bg-background/40 text-destructive/80",
+      )}
+    >
+      <Trash2 className="size-5" aria-hidden />
+      <span className="leading-tight">{state === "idle" || !hint ? "Thả vào đây để huỷ" : hint}</span>
+    </div>
+  )
+}
+
+/** Ô huỷ cố định theo toạ độ sơ đồ (`VenueLayout.cancelZoneRect`), chỉ hiện lúc đang kéo bàn. */
+export function CancelZoneRectOverlay({
+  state,
+  hint,
+  zone,
+  view,
+  stretchY,
+}: {
+  state: CancelDropState
+  hint: string | null
+  zone: Rect
+  view: { x: number; y: number; k: number }
+  stretchY: number
+}) {
+  return (
+    <div
+      data-cancel-zone={state}
+      className="pointer-events-none absolute z-[2] overflow-hidden rounded-xl bg-background/85"
+      style={{
+        left: `${view.x + zone.x * view.k}px`,
+        top: `${view.y + stretchPlanY(zone.y, stretchY) * view.k}px`,
+        width: `${zone.width * view.k}px`,
+        height: `${zone.height * stretchY * view.k}px`,
+      }}
+    >
+      <CancelDropBox state={state} hint={hint} />
     </div>
   )
 }

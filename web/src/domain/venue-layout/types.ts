@@ -127,6 +127,25 @@ export interface VenueLayout {
   /** Khung danh sách "Khách quầy bar"; null = cơ sở không có danh sách này. */
   barGuestListBounds: Rect | null
   /**
+   * 17/12/2026 (Hưng chốt): kéo bàn thả vào khung "Khách quầy bar" để huỷ / trả bàn (21GAM). Khung
+   * giãn xuống hết vùng quầy lúc đang kéo.
+   */
+  cancelOnBarGuestList?: boolean
+  /**
+   * 17/12/2026 (Hưng chốt): ô thả để huỷ cố định theo toạ độ sơ đồ — MID9: chỗ trống dưới D1 (được đè
+   * lên lối vào); Blank: khối Bếp mở. Cơ sở không có ô này và không dùng khung quầy bar thì dùng thùng rác.
+   */
+  cancelZoneRect?: Rect
+  /**
+   * 17/12/2026: nút ☰ nằm đầu dọc nút bên phải thay vì góc trên trái (MID9, để hàng V4–V7 rộng ra).
+   */
+  menuInDock?: boolean
+  /**
+   * 17/12/2026: Bàn chờ và Tìm khách nằm trong dọc nút bên phải thay vì dưới ☰ ở góc trên trái (góc
+   * trái của MID9 / Blank sát bàn).
+   */
+  receptionToolsInDock?: boolean
+  /**
    * Khung "Khách quầy bar" giữ nguyên chiều cao `barGuestListBounds` trên điện thoại thay vì co theo
    * số khách. MID9 (15/12/2026): khung co lại để trống cả mảng bên phải quầy. Cơ sở 1 giữ cách co.
    */

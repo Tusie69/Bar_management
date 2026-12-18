@@ -1,0 +1,386 @@
+/* 21GAM Reception Design System v1.0 — lớp token (áp dụng 17/12/2026) */
+/*
+ * 21GAM Reception — Warm Modern Hospitality token proposal v1.0
+ * Apply only to the Reception app scope. Keep existing token names so current
+ * Tailwind utilities and STATE_META can continue to resolve them.
+ * This file is a visual layer; it must not contain business logic.
+ */
+
+:root {
+  /* Type */
+  --font-reception: "Be Vietnam Pro", "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-floor-svg: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+  /* Spacing */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* Radius */
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-pill: 9999px;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(51, 43, 31, 0.06), 0 2px 5px rgba(51, 43, 31, 0.035);
+  --shadow-sm: 0 1px 2px rgba(51, 43, 31, 0.055), 0 5px 14px -5px rgba(51, 43, 31, 0.10);
+  --shadow-md: 0 3px 8px rgba(51, 43, 31, 0.07), 0 14px 30px -10px rgba(51, 43, 31, 0.15);
+  --shadow-float: 0 2px 5px rgba(51, 43, 31, 0.07), 0 18px 42px -14px rgba(51, 43, 31, 0.22);
+  --shadow-drawer: 0 -8px 34px -12px rgba(30, 26, 20, 0.18);
+
+  /* Motion */
+  --duration-press: 100ms;
+  --duration-hover: 160ms;
+  --duration-section: 220ms;
+  --duration-dialog: 230ms;
+  --duration-sheet: 300ms;
+  --duration-exit: 180ms;
+  --duration-reduced: 120ms;
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring-default: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-sheet: cubic-bezier(0.2, 0.9, 0.3, 1.02);
+
+  /* Shared type scale */
+  --type-page-title-size: clamp(1.375rem, 1.2rem + 0.5vw, 1.625rem);
+  --type-page-title-lh: 1.23;
+  --type-page-title-weight: 700;
+  --type-section-title-size: 1.125rem;
+  --type-section-title-lh: 1.35;
+  --type-section-title-weight: 600;
+  --type-card-title-size: 0.9375rem;
+  --type-card-title-lh: 1.4;
+  --type-card-title-weight: 600;
+  --type-body-size: 0.875rem;
+  --type-body-lh: 1.5;
+  --type-supporting-size: 0.8125rem;
+  --type-supporting-lh: 1.45;
+  --type-caption-size: 0.75rem;
+  --type-caption-lh: 1.4;
+
+  /* Focus / layering */
+  --ring-width: 3px;
+  --ring-offset: 2px;
+  --z-base: 0;
+  --z-sticky: 20;
+  --z-overlay: 40;
+  --z-drawer: 50;
+  --z-modal: 50;
+  --z-popover: 60;
+  --z-tooltip: 70;
+  --z-toast: 80;
+}
+
+/* LIGHT — warm cream, clean surfaces, blue actions. */
+[data-gm] {
+  color-scheme: light;
+  --background: #F4F0E7;
+  --surface-1: #FFFCF6;
+  --surface-2: #F4EFE5;
+  --surface-3: #ECE5D9;
+  --floor: #F8F4EC;
+  --floor-grid: #E6DED1;
+  --floor-zone: #F1EBE1;
+  --floor-wall: #81796D;
+  --floor-fixture: #EAE3D8;
+
+  --foreground: #24231F;
+  --text-muted: #625F58;
+  --text-subtle: #777168;
+  --tx-1: #37342F;
+  --tx-strong: #24231F;
+  --tx-head: #302D28;
+  --tx-2: #625F58;
+  --tx-3: #777168;
+
+  --border: #E2D9CB;
+  --border-strong: #CFC4B4;
+  --border-subtle: color-mix(in srgb, var(--border) 68%, transparent);
+  --table-line: #A9A092;
+  --input: #CFC4B4;
+  --ring: #2468C9;
+
+  --card: var(--surface-1);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface-1);
+  --popover-foreground: var(--foreground);
+  --muted: var(--surface-2);
+  --muted-foreground: var(--text-muted);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--surface-3);
+  --accent-foreground: var(--foreground);
+
+  --primary: #2468C9;
+  --primary-foreground: #FFFFFF;
+  --primary-ink: #1E56A6;
+  --primary-tint: rgba(36, 104, 201, 0.10);
+  --primary-hover: #1F5DB7;
+  --primary-active: #194F9D;
+  --destructive: #C84444;
+  --destructive-foreground: #FFFFFF;
+  --destructive-badge-bg: var(--destructive);
+  --destructive-tint: rgba(200, 68, 68, 0.11);
+
+  /* Semantic table states — names consumed by STATE_META. */
+  --st-free: #CFC8BC;
+  --st-free-tint: #FFFEFA;
+  --st-reserved: #4B91D8;
+  --st-reserved-tint: #E4F0FD;
+  --st-reserved-ink: #174A82;
+  --st-upcoming: #D5A32D;
+  --st-upcoming-tint: #FFF2CC;
+  --st-upcoming-ink: #74500A;
+  --st-late: #D94D4D;
+  --st-late-tint: #FCE5E2;
+  --st-late-ink: #8E2828;
+  --st-noshow: #D94D4D;
+  --st-noshow-tint: #FCE5E2;
+  --st-noshow-ink: #8E2828;
+  --st-seated: #64A66E;
+  --st-seated-fill: #DDF0DE;
+  --st-seated-tint: #E2F2E2;
+  --st-seated-ink: #285D32;
+  --on-seated: #244B2B;
+  --st-oos: #A5A198;
+  --st-late-confirmed-pattern: repeating-linear-gradient(135deg, transparent 0 5px, rgba(142, 40, 40, 0.05) 5px 7px);
+
+  /* Floor chrome / glass */
+  --glass: rgba(255, 252, 246, 0.82);
+  --glass-chrome: rgba(248, 244, 236, 0.88);
+  --scrim: rgba(36, 31, 24, 0.38);
+  --drop-swap: #B96A2E;
+  --drop-merge: #7657B5;
+  --drop-swap-fg: #FFFFFF;
+  --drop-merge-fg: #FFFFFF;
+  --brand: #92764D;
+
+  --shadow-xs: 0 1px 2px rgba(51, 43, 31, 0.06), 0 2px 5px rgba(51, 43, 31, 0.035);
+  --shadow-sm: 0 1px 2px rgba(51, 43, 31, 0.055), 0 5px 14px -5px rgba(51, 43, 31, 0.10);
+  --shadow-soft: 0 2px 7px rgba(51, 43, 31, 0.055), 0 10px 24px -10px rgba(51, 43, 31, 0.13);
+  --shadow-float: 0 2px 5px rgba(51, 43, 31, 0.07), 0 18px 42px -14px rgba(51, 43, 31, 0.22);
+  --shadow-drawer: 0 -8px 34px -12px rgba(30, 26, 20, 0.18);
+
+  --font-ui: var(--font-reception);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  background: var(--background);
+  color: var(--tx-1);
+}
+
+/* DARK — low-glare service mode. Preserve the same semantic hues. */
+.dark [data-gm] {
+  color-scheme: dark;
+  --background: #1B1D20;
+  --surface-1: #282C32;
+  --surface-2: #30353C;
+  --surface-3: #383E46;
+  --floor: #202328;
+  --floor-grid: #343940;
+  --floor-zone: #262B31;
+  --floor-wall: #858B91;
+  --floor-fixture: #2B3036;
+
+  --foreground: #F5F2EB;
+  --text-muted: #C9C7C0;
+  --text-subtle: #AAA79F;
+  --tx-1: #E8E5DE;
+  --tx-strong: #F5F2EB;
+  --tx-head: #EEEAE2;
+  --tx-2: #C9C7C0;
+  --tx-3: #AAA79F;
+
+  --border: #454A51;
+  --border-strong: #5B626B;
+  --border-subtle: color-mix(in srgb, var(--border) 72%, transparent);
+  --table-line: #777F88;
+  --input: #5B626B;
+  --ring: #76A9F4;
+
+  --card: var(--surface-1);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface-1);
+  --popover-foreground: var(--foreground);
+  --muted: var(--surface-2);
+  --muted-foreground: var(--text-muted);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--surface-3);
+  --accent-foreground: var(--foreground);
+
+  --primary: #4B86E8;
+  --primary-foreground: #FFFFFF;
+  --primary-ink: #B7D5FF;
+  --primary-tint: rgba(75, 134, 232, 0.18);
+  --primary-hover: #5B92EC;
+  --primary-active: #6A9DEE;
+  --destructive: #EF7777;
+  --destructive-foreground: #241819;
+  --destructive-badge-bg: rgba(239, 119, 119, 0.82);
+  --destructive-tint: rgba(239, 119, 119, 0.16);
+
+  --st-free: #747B84;
+  --st-free-tint: #292D32;
+  --st-reserved: #75B3F0;
+  --st-reserved-tint: #243C55;
+  --st-reserved-ink: #D5EAFE;
+  --st-upcoming: #E3BD5F;
+  --st-upcoming-tint: #4A3D20;
+  --st-upcoming-ink: #FFF0C2;
+  --st-late: #EF7777;
+  --st-late-tint: #512D2E;
+  --st-late-ink: #FFD7D4;
+  --st-noshow: #EF7777;
+  --st-noshow-tint: #512D2E;
+  --st-noshow-ink: #FFD7D4;
+  --st-seated: #79C58B;
+  --st-seated-fill: #294637;
+  --st-seated-tint: #294637;
+  --st-seated-ink: #D6F4DC;
+  --on-seated: #1B3323;
+  --st-oos: #727982;
+  --st-late-confirmed-pattern: repeating-linear-gradient(135deg, transparent 0 5px, rgba(255, 215, 212, 0.07) 5px 7px);
+
+  --glass: rgba(40, 44, 50, 0.78);
+  --glass-chrome: rgba(32, 35, 40, 0.88);
+  --scrim: rgba(0, 0, 0, 0.58);
+  --drop-swap: #E5A15F;
+  --drop-merge: #B29AE8;
+  --drop-swap-fg: #291D12;
+  --drop-merge-fg: #21172F;
+  --brand: #D1B68A;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.045) inset, 0 5px 14px -5px rgba(0, 0, 0, 0.44);
+  --shadow-soft: 0 1px 0 rgba(255, 255, 255, 0.045) inset, 0 9px 24px -9px rgba(0, 0, 0, 0.54);
+  --shadow-float: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 20px 44px -14px rgba(0, 0, 0, 0.68);
+  --shadow-drawer: 0 -8px 36px -10px rgba(0, 0, 0, 0.58);
+}
+
+/* Preserve clarity for users who reduce transparency. */
+@media (prefers-reduced-transparency: reduce) {
+  [data-gm] {
+    --glass: var(--surface-1);
+    --glass-chrome: var(--background);
+  }
+  .dark [data-gm] {
+    --glass: var(--surface-1);
+    --glass-chrome: var(--background);
+  }
+  [data-gm] .gm-glass-chrome {
+    backdrop-filter: none !important;
+  }
+}
+
+/* Higher-contrast preference: stronger separators/focus without recoloring state semantics. */
+@media (prefers-contrast: more) {
+  [data-gm] {
+    --border: #9B9387;
+    --border-strong: #746B5F;
+  }
+  .dark [data-gm] {
+    --border: #707985;
+    --border-strong: #9BA4AF;
+  }
+}
+
+/* Shared component styles — opt-in class names, no selector-wide behavior changes. */
+[data-gm] .gm-glass-chrome {
+  background: var(--glass);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  -webkit-backdrop-filter: blur(14px) saturate(1.08);
+  backdrop-filter: blur(14px) saturate(1.08);
+}
+
+[data-gm] .gm-drag-target-active {
+  stroke: var(--primary);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 5px var(--primary-tint));
+}
+
+[data-gm] .gm-press {
+  transition:
+    transform var(--duration-press) var(--ease-press),
+    background-color var(--duration-hover) var(--ease-spring-default),
+    border-color var(--duration-hover) var(--ease-spring-default),
+    box-shadow var(--duration-hover) var(--ease-spring-default),
+    color var(--duration-hover) var(--ease-spring-default);
+}
+[data-gm] .gm-press:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.97);
+}
+[data-gm] :focus-visible {
+  outline: var(--ring-width) solid var(--ring);
+  outline-offset: var(--ring-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-gm] .gm-press {
+    transition-duration: 0.01ms;
+  }
+  [data-gm] .gm-press:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Điều chỉnh khi áp vào code thật (17/12/2026):
+   - Giao diện tối: --on-seated của Design System (#1B3323) đặt trên nền --st-seated-fill tối (#294637)
+     gần như không đọc được → dùng màu chữ ink của trạng thái Đã tới.
+   - Ô bàn trống dùng --surface-1 (không dùng --st-free-tint) nên giữ nguyên quy ước đó. */
+.dark [data-gm] {
+  --on-seated: #D6F4DC;
+}
+
+/* 17/12/2026 — nhãn "+1" / "−1" bay ra khi bấm + / − đếm khách (gắn vào body, toạ độ fixed). */
+@keyframes gm-count-fly-up {
+  0% { opacity: 1; transform: translate(0, -50%); }
+  100% { opacity: 0; transform: translate(0, -260%); }
+}
+@keyframes gm-count-fly-down {
+  0% { opacity: 1; transform: translate(0, -50%); }
+  100% { opacity: 0; transform: translate(0, 160%); }
+}
+.gm-count-fly {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font: 800 15px/1.15 "Be Vietnam Pro", system-ui, sans-serif;
+  color: #fff;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px -6px rgb(0 0 0 / 0.35);
+}
+.gm-count-fly-plus { background: #3f8a4f; animation: gm-count-fly-up 825ms cubic-bezier(0.25, 0.6, 0.35, 1) forwards; }
+.gm-count-fly-minus { background: #c4473f; animation: gm-count-fly-down 825ms cubic-bezier(0.25, 0.6, 0.35, 1) forwards; }
+
+/* 17/12/2026 — bảng đếm khách mọc ra từ nút hình người (mở) và thu vào dưới nút (đóng). */
+@keyframes gm-count-pop-in {
+  0% { opacity: 0; transform: translate(14px, -50%) scale(0.2); }
+  60% { opacity: 1; }
+  100% { opacity: 1; transform: translate(0, -50%) scale(1); }
+}
+@keyframes gm-count-pop-out {
+  0% { opacity: 1; transform: translate(0, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(18px, -50%) scale(0.15); }
+}
+[data-gm] .gm-count-pop {
+  z-index: 30;
+  transform: translate(0, -50%);
+  transform-origin: right center;
+}
+[data-gm] .gm-count-pop[data-pop="open"] { animation: gm-count-pop-in 240ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both; }
+[data-gm] .gm-count-pop[data-pop="closing"] { animation: gm-count-pop-out 200ms ease-in both; }
+@media (prefers-reduced-motion: reduce) {
+  [data-gm] .gm-count-pop[data-pop] { animation-duration: 1ms; }
+}

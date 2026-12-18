@@ -28,9 +28,10 @@ const GAP = 4
 const STEP_Y = H + GAP
 
 /** Hàng V: 4 ô 50 từ mép 72 (sau chip đếm khách), khe 6. */
-const V_W = 50
+// 17/12/2026: ☰ sang cạnh ⓘ, Đếm khách vào dock → hàng V bắt đầu sát tường trái, ô rộng 70 (☰ nằm trong dock phải).
+const V_W = 70
 const V_GAP = 6
-const V_X0 = 72 + V_W / 2
+const V_X0 = 14 + V_W / 2
 const V_ROW_Y = 37
 
 /** Cột trái, cách tường trái 12. */
@@ -38,11 +39,12 @@ const LEFT = 14
 const LEFT_W = 108
 const LEFT_X = LEFT + LEFT_W / 2
 /** Khe bên phải cột trái cho nhãn nhóm (rộng ~29 + viền cụm + khe hở). */
-const LABEL_GUTTER = 46
+// 17/12/2026: dọc ghế bar dời trái 16 (≈2,5 mm) và hẹp lại 12 để bên phải dải ghế có chỗ cho nhãn nhóm G0x.
+const LABEL_GUTTER = 30
 
 /** Cột phải từ 168. Còn ngang cột nút nổi (tới y ~200) thì dừng ở 310. */
 const RIGHT_L = LEFT + LEFT_W + LABEL_GUTTER // 168
-const RIGHT_R = 310
+const RIGHT_R = 282
 
 const cell = (code: string, zone: string, x: number, y: number, w: number, extra: Partial<GridTable> = {}): GridTable => ({
   code,
@@ -54,7 +56,8 @@ const cell = (code: string, zone: string, x: number, y: number, w: number, extra
   ...extra,
 })
 
-const V3_Y = 127
+// 17/12/2026 (Hưng): dọc khu V + khu D dời lên ~5 mm để ô thả huỷ dưới D1 rộng hơn.
+const V3_Y = 99
 const D6_Y = V3_Y + 3 * STEP_Y + 16 // 293
 
 
@@ -67,25 +70,23 @@ const COUNTER_W = 6
 const SEAT_L = RIGHT_L + COUNTER_W + 4 // 178
 const SEAT_W = RIGHT_R - SEAT_L // 132
 /** Khe 6 giữa các dải ghế (15/12/2026: khe 3 trông dính liền, khó phân biệt ghế). */
-const SEAT_H = 30
+// 17/12/2026: ghế bar không cần đúng diện tích thật; bỏ ô huỷ cũ → dải ghế cao 44 như ô bàn.
+const SEAT_H = 41
 const SEAT_GAP = 6
 const SEAT_STEP = SEAT_H + SEAT_GAP
 /** Nhãn nhóm của ghế trên cùng nằm ngang giữa dải (y ~258), dưới nút − (~255). */
-const SEAT_TOP = 250
+// 17/12/2026: dải ghế 41 (44 → 38 → 41, Hưng 17/12 dày thêm ~0,5 mm), cách hàng V ~4 mm và cách khu E xa hơn.
+const B10_TOP_MOCK = 84
+const SEAT_TOP = B10_TOP_MOCK + SEAT_H + SEAT_GAP
 /**
  * B10 (vị trí số 10, bàn 10 người) là đầu quầy: thẳng hàng với dải ghế, ngay trên Bar9, cao hơn dải
  * ghế một chút. Dải quầy chạy suốt từ B10 xuống Bar1 (15/12/2026: B10 to và lệch khỏi dải ghế
  * trông lạc).
  */
-const B10_H = 56
+const B10_H = SEAT_H
 const B10_TOP = SEAT_TOP - SEAT_GAP - B10_H
 const BAR = { id: "bar", label: "QUẦY BAR", x: RIGHT_L, y: B10_TOP, w: COUNTER_W, h: SEAT_TOP + 9 * SEAT_STEP - SEAT_GAP - B10_TOP }
 
-/**
- * 17/12/2026: bỏ ô "KÉO VÀO ĐỂ HUỶ" cố định ở góc trên phải (15/12/2026) — kéo để huỷ giờ thả vào
- * thùng rác hiện lúc kéo, chung cho cả ba cơ sở. Nút danh sách chờ giữ nguyên chỗ cũ (dưới ô huỷ cũ).
- */
-const OLD_CANCEL_BOTTOM = V3_Y - H / 2 + 42
 
 const E_Y = 612
 const E_W = 94
@@ -96,10 +97,11 @@ const G_W = 89
 const G_GAP = 7
 const G_Y = 677
 
-export const venue11 = gridVenue({
+const venue11Base = gridVenue({
   venueId: 11,
   zones: [
-    { code: "V", name: "Khu V", labelAt: { x: LEFT + LEFT_W, y: V3_Y - H / 2 - 5, anchor: "end" } },
+    // 17/12/2026: nhãn "Khu V" canh trái, thẳng dọc với "Khu D".
+    { code: "V", name: "Khu V", labelAt: { x: LEFT, y: V3_Y - H / 2 - 5 } },
     { code: "D", name: "Khu D" },
     { code: "BAR", name: "Quầy Bar" },
     { code: "E", name: "Khu E" },
@@ -125,6 +127,17 @@ export const venue11 = gridVenue({
   blocks: [],
   // Tường trái, giữa D1 (đáy 566) và khu G; khu G bắt đầu từ x 84 nên chữ "Lối vào" không đè nhãn.
   door: { wall: "left", y1: 596, y2: 646 },
-  // Giữa chỗ ô huỷ cũ và B10.
-  waitlistAt: { x: (RIGHT_L + RIGHT_R) / 2, y: (OLD_CANCEL_BOTTOM + B10_TOP) / 2 },
+  // 17/12/2026: giữa dải ghế (Bar1) và khu E, lệch phải để không đè nhãn "Khu E".
+  waitlistAt: { x: 246, y: (SEAT_TOP + 9 * SEAT_STEP - SEAT_GAP + E_Y - H / 2) / 2 },
 })
+
+/**
+ * 17/12/2026: ô thả để huỷ cố định, cùng thiết kế khung quầy bar 21GAM — chỗ trống giữa D1 và
+ * khu G. Được đè lên biểu tượng lối vào, không chạm ô bàn (E1 từ x 152, G1 từ y 654).
+ */
+export const venue11: typeof venue11Base = {
+  ...venue11Base,
+  cancelZoneRect: { x: 14, y: 548, width: 128, height: 98 },
+  menuInDock: true,
+  receptionToolsInDock: true,
+}
