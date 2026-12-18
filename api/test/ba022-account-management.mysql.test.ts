@@ -356,13 +356,13 @@ mysqlDescribe('TU-07/TU-08/TU-09 account and admin access model', () => {
     const listed = await manager.agent.get('/api/v1/accounts')
     expect((listed.body as { accounts: AccountView[] }).accounts.some(a => a.id === target.id)).toBe(false)
     const [roles] = await databasePool.execute<RowDataPacket[]>(
-      `SELECT m.status, u.status AS user_status, mr.revoked_at IS NULL AS granted FROM memberships m
+      `SELECT m.status, u.status AS user_status, IF(mr.revoked_at IS NULL, 'yes', 'no') AS granted FROM memberships m
        JOIN users u ON u.id = m.user_id JOIN membership_roles mr ON mr.membership_id = m.id
        WHERE m.user_id = ? ORDER BY m.organization_id = ? DESC`, [target.id, actor.organizationId],
     )
     expect(roles).toEqual([
-      { status: 'ENDED', user_status: 'ACTIVE', granted: 0 },
-      { status: 'ACTIVE', user_status: 'ACTIVE', granted: 1 },
+      { status: 'ENDED', user_status: 'ACTIVE', granted: 'no' },
+      { status: 'ACTIVE', user_status: 'ACTIVE', granted: 'yes' },
     ])
     const [log] = await databasePool.execute<(RowDataPacket & { action: string })[]>(
       "SELECT action FROM operation_log WHERE entity_id = ? AND action IN ('USER_ACCOUNT_CREATED','USER_ACCOUNT_REMOVED') ORDER BY id",
