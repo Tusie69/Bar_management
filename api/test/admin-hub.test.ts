@@ -12,10 +12,10 @@ import { errorHandler } from '../src/middleware/error-handler.js'
 import { combineReports } from '../src/modules/reports/combined-report.js'
 
 const db = vi.hoisted(() => ({
-  execute: vi.fn(), beginTransaction: vi.fn(), rollback: vi.fn(), commit: vi.fn(), release: vi.fn(),
+  execute: vi.fn<(sql: string, args: unknown[]) => unknown>(), beginTransaction: vi.fn(), rollback: vi.fn(), commit: vi.fn(), release: vi.fn(),
 }))
-vi.mock('../src/database/pool.js', () => ({ databasePool: { ...db, getConnection: async () => db } }))
-vi.mock('../src/auth/password.js', () => ({ verifyPassword: vi.fn(async () => true) }))
+vi.mock('../src/database/pool.js', () => ({ databasePool: { ...db, getConnection: () => Promise.resolve(db) } }))
+vi.mock('../src/auth/password.js', () => ({ verifyPassword: vi.fn(() => Promise.resolve(true)) }))
 vi.mock('../src/config/env.js', async importOriginal => {
   const { env } = await importOriginal<typeof import('../src/config/env.js')>()
   return { env: { ...env, adminOrigin: 'https://admin.example.com', organizationId: 1, venueId: 1 } }
@@ -27,7 +27,7 @@ const hubLogin = () => login('owner', 'example', 'admin', undefined, undefined, 
 const inserted = () => db.execute.mock.calls.filter(([sql]) => sql.includes('INSERT INTO auth_sessions'))
 beforeEach(() => {
   vi.clearAllMocks()
-  db.execute.mockImplementation(async (sql: string, args: unknown[]) => {
+  db.execute.mockImplementation((sql: string, args: unknown[]) => {
     if (sql.includes('FROM users AS u')) return [[{
       user_id: 8, username: 'owner', user_status: 'ACTIVE', password_hash: 'example',
       membership_id: args[0], membership_status: 'ACTIVE', must_change_password: 0,
@@ -51,7 +51,7 @@ it('chỉ tạo phiên tại cơ sở có quyền, kể cả khi không có quy�
 it('đăng xuất chỉ thu hồi các phiên sinh từ cùng cookie', async () => {
   const result = await hubLogin()
   const tokens: Buffer[] = []
-  db.execute.mockImplementation(async (sql: string, args: unknown[]) => {
+  db.execute.mockImplementation((sql: string, args: unknown[]) => {
     if (sql.includes('SELECT id, membership_id FROM auth_sessions')) {
       tokens.push(args[2] as Buffer)
       if (args[0] !== 1) return [[{ id: args[0], membership_id: args[0] }]]
@@ -88,7 +88,7 @@ it('chặn đăng nhập sai cổng hoặc sai origin trước khi tạo phiên'
 })
 
 it('từ chối tổng hợp trước khi đọc doanh thu nếu thiếu report.read ở Blank', async () => {
-  db.execute.mockImplementation(async (sql: string, args: unknown[]) => {
+  db.execute.mockImplementation((sql: string, args: unknown[]) => {
     if (sql.includes('FROM auth_sessions AS s')) {
       const id = args.at(-2)
       return [[{

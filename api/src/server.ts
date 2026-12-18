@@ -1,3 +1,4 @@
+import { resetFloorChangeStream } from './modules/tables/floor-change-stream.js'
 import { app } from './app.js'
 import { env } from './config/env.js'
 import { databasePool } from './database/pool.js'
@@ -20,6 +21,8 @@ function shutdown(signal: string): void {
 
   stopNoShowWorker()
   stopBusinessDayEndWorker()
+  // Kết thúc luồng SSE để thiết bị tự kết nối lại, tránh chờ systemd hết hạn dừng.
+  resetFloorChangeStream()
   server.close(() => {
     void databasePool.end().finally(() => process.exit(0))
   })

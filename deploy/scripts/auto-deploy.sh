@@ -126,13 +126,14 @@ fi
 # lần triển khai trước, nên lùi vô điều kiện khi cổng kiểm thử chặn sẽ đưa web
 # về bản cũ hơn cả bản đang chạy.
 PUBLISHED=()
+API_SWAPPED=0
 rollback() {
   log "hoàn tác về ${current:0:7}"
   as_app git reset -q --hard "$current"
   as_app pnpm install --frozen-lockfile >/dev/null 2>&1
   # Chỉ trả về khi đã kịp đổi thư mục. Hỏng ở cổng kiểm thử thì api/dist vẫn
   # đang là bản cũ, không có gì phải làm.
-  if [ -d "$REPO/api/dist.prev" ]; then
+  if [ "$API_SWAPPED" = 1 ] && [ -d "$REPO/api/dist.prev" ]; then
     as_app rm -rf "$REPO/api/dist.broken"
     as_app mv "$REPO/api/dist" "$REPO/api/dist.broken"
     as_app mv "$REPO/api/dist.prev" "$REPO/api/dist" || log "CẢNH BÁO: không trả được api/dist cũ về chỗ"
@@ -146,8 +147,11 @@ rollback() {
   done
   as_app rm -rf "$REPO/web/.dist-next" "$REPO/api/dist.next"
   for slug in "${VENUES[@]}"; do as_app rm -rf "$REPO/web/.dist-next-$slug"; done
-  systemctl restart "$SERVICE"
-  for slug in "${VENUES[@]}"; do systemctl restart "21gam-api@$slug"; done
+  # Nếu kiểm thử hỏng thì API đang chạy vẫn nguyên vẹn. Giữ các kết nối của quán.
+  if [ "$API_SWAPPED" = 1 ]; then
+    systemctl restart "$SERVICE"
+    for slug in "${VENUES[@]}"; do systemctl restart "21gam-api@$slug"; done
+  fi
   log "đã quay lại bản cũ"
 }
 
@@ -228,6 +232,7 @@ as_app "$REPO/deploy/scripts/backup-mysql.sh" | sed 's/^/    /' || die "sao lưu
 # một import cũ sót lại vẫn nạp được chúng. Rename không giết process đang
 # chạy: Linux giữ inode đã mở cho tới khi process đóng.
 as_app mv "$REPO/api/dist" "$REPO/api/dist.prev" || { rollback; die "không đổi được api/dist"; }
+API_SWAPPED=1
 as_app mv "$REPO/api/dist.next" "$REPO/api/dist" || { rollback; die "không đưa được bản build mới của api vào chỗ"; }
 
 systemctl restart "$SERVICE"

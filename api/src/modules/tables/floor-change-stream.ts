@@ -261,16 +261,9 @@ export function floorChangeSubscriberCount(): number {
   return subscribers.size
 }
 
-/** Test seam: forget every subscriber and stop the broadcaster. */
+/** Close SSE clients without revoking sessions on shutdown or test teardown. */
 export function resetFloorChangeStream(): void {
-  for (const subscriber of subscribers) {
-    try {
-      subscriber.response.end()
-    } catch {
-      // Already closed.
-    }
-  }
-  subscribers.clear()
+  for (const subscriber of subscribers) closeSubscriber(subscriber)
   lastSeenByVenue.clear()
   stopBroadcasterWhenIdle()
 }
