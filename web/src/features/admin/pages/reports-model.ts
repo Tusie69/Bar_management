@@ -5,8 +5,8 @@
  * một tỷ lệ chưa tính được phải hiện thành gạch ngang, không phải `0%`, và một
  * khoản lệch phải mang dấu. Gom vào đây để hai màn không trôi khỏi nhau.
  */
-import { addDays, type BusinessDate } from "@/lib/time"
-import { formatVnd } from "@/services/payment"
+import { addDays, fmtBusinessDate, fmtDayMonth, type BusinessDate } from "@/lib/time"
+import { formatCompactVnd, formatVnd } from "@/services/payment"
 
 export type ReportRangeKey = "today" | "7" | "30"
 
@@ -27,10 +27,53 @@ export function isReportRange(value: string | null): value is ReportRangeKey {
  * trung bình tuần làm mọi con số tụt xuống mỗi đầu buổi tối, và người đọc sẽ
  * tưởng quán đang ế.
  */
-export function rangeOf(key: ReportRangeKey, today: BusinessDate): { from: BusinessDate; to: BusinessDate } {
+export function rangeOf(key: ReportRangeKey, today: BusinessDate): ReportDateRange {
   if (key === "today") return { from: today, to: today }
   const days = Number(key)
   return { from: addDays(today, -days), to: addDays(today, -1) }
+}
+
+export interface ReportDateRange {
+  from: BusinessDate
+  to: BusinessDate
+}
+
+/** Khớp `MAX_RANGE_DAYS` của `GET /reports/business`. */
+const MAX_RANGE_DAYS = 366
+
+/**
+ * Vì sao khoảng ngày tự chọn chưa xem được; `null` là hợp lệ.
+ *
+ * Chỉ báo chứ không tự sửa ô còn lại: khi gõ năm bằng bàn phím, trình duyệt
+ * phát ra "0002-…" trước khi đủ bốn số, và tự kéo ô kia theo sẽ xóa mất ngày
+ * người ta vừa chọn.
+ */
+export function rangeProblem({ from, to }: ReportDateRange, today: BusinessDate): string | null {
+  if (!from || !to) return "Chọn đủ ngày bắt đầu và ngày kết thúc."
+  if (from > to) return "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc."
+  if (to > today) return "Khoảng ngày có ca chưa tới."
+  if (from < addDays(to, 1 - MAX_RANGE_DAYS)) return `Mỗi lần xem tối đa ${MAX_RANGE_DAYS} ngày.`
+  return null
+}
+
+/** Tiêu đề khoảng ngày. Có năm khi khoảng không nằm trọn trong năm nay. */
+export function rangeTitle({ from, to }: ReportDateRange, today: BusinessDate): string {
+  const thisYear = today.slice(0, 4)
+  const withYear = from.slice(0, 4) !== thisYear || to.slice(0, 4) !== thisYear
+  const year = (date: BusinessDate) => (withYear ? `/${date.slice(0, 4)}` : "")
+  if (from === to) return `${fmtBusinessDate(from)}${year(from)}`
+  return `${fmtDayMonth(from)}${year(from)} → ${fmtDayMonth(to)}${year(to)}`
+}
+
+/** Nhịp nhãn trục ngày, để khoảng dài không in chồng chữ lên nhau. */
+export function chartLabelEvery(days: number): number {
+  if (days <= 14) return 1
+  return Math.max(3, Math.ceil(days / 10))
+}
+
+/** Tiền trên trục dọc biểu đồ: "2tr", "500k"; viết đủ số thì tràn khỏi lề trục. */
+export function axisMoney(amountVnd: number): string {
+  return amountVnd === 0 ? "0" : formatCompactVnd(amountVnd)
 }
 
 /** Tiền. Luôn có đơn vị, vì một màn có cả số đếm lẫn số tiền. */

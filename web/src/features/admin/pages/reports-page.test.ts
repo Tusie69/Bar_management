@@ -103,6 +103,15 @@ describe("Báo cáo kinh doanh", () => {
     expect(output).toContain("350.000đ")
   })
 
+  it("có ô chọn ngày để xem báo cáo quá khứ, không chọn được ngày tương lai", () => {
+    const output = reports()
+    expect(output).toMatch(/<input[^>]*id="adm-report-from"[^>]*>/)
+    const to = output.match(/<input[^>]*id="adm-report-to"[^>]*>/)?.[0] ?? ""
+    expect(to).toContain('type="date"')
+    expect(to).toContain('max="2026-11-28"')
+    expect(to).toContain('value="2026-11-27"')
+  })
+
   it("vẽ đủ mọi ngày trong khoảng, kể cả ngày doanh thu 0", () => {
     expect(reports()).toContain('data-points="3"')
   })

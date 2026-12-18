@@ -13,21 +13,39 @@ import { useQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 import { BarChart } from "@/components/bar-chart"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { hub, venues } from "@/config/admin-hub"
 import { useSession } from "@/state/session"
 import { useBusinessDate } from "@/hooks/use-data"
-import { fmtBusinessDate, fmtDayMonth } from "@/lib/time"
+import { fmtDayMonth } from "@/lib/time"
 import { api } from "@/services"
 import { isNotSupported, type BusinessReportView } from "@/services/contracts"
 import { formatCompactVnd } from "@/services/payment"
-import { count, money, moneyOrDash, percent, rangeOf, REPORT_RANGES, type ReportRangeKey } from "./reports-model"
+import {
+  axisMoney,
+  chartLabelEvery,
+  count,
+  money,
+  moneyOrDash,
+  percent,
+  rangeOf,
+  rangeProblem,
+  rangeTitle,
+  REPORT_RANGES,
+  type ReportDateRange,
+  type ReportRangeKey,
+} from "./reports-model"
 
 export default function AdminReportsPage() {
   const today = useBusinessDate()
   const [rangeKey, setRangeKey] = useState<ReportRangeKey>("7")
-  const range = useMemo(() => rangeOf(rangeKey, today), [rangeKey, today])
+  /** Khoảng tự chọn; `null` khi đang dùng một nút có sẵn. */
+  const [custom, setCustom] = useState<ReportDateRange | null>(null)
+  const range = useMemo(() => custom ?? rangeOf(rangeKey, today), [custom, rangeKey, today])
+  const problem = rangeProblem(range, today)
 
   const venueIds = useSession((state) => state.venueIds)
   const [all, setAll] = useState(false)
@@ -41,6 +59,7 @@ export default function AdminReportsPage() {
       }
       return data
     },
+    enabled: problem === null,
     retry: false,
   })
 
@@ -58,23 +77,38 @@ export default function AdminReportsPage() {
       )}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="grid gap-0.5">
-          <h2 className="adm-h2">
-            {range.from === range.to
-              ? fmtBusinessDate(range.from)
-              : `${fmtDayMonth(range.from)} → ${fmtDayMonth(range.to)}`}
-          </h2>
+          <h2 className="adm-h2">{problem ? "Chọn khoảng ngày" : rangeTitle(range, today)}</h2>
           <p className="adm-supporting">Tính theo ngày kinh doanh, không theo ngày dương lịch.</p>
         </div>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Khoảng thời gian">
+        <div className="flex flex-wrap items-end gap-2" role="group" aria-label="Khoảng thời gian">
+          <DateField
+            id="adm-report-from"
+            label="Từ ngày"
+            value={range.from}
+            max={today}
+            invalid={problem !== null}
+            onChange={(from) => setCustom({ ...range, from })}
+          />
+          <DateField
+            id="adm-report-to"
+            label="Đến ngày"
+            value={range.to}
+            max={today}
+            invalid={problem !== null}
+            onChange={(to) => setCustom({ ...range, to })}
+          />
           {REPORT_RANGES.map((option) => {
-            const selected = option.key === rangeKey
+            const selected = custom === null && option.key === rangeKey
             return (
               <Button
                 key={option.key}
                 type="button"
                 variant="outline"
                 aria-pressed={selected}
-                onClick={() => setRangeKey(option.key)}
+                onClick={() => {
+                  setCustom(null)
+                  setRangeKey(option.key)
+                }}
                 className={
                   selected
                     ? "border-[var(--adm-action)] bg-[var(--adm-tint-blue)] text-[var(--adm-action-active)] hover:bg-[var(--adm-tint-blue-hover)]"
@@ -88,13 +122,55 @@ export default function AdminReportsPage() {
         </div>
       </header>
 
-      {report.isPending ? (
+      {problem ? (
+        <p
+          id="adm-report-range-problem"
+          role="status"
+          className="adm-card adm-body p-4 text-[var(--adm-text-muted)] sm:p-5"
+        >
+          {problem}
+        </p>
+      ) : report.isPending ? (
         <ReportSkeleton />
       ) : report.isError ? (
         <ReportProblem error={report.error} onRetry={() => void report.refetch()} />
       ) : (
         <ReportBody report={report.data} />
       )}
+    </div>
+  )
+}
+
+function DateField({
+  id,
+  label,
+  value,
+  max,
+  invalid,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: string
+  max: string
+  invalid: boolean
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id} className="adm-label">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        type="date"
+        value={value}
+        max={max}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? "adm-report-range-problem" : undefined}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-11 w-[10rem] bg-[var(--adm-surface)] tabular-nums"
+      />
     </div>
   )
 }
@@ -174,9 +250,11 @@ function ReportBody({ report }: { report: BusinessReportView }) {
               label: fmtDayMonth(point.businessDate),
               values: [point.revenueVnd],
             }))}
-            labelEvery={byDate.length > 14 ? 3 : 1}
+            labelEvery={chartLabelEvery(byDate.length)}
             height={160}
             unit="đ"
+            formatTick={axisMoney}
+            axisWidth={46}
           />
         )}
         {multiDay ? (

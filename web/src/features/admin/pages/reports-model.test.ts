@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest"
 import {
+  axisMoney,
   count,
   isReportRange,
   money,
   moneyOrDash,
   percent,
+  chartLabelEvery,
   rangeOf,
+  rangeProblem,
+  rangeTitle,
   reconciliationHealth,
   signedMoney,
 } from "./reports-model"
@@ -29,6 +33,44 @@ describe("rangeOf", () => {
   })
 })
 
+describe("rangeProblem — khoảng ngày tự chọn", () => {
+  const today = "2026-11-28"
+
+  it("xem được một ngày hoặc một khoảng đã qua từ lâu", () => {
+    expect(rangeProblem({ from: "2026-08-15", to: "2026-08-15" }, today)).toBeNull()
+    expect(rangeProblem({ from: "2025-03-01", to: "2025-03-31" }, today)).toBeNull()
+  })
+
+  it("báo thiếu ngày, ngược ngày và ngày tương lai", () => {
+    expect(rangeProblem({ from: "", to: today }, today)).toContain("Chọn đủ")
+    expect(rangeProblem({ from: "2026-11-10", to: "2026-11-09" }, today)).toContain("trước hoặc bằng")
+    expect(rangeProblem({ from: today, to: "2026-11-29" }, today)).toContain("chưa tới")
+  })
+
+  it("giới hạn 366 ngày tính cả hai đầu, đúng như máy chủ", () => {
+    expect(rangeProblem({ from: "2025-11-28", to: "2026-11-28" }, today)).toBeNull()
+    expect(rangeProblem({ from: "2025-11-27", to: "2026-11-28" }, today)).toContain("366")
+    // Đang gõ dở năm: trình duyệt phát ra "0002-…" trước khi đủ bốn số.
+    expect(rangeProblem({ from: "0002-11-01", to: "2026-11-28" }, today)).toContain("366")
+  })
+})
+
+describe("rangeTitle", () => {
+  it("chỉ ghi năm khi khoảng không nằm trọn trong năm nay", () => {
+    expect(rangeTitle({ from: "2026-11-21", to: "2026-11-27" }, "2026-11-28")).toBe("21/11 → 27/11")
+    expect(rangeTitle({ from: "2025-12-30", to: "2026-01-02" }, "2026-11-28")).toBe("30/12/2025 → 02/01/2026")
+    expect(rangeTitle({ from: "2025-09-01", to: "2025-09-01" }, "2026-11-28")).toBe("Thứ Hai, 01/09/2025")
+  })
+})
+
+describe("chartLabelEvery", () => {
+  it("giữ nhịp cũ tới 30 ngày, thưa dần khi khoảng dài hơn", () => {
+    expect(chartLabelEvery(7)).toBe(1)
+    expect(chartLabelEvery(30)).toBe(3)
+    expect(chartLabelEvery(366)).toBe(37)
+  })
+})
+
 describe("isReportRange", () => {
   it.each([
     ["today", true],
@@ -45,6 +87,10 @@ describe("định dạng tiền", () => {
   it("tiền luôn có đơn vị và dấu chấm nghìn", () => {
     expect(money(1_234_000)).toBe("1.234.000đ")
     expect(money(0)).toBe("0đ")
+  })
+
+  it("trục biểu đồ dùng dạng rút gọn, gốc trục là 0", () => {
+    expect([0, 500_000, 2_000_000, 1_500_000_000].map(axisMoney)).toEqual(["0", "500k", "2tr", "1500tr"])
   })
 
   it("số lệch mang dấu, kể cả dấu cộng", () => {

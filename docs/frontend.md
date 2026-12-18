@@ -300,6 +300,8 @@ tự quyết:
 - **"7 ngày" là bảy ca ĐÃ XONG**, không gồm ca hôm nay. Trộn một ca vừa mở vào
   trung bình tuần làm mọi con số tụt xuống mỗi đầu buổi tối, và người đọc sẽ
   tưởng quán đang ế.
+- **Báo cáo quá khứ** xem bằng hai ô Từ ngày / Đến ngày, tối đa 366 ngày mỗi lần
+  như API. Khoảng sai thì báo lý do và không gọi máy chủ.
 
 Chế độ mock KHÔNG có hai màn này: tiền của bản demo nằm ở
 `services/payment/mock-payment.ts`, và dựng lại một bản tổng hợp thứ hai trong

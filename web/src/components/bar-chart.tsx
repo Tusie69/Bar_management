@@ -24,6 +24,9 @@ interface Props {
   /** Show every Nth x label (dense series). */
   labelEvery?: number
   marker?: { key: string; label: string } | null
+  /** Shortens y-axis labels; pair with `axisWidth` when they need more room. */
+  formatTick?: (value: number) => string
+  axisWidth?: number
 }
 
 export function BarChart({
@@ -35,6 +38,8 @@ export function BarChart({
   className,
   labelEvery = 1,
   marker,
+  formatTick = String,
+  axisWidth = 28,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -48,7 +53,7 @@ export function BarChart({
     return () => ro.disconnect()
   }, [])
 
-  const padL = 28
+  const padL = axisWidth
   const padB = 22
   const padT = 10
   const plotW = Math.max(0, width - padL)
@@ -102,7 +107,7 @@ export function BarChart({
                   fill="var(--text-subtle)"
                   className="tnum"
                 >
-                  {t}
+                  {formatTick(t)}
                 </text>
               </g>
             ))}
