@@ -10,6 +10,10 @@ import { Router } from 'express'
 import { requireAuthentication, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
+import { adminScopes, isAdminHub, venueToken } from '../../auth/admin-hub.js'
+import { inspectSession, hasPermission } from '../../auth/auth.service.js'
+import { readSessionCookie } from '../../auth/session-security.js'
+import { combineReports } from './combined-report.js'
 import { businessReport, dailyReconciliation } from './report.repository.js'
 
 export const reportRouter: Router = Router()
@@ -39,7 +43,25 @@ reportRouter.get('/business', requireAuthentication, read, async (request, respo
     throw new AppError(422, 'INVALID_DATE_RANGE', `Khoảng ngày tối đa ${MAX_RANGE_DAYS} ngày.`)
   }
   response.setHeader('Cache-Control', 'private, no-store')
-  response.json(await businessReport(requireAuthenticatedActor(request), { from, to }))
+  const actor = requireAuthenticatedActor(request)
+  if (request.query.scope === 'all') {
+    const token = readSessionCookie(request)
+    const denied = new AppError(403, 'PERMISSION_DENIED', 'Cần quyền xem báo cáo ở cả ba quán.')
+    if (!isAdminHub(request) || !token || actor.portal !== 'admin') throw denied
+    const actors = await Promise.all(adminScopes.map(async scope => {
+      const session = await inspectSession(venueToken(token, scope), scope)
+      if (!session.ok || session.authentication.mustChangePassword || session.authentication.portal !== 'admin'
+        || session.authentication.actor.userId !== actor.userId
+        || !await hasPermission(session.authentication.actor, 'report.read')) throw denied
+      return session.authentication.actor
+    }))
+    const reports = await Promise.all(actors.map(async item => ({
+      venueId: item.venueId, report: await businessReport(item, { from, to }),
+    })))
+    response.json(combineReports(reports))
+    return
+  }
+  response.json(await businessReport(actor, { from, to }))
 })
 
 reportRouter.get('/reconciliation', requireAuthentication, read, async (request, response) => {

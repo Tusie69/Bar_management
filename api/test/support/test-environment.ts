@@ -1,5 +1,8 @@
 import { randomBytes } from 'node:crypto'
 
+// Không kế thừa cổng admin production trong các test đăng nhập cùng origin.
+process.env.ADMIN_ORIGIN = ''
+
 // Loaded before application imports. Never borrow deployment phone keys for tests.
 if (process.env.RUN_MYSQL_INTEGRATION === '1') {
   if (!['gam21_platform_it_test', 'gam21_platform_module4_test'].includes(process.env.DB_NAME ?? '')) {

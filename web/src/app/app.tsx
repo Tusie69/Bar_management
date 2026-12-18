@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router"
+import { hub, hubBase } from "@/config/admin-hub"
 import { ConfirmDialog, ConflictDialog, OverrideDialog } from "@/components/dialogs"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Toaster } from "@/components/ui/sonner"
@@ -110,45 +111,50 @@ function PaymentRouteElement() {
   return <Navigate to="/floor" replace />
 }
 
-const router = createBrowserRouter([
-  {
-    element: <CashierRouteGuard />,
-    children: [
-      { path: "/chebien", element: page(<PreparationPage />) },
-      // Module Phục vụ 5: hàng chờ phê duyệt hủy món. Route riêng ở gốc, cùng lý do
-      // thứ tự như /chebien: nó không thuộc khung của Lễ tân và cũng không thuộc
-      // khu vực Phục vụ — người mở nó là người có quyền phê duyệt.
-      { path: "/duyet-huy-mon", element: page(<CancellationQueuePage />) },
-      // TU-39: Trang Quản trị có shell, sidebar và registry riêng. Nó đứng trước
-      // route "/" vì route đó bắt mọi URL còn lại và sẽ nuốt /admin.
-      adminRoute,
-      // Module Phục vụ 1: khu vực Phục vụ, cùng lý do thứ tự như adminRoute.
-      waiterRoute,
-      waiterLegacyRoute,
-      {
-        path: "/",
-        element: <Root />,
-        children: [
-          { index: true, element: <HomeIndex /> },
-          { path: "home", element: <HomeRoute /> },
-          { path: "overview", element: page(<OverviewPage />) },
-          { path: "floor", element: <FloorPage /> },
-          { path: "payment", element: <PaymentRouteElement /> },
-          { path: "payment/:visitId", element: <PaymentRouteElement /> },
-          { path: "payment/:visitId/:step", element: <PaymentRouteElement /> },
-          { path: "cancel-payment", element: page(<PaymentCancelPage />) },
-          { path: "reservations", element: page(<ReservationsPage />) },
-          { path: "waitlist", element: page(<WaitlistPage />) },
-          { path: "guests", element: page(<GuestsPage />) },
-          { path: "shareholders", element: page(<ShareholdersPage />) },
-          { path: "reports", element: page(<ReportsPage />) },
-          { path: "settings", element: page(<SettingsPage />) },
-          { path: "*", element: <Navigate to="/floor" replace /> },
-        ],
-      },
-    ],
-  },
-])
+const router = createBrowserRouter(
+  hub
+    ? [adminRoute, { path: "*", element: <Navigate to="/admin" replace /> }]
+    : [
+        {
+          element: <CashierRouteGuard />,
+          children: [
+            { path: "/chebien", element: page(<PreparationPage />) },
+            // Module Phục vụ 5: hàng chờ phê duyệt hủy món. Route riêng ở gốc, cùng lý do
+            // thứ tự như /chebien: nó không thuộc khung của Lễ tân và cũng không thuộc
+            // khu vực Phục vụ — người mở nó là người có quyền phê duyệt.
+            { path: "/duyet-huy-mon", element: page(<CancellationQueuePage />) },
+            // TU-39: Trang Quản trị có shell, sidebar và registry riêng. Nó đứng trước
+            // route "/" vì route đó bắt mọi URL còn lại và sẽ nuốt /admin.
+            adminRoute,
+            // Module Phục vụ 1: khu vực Phục vụ, cùng lý do thứ tự như adminRoute.
+            waiterRoute,
+            waiterLegacyRoute,
+            {
+              path: "/",
+              element: <Root />,
+              children: [
+                { index: true, element: <HomeIndex /> },
+                { path: "home", element: <HomeRoute /> },
+                { path: "overview", element: page(<OverviewPage />) },
+                { path: "floor", element: <FloorPage /> },
+                { path: "payment", element: <PaymentRouteElement /> },
+                { path: "payment/:visitId", element: <PaymentRouteElement /> },
+                { path: "payment/:visitId/:step", element: <PaymentRouteElement /> },
+                { path: "cancel-payment", element: page(<PaymentCancelPage />) },
+                { path: "reservations", element: page(<ReservationsPage />) },
+                { path: "waitlist", element: page(<WaitlistPage />) },
+                { path: "guests", element: page(<GuestsPage />) },
+                { path: "shareholders", element: page(<ShareholdersPage />) },
+                { path: "reports", element: page(<ReportsPage />) },
+                { path: "settings", element: page(<SettingsPage />) },
+                { path: "*", element: <Navigate to="/floor" replace /> },
+              ],
+            },
+          ],
+        },
+      ],
+  { basename: hubBase || "/" },
+)
 
 function GlobalLayer() {
   useRealtimeSync()

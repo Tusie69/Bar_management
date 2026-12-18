@@ -178,6 +178,19 @@ describe("AdminAccountsPage & dialogs", () => {
     }
   })
 
+  it("only offers removal for manageable accounts", () => {
+    const render = () => renderToString(createElement(AdminAccountsPage))
+    expect(render().match(/Xóa tài khoản/g)).toHaveLength(1)
+    mockState.actorUserId = 4
+    expect(render()).not.toContain("Xóa tài khoản")
+    mockState.actorUserId = 3
+    mockState.readOnly = true
+    expect(render()).not.toContain("Xóa tài khoản")
+    mockState.readOnly = false
+    mockState.canUserManage = false
+    expect(render()).not.toContain("Xóa tài khoản")
+  })
+
   it("renders accounts page with P1 search, filter chips, mobile cards, desktop table, and permission checkboxes", () => {
     const html = renderToString(createElement(AdminAccountsPage) as ReactElement)
     expect(html).toContain('data-testid="admin-accounts-page"')

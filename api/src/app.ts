@@ -1,6 +1,7 @@
 import cors from 'cors'
 import express, { type Express, type RequestHandler } from 'express'
 
+import { isAdminHub } from './auth/admin-hub.js'
 import { authRouter } from './auth/auth.route.js'
 import { requireTrustedOrigin } from './auth/auth.middleware.js'
 import { env } from './config/env.js'
@@ -33,7 +34,9 @@ app.disable('x-powered-by')
 // đúng số hop đã khai báo: tin tất cả thì bất kỳ ai cũng tự đặt được
 // X-Forwarded-For, còn mặc định 0 giữ nguyên hành vi cũ cho dev và test.
 if (env.trustProxyHops > 0) app.set('trust proxy', env.trustProxyHops)
-app.use(cors({ origin: env.webOrigin, credentials: true }))
+app.use(cors<express.Request>((request, callback) => {
+  callback(null, { origin: isAdminHub(request) ? false : env.webOrigin, credentials: true })
+}))
 app.use(express.json({ limit: '1mb' }))
 app.use('/api/v1', requireTrustedOrigin)
 

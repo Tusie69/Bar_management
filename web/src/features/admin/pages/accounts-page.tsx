@@ -21,6 +21,7 @@ import {
   MoreHorizontal,
   Search,
   ShieldCheck,
+  Trash2,
   UserPlus,
 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -28,13 +29,23 @@ import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { venues } from "@/config/admin-hub"
+import { runtimeConfig } from "@/config/runtime"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { reportError } from "@/hooks/use-action"
 import { api } from "@/services"
-import type { AccountSummary } from "@/services/contracts"
+import type { AccountsView, AccountSummary } from "@/services/contracts"
 import { useSession } from "@/state/session"
 import {
   ACCOUNT_FILTERS,
@@ -79,6 +90,8 @@ export default function AdminAccountsPage() {
   const [busyId, setBusyId] = useState<number | null>(null)
   // Hai hộp thoại giữ ID chứ không giữ bản sao tài khoản: đổi mật khẩu làm
   // `version` tăng, bản sao cũ sẽ gửi lên version hết hạn ở lần bấm sau.
+  const [removeTarget, setRemoveTarget] = useState<AccountSummary | null>(null)
+  const venueName = venues.find((venue) => venue.id === runtimeConfig.venueId)?.name ?? "quán này"
   const [passwordTargetId, setPasswordTargetId] = useState<number | null>(null)
   const [detailTargetId, setDetailTargetId] = useState<number | null>(null)
   const dialogReturnFocusRef = useRef<HTMLElement | null>(null)
@@ -129,6 +142,26 @@ export default function AdminAccountsPage() {
     id === null ? null : ((accounts.data?.accounts ?? []).find((item) => item.id === id) ?? null)
   const passwordTarget = byId(passwordTargetId)
   const detailTarget = byId(detailTargetId)
+
+  const removal = useMutation({
+    mutationFn: (target: AccountSummary) => api.removeAccount(target.id, target.version),
+    onSuccess: async (_, target) => {
+      setRemoveTarget(null)
+      await queryClient.cancelQueries({ queryKey: accountsKey })
+      queryClient.setQueryData<AccountsView>(
+        accountsKey,
+        (data) => data && { ...data, accounts: data.accounts.filter((account) => account.id !== target.id) },
+      )
+      queryClient.removeQueries({ queryKey: permissionsKey(target.id) })
+      toast.success(`Đã xóa ${target.username} khỏi ${venueName}.`)
+      await refresh()
+    },
+    onError: (error) => {
+      setRemoveTarget(null)
+      reportError(error)
+      void refresh()
+    },
+  })
 
   const run = async (account: AccountSummary, operation: () => Promise<string>) => {
     if (busyId !== null) return
@@ -378,6 +411,17 @@ export default function AdminAccountsPage() {
                             </>
                           )}
                         </Button>
+                        {allowed && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="min-h-11 w-full text-destructive"
+                            disabled={busyId !== null || removal.isPending}
+                            onClick={() => setRemoveTarget(account)}
+                          >
+                            <Trash2 className="size-4" aria-hidden /> Xóa tài khoản
+                          </Button>
+                        )}
                       </div>
                     </li>
                   )
@@ -515,6 +559,16 @@ export default function AdminAccountsPage() {
                                       </>
                                     )}
                                   </DropdownMenuItem>
+                                  {allowed && (
+                                    <DropdownMenuItem
+                                      variant="destructive"
+                                      disabled={busyId !== null || removal.isPending}
+                                      className="min-h-11 xl:min-h-0"
+                                      onSelect={() => setRemoveTarget(account)}
+                                    >
+                                      <Trash2 className="size-4" aria-hidden /> Xóa tài khoản
+                                    </DropdownMenuItem>
+                                  )}
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             </div>
@@ -540,6 +594,43 @@ export default function AdminAccountsPage() {
           actor={actor}
         />
       </div>
+
+      <Dialog
+        open={removeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !removal.isPending) setRemoveTarget(null)
+        }}
+      >
+        <DialogContent
+          className="admin-portal adm-dialog border-[var(--adm-border)] sm:max-w-md"
+          showCloseButton={false}
+        >
+          <DialogHeader className="text-left">
+            <DialogTitle>Xóa tài khoản khỏi {venueName}?</DialogTitle>
+            <DialogDescription className="break-words">
+              <strong>
+                {removeTarget?.displayName} (@{removeTarget?.username})
+              </strong>{" "}
+              sẽ bị đăng xuất khỏi {venueName}, mất quyền truy cập và không còn hiện trong danh sách tài khoản của quán
+              này. Lịch sử giao dịch và quyền ở các quán khác vẫn được giữ. Tên đăng nhập không thể dùng lại cho tài
+              khoản mới.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={removal.isPending} onClick={() => setRemoveTarget(null)}>
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={!removeTarget || removal.isPending}
+              onClick={() => removeTarget && removal.mutate(removeTarget)}
+            >
+              {removal.isPending ? "Đang xóa…" : "Xóa khỏi " + venueName}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AccountDetailDialog
         open={detailTarget !== null}

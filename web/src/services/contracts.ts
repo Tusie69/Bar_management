@@ -284,6 +284,7 @@ export interface BusinessReportSource {
 }
 
 export interface BusinessReportView {
+  byVenue?: { venueId: number; totals: BusinessReportTotals }[]
   range: { from: string; to: string }
   totals: BusinessReportTotals
   byDate: BusinessReportDay[]
@@ -659,12 +660,13 @@ export interface GamApi {
   listOperations(limit: number): Promise<OperationView[]>
   listAccounts(): Promise<AccountsView>
   createAccount(input: CreateAccountInput): Promise<AccountCredentialResult>
+  removeAccount(userId: number, version: number): Promise<void>
   setAccountStatus(userId: number, version: number, status: "ACTIVE" | "DISABLED"): Promise<AccountSummary>
   setAdminAccessLevel(userId: number, version: number, accessLevel: "WRITE" | "READ_ONLY"): Promise<AccountSummary>
   resetAccountPassword(userId: number, version: number, newPassword?: string): Promise<AccountCredentialResult>
   /** TU-35: nhật ký thao tác — nhóm lọc, số ngày lưu, quyền xuất file. */
   /** Admin · Báo cáo kinh doanh. Chỉ có ở chế độ HTTP: nguồn là bảng `bills`. */
-  getBusinessReport(range: { from: string; to: string }): Promise<BusinessReportView>
+  getBusinessReport(range: { from: string; to: string; all?: boolean }): Promise<BusinessReportView>
   /** Admin · Đối soát một ngày kinh doanh. Chỉ có ở chế độ HTTP. */
   getDailyReconciliation(businessDate: string): Promise<ReconciliationView>
   getAuditFilters(): Promise<AuditFiltersView>
@@ -797,6 +799,7 @@ export const REST_ENDPOINTS = {
   settings: "GET, PUT /settings",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",
+  removeAccount: "POST /accounts/:id/remove",
   setAccountStatus: "POST /accounts/:id/status",
   setAdminAccessLevel: "POST /accounts/:id/access-level",
   resetAccountPassword: "POST /accounts/:id/password-reset",

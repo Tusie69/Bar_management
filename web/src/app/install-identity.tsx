@@ -1,3 +1,4 @@
+import { hubBase } from "@/config/admin-hub"
 import { useEffect } from "react"
 import { installIdentity, resolveInstallPortal, type InstallIdentity } from "@/domain/install-identity"
 import { useSession } from "@/state/session"
@@ -23,7 +24,7 @@ export function InstallIdentitySync() {
   const authenticated = useSession((state) => state.authStatus === "authenticated")
   // Trang đăng nhập và các lần đổi cổng đều đi qua `location.replace`, tức là tải lại
   // trang, nên đọc pathname lúc render là đủ.
-  const pathname = typeof window === "undefined" ? "" : window.location.pathname
+  const pathname = typeof window === "undefined" ? "" : window.location.pathname.slice(hubBase.length)
   const { name, manifestHref } = installIdentity(resolveInstallPortal(portal, authenticated, pathname))
 
   useEffect(() => {

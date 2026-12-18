@@ -65,6 +65,7 @@ vi.hoisted(() => {
 })
 
 vi.mock("@tanstack/react-query", () => ({ useQuery: () => mockState.result }))
+vi.mock("@/state/session", () => ({ useSession: () => [1, 11, 12] }))
 vi.mock("@/hooks/use-data", () => ({ useBusinessDate: () => "2026-11-28" }))
 vi.mock("@/services", () => ({ api: { mode: "http", getBusinessReport: vi.fn(), getDailyReconciliation: vi.fn() } }))
 vi.mock("@/components/bar-chart", () => ({
@@ -84,6 +85,15 @@ beforeEach(() => {
 })
 
 describe("Báo cáo kinh doanh", () => {
+  it("hiện số liệu từng quán trong báo cáo tổng hợp", () => {
+    mockState.result.data = {
+      ...REPORT,
+      byVenue: [1, 11, 12].map((venueId) => ({ venueId, totals: REPORT.totals })),
+    }
+    const output = reports()
+    for (const label of ["So sánh 3 quán", "21GAM", "MID9", "Blank"]) expect(output).toContain(label)
+  })
+
   it("hiện doanh thu, bill trung bình và tiền chưa thu tách bạch", () => {
     const output = reports()
     expect(output).toContain("12.500.000đ")

@@ -1,5 +1,7 @@
 import { Router } from 'express'
 
+import { env } from '../config/env.js'
+import { adminScopes, isAdminHub, venueToken } from './admin-hub.js'
 import { AppError } from '../errors/app-error.js'
 import { isAuthPortal } from './auth-portal.js'
 import { attachAuthentication, getAuthentication, requireAuthenticatedActor } from './authenticated-actor.js'
@@ -9,10 +11,10 @@ import {
   requireCsrfProtection,
   requirePermission,
 } from './auth.middleware.js'
-import { getAdminAccessLevel, listPermissions, listRoles, login, logoutSession } from './auth.service.js'
+import { getAdminAccessLevel, listPermissions, listRoles, inspectSession, login, logoutSession } from './auth.service.js'
 import { DEVICE_ID_HEADER } from './device-identity.js'
 import { forceLogoutSession, listActiveSessions } from './session-directory.js'
-import { clearSessionCookie, createCsrfToken, setSessionCookie } from './session-security.js'
+import { readSessionCookie, clearSessionCookie, createCsrfToken, setSessionCookie } from './session-security.js'
 import { recordAuthAudit } from './auth-audit.js'
 
 export const authRouter: Router = Router()
@@ -101,6 +103,10 @@ authRouter.post('/login', async (request, response) => {
     await recordAuthAudit({ action: 'AUTH_LOGIN_FAILED', reasonCode: 'INVALID_PORTAL' })
     throw new AppError(400, 'INVALID_PORTAL', 'Cổng đăng nhập không hợp lệ.')
   }
+  const hub = isAdminHub(request)
+  if (env.adminOrigin && hub !== (body.portal === 'admin')) {
+    throw new AppError(403, 'PORTAL_ACCESS_DENIED', 'Vui lòng đăng nhập đúng cổng.')
+  }
   const username = body.username.trim()
   const key = attemptKey(request.ip, username)
   try {
@@ -118,12 +124,14 @@ authRouter.post('/login', async (request, response) => {
       body.portal,
       request.header('user-agent'),
       request.header(DEVICE_ID_HEADER),
+      hub,
     )
     attempts.delete(key)
-    setSessionCookie(response, result.authentication.sessionToken)
+    setSessionCookie(response, result.cookieToken)
     attachAuthentication(request, result.authentication)
     response.json({
       ...(await authPayload(request)),
+      ...(hub ? { venueIds: result.venueIds } : {}),
       expiresAt: result.expiresAt,
     })
   } catch (error) {
@@ -138,12 +146,24 @@ authRouter.post('/login', async (request, response) => {
 
 // /me và /logout dùng biến thể cho phép mật khẩu tạm: người dùng phải đọc
 // được phiên của mình để biết cần đổi mật khẩu, và phải thoát ra được.
-authRouter.get('/me', requireAuthenticationPendingPassword, async (request, response) => {
+// Chỉ /me được tìm cơ sở thay thế khi mở tab mới. Các API nghiệp vụ luôn
+// kiểm tra đúng phiên của cơ sở được yêu cầu, không tự đổi sang cơ sở khác.
+authRouter.get('/me', async (request, response, next) => {
+  const token = readSessionCookie(request)
+  if (!isAdminHub(request) || !token) return next()
+  const results = await Promise.all(adminScopes.map(scope => inspectSession(venueToken(token, scope), scope)))
+  const sessions = results.flatMap(result =>
+    result.ok && result.authentication.portal === 'admin' ? [result.authentication] : [])
+  const selected = sessions.find(item => item.actor.venueId === env.venueId) ?? sessions[0]
+  if (!selected) return next()
+  attachAuthentication(request, selected)
+  response.json({ ...(await authPayload(request)), venueIds: sessions.map(item => item.actor.venueId) })
+}, requireAuthenticationPendingPassword, async (request, response) => {
   response.json(await authPayload(request))
 })
 
 authRouter.post('/logout', requireAuthenticationPendingPassword, requireCsrfProtection, async (request, response) => {
-  await logoutSession(requireAuthenticatedActor(request))
+  await logoutSession(requireAuthenticatedActor(request), isAdminHub(request) ? readSessionCookie(request) ?? undefined : undefined)
   clearSessionCookie(response)
   response.status(204).end()
 })

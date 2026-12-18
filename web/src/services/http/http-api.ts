@@ -676,8 +676,10 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       client.post<CustomerMergeResult>("/customers/duplicates/merge", input, { idempotencyKey }),
     dismissDuplicateCustomers: ({ idempotencyKey, ...input }) =>
       client.post<DuplicateDismissalResult>("/customers/duplicates/dismiss", input, { idempotencyKey }),
-    getBusinessReport: ({ from, to }) =>
-      get<BusinessReportView>(`/reports/business?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    getBusinessReport: ({ from, to, all }) =>
+      get<BusinessReportView>(
+        `/reports/business?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${all ? "&scope=all" : ""}`,
+      ),
     getDailyReconciliation: (businessDate) =>
       get<ReconciliationView>(`/reports/reconciliation?date=${encodeURIComponent(businessDate)}`),
     getTableTurns: (params) => client.get<TableTurnsResult>(`/visits/turns?${tableTurnSearch(params)}`),
@@ -747,6 +749,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     updateCustomerNotes: rejectUnsupported("ghi chú hồ sơ khách"),
     listAccounts: () => get<AccountsView>("/accounts"),
     createAccount: (input) => post<AccountCredentialResult>("/accounts", input),
+    removeAccount: (userId, version) => post<void>(`/accounts/${userId}/remove`, { version }),
     setAccountStatus: async (userId, version, status) =>
       (await post<{ account: AccountSummary }>(`/accounts/${userId}/status`, { version, status })).account,
     setAdminAccessLevel: async (userId, version, accessLevel) =>

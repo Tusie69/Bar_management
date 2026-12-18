@@ -96,6 +96,7 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   USER_PERMISSIONS_CHANGED: { type: 'permission', label: 'Đổi quyền' },
 
   USER_ACCOUNT_CREATED: { type: 'account', label: 'Tạo tài khoản' },
+  USER_ACCOUNT_REMOVED: { type: 'account', label: 'Xóa tài khoản khỏi quán' },
   USER_ACCOUNT_LOCKED: { type: 'account', label: 'Khóa tài khoản' },
   USER_ACCOUNT_UNLOCKED: { type: 'account', label: 'Mở khóa tài khoản' },
   USER_PASSWORD_RESET: { type: 'account', label: 'Đặt lại mật khẩu' },

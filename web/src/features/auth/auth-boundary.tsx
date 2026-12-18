@@ -15,6 +15,8 @@ import {
   unavailablePortalFromPath,
 } from "@/domain/auth-portal"
 
+import { hubBase } from "@/config/admin-hub"
+
 export function AuthBoundary({ children }: { children: ReactNode }) {
   const status = useSession((state) => state.authStatus)
   const mustChangePassword = useSession((state) => state.mustChangePassword)
@@ -45,14 +47,14 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
     // rồi mới đưa về trang đăng nhập — nếu không thì màn hình đổi đột ngột
     // và nhân viên đọc thành "máy tự thoát".
     if (sessionEndNotice) return <SessionEndedNotice />
-    const pathname = typeof window === "undefined" ? "" : window.location.pathname
+    const pathname = typeof window === "undefined" ? "" : window.location.pathname.slice(hubBase.length)
     const unavailablePortal = unavailablePortalFromPath(pathname)
     if (unavailablePortal) return <PortalUnderConstruction label={unavailablePortal} />
     const routePortal = portalFromPath(pathname)
     // Canonicalize portal aliases without discarding admin deep links.
     const canonical = routePortal ? canonicalPortalPath(pathname) : null
     if (canonical && typeof window !== "undefined") {
-      window.location.replace(canonical + window.location.search + window.location.hash)
+      window.location.replace(hubBase + canonical + window.location.search + window.location.hash)
       return null
     }
     const resolvedPortal = routePortal ?? sessionPortal ?? DEFAULT_AUTH_PORTAL

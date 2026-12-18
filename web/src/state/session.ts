@@ -6,6 +6,7 @@
  * permission list returned by the backend. CSRF stays in the HttpClient's
  * memory only and is never persisted here or in localStorage.
  */
+import { hub, hubBase, venues } from "@/config/admin-hub"
 import { create } from "zustand"
 import type { Permission } from "@/domain/access"
 import { PORTAL_CONFIG, portalLoginPath, type AuthPortal } from "@/domain/auth-portal"
@@ -90,6 +91,7 @@ interface SessionState {
   user: SessionUser
   users: SessionUser[]
   // HTTP identity and server-authoritative permissions.
+  venueIds: number[]
   principal: AuthenticatedUser | null
   permissions: string[]
   portal: AuthPortal | null
@@ -131,6 +133,14 @@ const fallbackMockUser: SessionUser = initialUser ?? {
 let bootstrapPromise: Promise<void> | null = null
 
 function applyServerSession(session: AuthSession) {
+  if (hub && session.user.venueId !== hub.id) {
+    if (session.portal !== "admin" || !venues.some((venue) => venue.id === session.user.venueId)) {
+      throw new ApiError(502, "INVALID_RESPONSE", "Cơ sở quản trị không hợp lệ.")
+    }
+    // Không khởi tạo màn nghiệp vụ với quyền của quán khác.
+    window.location.replace("/v/" + session.user.venueId + "/admin/overview")
+    return
+  }
   const role = PORTAL_CONFIG[session.portal].roles.find((candidate) => session.user.roles.includes(candidate)) as
     RoleCode | undefined
   if (!role) {
@@ -139,6 +149,7 @@ function applyServerSession(session: AuthSession) {
   useSession.setState({
     user: { id: session.user.id, displayName: session.user.displayName, role, deviceLabel: "" },
     principal: session.user,
+    venueIds: session.venueIds ?? [session.user.venueId],
     permissions: [...session.permissions],
     portal: session.portal,
     mustChangePassword: session.mustChangePassword === true,
@@ -154,6 +165,7 @@ function applyServerSession(session: AuthSession) {
 export const useSession = create<SessionState>((set, get) => ({
   user: fallbackMockUser,
   users,
+  venueIds: [],
   principal: null,
   permissions: [],
   portal: null,
@@ -237,7 +249,7 @@ export const useSession = create<SessionState>((set, get) => ({
     })
     carriedEnd = null
     if (portal && typeof window !== "undefined" && window.location?.replace) {
-      window.location.replace(portalLoginPath(portal))
+      window.location.replace(hubBase + portalLoginPath(portal))
     }
   },
   /**
@@ -274,7 +286,7 @@ export const useSession = create<SessionState>((set, get) => ({
     if (authEndCode) rememberSessionEnd(authEndCode)
     set({ sessionEndNotice: false })
     if (typeof window === "undefined" || !window.location?.replace) return
-    window.location.replace(portal ? portalLoginPath(portal) : window.location.pathname)
+    window.location.replace(portal ? hubBase + portalLoginPath(portal) : window.location.pathname)
   },
 }))
 

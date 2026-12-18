@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express'
 
+import { isAdminHub, venueToken } from './admin-hub.js'
 import { AppError } from '../errors/app-error.js'
 import { env } from '../config/env.js'
 import {
@@ -19,7 +20,7 @@ export const requireTrustedOrigin: RequestHandler = (request, _response, next) =
     return
   }
   const origin = request.header('origin')
-  if (origin !== env.webOrigin) {
+  if (origin !== (isAdminHub(request) ? env.adminOrigin : env.webOrigin)) {
     throw new AppError(403, 'ORIGIN_NOT_ALLOWED', 'Nguồn gửi yêu cầu không được phép.')
   }
   next()
@@ -31,8 +32,13 @@ export const requireTrustedOrigin: RequestHandler = (request, _response, next) =
 async function authenticate(request: Parameters<RequestHandler>[0]): Promise<void> {
   const token = readSessionCookie(request)
   if (!token) throw new AppError(401, 'AUTHENTICATION_REQUIRED', 'Vui lòng đăng nhập để tiếp tục.')
-  const inspection = await inspectSession(token)
+  const hub = isAdminHub(request)
+  const inspection = await inspectSession(hub ? venueToken(token, env) : token)
   if (!inspection.ok) throw new AppError(401, inspection.code, inspection.message)
+  if ((hub && inspection.authentication.portal !== 'admin')
+    || (env.adminOrigin && !hub && inspection.authentication.portal === 'admin')) {
+    throw new AppError(401, 'SESSION_INVALID', 'Vui lòng đăng nhập đúng cổng.')
+  }
   attachAuthentication(request, inspection.authentication)
   // TU-33: mốc hoạt động cuối cho danh sách thiết bị. Không await: đây là
   // thông tin phụ trợ cho một màn hình quản trị, nó không được phép thêm một

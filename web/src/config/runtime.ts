@@ -1,3 +1,5 @@
+import { hub, hubBase } from "./admin-hub"
+
 export type ApiMode = "mock" | "http"
 /** TU-41: bản nào của quán — khớp APP_ENV phía API. */
 export type AppEnv = "production" | "dev" | "local"
@@ -46,7 +48,7 @@ function parseVenueId(): number {
 }
 
 const apiMode = parseApiMode()
-const apiBaseUrl = parseBaseUrl(apiMode)
+const apiBaseUrl = hub ? window.location.origin + hubBase : parseBaseUrl(apiMode)
 
 function parseTestFixedNow(): Date | null {
   const raw = import.meta.env.VITE_E2E_FIXED_NOW?.trim()
@@ -94,7 +96,7 @@ export function shouldShowEnvBanner(appEnv: AppEnv): boolean {
 export const runtimeConfig: RuntimeConfig = {
   apiMode,
   apiBaseUrl,
-  venueId: parseVenueId(),
+  venueId: hub?.id ?? parseVenueId(),
   testFixedNow: parseTestFixedNow(),
   appEnv: parseAppEnv(import.meta.env.VITE_APP_ENV, import.meta.env.PROD),
 }

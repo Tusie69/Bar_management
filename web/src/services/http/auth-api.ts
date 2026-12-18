@@ -13,6 +13,7 @@ export interface AuthenticatedUser {
 }
 
 export interface AuthSession {
+  venueIds?: number[]
   user: AuthenticatedUser
   permissions: string[]
   csrfToken: string

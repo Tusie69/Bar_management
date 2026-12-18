@@ -1,9 +1,11 @@
 import type { PoolConnection } from 'mysql2/promise'
 
+import type { VenueScope } from './admin-hub.js'
 import { env } from '../config/env.js'
 import { databasePool } from '../database/pool.js'
 
 export interface AuthAuditEvent {
+  scope?: VenueScope
   action: 'AUTH_LOGIN_SUCCEEDED' | 'AUTH_LOGIN_FAILED' | 'AUTH_LOGOUT' | 'AUTH_SESSION_REVOKED'
     | 'AUTH_SESSION_FORCE_REVOKED'
   /** Tài khoản mà sự kiện NHẮM TỚI. Với force logout đây là người bị đăng xuất. */
@@ -54,8 +56,8 @@ export async function recordAuthAudit(event: AuthAuditEvent, executor: AuditExec
          action, entity_type, entity_id, changes, reason_code, is_undoable)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'auth_session', ?, CAST(? AS JSON), ?, 0)`,
       [
-        env.organizationId,
-        env.venueId,
+        (event.scope ?? env).organizationId,
+        (event.scope ?? env).venueId,
         actorKind,
         actorUserId,
         actorKind === 'USER' ? event.actorMembershipId ?? event.membershipId ?? null : null,

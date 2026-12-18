@@ -8,7 +8,7 @@ import { resetSuperAdminPassword } from '../src/auth/superadmin-password-reset.j
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
 import {
-  actor, clearFixture, initializeFixture, login, loginAtPortal, otherVenueId, resetFixture, seedFixtureAccount,
+  actor, clearFixture, initializeFixture, login, loginAtPortal, otherOrganizationId, otherVenueId, resetFixture, seedFixtureAccount,
 } from './support/integration-fixture.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
@@ -333,6 +333,65 @@ mysqlDescribe('TU-07/TU-08/TU-09 account and admin access model', () => {
     expect(serialized).not.toContain(strongPassword)
     expect(serialized).not.toContain('password_hash')
     expect(serialized).not.toContain('token')
+  })
+
+  it('removes only this membership, revokes sessions, hides the user and preserves history', async () => {
+    const manager = await owner()
+    const target = await createAdmin(manager, 'shared_admin', 'WRITE')
+    const session = await signIn(target.username, strongPassword)
+    await databasePool.execute('INSERT INTO memberships (organization_id, user_id) VALUES (?, ?)', [otherOrganizationId, target.id])
+    await databasePool.execute(
+      `INSERT INTO membership_roles (organization_id, membership_id, role_id, venue_id)
+       SELECT m.organization_id, m.id, r.id, ? FROM memberships m JOIN roles r ON r.code = 'OWNER'
+       WHERE m.organization_id = ? AND m.user_id = ?`, [otherOrganizationId, otherOrganizationId, target.id],
+    )
+    const path = `/api/v1/accounts/${target.id}/remove`
+    expect((await post(manager, path, { version: target.version + 1 })).status).toBe(409)
+    expect((await post(manager, path, { version: target.version })).status).toBe(204)
+    expect((await post(manager, path, { version: target.version })).status).toBe(404)
+    expect((await session.agent.get('/api/v1/auth/me')).status).toBe(401)
+    const again = await request(app).post('/api/v1/auth/login').set('Origin', env.webOrigin)
+      .send({ username: target.username, password: strongPassword, portal: 'admin' })
+    expect(again.status).toBe(401)
+    const listed = await manager.agent.get('/api/v1/accounts')
+    expect((listed.body as { accounts: AccountView[] }).accounts.some(a => a.id === target.id)).toBe(false)
+    const [roles] = await databasePool.execute<RowDataPacket[]>(
+      `SELECT m.status, u.status AS user_status, mr.revoked_at IS NULL AS granted FROM memberships m
+       JOIN users u ON u.id = m.user_id JOIN membership_roles mr ON mr.membership_id = m.id
+       WHERE m.user_id = ? ORDER BY m.organization_id = ? DESC`, [target.id, actor.organizationId],
+    )
+    expect(roles).toEqual([
+      { status: 'ENDED', user_status: 'ACTIVE', granted: 0 },
+      { status: 'ACTIVE', user_status: 'ACTIVE', granted: 1 },
+    ])
+    const [log] = await databasePool.execute<(RowDataPacket & { action: string })[]>(
+      "SELECT action FROM operation_log WHERE entity_id = ? AND action IN ('USER_ACCOUNT_CREATED','USER_ACCOUNT_REMOVED') ORDER BY id",
+      [target.id],
+    )
+    expect(log.map(row => row.action)).toEqual(['USER_ACCOUNT_CREATED', 'USER_ACCOUNT_REMOVED'])
+  })
+
+  it('protects self, owners, admins and read-only access on removal', async () => {
+    const manager = await owner()
+    const write = await createAdmin(manager, 'remove_write', 'WRITE')
+    const read = await createAdmin(manager, 'remove_read', 'READ_ONLY')
+    const admin = await signIn(write.username, strongPassword)
+    const viewer = await signIn(read.username, strongPassword)
+    const remove = (who: SignedIn, id: number) => post(who, `/api/v1/accounts/${id}/remove`, { version: 1 })
+    expect((await remove(admin, write.id)).status).toBe(409)
+    expect((await remove(admin, 9802)).status).toBe(403)
+    expect((await remove(admin, read.id)).status).toBe(403)
+    expect((await remove(viewer, 9801)).status).toBe(403)
+    expect((await remove(admin, 9801)).status).toBe(204)
+  })
+
+  it('does not remove a role that covers multiple venues of the organization', async () => {
+    const manager = await owner()
+    await databasePool.execute('UPDATE membership_roles SET venue_id = NULL WHERE membership_id = 9801')
+    const response = await post(manager, '/api/v1/accounts/9801/remove', { version: 1 })
+    expect(response.status).toBe(409)
+    expect((response.body as { error: { code: string } }).error.code).toBe('SHARED_ROLE')
+    expect((await loginAtPortal('integration_reception', 'receptionist')).status).toBe(200)
   })
 
   it('does not list or mutate an account scoped only to another venue', async () => {

@@ -1304,6 +1304,12 @@ export class MockGamApi implements GamApi, DemoControls {
     return this.fail("Chế độ demo không tạo được tài khoản. Dùng máy chủ thật để quản lý tài khoản.")
   }
 
+  async removeAccount(): Promise<never> {
+    await this.latency("q")
+    this.require("user.manage")
+    return this.fail("Chế độ mô phỏng không xóa được tài khoản.")
+  }
+
   async setAccountStatus(): Promise<never> {
     await this.latency("q")
     this.require("user.manage")

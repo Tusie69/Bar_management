@@ -3,6 +3,7 @@ import { type FocusEvent, type FormEvent, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { hubBase, hub } from "@/config/admin-hub"
 import { PORTAL_CONFIG, resolvePortalLoginDestination, type AuthPortal } from "@/domain/auth-portal"
 import { sessionEndUnsavedWarning } from "@/domain/session-end"
 import { cn } from "@/lib/utils"
@@ -62,16 +63,17 @@ export function LoginPage({ portal, redirectTo }: { portal: AuthPortal; redirect
     try {
       await login(username.trim(), password, portal)
       setPassword("")
+      if (hub && useSession.getState().authStatus !== "authenticated") return
       const currentUrl =
         typeof window === "undefined"
           ? undefined
-          : `${window.location.pathname}${window.location.search}${window.location.hash}`
+          : `${window.location.pathname.slice(hubBase.length)}${window.location.search}${window.location.hash}`
       const queryRedirect =
         typeof window === "undefined"
           ? null
           : (new URLSearchParams(window.location.search).get("redirect") ??
             new URLSearchParams(window.location.search).get("next"))
-      window.location.replace(resolvePortalLoginDestination(portal, currentUrl, redirectTo ?? queryRedirect))
+      window.location.replace(hubBase + resolvePortalLoginDestination(portal, currentUrl, redirectTo ?? queryRedirect))
     } catch (cause) {
       setPassword("")
       setError(isApiError(cause) ? cause.message : "Không thể đăng nhập. Vui lòng thử lại.")
@@ -107,7 +109,11 @@ export function LoginPage({ portal, redirectTo }: { portal: AuthPortal; redirect
         */}
         <div className="flex items-start gap-2.5 rounded-xl border border-border-subtle bg-surface-2/80 px-3.5 py-2.5 text-xs leading-relaxed text-tx-2 [@media(max-height:560px)]:py-1.5 [@media(max-height:560px)]:leading-snug">
           <Info className="mt-0.5 size-3.5 shrink-0 text-primary-ink" aria-hidden="true" />
-          <p>{PORTAL_NOTE[portal]}</p>
+          <p>
+            {hub
+              ? "Đăng nhập một lần để quản lý các quán được cấp quyền trong hệ thống 21GAM, MID9 và Blank."
+              : PORTAL_NOTE[portal]}
+          </p>
         </div>
 
         <form className="grid gap-3.5 sm:gap-4 [@media(max-height:560px)]:gap-2" onSubmit={submit}>

@@ -89,6 +89,11 @@ try {
 } catch {
   throw new Error('WEB_ORIGIN phải là origin hợp lệ, ví dụ https://app.example.com')
 }
+const adminOrigin = process.env.ADMIN_ORIGIN?.trim()
+const localAdmin = appEnv === 'local' && nodeEnv !== 'production' && adminOrigin === 'http://127.0.0.1:5174'
+if (adminOrigin && (new URL(adminOrigin).origin !== adminOrigin || (!localAdmin && !adminOrigin.startsWith('https://')) || adminOrigin === webOrigin)) {
+  throw new Error('ADMIN_ORIGIN phải là origin HTTPS riêng của cổng quản trị')
+}
 const sessionCsrfSecret = process.env.SESSION_CSRF_SECRET
 if (nodeEnv === 'production' && (!sessionCsrfSecret || sessionCsrfSecret.length < 32)) {
   throw new Error('SESSION_CSRF_SECRET trong production phải có ít nhất 32 ký tự')
@@ -154,6 +159,7 @@ export const env = {
   // nào, nên req.ip không thể bị giả mạo khi API nhận request trực tiếp.
   trustProxyHops: readNonNegativeInteger('TRUST_PROXY_HOPS', 0),
   webOrigin,
+  adminOrigin,
   organizationId: readNumber('ORGANIZATION_ID', 1),
   venueId: readNumber('VENUE_ID', 1),
   session: {

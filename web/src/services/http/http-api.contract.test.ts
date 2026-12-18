@@ -322,6 +322,7 @@ beforeEach(() => {
           ],
           roles: [{ code: "RECEPTIONIST", name: "Lễ tân" }],
         })
+      if (path === "/accounts/5/remove") return new Response(null, { status: 204 })
       if (path === "/accounts/me/password") return json({ revokedSessions: 1 })
       if (/^\/accounts\/\d+\/(access-level|password-reset)$/.test(path))
         return json({
@@ -1078,6 +1079,11 @@ describe("BA-021 Split HTTP contract", () => {
 })
 
 describe("BA-022 account management HTTP contract", () => {
+  it("removes an account using its displayed version", async () => {
+    await api.removeAccount(5, 3)
+    expect(calls).toEqual([{ method: "POST", path: "/accounts/5/remove", body: { version: 3 } }])
+  })
+
   it("uses the account, access-level and password routes without retaining secrets", async () => {
     const view = await api.listAccounts()
     expect(view.accounts[0]).toMatchObject({ id: 5, username: "le_tan", status: "ACTIVE", version: 3 })

@@ -146,6 +146,9 @@ server {
         try_files $uri =404;
     }
 
+    # Khi bật ADMIN_ORIGIN, bỏ dấu # và thay VENUE_ID bằng 1, 11 hoặc 12.
+    # location ~ ^/admin(/|$) { return 302 https://admin.gam21ofhanoi.com/v/VENUE_ID$request_uri; }
+
     # SPA: mọi route còn lại trả index.html, và index.html không được cache.
     location / {
         try_files $uri $uri/ /index.html;

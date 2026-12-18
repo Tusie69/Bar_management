@@ -21,6 +21,7 @@ import {
   createAccount,
   listAccounts,
   listAssignableRoles,
+  removeAccount,
   resetAccountPassword,
   setAdminAccessLevel,
   setAccountStatus,
@@ -145,6 +146,23 @@ accountRouter.post(
         ? undefined
         : text(body.newPassword, 'WEAK_PASSWORD', 'Mật khẩu mới không hợp lệ.'),
     ))
+  },
+)
+
+accountRouter.post(
+  '/:id/remove',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('user.manage'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    assertConfiguredOrganization(actor)
+    await removeAccount(
+      actor,
+      positiveInteger(request.params.id, 'INVALID_ACCOUNT_ID', 'Mã tài khoản không hợp lệ.'),
+      positiveInteger(objectBody(request.body).version, 'INVALID_VERSION', 'Phiên bản tài khoản không hợp lệ.'),
+    )
+    response.status(204).end()
   },
 )
 

@@ -23,6 +23,7 @@ import {
 import { createContext, type RefObject, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { NavLink, Outlet, useLocation } from "react-router"
 import { Button } from "@/components/ui/button"
+import { hub, hubBase, venues, viewerSource } from "@/config/admin-hub"
 import { reportError } from "@/hooks/use-action"
 import { useBusinessShift, useNow } from "@/hooks/use-data"
 import { MOTION, usePresenceController, useStableNodeRef } from "@/lib/motion"
@@ -247,7 +248,7 @@ function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
     <div className="flex h-full flex-col border-r border-[var(--adm-border)] bg-[var(--adm-surface)]">
       <div className="flex items-center justify-between gap-2 border-b border-[var(--adm-border-subtle)] px-4 pt-5 pb-4">
         <div className="min-w-0">
-          <span className="adm-h2 block tracking-[-0.02em] text-[var(--adm-brand-navy)]">21GAM</span>
+          <span className="adm-h2 block tracking-[-0.02em] text-[var(--adm-brand-navy)]">{hub?.name ?? "21GAM"}</span>
           <span className="adm-caption block">Cổng quản trị</span>
         </div>
         <span className="rounded-full border border-[var(--adm-border)] bg-[var(--adm-surface-sunken)] px-2 py-0.5 text-xs font-semibold tracking-[0.02em] text-[var(--adm-text-muted)]">
@@ -288,7 +289,7 @@ function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
           <Button
             type="button"
             variant="outline"
-            disabled={!http}
+            disabled={!http || !!viewerSource}
             onClick={() => setPasswordOpen(true)}
             className="min-h-11 min-w-0 justify-start bg-[var(--adm-surface)] px-3"
             data-testid="admin-own-password"
@@ -333,6 +334,7 @@ function AdminHeader({
   triggerRef: RefObject<HTMLButtonElement | null>
 }) {
   // Ngày kinh doanh đổi ở mốc cắt ca (đọc từ cấu hình địa điểm), không phải 00:00: nhịp 60s là đủ.
+  const venueIds = useSession((state) => state.venueIds)
   const now = useNow(60_000)
   const shift = useBusinessShift()
   const dateLabel = adminBusinessDateLabel(now, shift)
@@ -362,6 +364,30 @@ function AdminHeader({
           {shiftLabel} · {dateLabel}
         </p>
       </div>
+      {viewerSource && (
+        <span className="shrink-0 rounded-md bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-950">
+          {viewerSource === "vps" ? "VPS" : "Demo"} · Chỉ đọc
+        </span>
+      )}
+      {hub && (
+        <select
+          aria-label="Quán đang quản lý"
+          value={hub.id}
+          className="h-11 shrink-0 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2 text-sm font-semibold text-[var(--adm-brand-navy)]"
+          onChange={(event) => {
+            const page = adminPageForPath(window.location.pathname.slice(hubBase.length))
+            window.location.assign("/v/" + event.target.value + (page ? adminPagePath(page) : "/admin"))
+          }}
+        >
+          {venues
+            .filter((venue) => venueIds.includes(venue.id))
+            .map((venue) => (
+              <option key={venue.id} value={venue.id}>
+                {venue.name}
+              </option>
+            ))}
+        </select>
+      )}
       <div className="hidden shrink-0 items-center gap-2 md:flex">
         <span className="adm-supporting rounded-full border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1 whitespace-nowrap">
           {shiftLabel}

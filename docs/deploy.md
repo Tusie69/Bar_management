@@ -1022,3 +1022,65 @@ từng khoá: `deploy/venues/`). Tên file là `slug`: `mid9`, `blank`.
 
 Backup (mục 7) đã gồm cả 3 cơ sở vì dùng chung database. Cổng 3001/3002, như
 3000, không mở ở tường lửa (mục 2): chỉ nginx trên chính máy gọi tới.
+
+## 14. Cổng quản trị chung cho 21GAM, MID9 và Blank
+
+Tên miền `admin.gam21ofhanoi.com` dùng bản web production ở `web/dist`.
+Ba đường dẫn `/v/1/admin`, `/v/11/admin`, `/v/12/admin` tương ứng với
+API cổng 3000, 3001, 3002. Mỗi tab có quán riêng trên URL. Chuyển quán
+tải lại trang và bỏ bộ lọc, mã hồ sơ, dữ liệu tạm của quán trước.
+
+### Chuẩn bị
+
+1. Kiểm tra ba API dùng chung database, tên cookie và cấu hình phiên như mục 13.
+   Tài khoản cần membership đang hoạt động và vai trò OWNER hoặc ADMIN tại từng
+   quán được quản lý. Xem mục 13.2 nếu cần gắn tài khoản chủ quán đã có. Không tự
+   cấp quyền OWNER cho quản trị viên. Mỗi lần đăng nhập sẽ thay thế phiên cũ của
+   tài khoản tại các quán được phép đăng nhập, theo quy tắc một phiên mỗi tổ chức.
+2. Triển khai code API và web mới cho cả ba cơ sở. Để trống `ADMIN_ORIGIN`
+   cho tới khi sẵn sàng chuyển. Giữ nguyên các giá trị `WEB_ORIGIN` hiện có.
+3. Bản ghi DNS hiện tại là `admin A 160.187.229.79`, TTL 300 giây. Kiểm tra IP
+   này vẫn là IP của VPS trước khi cấp chứng chỉ. Dùng vhost HTTP
+   tạm ở mục 6 cho tên miền này để cấp chứng chỉ, rồi thay bằng cấu hình sau.
+
+   ```bash
+   sudo certbot certonly --webroot -w /var/www/html -d admin.gam21ofhanoi.com
+   sudo install -m 644 /srv/21gam/deploy/nginx/admin.conf.example /etc/nginx/sites-available/21gam-admin.conf
+   sudo ln -sf /etc/nginx/sites-available/21gam-admin.conf /etc/nginx/sites-enabled/
+   ```
+
+### Chuyển sang cổng chung
+
+Thêm `ADMIN_ORIGIN=https://admin.gam21ofhanoi.com` vào `/srv/21gam/api/.env`.
+Sau khi bật, API chỉ nhận đăng nhập quản trị từ cổng mới. Các cổng nhân viên
+tiếp tục xác thực riêng. Giữ nguyên header Host, Origin và quy tắc
+`proxy_cookie_path` trong cấu hình mẫu để cookie chỉ hoạt động trên host quản trị.
+
+Thêm đúng một dòng tương ứng vào từng server HTTPS cũ, trước location SPA.
+Dùng 302 để có thể quay lại mà không bị trình duyệt lưu chuyển hướng vĩnh viễn.
+
+```nginx
+# 21GAM
+location ~ ^/admin(/|$) { return 302 https://admin.gam21ofhanoi.com/v/1$request_uri; }
+# MID9
+location ~ ^/admin(/|$) { return 302 https://admin.gam21ofhanoi.com/v/11$request_uri; }
+# Blank
+location ~ ^/admin(/|$) { return 302 https://admin.gam21ofhanoi.com/v/12$request_uri; }
+```
+
+```bash
+sudo nginx -t && sudo systemctl restart 21gam-api 21gam-api@mid9 21gam-api@blank && sudo systemctl reload nginx
+```
+
+### Kiểm tra và quay lại
+
+- Mở `/admin/reports` từ từng quán. Kiểm tra đúng quán sau chuyển hướng.
+  Tài khoản chỉ có quyền tại một quán được đưa về trang tổng quan của quán đó
+  nếu mở liên kết của quán khác. Đăng xuất rồi tải lại cả ba tab để kiểm tra.
+- Trong **Báo cáo**, chọn **Tổng hợp 3 quán**. Cần `report.read` ở cả ba.
+  So sánh với từng quán trên cùng khoảng ngày kinh doanh. Mốc hôm nay lấy theo
+  quán đang chọn. Doanh thu chỉ tính bill đã thu, tiền chưa thu tách riêng.
+  Nguồn đặt gộp theo mã, tỷ lệ và trung bình tính từ tổng gốc.
+- Khi cần quay lại, bỏ ba dòng chuyển hướng, tắt site quản trị, bỏ `ADMIN_ORIGIN`
+  rồi chạy lại lệnh kiểm tra, khởi động và nạp nginx ở trên. Người dùng đăng nhập
+  lại ở từng quán. Không cần thay đổi schema.

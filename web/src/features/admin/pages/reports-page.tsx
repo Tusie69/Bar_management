@@ -15,6 +15,8 @@ import { BarChart } from "@/components/bar-chart"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { hub, venues } from "@/config/admin-hub"
+import { useSession } from "@/state/session"
 import { useBusinessDate } from "@/hooks/use-data"
 import { fmtBusinessDate, fmtDayMonth } from "@/lib/time"
 import { api } from "@/services"
@@ -27,14 +29,33 @@ export default function AdminReportsPage() {
   const [rangeKey, setRangeKey] = useState<ReportRangeKey>("7")
   const range = useMemo(() => rangeOf(rangeKey, today), [rangeKey, today])
 
+  const venueIds = useSession((state) => state.venueIds)
+  const [all, setAll] = useState(false)
+  const canCombine = hub && venues.every((venue) => venueIds.includes(venue.id))
   const report = useQuery({
-    queryKey: ["admin", "business-report", range.from, range.to],
-    queryFn: () => api.getBusinessReport(range),
+    queryKey: ["admin", "business-report", all, range.from, range.to],
+    queryFn: async () => {
+      const data = await api.getBusinessReport({ ...range, all })
+      if (all && !venues.every((venue) => data.byVenue?.some((row) => row.venueId === venue.id))) {
+        throw new Error("Chưa nhận đủ báo cáo của ba quán.")
+      }
+      return data
+    },
     retry: false,
   })
 
   return (
     <div className="grid min-w-0 gap-4">
+      {hub && canCombine && (
+        <div role="group" aria-label="Phạm vi báo cáo" className="flex gap-2">
+          <Button variant={all ? "outline" : "default"} aria-pressed={!all} onClick={() => setAll(false)}>
+            {hub.name}
+          </Button>
+          <Button variant={all ? "default" : "outline"} aria-pressed={all} onClick={() => setAll(true)}>
+            Tổng hợp 3 quán
+          </Button>
+        </div>
+      )}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="grid gap-0.5">
           <h2 className="adm-h2">
@@ -84,13 +105,44 @@ function ReportBody({ report }: { report: BusinessReportView }) {
 
   return (
     <>
+      {report.byVenue && (
+        <section className="adm-card min-w-0 overflow-x-auto p-4">
+          <h3 className="adm-h3 mb-2">So sánh 3 quán</h3>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {["Quán", "Đã thu", "Chưa thu", "Bill đã thu", "Khách"].map((label, i) => (
+                  <TableHead key={label} className={i ? "text-right" : ""}>
+                    {label}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {report.byVenue.map(({ venueId, totals: row }) => (
+                <TableRow key={venueId}>
+                  <TableCell className="font-semibold">{venues.find((venue) => venue.id === venueId)?.name}</TableCell>
+                  <TableCell className="text-right">{money(row.revenueVnd)}</TableCell>
+                  <TableCell className="text-right">{money(row.outstandingVnd)}</TableCell>
+                  <TableCell className="text-right">{count(row.paidBills)}</TableCell>
+                  <TableCell className="text-right">{count(row.guests)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
+      )}
       <dl
         data-adm-reveal
         className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[var(--adm-border)] bg-[var(--adm-border)] md:grid-cols-4"
       >
         <Kpi label="Doanh thu đã thu" value={money(totals.revenueVnd)} sub={`${count(totals.paidBills)} bill`} />
         <Kpi label="Bill trung bình" value={moneyOrDash(totals.averageBillVnd)} sub="trên mỗi bill đã thu" />
-        <Kpi label="Chi tiêu / khách" value={moneyOrDash(totals.revenuePerGuestVnd)} sub={`${count(totals.guests)} khách`} />
+        <Kpi
+          label="Chi tiêu / khách"
+          value={moneyOrDash(totals.revenuePerGuestVnd)}
+          sub={`${count(totals.guests)} khách`}
+        />
         <Kpi
           label="Chưa thu"
           value={money(totals.outstandingVnd)}
@@ -186,17 +238,7 @@ function ReportBody({ report }: { report: BusinessReportView }) {
 
 /* ------------------------------------------------------------------ */
 
-export function Kpi({
-  label,
-  value,
-  sub,
-  alert,
-}: {
-  label: string
-  value: string
-  sub?: string
-  alert?: boolean
-}) {
+export function Kpi({ label, value, sub, alert }: { label: string; value: string; sub?: string; alert?: boolean }) {
   return (
     <div className="grid content-start gap-1 bg-[var(--adm-surface)] px-4 py-3.5">
       <dt className="adm-kpi-label">{label}</dt>

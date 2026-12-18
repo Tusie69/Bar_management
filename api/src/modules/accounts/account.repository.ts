@@ -108,7 +108,7 @@ export async function selectAccounts(
            AND mr.revoked_at IS NULL AND (mr.venue_id IS NULL OR mr.venue_id = ?)
            AND r.code = 'ADMIN' LIMIT 1) AS admin_access_level
      FROM memberships AS m JOIN users AS u ON u.id = m.user_id
-     WHERE m.organization_id = ?
+     WHERE m.organization_id = ? AND m.status <> 'ENDED'
        AND EXISTS (
          SELECT 1 FROM membership_roles AS scoped_mr
          WHERE scoped_mr.organization_id = m.organization_id AND scoped_mr.membership_id = m.id
@@ -304,6 +304,61 @@ export async function createAccount(
     const rows = await selectAccounts(connection, actor, userResult.insertId)
     await connection.commit()
     return { account: toSummary(rows[0]!), temporaryPassword: generated ? password : null }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+/** Xóa mềm ở quán đang quản lý. users và lịch sử nghiệp vụ dùng chung vẫn được giữ. */
+export async function removeAccount(actor: AuthenticatedActor, userId: number, expectedVersion: number): Promise<void> {
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const acting = await authority(connection, actor)
+    requireWrite(acting)
+    const row = (await selectAccounts(connection, actor, userId, true))[0]
+    if (!row) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.')
+    const current = toSummary(row)
+    assertTargetAllowed(actor, acting, current)
+    if (current.version !== expectedVersion) {
+      throw new AppError(409, 'VERSION_CONFLICT', 'Tài khoản vừa được thay đổi, hãy tải lại.')
+    }
+
+    // Vai trò không chỉ định venue áp dụng cho toàn tổ chức. Không được vô tình
+    // thu hồi quyền ở cơ sở khác nếu sau này một tổ chức quản lý nhiều quán.
+    const [shared] = await connection.execute<RowDataPacket[]>(
+      `SELECT 1 FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id
+       WHERE m.organization_id = ? AND m.user_id = ? AND mr.revoked_at IS NULL
+         AND mr.venue_id IS NULL AND EXISTS (
+           SELECT 1 FROM venues WHERE organization_id = m.organization_id AND id <> ?
+         ) LIMIT 1 FOR UPDATE`,
+      [actor.organizationId, userId, actor.venueId],
+    )
+    if (shared.length) throw new AppError(409, 'SHARED_ROLE', 'Tài khoản có quyền chung cho nhiều quán trong tổ chức.')
+
+    const [removed] = await connection.execute<ResultSetHeader>(
+      `UPDATE membership_roles mr JOIN memberships m ON m.id = mr.membership_id AND m.organization_id = mr.organization_id
+       SET mr.revoked_at = UTC_TIMESTAMP(3), mr.revoked_by_user_id = ?
+       WHERE m.organization_id = ? AND m.user_id = ? AND mr.revoked_at IS NULL
+         AND (mr.venue_id = ? OR mr.venue_id IS NULL)`,
+      [actor.userId, actor.organizationId, userId, actor.venueId],
+    )
+    if (!removed.affectedRows) throw new AppError(409, 'VERSION_CONFLICT', 'Quyền truy cập vừa thay đổi, hãy tải lại.')
+    await connection.execute(
+      `UPDATE memberships m SET status = 'ENDED', ended_at = UTC_TIMESTAMP(3), version = version + 1
+       WHERE m.organization_id = ? AND m.user_id = ?
+         AND NOT EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.membership_id = m.id AND mr.revoked_at IS NULL)`,
+      [actor.organizationId, userId],
+    )
+    await connection.execute('UPDATE users SET version = version + 1 WHERE id = ?', [userId])
+    const revoked = await revokeSessions(connection, actor.organizationId, userId, 'ACCOUNT_REMOVED')
+    await recordAccountAudit(connection, actor, 'USER_ACCOUNT_REMOVED', userId, expectedVersion, expectedVersion + 1,
+      { roles: current.roles, revokedSessions: revoked.length })
+    await connection.commit()
+    notifyRevoked(revoked, userId)
   } catch (error) {
     await connection.rollback()
     throw error
