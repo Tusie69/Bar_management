@@ -52,11 +52,14 @@ export function ReceptionSearchField({
   search,
   className,
   autoFocus,
+  onSubmit,
 }: {
   search: ReceptionSearch
   className?: string
   /** Bật khi ô tìm chỉ hiện sau khi bấm nút kính lúp, để khỏi phải bấm thêm một lần vào ô. */
   autoFocus?: boolean
+  /** Bấm Enter / nút Tìm trên bàn phím: đóng bàn phím rồi gọi hàm này. */
+  onSubmit?: () => void
 }) {
   const byName = search.mode === "name"
   return (
@@ -79,6 +82,12 @@ export function ReceptionSearchField({
         aria-label={byName ? "Tìm theo tên khách" : "Tìm 3 số cuối SĐT"}
         placeholder={byName ? "Tên khách" : "3 số cuối"}
         autoFocus={autoFocus}
+        enterKeyHint={onSubmit ? "search" : undefined}
+        onKeyDown={(event) => {
+          if (!onSubmit || event.key !== "Enter" || event.nativeEvent.isComposing) return
+          event.currentTarget.blur()
+          onSubmit()
+        }}
         className="h-10 min-h-[40px] min-w-0 bg-surface-1 pl-10 text-sm"
         onChange={(event) =>
           search.setValue(byName ? event.target.value : event.target.value.replace(/\D/g, "").slice(0, 3))

@@ -65,6 +65,7 @@ import { menuButtonLabel } from "./menu-alerts"
 import { codesOf, duration, type Tone, toneStyle } from "./model"
 import { useRestoreTriggerFocus } from "./overlay-focus"
 import { ToastSlot } from "./overlays"
+import { usePlanHeightLock } from "./plan-height-lock"
 import { useQuickFormEscape, useQuickFormPresence } from "./quick-form-presence"
 import { MenuUnreadDot, PlainHeader, UndoRedoButtons } from "./ui"
 
@@ -137,6 +138,22 @@ export function MapScreen({
   // Mở form đặt bàn / chọn bàn thì sơ đồ không còn là của riêng lễ tân: ô tìm và các ô bàn được
   // đánh dấu cùng tắt theo, nên quay lại sơ đồ không thấy kết quả tìm cũ còn sáng mà không có ô nhập.
   const searchPanelOpen = planChrome && searchOpen
+  const planAreaRef = useRef<HTMLDivElement>(null)
+  const lockedPlanHeight = usePlanHeightLock(planAreaRef, searchPanelOpen, planChrome)
+
+  // 18/12/2026: tìm thấy khách thì bàn của khách nhấp nháy như lúc vừa đặt bàn.
+  const searchPanelRef = useRef<HTMLDivElement>(null)
+  const foundTables = searchPanelOpen ? search.tableIds.join(",") : ""
+  const flashFound = useCallback(() => {
+    if (foundTables) useUi.getState().flashTables(foundTables.split(",").map(Number))
+  }, [foundTables])
+  useEffect(() => {
+    if (!foundTables) return
+    flashFound()
+    // Đủ 3 số là gõ xong: đóng bàn phím để nó không che bàn đang nhấp nháy. Tìm theo tên thì còn gõ tiếp,
+    // Lễ tân bấm Enter mới đóng.
+    if (search.mode === "last3") searchPanelRef.current?.querySelector("input")?.blur()
+  }, [flashFound, foundTables, search.mode])
 
   // While the booking form is open the map only gets the upper half, so fitting
   // the whole venue into it leaves the tables too small to aim at. Focus the
@@ -421,6 +438,7 @@ export function MapScreen({
         ) : null}
 
         <div
+          ref={planAreaRef}
           className="relative min-h-0 flex-1 bg-[var(--floor)]"
           onPointerDown={(e) => {
             void prewarmMotionController()
@@ -448,12 +466,16 @@ export function MapScreen({
             requestQuickFormClose()
           }}
         >
-          {/* Ô tìm và kết quả nổi ĐÈ lên sơ đồ, không chen vào dòng chảy, để sơ đồ không bị đẩy đi. */}
+          {/* Ô tìm và kết quả nổi ĐÈ lên sơ đồ, không chen vào dòng chảy, để sơ đồ không bị đẩy đi.
+              18/12/2026: đang có thông báo khách trễ thì nằm ngay dưới thông báo, không bị che. */}
           {searchPanelOpen ? (
-            <div className="pointer-events-none absolute inset-x-0 top-1.5 z-[12] px-2.5">
-              <div className="pointer-events-auto mx-auto flex w-full max-w-[var(--gm-max-w)] flex-col gap-1.5 rounded-2xl border border-border bg-popover px-3 py-2.5 shadow-[var(--shadow-float)]">
+            <div className="pointer-events-none absolute inset-x-0 top-[calc(0.375rem+var(--gm-toast-h,0px))] z-[12] px-2.5">
+              <div
+                ref={searchPanelRef}
+                className="pointer-events-auto mx-auto flex w-full max-w-[var(--gm-max-w)] flex-col gap-1.5 rounded-2xl border border-border bg-popover px-3 py-2.5 shadow-[var(--shadow-float)]"
+              >
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <ReceptionSearchField search={search} autoFocus />
+                  <ReceptionSearchField search={search} autoFocus onSubmit={flashFound} />
                   <button
                     type="button"
                     onClick={closeSearch}
@@ -468,231 +490,237 @@ export function MapScreen({
             </div>
           ) : null}
           {m.model.catalog ? (
-            <FloorCanvas
+            <div
+              data-plan-viewport=""
               className="absolute inset-0"
-              mobileShell={receptionist}
-              tables={m.model.tables}
-              zones={m.model.catalog.zones}
-              mode={isAssignPick || d.bookingDraft ? "availability" : "live"}
-              states={m.model.states}
-              availability={d.bookingDraft ? d.availabilityMap : isAssignPick ? pickAvailMap : undefined}
-              groups={independentLayoutEnabled || (!isAssignPick && !d.bookingDraft) ? m.model.floor?.groups : []}
-              selectedIds={
-                draft ? draft.tableIds : layoutPick ? layoutIds : pick ? pickSel : selected ? [selected] : []
-              }
-              searchHighlightedIds={searchPanelOpen ? search.tableIds : []}
-              moveFromIds={pick?.sourceIds}
-              onTableDoubleTap={dragEnabled ? quick.onDoubleTap : undefined}
-              tableAcceptsDoubleTap={quick.acceptsDoubleTap}
-              flashIds={flashIds}
-              pendingIds={pendingCheckInIds}
-              removedIds={removedFromGroup}
-              onTableSweep={onTableSweep}
-              pickable={layoutPick ? null : d.bookingDraft ? d.pickable : draft ? null : pickable}
-              zoneFocus={receptionist ? (draftZone ?? "ALL") : zone}
-              preserveWidthFit={!!draft}
-              now={m.now}
-              planOverlay={
-                planChrome
-                  ? (rect: { left: number; top: number; width: number; height: number }) => (
-                      // a Hưng 05/12/2026: không còn thanh trên / thanh dưới. Mọi nút nổi trên sơ đồ, gắn vào
-                      // góc TRỐNG bên trong viền tường (cách viền 6px), nên cuộn cùng sơ đồ và không bao
-                      // giờ che ô bàn: trên trái ☰ + Đếm khách, trên phải ⓘ + ngày + Chờ + kính lúp + Xuất
-                      // Text (a Luân 06/12/2026: nút icon vuông ngay dưới kính lúp), dưới trái hoàn tác.
-                      <div
-                        className="reception-plan-overlay gm-compact-bar pointer-events-none absolute"
-                        style={
-                          {
-                            left: rect.left,
-                            top: rect.top,
-                            width: rect.width,
-                            height: rect.height,
-                            // Máy thấp thì sơ đồ nhỏ lại; các nút co theo cùng tỷ lệ (tối đa 100%, tối thiểu
-                            // 75% — nút 36px còn 27px, trên ngưỡng 24px) để vẫn nằm trong góc trống, không
-                            // đè ô bàn. Mốc 100% là sơ đồ rộng 357px (iPhone 393px).
-                            "--plan-ui-scale": planUiScale(planRectScale(rect)),
-                          } as CSSProperties
-                        }
-                      >
-                        {(() => {
-                          // 17/12/2026 (Hưng chốt): bố cục nút nổi mới.
-                          // - Đếm khách nằm giữa + và − ở dock phải; + / − có hiệu ứng +1 / −1.
-                          // - Bàn chờ và Tìm khách dọn về góc trên trái, dưới ☰ (21GAM).
-                          // - MID9: ☰ đứng cạnh ⓘ ở góc trên phải để hàng V4–V7 rộng ra; Bàn chờ, Tìm khách vào dock.
-                          // Theo sơ đồ cơ sở: MID9 ☰ vào dock; MID9 và Blank Bàn chờ + Tìm khách vào dock.
-                          const mid9 = MENU_IN_DOCK
-                          const toolsInDock = RECEPTION_TOOLS_IN_DOCK
-                          const glass = "gm-press gm-glass-chrome grid size-9 shrink-0 place-items-center rounded-xl text-tx-strong hover:bg-surface-1"
-                          const menuButton = (inDock = false) => (
-                            <button
-                              type="button"
-                              onClick={m.openAccount}
-                              onPointerEnter={() => void prewarmMotionController()}
-                              onPointerDown={() => void prewarmMotionController()}
-                              aria-label={menuButtonLabel("Menu", m.unread)}
-                              className={cn(
-                                inDock ? "gm-press relative grid size-9 shrink-0 place-items-center rounded-xl text-tx-strong hover:bg-surface-3/70" : cn(glass, "relative"),
-                              )}
-                            >
-                              <Menu className="size-[18px]" strokeWidth={2} aria-hidden />
-                              <MenuUnreadDot unread={m.unread} />
-                            </button>
-                          )
-                          const waitButton = (inDock: boolean) => (
-                            <button
-                              type="button"
-                              onClick={() => m.go("wait")}
-                              onPointerEnter={() => void prewarmMotionController()}
-                              onPointerDown={() => void prewarmMotionController()}
-                              aria-label={`Bàn chờ, ${waitingCount} nhóm đang đợi`}
-                              className={cn(
-                                "gm-press flex min-h-[40px] w-9 flex-col items-center justify-center rounded-xl text-[11px] leading-tight font-semibold text-tx-strong",
-                                inDock ? "hover:bg-surface-3/70" : "gm-glass-chrome hover:bg-surface-1",
-                              )}
-                            >
-                              <span>Chờ</span>
-                              {waitingCount > 0 ? (
-                                <span className="tnum rounded-full bg-[var(--primary-tint)] px-1 text-[10.5px] font-bold text-primary-ink">
-                                  +{waitingCount}
-                                </span>
-                              ) : null}
-                            </button>
-                          )
-                          const searchButton = (inDock: boolean) => (
-                            <button
-                              type="button"
-                              onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-                              aria-label="Tìm khách theo 3 số cuối SĐT hoặc tên"
-                              aria-expanded={searchOpen}
-                              title="Tìm khách"
-                              className={inDock ? "gm-press grid size-9 shrink-0 place-items-center rounded-xl text-tx-strong hover:bg-surface-3/70" : glass}
-                            >
-                              <Search className="size-4" aria-hidden />
-                            </button>
-                          )
-                          return (
-                            <>
-                              {!mid9 ? (
-                                <div className="pointer-events-auto absolute top-1.5 left-1.5 z-10 flex origin-top-left scale-[var(--plan-ui-scale)] flex-col items-start gap-1.5">
-                                  {menuButton()}
-                                  {toolsInDock ? null : waitButton(false)}
-                                  {toolsInDock ? null : searchButton(false)}
-                                </div>
-                              ) : null}
-                              <RightPlanColumn
-                                tables={m.model.tables}
-                                rect={rect}
-                                baseScale={planUiScale(planRectScale(rect))}
+              style={lockedPlanHeight === null ? undefined : { minHeight: lockedPlanHeight }}
+            >
+              <FloorCanvas
+                className="absolute inset-0"
+                mobileShell={receptionist}
+                tables={m.model.tables}
+                zones={m.model.catalog.zones}
+                mode={isAssignPick || d.bookingDraft ? "availability" : "live"}
+                states={m.model.states}
+                availability={d.bookingDraft ? d.availabilityMap : isAssignPick ? pickAvailMap : undefined}
+                groups={independentLayoutEnabled || (!isAssignPick && !d.bookingDraft) ? m.model.floor?.groups : []}
+                selectedIds={
+                  draft ? draft.tableIds : layoutPick ? layoutIds : pick ? pickSel : selected ? [selected] : []
+                }
+                searchHighlightedIds={searchPanelOpen ? search.tableIds : []}
+                moveFromIds={pick?.sourceIds}
+                onTableDoubleTap={dragEnabled ? quick.onDoubleTap : undefined}
+                tableAcceptsDoubleTap={quick.acceptsDoubleTap}
+                flashIds={flashIds}
+                pendingIds={pendingCheckInIds}
+                removedIds={removedFromGroup}
+                onTableSweep={onTableSweep}
+                pickable={layoutPick ? null : d.bookingDraft ? d.pickable : draft ? null : pickable}
+                zoneFocus={receptionist ? (draftZone ?? "ALL") : zone}
+                preserveWidthFit={!!draft}
+                now={m.now}
+                planOverlay={
+                  planChrome
+                    ? (rect: { left: number; top: number; width: number; height: number }) => (
+                        // a Hưng 05/12/2026: không còn thanh trên / thanh dưới. Mọi nút nổi trên sơ đồ, gắn vào
+                        // góc TRỐNG bên trong viền tường (cách viền 6px), nên cuộn cùng sơ đồ và không bao
+                        // giờ che ô bàn: trên trái ☰ + Đếm khách, trên phải ⓘ + ngày + Chờ + kính lúp + Xuất
+                        // Text (a Luân 06/12/2026: nút icon vuông ngay dưới kính lúp), dưới trái hoàn tác.
+                        <div
+                          className="reception-plan-overlay gm-compact-bar pointer-events-none absolute"
+                          style={
+                            {
+                              left: rect.left,
+                              top: rect.top,
+                              width: rect.width,
+                              height: rect.height,
+                              // Máy thấp thì sơ đồ nhỏ lại; các nút co theo cùng tỷ lệ (tối đa 100%, tối thiểu
+                              // 75% — nút 36px còn 27px, trên ngưỡng 24px) để vẫn nằm trong góc trống, không
+                              // đè ô bàn. Mốc 100% là sơ đồ rộng 357px (iPhone 393px).
+                              "--plan-ui-scale": planUiScale(planRectScale(rect)),
+                            } as CSSProperties
+                          }
+                        >
+                          {(() => {
+                            // 17/12/2026 (Hưng chốt): bố cục nút nổi mới.
+                            // - Đếm khách nằm giữa + và − ở dock phải; + / − có hiệu ứng +1 / −1.
+                            // - Bàn chờ và Tìm khách dọn về góc trên trái, dưới ☰ (21GAM).
+                            // - MID9: ☰ đứng cạnh ⓘ ở góc trên phải để hàng V4–V7 rộng ra; Bàn chờ, Tìm khách vào dock.
+                            // Theo sơ đồ cơ sở: MID9 ☰ vào dock; MID9 và Blank Bàn chờ + Tìm khách vào dock.
+                            const mid9 = MENU_IN_DOCK
+                            const toolsInDock = RECEPTION_TOOLS_IN_DOCK
+                            const glass = "gm-press gm-glass-chrome grid size-9 shrink-0 place-items-center rounded-xl text-tx-strong hover:bg-surface-1"
+                            const menuButton = (inDock = false) => (
+                              <button
+                                type="button"
+                                onClick={m.openAccount}
+                                onPointerEnter={() => void prewarmMotionController()}
+                                onPointerDown={() => void prewarmMotionController()}
+                                aria-label={menuButtonLabel("Menu", m.unread)}
+                                className={cn(
+                                  inDock ? "gm-press relative grid size-9 shrink-0 place-items-center rounded-xl text-tx-strong hover:bg-surface-3/70" : cn(glass, "relative"),
+                                )}
                               >
-                                <div className="relative">
-                                  {/* MID9: ☰ đứng ngay bên trái ⓘ nhưng không làm cột rộng ra (cột co giãn theo bề rộng). */}
-                                  <div
-                                    data-ds-dock=""
-                                    className="gm-glass-chrome flex w-11 flex-col items-center gap-1 rounded-2xl p-1 [&_[data-guest-count-step]]:rounded-xl [&_[data-guest-count-step]]:shadow-none"
-                                  >
-                                    {/* MID9 (Hưng 17/12/2026): ☰ gộp vào đầu dock để hàng V4–V7 rộng ra. */}
-                                    {mid9 ? menuButton(true) : null}
-                                    <StatusLegend
-                                      variant="badge"
-                                      tables={m.model.tables}
-                                      states={m.model.states}
-                                      className="size-9 min-h-9 min-w-9 rounded-xl border-0 bg-transparent shadow-none hover:bg-surface-3/70"
-                                    />
-                                    <ReceptionDatePicker
-                                      onDateChange={() => onSelect(null)}
-                                      className="[&>button]:h-9 [&>button]:min-h-[36px] [&>button]:w-9 [&>button]:min-w-9 [&>button]:justify-center [&>button]:rounded-xl [&>button]:border-0 [&>button]:bg-transparent [&>button]:px-0 [&>button]:text-[11.5px] [&>button]:font-bold [&>button]:tracking-tight [&>button]:shadow-none hover:[&>button]:bg-surface-3/70 [&>button_svg]:hidden"
-                                    />
-                                    {toolsInDock ? waitButton(true) : null}
-                                    {toolsInDock ? searchButton(true) : null}
-                                    <ZaloBookingExport businessDate={m.businessDate} enabled={canExport}>
-                                      {({ copy, loading }) => (
-                                        <button
-                                          type="button"
-                                          disabled={!canExport || loading}
-                                          onClick={() => void copy()}
-                                          aria-label="Xuất text Zalo"
-                                          title="Xuất text booking để gửi nhóm Zalo"
-                                          data-testid="plan-export-text"
-                                          className={cn(
-                                            "gm-press grid size-9 min-h-[36px] min-w-[36px] shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)]",
-                                            (!canExport || loading) && "cursor-not-allowed opacity-50",
-                                          )}
-                                        >
-                                          <MessageSquareText className="size-4" aria-hidden />
-                                        </button>
-                                      )}
-                                    </ZaloBookingExport>
-                                    <GuestCountDockGroup>
-                                      <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={1} />
-                                      <GuestCountCard
-                                        businessDate={m.businessDate}
-                                        onOpen={m.openCount}
-                                        onEdit={m.openCountEdit}
-                                        step={guestStep}
-                                        popover
-                                        className="[&_[data-testid=guest-count-toggle]]:border-0 [&_[data-testid=guest-count-toggle]]:bg-[var(--primary-tint)] [&_[data-testid=guest-count-toggle]]:shadow-none"
-                                      />
-                                      <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={-1} />
-                                    </GuestCountDockGroup>
+                                <Menu className="size-[18px]" strokeWidth={2} aria-hidden />
+                                <MenuUnreadDot unread={m.unread} />
+                              </button>
+                            )
+                            const waitButton = (inDock: boolean) => (
+                              <button
+                                type="button"
+                                onClick={() => m.go("wait")}
+                                onPointerEnter={() => void prewarmMotionController()}
+                                onPointerDown={() => void prewarmMotionController()}
+                                aria-label={`Bàn chờ, ${waitingCount} nhóm đang đợi`}
+                                className={cn(
+                                  "gm-press flex min-h-[40px] w-9 flex-col items-center justify-center rounded-xl text-[11px] leading-tight font-semibold text-tx-strong",
+                                  inDock ? "hover:bg-surface-3/70" : "gm-glass-chrome hover:bg-surface-1",
+                                )}
+                              >
+                                <span>Chờ</span>
+                                {waitingCount > 0 ? (
+                                  <span className="tnum rounded-full bg-[var(--primary-tint)] px-1 text-[10.5px] font-bold text-primary-ink">
+                                    +{waitingCount}
+                                  </span>
+                                ) : null}
+                              </button>
+                            )
+                            const searchButton = (inDock: boolean) => (
+                              <button
+                                type="button"
+                                onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+                                aria-label="Tìm khách theo 3 số cuối SĐT hoặc tên"
+                                aria-expanded={searchOpen}
+                                title="Tìm khách"
+                                className={inDock ? "gm-press grid size-9 shrink-0 place-items-center rounded-xl text-tx-strong hover:bg-surface-3/70" : glass}
+                              >
+                                <Search className="size-4" aria-hidden />
+                              </button>
+                            )
+                            return (
+                              <>
+                                {!mid9 ? (
+                                  <div className="pointer-events-auto absolute top-1.5 left-1.5 z-10 flex origin-top-left scale-[var(--plan-ui-scale)] flex-col items-start gap-1.5">
+                                    {menuButton()}
+                                    {toolsInDock ? null : waitButton(false)}
+                                    {toolsInDock ? null : searchButton(false)}
                                   </div>
-                                </div>
-                              </RightPlanColumn>
-                            </>
-                          )
-                        })()}
-                        <div className="pointer-events-auto absolute bottom-1.5 left-1.5 z-10 flex origin-bottom-left scale-[var(--plan-ui-scale)] gap-1.5">
-                          <UndoRedoButtons square compact />
-                        </div>
-                      </div>
-                    )
-                  : !receptionist && !pick && !draft
-                    ? () => (
-                        <div className="pointer-events-none absolute inset-0">
-                          <StatusLegend
-                            variant="badge"
-                            tables={m.model.tables}
-                            states={m.model.states}
-                            className="pointer-events-auto absolute top-1.5 right-1.5 z-10 size-11"
-                          />
+                                ) : null}
+                                <RightPlanColumn
+                                  tables={m.model.tables}
+                                  rect={rect}
+                                  baseScale={planUiScale(planRectScale(rect))}
+                                >
+                                  <div className="relative">
+                                    {/* MID9: ☰ đứng ngay bên trái ⓘ nhưng không làm cột rộng ra (cột co giãn theo bề rộng). */}
+                                    <div
+                                      data-ds-dock=""
+                                      className="gm-glass-chrome flex w-11 flex-col items-center gap-1 rounded-2xl p-1 [&_[data-guest-count-step]]:rounded-xl [&_[data-guest-count-step]]:shadow-none"
+                                    >
+                                      {/* MID9 (Hưng 17/12/2026): ☰ gộp vào đầu dock để hàng V4–V7 rộng ra. */}
+                                      {mid9 ? menuButton(true) : null}
+                                      <StatusLegend
+                                        variant="badge"
+                                        tables={m.model.tables}
+                                        states={m.model.states}
+                                        className="size-9 min-h-9 min-w-9 rounded-xl border-0 bg-transparent shadow-none hover:bg-surface-3/70"
+                                      />
+                                      <ReceptionDatePicker
+                                        onDateChange={() => onSelect(null)}
+                                        className="[&>button]:h-9 [&>button]:min-h-[36px] [&>button]:w-9 [&>button]:min-w-9 [&>button]:justify-center [&>button]:rounded-xl [&>button]:border-0 [&>button]:bg-transparent [&>button]:px-0 [&>button]:text-[11.5px] [&>button]:font-bold [&>button]:tracking-tight [&>button]:shadow-none hover:[&>button]:bg-surface-3/70 [&>button_svg]:hidden"
+                                      />
+                                      {toolsInDock ? waitButton(true) : null}
+                                      {toolsInDock ? searchButton(true) : null}
+                                      <ZaloBookingExport businessDate={m.businessDate} enabled={canExport}>
+                                        {({ copy, loading }) => (
+                                          <button
+                                            type="button"
+                                            disabled={!canExport || loading}
+                                            onClick={() => void copy()}
+                                            aria-label="Xuất text Zalo"
+                                            title="Xuất text booking để gửi nhóm Zalo"
+                                            data-testid="plan-export-text"
+                                            className={cn(
+                                              "gm-press grid size-9 min-h-[36px] min-w-[36px] shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--primary-hover)]",
+                                              (!canExport || loading) && "cursor-not-allowed opacity-50",
+                                            )}
+                                          >
+                                            <MessageSquareText className="size-4" aria-hidden />
+                                          </button>
+                                        )}
+                                      </ZaloBookingExport>
+                                      <GuestCountDockGroup>
+                                        <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={1} />
+                                        <GuestCountCard
+                                          businessDate={m.businessDate}
+                                          onOpen={m.openCount}
+                                          onEdit={m.openCountEdit}
+                                          step={guestStep}
+                                          popover
+                                          className="[&_[data-testid=guest-count-toggle]]:border-0 [&_[data-testid=guest-count-toggle]]:bg-[var(--primary-tint)] [&_[data-testid=guest-count-toggle]]:shadow-none"
+                                        />
+                                        <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={-1} />
+                                      </GuestCountDockGroup>
+                                    </div>
+                                  </div>
+                                </RightPlanColumn>
+                              </>
+                            )
+                          })()}
+                          <div className="pointer-events-auto absolute bottom-1.5 left-1.5 z-10 flex origin-bottom-left scale-[var(--plan-ui-scale)] gap-1.5">
+                            <UndoRedoButtons square compact />
+                          </div>
                         </div>
                       )
-                    : undefined
-              }
-              waitingCount={receptionist || draft || pick ? undefined : waitingCount}
-              onOpenWaitlist={receptionist || draft || pick ? undefined : () => m.go("wait")}
-              onTableClick={(id) =>
-                layoutPick
-                  ? toggleLayoutTable(m.model, id)
-                  : draft
-                    ? d.onTableClick(id)
-                    : pick
-                      ? onPickTap(id)
-                      : onSelect(id)
-              }
-              onBlockedTableClick={draft ? d.onTableClick : undefined}
-              onTableSessionClick={
-                layoutPick || draft || pick || !onSelectSession
-                  ? undefined
-                  : (id, sessionNo) => {
-                      // Giống ô số phiên trong cửa sổ bàn: phiên có đủ chỗ giữ thì mở bàn ở phiên đó,
-                      // nguồn cũ chỉ có booking thì mở booking của phiên.
-                      const session = m.model.states.get(id)?.sessions?.find((s) => s.sessionNo === sessionNo)
-                      if (session && !session.claim && session.reservationId) openSessionBooking(m, session)
-                      else onSelectSession(id, sessionNo)
-                    }
-              }
-              tableDrag={tableDrag}
-              onBackgroundClick={() => (pick || draft || layoutPick ? undefined : onSelect(null))}
-              ariaLabel={
-                d.bookingDraft
-                  ? `Sơ đồ khả dụng lúc ${d.bookingDraft.time} để chọn bàn`
-                  : isAssignPick
-                    ? `Sơ đồ khả dụng lúc ${pick.targetTime} ngày ${fmtBusinessDate(pick.targetDate!, "short")}`
-                    : receptionist
-                      ? "Sơ đồ bàn, trạng thái hiện tại"
-                      : "Sơ đồ bàn. Kéo để di chuyển, chụm hai ngón để phóng to"
-              }
-            />
+                    : !receptionist && !pick && !draft
+                      ? () => (
+                          <div className="pointer-events-none absolute inset-0">
+                            <StatusLegend
+                              variant="badge"
+                              tables={m.model.tables}
+                              states={m.model.states}
+                              className="pointer-events-auto absolute top-1.5 right-1.5 z-10 size-11"
+                            />
+                          </div>
+                        )
+                      : undefined
+                }
+                waitingCount={receptionist || draft || pick ? undefined : waitingCount}
+                onOpenWaitlist={receptionist || draft || pick ? undefined : () => m.go("wait")}
+                onTableClick={(id) =>
+                  layoutPick
+                    ? toggleLayoutTable(m.model, id)
+                    : draft
+                      ? d.onTableClick(id)
+                      : pick
+                        ? onPickTap(id)
+                        : onSelect(id)
+                }
+                onBlockedTableClick={draft ? d.onTableClick : undefined}
+                onTableSessionClick={
+                  layoutPick || draft || pick || !onSelectSession
+                    ? undefined
+                    : (id, sessionNo) => {
+                        // Giống ô số phiên trong cửa sổ bàn: phiên có đủ chỗ giữ thì mở bàn ở phiên đó,
+                        // nguồn cũ chỉ có booking thì mở booking của phiên.
+                        const session = m.model.states.get(id)?.sessions?.find((s) => s.sessionNo === sessionNo)
+                        if (session && !session.claim && session.reservationId) openSessionBooking(m, session)
+                        else onSelectSession(id, sessionNo)
+                      }
+                }
+                tableDrag={tableDrag}
+                onBackgroundClick={() => (pick || draft || layoutPick ? undefined : onSelect(null))}
+                ariaLabel={
+                  d.bookingDraft
+                    ? `Sơ đồ khả dụng lúc ${d.bookingDraft.time} để chọn bàn`
+                    : isAssignPick
+                      ? `Sơ đồ khả dụng lúc ${pick.targetTime} ngày ${fmtBusinessDate(pick.targetDate!, "short")}`
+                      : receptionist
+                        ? "Sơ đồ bàn, trạng thái hiện tại"
+                        : "Sơ đồ bàn. Kéo để di chuyển, chụm hai ngón để phóng to"
+                }
+              />
+            </div>
           ) : null}
         </div>
         {/* Bottom strip: merge controls when active, or Undo/Redo for receptionist.
