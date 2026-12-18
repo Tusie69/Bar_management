@@ -1056,17 +1056,16 @@ Sau khi bật, API chỉ nhận đăng nhập quản trị từ cổng mới. C�
 tiếp tục xác thực riêng. Giữ nguyên header Host, Origin và quy tắc
 `proxy_cookie_path` trong cấu hình mẫu để cookie chỉ hoạt động trên host quản trị.
 
-Thêm đúng một dòng tương ứng vào từng server HTTPS cũ, trước location SPA.
-Dùng 302 để có thể quay lại mà không bị trình duyệt lưu chuyển hướng vĩnh viễn.
+Trên cả 21GAM, MID9 và Blank, thay quy tắc chuyển hướng quản trị cũ bằng
+quy tắc dưới đây trong cả hai khối HTTP và HTTPS như mẫu `21gam.conf.example`.
+Chỉ áp dụng cho tên miền từng quán. Giữ nguyên cấu hình tên miền quản trị.
 
 ```nginx
-# 21GAM
-location ~ ^/admin(/|$) { return 302 https://admin.gam21ofhanoi.com/v/1$request_uri; }
-# MID9
-location ~ ^/admin(/|$) { return 302 https://admin.gam21ofhanoi.com/v/11$request_uri; }
-# Blank
-location ~ ^/admin(/|$) { return 302 https://admin.gam21ofhanoi.com/v/12$request_uri; }
+location ~* ^/admin(/|$) { return 404; }
 ```
+
+Nếu chỉ sửa đường dẫn, chạy `sudo nginx -t && sudo systemctl reload nginx`.
+Khi thay đổi `ADMIN_ORIGIN`, cần khởi động lại cả ba API.
 
 ```bash
 sudo nginx -t && sudo systemctl restart 21gam-api 21gam-api@mid9 21gam-api@blank && sudo systemctl reload nginx
@@ -1074,13 +1073,16 @@ sudo nginx -t && sudo systemctl restart 21gam-api 21gam-api@mid9 21gam-api@blank
 
 ### Kiểm tra và quay lại
 
-- Mở `/admin/reports` từ từng quán. Kiểm tra đúng quán sau chuyển hướng.
+- Kiểm tra `/admin`, `/admin/` và `/admin/reports` trên cả HTTP và HTTPS của từng
+  quán đều trả 404, không chuyển hướng. Mở các đường dẫn `/v/1/admin`,
+  `/v/11/admin`, `/v/12/admin` trên tên miền quản trị.
   Tài khoản chỉ có quyền tại một quán được đưa về trang tổng quan của quán đó
   nếu mở liên kết của quán khác. Đăng xuất rồi tải lại cả ba tab để kiểm tra.
 - Trong **Báo cáo**, chọn **Tổng hợp 3 quán**. Cần `report.read` ở cả ba.
   So sánh với từng quán trên cùng khoảng ngày kinh doanh. Mốc hôm nay lấy theo
   quán đang chọn. Doanh thu chỉ tính bill đã thu, tiền chưa thu tách riêng.
   Nguồn đặt gộp theo mã, tỷ lệ và trung bình tính từ tổng gốc.
-- Khi cần quay lại, bỏ ba dòng chuyển hướng, tắt site quản trị, bỏ `ADMIN_ORIGIN`
+- Khi cần quay lại quản trị riêng từng quán, bỏ quy tắc 404 ở cả HTTP và HTTPS
+  của từng quán, tắt site quản trị, bỏ `ADMIN_ORIGIN`
   rồi chạy lại lệnh kiểm tra, khởi động và nạp nginx ở trên. Người dùng đăng nhập
   lại ở từng quán. Không cần thay đổi schema.

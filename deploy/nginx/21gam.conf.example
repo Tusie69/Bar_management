@@ -21,6 +21,9 @@ server {
     listen [::]:80;
     server_name APP_DOMAIN;
 
+    # Cổng quản trị chỉ được phục vụ trên tên miền riêng.
+    location ~* ^/admin(/|$) { return 404; }
+
     # Certbot sẽ thêm block 443 và chuyển hướng tại đây.
     location /.well-known/acme-challenge/ {
         root /var/www/html;
@@ -146,8 +149,8 @@ server {
         try_files $uri =404;
     }
 
-    # Khi bật ADMIN_ORIGIN, bỏ dấu # và thay VENUE_ID bằng 1, 11 hoặc 12.
-    # location ~ ^/admin(/|$) { return 302 https://admin.gam21ofhanoi.com/v/VENUE_ID$request_uri; }
+    # Không để SPA phục vụ đường dẫn quản trị cũ.
+    location ~* ^/admin(/|$) { return 404; }
 
     # SPA: mọi route còn lại trả index.html, và index.html không được cache.
     location / {
