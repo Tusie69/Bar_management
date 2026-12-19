@@ -176,7 +176,7 @@ function BookingBody() {
           (t) =>
             t &&
             t.kind === "TABLE" &&
-            (!selectedFirst || (t.zoneId === selectedFirst.zoneId && t.kind === selectedFirst.kind)),
+            (!selectedFirst || t.kind === selectedFirst.kind),
         )
         .sort((a, b) => a.capacity - b.capacity || a.code.localeCompare(b.code))
         .slice(0, 10),
@@ -190,10 +190,6 @@ function BookingBody() {
       const first = model.byId.get(tables[0])
       const target = model.byId.get(id)
       if (first && target) {
-        if (target.zoneId !== first.zoneId) {
-          toast.info("Chỉ có thể chọn các bàn trong cùng một khu vực")
-          return
-        }
         if (target.kind !== first.kind) {
           toast.info("Không thể ghép bàn thường với ghế Bar")
           return
@@ -219,7 +215,7 @@ function BookingBody() {
     if (!first) return null
     const set = new Set<number>()
     for (const t of model.tables) {
-      if (t.zoneId === first.zoneId && t.kind === first.kind) {
+      if (t.kind === first.kind) {
         const s = availMap.get(t.id)?.status
         if (s === "available" || s === "too_small" || tables.includes(t.id)) {
           set.add(t.id)

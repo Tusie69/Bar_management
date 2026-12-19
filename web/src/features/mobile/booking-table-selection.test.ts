@@ -381,7 +381,8 @@ describe("booking map selection", () => {
 
   it("requires a verified snapshot and preserves the direct booking grouping rules", () => {
     expect(bookingTableCanSelect(table)).toBe(false)
-    expect(bookingTableCanSelect(table, row("available"), { ...table, zoneId: 2 })).toBe(false)
+    expect(bookingTableCanSelect(table, row("available"), { ...table, zoneId: 2 })).toBe(true)
+    expect(bookingTableCanSelect(table, row("available"), { ...table, kind: "BAR_SEAT" })).toBe(false)
     expect(bookingTableCanSelect(table, row("available"), { ...table, kind: "BAR_SEAT" })).toBe(false)
   })
 })

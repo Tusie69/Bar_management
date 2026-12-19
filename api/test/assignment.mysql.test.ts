@@ -523,17 +523,18 @@ mysqlDescribe('booking table assignment MySQL integration', () => {
     expect(await activeTableIds(0)).toEqual([])
   })
 
-  it('rejects direct selections across zones or table kinds without creating bookings', async () => {
-    await expect(createAndAssignBooking(actor, {
+  it('đặt bàn trực tiếp được ghép bàn khác khu (19/12/2026) nhưng không ghép bàn với ghế Bar', async () => {
+    const cross = await createAndAssignBooking(actor, {
       ...bookingInput('Direct cross zone'),
       tableIds: [tableOneId, tableB3Id],
-    })).rejects.toMatchObject({ code: 'TABLE_ZONE_MISMATCH' })
+    })
+    expect(cross.tableCodes).toEqual(['A1', 'B3'])
     await expect(createAndAssignBooking(actor, {
       ...bookingInput('Direct mixed kind'),
-      tableIds: [tableOneId, barSeatOneId],
-    })).rejects.toMatchObject({ code: 'TABLE_ZONE_MISMATCH' })
+      tableIds: [tableTwoId, barSeatOneId],
+    })).rejects.toMatchObject({ code: 'TABLE_KIND_MISMATCH' })
     const [rows] = await databasePool.execute<RowDataPacket[]>(
-      `SELECT id FROM reservations WHERE contact_name IN ('Direct cross zone', 'Direct mixed kind')`,
+      `SELECT id FROM reservations WHERE contact_name = 'Direct mixed kind'`,
     )
     expect(rows).toEqual([])
   })
@@ -616,20 +617,41 @@ mysqlDescribe('booking table assignment MySQL integration', () => {
     expect(JSON.stringify(audits)).not.toContain('Phone Walk-in')
   })
 
-  it('WALK-07 allows excess guests but still rejects cross-zone and mixed-kind selections', async () => {
+  it('WALK-07 allows excess guests but still rejects mixed-kind selections', async () => {
     await createWalkIn(actor, {
       partySize: 3, businessDate: '2030-10-24', tableIds: [lowCapacityTableId],
     })
     await expect(createWalkIn(actor, {
-      partySize: 2, businessDate: '2030-10-24', tableIds: [tableOneId, tableB3Id],
-    })).rejects.toMatchObject({ code: 'TABLE_ZONE_MISMATCH' })
-    await expect(createWalkIn(actor, {
       partySize: 2, businessDate: '2030-10-24', tableIds: [tableOneId, barSeatOneId],
-    })).rejects.toMatchObject({ code: 'TABLE_ZONE_MISMATCH' })
+    })).rejects.toMatchObject({ code: 'TABLE_KIND_MISMATCH' })
     const [counts] = await databasePool.execute<RowDataPacket[]>(
       'SELECT (SELECT COUNT(*) FROM visits) visits, (SELECT COUNT(*) FROM table_allocations) allocations, (SELECT COUNT(*) FROM table_groups) group_count, (SELECT COUNT(*) FROM operation_log) audits',
     )
     expect(Object.values(counts[0] ?? {}).map(Number)).toEqual([1, 1, 0, 1])
+  })
+
+  it('19/12/2026: ghép bàn khác khu cho walk-in, khách đang ngồi và booking', async () => {
+    const walkIn = await createWalkIn(actor, {
+      partySize: 6, businessDate: '2030-10-24', tableIds: [tableOneId, tableB3Id],
+    })
+    const [walkInRows] = await databasePool.execute<(RowDataPacket & { table_id: number })[]>(
+      "SELECT table_id FROM table_allocations WHERE visit_id = ? AND kind = 'USAGE' AND released_at IS NULL ORDER BY table_id",
+      [walkIn.visitId],
+    )
+    expect(walkInRows.map((row) => Number(row.table_id))).toEqual([tableOneId, tableB3Id])
+    const seated = await createWalkIn(actor, { partySize: 2, businessDate: '2030-10-24', tableIds: [tableTwoId] })
+    const [visitRows] = await databasePool.execute<(RowDataPacket & { version: number })[]>(
+      'SELECT version FROM visits WHERE id = ?', [seated.visitId],
+    )
+    const mergedVisit = await mergeVisitTables(actor, {
+      visitId: seated.visitId, expectedVersion: Number(visitRows[0]!.version), tableIds: [tableTwoId, tableC1Id],
+      capacityOverrideConfirmed: true,
+    })
+    expect(mergedVisit.group.tableIds).toEqual([tableTwoId, tableC1Id])
+    const created = await createBooking(actor, bookingInput('Booking khác khu'))
+    const assigned = await assignBookingTables(actor, created.id, created.version, [tableA7Id])
+    const mergedBooking = await mergeBookingTables(actor, assigned.id, assigned.version, [tableA7Id, tableC2Id], true)
+    expect(mergedBooking.group.tableIds).toEqual([tableA7Id, tableC2Id])
   })
 
   it('WALK-08 permits only one concurrent Walk-in on the same table', async () => {
@@ -814,11 +836,9 @@ mysqlDescribe('booking table assignment MySQL integration', () => {
     expect(usageRows.map((row) => Number(row.group_id))).toEqual([merged.group.id, merged.group.id])
   })
 
-  it('rejects A1 + B3 across zones and a same-zone table occupied by another booking', async () => {
+  it('rejects a table occupied by another booking (ghép khác khu: xem test walk-in/booking khác khu)', async () => {
     const first = await createBooking(actor, bookingInput('Merge first'))
     const firstAssigned = await assignBookingTables(actor, first.id, first.version, [tableOneId])
-    await expect(mergeBookingTables(actor, firstAssigned.id, firstAssigned.version, [tableOneId, tableB3Id]))
-      .rejects.toMatchObject({ code: 'TABLE_ZONE_MISMATCH' })
     const second = await createBooking(actor, bookingInput('Merge second'))
     await assignBookingTables(actor, second.id, second.version, [tableTwoId])
     await expect(mergeBookingTables(actor, firstAssigned.id, firstAssigned.version, [tableOneId, tableTwoId]))

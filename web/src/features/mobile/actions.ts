@@ -172,10 +172,9 @@ export function useHeldOrderActions(model: FloorModel) {
           if (
             !ids.length ||
             tables.some((t) => !t) ||
-            new Set(tables.map((t) => t!.kind)).size > 1 ||
-            new Set(tables.map((t) => t!.zoneId)).size > 1
+            new Set(tables.map((t) => t!.kind)).size > 1
           )
-            throw new Error("Chọn bàn cùng khu, cùng loại.")
+            throw new Error("Không thể ghép bàn thường với ghế Bar.")
           return state.kind === "reservation"
             ? api.assignTables(reservation!.id, reservation!.version, ids, overrideReason)
             : api.moveClaim({

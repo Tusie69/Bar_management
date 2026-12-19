@@ -743,7 +743,7 @@ export function FormScreen({
             ) : (
               <div className="flex flex-col gap-3">
                 <p className="m-0 text-[13px] text-pretty text-tx-2">
-                  Chạm trực tiếp lên bàn hoặc ghế trống. Có thể chọn thêm trong cùng khu và cùng loại.
+                  Chạm trực tiếp lên bàn hoặc ghế trống. Có thể chọn thêm bàn ở khu khác (bàn thường không ghép với ghế Bar).
                 </p>
                 <div className="relative h-[min(58dvh,500px)] min-h-[360px] overflow-hidden rounded-2xl border border-border bg-floor shadow-[var(--shadow-xs)]">
                   {m.model.catalog ? (

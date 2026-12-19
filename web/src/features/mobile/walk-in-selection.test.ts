@@ -109,14 +109,14 @@ describe("mobile walk-in map selection", () => {
     expect([...pickable]).toEqual([1])
   })
 
-  it("keeps multi-seat selection in the same zone and table kind", () => {
+  it("allows multi-seat selection across zones but keeps the table kind (19/12/2026)", () => {
     const first = table({ id: 1, code: "BAR11", kind: "BAR_SEAT", seqNo: 11, capacity: 1, zoneId: 4 })
     const same = table({ id: 2, code: "BAR12", kind: "BAR_SEAT", seqNo: 12, capacity: 1, zoneId: 4 })
     const otherZone = table({ id: 3, code: "BAR13", kind: "BAR_SEAT", seqNo: 13, capacity: 1, zoneId: 5 })
     const normalTable = table({ id: 4, code: "B1", zoneId: 4 })
     const states = new Map([first, same, otherZone, normalTable].map((item) => [item.id, state("free")]))
     const pickable = walkInPickableIds([first, same, otherZone, normalTable], states, new Set([4, 5]), [first.id])
-    expect([...pickable]).toEqual([1, 2])
+    expect([...pickable]).toEqual([1, 2, 3])
     expect(walkInBlockReason(normalTable, states, new Set([4, 5]), first)).toMatch(/ghế Bar/)
   })
 

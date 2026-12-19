@@ -73,9 +73,6 @@ export function checkDirectTableCompatibility(
   for (let i = 1; i < representatives.length; i++) {
     const t = byId.get(representatives[i])
     if (!t) continue
-    if (t.zoneId !== first.zoneId) {
-      return "Chỉ có thể chọn các bàn trong cùng một khu vực."
-    }
     if (t.kind !== first.kind) {
       return "Không thể ghép bàn thường với ghế Bar."
     }
@@ -303,7 +300,7 @@ export function QuickForm({
   const suggestions = model.tables
     .filter((t) => t.kind === "TABLE" && zoneOk.has(t.zoneId) && !tables.includes(t.id))
     .filter((t) => {
-      if (selectedFirstTable && (t.zoneId !== selectedFirstTable.zoneId || t.kind !== selectedFirstTable.kind)) {
+      if (selectedFirstTable && t.kind !== selectedFirstTable.kind) {
         return false
       }
       return isB

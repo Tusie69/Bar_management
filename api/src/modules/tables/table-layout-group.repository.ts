@@ -22,7 +22,6 @@
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
-import { env } from '../../config/env.js'
 import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { applicationNow } from '../../time/application-clock.js'
@@ -316,21 +315,6 @@ async function lockLayoutTables(
     throw new AppError(409, 'TABLE_KIND_MISMATCH', 'Không thể ghép bàn thường với ghế Bar.')
   }
   return remaining
-}
-
-/**
- * Cross-zone merging is gated by ALLOW_CROSS_ZONE_TABLE_MERGE, which is OFF by
- * default. Turning it on only skips this check; every other rule still applies.
- */
-function assertZonePolicy(tables: GroupTableRow[]): void {
-  if (new Set(tables.map((table) => Number(table.zone_id))).size === 1) return
-  if (!env.tableGroups.allowCrossZoneMerge) {
-    throw new AppError(
-      409,
-      'CROSS_ZONE_MERGE_DISABLED',
-      'Ghép bàn khác khu đang tắt. Bật ALLOW_CROSS_ZONE_TABLE_MERGE để cho phép.',
-    )
-  }
 }
 
 /**
@@ -800,7 +784,6 @@ export async function createLayoutGroup(
     }
 
     const tables = await lockLayoutTables(connection, actor, tableIds, input.spareOverrideConfirmed)
-    assertZonePolicy(tables)
     await assertAdjacency(connection, actor, tableIds)
     // Ghép trên sơ đồ ngày `day` chỉ sửa sơ đồ của ngày đó.
     await ensureDayPlan(connection, actor, day)
@@ -972,7 +955,6 @@ export async function addLayoutGroupMembers(
 
     const combined = [...new Set([...existingIds, ...additions])].sort((left, right) => left - right)
     const tables = await lockLayoutTables(connection, actor, combined, input.spareOverrideConfirmed, removals)
-    assertZonePolicy(tables)
     await assertAdjacency(connection, actor, tables.map((table) => Number(table.id)))
     const absorbedGroups = input.absorbGroups
       ? await absorbWholeGroups(connection, actor, groupId, additions, day)

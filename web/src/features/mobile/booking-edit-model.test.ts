@@ -340,7 +340,7 @@ describe("booking-edit-model validation", () => {
     expect(resLong.errors.name).toContain(String(GUEST_NAME_MAX_LENGTH))
   })
 
-  it("validates tables (cannot clear existing tables, cannot mix zones, allows own table)", () => {
+  it("validates tables (cannot clear existing tables, may mix zones since 19/12/2026, allows own table)", () => {
     const r = makeReservation({ tableIds: [1] })
     const base = initialBookingEditDraft(r)
     const ctx = makeValidationCtx()
@@ -351,11 +351,10 @@ describe("booking-edit-model validation", () => {
     expect(resMerged.errors.tables).toBeNull()
     expect(resMerged.canSave).toBe(true)
 
-    // Mix zone A5 (zone 1) + B1 (zone 2) -> inline Vietnamese error
+    // Mix zone A5 (zone 1) + B1 (zone 2) -> allowed (Hưng 19/12/2026)
     const mixed = { ...base, tableIds: [1, 3] }
     const resMixed = validateBookingEditDraft(r, mixed, diffBookingEditDraft(r, mixed), ctx)
-    expect(resMixed.errors.tables).toBe("Chỉ có thể chọn các bàn trong cùng một khu vực.")
-    expect(resMixed.canSave).toBe(false)
+    expect(resMixed.errors.tables).toBeNull()
 
     // Clear all tables on an already-assigned booking -> error
     const cleared = { ...base, tableIds: [] }

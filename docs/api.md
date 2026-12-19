@@ -560,13 +560,11 @@ member is out of service. Each member table reports `groupId`, `groupDisplayCode
 `claimOwner: "GROUP" | "TABLE" | null` saying where the claim is drawn. A member table's own `claim` and `displayState`
 are unchanged, so the cluster marking never replaces a table's operational state.
 
-### Feature flag: cross-zone merging
+### Cross-zone merging
 
-`ALLOW_CROSS_ZONE_TABLE_MERGE` defaults to **`false`**, and the cross-zone rule is read from it rather than hardcoded in
-business logic. While false, members in two different zones answer `409 CROSS_ZONE_MERGE_DISABLED`. Setting it to `true`
-only skips that one check: every other rule — two tables minimum, one cluster per table, one claim or none, kind, zone
-bookability, adjacency, spare confirmation — still applies, so turning it on is not a blanket permission for any
-combination of tables. The flag is read at startup and accepts only `true` or `false`.
+Since 19/12/2026 (Hưng) tables in different zones may be merged — for a cluster, a booking, a walk-in or a seated guest.
+Every other rule still applies: two tables minimum, one cluster per table, one claim or none, same kind (table vs bar
+seat), zone bookability, adjacency, spare confirmation. `ALLOW_CROSS_ZONE_TABLE_MERGE` is no longer read.
 
 ### Realtime (SSE)
 

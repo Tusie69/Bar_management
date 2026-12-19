@@ -42,7 +42,7 @@ import {
   dissolveUnusedGroups,
   lockAndValidateAssignableTables,
   lockAndValidateSameKindTables,
-  lockAndValidateSameZoneTables,
+  lockAndValidateMergeTables,
 } from '../tables/table-group.repository.js'
 
 export type BookingStatus = 'BOOKED' | 'CHECKED_IN' | 'CANCELLED' | 'NO_SHOW'
@@ -1819,7 +1819,7 @@ export async function mergeBookingTables(
     await connection.beginTransaction()
     const reservation = await lockReservation(connection, actor, id, expectedVersion)
     if (reservation.status !== 'BOOKED') throw new AppError(409, 'BOOKING_NOT_ASSIGNABLE', 'Booking không còn có thể ghép bàn.')
-    const tables = await lockAndValidateSameZoneTables(connection, actor, requested)
+    const tables = await lockAndValidateMergeTables(connection, actor, requested)
     const [allocations] = await connection.execute<(RowDataPacket & { id: number; table_id: number; hold_id: number; group_id: number | null })[]>(
       `SELECT a.id, a.table_id, a.hold_id, a.group_id FROM table_allocations a
        JOIN table_holds h ON h.venue_id = a.venue_id AND h.id = a.hold_id

@@ -8,7 +8,7 @@ import {
   createTableGroup,
   dissolveUnusedGroups,
   lockAndValidateSameKindTables,
-  lockAndValidateSameZoneTables,
+  lockAndValidateMergeTables,
   claimGroupForTables,
 } from '../tables/table-group.repository.js'
 import {
@@ -580,7 +580,7 @@ export async function mergeVisitTables(
     if (!visit) throw new AppError(404, 'VISIT_NOT_FOUND', 'Không tìm thấy lượt khách.')
     if (visit.ended_at) throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Lượt khách đã kết thúc.')
     if (visit.version !== input.expectedVersion) throw new AppError(409, 'VERSION_CONFLICT', 'Lượt khách vừa được thay đổi.')
-    const tables = await lockAndValidateSameZoneTables(connection, actor, requested)
+    const tables = await lockAndValidateMergeTables(connection, actor, requested)
     const [allocations] = await connection.execute<(AllocationRow & { group_id: number | null })[]>(
       `SELECT a.id, a.table_id, dt.code AS table_code, a.business_date, a.group_id, a.session_no
        FROM table_allocations a JOIN dining_tables dt ON dt.venue_id = a.venue_id AND dt.id = a.table_id

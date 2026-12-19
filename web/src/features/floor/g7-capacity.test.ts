@@ -102,8 +102,8 @@ describe("G7 - Remove capacity warnings and never block on capacity", () => {
     }
     expect(checkDirectTableCompatibility([1, 2], byId, groups)).toBeNull()
     expect(checkDirectTableCompatibility([2, 1], byId, groups)).toBeNull()
-    expect(checkDirectTableCompatibility([1, 2], byId)).toContain("cùng một khu vực")
-    expect(checkDirectTableCompatibility([1, 2, 3], byId, groups)).toContain("cùng một khu vực")
+    expect(checkDirectTableCompatibility([1, 2], byId)).toContain("ghế Bar")
+    expect(checkDirectTableCompatibility([1, 2, 3], byId, groups)).toContain("ghế Bar")
     const sameZone = new Map(byId).set(2, { ...bar, zoneId: 1, zoneCode: "B" })
     expect(checkDirectTableCompatibility([1, 2], sameZone)).toContain("ghế Bar")
     expect(checkDirectTableCompatibility([1, 2], sameZone, groups)).toBeNull()
