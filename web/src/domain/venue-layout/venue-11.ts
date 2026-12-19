@@ -140,4 +140,5 @@ export const venue11: typeof venue11Base = {
   cancelZoneRect: { x: 14, y: 548, width: 128, height: 98 },
   menuInDock: true,
   receptionToolsInDock: true,
+  reloadInDock: true,
 }
