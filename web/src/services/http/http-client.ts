@@ -1,5 +1,6 @@
 import { ApiError, type ApiErrorCode } from "../contracts"
 import { apiErrorMessage } from "../error-messages"
+import { incidents } from "../incident/recorder"
 import { deviceId } from "./device-id"
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -70,6 +71,38 @@ export class HttpClient {
     this.sessionRevisionValue += 1
   }
 
+  /** Đã có mã bảo mật của phiên, nên máy chủ sẽ nhận yêu cầu ghi. */
+  get canWrite(): boolean {
+    return this.csrfToken !== null
+  }
+
+  /**
+   * Gửi nền cho nhật ký sự cố: không báo lỗi ra màn hình, không đụng tới trạng thái đăng nhập và không tự
+   * sinh thêm dòng nhật ký.
+   */
+  async sendQuietly(path: string, body: unknown, keepalive = false): Promise<"sent" | "rejected" | "retry"> {
+    if (!this.csrfToken) return "retry"
+    const controller = new AbortController()
+    const timeout = globalThis.setTimeout(() => controller.abort(), this.defaultTimeoutMs)
+    try {
+      const response = await fetch(`${this.root}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-csrf-token": this.csrfToken, "X-Device-Id": deviceId() },
+        credentials: "include",
+        signal: controller.signal,
+        keepalive,
+        body: JSON.stringify(body),
+      })
+      if (response.ok) return "sent"
+      // Lô sai khuôn hoặc máy chủ chưa có đường dẫn này: gửi lại cũng vô ích.
+      return [400, 404, 413, 422].includes(response.status) ? "rejected" : "retry"
+    } catch {
+      return "retry"
+    } finally {
+      globalThis.clearTimeout(timeout)
+    }
+  }
+
   get sessionRevision(): number {
     return this.sessionRevisionValue
   }
@@ -97,6 +130,16 @@ export class HttpClient {
     // Backend chỉ đọc nó ở /auth/login; gửi kèm mọi request cũng không cấp
     // thêm quyền gì, vì nó không bao giờ là yếu tố xác thực.
     headers["X-Device-Id"] = deviceId()
+    const startedAt = performance.now()
+    const log = (status: number, failure?: ApiError) =>
+      incidents.request({
+        method,
+        path,
+        status,
+        code: failure?.code,
+        message: failure?.message,
+        durationMs: Math.round(performance.now() - startedAt),
+      })
 
     try {
       const response = await fetch(`${this.root}${path.startsWith("/") ? path : `/${path}`}`, {
@@ -119,19 +162,25 @@ export class HttpClient {
           ),
           normalized.details,
         )
+        log(response.status, failure)
         if (response.status === 401 && options.notifyUnauthorized !== false) this.unauthorizedHandler?.(failure)
         if (response.status === 403 && normalized.code === "CSRF_TOKEN_INVALID") this.csrfFailureHandler?.(failure)
         if (normalized.code === "TABLE_GROUP_VERSION_CONFLICT")
           await this.groupConflictHandler?.().catch(() => undefined)
         throw failure
       }
+      log(response.status)
       return data as T
     } catch (error) {
       if (error instanceof ApiError) throw error
       if (error instanceof DOMException && error.name === "AbortError") {
-        throw new ApiError(0, "REQUEST_TIMEOUT", "Máy chủ phản hồi quá chậm. Vui lòng thử lại.")
+        const slow = new ApiError(0, "REQUEST_TIMEOUT", "Máy chủ phản hồi quá chậm. Vui lòng thử lại.")
+        log(0, slow)
+        throw slow
       }
-      throw new ApiError(0, "NETWORK_ERROR", "Không thể kết nối tới máy chủ. Kiểm tra mạng rồi thử lại.")
+      const offline = new ApiError(0, "NETWORK_ERROR", "Không thể kết nối tới máy chủ. Kiểm tra mạng rồi thử lại.")
+      log(0, offline)
+      throw offline
     } finally {
       globalThis.clearTimeout(timeout)
     }

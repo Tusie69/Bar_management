@@ -345,6 +345,41 @@ export interface AuditPageView {
   windowStart: string
 }
 
+/** Một dòng nhật ký sự cố. Không chứa tên hay số điện thoại khách; tự xoá sau 48 giờ. */
+export interface IncidentEntryView {
+  id: number
+  occurredAt: string
+  kind: "SCREEN" | "TAP" | "REQUEST" | "NOTICE" | "CRASH" | "FREEZE" | "NETWORK"
+  isError: boolean
+  actor: string | null
+  actorUsername: string | null
+  device: string | null
+  screen: string
+  label: string
+  method: string | null
+  path: string | null
+  status: number | null
+  code: string | null
+  message: string | null
+  durationMs: number | null
+}
+
+export interface IncidentPageView {
+  entries: IncidentEntryView[]
+  nextCursor: string | null
+  retentionHours: number
+}
+
+export interface IncidentQuery {
+  errorsOnly: boolean
+  userId?: number
+  /** ISO 8601. */
+  from?: string
+  to?: string
+  before?: string
+  limit: number
+}
+
 export interface AuditFilterView {
   type: string
   label: string
@@ -679,6 +714,11 @@ export interface GamApi {
   listAuditEntries(query: AuditQuery): Promise<AuditPageView>
   /** Trả về nội dung CSV; web tự tạo file tải xuống. */
   exportAuditCsv(query: AuditQuery): Promise<string>
+  /** Nhật ký sự cố trên máy nhân viên, giữ 48 giờ. */
+  listIncidents(query: IncidentQuery): Promise<IncidentPageView>
+  listIncidentStaff(): Promise<{ staff: { id: number; name: string }[] }>
+  /** Dòng được chọn và các thao tác ngay trước nó trên cùng máy, cũ nhất trước. */
+  getIncidentContext(id: number): Promise<{ entries: IncidentEntryView[] }>
   /** TU-34: quyền riêng của một tài khoản (đọc để hiện checkbox). */
   getAccountPermissions(userId: number): Promise<AccountPermissionsView>
   /** TU-34: lưu checkbox. `permissions` chỉ gửi các mã muốn đặt lại trạng thái. */
@@ -813,6 +853,9 @@ export const REST_ENDPOINTS = {
   auditFilters: "GET /operations/audit/filters",
   auditEntries: "GET /operations/audit",
   auditExport: "GET /operations/audit/export",
+  incidents: "GET, POST /operations/incidents",
+  incidentStaff: "GET /operations/incidents/staff",
+  incidentContext: "GET /operations/incidents/:id/context",
   updateAccountPermissions: "POST /accounts/:id/permissions",
   changeOwnPassword: "POST /accounts/me/password",
   catalog: "GET /tables/catalog",

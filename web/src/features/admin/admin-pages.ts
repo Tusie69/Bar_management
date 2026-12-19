@@ -120,6 +120,14 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     status: "integrated",
     note: "Lưu vết thao tác nhạy cảm: hủy booking, xem SĐT đầy đủ, giảm giá, đổi quyền.",
   },
+  {
+    path: "incidents",
+    label: "Sự cố",
+    title: "Nhật ký sự cố",
+    permission: "audit.read",
+    status: "integrated",
+    note: "Nhân viên đã bấm gì và máy báo gì trong 48 giờ qua, để tìm lại lỗi không ai mô tả được.",
+  },
 ]
 
 /** Màn mặc định khi mở `/admin`. Luôn là mục đầu tiên của sidebar. */

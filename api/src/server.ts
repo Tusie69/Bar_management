@@ -4,6 +4,7 @@ import { env } from './config/env.js'
 import { databasePool } from './database/pool.js'
 import { startNoShowWorker } from './modules/bookings/no-show.worker.js'
 import { startBusinessDayEndWorker } from './modules/visits/business-day.worker.js'
+import { startIncidentLogWorker } from './modules/operations/incident-log.worker.js'
 import { loadDevClock } from './modules/dev/dev-clock.repository.js'
 
 // TU-42: nạp độ lệch đã lưu TRƯỚC khi nhận request và trước khi worker chạy,
@@ -15,12 +16,14 @@ const server = app.listen(env.port, () => {
 })
 const stopNoShowWorker = startNoShowWorker()
 const stopBusinessDayEndWorker = startBusinessDayEndWorker()
+const stopIncidentLogWorker = startIncidentLogWorker()
 
 function shutdown(signal: string): void {
   console.log(`Nhận ${signal}, đang dừng API...`)
 
   stopNoShowWorker()
   stopBusinessDayEndWorker()
+  stopIncidentLogWorker()
   // Kết thúc luồng SSE để thiết bị tự kết nối lại, tránh chờ systemd hết hạn dừng.
   resetFloorChangeStream()
   server.close(() => {

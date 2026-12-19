@@ -39,7 +39,7 @@ const READ_PERMISSIONS: Permission[] = ["customer.view_masked", "audit.read", "r
 const can = (granted: readonly Permission[]) => (permission: Permission) => granted.includes(permission)
 
 describe("sidebar quản trị", () => {
-  it("có đúng 8 mục, đúng tên và đúng thứ tự Figma", () => {
+  it("có đúng 9 mục, đúng tên và đúng thứ tự Figma", () => {
     expect(ADMIN_PAGES.map((page) => page.label)).toEqual([
       "Tổng quan",
       "Báo cáo",
@@ -49,6 +49,7 @@ describe("sidebar quản trị", () => {
       "Tài khoản",
       "Cấu hình",
       "Nhật ký",
+      "Sự cố",
     ])
   })
 
@@ -136,8 +137,8 @@ describe("cấp tài khoản ở chân sidebar", () => {
 })
 
 describe("menu theo quyền thật của phiên", () => {
-  it("OWNER thấy cả 8 mục", () => {
-    expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(8)
+  it("OWNER thấy cả 9 mục", () => {
+    expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(9)
   })
 
   it("ADMIN không thấy Cấu hình vì venue.configure chỉ cấp cho OWNER", () => {
@@ -149,7 +150,7 @@ describe("menu theo quyền thật của phiên", () => {
 
   it("ADMIN READ_ONLY vẫn thấy các mục chỉ cần quyền đọc", () => {
     const labels = visibleAdminPages(can(READ_PERMISSIONS)).map((page) => page.label)
-    expect(labels).toEqual(["Tổng quan", "Báo cáo", "Đối soát", "Khách hàng", "Sổ lượt", "Tài khoản", "Nhật ký"])
+    expect(labels).toEqual(["Tổng quan", "Báo cáo", "Đối soát", "Khách hàng", "Sổ lượt", "Tài khoản", "Nhật ký", "Sự cố"])
   })
 
   it("thiếu quyền thì gõ thẳng URL cũng không xem được", () => {

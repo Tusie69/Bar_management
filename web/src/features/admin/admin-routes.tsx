@@ -37,6 +37,7 @@ const ADMIN_PAGE_COMPONENTS: Partial<Record<string, ComponentType>> = {
   accounts: lazy(() => import("./pages/accounts-page")), // TU-34
   settings: lazy(() => import("./pages/settings-page")), // 07 Cấu hình vận hành (PUT /settings)
   audit: lazy(() => import("./pages/audit-page")), // TU-35
+  incidents: lazy(() => import("./pages/incidents-page")), // Nhật ký sự cố, tự xoá sau 48 giờ
 }
 
 function AdminPageFallback() {

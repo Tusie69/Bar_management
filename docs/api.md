@@ -1420,6 +1420,23 @@ allowlist of keys from `changes` — a new key is dropped until someone consider
 into the screen or the export by accident. **No phone number ever reaches the log**: the reveal action records that a
 number was viewed, never the number.
 
+### Nhật ký sự cố (`incident_log`)
+
+| Method | Path                                | Permission   | Request / response                                                                       |
+| ------ | ----------------------------------- | ------------ | ---------------------------------------------------------------------------------------- |
+| POST   | `/operations/incidents`             | đã đăng nhập | `{sentAt,events:[{ref,at,own,kind,isError,screen,label,…}]}`, tối đa 50 dòng → `204`     |
+| GET    | `/operations/incidents`             | `audit.read` | `?errors=1&userId=&from=&to=&before=&limit=` → `{entries,nextCursor,retentionHours}`     |
+| GET    | `/operations/incidents/staff`       | `audit.read` | `{staff:[{id,name}]}` có dòng trong 48 giờ                                               |
+| GET    | `/operations/incidents/:id/context` | `audit.read` | `{entries}`: dòng đó và tối đa 29 thao tác ngay trước nó trên cùng phiên, cũ nhất trước  |
+
+Dấu vết thao tác do trình duyệt gửi lên (mở màn, bấm nút, yêu cầu ghi / lỗi / chậm hơn 3 giây, thông báo lỗi, lỗi phần
+mềm, màn bị đứng, mất mạng), chỉ để chẩn đoán. Khác `operation_log`: bảng này **tự xoá sau 48 giờ**
+(`incident-log.worker.ts`, mỗi 10 phút) và không được dùng làm bằng chứng. Giờ của dòng tính theo giờ máy chủ. `ref` là
+mã chống trùng khi gửi lại. Web che tên khách và số điện thoại trước khi gửi, API che số điện thoại lần nữa; không bao
+giờ ghi nội dung ô nhập hay query string. Thao tác kéo-thả không có dòng riêng, chỉ có yêu cầu mà nó gửi đi.
+
+### Phân trang nhật ký thao tác
+
 Paging is cursor-based (`before` = last id of the previous page) because a large `OFFSET` makes MySQL read and discard
 rows. Queries are bounded by `organization_id`, `venue_id` and `occurred_at`, which is what `ix_oplog_venue_time`
 covers, so a one-month window stays an index range scan.
