@@ -29,6 +29,7 @@ import {
   planOverrideChanges,
   type PermissionView,
 } from './permission-model.js'
+import { syncAdminAcrossVenues } from './multi-venue.repository.js'
 
 export interface AccountPermissionsResult {
   account: AccountSummary
@@ -178,6 +179,9 @@ export async function updateAccountPermissions(
         'UPDATE users SET version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ? AND version = ?',
         [userId, expectedVersion],
       )
+      // 19/12/2026: Admin tích nhiều quán dùng MỘT bộ quyền chung, sửa ở đây là áp cho mọi quán đã tích.
+      // Không đổi cấp nên không có phiên nào bị thu hồi.
+      if (targetKind(account) === 'ADMIN') await syncAdminAcrossVenues(connection, actor, userId, actor.userId)
       await recordAccountAudit(
         connection, actor, 'USER_PERMISSIONS_CHANGED', userId, expectedVersion, expectedVersion + 1,
         {

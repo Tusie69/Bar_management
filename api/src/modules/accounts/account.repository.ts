@@ -9,6 +9,7 @@ import { notifySessionsRevoked } from '../../auth/session-lifecycle.js'
 import { env } from '../../config/env.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { ensureSuperAdminEverywhere, syncAdminAcrossVenues } from './multi-venue.repository.js'
 
 const USERNAME_MAX = 80
 const DISPLAY_NAME_MAX = 120
@@ -31,6 +32,8 @@ export interface AccountSummary {
   accessLevel: AdminAccessLevel | null
   lastLoginAt: string | null
   version: number
+  /** Chủ hệ thống (19/12/2026): người duy nhất quản lý được SuperAdmin khác. */
+  systemOwner: boolean
 }
 
 export interface CreateAccountInput {
@@ -66,6 +69,7 @@ export interface AccountRow extends RowDataPacket {
   version: number
   role_codes: string | null
   admin_access_level: AdminAccessLevel | null
+  is_system_owner: number
 }
 
 export interface Authority {
@@ -81,6 +85,7 @@ export function toSummary(row: AccountRow): AccountSummary {
     accessLevel: row.admin_access_level,
     lastLoginAt: row.last_login_at ? new Date(row.last_login_at).toISOString() : null,
     version: Number(row.version),
+    systemOwner: Number(row.is_system_owner) === 1,
   }
 }
 
@@ -96,7 +101,7 @@ export async function selectAccounts(
   lock = false,
 ): Promise<AccountRow[]> {
   const [rows] = await connection.execute<AccountRow[]>(
-    `SELECT u.id, u.username, u.display_name, u.status, u.last_login_at, u.version,
+    `SELECT u.id, u.username, u.display_name, u.status, u.last_login_at, u.version, u.is_system_owner,
        m.status AS membership_status,
        (SELECT GROUP_CONCAT(r.code ORDER BY r.code)
           FROM membership_roles AS mr JOIN roles AS r ON r.id = mr.role_id
@@ -109,6 +114,7 @@ export async function selectAccounts(
            AND r.code = 'ADMIN' LIMIT 1) AS admin_access_level
      FROM memberships AS m JOIN users AS u ON u.id = m.user_id
      WHERE m.organization_id = ? AND m.status <> 'ENDED'
+       AND u.username <> '#tai-khoan-da-xoa' -- tài khoản giữ chỗ của xoá cứng (migration 0067)
        AND EXISTS (
          SELECT 1 FROM membership_roles AS scoped_mr
          WHERE scoped_mr.organization_id = m.organization_id AND scoped_mr.membership_id = m.id
@@ -153,12 +159,20 @@ export function targetKind(account: AccountSummary): 'OWNER' | 'ADMIN' | 'STAFF'
   return 'UNKNOWN'
 }
 
-function assertTargetAllowed(actor: AuthenticatedActor, value: Authority, account: AccountSummary): void {
+/**
+ * 19/12/2026: tài khoản SuperAdmin chỉ chủ hệ thống (anh Luân) quản lý được; còn chính chủ hệ thống thì
+ * không ai quản lý được qua giao diện. `actorSystemOwner` lấy từ `isActorSystemOwner`.
+ */
+function assertTargetAllowed(
+  actor: AuthenticatedActor, value: Authority, account: AccountSummary, actorSystemOwner = false,
+): void {
   if (account.id === actor.userId) {
     throw new AppError(409, 'CANNOT_MANAGE_SELF', 'Không thể tự thay đổi quyền hoặc trạng thái tài khoản.')
   }
+  if (account.systemOwner) throw new AppError(403, 'SYSTEM_OWNER_PROTECTED', 'Không quản lý được tài khoản chủ hệ thống.')
   const kind = targetKind(account)
-  if (kind === 'OWNER') throw new AppError(403, 'OWNER_PROTECTED', 'Không được phép quản lý tài khoản OWNER.')
+  if (kind === 'OWNER' && value.role === 'OWNER' && actorSystemOwner) return
+  if (kind === 'OWNER') throw new AppError(403, 'OWNER_PROTECTED', 'Chỉ chủ hệ thống được quản lý tài khoản SuperAdmin.')
   if (value.role === 'ADMIN' && kind !== 'STAFF') {
     throw new AppError(403, 'ADMIN_TARGET_DENIED', 'ADMIN chỉ được quản lý tài khoản nhân viên.')
   }
@@ -166,15 +180,21 @@ function assertTargetAllowed(actor: AuthenticatedActor, value: Authority, accoun
 }
 
 /**
- * Reset mật khẩu nới hơn các thao tác khác đúng một chỗ: SuperAdmin (OWNER)
- * được reset cho một SuperAdmin KHÁC. Không có lối này thì quên mật khẩu
- * SuperAdmin chỉ còn cách sửa thẳng database. Vẫn không ai tự reset mình
- * (dùng "Đổi mật khẩu của tôi"), và ADMIN vẫn không chạm được OWNER.
- * Khóa tài khoản, đổi cấp, đổi quyền OWNER thì vẫn bị chặn như cũ.
+ * 19/12/2026: đặt lại mật khẩu SuperAdmin khác chỉ còn chủ hệ thống làm được (trước đây SuperAdmin nào
+ * cũng được). Mật khẩu lưu dạng băm một chiều nên "xem mật khẩu" của chủ hệ thống chính là đặt lại rồi
+ * thấy ngay mật khẩu mới. Vẫn không ai tự reset mình (dùng "Đổi mật khẩu của tôi").
  */
-export function assertPasswordResetAllowed(actor: AuthenticatedActor, value: Authority, account: AccountSummary): void {
-  if (targetKind(account) === 'OWNER' && value.role === 'OWNER' && account.id !== actor.userId) return
-  assertTargetAllowed(actor, value, account)
+export function assertPasswordResetAllowed(
+  actor: AuthenticatedActor, value: Authority, account: AccountSummary, actorSystemOwner = false,
+): void {
+  assertTargetAllowed(actor, value, account, actorSystemOwner)
+}
+
+export async function isActorSystemOwner(connection: Pick<PoolConnection, 'execute'>, actor: AuthenticatedActor): Promise<boolean> {
+  const [rows] = await connection.execute<(RowDataPacket & { is_system_owner: number })[]>(
+    'SELECT is_system_owner FROM users WHERE id = ?', [actor.userId],
+  )
+  return Number(rows[0]?.is_system_owner ?? 0) === 1
 }
 
 export async function recordAccountAudit(
@@ -198,23 +218,27 @@ export async function recordAccountAudit(
   )
 }
 
+/**
+ * `organizationId = null`: thu hồi ở MỌI quán. Dùng cho thay đổi thuộc về chính tài khoản (khoá, mật khẩu)
+ * vì từ 19/12/2026 một tài khoản có thể có phiên ở cả ba quán của Admin tổng.
+ */
 async function revokeSessions(
   connection: PoolConnection,
-  organizationId: number,
+  organizationId: number | null,
   userId: number,
   reason: string,
 ): Promise<number[]> {
+  const where = organizationId === null ? 'user_id = ?' : 'organization_id = ? AND user_id = ?'
+  const params = organizationId === null ? [userId] : [organizationId, userId]
   const [rows] = await connection.execute<(RowDataPacket & { id: number })[]>(
-    `SELECT id FROM auth_sessions
-     WHERE organization_id = ? AND user_id = ? AND revoked_at IS NULL FOR UPDATE`,
-    [organizationId, userId],
+    `SELECT id FROM auth_sessions WHERE ${where} AND revoked_at IS NULL FOR UPDATE`, params,
   )
   const ids = rows.map((row) => Number(row.id))
   if (ids.length) {
     await connection.execute(
       `UPDATE auth_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = ?
-       WHERE organization_id = ? AND user_id = ? AND revoked_at IS NULL`,
-      [reason, organizationId, userId],
+       WHERE ${where} AND revoked_at IS NULL`,
+      [reason, ...params],
     )
     await recordAuthAudit({
       action: 'AUTH_SESSION_REVOKED', userId, reasonCode: reason,
@@ -256,14 +280,18 @@ export async function createAccount(
   const generated = input.password === undefined
   const password: string = input.password ?? generateTemporaryPassword()
   assertNewPassword(password)
-  if (input.roleCode === 'OWNER') throw new AppError(403, 'OWNER_CREATION_DENIED', 'Không thể tạo OWNER qua API.')
   const passwordHash = await hashPassword(password)
   const connection = await databasePool.getConnection()
   try {
     await connection.beginTransaction()
     const acting = await authority(connection, actor)
     requireWrite(acting)
-    if (input.roleCode === 'ADMIN') {
+    if (input.roleCode === 'OWNER') {
+      // 19/12/2026: chỉ chủ hệ thống tạo SuperAdmin; SuperAdmin mới vào được cả ba quán ngay.
+      if (acting.role !== 'OWNER' || !await isActorSystemOwner(connection, actor)) {
+        throw new AppError(403, 'OWNER_CREATION_DENIED', 'Chỉ chủ hệ thống được tạo SuperAdmin.')
+      }
+    } else if (input.roleCode === 'ADMIN') {
       if (acting.role !== 'OWNER') throw new AppError(403, 'ADMIN_CREATION_DENIED', 'Chỉ OWNER được tạo ADMIN.')
       if (!input.accessLevel || !['WRITE', 'READ_ONLY'].includes(input.accessLevel)) {
         throw new AppError(400, 'INVALID_ACCESS_LEVEL', 'Cấp truy cập ADMIN không hợp lệ.')
@@ -296,6 +324,7 @@ export async function createAccount(
       [actor.organizationId, membershipResult.insertId, role.id, actor.venueId,
         input.roleCode === 'ADMIN' ? (input.accessLevel ?? null) : null, actor.userId],
     )
+    if (input.roleCode === 'OWNER') await ensureSuperAdminEverywhere(connection, userResult.insertId, actor.userId)
     // Không ghi mật khẩu (kể cả mật khẩu tạm) vào audit, chỉ ghi việc đã sinh.
     await recordAccountAudit(connection, actor, 'USER_ACCOUNT_CREATED', userResult.insertId, null, 1, {
       roleCode: role.code, accessLevel: input.roleCode === 'ADMIN' ? input.accessLevel : null, venueId: actor.venueId,
@@ -322,7 +351,11 @@ export async function removeAccount(actor: AuthenticatedActor, userId: number, e
     const row = (await selectAccounts(connection, actor, userId, true))[0]
     if (!row) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.')
     const current = toSummary(row)
-    assertTargetAllowed(actor, acting, current)
+    assertTargetAllowed(actor, acting, current, await isActorSystemOwner(connection, actor))
+    if (targetKind(current) === 'OWNER') {
+      // 19/12/2026: SuperAdmin có mặt ở mọi quán; gỡ khỏi một quán thì lần đăng nhập sau lại được gắn lại.
+      throw new AppError(409, 'OWNER_EVERYWHERE', 'SuperAdmin có mặt ở cả ba quán. Dùng Khoá hoặc Xoá cứng.')
+    }
     if (current.version !== expectedVersion) {
       throw new AppError(409, 'VERSION_CONFLICT', 'Tài khoản vừa được thay đổi, hãy tải lại.')
     }
@@ -379,7 +412,7 @@ export async function setAccountStatus(
     const currentRow = (await selectAccounts(connection, actor, userId, true))[0]
     if (!currentRow) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.')
     const current = toSummary(currentRow)
-    assertTargetAllowed(actor, acting, current)
+    assertTargetAllowed(actor, acting, current, await isActorSystemOwner(connection, actor))
     if (current.version !== expectedVersion) throw new AppError(409, 'VERSION_CONFLICT', 'Tài khoản vừa được thay đổi, hãy tải lại.')
     if (current.status === status) throw new AppError(409, 'ACCOUNT_STATUS_UNCHANGED', 'Tài khoản đã ở trạng thái này.')
 
@@ -387,7 +420,7 @@ export async function setAccountStatus(
       `UPDATE users SET status = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
        WHERE id = ? AND version = ?`, [status, userId, expectedVersion],
     )
-    if (status === 'DISABLED') revokedIds = await revokeSessions(connection, actor.organizationId, userId, 'ACCOUNT_LOCKED')
+    if (status === 'DISABLED') revokedIds = await revokeSessions(connection, null, userId, 'ACCOUNT_LOCKED')
     await recordAccountAudit(
       connection, actor, status === 'DISABLED' ? 'USER_ACCOUNT_LOCKED' : 'USER_ACCOUNT_UNLOCKED',
       userId, expectedVersion, expectedVersion + 1,
@@ -435,6 +468,8 @@ export async function setAdminAccessLevel(
       [userId, expectedVersion],
     )
     revokedIds = await revokeSessions(connection, actor.organizationId, userId, 'ACCESS_LEVEL_CHANGED')
+    // Một bộ quyền chung cho mọi quán đã tích (19/12/2026).
+    revokedIds.push(...await syncAdminAcrossVenues(connection, actor, userId, actor.userId))
     await recordAccountAudit(connection, actor, 'ADMIN_ACCESS_LEVEL_CHANGED', userId, expectedVersion, expectedVersion + 1, {
       from: current.accessLevel, to: accessLevel, revokedSessions: revokedIds.length,
     })
@@ -466,14 +501,14 @@ export async function resetAccountPassword(
     const currentRow = (await selectAccounts(connection, actor, userId, true))[0]
     if (!currentRow) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.')
     const current = toSummary(currentRow)
-    assertPasswordResetAllowed(actor, acting, current)
+    assertPasswordResetAllowed(actor, acting, current, await isActorSystemOwner(connection, actor))
     if (current.version !== expectedVersion) throw new AppError(409, 'VERSION_CONFLICT', 'Tài khoản vừa được thay đổi, hãy tải lại.')
     await connection.execute(
       `UPDATE users SET password_hash = ?, must_change_password = ?,
          version = version + 1, updated_at = UTC_TIMESTAMP(3)
        WHERE id = ? AND version = ?`, [passwordHash, generated ? 1 : 0, userId, expectedVersion],
     )
-    revokedIds = await revokeSessions(connection, actor.organizationId, userId, 'PASSWORD_RESET')
+    revokedIds = await revokeSessions(connection, null, userId, 'PASSWORD_RESET')
     await recordAccountAudit(connection, actor, 'USER_PASSWORD_RESET', userId, expectedVersion, expectedVersion + 1, {
       revokedSessions: revokedIds.length, temporaryPassword: generated, mustChangePassword: generated,
     })
@@ -519,7 +554,7 @@ export async function changeOwnPassword(
          version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?`,
       [passwordHash, actor.userId],
     )
-    revokedIds = await revokeSessions(connection, actor.organizationId, actor.userId, 'PASSWORD_CHANGED')
+    revokedIds = await revokeSessions(connection, null, actor.userId, 'PASSWORD_CHANGED')
     await recordAccountAudit(connection, actor, 'USER_PASSWORD_CHANGED', actor.userId,
       Number(user.version), Number(user.version) + 1, { revokedSessions: revokedIds.length })
     await connection.commit()
@@ -538,7 +573,7 @@ export async function listAssignableRoles(actor: AuthenticatedActor): Promise<{ 
   try {
     const acting = await authority(connection, actor)
     const codes = acting.role === 'OWNER'
-      ? ['ADMIN', ...STAFF_ROLES]
+      ? [...(await isActorSystemOwner(connection, actor) ? ['OWNER'] : []), 'ADMIN', ...STAFF_ROLES]
       : acting.accessLevel === 'WRITE' ? [...STAFF_ROLES] : []
     if (!codes.length) return []
     const [rows] = await connection.execute<(RowDataPacket & { code: string; name: string })[]>(

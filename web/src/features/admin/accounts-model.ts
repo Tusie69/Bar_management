@@ -126,28 +126,37 @@ export function filterCounts(accounts: readonly AccountSummary[]): Record<string
  * Cùng luật với backend (`assertTargetAllowed` + `assertCanEditPermissions`),
  * chỉ để làm mờ nút cho đỡ bấm nhầm. Server vẫn là nơi quyết định.
  */
-export function canActOn(actor: { userId: number; role: string; readOnly: boolean }, account: AccountSummary): boolean {
+export function canActOn(
+  actor: { userId: number; role: string; readOnly: boolean; systemOwner?: boolean },
+  account: AccountSummary,
+): boolean {
   if (actor.readOnly) return false
   if (account.id === actor.userId) return false
-  if (account.roles.includes("OWNER")) return false
+  if (account.systemOwner) return false
+  // 19/12/2026: chỉ chủ hệ thống quản lý được SuperAdmin khác.
+  if (account.roles.includes("OWNER")) return actor.role === "OWNER" && actor.systemOwner === true
   if (account.roles.includes("ADMIN") && actor.role !== "OWNER") return false
   return true
 }
 
 /**
- * Ai được bấm "Đổi mật khẩu" trên một dòng. Giống `canActOn`, cộng thêm một
- * lối: SuperAdmin đặt lại mật khẩu cho SuperAdmin KHÁC (khớp
- * `assertPasswordResetAllowed` ở backend). Tự đổi mật khẩu của mình thì dùng
+ * Ai được bấm "Đổi mật khẩu" trên một dòng: cùng luật `canActOn` (khớp `assertPasswordResetAllowed`).
+ * Đặt lại mật khẩu SuperAdmin giờ chỉ chủ hệ thống làm được. Tự đổi mật khẩu của mình thì dùng
  * "Đổi mật khẩu của tôi", cần mật khẩu hiện tại.
  */
 export function canResetPasswordOf(
-  actor: { userId: number; role: string; readOnly: boolean },
+  actor: { userId: number; role: string; readOnly: boolean; systemOwner?: boolean },
   account: AccountSummary,
 ): boolean {
-  if (canActOn(actor, account)) return true
-  return (
-    !actor.readOnly && actor.role === "OWNER" && account.roles.includes("OWNER") && account.id !== actor.userId
-  )
+  return canActOn(actor, account)
+}
+
+/** Xoá cứng: SuperAdmin xoá Admin/nhân viên; SuperAdmin khác thì chỉ chủ hệ thống. */
+export function canPurge(
+  actor: { userId: number; role: string; readOnly: boolean; systemOwner?: boolean },
+  account: AccountSummary,
+): boolean {
+  return actor.role === "OWNER" && canActOn(actor, account)
 }
 
 // Giới hạn độ dài mật khẩu dùng chung với màn đổi mật khẩu và máy chủ.

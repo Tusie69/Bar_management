@@ -34,6 +34,7 @@ import {
   type IncidentPageView,
   type AccountCredentialResult,
   type AccountPermissionsView,
+  type AdminVenuesView,
   type AccountsView,
   type AccountSummary,
   type BusinessReportView,
@@ -779,6 +780,11 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     getIncidentContext: (id) => get<{ entries: IncidentEntryView[] }>(`/operations/incidents/${id}/context`),
     exportAuditCsv: (query) => get<string>(`/operations/audit/export${auditQueryString(query)}`),
     getAccountPermissions: (userId) => get<AccountPermissionsView>(`/accounts/${userId}/permissions`),
+    getAdminVenues: (userId) => get<AdminVenuesView>(`/accounts/${userId}/venues`),
+    setAdminVenues: (userId, version, venueIds) =>
+      post<AdminVenuesView>(`/accounts/${userId}/venues`, { version, venueIds }),
+    purgeAccount: (userId, version, confirmUsername) =>
+      post<{ revokedSessions: number }>(`/accounts/${userId}/purge`, { version, confirmUsername }),
     updateAccountPermissions: (userId, version, permissions) =>
       post<AccountPermissionsView>(`/accounts/${userId}/permissions`, { version, permissions }),
     changeOwnPassword: async (currentPassword, newPassword) => {

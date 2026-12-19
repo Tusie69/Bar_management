@@ -1335,6 +1335,24 @@ export class MockGamApi implements GamApi, DemoControls {
     return this.fail("Chế độ demo không khóa/mở được tài khoản. Dùng máy chủ thật để quản lý tài khoản.")
   }
 
+  async getAdminVenues(): Promise<never> {
+    await this.latency("q")
+    this.require("user.read")
+    return this.fail("Chế độ demo chỉ có một quán. Dùng máy chủ thật để tích nhiều quán.")
+  }
+
+  async setAdminVenues(): Promise<never> {
+    await this.latency("q")
+    this.require("user.manage")
+    return this.fail("Chế độ demo chỉ có một quán. Dùng máy chủ thật để tích nhiều quán.")
+  }
+
+  async purgeAccount(): Promise<never> {
+    await this.latency("q")
+    this.require("user.manage")
+    return this.fail("Chế độ demo không hỗ trợ xoá cứng tài khoản.")
+  }
+
   async setAdminAccessLevel(): Promise<never> {
     await this.latency("q")
     this.require("user.manage")

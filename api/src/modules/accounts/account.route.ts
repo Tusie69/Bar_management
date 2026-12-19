@@ -29,6 +29,7 @@ import {
   type AccountStatus,
 } from './account.repository.js'
 import { getAccountPermissions, updateAccountPermissions } from './permission.repository.js'
+import { getAdminVenues, purgeAccount, setAdminVenues } from './multi-venue.repository.js'
 
 export const accountRouter: Router = Router()
 
@@ -233,6 +234,58 @@ accountRouter.post(
       positiveInteger(request.params.id, 'INVALID_ACCOUNT_ID', 'Mã tài khoản không hợp lệ.'),
       positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản tài khoản không hợp lệ.'),
       entries,
+    ))
+  },
+)
+
+/** 19/12/2026: quán được tích cho một tài khoản Admin Edit / Read-Only (chỉ SuperAdmin). */
+accountRouter.get(
+  '/:id/venues',
+  requireAuthentication,
+  requirePermission('user.read'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    assertConfiguredOrganization(actor)
+    response.json(await getAdminVenues(
+      actor, positiveInteger(request.params.id, 'INVALID_ACCOUNT_ID', 'Mã tài khoản không hợp lệ.'),
+    ))
+  },
+)
+
+accountRouter.post(
+  '/:id/venues',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('user.manage'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    assertConfiguredOrganization(actor)
+    const body = objectBody(request.body)
+    if (!Array.isArray(body.venueIds)) throw new AppError(400, 'INVALID_VENUE_ID', 'Danh sách quán không hợp lệ.')
+    response.json(await setAdminVenues(
+      actor,
+      positiveInteger(request.params.id, 'INVALID_ACCOUNT_ID', 'Mã tài khoản không hợp lệ.'),
+      positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản tài khoản không hợp lệ.'),
+      body.venueIds.map((id) => positiveInteger(id, 'INVALID_VENUE_ID', 'Mã quán không hợp lệ.')),
+    ))
+  },
+)
+
+/** 19/12/2026: xoá cứng. Phải gõ lại đúng tên đăng nhập để xác nhận. */
+accountRouter.post(
+  '/:id/purge',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('user.manage'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    assertConfiguredOrganization(actor)
+    const body = objectBody(request.body)
+    response.json(await purgeAccount(
+      actor,
+      positiveInteger(request.params.id, 'INVALID_ACCOUNT_ID', 'Mã tài khoản không hợp lệ.'),
+      positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản tài khoản không hợp lệ.'),
+      typeof body.confirmUsername === 'string' ? body.confirmUsername : '',
     ))
   },
 )

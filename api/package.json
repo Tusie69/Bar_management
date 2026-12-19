@@ -13,6 +13,7 @@
     "db:migrate:status": "tsx src/database/migrate-status.ts",
     "db:seed": "tsx src/database/seed.ts",
     "auth:bootstrap": "tsx src/auth/bootstrap-admin.ts",
+    "auth:system-owner": "tsx src/auth/set-system-owner.ts",
     "auth:reset-password": "tsx src/auth/reset-superadmin-password.ts",
     "menu:import": "tsx scripts/import-menu-catalog.ts",
     "venue:provision": "tsx scripts/provision-venue.ts",
