@@ -11,6 +11,7 @@ import { checkDirectTableCompatibility, draftPickable, type AvailabilityStatus }
 import type { FloorModel } from "./use-floor-model"
 
 import { layoutMembers } from "./layout-merge"
+import { isFreedBySplit } from "./reception-rules"
 
 export function useBookingDraft(model: FloorModel) {
   const draft = useUi((s) => s.draft)
@@ -51,7 +52,8 @@ export function useBookingDraft(model: FloorModel) {
   const onTableClick = (id: number) => {
     if (!draft) return
     const selected = draft.replacing ? [] : draft.tableIds
-    const members = layoutMembers(model, id)
+    // Bàn vừa nhả khỏi cụm còn khách khác giữ: walk-in chọn riêng bàn đó, không kéo cả cụm.
+    const members = draft.kind === "walkin" && isFreedBySplit(id, model.states) ? [id] : layoutMembers(model, id)
     if (members.every((i) => selected.includes(i))) {
       return useUi.getState().setDraft({ tableIds: selected.filter((i) => !members.includes(i)), replacing: false })
     }

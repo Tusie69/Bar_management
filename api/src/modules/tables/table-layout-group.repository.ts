@@ -19,11 +19,11 @@
  * physical table belongs to at most one active cluster — in the database, so two
  * devices merging the same table concurrently cannot both succeed.
  */
-import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { env } from '../../config/env.js'
-import { databasePool } from '../../database/pool.js'
+import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { businessDateAt } from '../bookings/business-date.js'
@@ -288,14 +288,17 @@ async function lockLayoutTables(
   if (tables.length !== tableIds.length) {
     throw new AppError(400, 'TABLE_NOT_FOUND', 'Có bàn không tồn tại.')
   }
-  const inactive = tables.find((table) => table.status !== 'ACTIVE')
+  // Khoá mọi bàn liên quan, nhưng chỉ kiểm những bàn còn ở lại cụm: bàn ngừng phục vụ hay khác khu
+  // đang được bỏ ra không được cản chính thao tác bỏ nó.
+  const remaining = tables.filter((table) => !removals.includes(Number(table.id)))
+  const inactive = remaining.find((table) => table.status !== 'ACTIVE')
   if (inactive) {
     throw new AppError(400, 'TABLE_NOT_FOUND', `Bàn ${inactive.code} đang ngừng hoạt động.`)
   }
   // A spare table may join a cluster (anh Luân, 10/11/2026), but never silently:
   // the operator has to see the warning and confirm it, and the confirmation is
   // checked here rather than trusted from the browser.
-  const spareTables = tables.filter((table) => Boolean(table.is_spare) && !removals.includes(Number(table.id)))
+  const spareTables = remaining.filter((table) => Boolean(table.is_spare))
   if (spareTables.length && !spareOverrideConfirmed) {
     throw new AppError(
       409,
@@ -305,14 +308,14 @@ async function lockLayoutTables(
       { spareTableIds: spareTables.map((table) => Number(table.id)), spareTableCodes: spareTables.map((table) => table.code) },
     )
   }
-  const nonBookable = tables.find((table) => !table.is_bookable)
+  const nonBookable = remaining.find((table) => !table.is_bookable)
   if (nonBookable) {
     throw new AppError(409, 'ZONE_NOT_BOOKABLE', `Khu của bàn ${nonBookable.code} không nhận khách.`)
   }
-  if (new Set(tables.map((table) => table.kind)).size !== 1) {
+  if (new Set(remaining.map((table) => table.kind)).size !== 1) {
     throw new AppError(409, 'TABLE_KIND_MISMATCH', 'Không thể ghép bàn thường với ghế Bar.')
   }
-  return tables
+  return remaining
 }
 
 /**
@@ -486,6 +489,18 @@ function layoutDay(businessDate: string | undefined, today: string): string {
   return businessDate
 }
 
+/** Khoá dòng của các bàn theo thứ tự id, không kiểm gì thêm. Ai đổi cụm hay ghi chỗ giữ đều khoá bàn trước. */
+export async function lockTableRows(connection: PoolConnection, actor: AuthenticatedActor, tableIds: number[]): Promise<void> {
+  const ids = [...new Set(tableIds)].sort((left, right) => left - right)
+  if (!ids.length) return
+  await connection.execute(
+    `SELECT id FROM dining_tables
+     WHERE organization_id = ? AND venue_id = ? AND id IN (${ids.map(() => '?').join(',')})
+     ORDER BY id FOR UPDATE`,
+    [actor.organizationId, actor.venueId, ...ids],
+  )
+}
+
 /**
  * Bảo đảm ngày `day` có sơ đồ cụm riêng. Lần đầu: ghi table_group_day_plans, chép mọi cụm mặc định đang có
  * (cùng ký hiệu, tên, phiên bản) thành cụm của ngày đó, rồi chuyển các lượt giữ / khách của CHÍNH ngày đó
@@ -498,6 +513,16 @@ export async function ensureDayPlan(connection: PoolConnection, actor: Authentic
     [actor.organizationId, actor.venueId, day, actor.userId],
   )
   if (inserted.affectedRows !== 1) return
+  // Khoá bàn trước khi đổi mã cụm, như mọi lệnh sửa cụm (xem resolveLayoutExpansion): máy khác đang đặt bàn
+  // của cụm mặc định thì hoặc ghi xong trước và được chuyển sang bản chép, hoặc chờ rồi đọc thấy bản chép.
+  const [clustered] = await connection.execute<(RowDataPacket & { table_id: number })[]>(
+    `SELECT m.table_id FROM table_group_members AS m
+     JOIN table_groups AS g ON g.organization_id = m.organization_id AND g.venue_id = m.venue_id AND g.id = m.group_id
+     WHERE m.organization_id = ? AND m.venue_id = ? AND m.left_at IS NULL
+       AND g.origin = 'LAYOUT' AND g.dissolved_at IS NULL AND g.day_business_date IS NULL`,
+    [actor.organizationId, actor.venueId],
+  )
+  await lockTableRows(connection, actor, clustered.map((row) => Number(row.table_id)))
 
   const [defaults] = await connection.execute<LayoutGroupRow[]>(
     `SELECT id, origin, symbol_no, name, version, business_date, day_business_date, formed_at, dissolved_at
@@ -605,6 +630,7 @@ async function currentClaim(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   tableIds: number[],
+  /** Lệnh sửa cụm truyền `claims`: đọc có khoá để thấy booking máy khác vừa ghi trong lúc lệnh này chờ. */
   claims?: { sql: string; params: string[] },
 ): Promise<ClaimRow | null> {
   if (!tableIds.length) return null
@@ -615,7 +641,7 @@ async function currentClaim(
        AND a.table_id IN (${placeholders})
        ${claims === undefined ? '' : `AND ${claims.sql}`}
      ORDER BY CASE WHEN a.kind = 'USAGE' THEN 0 ELSE 1 END, a.id DESC
-     LIMIT 1`,
+     LIMIT 1${claims === undefined ? '' : ' FOR UPDATE'}`,
     [actor.organizationId, actor.venueId, ...tableIds, ...(claims?.params ?? [])],
   )
   return rows[0] ?? null
@@ -947,7 +973,7 @@ export async function addLayoutGroupMembers(
     const combined = [...new Set([...existingIds, ...additions])].sort((left, right) => left - right)
     const tables = await lockLayoutTables(connection, actor, combined, input.spareOverrideConfirmed, removals)
     assertZonePolicy(tables)
-    await assertAdjacency(connection, actor, combined)
+    await assertAdjacency(connection, actor, tables.map((table) => Number(table.id)))
     const absorbedGroups = input.absorbGroups
       ? await absorbWholeGroups(connection, actor, groupId, additions, day)
       : []
@@ -1300,8 +1326,39 @@ export async function resolveLayoutExpansion(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   tableIds: number[],
+  businessDate: string,
+  options: LayoutExpansionOptions = {},
+): Promise<LayoutExpansion> {
+  const expansion = await readLayoutExpansion(connection, actor, tableIds, businessDate, options)
+  if (!expansion.tableIds.length) return expansion
+  // 19/12/2026: máy khác có thể đang tách / sửa chính cụm này. Mọi lệnh sửa cụm đều khoá các bàn của cụm, nên
+  // khoá bàn rồi đọc lại bản đã commit thì thành viên cụm không đổi được nữa cho tới khi ghi xong chỗ giữ.
+  // Không đọc lại bằng `connection`: ảnh chụp của giao dịch này có từ trước lúc chờ khoá.
+  await lockTableRows(connection, actor, expansion.tableIds)
+  const current = await readLayoutExpansion(committedReadPool, actor, tableIds, businessDate, options)
+  // Cụm vừa được ghép thêm bàn: bàn mới chưa khoá, khoá tiếp sẽ ngược thứ tự và kẹt với máy kia.
+  if (current.tableIds.some((id) => !expansion.tableIds.includes(id))) {
+    throw new AppError(409, 'GROUP_STATE_CHANGED', 'Nhóm ghép vừa được thay đổi, hãy tải lại sơ đồ.')
+  }
+  return current
+}
+
+interface LayoutExpansionOptions {
+  /**
+   * Walk-in (chốt 19/12/2026): khách đã tách và chỉ giữ một phần cụm, đang ngồi hay chưa đến, thì bàn vừa
+   * nhả nhận khách ngay, như bàn lẻ. Cụm được giữ lại cho phiên khác nên không kéo bàn của khách đã tách vào
+   * lượt mới.
+   */
+  skipPartlyOccupied?: boolean
+}
+
+async function readLayoutExpansion(
+  connection: Pool | PoolConnection,
+  actor: AuthenticatedActor,
+  tableIds: number[],
   /** Ngày kinh doanh của booking / lượt khách: chỉ kéo theo cụm trên sơ đồ của ngày đó. */
   businessDate: string,
+  options: LayoutExpansionOptions,
 ): Promise<LayoutExpansion> {
   const requested = [...new Set(tableIds)].sort((left, right) => left - right)
   if (!requested.length) return { tableIds: [], layoutGroupId: null }
@@ -1337,6 +1394,24 @@ export async function resolveLayoutExpansion(
   }
   for (const [groupId, tableIdsInGroup] of liveMembersByGroup) {
     if (tableIdsInGroup.length < 2) liveMembersByGroup.delete(groupId)
+  }
+  const pulledIn = [...liveMembersByGroup.values()].flat().filter((id) => !requested.includes(id))
+  if (options.skipPartlyOccupied && pulledIn.length) {
+    // Chỗ giữ phủ cả bàn được chọn là của phiên vẫn giữ trọn cụm, không phải của khách đã tách.
+    const [taken] = await connection.execute<(RowDataPacket & { table_id: number })[]>(
+      `SELECT DISTINCT a.table_id FROM table_allocations AS a
+       WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
+         AND a.table_id IN (${pulledIn.map(() => '?').join(',')})
+         AND (a.kind = 'USAGE' OR (a.business_date = ? AND NOT EXISTS (
+           SELECT 1 FROM table_allocations AS own
+           WHERE own.venue_id = a.venue_id AND own.hold_id = a.hold_id AND own.released_at IS NULL
+             AND own.table_id IN (${placeholders}))))`,
+      [actor.organizationId, actor.venueId, ...pulledIn, businessDate, ...requested],
+    )
+    const takenIds = new Set(taken.map((row) => Number(row.table_id)))
+    for (const [groupId, tableIdsInGroup] of liveMembersByGroup) {
+      if (tableIdsInGroup.some((id) => takenIds.has(id))) liveMembersByGroup.delete(groupId)
+    }
   }
   if (!liveMembersByGroup.size) return { tableIds: requested, layoutGroupId: null }
 

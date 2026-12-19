@@ -315,7 +315,7 @@ export function FormScreen({
     const table = m.model.byId.get(id)
     if (!selected && table) {
       const anchor = current.length ? m.model.byId.get(current[0]) : undefined
-      const reason = walkInBlockReason(table, m.model.states.get(id), bookableZoneIds, anchor)
+      const reason = walkInBlockReason(table, m.model.states, bookableZoneIds, anchor)
       if (reason) {
         setSelectionMessage(reason)
         return
@@ -332,8 +332,7 @@ export function FormScreen({
     if (!table) return setSelectionMessage(`Bàn #${id} không còn trong sơ đồ.`)
     const anchor = selectedWalkInIds.length ? m.model.byId.get(selectedWalkInIds[0]) : undefined
     setSelectionMessage(
-      walkInBlockReason(table, m.model.states.get(id), bookableZoneIds, anchor) ??
-        `${m.model.label(id)} không thể chọn.`,
+      walkInBlockReason(table, m.model.states, bookableZoneIds, anchor) ?? `${m.model.label(id)} không thể chọn.`,
     )
   }
 

@@ -48,6 +48,8 @@ interface AllocationRow extends RowDataPacket {
 interface TableChange {
   previousTableIds: number[]
   newTableIds: number[]
+  /** Số phiên khách mang TRƯỚC thao tác, chỉ ghi khi thao tác đã đổi số phiên. */
+  previousSessionNo?: SessionNo
 }
 
 export interface UndoStateItem {
@@ -105,6 +107,7 @@ function parseChange(value: unknown): TableChange {
   return {
     previousTableIds: [...new Set(previousTableIds)].sort((a, b) => a - b),
     newTableIds: [...new Set(newTableIds)].sort((a, b) => a - b),
+    ...(record.previousSessionNo === undefined ? {} : { previousSessionNo: toSessionNo(record.previousSessionNo) }),
   }
 }
 
@@ -327,7 +330,8 @@ async function compensateVisit(
   operation: CompensableRow,
   currentTableIds: number[],
   desiredTableIds: number[],
-): Promise<number> {
+  previousSessionNo?: SessionNo,
+): Promise<{ version: number; replacedSessionNo?: SessionNo }> {
   const [entities] = await connection.execute<EntityRow[]>(
     `SELECT id, version, business_date, guest_count, ended_at FROM visits
      WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
@@ -351,10 +355,12 @@ async function compensateVisit(
   await validateTables(connection, actor, desiredTableIds, Number(entity.guest_count))
   // 14/12/2026: cùng luật phiên với chuyển / ghép bàn (visit.repository) — booking phiên khác trên bàn không
   // chặn hoàn tác; khách giữ phiên đang mang nếu còn trống, không thì lấy số còn trống.
+  // 19/12/2026: thao tác đã đổi số phiên (bàn mới có booking cùng phiên) thì hoàn tác trả lại đúng số cũ.
   const conflicts = await lockOccupancyConflicts(
     connection, actor, 'USAGE', desiredTableIds, businessDate, allocations.map((row) => Number(row.id)),
   )
-  const sessionNo = pickSeatedSession(conflicts, toSessionNo(allocations[0]?.session_no))
+  const currentSessionNo = toSessionNo(allocations[0]?.session_no)
+  const sessionNo = pickSeatedSession(conflicts, previousSessionNo ?? currentSessionNo)
   if (sessionNo === null) {
     throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Không thể hoàn tác vì bàn cũ đã được sử dụng bởi thao tác khác.')
   }
@@ -380,7 +386,10 @@ async function compensateVisit(
      WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ?`,
     [actor.organizationId, actor.venueId, operation.entity_id, operation.entity_version_after],
   )
-  return Number(operation.entity_version_after) + 1
+  return {
+    version: Number(operation.entity_version_after) + 1,
+    ...(sessionNo === currentSessionNo ? {} : { replacedSessionNo: currentSessionNo }),
+  }
 }
 
 interface ClosedVisitRow extends RowDataPacket {
@@ -554,9 +563,16 @@ export async function compensateOperation(
       return { operationId: insert.insertId, changeSeq, summary: 'Đã hoàn tác trả bàn.', undoable: true }
     }
     const change = parseChange(operation.changes)
-    const nextVersion = operation.entity_type === 'reservation'
-      ? await compensateReservation(connection, actor, operation, change.newTableIds, change.previousTableIds)
-      : await compensateVisit(connection, actor, operation, change.newTableIds, change.previousTableIds)
+    const { version: nextVersion, replacedSessionNo } = operation.entity_type === 'reservation'
+      ? {
+        version: await compensateReservation(
+          connection, actor, operation, change.newTableIds, change.previousTableIds,
+        ),
+        replacedSessionNo: undefined,
+      }
+      : await compensateVisit(
+        connection, actor, operation, change.newTableIds, change.previousTableIds, change.previousSessionNo,
+      )
     const changeSeq = await nextVenueChangeSequence(connection, actor)
     const action = `${mode === 'undo' ? 'UNDO' : 'REDO'}_${baseAction(operation.action)}`
     const [insert] = await connection.execute<ResultSetHeader>(
@@ -568,7 +584,8 @@ export async function compensateOperation(
       [actor.organizationId, actor.venueId, changeSeq, actor.userId, actor.membershipId, requireSession(actor),
         action, operation.entity_type, operation.entity_id, operation.entity_version_after, nextVersion,
         JSON.stringify([{ type: 'operation_compensation', previousTableIds: change.newTableIds,
-          newTableIds: change.previousTableIds, sourceOperationId: operation.id }]),
+          newTableIds: change.previousTableIds, sourceOperationId: operation.id,
+          ...(replacedSessionNo === undefined ? {} : { previousSessionNo: replacedSessionNo }) }]),
         mode === 'undo' ? 'UNDO' : 'REDO', operation.id],
     )
     if (ownsTransaction) await connection.commit()

@@ -35,7 +35,7 @@ import {
   pickFreeWalkInSession, toSessionNo, type SessionNo,
 } from '../tables/table-occupancy.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
-import { resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
+import { lockTableRows, resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
 import {
   claimGroupForTables,
   createTableGroup,
@@ -2034,6 +2034,15 @@ export async function checkInBooking(
     if (reservation.status !== 'BOOKED')
       throw new AppError(409, 'BOOKING_NOT_CHECKIN', 'Chỉ đặt bàn đang chờ mới được check-in.')
     assertCheckInBusinessDate(dateOnly(reservation.business_date), now, await getVenueShift(actor, connection))
+    // 19/12/2026: khoá bàn trước chỗ giữ, cùng thứ tự với đặt / ghép / tách bàn. Khoá ngược lại thì đón khách
+    // đúng lúc máy kia tách cụm đó làm hai lệnh kẹt nhau.
+    const [heldTables] = await connection.execute<(RowDataPacket & { table_id: number })[]>(
+      `SELECT a.table_id FROM table_allocations AS a
+       JOIN table_holds AS h ON h.venue_id = a.venue_id AND h.id = a.hold_id
+       WHERE h.venue_id = ? AND h.reservation_id = ? AND h.status = 'ACTIVE' AND a.released_at IS NULL`,
+      [actor.venueId, id],
+    )
+    await lockTableRows(connection, actor, heldTables.map((row) => Number(row.table_id)))
     const [allocationRows] = await connection.execute<(RowDataPacket & { table_id: number; hold_id: number; group_id: number | null; session_no: number })[]>(
       `SELECT a.table_id, a.hold_id, a.group_id, a.session_no FROM table_allocations AS a
        JOIN table_holds AS h ON h.venue_id = a.venue_id AND h.id = a.hold_id
@@ -2555,7 +2564,7 @@ export async function createWalkIn(
   try {
     if (ownsTransaction) await connection.beginTransaction()
     const { tableIds: uniqueTableIds, layoutGroupId } = await resolveLayoutExpansion(
-      connection, actor, input.tableIds, input.businessDate,
+      connection, actor, input.tableIds, input.businessDate, { skipPartlyOccupied: true },
     )
     if (!uniqueTableIds.length) throw new AppError(400, 'TABLE_REQUIRED', 'Cần chọn ít nhất một bàn cho khách walk-in.')
     const guestName = input.guestName?.trim() || 'Khách Walk-in'

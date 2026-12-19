@@ -15,10 +15,10 @@
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
-import { databasePool } from '../../database/pool.js'
+import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { createTableGroup } from './table-group.repository.js'
-import { ensureDayPlan } from './table-layout-group.repository.js'
+import { ensureDayPlan, lockTableRows } from './table-layout-group.repository.js'
 
 export interface SplitTableGroupInput {
   groupId: number
@@ -225,6 +225,15 @@ export async function splitTableGroup(
       throw new AppError(403, 'SPLIT_REQUIRES_SEATED_VISIT',
         'Chỉ tách được cụm bàn đang có khách. Cụm bàn trống hoặc đang giữ cho booking do Lễ tân sắp xếp.')
     }
+    // Khoá bàn của cụm trước khi đổi cụm, như mọi lệnh sửa cụm: máy khác đang đặt phiên sau trên cụm này thì
+    // hoặc ghi xong trước (cụm được giữ lại), hoặc chờ rồi thấy cụm đã tan (resolveLayoutExpansion).
+    // Thứ tự chung của mọi lệnh: bàn trước, chỗ ngồi / chỗ giữ sau. Đảo lại thì hai máy kẹt nhau.
+    const [memberRows] = await connection.execute<(RowDataPacket & { table_id: number })[]>(
+      `SELECT table_id FROM table_group_members
+       WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND left_at IS NULL`,
+      [actor.organizationId, actor.venueId, input.groupId],
+    )
+    await lockTableRows(connection, actor, [...probe, ...memberRows].map((row) => Number(row.table_id)))
     // Lock the owner's full current set, including rows added after the initial read.
     const ownerColumn = owner.kind === 'VISIT' ? 'visit_id' : 'hold_id'
     const ownerIndex = owner.kind === 'VISIT' ? 'ix_alloc_visit' : 'ix_alloc_hold'
@@ -255,7 +264,8 @@ export async function splitTableGroup(
       // The idempotency transaction may have an old REPEATABLE READ snapshot.
       // Read committed additions without locking other owners. A new day copy
       // is still private to this transaction and was checked above.
-      const [others] = await databasePool.execute<RowDataPacket[]>(
+      // Separate pool: this command already holds a databasePool connection.
+      const [others] = await committedReadPool.execute<RowDataPacket[]>(
         `SELECT 1 FROM table_allocations
          WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND released_at IS NULL
            AND NOT (${ownerColumn} <=> ?) LIMIT 1`,

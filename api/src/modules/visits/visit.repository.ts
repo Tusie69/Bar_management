@@ -468,7 +468,8 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
       connection, actor, 'USAGE', targetTableIds, visitBusinessDate, allocationIds,
     )
     // 14/12/2026: như walk-in — booking phiên khác ở lại bàn mới; khách giữ phiên của mình nếu còn trống.
-    const sessionNo = pickSeatedSession(conflicts, seatedSessionOf(currentAllocations))
+    const currentSession = seatedSessionOf(currentAllocations)
+    const sessionNo = pickSeatedSession(conflicts, currentSession)
     if (sessionNo === null) throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', seatedSessionBusyMessage(conflicts))
 
     const [releaseResult] = await connection.execute<ResultSetHeader>(
@@ -536,6 +537,7 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
           newAllocationIds,
           newTableIds: targetTableIds,
           sessionNo,
+          ...(sessionNo !== currentSession ? { previousSessionNo: currentSession } : {}),
         }]),
         input.note ?? null,
         actor.authSessionId ? 1 : 0,

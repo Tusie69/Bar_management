@@ -332,6 +332,33 @@ mysqlDescribe('C1 layout table groups', () => {
     })
   })
 
+  it('Sửa cụm: thay được bàn đã ngừng phục vụ bằng bàn khác', async () => {
+    const target = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    await databasePool.execute("UPDATE dining_tables SET status = 'OUT_OF_SERVICE' WHERE id = ?", [b4])
+    const input = { groupId: target.group.groupId, version: target.group.version, tableIds: [b5] }
+    // Bàn ngừng phục vụ còn ở lại cụm thì vẫn từ chối như trước.
+    await expect(addLayoutGroupMembers(deviceActor, input)).rejects.toMatchObject({ code: 'TABLE_NOT_FOUND' })
+    const edited = await addLayoutGroupMembers(deviceActor, { ...input, removeTableIds: [b4] })
+    expect(edited.group.tableIds).toEqual([b3, b5])
+  })
+
+  it('Sửa cụm: thay toàn bộ bàn bằng bàn của khu khác, nhưng không để cụm nằm ở hai khu', async () => {
+    const otherZoneTable2 = 9836
+    await databasePool.execute(
+      `INSERT INTO dining_tables (id, organization_id, venue_id, zone_id, code, display_name, kind, capacity, pos_x, pos_y)
+       VALUES (?, ?, ?, ?, 'C2', 'C2', 'TABLE', 6, 60, 20)`,
+      [otherZoneTable2, actor.organizationId, actor.venueId, otherZoneId],
+    )
+    const target = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
+    const input = {
+      groupId: target.group.groupId, version: target.group.version, tableIds: [otherZoneTable, otherZoneTable2],
+    }
+    await expect(addLayoutGroupMembers(deviceActor, { ...input, removeTableIds: [b3] }))
+      .rejects.toMatchObject({ code: 'CROSS_ZONE_MERGE_DISABLED' })
+    const edited = await addLayoutGroupMembers(deviceActor, { ...input, removeTableIds: [b3, b4] })
+    expect(edited.group.tableIds).toEqual([otherZoneTable, otherZoneTable2])
+  })
+
   it('updates membership without confirming a removed spare and replays the edit', async () => {
     const target = await createLayoutGroup(deviceActor, { tableIds: [b3, spare], spareOverrideConfirmed: true })
     const receptionist = await login()

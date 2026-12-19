@@ -58,7 +58,7 @@ import { formatServiceReason, TABLE_ACTIVE_REASONS } from "../floor/table-servic
 import { ReceptionDatePicker, ReceptionSearchField, ReceptionSearchResults } from "../floor/reception-controls"
 import { ZaloBookingExport } from "../reservations/zalo-booking-export"
 import { QuickForm } from "../floor/quick-form"
-import { capacityWarningText, isWaitingForTable, selectedTablesCapacity } from "../floor/reception-rules"
+import { capacityWarningText, isFreedBySplit, isWaitingForTable, selectedTablesCapacity } from "../floor/reception-rules"
 import { useBookingDraft } from "../floor/use-booking-draft"
 import { useMobileActions } from "./actions"
 import { useM, type TablePick } from "./context"
@@ -1128,6 +1128,9 @@ export function TableSheet({
           m.now.getTime() >= r.expectedAt.getTime() &&
           r.minutesLate < m.th.noshow
             ? [{ label: "Tới muộn", go: () => a.confirmLate(r) }]
+            : []),
+          ...(isFreedBySplit(activeId, m.model.states) && m.can("visit.walkin")
+            ? [{ label: "Walk-in", go: () => m.openForm({ mode: "walkin", tableIds: [activeId] }) }]
             : []),
           bookingDetailAction(r.id, r.businessDate, r),
           { label: "Đổi bàn", go: () => a.assign(r) },

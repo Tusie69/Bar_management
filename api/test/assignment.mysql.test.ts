@@ -645,21 +645,29 @@ mysqlDescribe('booking table assignment MySQL integration', () => {
     expect([Number(counts[0]?.visits), Number(counts[0]?.allocations)]).toEqual([1, 1])
   })
 
-  it('WALK-09 permits only one concurrent direct booking or Walk-in on the same table', async () => {
+  // Kết quả tuỳ lệnh nào vào trước: walk-in trước thì booking phiên 1 bị từ chối; booking trước thì walk-in lấy
+  // phiên trống kế tiếp (chốt 05/12/2026). Cả hai thứ tự đều không được có hai chỗ cùng phiên.
+  it('WALK-09 never puts a concurrent direct booking and Walk-in in the same session', async () => {
     const outcomes = await Promise.allSettled([
       createAndAssignBooking(actor, { ...bookingInput('Direct race'), tableIds: [tableOneId] }),
       createWalkIn(actor, { guestName: 'Walk-in race', partySize: 2,
         businessDate: '2030-10-24', tableIds: [tableOneId] }),
     ])
-    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1)
-    expect(outcomes.filter((outcome) => outcome.status === 'rejected')).toHaveLength(1)
-    const [counts] = await databasePool.execute<RowDataPacket[]>(
-      `SELECT (SELECT COUNT(*) FROM visits) visits,
-        (SELECT COUNT(*) FROM reservations) reservations,
-        (SELECT COUNT(*) FROM table_allocations WHERE released_at IS NULL) allocations`,
+    const [booking, walkIn] = outcomes
+    expect(walkIn.status).toBe('fulfilled')
+    const [allocations] = await databasePool.execute<RowDataPacket[]>(
+      'SELECT kind, session_no FROM table_allocations WHERE released_at IS NULL ORDER BY session_no',
     )
-    expect(Number(counts[0]?.visits) + Number(counts[0]?.reservations)).toBe(1)
-    expect(Number(counts[0]?.allocations)).toBe(1)
+    const [reservations] = await databasePool.execute<RowDataPacket[]>('SELECT id FROM reservations')
+    const seats = allocations.map((row) => `${row.kind}:${row.session_no}`)
+    if (booking.status === 'rejected') {
+      expect(booking.reason).toMatchObject({ status: 409 })
+      expect(seats).toEqual(['USAGE:1'])
+      expect(reservations).toHaveLength(0)
+    } else {
+      expect(seats).toEqual(['HOLD:1', 'USAGE:2'])
+      expect(reservations).toHaveLength(1)
+    }
   })
 
   it('WALK-15 rolls back Visit, group, allocations and change sequence when audit insertion fails', async () => {

@@ -5,17 +5,21 @@
  * LT-0912a) đã coi bàn RETIRED không còn trong cụm; việc mở rộng cụm phải theo đúng quy tắc đó.
  */
 import type { PoolConnection } from 'mysql2/promise'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { AuthenticatedActor } from '../src/auth/authenticated-actor.js'
 import { resolveLayoutExpansion } from '../src/modules/tables/table-layout-group.repository.js'
+
+// Sau khi khoá bàn, hàm đọc lại bản đã commit qua `committedReadPool`: ở đây trả cùng dữ liệu giả.
+const committed = vi.hoisted(() => ({ execute: vi.fn() }))
+vi.mock('../src/database/pool.js', () => ({ databasePool: {}, committedReadPool: committed }))
 
 const actor = { organizationId: 1, venueId: 1, userId: 1 } as AuthenticatedActor
 
 interface Member { groupId: number; tableId: number; status: 'ACTIVE' | 'OUT_OF_SERVICE' | 'RETIRED' }
 
 function fakeConnection(members: Member[]): PoolConnection {
-  return {
+  const connection = {
     execute: (sql: string, params: unknown[]) => {
       // Tìm cụm: organization, venue, ngày kinh doanh (hai lần, xem layoutGroupOnDate), rồi id bàn.
       // Đọc thành viên: organization, venue, rồi id cụm.
@@ -30,7 +34,9 @@ function fakeConnection(members: Member[]): PoolConnection {
         .map((m) => ({ group_id: m.groupId, table_id: m.tableId, status: m.status }))
       return Promise.resolve([rows, []])
     },
-  } as unknown as PoolConnection
+  }
+  committed.execute.mockImplementation(connection.execute)
+  return connection as unknown as PoolConnection
 }
 
 const A5 = 5

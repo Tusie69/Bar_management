@@ -53,7 +53,7 @@ import { useSession } from "@/state/session"
 import { useUi, type QuickDraft } from "@/state/ui"
 import type { TableView } from "@/domain/models"
 import { sessionChoices } from "./floor-visual-rules"
-import { selectedTablesCapacity } from "./reception-rules"
+import { isOpenForWalkIn, selectedTablesCapacity } from "./reception-rules"
 import { findVisibleFloorCreateControl, resolveLeaveConfirmFocusTarget } from "./quick-form-focus"
 import type { FloorModel } from "./use-floor-model"
 
@@ -92,7 +92,7 @@ export function draftPickable(
 ): boolean {
   if (kind === "walkin") {
     const table = model.byId.get(id)
-    if (!table || table.isSpare || table.status !== "ACTIVE" || model.states.get(id)?.state !== "free") return false
+    if (!table || table.isSpare || table.status !== "ACTIVE" || !isOpenForWalkIn(id, model.states)) return false
   } else {
     // `availability` đã tính theo phiên của bản nháp (phiên 1/2/3), nên một bàn
     // đã đặt phiên khác vẫn về đây là "available". Máy chủ chặn trùng theo

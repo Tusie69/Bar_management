@@ -1,5 +1,5 @@
 import type { FloorTableState, TableView } from "@/domain/models"
-import { selectedTablesCapacity } from "../floor/reception-rules"
+import { isOpenForWalkIn, selectedTablesCapacity } from "../floor/reception-rules"
 
 const occupiedReason: Partial<Record<FloorTableState["state"], string>> = {
   reserved: "đã được đặt trước",
@@ -15,16 +15,17 @@ const occupiedReason: Partial<Record<FloorTableState["state"], string>> = {
 
 export function walkInBlockReason(
   table: TableView,
-  state: FloorTableState | undefined,
+  states: ReadonlyMap<number, FloorTableState>,
   bookableZoneIds: ReadonlySet<number>,
   anchor?: TableView,
 ): string | null {
+  const state = states.get(table.id)
   const label = table.kind === "BAR_SEAT" ? `Ghế Bar ${table.seqNo}` : `Bàn ${table.code}`
   if (!bookableZoneIds.has(table.zoneId)) return `${label} không thuộc khu vực nhận khách.`
   if (table.status !== "ACTIVE" || state?.state === "oos") return `${label} đang ngưng phục vụ.`
   if (table.isSpare || state?.state === "spare") return `${label} là bàn sơ cua và không được chọn cho Walk-in.`
   if (!state) return `Chưa tải được trạng thái của ${label}.`
-  if (state.state !== "free") return `${label} ${occupiedReason[state.state] ?? "không còn khả dụng"}.`
+  if (!isOpenForWalkIn(table.id, states)) return `${label} ${occupiedReason[state.state] ?? "không còn khả dụng"}.`
   if (anchor && table.zoneId !== anchor.zoneId) return "Chỉ có thể chọn thêm bàn trong cùng một khu vực."
   if (anchor && table.kind !== anchor.kind) return "Không thể ghép bàn thường với ghế Bar."
   return null
@@ -40,7 +41,7 @@ export function walkInPickableIds(
   const anchor = selectedIds.length ? byId.get(selectedIds[0]) : undefined
   return new Set(
     tables
-      .filter((table) => walkInBlockReason(table, states.get(table.id), bookableZoneIds, anchor) === null)
+      .filter((table) => walkInBlockReason(table, states, bookableZoneIds, anchor) === null)
       .map((table) => table.id),
   )
 }
@@ -55,7 +56,7 @@ export function walkInSelectionIssues(
   return selectedIds.flatMap((id) => {
     const table = byId.get(id)
     if (!table) return [`Bàn #${id} không còn trong sơ đồ.`]
-    const reason = walkInBlockReason(table, states.get(id), bookableZoneIds, anchor)
+    const reason = walkInBlockReason(table, states, bookableZoneIds, anchor)
     return reason ? [reason] : []
   })
 }

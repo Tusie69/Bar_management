@@ -107,6 +107,13 @@ async function seatOnCluster(): Promise<{ visitId: number; clusterId: number }> 
   return { visitId: Number(rows[0]!.visit_id), clusterId: cluster.group.groupId }
 }
 
+async function bookSessionTwo(): Promise<void> {
+  await createAndAssignBooking(deviceActor, {
+    guestName: 'Phien hai', partySize: 2, expectedAt: `${businessDate}T23:30:00+07:00`, businessDate,
+    sourceCode: 'HOTLINE', tableIds: [b3, b4], sessionNo: 2,
+  }, checkInNow)
+}
+
 async function visitVersion(visitId: number): Promise<number> {
   const [rows] = await databasePool.execute<(RowDataPacket & { version: number })[]>(
     'SELECT version FROM visits WHERE id = ?',
@@ -317,6 +324,96 @@ mysqlDescribe('sự cố 14/12/2026: ghép thêm bàn cho khách đang ngồi tr
     expect(active.every((a) => a.groupId === group.id)).toBe(true)
     const [groups] = await databasePool.execute<RowDataPacket[]>('SELECT id FROM table_groups WHERE id = ? AND dissolved_at IS NULL', [group.id])
     expect(groups).toHaveLength(1)
+  })
+
+  it('tách đồng thời bằng đúng số kết nối của pool không làm các lệnh chờ nhau mãi', async () => {
+    const { clusterId, visitId } = await seatOnCluster()
+    // Middleware idempotency mở transaction trước khi vào route: mỗi lệnh tách đã giữ sẵn một kết nối.
+    const held = await Promise.all(Array.from({ length: 10 }, () => databasePool.getConnection()))
+    const settled = Promise.allSettled(held.map(async (connection) => {
+      try {
+        await connection.beginTransaction()
+        await splitTableGroup(deviceActor, {
+          groupId: clusterId, owner: { kind: 'VISIT', id: visitId }, keepTableIds: [b3],
+        }, connection)
+        await connection.commit()
+      } catch (error) {
+        await connection.rollback()
+        throw error
+      } finally {
+        connection.release()
+      }
+    }))
+    let timer: NodeJS.Timeout | undefined
+    const outcome = await Promise.race([
+      settled,
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 8_000) }),
+    ])
+    clearTimeout(timer)
+    // Trả kết nối về cho pool khi bị treo, để các test sau vẫn chạy được.
+    if (outcome === null) for (const connection of held) connection.destroy()
+    expect(outcome?.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    expect((await openGroups('visit_id', visitId)).map((row) => row.tableId)).toEqual([b3])
+  }, 20_000)
+
+  it.each(['default', 'session 2'] as const)('walk-in ngồi được ngay bàn vừa nhả khi cụm được giữ lại (%s)', async (reason) => {
+    const { visitId, clusterId } = await seatOnCluster()
+    if (reason === 'default') {
+      await databasePool.execute('UPDATE table_groups SET day_business_date = NULL WHERE id = ?', [clusterId])
+      await databasePool.execute('UPDATE table_group_members SET day_business_date = NULL WHERE group_id = ?', [clusterId])
+      await databasePool.execute('DELETE FROM table_group_day_plans WHERE venue_id = ?', [actor.venueId])
+    } else {
+      await bookSessionTwo()
+    }
+    await splitTableGroup(deviceActor, { groupId: clusterId, owner: { kind: 'VISIT', id: visitId }, keepTableIds: [b3] })
+
+    const walkIn = await createWalkIn(deviceActor, { guestName: 'Khach le', partySize: 1, businessDate, tableIds: [b4] })
+
+    expect(await openGroups('visit_id', walkIn.visitId)).toEqual([{ tableId: b4, groupId: null, origin: null }])
+    expect((await openGroups('visit_id', visitId)).map((row) => row.tableId)).toEqual([b3])
+    const projection = await getFloorProjection(actor, businessDate, checkInNow)
+    expect(inconsistentTables(projection)).toEqual([])
+    expect(projection.tables.find((table) => table.tableId === b4)!.displayState).toBe('IN_USE')
+  })
+
+  it('phiên 1 chưa đến: walk-in ngồi riêng bàn vừa nhả, chỗ của phiên 1 và phiên 2 giữ nguyên', async () => {
+    const cluster = await createLayoutGroup(deviceActor, { tableIds: [b3, b4], now: checkInNow })
+    const first = await createAndAssignBooking(deviceActor, {
+      guestName: 'Phien mot', partySize: 2, expectedAt: `${businessDate}T22:00:00+07:00`, businessDate,
+      sourceCode: 'HOTLINE', tableIds: [b3, b4], sessionNo: 1,
+    }, checkInNow)
+    await bookSessionTwo()
+    const read = async () => (await databasePool.execute<(RowDataPacket & { table_id: number; kind: string; session_no: number; hold_id: number | null })[]>(
+      'SELECT table_id, kind, session_no, hold_id FROM table_allocations WHERE venue_id = ? AND released_at IS NULL ORDER BY session_no, table_id', [actor.venueId],
+    ))[0]
+    const holdId = Number((await read()).find((row) => Number(row.session_no) === 1)!.hold_id)
+    await splitTableGroup(deviceActor, { groupId: cluster.group.groupId, owner: { kind: 'HOLD', id: holdId }, keepTableIds: [b3] })
+
+    const walkIn = await createWalkIn(deviceActor, { partySize: 1, businessDate, tableIds: [b4] })
+
+    expect(await openGroups('visit_id', walkIn.visitId)).toEqual([{ tableId: b4, groupId: null, origin: null }])
+    expect((await read()).map((row) => `${row.kind}:${row.session_no}:${row.table_id}`)).toEqual([
+      `HOLD:1:${b3}`, `USAGE:1:${b4}`, `HOLD:2:${b3}`, `HOLD:2:${b4}`,
+    ])
+    expect(inconsistentTables(await getFloorProjection(actor, businessDate, checkInNow))).toEqual([])
+    const [rows] = await databasePool.execute<(RowDataPacket & { version: number })[]>('SELECT version FROM reservations WHERE id = ?', [first.id])
+    await expect(checkInBooking(deviceActor, first.id, Number(rows[0]!.version), checkInNow)).resolves.toMatchObject({ status: 'CHECKED_IN' })
+  })
+
+  it('walk-in vẫn không ngồi được bàn khách cũ đang giữ; khách cũ về thì cụm lại mở trọn', async () => {
+    const { visitId, clusterId } = await seatOnCluster()
+    await bookSessionTwo()
+    await splitTableGroup(deviceActor, { groupId: clusterId, owner: { kind: 'VISIT', id: visitId }, keepTableIds: [b3] })
+    for (const tableIds of [[b3], [b3, b4]]) {
+      await expect(createWalkIn(deviceActor, { partySize: 1, businessDate, tableIds }))
+        .rejects.toMatchObject({ code: 'TABLE_ALREADY_OCCUPIED' })
+    }
+    await databasePool.execute(
+      "UPDATE table_allocations SET released_at = UTC_TIMESTAMP(3), released_by_user_id = ?, release_reason = 'SPLIT' WHERE visit_id = ? AND released_at IS NULL",
+      [actor.userId, visitId],
+    )
+    const walkIn = await createWalkIn(deviceActor, { partySize: 1, businessDate, tableIds: [b4] })
+    expect((await openGroups('visit_id', walkIn.visitId)).map((row) => row.tableId)).toEqual([b3, b4])
   })
 
   it.each(['merge', 'checkIn', 'locked'] as const)('splits without locking session 2 during %s', async (action) => {

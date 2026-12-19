@@ -161,6 +161,23 @@ mysqlDescribe('chuyển bàn / ghép bàn cho khách đang ngồi theo phiên', 
     expect(await holdSessions(b2)).toEqual([1])
   })
 
+  it.each(['chuyển', 'ghép'] as const)('hoàn tác %s bàn trả khách về đúng số phiên cũ, làm lại thì lấy lại phiên mới', async (kind) => {
+    await book(b2, 1, 'Phien mot B2', '23:00')
+    const visit = await walkIn()
+    const before = [[tableId, 1]]
+    const after = kind === 'chuyển' ? [[b2, 2]] : [[tableId, 2], [b2, 2]]
+    if (kind === 'chuyển') await moveVisit(deviceActor, { ...visit, tableIds: [b2] })
+    else await mergeVisitTables(deviceActor, { ...visit, tableIds: [tableId, b2] })
+    expect(await seatedSessions(visit.visitId)).toEqual(after)
+
+    for (let round = 0; round < 2; round += 1) {
+      await compensateOperation(deviceActor, (await getUndoState(deviceActor)).undo!.operationId, 'undo')
+      expect(await seatedSessions(visit.visitId)).toEqual(before)
+      await compensateOperation(deviceActor, (await getUndoState(deviceActor)).redo!.operationId, 'redo')
+      expect(await seatedSessions(visit.visitId)).toEqual(after)
+    }
+  })
+
   it('ghép thêm bàn giữ nguyên số phiên khi các bàn còn trống số đó', async () => {
     await book(b2, 2, 'Phien hai B2', '23:00')
     const visit = await walkIn()
