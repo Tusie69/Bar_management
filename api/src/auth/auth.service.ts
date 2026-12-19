@@ -1,6 +1,7 @@
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import { adminScopes, venueToken, type VenueScope } from './admin-hub.js'
+import { ensureSuperAdminEverywhere } from '../modules/accounts/multi-venue.repository.js'
 import { env } from '../config/env.js'
 import { databasePool } from '../database/pool.js'
 import { AppError } from '../errors/app-error.js'
@@ -104,6 +105,8 @@ export async function login(
   const sessions: AuthenticatedSession[] = []
   try {
     await connection.beginTransaction()
+    // 19/12/2026: SuperAdmin ở một quán thì vào được cả ba quán của Admin tổng.
+    if (hub) await ensureSuperAdminEverywhere(connection, Number(user.user_id))
     // Khoá theo cùng thứ tự cho mọi lần đăng nhập. Chỉ commit khi tất cả phiên đã sẵn sàng.
     for (const scope of hub ? adminScopes : [env]) {
       const locked = await selectLoginUser(connection, username, scope)

@@ -93,6 +93,8 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   SALES_ORDER_CANCELLATION_REJECTED: { type: 'discount', label: 'Từ chối hủy món' },
 
   ADMIN_ACCESS_LEVEL_CHANGED: { type: 'permission', label: 'Đổi cấp truy cập' },
+  USER_VENUES_CHANGED: { type: 'permission', label: 'Đổi quán được vào' },
+  USER_ACCOUNT_PURGED: { type: 'permission', label: 'Xoá cứng tài khoản' },
   USER_PERMISSIONS_CHANGED: { type: 'permission', label: 'Đổi quyền' },
 
   USER_ACCOUNT_CREATED: { type: 'account', label: 'Tạo tài khoản' },

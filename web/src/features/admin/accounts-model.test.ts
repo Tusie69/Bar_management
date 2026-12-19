@@ -10,6 +10,7 @@ import {
   ACCOUNT_FILTERS,
   accountState,
   canActOn,
+  canPurge,
   canResetPasswordOf,
   fmtAccountTimestamp,
   newPasswordIssue,
@@ -127,11 +128,19 @@ describe("ai bấm được nút thao tác", () => {
     for (const item of accounts) expect(canActOn(adminReadOnly, item)).toBe(false)
   })
 
-  it("SuperAdmin đổi được mật khẩu của SuperAdmin khác, không phải của chính mình", () => {
+  it("chỉ chủ hệ thống quản lý được SuperAdmin khác; không ai đụng được chủ hệ thống (19/12/2026)", () => {
     const otherOwner = account({ id: 9, username: "chuquan2", roles: ["OWNER"] })
-    expect(canResetPasswordOf(superAdmin, otherOwner)).toBe(true)
-    expect(canResetPasswordOf(superAdmin, accounts[0])).toBe(false)
+    expect(canResetPasswordOf(superAdmin, otherOwner)).toBe(false)
     expect(canActOn(superAdmin, otherOwner)).toBe(false)
+    const systemOwner = { ...superAdmin, systemOwner: true }
+    expect(canResetPasswordOf(systemOwner, otherOwner)).toBe(true)
+    expect(canActOn(systemOwner, otherOwner)).toBe(true)
+    expect(canPurge(systemOwner, otherOwner)).toBe(true)
+    expect(canResetPasswordOf(systemOwner, accounts[0])).toBe(false)
+    const luan = account({ id: 10, username: "luannguyen", roles: ["OWNER"], systemOwner: true })
+    expect(canActOn(systemOwner, luan)).toBe(false)
+    expect(canPurge(superAdmin, accounts[3])).toBe(true)
+    expect(canPurge(adminEdit, accounts[3])).toBe(false)
   })
 
   it("Admin không đổi được mật khẩu SuperAdmin", () => {

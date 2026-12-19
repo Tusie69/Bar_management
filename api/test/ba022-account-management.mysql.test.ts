@@ -245,7 +245,7 @@ mysqlDescribe('TU-07/TU-08/TU-09 account and admin access model', () => {
     expect(rows[0]!.password_hash).not.toContain(resetPassword)
   })
 
-  it('lets a SuperAdmin reset another SuperAdmin, but not themself, and ADMIN never', async () => {
+  it('only the system owner resets or locks another SuperAdmin; nobody resets themself; ADMIN never', async () => {
     const ownerSession = await owner()
     await seedFixtureAccount(9897, 'tu_second_owner', 'OWNER')
     await createAdmin(ownerSession, 'tu_owner_reset_admin', 'WRITE')
@@ -266,17 +266,24 @@ mysqlDescribe('TU-07/TU-08/TU-09 account and admin access model', () => {
     expect(bySelf.status).toBe(409)
     expect((bySelf.body as { error: { code: string } }).error.code).toBe('CANNOT_MANAGE_SELF')
 
-    // Luật mới: 8 ký tự chữ thường là đủ.
+    // 19/12/2026: SuperAdmin thường không còn đặt lại mật khẩu SuperAdmin khác.
+    const byOwner = await post(ownerSession, `/api/v1/accounts/${second.id}/password-reset`, {
+      version: second.version, newPassword: 'matkhau8',
+    })
+    expect(byOwner.status).toBe(403)
+    expect((byOwner.body as { error: { code: string } }).error.code).toBe('OWNER_PROTECTED')
+
+    // Chủ hệ thống thì được. Luật mới: 8 ký tự chữ thường là đủ.
+    await databasePool.execute('UPDATE users SET is_system_owner = 1 WHERE id = ?', [self.id])
     const reset = await post(ownerSession, `/api/v1/accounts/${second.id}/password-reset`, {
       version: second.version, newPassword: 'matkhau8',
     })
     expect(reset.status).toBe(200)
     await signIn('tu_second_owner', 'matkhau8')
-    // Khóa tài khoản OWNER khác thì vẫn bị chặn như cũ.
     const lock = await post(ownerSession, `/api/v1/accounts/${second.id}/status`, {
       version: second.version + 1, status: 'DISABLED',
     })
-    expect(lock.status).toBe(403)
+    expect(lock.status).toBe(200)
   })
 
   it('rejects a new password shorter than 8 characters', async () => {

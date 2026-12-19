@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   Trash2,
   UserPlus,
+  UserX,
 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -51,6 +52,7 @@ import {
   ACCOUNT_FILTERS,
   accountState,
   canActOn,
+  canPurge,
   canResetPasswordOf,
   filterAccounts,
   filterCounts,
@@ -58,6 +60,7 @@ import {
   roleLabel,
 } from "../accounts-model"
 import { groupPayload, groupStates } from "../permission-groups"
+import { AdminVenuesCard, PurgeAccountDialog } from "./accounts-multi-venue"
 import { useAdminSession } from "../use-admin-session"
 import { CreateAccountForm } from "./accounts-create-form"
 import { AccountDetailDialog } from "./accounts-detail-dialog"
@@ -91,6 +94,7 @@ export default function AdminAccountsPage() {
   // Hai hộp thoại giữ ID chứ không giữ bản sao tài khoản: đổi mật khẩu làm
   // `version` tăng, bản sao cũ sẽ gửi lên version hết hạn ở lần bấm sau.
   const [removeTarget, setRemoveTarget] = useState<AccountSummary | null>(null)
+  const [purgeTarget, setPurgeTarget] = useState<AccountSummary | null>(null)
   const venueName = venues.find((venue) => venue.id === runtimeConfig.venueId)?.name ?? "quán này"
   const [passwordTargetId, setPasswordTargetId] = useState<number | null>(null)
   const [detailTargetId, setDetailTargetId] = useState<number | null>(null)
@@ -129,7 +133,9 @@ export default function AdminAccountsPage() {
   const accounts = useQuery({ queryKey: accountsKey, queryFn: () => api.listAccounts(), retry: false })
   const rows = filterAccounts(accounts.data?.accounts ?? [], filterKey, search)
   const counts = filterCounts(accounts.data?.accounts ?? [])
-  const actor = { userId: actorUserId, role: actorRole, readOnly }
+  // 19/12/2026: chủ hệ thống đọc từ chính dòng của mình trong danh sách.
+  const systemOwner = (accounts.data?.accounts ?? []).some((item) => item.id === actorUserId && item.systemOwner === true)
+  const actor = { userId: actorUserId, role: actorRole, readOnly, systemOwner }
 
   // Chọn sẵn tài khoản đầu tiên để panel bên phải không trống khi mở màn.
   // Suy ra lúc render, không set state trong effect: dòng được chọn là hàm
@@ -411,7 +417,7 @@ export default function AdminAccountsPage() {
                             </>
                           )}
                         </Button>
-                        {allowed && (
+                        {allowed && !account.roles.includes("OWNER") && (
                           <Button
                             type="button"
                             variant="outline"
@@ -419,7 +425,18 @@ export default function AdminAccountsPage() {
                             disabled={busyId !== null || removal.isPending}
                             onClick={() => setRemoveTarget(account)}
                           >
-                            <Trash2 className="size-4" aria-hidden /> Xóa tài khoản
+                            <Trash2 className="size-4" aria-hidden /> Gỡ khỏi {venueName}
+                          </Button>
+                        )}
+                        {canPurge(actor, account) && can("user.manage") && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="min-h-11 w-full text-destructive"
+                            disabled={busyId !== null}
+                            onClick={() => setPurgeTarget(account)}
+                          >
+                            <UserX className="size-4" aria-hidden /> Xoá vĩnh viễn
                           </Button>
                         )}
                       </div>
@@ -559,14 +576,24 @@ export default function AdminAccountsPage() {
                                       </>
                                     )}
                                   </DropdownMenuItem>
-                                  {allowed && (
+                                  {allowed && !account.roles.includes("OWNER") && (
                                     <DropdownMenuItem
                                       variant="destructive"
                                       disabled={busyId !== null || removal.isPending}
                                       className="min-h-11 xl:min-h-0"
                                       onSelect={() => setRemoveTarget(account)}
                                     >
-                                      <Trash2 className="size-4" aria-hidden /> Xóa tài khoản
+                                      <Trash2 className="size-4" aria-hidden /> Gỡ khỏi {venueName}
+                                    </DropdownMenuItem>
+                                  )}
+                                  {canPurge(actor, account) && can("user.manage") && (
+                                    <DropdownMenuItem
+                                      variant="destructive"
+                                      disabled={busyId !== null}
+                                      className="min-h-11 xl:min-h-0"
+                                      onSelect={() => setPurgeTarget(account)}
+                                    >
+                                      <UserX className="size-4" aria-hidden /> Xoá vĩnh viễn
                                     </DropdownMenuItem>
                                   )}
                                 </DropdownMenuContent>
@@ -583,16 +610,26 @@ export default function AdminAccountsPage() {
           )}
         </section>
 
-        <PermissionPanel
-          // TU-32: phân quyền là chức năng của riêng SuperAdmin.
-          superAdmin={actorRole === "OWNER"}
-          // key: đổi tài khoản thì panel dựng lại, nháp checkbox của người
-          // trước không theo sang người sau.
-          key={selected?.id ?? "none"}
-          account={selected}
-          canManage={can("user.manage") && !readOnly}
-          actor={actor}
-        />
+        <div className="grid min-w-0 content-start gap-4">
+          <PermissionPanel
+            // TU-32: phân quyền là chức năng của riêng SuperAdmin.
+            superAdmin={actorRole === "OWNER"}
+            // key: đổi tài khoản thì panel dựng lại, nháp checkbox của người
+            // trước không theo sang người sau.
+            key={selected?.id ?? "none"}
+            account={selected}
+            canManage={can("user.manage") && !readOnly}
+            actor={actor}
+          />
+          {/* 19/12/2026: Admin Edit / Read-Only tích được nhiều quán, chỉ SuperAdmin chỉnh. */}
+          {selected && actorRole === "OWNER" && selected.roles.includes("ADMIN") && !selected.roles.includes("OWNER") ? (
+            <AdminVenuesCard
+              key={`${selected.id}:${selected.version}`}
+              account={selected}
+              editable={can("user.manage") && !readOnly}
+            />
+          ) : null}
+        </div>
       </div>
 
       <Dialog
@@ -606,7 +643,7 @@ export default function AdminAccountsPage() {
           showCloseButton={false}
         >
           <DialogHeader className="text-left">
-            <DialogTitle>Xóa tài khoản khỏi {venueName}?</DialogTitle>
+            <DialogTitle>Gỡ tài khoản khỏi {venueName}?</DialogTitle>
             <DialogDescription className="break-words">
               <strong>
                 {removeTarget?.displayName} (@{removeTarget?.username})
@@ -626,11 +663,13 @@ export default function AdminAccountsPage() {
               disabled={!removeTarget || removal.isPending}
               onClick={() => removeTarget && removal.mutate(removeTarget)}
             >
-              {removal.isPending ? "Đang xóa…" : "Xóa khỏi " + venueName}
+              {removal.isPending ? "Đang gỡ…" : "Gỡ khỏi " + venueName}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <PurgeAccountDialog target={purgeTarget} onClose={() => setPurgeTarget(null)} />
 
       <AccountDetailDialog
         open={detailTarget !== null}
@@ -687,7 +726,7 @@ function PermissionPanel({
   account: AccountSummary | null
   canManage: boolean
   superAdmin: boolean
-  actor: { userId: number; role: string; readOnly: boolean }
+  actor: { userId: number; role: string; readOnly: boolean; systemOwner?: boolean }
 }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<Record<string, boolean>>({})
@@ -739,7 +778,8 @@ function PermissionPanel({
   }
 
   const states = groupStates(query.data?.permissions ?? [])
-  const editable = superAdmin && canManage && canActOn(actor, account)
+  // SuperAdmin luôn có toàn quyền; bảng quyền chỉ sửa cho Admin và nhân viên.
+  const editable = superAdmin && canManage && canActOn(actor, account) && !account.roles.includes("OWNER")
   const dirty = Object.keys(draft).length > 0
 
   return (

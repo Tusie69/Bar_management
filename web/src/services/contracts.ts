@@ -226,6 +226,14 @@ export interface AccountSummary {
   accessLevel: "WRITE" | "READ_ONLY" | null
   lastLoginAt: string | null
   version: number
+  /** 19/12/2026: chủ hệ thống (anh Luân), người duy nhất quản lý được SuperAdmin khác. */
+  systemOwner?: boolean
+}
+
+/** 19/12/2026: các quán đang được tích cho một tài khoản Admin Edit / Read-Only. */
+export interface AdminVenuesView {
+  account: AccountSummary
+  venueIds: number[]
 }
 
 /** TU-35: một dòng nhật ký thao tác. Không bao giờ chứa số điện thoại. */
@@ -705,6 +713,10 @@ export interface GamApi {
   setAccountStatus(userId: number, version: number, status: "ACTIVE" | "DISABLED"): Promise<AccountSummary>
   setAdminAccessLevel(userId: number, version: number, accessLevel: "WRITE" | "READ_ONLY"): Promise<AccountSummary>
   resetAccountPassword(userId: number, version: number, newPassword?: string): Promise<AccountCredentialResult>
+  /** 19/12/2026: quán được tích cho Admin (một bộ quyền chung), và xoá cứng tài khoản. */
+  getAdminVenues(userId: number): Promise<AdminVenuesView>
+  setAdminVenues(userId: number, version: number, venueIds: number[]): Promise<AdminVenuesView>
+  purgeAccount(userId: number, version: number, confirmUsername: string): Promise<{ revokedSessions: number }>
   /** TU-35: nhật ký thao tác — nhóm lọc, số ngày lưu, quyền xuất file. */
   /** Admin · Báo cáo kinh doanh. Chỉ có ở chế độ HTTP: nguồn là bảng `bills`. */
   getBusinessReport(range: { from: string; to: string; all?: boolean }): Promise<BusinessReportView>
@@ -850,6 +862,9 @@ export const REST_ENDPOINTS = {
   setAdminAccessLevel: "POST /accounts/:id/access-level",
   resetAccountPassword: "POST /accounts/:id/password-reset",
   accountPermissions: "GET /accounts/:id/permissions",
+  adminVenues: "GET /accounts/:id/venues",
+  setAdminVenues: "POST /accounts/:id/venues",
+  purgeAccount: "POST /accounts/:id/purge",
   auditFilters: "GET /operations/audit/filters",
   auditEntries: "GET /operations/audit",
   auditExport: "GET /operations/audit/export",
