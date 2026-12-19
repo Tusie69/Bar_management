@@ -14,6 +14,9 @@ export interface BarDatum {
   highlight?: boolean
 }
 
+const TOOLTIP_W = 180
+const fmtValue = (value: number) => value.toLocaleString("vi-VN")
+
 interface Props {
   data: BarDatum[]
   series: string[]
@@ -151,7 +154,7 @@ export function BarChart({
                     fill="transparent"
                     tabIndex={0}
                     role="button"
-                    aria-label={`${d.label}: ${d.values.map((v, si) => `${series[si]} ${v}${unit}`).join(", ")}`}
+                    aria-label={`${d.label}: ${d.values.map((v, si) => `${series[si]} ${fmtValue(v)}${unit}`).join(", ")}`}
                     onMouseEnter={() => setHover(i)}
                     onMouseLeave={() => setHover(null)}
                     onFocus={() => setHover(i)}
@@ -190,9 +193,12 @@ export function BarChart({
           <div
             className="pointer-events-none absolute z-10 rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-float"
             style={{
-              left: Math.min(Math.max(0, padL + band * hover + band / 2 - 70), Math.max(0, width - 140)),
+              left: Math.min(
+                Math.max(0, padL + band * hover + band / 2 - TOOLTIP_W / 2),
+                Math.max(0, width - TOOLTIP_W),
+              ),
               top: 0,
-              width: 140,
+              width: TOOLTIP_W,
             }}
           >
             <p className="font-semibold text-foreground">{data[hover].label}</p>
@@ -200,7 +206,7 @@ export function BarChart({
               <p key={si} className="flex justify-between gap-2 text-muted-foreground">
                 <span>{series[si]}</span>
                 <span className="tnum font-medium text-foreground">
-                  {v}
+                  {fmtValue(v)}
                   {unit}
                 </span>
               </p>
@@ -230,7 +236,7 @@ export function BarChart({
                   <td className="px-3 py-1.5">{d.label}</td>
                   {d.values.map((v, i) => (
                     <td key={i} className="tnum px-3 py-1.5 text-right font-medium text-foreground">
-                      {v}
+                      {fmtValue(v)}
                     </td>
                   ))}
                 </tr>

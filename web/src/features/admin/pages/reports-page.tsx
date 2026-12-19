@@ -318,13 +318,13 @@ function ReportBody({ report }: { report: BusinessReportView }) {
 
 export function Kpi({ label, value, sub, alert }: { label: string; value: string; sub?: string; alert?: boolean }) {
   return (
-    <div className="grid content-start gap-1 bg-[var(--adm-surface)] px-4 py-3.5">
+    <div className="@container grid min-w-0 content-start gap-1 bg-[var(--adm-surface)] px-4 py-3.5">
       <dt className="adm-kpi-label">{label}</dt>
       <dd className="grid gap-0.5">
         <span
-          className={`adm-kpi-value tabular-nums ${alert ? "text-[var(--admin-state-soon-ink)]" : ""} ${
-            value.length > 10 ? "max-sm:text-[clamp(1rem,4.6vw,1.5rem)]!" : ""
-          }`}
+          className={`adm-kpi-value whitespace-nowrap tabular-nums ${alert ? "text-[var(--admin-state-soon-ink)]" : ""}`}
+          // Số dài thì thu chữ theo bề rộng ô (một ký tự rộng tối đa khoảng 0,66em), không để mất chữ số cuối.
+          style={{ fontSize: `min(var(--type-kpi-value-size), ${(100 / (value.length * 0.66)).toFixed(2)}cqi)` }}
         >
           {value}
         </span>
