@@ -30,6 +30,8 @@ import {
   type AuditFiltersView,
   type AuditPageView,
   type AuditQuery,
+  type IncidentEntryView,
+  type IncidentPageView,
   type AccountCredentialResult,
   type AccountPermissionsView,
   type AccountsView,
@@ -762,6 +764,17 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     getAuditFilters: () => get<AuditFiltersView>("/operations/audit/filters"),
     listAuditEntries: (query) => get<AuditPageView>(`/operations/audit${auditQueryString(query)}`),
     // CSV về dạng text; HttpClient trả nguyên chuỗi khi content-type không phải JSON.
+    listIncidents: (query) => {
+      const parameters = new URLSearchParams({ limit: String(query.limit) })
+      if (query.errorsOnly) parameters.set("errors", "1")
+      if (query.userId !== undefined) parameters.set("userId", String(query.userId))
+      if (query.from) parameters.set("from", query.from)
+      if (query.to) parameters.set("to", query.to)
+      if (query.before) parameters.set("before", query.before)
+      return get<IncidentPageView>(`/operations/incidents?${parameters.toString()}`)
+    },
+    listIncidentStaff: () => get<{ staff: { id: number; name: string }[] }>("/operations/incidents/staff"),
+    getIncidentContext: (id) => get<{ entries: IncidentEntryView[] }>(`/operations/incidents/${id}/context`),
     exportAuditCsv: (query) => get<string>(`/operations/audit/export${auditQueryString(query)}`),
     getAccountPermissions: (userId) => get<AccountPermissionsView>(`/accounts/${userId}/permissions`),
     updateAccountPermissions: (userId, version, permissions) =>

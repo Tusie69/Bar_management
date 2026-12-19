@@ -1265,6 +1265,25 @@ export class MockGamApi implements GamApi, DemoControls {
     }
   }
 
+  /** Không có máy chủ thì không có máy nhân viên nào gửi về: để trống, không bịa dòng mẫu. */
+  async listIncidents() {
+    await this.latency("q")
+    this.require("audit.read")
+    return { entries: [], nextCursor: null, retentionHours: 48 }
+  }
+
+  async listIncidentStaff() {
+    await this.latency("q")
+    this.require("audit.read")
+    return { staff: [] }
+  }
+
+  async getIncidentContext() {
+    await this.latency("q")
+    this.require("audit.read")
+    return { entries: [] }
+  }
+
   async exportAuditCsv(): Promise<never> {
     await this.latency("q")
     this.require("audit.read")

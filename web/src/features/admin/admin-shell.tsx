@@ -8,6 +8,7 @@
 import {
   BarChart3,
   BookOpenText,
+  Bug,
   ClipboardCheck,
   KeyRound,
   LayoutDashboard,
@@ -49,6 +50,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   accounts: ShieldCheck,
   settings: Settings,
   audit: ClipboardCheck,
+  incidents: Bug,
 }
 
 /**

@@ -13,9 +13,11 @@ import { waiterLegacyRoute, waiterRoute } from "@/features/waiter/waiter-routes"
 import { useRealtimeSync } from "@/hooks/use-data"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { DevClock } from "@/components/dev-clock"
+import { NoticeCapture, startIncidentCapture } from "./incident-capture"
 import { InstallIdentitySync } from "./install-identity"
 import { AppShell } from "./shell"
 import { receptionistCanOpen, shouldUseMobileShell } from "./shell-mode"
+import { incidents } from "@/services/incident/recorder"
 import { useSession } from "@/state/session"
 import { WAITER_HOME_PATH } from "@/features/waiter/waiter-access"
 import { isPaymentAvailable } from "@/services/payment"
@@ -206,6 +208,23 @@ function AppToaster() {
 }
 
 export function App() {
+  useEffect(() => {
+    const stopCapture = startIncidentCapture(queryClient)
+    let shown = ""
+    const recordScreen = () => {
+      const path = router.state.location.pathname
+      if (path === shown) return
+      shown = path
+      incidents.record({ kind: "SCREEN" })
+    }
+    recordScreen()
+    const unsubscribe = router.subscribe(recordScreen)
+    return () => {
+      unsubscribe()
+      stopCapture()
+    }
+  }, [])
+
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delayDuration={300}>
@@ -219,6 +238,7 @@ export function App() {
             lấy nguyên bản NA-45 là mất đồng hồ giả lập vừa làm xong. */}
         <DevClock />
         <AppToaster />
+        <NoticeCapture />
       </TooltipProvider>
     </QueryClientProvider>
   )

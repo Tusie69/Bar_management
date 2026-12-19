@@ -14,7 +14,9 @@ import {
 } from './audit-actions.js'
 import { getAuditConfig, listAuditEntries } from './audit.repository.js'
 import { toCsv } from './audit-csv.js'
-import { applicationNow } from '../../time/application-clock.js'
+import { applicationNow, realNow } from '../../time/application-clock.js'
+import { parseCursor, parseIncidentBatch, parseInstant } from './incident-log.js'
+import { getIncidentContext, listIncidents, listIncidentStaff, recordIncidents } from './incident-log.repository.js'
 
 export const operationRouter: Router = Router()
 
@@ -152,5 +154,60 @@ operationRouter.get(
     response.setHeader('Content-Type', 'text/csv; charset=utf-8')
     response.setHeader('Content-Disposition', `attachment; filename="nhat-ky-thao-tac-${stamp}.csv"`)
     response.send(toCsv(page.entries))
+  },
+)
+
+/* ---------------- Nhật ký sự cố (tự xoá sau 48 giờ) ---------------- */
+
+/**
+ * Máy nhân viên gửi dấu vết thao tác theo lô. Không đòi quyền riêng: mọi tài khoản đăng nhập đều được ghi.
+ * Dùng giờ thật, không dùng đồng hồ giả lập của bản Dev — hạn 48 giờ là thời gian thật.
+ */
+operationRouter.post('/incidents', requireAuthentication, requireCsrfProtection, async (request, response) => {
+  await recordIncidents(requireAuthenticatedActor(request), parseIncidentBatch(request.body, realNow()))
+  response.status(204).end()
+})
+
+operationRouter.get(
+  '/incidents',
+  requireAuthentication,
+  requirePermission('audit.read'),
+  async (request, response) => {
+    const { userId, from, to, errors, before, limit } = request.query
+    const user = userId === undefined ? undefined : Number(userId)
+    if (user !== undefined && (!Number.isSafeInteger(user) || user <= 0)) {
+      throw new AppError(400, 'INVALID_USER_ID', 'Tham số userId không hợp lệ.')
+    }
+    const fromAt = parseInstant(from, 'from')
+    const toAt = parseInstant(to, 'to')
+    const cursor = parseCursor(before)
+    response.json(await listIncidents(requireAuthenticatedActor(request), {
+      errorsOnly: errors === '1',
+      limit: Math.min(limitParameter(limit), 200),
+      ...(user === undefined ? {} : { userId: user }),
+      ...(fromAt ? { from: fromAt } : {}),
+      ...(toAt ? { to: toAt } : {}),
+      ...(cursor ? { before: cursor } : {}),
+    }, realNow()))
+  },
+)
+
+operationRouter.get(
+  '/incidents/staff',
+  requireAuthentication,
+  requirePermission('audit.read'),
+  async (request, response) => {
+    response.json(await listIncidentStaff(requireAuthenticatedActor(request), realNow()))
+  },
+)
+
+operationRouter.get(
+  '/incidents/:id/context',
+  requireAuthentication,
+  requirePermission('audit.read'),
+  async (request, response) => {
+    const id = Number(request.params.id)
+    if (!Number.isSafeInteger(id) || id <= 0) throw new AppError(400, 'INVALID_INCIDENT_ID', 'Mã dòng nhật ký không hợp lệ.')
+    response.json(await getIncidentContext(requireAuthenticatedActor(request), id, realNow()))
   },
 )
