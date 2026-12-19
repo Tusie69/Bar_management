@@ -124,7 +124,6 @@ if (nodeEnv === 'production' && menuAllowPendingDemo) {
 // §6: merging tables across two zones is OFF until anh Luân decides otherwise.
 // Turning it on only skips the cross-zone check; every other merge rule still
 // applies, so it is not a blanket permission for any combination of tables.
-const allowCrossZoneTableMerge = readBoolean('ALLOW_CROSS_ZONE_TABLE_MERGE', false)
 const phoneEncryptionKeys = readKeyRing('PHONE_ENCRYPTION_KEYS')
 const phoneHmacKeys = readKeyRing('PHONE_HMAC_KEYS')
 const phoneActiveEncryptionKeyId = readOptionalNumber('PHONE_ACTIVE_ENCRYPTION_KEY_ID')
@@ -186,9 +185,6 @@ export const env = {
   businessDayWorker: {
     enabled: businessDayWorkerEnabled,
     intervalMs: readNumber('BUSINESS_DAY_WORKER_INTERVAL_MS', 30_000),
-  },
-  tableGroups: {
-    allowCrossZoneMerge: allowCrossZoneTableMerge,
   },
   menu: {
     /** Chỉ dành cho dữ liệu marketing đang chờ đối chiếu trong development. */

@@ -26,7 +26,6 @@ export function walkInBlockReason(
   if (table.isSpare || state?.state === "spare") return `${label} là bàn sơ cua và không được chọn cho Walk-in.`
   if (!state) return `Chưa tải được trạng thái của ${label}.`
   if (!isOpenForWalkIn(table.id, states)) return `${label} ${occupiedReason[state.state] ?? "không còn khả dụng"}.`
-  if (anchor && table.zoneId !== anchor.zoneId) return "Chỉ có thể chọn thêm bàn trong cùng một khu vực."
   if (anchor && table.kind !== anchor.kind) return "Không thể ghép bàn thường với ghế Bar."
   return null
 }

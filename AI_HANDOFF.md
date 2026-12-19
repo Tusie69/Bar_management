@@ -276,7 +276,7 @@ Các quy tắc không được phá:
 7. Idempotency key cùng key/cùng payload trả lại kết quả cũ; cùng key/khác
    payload phải bị từ chối.
 8. No-show hiện là xác nhận thủ công; worker tự động fail-closed và mặc định tắt.
-9. Ghép bàn khác zone mặc định tắt (`ALLOW_CROSS_ZONE_TABLE_MERGE=false`).
+9. Ghép bàn khác khu được phép (Hưng chốt 19/12/2026); vẫn không ghép bàn thường với ghế Bar.
 10. Migrations forward-only, checksum-guarded và MySQL DDL auto-commit. Không sửa
     migration đã chạy; thêm migration mới để fix-forward.
 
@@ -296,7 +296,7 @@ Nhóm biến API chính:
   `PHONE_HMAC_KEYS`, `PHONE_ACTIVE_HMAC_KEY_ID`, rate-limit pair;
 - workers: `NO_SHOW_*`, `BUSINESS_DAY_WORKER_*`;
 - realtime: `REALTIME_POLL_INTERVAL_MS`, `REALTIME_HEARTBEAT_MS`;
-- rules/test: `ALLOW_CROSS_ZONE_TABLE_MERGE`, `E2E_FIXED_NOW`.
+- rules/test: `E2E_FIXED_NOW`.
 
 `api/src/config/env.ts` là nguồn chuẩn và fail-fast nếu cấu hình production thiếu
 hoặc không an toàn.

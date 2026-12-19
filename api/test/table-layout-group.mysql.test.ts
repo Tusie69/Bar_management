@@ -342,7 +342,7 @@ mysqlDescribe('C1 layout table groups', () => {
     expect(edited.group.tableIds).toEqual([b3, b5])
   })
 
-  it('Sửa cụm: thay toàn bộ bàn bằng bàn của khu khác, nhưng không để cụm nằm ở hai khu', async () => {
+  it('Sửa cụm: cụm được nằm ở hai khu (19/12/2026)', async () => {
     const otherZoneTable2 = 9836
     await databasePool.execute(
       `INSERT INTO dining_tables (id, organization_id, venue_id, zone_id, code, display_name, kind, capacity, pos_x, pos_y)
@@ -353,10 +353,9 @@ mysqlDescribe('C1 layout table groups', () => {
     const input = {
       groupId: target.group.groupId, version: target.group.version, tableIds: [otherZoneTable, otherZoneTable2],
     }
-    await expect(addLayoutGroupMembers(deviceActor, { ...input, removeTableIds: [b3] }))
-      .rejects.toMatchObject({ code: 'CROSS_ZONE_MERGE_DISABLED' })
-    const edited = await addLayoutGroupMembers(deviceActor, { ...input, removeTableIds: [b3, b4] })
-    expect(edited.group.tableIds).toEqual([otherZoneTable, otherZoneTable2])
+    const mixed = await addLayoutGroupMembers(deviceActor, { ...input, removeTableIds: [b3] })
+    expect(mixed.group.tableIds).toEqual([b4, otherZoneTable, otherZoneTable2].sort((a, b) => a - b))
+
   })
 
   it('updates membership without confirming a removed spare and replays the edit', async () => {
@@ -720,15 +719,11 @@ mysqlDescribe('C1 layout table groups', () => {
       .rejects.toMatchObject({ code: 'TABLE_GROUP_MULTIPLE_CLAIMS', status: 409 })
   })
 
-  /* ---------------- AC07: cross-zone flag ---------------- */
+  /* ---------------- AC07: ghép bàn khác khu ---------------- */
 
-  it('AC07 refuses a cross-zone merge while ALLOW_CROSS_ZONE_TABLE_MERGE is off', async () => {
-    expect(env.tableGroups.allowCrossZoneMerge).toBe(false)
-    await expect(createLayoutGroup(deviceActor, { tableIds: [b3, otherZoneTable] }))
-      .rejects.toMatchObject({ code: 'CROSS_ZONE_MERGE_DISABLED', status: 409 })
-    // Same-zone merging is unaffected by the flag being off.
-    const same = await createLayoutGroup(deviceActor, { tableIds: [b3, b4] })
-    expect(same.group.tableIds).toEqual([b3, b4])
+  it('AC07 ghép được hai bàn khác khu thành cụm (Hưng chốt 19/12/2026)', async () => {
+    const cross = await createLayoutGroup(deviceActor, { tableIds: [b3, otherZoneTable] })
+    expect(cross.group.tableIds).toEqual([b3, otherZoneTable].sort((a, b) => a - b))
   })
 
   /* ---------------- AC02 and AC03: split and lifecycle ---------------- */

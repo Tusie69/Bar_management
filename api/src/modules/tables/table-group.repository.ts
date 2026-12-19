@@ -75,24 +75,22 @@ export async function lockAndValidateAssignableTables(
   if (spare) {
     throw new AppError(409, 'SPARE_TABLE_NOT_BOOKABLE', `Bàn ${spare.code} là bàn sơ cua và chưa được cấu hình để nhận khách.`)
   }
-  if (new Set(tables.map((table) => Number(table.zone_id))).size !== 1) {
-    throw new AppError(409, 'TABLE_ZONE_MISMATCH', 'Chỉ có thể gán các bàn trong cùng một khu vực.')
-  }
   if (tables.length > 1 && new Set(tables.map((table) => table.kind)).size !== 1) {
     throw new AppError(409, 'TABLE_KIND_MISMATCH', 'Không thể ghép bàn thường với ghế Bar.')
   }
   return tables
 }
 
-export async function lockAndValidateSameZoneTables(
+/**
+ * Khoá và kiểm các bàn sắp ghép cho một khách. 19/12/2026 (Hưng): cho phép ghép bàn khác khu, nên chỉ
+ * còn luật chung của `lockMergeTables` (bàn còn hoạt động, không phải sơ cua, cùng loại bàn/ghế Bar).
+ */
+export async function lockAndValidateMergeTables(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   tableIds: number[],
 ): Promise<GroupTableRow[]> {
   const { tables } = await lockMergeTables(connection, actor, tableIds)
-  if (new Set(tables.map((table) => Number(table.zone_id))).size !== 1) {
-    throw new AppError(409, 'TABLE_ZONE_MISMATCH', 'Chỉ có thể ghép các bàn trong cùng một khu vực.')
-  }
   return tables
 }
 

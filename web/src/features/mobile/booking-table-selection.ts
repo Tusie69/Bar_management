@@ -169,9 +169,6 @@ export function checkBookingCompatibility(tableIds: number[], byId: ReadonlyMap<
   for (let i = 1; i < tableIds.length; i++) {
     const t = byId.get(tableIds[i])
     if (!t) continue
-    if (t.zoneId !== first.zoneId) {
-      return "Chỉ có thể chọn các bàn trong cùng một khu vực."
-    }
     if (t.kind !== first.kind) {
       return "Không thể ghép bàn thường với ghế Bar."
     }
@@ -222,6 +219,6 @@ export function bookingTableCanSelect(table: TableView, availability?: TableAvai
     table.status === "ACTIVE" &&
     !table.isSpare &&
     (availability?.status === "available" || availability?.status === "too_small") &&
-    (!anchor || (table.zoneId === anchor.zoneId && table.kind === anchor.kind))
+    (!anchor || table.kind === anchor.kind)
   )
 }

@@ -1779,19 +1779,17 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
     expect(group.dissolved_at).toBeNull()
   })
 
-  it('rejects multi-table waitlist assignment across zones without partial mutation', async () => {
+  it('xếp bàn cho khách chờ được ghép bàn khác khu (19/12/2026)', async () => {
     const entry = await createWaitlistEntry(actor, {
       guestName: 'Cross zone waitlist', partySize: 5, businessDate: '2030-10-24', contactChannel: 'IN_PERSON',
     })
-    await expect(seatWaitlistEntry(actor, {
+    await seatWaitlistEntry(actor, {
       entryId: entry.id, expectedVersion: entry.version, tableIds: [tableOneId, tableThreeId],
-    })).rejects.toMatchObject({ code: 'TABLE_ZONE_MISMATCH' })
-    expect((await listWaitlist(actor, '2030-10-24')).find((item) => item.id === entry.id))
-      .toMatchObject({ status: 'WAITING', reservationId: null, version: 1 })
+    })
     const [reservations] = await databasePool.execute<RowDataPacket[]>(
       "SELECT id FROM reservations WHERE contact_name = 'Cross zone waitlist'",
     )
-    expect(reservations).toHaveLength(0)
+    expect(reservations).toHaveLength(1)
   })
 
   it('allows only one concurrent assignment of the same waitlist entry', async () => {

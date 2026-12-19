@@ -371,7 +371,7 @@ function ReservationList({
                 const totalCapacity = ids.reduce((sum, id) => sum + (tables.find((t) => t.id === id)?.capacity ?? 0), 0)
                 if (totalCapacity < r.partySize) {
                   toast.error(
-                    `Tổng sức chứa (${totalCapacity}) thấp hơn số khách (${r.partySize}). Chọn thêm bàn cùng khu, cùng loại trước khi xác nhận.`,
+                    `Tổng sức chứa (${totalCapacity}) thấp hơn số khách (${r.partySize}). Chọn thêm bàn (cùng loại bàn/ghế Bar) trước khi xác nhận.`,
                   )
                   return false
                 }

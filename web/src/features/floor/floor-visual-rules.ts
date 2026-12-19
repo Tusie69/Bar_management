@@ -2091,6 +2091,50 @@ function deriveTableClusterPad(
   return pad
 }
 
+/** Hộp chữ nhật của một bàn trên sơ đồ (ghế bar tròn không giãn theo chiều dọc). */
+function tableRect(t: TableView, stretchY: number): RectBox {
+  const halfH = (isRoundBarSeat(t) ? t.h / stretchY : t.h) / 2
+  return { left: t.x - t.w / 2, right: t.x + t.w / 2, top: t.y - halfH, bottom: t.y + halfH }
+}
+
+/**
+ * 19/12/2026 — chia các bàn của một cụm thành từng phần liền nhau.
+ *
+ * Hai phần gộp lại khi khung bao chung của chúng không đè lên bàn nào ngoài cụm. Cụm liền kề như trước
+ * vẫn là MỘT phần (một khung). Cụm ghép bàn khác khu hoặc bàn xa nhau thành nhiều phần, để khung không
+ * trùm lên các bàn của khách khác.
+ */
+export function clusterParts(members: TableView[], tables: TableView[], stretchY = 1): TableView[][] {
+  const memberIds = new Set(members.map((t) => t.id))
+  const others = tables.filter((t) => !memberIds.has(t.id)).map((t) => tableRect(t, stretchY))
+  const bounds = (part: TableView[]): RectBox => {
+    const rects = part.map((t) => tableRect(t, stretchY))
+    return {
+      left: Math.min(...rects.map((r) => r.left)),
+      right: Math.max(...rects.map((r) => r.right)),
+      top: Math.min(...rects.map((r) => r.top)),
+      bottom: Math.max(...rects.map((r) => r.bottom)),
+    }
+  }
+  const clear = (box: RectBox) => others.every((o) => !rectsOverlapWithGap(box, o, -0.01))
+  const parts = members.map((t) => [t])
+  let merged = true
+  while (merged && parts.length > 1) {
+    merged = false
+    outer: for (let i = 0; i < parts.length; i++) {
+      for (let j = i + 1; j < parts.length; j++) {
+        if (clear(bounds([...parts[i]!, ...parts[j]!]))) {
+          parts[i] = [...parts[i]!, ...parts[j]!]
+          parts.splice(j, 1)
+          merged = true
+          break outer
+        }
+      }
+    }
+  }
+  return parts
+}
+
 /**
  * Computes non-overlapping cluster outline frames and collision-free group
  * label pill coordinates in SVG floor space without moving any table or seat.
@@ -2133,11 +2177,18 @@ export function computeClusterDecorations({
   }[] = []
 
   const add = (ids: number[], code: string | null) => {
-    const members = ids.map((id) => tableById.get(id)).filter((t): t is TableView => !!t)
-    if (members.length < 2) return
+    const all = ids.map((id) => tableById.get(id)).filter((t): t is TableView => !!t)
+    if (all.length < 2) return
     const key = [...ids].sort((a, b) => a - b).join(",")
     if (seen.has(key)) return
     seen.add(key)
+    // 19/12/2026: cụm được ghép bàn khác khu / bàn xa nhau. Một khung bao chung sẽ trùm cả các bàn
+    // không thuộc cụm, nên chia cụm thành từng phần liền nhau, mỗi phần một khung, cùng mã cụm.
+    const parts = clusterParts(all, tables, stretchY)
+    parts.forEach((members, index) => addPart(members, parts.length === 1 ? key : `${key}#${index}`, code))
+  }
+
+  const addPart = (members: TableView[], key: string, code: string | null) => {
     // Ghế dạng dải (MID9) ghép nhóm như ô bàn: khung chữ nhật, không phải viên thuốc dọc.
     const isBar = members.every(isRoundBarSeat)
     const spreadX = Math.max(...members.map((t) => t.x)) - Math.min(...members.map((t) => t.x))

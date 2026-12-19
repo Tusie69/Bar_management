@@ -3635,8 +3635,6 @@ export class MockGamApi implements GamApi, DemoControls {
       const target = [...new Set(input.tableIds ?? (offer ? holdTableIds(this.db, offer.id) : []))]
       const partySize = linked?.partySize ?? entry.partySize ?? 0
       if (!partySize) throw new ApiError(409, "WAITLIST_DATA_INCOMPLETE", "Thiếu số khách trong mục chờ.")
-      if (new Set(target.map((id) => this.db.tables.get(id)?.zoneId)).size > 1)
-        throw new ApiError(409, "TABLE_ZONE_MISMATCH", "Các bàn cho khách chờ phải thuộc cùng một khu.")
       return this.commit<{ reservationId: number; groupId: number | null }>(
         { action: "WAITLIST_ASSIGNED_TO_RESERVATION", entityType: "waitlist_entry", undoable: false },
         (tx) => {
