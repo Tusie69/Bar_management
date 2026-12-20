@@ -616,17 +616,30 @@ async function currentClaim(
   tableIds: number[],
   /** Lệnh sửa cụm truyền `claims`: đọc có khoá để thấy booking máy khác vừa ghi trong lúc lệnh này chờ. */
   claims?: { sql: string; params: string[] },
+  /**
+   * Sự cố 20/12/2026: tách / bỏ bàn khỏi cụm sơ đồ `layoutGroupId` thì bỏ qua lượt khách / lượt giữ đang gắn
+   * với một NHÓM TẠM (CLAIM) khác còn hoạt động. Lượt đó không dùng cụm sơ đồ này (vd. booking đặt trên cụm
+   * rồi ghép thêm bàn ngoài cụm → chuyển sang nhóm tạm, sau đó Tách và nhả vài bàn), nên tách cụm sơ đồ không
+   * đụng tới nó. Lượt gắn chính cụm này, gắn cụm sơ đồ khác hoặc không có nhóm vẫn chặn như cũ.
+   */
+  layoutGroupId?: number,
 ): Promise<ClaimRow | null> {
   if (!tableIds.length) return null
   const placeholders = tableIds.map(() => '?').join(',')
+  const otherClaimGroup = layoutGroupId === undefined ? '' : `
+       AND NOT EXISTS (
+         SELECT 1 FROM table_groups AS cg
+         WHERE cg.organization_id = a.organization_id AND cg.venue_id = a.venue_id AND cg.id = a.group_id
+           AND cg.id <> ? AND cg.origin = 'CLAIM' AND cg.dissolved_at IS NULL)`
   const [rows] = await connection.execute<ClaimRow[]>(
     `SELECT a.table_id, a.kind, a.hold_id, a.visit_id FROM table_allocations AS a
      WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
        AND a.table_id IN (${placeholders})
-       ${claims === undefined ? '' : `AND ${claims.sql}`}
+       ${claims === undefined ? '' : `AND ${claims.sql}`}${otherClaimGroup}
      ORDER BY CASE WHEN a.kind = 'USAGE' THEN 0 ELSE 1 END, a.id DESC
      LIMIT 1${claims === undefined ? '' : ' FOR UPDATE'}`,
-    [actor.organizationId, actor.venueId, ...tableIds, ...(claims?.params ?? [])],
+    [actor.organizationId, actor.venueId, ...tableIds, ...(claims?.params ?? []),
+      ...(layoutGroupId === undefined ? [] : [layoutGroupId])],
   )
   return rows[0] ?? null
 }
@@ -1101,7 +1114,7 @@ export async function removeLayoutGroupMembers(
       }
     }
 
-    const claim = await currentClaim(connection, actor, existingIds, claimsOnDay(day, today))
+    const claim = await currentClaim(connection, actor, existingIds, claimsOnDay(day, today), groupId)
     if (claim) {
       throw groupInUseError(
         claim,
@@ -1217,7 +1230,7 @@ export async function dissolveLayoutGroup(
     // would break that claim apart. The receptionist closes or moves the party
     // first; nothing here closes a visit on its own. Chỉ xét khách / booking của
     // chính ngày D: booking tối nay không chặn việc tách cụm của ngày mai.
-    const claim = await currentClaim(connection, actor, tableIds, claimsOnDay(day, today))
+    const claim = await currentClaim(connection, actor, tableIds, claimsOnDay(day, today), groupId)
     if (claim) {
       throw groupInUseError(
         claim,
