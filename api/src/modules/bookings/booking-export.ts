@@ -34,10 +34,12 @@ import { getVenueShift } from '../venues/venue-shift.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { businessDateAt } from './business-date.js'
 import { isSessionNo, type SessionNo } from '../tables/table-occupancy.js'
+import { referrersFromRaw, referrersRawSql } from '../referrers/referrer-model.js'
 
 
 interface ExportRow extends RowDataPacket {
   id: number
+  referrers_raw: string | null
   guest_name: string
   party_size: number
   expected_at: Date
@@ -151,6 +153,11 @@ export interface DailyBookingTextItem {
   /** Mã bàn đang giữ hoặc đang dùng. Khu và cụm ghép đọc từ `layout`, không lặp ở đây. */
   tableCodes: string[]
   metadata: BookingExportMetadata
+  /**
+   * 20/12/2026 (migration 0068): tag phụ của nguồn, theo thứ tự Lễ tân chọn — tên cổ đông ("Mr Việt") hoặc
+   * nhân viên ("Bằng - PV"). In ngay trong ngoặc nguồn.
+   */
+  referrerLabels?: string[]
 }
 
 /**
@@ -459,8 +466,14 @@ function icons(item: DailyBookingTextItem): string {
 
 function sourceLabel(item: DailyBookingTextItem): string {
   if (item.sourceCode === 'SOCIAL') return safeText(item.socialPlatform ?? 'Social')
-  return ({ HOTLINE: 'hotline', FANPAGE: 'FB', ZALO: 'Zalo', SHAREHOLDER: 'CĐ', STAFF: 'NV', OTHER: 'khác' } as Record<string, string>)[item.sourceCode]
+  const base = ({ HOTLINE: 'hotline', FANPAGE: 'FB', ZALO: 'Zalo', SHAREHOLDER: 'CĐ', STAFF: 'NV', OTHER: 'khác' } as Record<string, string>)[item.sourceCode]
     ?? safeText(item.sourceCode)
+  const labels = (item.referrerLabels ?? []).map(safeText).filter(Boolean)
+  if (!labels.length) return base
+  // Hưng chốt 20/12/2026: Zalo không giữ màu chữ khi dán, nên tên cổ đông nổi bật bằng CHỮ IN HOA
+  // (cùng ⭐️ Bàn sếp ở cuối dòng). Nhân viên giữ nguyên chữ thường: "NV: Bằng - PV".
+  const shown = item.sourceCode === 'SHAREHOLDER' ? labels.map((label) => label.toLocaleUpperCase('vi')) : labels
+  return `${base}: ${shown.join(', ')}`
 }
 
 function bookingDetails(item: DailyBookingTextItem): string {
@@ -699,7 +712,8 @@ async function loadBookingRows(connection: PoolConnection, actor: AuthenticatedA
     `SELECT r.id, COALESCE(r.contact_name, c.display_name, 'Khách') AS guest_name,
        r.party_size, r.expected_at, r.checked_in_at, r.status, r.customer_classification, r.is_birthday,
        r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific, bs.code AS source_code,
-       r.session_no, COALESCE(r.phone_ciphertext, c.phone_ciphertext) AS phone_ciphertext,
+       r.session_no, ${referrersRawSql('r')} AS referrers_raw,
+       COALESCE(r.phone_ciphertext, c.phone_ciphertext) AS phone_ciphertext,
        COALESCE(r.phone_key_id, c.phone_key_id) AS phone_key_id, a.id AS allocation_id, dt.code AS table_code
      FROM reservations AS r
      LEFT JOIN customers AS c ON c.organization_id = r.organization_id AND c.id = r.customer_id
@@ -772,6 +786,7 @@ function normalizeBookings(rows: ExportRow[], keys: PhoneKeyRing | null): DailyB
         sourceCode: row.source_code, socialPlatform: row.social_platform,
         honorific: row.honorific === 'MR' || row.honorific === 'MS' ? row.honorific : null, tableCodes: [],
         phoneNumber: phoneOf(row, keys),
+        referrerLabels: referrersFromRaw(row.referrers_raw).map((referrer) => referrer.label),
         metadata: {
           bossTable: Number(row.is_boss_table) !== 0,
           shareholder: Number(row.is_shareholder) !== 0,

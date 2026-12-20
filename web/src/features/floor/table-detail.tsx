@@ -1,3 +1,5 @@
+import { ReferrerBadges } from "@/components/referrer-picker"
+import { claimHasShareholder } from "@/domain/referrers"
 import {
   AlarmClock,
   Armchair,
@@ -397,7 +399,14 @@ function ClaimCard({ claim, children, model }: { claim: ClaimView; children?: Re
   const flags = claim.flags ?? []
   const displayCode = claim.groupDisplayCode ?? groupCode(claim.symbolNo)
   return (
-    <div className="grid gap-4 rounded-xl border border-border bg-surface-1 p-4 shadow-xs">
+    <div
+      className={cn(
+        "grid gap-4 rounded-xl border border-border bg-surface-1 p-4 shadow-xs",
+        claimHasShareholder(claim) && "border-[var(--gold)] shadow-[0_0_0_1px_var(--gold),0_0_14px_-4px_var(--gold)]",
+      )}
+    >
+      {/* 20/12/2026: tên cổ đông là dòng đầu của khung, trên tên khách. */}
+      <ReferrerBadges referrers={claim.referrers} className="-mb-1" />
       <div className="flex items-center gap-3">
         <GuestAvatar name={claim.displayName} size={40} />
         <div className="min-w-0 flex-1">

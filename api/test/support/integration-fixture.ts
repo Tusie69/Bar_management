@@ -96,11 +96,13 @@ async function truncateFixtureTables(): Promise<void> {
   await databasePool.execute('DELETE FROM menu_categories WHERE parent_id IS NOT NULL')
   for (const table of ['menu_categories',
     'customer_duplicate_dismissals', 'booking_call_logs', 'operation_log', 'reception_guest_counts', 'table_turns', 'table_allocations', 'table_group_members', 'table_group_day_plans', 'table_groups', 'table_holds',
-    'waitlist_table_preferences', 'waitlist_contact_attempts', 'waitlist_entries', 'reservations', 'visits',
+    'waitlist_table_preferences', 'waitlist_contact_attempts', 'waitlist_entries', 'reservation_referrers', 'reservations', 'visits',
     'customers', 'table_combination_members', 'table_combinations', 'table_adjacencies', 'dining_tables',
     'zones', 'floors', 'auth_sessions', 'membership_roles', 'memberships', 'idempotency_keys',
     // TU-34: override quyền tham chiếu users, nên phải xoá trước users.
-    'user_permission_overrides', 'users',
+    'user_permission_overrides',
+    // 20/12/2026: danh mục tag phụ tham chiếu venues và users.
+    'booking_referrers', 'users',
     'booking_sources', 'venues', 'organizations']) {
     await databasePool.execute(`DELETE FROM ${table}`)
   }

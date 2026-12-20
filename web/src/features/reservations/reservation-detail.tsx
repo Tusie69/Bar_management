@@ -1,3 +1,10 @@
+import { ReferrerBadges, ReferrerPicker } from "@/components/referrer-picker"
+import {
+  iconKeysForSourceChange,
+  referrerKindOf,
+  starLockedBySource,
+  validateReferrerSelection,
+} from "@/domain/referrers"
 import { formatBookingSource } from "@/domain/enums"
 import { formatHonorificName } from "@/domain/booking-identity"
 import { ArrowRightLeft, ListPlus, LogIn, MapPinned, Pencil, XCircle } from "lucide-react"
@@ -256,6 +263,12 @@ function Detail({ r }: { r: ReservationView }) {
             }
           />
           <Item k="Đặc điểm" v={formatBookingIcons(r.isBirthday, r.iconKeys)} />
+          {r.referrers?.length ? (
+            <Item
+              k={r.sourceCode === "SHAREHOLDER" ? "Cổ đông" : "Nhân viên"}
+              v={<ReferrerBadges referrers={r.referrers} />}
+            />
+          ) : null}
           <Item
             k="Bàn"
             v={
@@ -518,6 +531,9 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
   const [classification, setClassification] = useState<BookingClassification>(r.classification)
   const [isBirthday, setIsBirthday] = useState(r.isBirthday)
   const [iconKeys, setIconKeys] = useState<string[]>(() => (r.iconKeys ? [...r.iconKeys] : []))
+  // 20/12/2026: tag phụ của nguồn (cổ đông / nhân viên).
+  const [referrerIds, setReferrerIds] = useState<number[]>(() => (r.referrers ?? []).map((item) => item.id))
+  const [referrerError, setReferrerError] = useState<string | null>(null)
   const [honorific, setHonorific] = useState<Honorific | null>(() => r.honorific ?? null)
   const invalid = noteHasPhoneNumber(note)
   const originalSchedule = time === fmtTime(r.expectedAt)
@@ -565,6 +581,9 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
               id="ed-source"
               source={source}
               onSourceChange={(s) => {
+                setIconKeys((keys) => iconKeysForSourceChange(source, s, keys))
+                setReferrerIds([])
+                setReferrerError(null)
                 setSource(s)
                 setPlatform("")
                 setPlatformError(null)
@@ -576,6 +595,16 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
               }}
               error={platformError}
             />
+            <ReferrerPicker
+              source={source}
+              value={referrerIds}
+              onChange={(ids) => {
+                setReferrerIds(ids)
+                setReferrerError(null)
+              }}
+              error={referrerError}
+              stored={r.referrers}
+            />
           </div>
           <div className="grid gap-1.5">
             <Label>Icon</Label>
@@ -584,6 +613,7 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
               onBirthdayChange={setIsBirthday}
               iconKeys={iconKeys}
               onIconKeysChange={setIconKeys}
+              starLocked={starLockedBySource(source)}
             />
           </div>
           <div className="grid gap-1.5">
@@ -624,6 +654,11 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
               setPlatformError(pErr)
               return
             }
+            const rErr = validateReferrerSelection(source, referrerIds)
+            if (rErr) {
+              setReferrerError(rErr)
+              return
+            }
             const res = await run(() =>
               api.updateReservation({
                 id: r.id,
@@ -640,6 +675,7 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
                 isBirthday,
                 iconKeys: iconKeysSupported ? iconKeys : undefined,
                 honorific: honorificSupported ? honorific || null : undefined,
+                referrerIds: referrerKindOf(source) ? referrerIds : [],
               }),
             )
             if (res) close()

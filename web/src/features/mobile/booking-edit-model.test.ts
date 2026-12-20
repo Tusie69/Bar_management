@@ -148,6 +148,7 @@ describe("booking-edit-model dirty state and field diff", () => {
       honorific: "MR",
       classification: "RETURNING",
       iconKeys: ["star"],
+      referrers: [{ id: 7, kind: "STAFF", label: "Bằng - PV" }],
       isBirthday: true,
       sourceCode: "SOCIAL",
       socialPlatform: "FB",
@@ -170,6 +171,7 @@ describe("booking-edit-model dirty state and field diff", () => {
       platform: "" as const,
       isBirthday: false,
       iconKeys: [],
+      referrerIds: [],
       note: "Ghi chú mới",
     }
     const diffEdited = diffBookingEditDraft(r, edited)

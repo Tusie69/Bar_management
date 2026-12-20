@@ -58,6 +58,8 @@ export interface DailyBookingTextItem {
   /** Mã bàn đang giữ hoặc đang dùng. Khu và cụm ghép đọc từ `layout`, không lặp ở đây. */
   tableCodes: string[]
   metadata: BookingExportMetadata
+  /** 20/12/2026: tag phụ (tên cổ đông / nhân viên), in trong ngoặc nguồn — bản port của server. */
+  referrerLabels?: string[]
 }
 
 /**
@@ -340,14 +342,18 @@ function icons(item: DailyBookingTextItem): string {
 
 function sourceLabel(item: DailyBookingTextItem): string {
   if (item.sourceCode === "SOCIAL") return safeText(item.socialPlatform ?? "Social")
-  return (
+  const base =
     (
       { HOTLINE: "hotline", FANPAGE: "FB", ZALO: "Zalo", SHAREHOLDER: "CĐ", STAFF: "NV", OTHER: "khác" } as Record<
         string,
         string
       >
     )[item.sourceCode] ?? safeText(item.sourceCode)
-  )
+  const labels = (item.referrerLabels ?? []).map(safeText).filter(Boolean)
+  if (!labels.length) return base
+  // Zalo không giữ màu chữ khi dán: tên cổ đông nổi bật bằng CHỮ IN HOA (Hưng chốt 20/12/2026).
+  const shown = item.sourceCode === "SHAREHOLDER" ? labels.map((label) => label.toLocaleUpperCase("vi")) : labels
+  return `${base}: ${shown.join(", ")}`
 }
 
 function bookingDetails(item: DailyBookingTextItem): string {

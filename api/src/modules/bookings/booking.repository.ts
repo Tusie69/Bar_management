@@ -35,6 +35,18 @@ import {
   pickFreeWalkInSession, toSessionNo, type SessionNo,
 } from '../tables/table-occupancy.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
+import {
+  referrersFromRaw,
+  referrersRawSql,
+  SHAREHOLDER_SOURCE_CODE,
+  type BookingReferrerView,
+} from '../referrers/referrer-model.js'
+import {
+  readBookingReferrers,
+  resolveBookingReferrers,
+  sameReferrers,
+  writeBookingReferrers,
+} from '../referrers/referrer.repository.js'
 import { lockTableRows, resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
 import {
   claimGroupForTables,
@@ -77,6 +89,8 @@ export interface BookingView {
   canCall: boolean
   /** Feedback 04/12/2026: phiên 1/2/3 của bàn. Dữ liệu cũ đọc ra 1. */
   sessionNo: SessionNo
+  /** 20/12/2026 (migration 0068): tag phụ của nguồn — cổ đông hoặc nhân viên, nhãn lúc đặt. */
+  referrers: BookingReferrerView[]
 }
 
 export interface BookingSourceView {
@@ -127,6 +141,7 @@ interface BookingRow extends RowDataPacket {
   no_show_warning_minutes: number
   late_confirmed_at: Date | string | null
   session_no: number
+  referrers_raw: string | null
 }
 
 function isoDateTime(value: Date | string): string {
@@ -199,6 +214,7 @@ function toBooking(row: BookingRow, now = applicationNow()): BookingView {
     lateConfirmedAt: row.late_confirmed_at === null ? null : isoDateTime(row.late_confirmed_at),
     canCall: canCallBooking({ hasPhone: row.phone_last3 !== null }),
     sessionNo: toSessionNo(row.session_no),
+    referrers: referrersFromRaw(row.referrers_raw),
     ...timing,
   }
 }
@@ -211,7 +227,8 @@ const bookingSelect = `SELECT
   r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific,
   bs.name AS source_name, bs.code AS source_code, r.note, r.version, r.late_confirmed_at, r.session_no,
   v.upcoming_warning_minutes, v.late_warning_minutes, v.no_show_warning_minutes,
-  GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.id SEPARATOR ',') AS table_codes
+  GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.id SEPARATOR ',') AS table_codes,
+  ${referrersRawSql('r')} AS referrers_raw
 FROM reservations AS r
 JOIN venues AS v ON v.organization_id = r.organization_id AND v.id = r.venue_id
 LEFT JOIN customers AS c ON c.organization_id = r.organization_id AND c.id = r.customer_id
@@ -331,6 +348,25 @@ export interface CreateBookingInput {
    * không làm phiên 2 đổi số.
    */
   sessionNo?: SessionNo
+  /**
+   * 20/12/2026: tag phụ của nguồn (`booking_referrers.id`). Cổ đông: bắt buộc ≥ 1; Nhân sự: tối đa 1;
+   * nguồn khác: bỏ trống. Khi sửa, vắng mặt = giữ tag đang lưu nếu nguồn không đổi.
+   */
+  referrerIds?: number[]
+}
+
+/**
+ * Hưng chốt 20/12/2026: chọn nguồn Cổ đông thì booking tự là ⭐ Bàn sếp (và không bỏ được khi nguồn còn
+ * là Cổ đông). Nguồn khác giữ đúng icon Lễ tân chọn.
+ */
+function withShareholderStar(sourceCode: string, flags: BookingIconFlags | undefined): BookingIconFlags | undefined {
+  if (sourceCode !== SHAREHOLDER_SOURCE_CODE) return flags
+  return {
+    isBossTable: true,
+    isDesignated: flags?.isDesignated ?? false,
+    isShareholder: flags?.isShareholder ?? false,
+    isEventGuest: flags?.isEventGuest ?? false,
+  }
 }
 
 export interface CreateAndAssignBookingInput extends CreateBookingInput {
@@ -417,9 +453,13 @@ export async function createBooking(
     )
     const source = sourceRows[0]
     if (!source) throw new AppError(400, 'BOOKING_SOURCE_NOT_FOUND', 'Nguồn đặt bàn không hợp lệ.')
+    const referrers = await resolveBookingReferrers(connection, actor, {
+      sourceCode: input.sourceCode, referrerIds: input.referrerIds,
+    })
+    const iconFlags = withShareholderStar(input.sourceCode, input.iconFlags)
     // Yêu cầu 11/12: tên hay SĐT đều thành hồ sơ khách; tên trên booking vẫn ở contact_name.
     const customerId = await resolveCustomerIdentity(connection, actor, { name: input.guestName, phone })
-    await markCustomerShareholder(connection, actor, customerId, input.iconFlags?.isShareholder)
+    await markCustomerShareholder(connection, actor, customerId, iconFlags?.isShareholder)
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO reservations
         (organization_id, venue_id, customer_id, contact_name, contact_name_search,
@@ -442,10 +482,10 @@ export async function createBooking(
         metadata.classification,
         metadata.guestType,
         input.isBirthday ?? false,
-        input.iconFlags?.isBossTable ?? false,
-        input.iconFlags?.isDesignated ?? false,
-        input.iconFlags?.isShareholder ?? false,
-        input.iconFlags?.isEventGuest ?? false,
+        iconFlags?.isBossTable ?? false,
+        iconFlags?.isDesignated ?? false,
+        iconFlags?.isShareholder ?? false,
+        iconFlags?.isEventGuest ?? false,
         resolveSocialPlatform(input.sourceCode, input.socialPlatform),
         input.honorific ?? null,
         input.note ?? null,
@@ -453,6 +493,7 @@ export async function createBooking(
         actor.userId,
       ],
     )
+    await writeBookingReferrers(connection, result.insertId, referrers)
     const booking = await getBookingById(actor, result.insertId, connection)
     if (ownsTransaction) await connection.commit()
     return booking
@@ -492,6 +533,10 @@ export async function createAndAssignBooking(
     )
     const source = sourceRows[0]
     if (!source) throw new AppError(400, 'BOOKING_SOURCE_NOT_FOUND', 'Nguồn đặt bàn không hợp lệ.')
+    const referrers = await resolveBookingReferrers(connection, actor, {
+      sourceCode: input.sourceCode, referrerIds: input.referrerIds,
+    })
+    const iconFlags = withShareholderStar(input.sourceCode, input.iconFlags)
 
     const tables = await lockAndValidateAssignableTables(connection, actor, tableIds)
     const capacityOverride = acknowledgeCapacity({
@@ -511,7 +556,7 @@ export async function createAndAssignBooking(
 
     // Yêu cầu 11/12: tên hay SĐT đều thành hồ sơ khách; tên trên booking vẫn ở contact_name.
     const customerId = await resolveCustomerIdentity(connection, actor, { name: input.guestName, phone })
-    await markCustomerShareholder(connection, actor, customerId, input.iconFlags?.isShareholder)
+    await markCustomerShareholder(connection, actor, customerId, iconFlags?.isShareholder)
     const [reservation] = await connection.execute<ResultSetHeader>(
       `INSERT INTO reservations
         (organization_id, venue_id, customer_id, contact_name, contact_name_search,
@@ -534,10 +579,10 @@ export async function createAndAssignBooking(
         metadata.classification,
         metadata.guestType,
         input.isBirthday ?? false,
-        input.iconFlags?.isBossTable ?? false,
-        input.iconFlags?.isDesignated ?? false,
-        input.iconFlags?.isShareholder ?? false,
-        input.iconFlags?.isEventGuest ?? false,
+        iconFlags?.isBossTable ?? false,
+        iconFlags?.isDesignated ?? false,
+        iconFlags?.isShareholder ?? false,
+        iconFlags?.isEventGuest ?? false,
         resolveSocialPlatform(input.sourceCode, input.socialPlatform),
         input.honorific ?? null,
         input.note ?? null,
@@ -545,6 +590,7 @@ export async function createAndAssignBooking(
         actor.userId,
       ],
     )
+    await writeBookingReferrers(connection, reservation.insertId, referrers)
     const [hold] = await connection.execute<ResultSetHeader>(
       `INSERT INTO table_holds
         (organization_id, venue_id, hold_kind, reservation_id, starts_at, created_by_user_id)
@@ -796,12 +842,18 @@ export async function updateBooking(
     // Icons, honorific and the Social platform (0016). An absent field keeps
     // what is stored; the platform is re-resolved against the target source, so
     // moving a booking off SOCIAL clears it even when the client sent nothing.
-    const iconFlags = input.iconFlags ?? {
+    const iconFlags = withShareholderStar(input.sourceCode, input.iconFlags ?? {
       isBossTable: Boolean(reservation.is_boss_table),
       isDesignated: Boolean(reservation.is_designated),
       isShareholder: Boolean(reservation.is_shareholder),
       isEventGuest: Boolean(reservation.is_event_guest),
-    }
+    })!
+    const storedReferrers = await readBookingReferrers(connection, id)
+    const referrers = await resolveBookingReferrers(connection, actor, {
+      sourceCode: input.sourceCode, referrerIds: input.referrerIds, reservationId: id,
+    })
+    const referrersChanged = !sameReferrers(storedReferrers, referrers)
+    if (referrersChanged) changedFields.push('referrers')
     if (iconFlags.isBossTable !== Boolean(reservation.is_boss_table)
       || iconFlags.isDesignated !== Boolean(reservation.is_designated)
       || iconFlags.isShareholder !== Boolean(reservation.is_shareholder)
@@ -934,6 +986,7 @@ export async function updateBooking(
       throw new AppError(409, 'VERSION_CONFLICT', 'Booking vừa được thay đổi. Vui lòng tải lại.')
     }
     await markCustomerShareholder(connection, actor, customerId, iconFlags.isShareholder)
+    if (referrersChanged) await writeBookingReferrers(connection, id, referrers)
 
     const changeSequence = await nextVenueChangeSequence(connection, actor)
     await connection.execute(

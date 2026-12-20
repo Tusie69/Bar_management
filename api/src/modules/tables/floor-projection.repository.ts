@@ -1,4 +1,6 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
+import type { BookingReferrerView } from '../referrers/referrer-model.js'
+import { readReferrersForReservations } from '../referrers/referrer.repository.js'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
@@ -96,6 +98,8 @@ export interface FloorClaimProjection {
   version: number
   lateConfirmedAt: string | null
   canCall: boolean
+  /** 20/12/2026 (migration 0068): tag phụ của booking — cổ đông / nhân viên giới thiệu. */
+  referrers: BookingReferrerView[]
 }
 
 export interface FloorTableProjection {
@@ -423,6 +427,7 @@ function buildClaim(
       lateConfirmedAt: null,
       // Gán sau trong readProjection.
       canCall: false,
+      referrers: [],
     }
   }
 
@@ -477,6 +482,7 @@ function buildClaim(
       lateConfirmedAt: null,
       // Gán sau trong readProjection, khi đã biết reservationId và phoneLast3.
       canCall: false,
+      referrers: [],
     }
   }
 
@@ -510,6 +516,7 @@ function buildClaim(
     lateConfirmedAt: row.reservation_late_confirmed_at === null ? null : isoDateTime(row.reservation_late_confirmed_at),
     // Gán sau trong readProjection.
     canCall: false,
+    referrers: [],
   }
 }
 
@@ -984,6 +991,23 @@ async function readProjection(
       table.groupMemberTableIds = []
       if (table.claim) table.claimOwner = 'TABLE'
     }
+  }
+
+  // 20/12/2026: tag phụ (cổ đông / nhân viên) cho mọi chỗ giữ có booking — một truy vấn cho cả sơ đồ.
+  const claimsWithBooking: FloorClaimProjection[] = []
+  const collect = (claim: FloorClaimProjection | null | undefined) => {
+    if (claim && claim.reservationId !== null) claimsWithBooking.push(claim)
+  }
+  for (const table of tables) {
+    collect(table.claim)
+    for (const session of table.sessions ?? []) collect(session.claim)
+  }
+  for (const group of groups) collect(group.claim)
+  if (claimsWithBooking.length) {
+    const byReservation = await readReferrersForReservations(
+      connection, claimsWithBooking.map((claim) => claim.reservationId!),
+    )
+    for (const claim of claimsWithBooking) claim.referrers = byReservation.get(claim.reservationId!) ?? []
   }
 
   return {

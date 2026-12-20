@@ -42,6 +42,7 @@ import { assertPhoneDisclosureAllowed, phoneDisclosureLimiter } from './phone-ra
 import { resolveBookingMetadata, type GuestType } from './booking-metadata.js'
 import { parseHonorific, parseIconKeys, parseSocialPlatform } from './booking-flags.js'
 import { searchReception } from './reception-search.repository.js'
+import { parseReferrerIds } from '../referrers/referrer-model.js'
 
 export const bookingRouter: Router = Router()
 function assertPhoneDisclosurePolicy(
@@ -125,6 +126,8 @@ function bookingBody(value: unknown, mode: 'create' | 'update') {
   const iconFlags = parseIconKeys(body.iconKeys)
   const honorific = parseHonorific(body.honorific)
   const socialPlatform = parseSocialPlatform(body.socialPlatform)
+  // 20/12/2026: tag phụ của nguồn (cổ đông / nhân viên). Kiểm theo nguồn trong repository.
+  const referrerIds = parseReferrerIds(body.referrerIds)
   // Feedback 04/12/2026: phiên của bàn (1–5 từ 14/12/2026). Chỉ nhận khi TẠO booking — đổi phiên của một
   // booking đã có phải dời cả chỗ giữ bàn, nên nó là một thao tác riêng, chưa làm.
   let sessionNo: SessionNo | undefined
@@ -157,6 +160,7 @@ function bookingBody(value: unknown, mode: 'create' | 'update') {
     ...(honorific === undefined ? {} : { honorific }),
     ...(socialPlatform === undefined ? {} : { socialPlatform }),
     ...(sessionNo === undefined ? {} : { sessionNo }),
+    ...(referrerIds === undefined ? {} : { referrerIds }),
     body,
   }
 }

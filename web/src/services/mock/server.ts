@@ -28,6 +28,7 @@ import {
   type HoldReleaseReason,
   type ReservationCloseReason,
   type WaitlistCloseReason,
+  type BookingSourceCode,
 } from "@/domain/enums"
 import { callTargetKey } from "@/domain/call-target"
 import { redactFloorForWaiter } from "@/domain/waiter-privacy"
@@ -162,6 +163,15 @@ import type {
   VisitPayStatus,
 } from "../payment/contracts"
 import { MAX_SESSION_NO, SESSION_NUMBERS } from "@/domain/models"
+import type { BookingReferrer, ReferrerView } from "@/domain/models"
+import {
+  DEFAULT_SHAREHOLDERS,
+  MAX_REFERRER_NAME_LENGTH,
+  referrerKindOf,
+  referrerLabel,
+  STAFF_ROLES,
+} from "@/domain/referrers"
+import type { StaffReferrerInput, StaffReferrerUpdate } from "../contracts"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const ACTIVE_ENTRY = ["WAITING", "CONTACTING", "OFFERED", "HOLD_ACTIVE"] as const
@@ -295,6 +305,8 @@ export class MockGamApi implements GamApi, DemoControls {
   private armed = false
   private guestCounts = new Map<BusinessDate, ReceptionGuestCount>()
   private quickTimes = ["21:00", "21:30", "22:00", "22:30"]
+  /** 20/12/2026: danh mục tag phụ (như bảng `booking_referrers` của máy chủ). */
+  private referrers: ReferrerView[] = defaultMockReferrers()
   /** In-memory stand-in for booking_call_logs, so the history panel has data. */
   private callLog: {
     callId: number
@@ -1578,6 +1590,7 @@ export class MockGamApi implements GamApi, DemoControls {
         socialPlatform: row.socialPlatform ?? null,
         honorific: row.honorific ?? null,
         phoneNumber: phoneOf(row.customerId),
+        referrerLabels: (row.referrers ?? []).map((item) => item.label),
         tableCodes: cat.tables.filter((table) => row.tableIds.includes(table.id)).map((table) => table.code),
         metadata: {
           bossTable: row.iconKeys?.includes("star") ?? false,
@@ -1758,6 +1771,101 @@ export class MockGamApi implements GamApi, DemoControls {
     })
   }
 
+  /** 20/12/2026: danh mục tag phụ, cùng luật với `GET /referrers`. */
+  async listReferrers(options?: { includeInactive?: boolean }): Promise<ReferrerView[]> {
+    await this.latency("q")
+    this.require("customer.view_masked")
+    return this.referrers
+      .filter((item) => options?.includeInactive || item.isActive)
+      .map((item) => ({ ...item }))
+  }
+
+  async createStaffReferrer(input: StaffReferrerInput): Promise<ReferrerView> {
+    return this.runSerializedMutation("m", () => {
+      this.require("booking.referrer.manage")
+      const displayName = mockReferrerName(input.displayName)
+      if (!STAFF_ROLES.some((role) => role.value === input.staffRole)) {
+        throw new ApiError(400, "INVALID_STAFF_ROLE", "Vai nhân viên không hợp lệ.")
+      }
+      if (this.referrers.some((item) => item.kind === "STAFF" && item.displayName === displayName && item.staffRole === input.staffRole)) {
+        throw new ApiError(409, "REFERRER_DUPLICATE", "Quán đã có nhân viên trùng tên và vai này.")
+      }
+      const created: ReferrerView = {
+        id: Math.max(0, ...this.referrers.map((item) => item.id)) + 1,
+        kind: "STAFF",
+        displayName,
+        staffRole: input.staffRole,
+        label: referrerLabel("STAFF", displayName, input.staffRole),
+        isActive: true,
+        isFixed: false,
+        version: 1,
+      }
+      this.referrers = [...this.referrers, created]
+      return { ...created }
+    })
+  }
+
+  async updateStaffReferrer(input: StaffReferrerUpdate): Promise<ReferrerView> {
+    return this.runSerializedMutation("m", () => {
+      this.require("booking.referrer.manage")
+      const current = this.referrers.find((item) => item.id === input.id)
+      if (!current) throw new ApiError(404, "REFERRER_NOT_FOUND", "Không tìm thấy nhân viên.")
+      if (current.kind !== "STAFF") throw new ApiError(409, "REFERRER_FIXED", "Danh sách cổ đông là cố định, không sửa được.")
+      if (current.version !== input.version) {
+        throw new ApiError(409, "VERSION_CONFLICT", "Nhân viên vừa được người khác sửa. Vui lòng tải lại.")
+      }
+      const displayName = input.displayName === undefined ? current.displayName : mockReferrerName(input.displayName)
+      const staffRole = input.staffRole ?? current.staffRole
+      if (
+        this.referrers.some(
+          (item) => item.id !== current.id && item.kind === "STAFF" && item.displayName === displayName && item.staffRole === staffRole,
+        )
+      ) {
+        throw new ApiError(409, "REFERRER_DUPLICATE", "Quán đã có nhân viên trùng tên và vai này.")
+      }
+      const next: ReferrerView = {
+        ...current,
+        displayName,
+        staffRole,
+        label: referrerLabel("STAFF", displayName, staffRole),
+        isActive: input.isActive ?? current.isActive,
+        version: current.version + 1,
+      }
+      this.referrers = this.referrers.map((item) => (item.id === next.id ? next : item))
+      return { ...next }
+    })
+  }
+
+  /** Cùng luật với `resolveBookingReferrers` của máy chủ. */
+  private resolveReferrers(
+    sourceCode: BookingSourceCode,
+    ids: number[] | undefined,
+    stored: BookingReferrer[] = [],
+  ): BookingReferrer[] {
+    const kind = referrerKindOf(sourceCode)
+    if (!kind) {
+      if (ids?.length) throw new ApiError(400, "REFERRERS_NOT_ALLOWED", "Chỉ nguồn Cổ đông và Nhân sự mới có tag phụ.")
+      return []
+    }
+    let wanted = ids
+    if (wanted === undefined) {
+      wanted = stored.length && stored.every((item) => item.kind === kind) ? stored.map((item) => item.id) : []
+    }
+    if (kind === "SHAREHOLDER" && !wanted.length) {
+      throw new ApiError(400, "SHAREHOLDER_REQUIRED", "Nguồn Cổ đông phải chọn ít nhất một cổ đông.")
+    }
+    if (kind === "STAFF" && wanted.length > 1) throw new ApiError(400, "STAFF_REFERRER_SINGLE", "Nguồn Nhân sự chỉ chọn một nhân viên.")
+    return wanted.map((id) => {
+      const row = this.referrers.find((item) => item.id === id)
+      if (!row || row.kind !== kind) {
+        throw new ApiError(400, "REFERRER_NOT_FOUND", kind === "SHAREHOLDER" ? "Cổ đông không hợp lệ." : "Nhân viên không hợp lệ.")
+      }
+      const kept = stored.find((item) => item.id === id)
+      if (!row.isActive && !kept) throw new ApiError(400, "REFERRER_INACTIVE", "Nhân viên này đã ẩn khỏi danh sách.")
+      return { id, kind, label: kept?.label ?? row.label }
+    })
+  }
+
   /** 12/12/2026: màn Cổ đông, cùng luật với backend. */
   async listShareholders(): Promise<LookupCustomer[]> {
     await this.latency("q")
@@ -1915,6 +2023,10 @@ export class MockGamApi implements GamApi, DemoControls {
         )
       }
       this.assertBookingSlot(input.expectedAt)
+      const referrers = this.resolveReferrers(input.sourceCode, input.referrerIds)
+      // Hưng chốt 20/12/2026: nguồn Cổ đông luôn là ⭐ Bàn sếp.
+      const iconKeys = [...(input.iconKeys ?? [])]
+      if (input.sourceCode === "SHAREHOLDER" && !iconKeys.includes("star")) iconKeys.unshift("star")
       const bd = businessDateOf(input.expectedAt)
       const tableIds = input.tableIds ?? []
       if (tableIds.length) this.maybeTriggerConflict(tableIds[0], bd, input.expectedAt)
@@ -1934,7 +2046,8 @@ export class MockGamApi implements GamApi, DemoControls {
             sourceId: source.id,
             // Mock-only booking form metadata.
             socialPlatform: input.sourceCode === "SOCIAL" ? (input.socialPlatform ?? null) : null,
-            iconKeys: [...(input.iconKeys ?? [])],
+            iconKeys,
+            referrers,
             honorific: input.honorific ?? null,
             partySize: input.partySize,
             expectedAt: input.expectedAt,
@@ -1963,7 +2076,7 @@ export class MockGamApi implements GamApi, DemoControls {
             updatedByUserId: null,
             updatedAt: this.now,
           })
-          this.markShareholder(tx, customerId, input.iconKeys)
+          this.markShareholder(tx, customerId, iconKeys)
           let summary = `Booking ${fmtTime(input.expectedAt)} · ${input.partySize} khách`
           if (tableIds.length) {
             this.assertBookingTables(tableIds, input.partySize, true, true, bd)
@@ -2017,6 +2130,11 @@ export class MockGamApi implements GamApi, DemoControls {
         if (this.db.sources.get(row.sourceId)?.code !== "SOCIAL") row.socialPlatform = null
         else if (input.socialPlatform !== undefined) row.socialPlatform = input.socialPlatform
         if (input.iconKeys !== undefined) row.iconKeys = [...input.iconKeys]
+        const effectiveSource = (this.db.sources.get(row.sourceId)?.code ?? "OTHER") as BookingSourceCode
+        row.referrers = this.resolveReferrers(effectiveSource, input.referrerIds, r.referrers ?? [])
+        if (effectiveSource === "SHAREHOLDER" && !(row.iconKeys ?? []).includes("star")) {
+          row.iconKeys = ["star", ...(row.iconKeys ?? [])]
+        }
         this.markShareholder(tx, row.customerId, row.iconKeys)
         if (input.honorific !== undefined) row.honorific = input.honorific
         if (input.note !== undefined) row.note = input.note?.trim() || null
@@ -4179,6 +4297,7 @@ export class MockGamApi implements GamApi, DemoControls {
       this.history = this.createCustomerHistory()
       this.guestCounts.clear()
       this.quickTimes = ["21:00", "21:30", "22:00", "22:30"]
+      this.referrers = defaultMockReferrers()
       this.initPaymentBills()
       this.paymentPaidLog = []
       this.paymentEventLog = []
@@ -5549,4 +5668,31 @@ export class MockGamApi implements GamApi, DemoControls {
       return `${remote.displayName} (${remote.deviceLabel}) vừa nhận Walk-in vào ${t.code}.`
     })
   }
+}
+
+/** 20/12/2026: sáu cổ đông cố định + hai nhân viên mẫu, như dữ liệu demo của máy chủ. */
+function defaultMockReferrers(): ReferrerView[] {
+  const shareholders = DEFAULT_SHAREHOLDERS.map((name, index): ReferrerView => ({
+    id: index + 1,
+    kind: "SHAREHOLDER",
+    displayName: name,
+    staffRole: null,
+    label: name,
+    isActive: true,
+    isFixed: true,
+    version: 1,
+  }))
+  const staff: ReferrerView[] = [
+    { id: 7, kind: "STAFF", displayName: "Bằng", staffRole: "PV", label: "Bằng - PV", isActive: true, isFixed: false, version: 1 },
+    { id: 8, kind: "STAFF", displayName: "Đức", staffRole: "LT", label: "Đức - LT", isActive: true, isFixed: false, version: 1 },
+  ]
+  return [...shareholders, ...staff]
+}
+
+function mockReferrerName(value: string): string {
+  const name = value.replace(/\s+/g, " ").trim()
+  if (!name || name.length > MAX_REFERRER_NAME_LENGTH) {
+    throw new ApiError(400, "INVALID_REFERRER_NAME", `Tên nhân viên phải có từ 1 đến ${MAX_REFERRER_NAME_LENGTH} ký tự.`)
+  }
+  return name
 }

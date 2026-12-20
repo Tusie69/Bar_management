@@ -48,6 +48,7 @@ function claim(overrides: Partial<FloorClaimProjection> = {}): FloorClaimProject
     version: 3,
     lateConfirmedAt: null,
     canCall: true,
+    referrers: [{ id: 1, kind: 'SHAREHOLDER', label: 'Mr Việt' }],
     ...overrides,
   }
 }

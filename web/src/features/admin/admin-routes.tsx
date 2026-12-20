@@ -35,6 +35,7 @@ const ADMIN_PAGE_COMPONENTS: Partial<Record<string, ComponentType>> = {
   customers: lazy(() => import("./pages/customers-page")), // Danh sách + hồ sơ khách
   visits: lazy(() => import("@/features/turns")), // NA-34 — 08 Sổ lượt tới quán
   accounts: lazy(() => import("./pages/accounts-page")), // TU-34
+  staff: lazy(() => import("./pages/staff-referrers-page")), // 20/12/2026 — Nhân viên (tag phụ nguồn đặt bàn)
   settings: lazy(() => import("./pages/settings-page")), // 07 Cấu hình vận hành (PUT /settings)
   audit: lazy(() => import("./pages/audit-page")), // TU-35
   incidents: lazy(() => import("./pages/incidents-page")), // Nhật ký sự cố, tự xoá sau 48 giờ

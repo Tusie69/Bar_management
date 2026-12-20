@@ -1,3 +1,10 @@
+import { ReferrerPicker } from "@/components/referrer-picker"
+import {
+  iconKeysForSourceChange,
+  referrerKindOf,
+  starLockedBySource,
+  validateReferrerSelection,
+} from "@/domain/referrers"
 import { formatBookingSource } from "@/domain/enums"
 import { formatHonorificName } from "@/domain/booking-identity"
 import { guestCount, guestValueFrom, type GuestValue } from "@/domain/booking-rules"
@@ -70,6 +77,7 @@ const guestSchema = z
     classification: z.enum(["RETURNING", "NEW", "UNCLASSIFIED"]),
     isBirthday: z.boolean(),
     iconKeys: z.array(z.string()).optional(),
+    referrerIds: z.array(z.number()).optional(),
     honorific: z.enum(["MR", "MS"]).nullable().optional(),
     note: z
       .string()
@@ -83,6 +91,11 @@ const guestSchema = z
   .refine((v) => !socialPlatformSupported || v.sourceCode !== "SOCIAL" || !!v.socialPlatform, {
     message: "Vui lòng chọn nền tảng mạng xã hội.",
     path: ["socialPlatform"],
+  })
+  // 20/12/2026: nguồn Cổ đông bắt buộc chọn ít nhất một cổ đông.
+  .superRefine((v, ctx) => {
+    const message = validateReferrerSelection(v.sourceCode as BookingSourceCode, v.referrerIds ?? [])
+    if (message) ctx.addIssue({ code: "custom", message, path: ["referrerIds"] })
   })
 
 type GuestForm = z.infer<typeof guestSchema>
@@ -143,6 +156,7 @@ function BookingBody() {
       classification: "UNCLASSIFIED",
       isBirthday: false,
       iconKeys: [],
+      referrerIds: [],
       honorific: null,
       note: "",
     },
@@ -262,6 +276,7 @@ function BookingBody() {
         isBirthday: v.isBirthday,
         iconKeys: iconKeysSupported && v.iconKeys?.length ? v.iconKeys : undefined,
         honorific: honorificSupported && v.honorific ? v.honorific : undefined,
+        ...(referrerKindOf(v.sourceCode as BookingSourceCode) ? { referrerIds: v.referrerIds ?? [] } : {}),
         note: v.note || undefined,
         tableIds: later ? [] : tables,
         sessionNo: later ? 1 : sessionNo,
@@ -525,12 +540,24 @@ function BookingBody() {
               <SourcePicker
                 source={v.sourceCode as BookingSourceCode}
                 onSourceChange={(s) => {
+                  form.setValue(
+                    "iconKeys",
+                    iconKeysForSourceChange(v.sourceCode as BookingSourceCode, s, v.iconKeys ?? []),
+                  )
+                  form.setValue("referrerIds", [])
                   form.setValue("sourceCode", s, { shouldValidate: true })
                   form.setValue("socialPlatform", "", { shouldValidate: true })
                 }}
                 platform={(v.socialPlatform as SocialPlatform) || ""}
                 onPlatformChange={(p) => form.setValue("socialPlatform", p, { shouldValidate: true })}
                 error={form.formState.errors.socialPlatform?.message}
+              />
+              <ReferrerPicker
+                className="mt-2"
+                source={v.sourceCode as BookingSourceCode}
+                value={v.referrerIds ?? []}
+                onChange={(ids) => form.setValue("referrerIds", ids, { shouldValidate: true })}
+                error={form.formState.errors.referrerIds?.message}
               />
             </Field>
             <Field id="bk-icons" label="Icon">
@@ -539,6 +566,7 @@ function BookingBody() {
                 onBirthdayChange={(b) => form.setValue("isBirthday", b)}
                 iconKeys={v.iconKeys ?? []}
                 onIconKeysChange={(keys) => form.setValue("iconKeys", keys)}
+                starLocked={starLockedBySource(v.sourceCode as BookingSourceCode)}
               />
             </Field>
             <Field

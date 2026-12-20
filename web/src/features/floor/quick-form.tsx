@@ -1,3 +1,10 @@
+import { ReferrerPicker } from "@/components/referrer-picker"
+import {
+  iconKeysForSourceChange,
+  referrerKindOf,
+  starLockedBySource,
+  validateReferrerSelection,
+} from "@/domain/referrers"
 import { guestCount, guestError, guestValueFrom, type GuestValue } from "@/domain/booking-rules"
 /**
  * The one booking sheet of the floor: "Đặt bàn" / "Walk-in" as a right column on Điều phối and as a
@@ -42,7 +49,7 @@ import { bookingInstant, validateBookingTime } from "@/domain/booking-rules"
 import { type BookingClassification, type BookingSourceCode, type WaitlistChannel } from "@/domain/enums"
 import type { AvailabilityResult, FloorGroup, SessionNo } from "@/domain/models"
 import { useAction } from "@/hooks/use-action"
-import { useNow } from "@/hooks/use-data"
+import { useNow, useReferrers } from "@/hooks/use-data"
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
 import { bookingExportLine } from "@/domain/booking-export-line"
 import { NOTE_PHONE_ERROR, isPlausibleVnPhone, noteHasPhoneNumber } from "@/lib/text"
@@ -211,6 +218,15 @@ export function QuickForm({
   const [classification, setClassification] = useState<BookingClassification>("UNCLASSIFIED")
   const [isBirthday, setIsBirthday] = useState(false)
   const [iconKeys, setIconKeys] = useState<string[]>([])
+  // 20/12/2026: tag phụ của nguồn — cổ đông (nhiều) hoặc nhân viên (một).
+  const [referrerIds, setReferrerIds] = useState<number[]>([])
+  const referrerList = useReferrers({ enabled: draft.kind === "booking" })
+  const changeSource = (next: BookingSourceCode) => {
+    if (next === source) return
+    setIconKeys((keys) => iconKeysForSourceChange(source, next, keys))
+    setReferrerIds([])
+    handleSourceChange(next, source, setSource, setPlatform)
+  }
   const [honorific, setHonorific] = useState<Honorific | null>(null)
   const [tried, setTried] = useState(false)
   const [guest, setGuest] = useState<GuestValue>(() => guestValueFrom(draft.party))
@@ -252,7 +268,15 @@ export function QuickForm({
   const at = isB && !timeError ? bookingInstant(draft.date, draft.time) : null
   const party = guestCount(guest)
 
-  const errors: { name?: string; phone?: string; note?: string; time?: string; party?: string; platform?: string } = {}
+  const errors: {
+    name?: string
+    phone?: string
+    note?: string
+    time?: string
+    party?: string
+    platform?: string
+    referrers?: string
+  } = {}
   if (isB && !name.trim() && !phone.trim()) errors.name = "Cần ít nhất tên hoặc số điện thoại"
   if (phone.trim() && !isPlausibleVnPhone(phone)) errors.phone = "Số điện thoại 10 số, bắt đầu bằng 0"
   if (isB && noteHasPhoneNumber(note)) errors.note = NOTE_PHONE_ERROR
@@ -262,6 +286,8 @@ export function QuickForm({
   if (isB && socialPlatformSupported && source === "SOCIAL" && !platform) {
     errors.platform = "Vui lòng chọn nền tảng mạng xã hội."
   }
+  const referrerError = isB ? validateReferrerSelection(source, referrerIds) : null
+  if (referrerError) errors.referrers = referrerError
   const shown = tried ? errors : {}
 
   const onGuest = (v: GuestValue) => {
@@ -337,6 +363,7 @@ export function QuickForm({
           isBirthday,
           iconKeys: iconKeysSupported && iconKeys.length ? iconKeys : undefined,
           honorific: honorificSupported && honorific ? honorific : undefined,
+          ...(referrerKindOf(source) ? { referrerIds } : {}),
           note: note.trim() || undefined,
           tableIds: tables,
           sessionNo,
@@ -496,6 +523,10 @@ export function QuickForm({
                 iconKeys,
                 isBirthday,
                 sessionNo,
+                referrerLabels: referrerIds.flatMap((id) => {
+                  const label = referrerList.data?.find((item) => item.id === id)?.label
+                  return label ? [label] : []
+                }),
               })
             : party === null || cap >= party
               ? `${codes} đang trống · ${cap} chỗ${party === null ? "" : `, đủ ${party} khách`}`
@@ -692,6 +723,7 @@ export function QuickForm({
                 onBirthdayChange={setIsBirthday}
                 iconKeys={iconKeys}
                 onIconKeysChange={setIconKeys}
+                starLocked={starLockedBySource(source)}
               />
             </div>
           </section>
@@ -824,7 +856,7 @@ export function QuickForm({
                         role="radio"
                         aria-checked={on}
                         className={cn(chip(on), "h-10 min-w-0 px-0 text-[11px] leading-none tracking-tight whitespace-nowrap")}
-                        onClick={() => handleSourceChange(b.code!, source, setSource, setPlatform)}
+                        onClick={() => changeSource(b.code!)}
                       >
                         {b.label}
                       </button>
@@ -852,6 +884,12 @@ export function QuickForm({
                 <FieldError>{shown.platform}</FieldError>
               </div>
             </section>
+
+            {referrerKindOf(source) ? (
+              <section className="flex shrink-0 flex-col" aria-label="Tag phụ của nguồn">
+                <ReferrerPicker source={source} value={referrerIds} onChange={setReferrerIds} error={shown.referrers} />
+              </section>
+            ) : null}
 
             {/* Yêu cầu của khách xuống cuối form (13/12/2026), ngay trên dòng xác nhận và nút Đặt bàn. */}
             <section className="flex shrink-0 flex-col gap-1.5" aria-label="Yêu cầu">

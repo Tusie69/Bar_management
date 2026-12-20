@@ -421,6 +421,7 @@ function claimOfAllocation(
     // Mock-only booking form metadata also follows checked-in reservations.
     Object.assign(claim, {
       iconKeys: [...(reservation?.iconKeys ?? [])],
+      referrers: (reservation?.referrers ?? []).map((item) => ({ ...item })),
       socialPlatform: reservation?.socialPlatform ?? null,
       honorific: reservation?.honorific ?? null,
     })
@@ -765,6 +766,7 @@ export function reservationView(db: MockDb, r: MockReservation, now: Date): Rese
     socialPlatform: r.socialPlatform ?? null,
     iconKeys: [...(r.iconKeys ?? [])],
     honorific: r.honorific ?? null,
+    referrers: (r.referrers ?? []).map((item) => ({ ...item })),
     note: r.note,
     tableIds,
     holdId: effectiveHold?.id ?? null,

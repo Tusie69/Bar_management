@@ -955,6 +955,8 @@ export interface IconPickerProps {
    * 5 nút cao 44px chiếm 3 hàng, bản gọn chỉ còn 1 hàng.
    */
   compact?: boolean
+  /** 20/12/2026: nguồn Cổ đông — ⭐ Sếp đặt luôn bật, không bỏ được. */
+  starLocked?: boolean
 }
 
 export function formatBookingIcons(isBirthday?: boolean, iconKeys?: string[]): string {
@@ -975,17 +977,18 @@ export function IconPicker({
   supported = iconKeysSupported,
   className,
   compact = false,
+  starLocked = false,
 }: IconPickerProps) {
   // Bản gọn chỉ còn ký hiệu (13/12/2026): chữ vẫn có cho trình đọc màn hình và hiện khi rê chuột (title).
   const size = compact ? "h-10 px-0 text-lg" : "h-11 gap-1.5 px-2 text-sm"
   const labelCls = compact ? "sr-only" : "truncate"
-  const hasStar = iconKeys.includes("star")
+  const hasStar = starLocked || iconKeys.includes("star")
   const hasPin = iconKeys.includes("pin")
   const hasShareholder = iconKeys.includes("shareholder")
   const hasEvent = iconKeys.includes("event")
 
   const toggleStar = () => {
-    if (!supported) return
+    if (!supported || starLocked) return
     onIconKeysChange(hasStar ? iconKeys.filter((k) => k !== "star") : [...iconKeys, "star"])
   }
 
@@ -1015,13 +1018,17 @@ export function IconPicker({
         type="button"
         role="checkbox"
         aria-checked={hasStar}
+        aria-disabled={starLocked || undefined}
         disabled={!supported}
-        title={!supported ? "Chưa hỗ trợ Sếp đặt trên HTTP" : "Sếp đặt"}
+        title={
+          !supported ? "Chưa hỗ trợ Sếp đặt trên HTTP" : starLocked ? "Nguồn Cổ đông luôn là Sếp đặt" : "Sếp đặt"
+        }
         className={cn(
           chip(hasStar),
           "flex items-center justify-center font-medium",
           size,
           hasStar && "border-amber-500 bg-amber-500/15 font-semibold text-amber-900 dark:text-amber-200",
+          starLocked && "cursor-default ring-1 ring-amber-500/60",
           !supported && "cursor-not-allowed border-dashed opacity-50",
         )}
         onClick={toggleStar}

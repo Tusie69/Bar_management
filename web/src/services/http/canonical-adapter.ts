@@ -30,6 +30,7 @@ export function mapReservation(booking: HttpBooking, catalog: Catalog): Reservat
     isBirthday: booking.isBirthday,
     sessionNo: booking.sessionNo ?? 1,
     iconKeys: booking.iconKeys ?? [],
+    referrers: booking.referrers ?? [],
     honorific: booking.honorific ?? null,
     status: booking.status,
     sourceCode: booking.sourceCode,

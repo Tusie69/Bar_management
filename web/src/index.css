@@ -395,6 +395,142 @@
   animation: gm-move-flow 0.9s linear infinite;
 }
 
+/*
+ * 20/12/2026 — Cổ đông (Hưng chốt): nút ⭐ trên sơ đồ, nhãn tên cổ đông và lớp sáng hoàng kim.
+ * Vàng kim ba sắc: sáng (ánh), giữa (thân), sẫm (viền/chữ) — đủ tương phản cả giao diện Sáng lẫn Tối.
+ */
+:root {
+  --gold-light: #ffe9a8;
+  --gold: #e2b23c;
+  --gold-deep: #9a6512;
+  --gold-ink: #4a2f05;
+}
+/* Nhãn / nút cổ đông đã chọn: nền vàng kim chuyển sắc, chữ nâu sẫm. */
+.gm-gold-chip {
+  color: var(--gold-ink);
+  background: linear-gradient(135deg, var(--gold-light) 0%, var(--gold) 55%, #f3cd6a 100%);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--gold-deep) 55%, transparent),
+    0 1px 2px color-mix(in oklab, var(--gold-deep) 30%, transparent);
+}
+
+/* Nút ⭐ trong cột nút của sơ đồ. */
+.gm-star-btn {
+  position: relative;
+  color: var(--gold-deep);
+}
+.gm-star-btn svg {
+  filter: drop-shadow(0 0 0.5px var(--gold-deep));
+}
+.gm-star-btn[aria-pressed="true"] {
+  color: var(--gold-ink);
+  background: linear-gradient(135deg, var(--gold-light), var(--gold) 50%, var(--gold-light));
+  background-size: 220% 220%;
+  box-shadow:
+    0 0 0 1.5px var(--gold-deep),
+    0 0 14px 2px color-mix(in oklab, var(--gold) 70%, transparent);
+  animation:
+    gm-gold-sheen 2.4s linear infinite,
+    gm-gold-btn-glow 1.6s ease-in-out infinite;
+}
+/* Số bàn có cổ đông: cùng kiểu badge số khách trên ô bàn (viên thuốc, viền trắng, số trắng đậm có viền tối). */
+.gm-star-badge {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1.5px solid #ffffff;
+  background: var(--gold-deep);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-stroke: 0.35px rgb(0 0 0 / 0.55);
+  paint-order: stroke fill;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+.gm-star-badge[data-zero="true"] {
+  background: #9ca3af;
+}
+.gm-star-badge[data-bump="true"] {
+  animation: gm-gold-bump 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes gm-gold-sheen {
+  to {
+    background-position: 220% 0;
+  }
+}
+@keyframes gm-gold-btn-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1.5px var(--gold-deep),
+      0 0 8px 1px color-mix(in oklab, var(--gold) 55%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1.5px var(--gold-deep),
+      0 0 18px 4px color-mix(in oklab, var(--gold) 80%, transparent);
+  }
+}
+@keyframes gm-gold-bump {
+  0% {
+    transform: scale(0.6);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Lớp sáng hoàng kim trên ô bàn có cổ đông (SVG). */
+.gm-gold-halo {
+  opacity: 0.45;
+  animation: gm-gold-halo 1.5s ease-in-out infinite;
+}
+.gm-gold-intro {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gm-gold-intro 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.gm-gold-glint {
+  stroke-dasharray: 14 86;
+  animation: gm-gold-glint 2.2s linear infinite;
+}
+@keyframes gm-gold-halo {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.75;
+  }
+}
+@keyframes gm-gold-intro {
+  0% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes gm-gold-glint {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *:not(.gam-pop-surface),
   *:not(.gam-pop-surface)::before,

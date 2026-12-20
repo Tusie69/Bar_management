@@ -38,6 +38,8 @@ export type Permission =
   | "customer.directory.lookup"
   // 12/12/2026: Lễ tân sửa hồ sơ khách cũ (tên, SĐT, cổ đông) ở màn Tìm khách.
   | "customer.profile.update"
+  // 20/12/2026 (migration 0068): thêm/sửa danh sách nhân viên làm tag phụ của nguồn Nhân sự.
+  | "booking.referrer.manage"
   | "booking.phone.call"
   | "booking.phone.reveal"
   | "customer.anonymize"
@@ -110,6 +112,7 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "customer.phone.reveal": [...M, R],
   "customer.directory.lookup": [...M, R],
   "customer.profile.update": [...M, R],
+  "booking.referrer.manage": [...M, R],
   "booking.phone.call": [...M, R],
   "booking.phone.reveal": [...M, R],
   "customer.anonymize": [O],
@@ -165,6 +168,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "customer.phone.reveal": "Xem SĐT đầy đủ",
   "customer.directory.lookup": "Tra cứu khách (SĐT đầy đủ + lịch sử)",
   "customer.profile.update": "Sửa hồ sơ khách (tên, SĐT, cổ đông)",
+  "booking.referrer.manage": "Sửa danh sách nhân viên (tag phụ nguồn Nhân sự)",
   "booking.phone.call": "Gọi khách qua trình gọi điện",
   "booking.phone.reveal": "Xem SĐT đầy đủ của booking",
   "customer.anonymize": "Ẩn danh khách",
@@ -238,6 +242,7 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "customer.phone.reveal",
       "customer.directory.lookup",
       "customer.profile.update",
+      "booking.referrer.manage",
       "booking.phone.call",
       "booking.phone.reveal",
       "customer.anonymize",

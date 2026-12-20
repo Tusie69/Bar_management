@@ -128,6 +128,8 @@ export interface BackendFloorClaimProjection {
   contactStatus?: ClaimView["contactStatus"]
   iconKeys?: string[]
   honorific?: ClaimView["honorific"]
+  /** 20/12/2026: tag phụ (cổ đông / nhân viên). Vắng ở sơ đồ Phục vụ. */
+  referrers?: ClaimView["referrers"]
 }
 
 export interface BackendFloorTableProjection {
@@ -474,6 +476,7 @@ function projectionClaim(
     ...(claim.iconKeys === undefined ? {} : { iconKeys: [...claim.iconKeys] }),
     ...(claim.honorific === undefined ? {} : { honorific: claim.honorific }),
     ...(claim.sessionNo === undefined ? {} : { sessionNo: claim.sessionNo }),
+    ...(claim.referrers === undefined ? {} : { referrers: claim.referrers.map((item) => ({ ...item })) }),
   }
 }
 

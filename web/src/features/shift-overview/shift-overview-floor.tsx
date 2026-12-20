@@ -2,6 +2,8 @@ import { Eye } from "lucide-react"
 import type { FloorGroup, FloorTableState, TableView, ZoneView } from "@/domain/models"
 import { ReadOnlyFloorMap } from "@/features/floor/floor-canvas"
 import { StatusLegend } from "@/features/floor/status-legend"
+import { ShareholderStarButton } from "@/features/floor/shareholder-star"
+import { useShareholderSpotlight } from "@/features/floor/use-shareholder-spotlight"
 import { useCanViewMaskedCustomer } from "./shift-overview-hooks"
 
 export interface ShiftOverviewFloorProps {
@@ -14,6 +16,8 @@ export interface ShiftOverviewFloorProps {
 
 export function ShiftOverviewFloor({ tables, states, zones = [], groups = [], now }: ShiftOverviewFloorProps) {
   const canViewGuestNames = useCanViewMaskedCustomer()
+  // 20/12/2026: nút ⭐ Cổ đông cũng có trên sơ đồ chỉ xem của Admin tổng.
+  const starSpotlight = useShareholderSpotlight(states, groups)
 
   return (
     <section
@@ -38,8 +42,10 @@ export function ShiftOverviewFloor({ tables, states, zones = [], groups = [], no
         </div>
       </div>
 
-      <div className="so-floor-stage" data-testid="shift-overview-floor-stage">
+      <div className="so-floor-stage relative" data-testid="shift-overview-floor-stage">
+        <ShareholderStarButton spotlight={starSpotlight} size="floating" className="absolute top-2 right-2 z-10" />
         <ReadOnlyFloorMap
+          goldIds={starSpotlight.goldIds}
           tables={tables}
           zones={zones}
           states={states}

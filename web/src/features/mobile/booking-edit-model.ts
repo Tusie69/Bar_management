@@ -1,3 +1,5 @@
+import { referrerKindOf, validateReferrerSelection } from "@/domain/referrers"
+import type { BookingReferrer, ReferrerView } from "@/domain/models"
 import {
   type Honorific,
   type SocialPlatform,
@@ -53,6 +55,8 @@ export interface BookingEditDraft {
   platform: SocialPlatform | ""
   isBirthday: boolean
   iconKeys: string[]
+  /** 20/12/2026: tag phụ của nguồn (cổ đông / nhân viên), theo thứ tự chọn. */
+  referrerIds: number[]
   note: string
 }
 
@@ -68,6 +72,7 @@ export interface BookingEditDiff {
     source: boolean
     platform: boolean
     icons: boolean
+    referrers: boolean
     note: boolean
   }
   fieldsDirty: boolean
@@ -81,6 +86,7 @@ export interface BookingEditErrors {
   time: string | null
   tables: string | null
   platform: string | null
+  referrers: string | null
   note: string | null
 }
 
@@ -111,6 +117,7 @@ export function initialBookingEditDraft(r: ReservationView): BookingEditDraft {
     platform: (r.socialPlatform as SocialPlatform | null | undefined) ?? "",
     isBirthday: r.isBirthday,
     iconKeys: sortedUniqueStrings(r.iconKeys ?? []),
+    referrerIds: (r.referrers ?? []).map((item) => item.id),
     note: r.note ?? "",
   }
 }
@@ -135,6 +142,7 @@ export function diffBookingEditDraft(r: ReservationView, draft: BookingEditDraft
     platform: draftPlatform !== savedPlatform,
     icons:
       draft.isBirthday !== saved.isBirthday || !sameSortedArray(sortedUniqueStrings(draft.iconKeys), saved.iconKeys),
+    referrers: !sameSortedArray(sortedUniqueNumbers(draft.referrerIds), sortedUniqueNumbers(saved.referrerIds)),
     note: draft.note.trim() !== saved.note.trim(),
   }
 
@@ -148,6 +156,7 @@ export function diffBookingEditDraft(r: ReservationView, draft: BookingEditDraft
     changed.source ||
     changed.platform ||
     changed.icons ||
+    changed.referrers ||
     changed.note
 
   return {
@@ -165,6 +174,8 @@ export function restoreBookingEditSource(r: ReservationView, draft: BookingEditD
     ...draft,
     source: saved.source,
     platform: saved.platform,
+    referrerIds: saved.referrerIds,
+    iconKeys: saved.iconKeys,
   }
 }
 
@@ -337,6 +348,7 @@ export function validateBookingEditDraft(
   const legacyTime = originalSchedule && !isBookingSlot(draft.time) ? draft.time : null
 
   const platformError = validateSocialPlatform(draft.source, draft.platform, socialPlatformSupported)
+  const referrersError = validateReferrerSelection(draft.source, draft.referrerIds)
 
   let noteError: string | null = null
   if (noteHasNormalizedPhoneNumber(draft.note)) {
@@ -374,6 +386,7 @@ export function validateBookingEditDraft(
     time: timeError,
     tables: tablesError,
     platform: platformError,
+    referrers: referrersError,
     note: noteError,
   }
 
@@ -408,6 +421,7 @@ export function buildUpdateReservationInput(r: ReservationView, draft: BookingEd
     isBirthday: draft.isBirthday,
     iconKeys: iconKeysSupported ? sortedUniqueStrings(draft.iconKeys) : undefined,
     honorific: honorificSupported ? draft.honorific || null : undefined,
+    referrerIds: referrerKindOf(draft.source) ? [...draft.referrerIds] : [],
   }
 }
 
@@ -416,7 +430,11 @@ export function buildUpdateReservationInput(r: ReservationView, draft: BookingEd
  * `updateReservation` succeeds while keeping `source.version` untouched until
  * a fresh server booking query confirms the new version.
  */
-export function applySavedBookingEdit(source: ReservationView, draft: BookingEditDraft): ReservationView {
+export function applySavedBookingEdit(
+  source: ReservationView,
+  draft: BookingEditDraft,
+  referrerList: readonly ReferrerView[] = [],
+): ReservationView {
   const partySize = guestCount(draft.guest) ?? source.partySize
   const trimmedName = draft.name.trim()
   const hasGuestName = Boolean(trimmedName)
@@ -440,6 +458,14 @@ export function applySavedBookingEdit(source: ReservationView, draft: BookingEdi
     socialPlatform,
     iconKeys,
     honorific,
+    referrers: referrerKindOf(draft.source)
+      ? draft.referrerIds.flatMap((id): BookingReferrer[] => {
+          const kept = source.referrers?.find((item) => item.id === id)
+          if (kept) return [kept]
+          const listed = referrerList.find((item) => item.id === id)
+          return listed ? [{ id, kind: listed.kind, label: listed.label }] : []
+        })
+      : [],
     note: draft.note.trim() || null,
   }
 }

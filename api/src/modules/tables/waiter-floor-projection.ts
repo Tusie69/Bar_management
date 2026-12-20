@@ -279,6 +279,8 @@ export const WAITER_FORBIDDEN_KEYS: readonly string[] = [
   'lateConfirmedAt',
   'canCall',
   'reservedExpectedAt',
+  // 20/12/2026: tên cổ đông / nhân viên giới thiệu (migration 0068) là dữ liệu khách, không sang Phục vụ.
+  'referrers',
 ]
 
 /**

@@ -100,6 +100,15 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Danh sách tài khoản theo cổng đăng nhập, tạo tài khoản và đổi cấp truy cập.",
   },
   {
+    // 20/12/2026 (Hưng chốt): danh sách nhân viên từng quán — tag phụ "Tên - Vai" của nguồn Nhân sự.
+    path: "staff",
+    label: "Nhân viên",
+    title: "Nhân viên & cổ đông",
+    permission: "customer.view_masked",
+    status: "integrated",
+    note: "Danh sách nhân viên của quán (tag phụ nguồn Nhân sự) và sáu cổ đông cố định (tag phụ nguồn Cổ đông).",
+  },
+  {
     path: "settings",
     label: "Cấu hình",
     title: "Cấu hình vận hành",

@@ -58,6 +58,10 @@ import { formatServiceReason, TABLE_ACTIVE_REASONS } from "../floor/table-servic
 import { ReceptionDatePicker, ReceptionSearchField, ReceptionSearchResults } from "../floor/reception-controls"
 import { ZaloBookingExport } from "../reservations/zalo-booking-export"
 import { QuickForm } from "../floor/quick-form"
+import { ShareholderStarButton } from "../floor/shareholder-star"
+import { useShareholderSpotlight } from "../floor/use-shareholder-spotlight"
+import { ReferrerBadges } from "@/components/referrer-picker"
+import { claimHasShareholder } from "@/domain/referrers"
 import { capacityWarningText, isFreedBySplit, isWaitingForTable, selectedTablesCapacity } from "../floor/reception-rules"
 import { useBookingDraft } from "../floor/use-booking-draft"
 import { useMobileActions } from "./actions"
@@ -199,6 +203,15 @@ export function MapScreen({
   const dragEnabled = !pick && !draft && !layoutPick
   // Một bộ đếm + − chung cho thẻ Đếm khách và hai nút ở cột phải, để số trên thẻ cộng ngay khi bấm.
   const guestStep = useGuestCountStep(m.businessDate)
+  // 20/12/2026: nút ⭐ Cổ đông — đếm và làm sáng bàn có cổ đông.
+  const starSpotlight = useShareholderSpotlight(m.model.states, m.model.floor?.groups)
+  // Kích thước cột nút bên phải, để mã cụm bàn (G02…) không nằm dưới nút.
+  const [dockFootprint, setDockFootprintState] = useState<{ width: number; height: number } | null>(null)
+  const setDockFootprint = useCallback((size: { width: number; height: number }) => {
+    setDockFootprintState((prev) =>
+      prev && Math.abs(prev.width - size.width) < 2 && Math.abs(prev.height - size.height) < 2 ? prev : size,
+    )
+  }, [])
   const quick = useFloorQuickActions(m.model, {
     today: m.today,
     fallbackMove: (plan) => {
@@ -503,6 +516,8 @@ export function MapScreen({
                 zones={m.model.catalog.zones}
                 mode={isAssignPick || d.bookingDraft ? "availability" : "live"}
                 states={m.model.states}
+                goldIds={d.bookingDraft || isAssignPick || layoutPick ? undefined : starSpotlight.goldIds}
+                chromeReservePx={planChrome ? dockFootprint : null}
                 availability={d.bookingDraft ? d.availabilityMap : isAssignPick ? pickAvailMap : undefined}
                 groups={independentLayoutEnabled || (!isAssignPick && !d.bookingDraft) ? m.model.floor?.groups : []}
                 selectedIds={
@@ -611,6 +626,7 @@ export function MapScreen({
                                   tables={m.model.tables}
                                   rect={rect}
                                   baseScale={planUiScale(planRectScale(rect))}
+                                  onFootprint={setDockFootprint}
                                 >
                                   <div className="relative">
                                     {/* MID9: ☰ đứng ngay bên trái ⓘ nhưng không làm cột rộng ra (cột co giãn theo bề rộng). */}
@@ -662,6 +678,8 @@ export function MapScreen({
                                         />
                                         <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={-1} />
                                       </GuestCountDockGroup>
+                                      {/* 20/12/2026 (Hưng chốt): nút ⭐ Cổ đông ngay dưới cụm cộng/trừ khách. */}
+                                      <ShareholderStarButton spotlight={starSpotlight} />
                                     </div>
                                   </div>
                                 </RightPlanColumn>
@@ -681,6 +699,11 @@ export function MapScreen({
                               tables={m.model.tables}
                               states={m.model.states}
                               className="pointer-events-auto absolute top-1.5 right-1.5 z-10 size-11"
+                            />
+                            <ShareholderStarButton
+                              spotlight={starSpotlight}
+                              size="floating"
+                              className="pointer-events-auto absolute top-[3.6rem] right-1.5 z-10"
                             />
                           </div>
                         )
@@ -1268,7 +1291,15 @@ export function TableSheet({
         </div>
 
         {who ? (
-          <div className="flex flex-col gap-1 rounded-2xl border border-border/75 bg-surface-2/80 px-3.5 py-3">
+          <div
+            className={cn(
+              "flex flex-col gap-1 rounded-2xl border border-border/75 bg-surface-2/80 px-3.5 py-3",
+              // 20/12/2026: bàn có cổ đông — khung viền vàng kim để nhận ra ngay.
+              claimHasShareholder(c) && "border-[var(--gold)] shadow-[0_0_0_1px_var(--gold),0_0_14px_-4px_var(--gold)]",
+            )}
+          >
+            {/* 20/12/2026 (Hưng chốt): tên cổ đông là dòng ĐẦU của khung, trên tên khách, nền vàng đồng. */}
+            <ReferrerBadges referrers={c?.referrers} className="mb-1" />
             <span className="text-[15px] font-semibold text-tx-strong">{who}</span>
             <span className="text-[13px] font-medium text-tx-2">{when}</span>
             {c?.phoneLast3 ? (
@@ -1505,18 +1536,25 @@ function RightPlanColumn({
   rect,
   baseScale,
   children,
+  onFootprint,
 }: {
   tables: readonly TableView[]
   rect: { width: number; height: number }
   baseScale: number
   children: ReactNode
+  /** 20/12/2026: báo kích thước thật (sau khi co) để mã cụm bàn né cột nút. */
+  onFootprint?: (size: { width: number; height: number }) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [naturalHeight, setNaturalHeight] = useState(0)
+  const [naturalWidth, setNaturalWidth] = useState(0)
   useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
-    const measure = () => setNaturalHeight(node.offsetHeight)
+    const measure = () => {
+      setNaturalHeight(node.offsetHeight)
+      setNaturalWidth(node.offsetWidth)
+    }
     measure()
     if (typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(measure)
@@ -1528,6 +1566,11 @@ function RightPlanColumn({
   const room = rightColumnRoomPx(tables, rect, 36 * baseScale, inset, RIGHT_COLUMN_OBSTACLES) - inset
   const fitScale = naturalHeight > 0 && Number.isFinite(room) ? room / naturalHeight : Infinity
   const scale = Math.max(PLAN_UI_MIN_FIT_SCALE, Math.min(baseScale, fitScale))
+  const footprintW = Math.ceil(naturalWidth * scale + inset * 2)
+  const footprintH = Math.ceil(naturalHeight * scale + inset * 2)
+  useEffect(() => {
+    if (naturalWidth > 0 && naturalHeight > 0) onFootprint?.({ width: footprintW, height: footprintH })
+  }, [footprintW, footprintH, naturalWidth, naturalHeight, onFootprint])
   return (
     <div
       ref={ref}

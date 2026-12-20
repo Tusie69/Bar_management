@@ -1,5 +1,5 @@
 import type { BookingSourceCode } from "@/domain/enums"
-import type { SessionNo } from "@/domain/models"
+import type { BookingReferrer, SessionNo } from "@/domain/models"
 import { isPlausibleVnPhone } from "@/lib/text"
 import { venueParts, type BusinessDate } from "@/lib/time"
 import { ApiError } from "../contracts"
@@ -39,6 +39,7 @@ export interface BackendBookingPayload {
   lateConfirmedAt?: Date | null
   canCall?: boolean
   sessionNo?: SessionNo
+  referrers?: BookingReferrer[]
 }
 
 export interface HttpBooking {
@@ -68,6 +69,8 @@ export interface HttpBooking {
   canCall?: boolean
   /** Phiên 1/2/3 của bàn (feedback 04/12/2026). Vắng mặt ở dữ liệu cũ, đọc như phiên 1. */
   sessionNo?: SessionNo
+  /** 20/12/2026: tag phụ (cổ đông / nhân viên). */
+  referrers?: BookingReferrer[]
 }
 
 export interface BookingWriteFields {
@@ -91,6 +94,8 @@ export interface BookingWriteFields {
   isBirthday?: boolean
   iconKeys?: string[]
   honorific?: "MR" | "MS" | null
+  /** 20/12/2026: tag phụ. Vắng = không gửi (khi sửa: máy chủ giữ tag đang có nếu nguồn không đổi). */
+  referrerIds?: number[]
 }
 
 export interface BookingCreatePayload {
@@ -108,6 +113,7 @@ export interface BookingCreatePayload {
   isBirthday?: boolean
   iconKeys?: string[]
   honorific?: "MR" | "MS" | null
+  referrerIds?: number[]
 }
 
 export interface DirectBookingCreatePayload extends BookingCreatePayload {
@@ -180,6 +186,7 @@ export function mapBooking(payload: BackendBookingPayload): HttpBooking {
     isBirthday: payload.isBirthday ?? false,
     canCall: payload.canCall ?? false,
     sessionNo: payload.sessionNo ?? 1,
+    referrers: payload.referrers ? payload.referrers.map((item) => ({ ...item })) : [],
     tableCodes: [...payload.tableCodes],
   }
 }
@@ -226,6 +233,7 @@ function commonPayload(fields: BookingWriteFields, options: BookingWriteOptions,
     ...(options.honorificSupported !== false && fields.honorific ? { honorific: fields.honorific } : {}),
     ...(note ? { note } : {}),
     ...(phoneNumber === undefined ? {} : { phoneNumber }),
+    ...(fields.referrerIds === undefined ? {} : { referrerIds: [...fields.referrerIds] }),
   }
 }
 
@@ -274,6 +282,7 @@ export function fullUpdateBookingPayload(
     guestType: fields.guestType === undefined ? current.guestType : fields.guestType,
     isBirthday: fields.isBirthday ?? current.isBirthday,
     ...(Object.prototype.hasOwnProperty.call(fields, "phoneNumber") ? { phoneNumber: fields.phoneNumber } : {}),
+    ...(fields.referrerIds === undefined ? {} : { referrerIds: fields.referrerIds }),
   }
   return {
     ...commonPayload(merged, options, current.phoneLast3 !== null),

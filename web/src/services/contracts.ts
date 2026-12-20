@@ -46,8 +46,10 @@ import type {
   ReportResult,
   ReceptionSearchResult,
   ReservationView,
+  ReferrerView,
   SessionNo,
   SessionUser,
+  StaffRole,
   ShiftOverview,
   BookingCallHistoryEntry,
   CallOutcome,
@@ -143,6 +145,8 @@ export interface CreateReservationInput {
    * là thao tác riêng, máy chủ từ chối `sessionNo` trong lệnh sửa.
    */
   sessionNo?: SessionNo
+  /** 20/12/2026: tag phụ — cổ đông (bắt buộc ≥ 1 khi nguồn Cổ đông) hoặc một nhân viên (nguồn Nhân sự). */
+  referrerIds?: number[]
 }
 
 export interface UpdateReservationInput {
@@ -159,6 +163,21 @@ export interface UpdateReservationInput {
   isBirthday?: boolean
   iconKeys?: string[]
   honorific?: "MR" | "MS" | null
+  /** 20/12/2026: vắng = giữ tag đang có nếu nguồn không đổi. */
+  referrerIds?: number[]
+}
+
+export interface StaffReferrerInput {
+  displayName: string
+  staffRole: StaffRole
+}
+
+export interface StaffReferrerUpdate {
+  id: number
+  version: number
+  displayName?: string
+  staffRole?: StaffRole
+  isActive?: boolean
 }
 
 export interface WalkInInput {
@@ -700,6 +719,15 @@ export interface GamApi {
    * thuộc hồ sơ khác.
    */
   updateCustomerProfile(id: number, input: CustomerProfileUpdateInput): Promise<LookupCustomer>
+  /**
+   * 20/12/2026: danh mục tag phụ của nguồn đặt bàn — sáu cổ đông cố định và nhân viên của quán.
+   * `includeInactive` kèm nhân viên đã ẩn (màn quản lý).
+   */
+  listReferrers(options?: { includeInactive?: boolean }): Promise<ReferrerView[]>
+  /** 20/12/2026: thêm nhân viên (quyền `booking.referrer.manage`). 409 `REFERRER_DUPLICATE` khi trùng tên + vai. */
+  createStaffReferrer(input: StaffReferrerInput): Promise<ReferrerView>
+  /** 20/12/2026: sửa tên/vai hoặc ẩn/hiện nhân viên. Cổ đông trả 409 `REFERRER_FIXED`. */
+  updateStaffReferrer(input: StaffReferrerUpdate): Promise<ReferrerView>
   /** 12/12/2026: mọi khách cổ đông (SĐT đầy đủ; server ghi nhật ký mở số). */
   listShareholders(): Promise<LookupCustomer[]>
   /** 12/12/2026: thêm cổ đông. SĐT đã có hồ sơ thì bật cờ trên hồ sơ đó. */
@@ -911,6 +939,7 @@ export const REST_ENDPOINTS = {
   revealCustomerPhone: "POST /customers/:id/phone:reveal",
   letanCustomerLookup: "GET /le-tan/khach-hang?q=<tên hoặc số>&ngay=<YYYY-MM-DD>&page=1",
   letanCustomerHistory: "GET /le-tan/khach-hang/:id/lich-su",
+  referrers: "GET, POST /referrers; PATCH /referrers/:id",
   letanShareholders: "GET /le-tan/co-dong",
   letanAddShareholder: "POST /le-tan/co-dong",
   letanRemoveShareholder: "DELETE /le-tan/co-dong/:id?version=",

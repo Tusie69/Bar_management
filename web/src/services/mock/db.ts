@@ -23,6 +23,7 @@ import type {
   ZoneRow,
 } from "@/domain/schema"
 import type { RoleCode } from "@/domain/enums"
+import type { BookingReferrer } from "@/domain/models"
 import type { BusinessDate } from "@/lib/time"
 import type { SeatingStyle } from "@/domain/venue-layout"
 
@@ -66,6 +67,8 @@ export type MockReservation = ReservationRow & {
   socialPlatform?: string | null
   iconKeys?: string[]
   honorific?: "MR" | "MS" | null
+  /** 20/12/2026: tag phụ (cổ đông / nhân viên), nhãn lúc đặt. */
+  referrers?: BookingReferrer[]
 }
 export type MockAllocation = TableAllocationRow & { version: number }
 export type MockAttempt = WaitlistContactAttemptRow & { version: number }

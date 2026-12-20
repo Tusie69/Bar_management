@@ -2148,6 +2148,7 @@ export function computeClusterDecorations({
   tableById,
   includeWaitlistMarker = false,
   stretchY = 1,
+  reservedBoxes = [],
 }: {
   tables: TableView[]
   groups: FloorGroup[]
@@ -2162,6 +2163,11 @@ export function computeClusterDecorations({
    * thì chúng nằm lệch chỗ thật và đẩy mã cụm bar (G07, G01) ra xa cụm của nó.
    */
   stretchY?: number
+  /**
+   * 20/12/2026: vùng toạ độ sơ đồ bị nút nổi chiếm (cột nút bên phải của Lễ tân). Mã cụm (G02…) không
+   * được đặt vào đó, nếu không cột nút — dài thêm nút ⭐ Cổ đông — che mất mã cụm.
+   */
+  reservedBoxes?: readonly RectBox[]
 }): ClusterDecoration[] {
   const sy = (y: number) => stretchPlanY(y, stretchY)
   const seen = new Set<string>()
@@ -2396,6 +2402,7 @@ export function computeClusterDecorations({
     right: DEFAULT_BAR_GUEST_LIST_BOUNDS.x + DEFAULT_BAR_GUEST_LIST_BOUNDS.width,
     bottom: sy(DEFAULT_BAR_GUEST_LIST_BOUNDS.y) + DEFAULT_BAR_GUEST_LIST_BOUNDS.height * stretchY,
   })
+  for (const box of reservedBoxes) baseObstacles.push({ ...box })
   if (includeWaitlistMarker) {
     baseObstacles.push({
       left: WAITLIST_MARKER.x - WAITLIST_MARKER.width / 2,

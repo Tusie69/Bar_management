@@ -14,6 +14,7 @@ import { operationRouter } from './modules/operations/operation.route.js'
 import { tableRouter } from './modules/tables/table.route.js'
 import { visitRouter } from './modules/visits/visit.route.js'
 import { waitlistRouter } from './modules/waitlist/waitlist.route.js'
+import { referrerRouter } from './modules/referrers/referrer.route.js'
 import { settingsRouter, venueSettingsRouter } from './modules/venues/venue-settings.route.js'
 import { healthRouter } from './routes/health.route.js'
 import { receptionRouter } from './modules/reception/guest-count.route.js'
@@ -57,6 +58,7 @@ app.use('/api/v1/accounts', accountRouter)
 app.use('/api/v1/operations', operationRouter)
 app.use('/api/v1/visits', visitRouter)
 app.use('/api/v1/waitlist', waitlistRouter)
+app.use('/api/v1/referrers', referrerRouter)
 app.use('/api/v1/settings', settingsRouter)
 app.use('/api/v1/venues', venueSettingsRouter)
 app.use('/api/v1/reception', receptionRouter)

@@ -146,6 +146,16 @@ interface BaseProps {
   /** Omit customer names in read-only admin views while keeping operational status and counts. */
   hideGuestNames?: boolean
   /**
+   * 20/12/2026 — nút ⭐ Cổ đông (Hưng chốt): bàn có cổ đông sáng viền hoàng kim, các bàn khác mờ đi.
+   * Có ở mọi sơ đồ, kể cả sơ đồ chỉ xem của Admin tổng. Rỗng/vắng = tắt.
+   */
+  goldIds?: number[]
+  /**
+   * 20/12/2026: kích thước (px màn hình) của cột nút nổi ở góc trên phải bên trong tường. Mã cụm bàn né vùng
+   * này để không bị nút che. Vắng = không có cột nút.
+   */
+  chromeReservePx?: { width: number; height: number } | null
+  /**
    * Tông màu riêng cho từng ô bàn, thay cho bảng màu trạng thái mặc định.
    *
    * Khu vực Phục vụ dùng nó để tô sáu trạng thái lượt khách (mới vào, đang gọi
@@ -430,6 +440,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const onTableDoubleTap = isReadOnly ? undefined : props.onTableDoubleTap
   const tableAcceptsDoubleTap = isReadOnly ? undefined : props.tableAcceptsDoubleTap
   const flashIds = isReadOnly ? EMPTY_IDS : (props.flashIds ?? EMPTY_IDS)
+  const goldIds = props.goldIds ?? EMPTY_IDS
+  const goldSet = useMemo(() => (goldIds.length ? new Set(goldIds) : null), [goldIds])
   const pendingIds = isReadOnly ? EMPTY_IDS : (props.pendingIds ?? EMPTY_IDS)
   const removedIds = isReadOnly ? EMPTY_IDS : (props.removedIds ?? EMPTY_IDS)
   const onBackgroundClick = isReadOnly ? undefined : props.onBackgroundClick
@@ -1331,6 +1343,14 @@ export function FloorCanvas(props: FloorCanvasProps) {
    * Clusters are adjacent by construction, so the box does not swallow
    * unrelated tables.
    */
+  const chromeReserve = props.chromeReservePx ?? null
+  const reserveW = chromeReserve?.width ?? 0
+  const reserveH = chromeReserve?.height ?? 0
+  const reservedBoxes = useMemo(() => {
+    if (!(reserveW > 0) || !(reserveH > 0) || !(view.k > 0)) return []
+    const right = WALL_BOUNDS.x + WALL_BOUNDS.w
+    return [{ left: right - reserveW / view.k, top: WALL_BOUNDS.y, right, bottom: WALL_BOUNDS.y + reserveH / view.k }]
+  }, [reserveW, reserveH, view.k])
   const clusterOutlines = useMemo(
     () =>
       computeClusterDecorations({
@@ -1342,8 +1362,9 @@ export function FloorCanvas(props: FloorCanvasProps) {
         tableById,
         includeWaitlistMarker: Boolean(allowWaitlist && isAllZone),
         stretchY: planStretchY,
+        reservedBoxes,
       }),
-    [allowWaitlist, groups, groupRepresentativeMap, isAllZone, mode, states, tableById, tables, planStretchY],
+    [allowWaitlist, groups, groupRepresentativeMap, isAllZone, mode, states, tableById, tables, planStretchY, reservedBoxes],
   )
   const clusterMaskId = useId()
   const tableClusterPadMap = useMemo(() => {
@@ -1648,7 +1669,9 @@ export function FloorCanvas(props: FloorCanvasProps) {
             const group = tableGroupMap.get(t.id) ?? null
             const isRepresentative = groupRepresentativeMap.get(t.id) ?? true
             const dim =
-              (focusZone && t.zoneCode !== focusZone) || (pickable && !pickable.has(t.id) && !selected.has(t.id))
+              (focusZone && t.zoneCode !== focusZone) ||
+              (pickable && !pickable.has(t.id) && !selected.has(t.id)) ||
+              (goldSet !== null && !goldSet.has(t.id))
             const common = {
               table: t,
               group,
@@ -1719,6 +1742,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
               </g>
             )
           })}
+          {goldIds.length ? <GoldSpotlight ids={goldIds} tableById={tableById} /> : null}
           {pendingIds.length ? <PendingCheckInOutline ids={pendingIds} tableById={tableById} /> : null}
           {removedIds.length ? <RemovedFromGroupOutline ids={removedIds} tableById={tableById} /> : null}
           {flashIds.length ? <FlashHighlight ids={flashIds} tableById={tableById} /> : null}
@@ -1991,6 +2015,70 @@ function FlashHighlight({ ids, tableById }: { ids: number[]; tableById: Readonly
       })}
     </g>
   )
+}
+
+/**
+ * 20/12/2026 — lớp sáng hoàng kim của nút ⭐ Cổ đông. Mỗi bàn: quầng sáng nhịp thở, viền vàng kim có dải sáng
+ * xoay quanh (gradient quay), một tia sáng chạy dọc viền, và bàn "bật" vào khi vừa bật nút. Chỉ animate
+ * opacity / transform / dash nên nhẹ cho máy yếu; người bật "giảm chuyển động" thì đứng yên (CSS chung + SMIL tắt).
+ */
+function GoldSpotlight({ ids, tableById }: { ids: number[]; tableById: ReadonlyMap<number, TableView> }) {
+  const gradientId = useId().replace(/:/g, "")
+  const animate = !prefersReducedMotion()
+  return (
+    <g aria-hidden pointerEvents="none" data-testid="gold-spotlight">
+      <defs>
+        <linearGradient id={`gold-${gradientId}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="var(--gold-light, #ffe9a8)" />
+          <stop offset="0.3" stopColor="var(--gold, #e2b23c)" />
+          <stop offset="0.5" stopColor="var(--gold-deep, #9a6512)" />
+          <stop offset="0.7" stopColor="var(--gold, #e2b23c)" />
+          <stop offset="1" stopColor="var(--gold-light, #ffe9a8)" />
+          {animate ? (
+            <animateTransform
+              attributeName="gradientTransform"
+              type="rotate"
+              from="0 0.5 0.5"
+              to="360 0.5 0.5"
+              dur="2.6s"
+              repeatCount="indefinite"
+            />
+          ) : null}
+        </linearGradient>
+      </defs>
+      {ids.flatMap((id) => {
+        const t = tableById.get(id)
+        if (!t) return []
+        const round = isRoundBarSeat(t)
+        const box = (pad: number) => {
+          const w = (t.w || 20) + pad * 2
+          const h = (t.h || 20) + pad * 2
+          return { x: t.x - w / 2, y: t.y - h / 2, width: w, height: h, rx: round ? w / 2 : 7 + pad / 2 }
+        }
+        return [
+          <g key={t.id} data-table-id={t.id} className="gm-gold-intro">
+            <rect {...box(7)} fill="none" stroke="var(--gold, #e2b23c)" strokeWidth={6} className="gm-gold-halo" />
+            <rect {...box(4)} fill="var(--gold, #e2b23c)" fillOpacity={0.14} stroke={`url(#gold-${gradientId})`} strokeWidth={3.2} />
+            <rect
+              {...box(4)}
+              fill="none"
+              stroke="var(--gold-light, #ffe9a8)"
+              strokeWidth={2.2}
+              strokeLinecap="round"
+              pathLength={100}
+              className="gm-gold-glint"
+            />
+          </g>,
+        ]
+      })}
+    </g>
+  )
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    : false
 }
 
 /** 13/12/2026: bàn đã chạm đúp check-in, đang chờ 5 giây trước khi gửi: viền đứt màu "đã có khách". */
@@ -3559,6 +3647,8 @@ const AvailabilityGlyph = memo(function AvailabilityGlyph({
 
 export interface ReadOnlyFloorMapProps {
   tables: TableView[]
+  /** 20/12/2026: bàn có cổ đông đang sáng (nút ⭐). */
+  goldIds?: number[]
   zones?: ZoneView[]
   states?: Map<number, FloorTableState>
   groups?: FloorGroup[]
@@ -3586,10 +3676,12 @@ export function ReadOnlyFloorMap({
   canViewGuestNames = false,
   className,
   ariaLabel = "Sơ đồ bàn chỉ xem",
+  goldIds,
 }: ReadOnlyFloorMapProps) {
   return (
     <FloorCanvas
       readOnly
+      goldIds={goldIds}
       hideGuestNames={!canViewGuestNames}
       tables={tables}
       zones={zones}

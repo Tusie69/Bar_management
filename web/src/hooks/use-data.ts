@@ -14,9 +14,11 @@ import type {
   ReceptionGuestCountManualValues,
   ReportQuery,
   SessionNo,
+  StaffRole,
   TableTurnQuery,
   TableTurnsParams,
 } from "@/domain/models"
+import type { StaffReferrerUpdate } from "@/services/contracts"
 import { businessDateOf, FALLBACK_BUSINESS_SHIFT, shiftHour, type BusinessDate, type BusinessShift } from "@/lib/time"
 import { api, clock } from "@/services"
 import { useSession } from "@/state/session"
@@ -323,6 +325,34 @@ export function useRemoveShareholder() {
   return useMutation({
     mutationFn: ({ id, version }: { id: number; version: number }) => api.removeShareholder(id, version),
     onSuccess: (customer) => patchShareholders(client, customer),
+  })
+}
+
+/**
+ * 20/12/2026: danh mục tag phụ của nguồn đặt bàn — sáu cổ đông cố định và nhân viên của quán. Ít đổi, nên giữ
+ * 5 phút; thêm/sửa nhân viên làm mới ngay.
+ */
+export function useReferrers(options: { includeInactive?: boolean; enabled?: boolean } = {}) {
+  const includeInactive = options.includeInactive ?? false
+  return useQuery({
+    queryKey: ["referrers", includeInactive ? "all" : "active"],
+    queryFn: () => api.listReferrers({ includeInactive }),
+    enabled: options.enabled ?? true,
+    staleTime: 5 * 60_000,
+  })
+}
+
+export function useSaveStaffReferrer() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (
+      input: { kind: "create"; displayName: string; staffRole: StaffRole } | ({ kind: "update" } & StaffReferrerUpdate),
+    ) => {
+      if (input.kind === "create") return api.createStaffReferrer({ displayName: input.displayName, staffRole: input.staffRole })
+      const { kind: _kind, ...update } = input
+      return api.updateStaffReferrer(update)
+    },
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["referrers"] }),
   })
 }
 

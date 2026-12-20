@@ -33,6 +33,8 @@ import {
   removedFromEditGroup,
 } from "./layout-merge"
 import { StatusLegend } from "./status-legend"
+import { ShareholderStarButton } from "./shareholder-star"
+import { useShareholderSpotlight } from "./use-shareholder-spotlight"
 import { FloorTimeline } from "./floor-timeline"
 import { FloorToolbar, TimeField } from "./floor-toolbar"
 import { QuickForm } from "./quick-form"
@@ -103,6 +105,8 @@ export function FloorPage() {
   const currentDate = businessDateOf(now, shiftCutoff)
   const selectedDate = receptionist && ui.floorMode !== "live" ? ui.availDate : currentDate
   const model = useFloorModel(receptionist ? selectedDate : undefined)
+  // 20/12/2026: nút ⭐ Cổ đông — đếm và làm sáng bàn có cổ đông.
+  const starSpotlight = useShareholderSpotlight(model.states, model.floor?.groups)
   const search = useReceptionSearch(selectedDate, receptionist)
   const waitlist = useWaitlist(receptionist ? selectedDate : "")
   const [waitOpen, setWaitOpen] = useState(false)
@@ -500,6 +504,7 @@ export function FloorPage() {
                           : ui.floorMode
                   }
                   states={model.states}
+                  goldIds={bookingDraft || isPickAssign || ui.pick || draft ? undefined : starSpotlight.goldIds}
                   availability={bookingDraft ? draftAvailMap : isPickAssign ? pickAvailMap : availMap}
                   groups={
                     independentLayoutEnabled || (live && !bookingDraft && !isPickAssign) ? model.floor?.groups : []
@@ -539,6 +544,13 @@ export function FloorPage() {
                   onOpenWaitlist={!draft && !ui.pick ? () => setWaitOpen(true) : undefined}
                 />
               )}
+              {!model.loading && !model.error && !draft && !ui.pick ? (
+                <ShareholderStarButton
+                  spotlight={starSpotlight}
+                  size="floating"
+                  className="absolute top-2 right-2 z-10"
+                />
+              ) : null}
             </div>
           ) : view === "timeline" ? (
             <FloorTimeline model={model} date={date} now={now} zone={ui.zone} live={live} />

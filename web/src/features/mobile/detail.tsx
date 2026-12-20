@@ -1,3 +1,4 @@
+import { ReferrerBadges } from "@/components/referrer-picker"
 import { formatHonorificName } from "@/domain/booking-identity"
 import { formatBookingSource } from "@/domain/enums"
 import { ChevronLeft } from "lucide-react"
@@ -126,7 +127,17 @@ export function DetailScreen({
             />
           ),
         },
-        { k: "Nguồn đặt", v: formatBookingSource(r.sourceCode, r.socialPlatform) },
+        {
+          k: "Nguồn đặt",
+          v: r.referrers?.length ? (
+            <span className="flex flex-col items-end gap-1">
+              <span>{formatBookingSource(r.sourceCode, r.socialPlatform)}</span>
+              <ReferrerBadges referrers={r.referrers} className="justify-end" />
+            </span>
+          ) : (
+            formatBookingSource(r.sourceCode, r.socialPlatform)
+          ),
+        },
         {
           k: "Loại khách",
           v:

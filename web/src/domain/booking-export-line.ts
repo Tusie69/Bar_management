@@ -21,6 +21,8 @@ export interface BookingExportLineInput {
   iconKeys: readonly string[]
   isBirthday: boolean
   sessionNo: SessionNo | number
+  /** 20/12/2026: tag phụ (tên cổ đông / nhân viên) — in trong ngoặc nguồn, cổ đông IN HOA như text Zalo. */
+  referrerLabels?: readonly string[]
 }
 
 const PHONE_LIKE = /(?:\+?84|0)(?:[\s().-]*\d){8,10}/g
@@ -43,8 +45,11 @@ const SOURCE_SHORT: Record<string, string> = {
 
 
 export function bookingExportLine(input: BookingExportLineInput): string {
-  const source =
+  const base =
     input.source === "SOCIAL" ? safeText(input.platform || "Social") : (SOURCE_SHORT[input.source] ?? input.source)
+  const labels = (input.referrerLabels ?? []).map(safeText).filter(Boolean)
+  const shown = input.source === "SHAREHOLDER" ? labels.map((label) => label.toLocaleUpperCase("vi")) : labels
+  const source = shown.length ? `${base}: ${shown.join(", ")}` : base
   const icons = [
     input.iconKeys.includes("star") ? "⭐️" : "",
     input.iconKeys.includes("shareholder") ? "💎" : "",

@@ -21,6 +21,7 @@ import type {
   LookupCustomersResult,
   LookupCustomer,
   LookupHistoryResult,
+  ReferrerView,
   VisitView,
 } from "@/domain/models"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
@@ -348,6 +349,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         note: input.note,
         ...(input.phone === undefined ? {} : { phoneNumber: input.phone }),
         ...(input.sessionNo === undefined ? {} : { sessionNo: input.sessionNo }),
+        ...(input.referrerIds === undefined ? {} : { referrerIds: input.referrerIds }),
       }
       const capacity = capacityConfirmation(input)
       const created = input.tableIds?.length
@@ -379,6 +381,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
           ...(input.iconKeys !== undefined ? { iconKeys: input.iconKeys } : {}),
           ...(input.honorific !== undefined ? { honorific: input.honorific } : {}),
           ...(input.note === undefined ? {} : { note: input.note }),
+          ...(input.referrerIds === undefined ? {} : { referrerIds: input.referrerIds }),
         },
       )
       return result("Đã cập nhật booking.")
@@ -721,6 +724,16 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     updateCustomerProfile: async (id, input) =>
       (await client.patch<{ customer: LookupCustomer }>(`/le-tan/khach-hang/${id}`, input, { reviver: revive }))
         .customer,
+    listReferrers: async (options) =>
+      (
+        await client.get<{ referrers: ReferrerView[] }>(
+          options?.includeInactive ? "/referrers?all=1" : "/referrers",
+        )
+      ).referrers,
+    createStaffReferrer: async (input) =>
+      (await client.post<{ referrer: ReferrerView }>("/referrers", input)).referrer,
+    updateStaffReferrer: async ({ id, ...input }) =>
+      (await client.patch<{ referrer: ReferrerView }>(`/referrers/${id}`, input)).referrer,
     listShareholders: async () =>
       (await client.get<{ items: LookupCustomer[] }>("/le-tan/co-dong", { reviver: revive })).items,
     addShareholder: async (input) =>

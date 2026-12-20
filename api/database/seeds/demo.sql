@@ -181,6 +181,21 @@ INSERT INTO booking_sources (id,organization_id,code,name,sort_order) VALUES
   (1,1,'HOTLINE','Hotline',0), (2,1,'FANPAGE','Fanpage',1), (3,1,'ZALO','Zalo',2),
   (4,1,'SHAREHOLDER','Cổ đông',3), (5,1,'STAFF','Nhân viên',4), (6,1,'SOCIAL','Social',5),
   (7,1,'OTHER','Khác',6), (8,2,'HOTLINE','Hotline',0);
+-- 20/12/2026 (migration 0068): sáu cổ đông cố định — tag phụ của nguồn Cổ đông — và hai nhân viên mẫu (Nhân sự).
+INSERT INTO booking_referrers (organization_id, venue_id, kind, display_name, staff_role, sort_order)
+SELECT v.organization_id, v.id, s.kind, s.display_name, s.staff_role, s.sort_order
+FROM venues AS v
+CROSS JOIN (
+  SELECT 'SHAREHOLDER' AS kind, 'Mr Việt' AS display_name, NULL AS staff_role, 0 AS sort_order
+  UNION ALL SELECT 'SHAREHOLDER', 'Mr Bình', NULL, 1
+  UNION ALL SELECT 'SHAREHOLDER', 'Mr Luân', NULL, 2
+  UNION ALL SELECT 'SHAREHOLDER', 'Mr Lee Kung', NULL, 3
+  UNION ALL SELECT 'SHAREHOLDER', 'Mr Quang', NULL, 4
+  UNION ALL SELECT 'SHAREHOLDER', 'Mr Nam', NULL, 5
+  UNION ALL SELECT 'STAFF', 'Bằng', 'PV', 0
+  UNION ALL SELECT 'STAFF', 'Đức', 'LT', 1
+) AS s
+WHERE NOT EXISTS (SELECT 1 FROM booking_referrers AS b WHERE b.venue_id = v.id);
 INSERT INTO customers (id,organization_id,display_name,name_search,created_by_user_id) VALUES
   (1,1,'Nguyễn Minh Anh (giả)','nguyen minh anh (gia)',1),
   (2,1,'Trần Thu Hà (giả)','tran thu ha (gia)',1),

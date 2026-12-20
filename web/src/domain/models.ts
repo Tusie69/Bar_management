@@ -317,6 +317,37 @@ export interface ClaimView {
   honorific?: "MR" | "MS" | null
   /** Phiên mà chỗ giữ này thuộc về. `undefined` ở các nguồn chưa mang phiên. */
   sessionNo?: SessionNo
+  /**
+   * 20/12/2026: tag phụ của booking — cổ đông (nguồn Cổ đông, có thể nhiều người) hoặc nhân viên
+   * (nguồn Nhân sự). Vắng/rỗng ở walk-in, Phục vụ và dữ liệu cũ.
+   */
+  referrers?: BookingReferrer[]
+}
+
+/* ---------------- Tag phụ của nguồn đặt bàn (20/12/2026) ---------------- */
+
+export type ReferrerKind = "SHAREHOLDER" | "STAFF"
+/** Vai nhân viên: Lễ tân, Phục vụ, Bar, Thu ngân, Kho, Quản lý. */
+export type StaffRole = "LT" | "PV" | "BAR" | "TN" | "KHO" | "QL"
+
+/** Một tag phụ đã gắn vào booking. `label` là nhãn lúc đặt ("Mr Việt", "Bằng - PV"). */
+export interface BookingReferrer {
+  id: number
+  kind: ReferrerKind
+  label: string
+}
+
+/** Một dòng trong danh mục cổ đông / nhân viên của quán. */
+export interface ReferrerView {
+  id: number
+  kind: ReferrerKind
+  displayName: string
+  staffRole: StaffRole | null
+  label: string
+  isActive: boolean
+  /** Cổ đông: danh sách cố định, không sửa được. */
+  isFixed: boolean
+  version: number
 }
 
 export interface FloorTableState {
@@ -459,6 +490,8 @@ export interface ReservationView {
   createdByName: string
   lateConfirmedAt: Date | null
   canCall?: boolean
+  /** 20/12/2026: tag phụ (cổ đông / nhân viên). */
+  referrers?: BookingReferrer[]
 }
 
 export interface ReceptionSearchResult {

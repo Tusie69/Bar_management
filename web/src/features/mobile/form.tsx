@@ -1,3 +1,10 @@
+import { ReferrerPicker } from "@/components/referrer-picker"
+import {
+  iconKeysForSourceChange,
+  referrerKindOf,
+  starLockedBySource,
+  validateReferrerSelection,
+} from "@/domain/referrers"
 import { guestCount, guestValueFrom, type GuestValue } from "@/domain/booking-rules"
 import { AlertTriangle, ChevronLeft } from "lucide-react"
 import { useEffect, useMemo, useState, type FocusEvent, type MutableRefObject } from "react"
@@ -111,6 +118,8 @@ export function FormScreen({
   const [classification, setClassification] = useState<BookingClassification>("UNCLASSIFIED")
   const [isBirthday, setIsBirthday] = useState(false)
   const [iconKeys, setIconKeys] = useState<string[]>([])
+  // 20/12/2026: tag phụ của nguồn — cổ đông (nhiều) hoặc nhân viên (một).
+  const [referrerIds, setReferrerIds] = useState<number[]>([])
   const [honorific, setHonorific] = useState<Honorific | null>(null)
   const [note, setNote] = useState("")
   const [tried, setTried] = useState(false)
@@ -141,6 +150,7 @@ export function FormScreen({
   const phoneOk = !phone.trim() || isPlausibleVnPhone(phone)
   const guestMissing = isBooking && !phone.trim() && !name.trim()
   const noteBad = noteHasPhoneNumber(note)
+  const referrerErr = isBooking ? validateReferrerSelection(source, referrerIds) : null
   const platformErr =
     isBooking && socialPlatformSupported && source === "SOCIAL" && !platform
       ? "Vui lòng chọn nền tảng mạng xã hội."
@@ -340,7 +350,7 @@ export function FormScreen({
   const submit = async () => {
     if (
       guests === null ||
-      (isBooking ? guestMissing || !at || !!bookingSelectionError || !!platformErr : false) ||
+      (isBooking ? guestMissing || !at || !!bookingSelectionError || !!platformErr || !!referrerErr : false) ||
       !phoneOk ||
       noteBad
     ) {
@@ -374,6 +384,7 @@ export function FormScreen({
             isBirthday,
             iconKeys: iconKeysSupported && iconKeys.length ? iconKeys : undefined,
             honorific: honorificSupported && honorific ? honorific : undefined,
+            ...(referrerKindOf(source) ? { referrerIds } : {}),
             note: note.trim() || undefined,
             tableIds: ids,
             sessionNo: ids.length ? sessionNo : 1,
@@ -832,6 +843,8 @@ export function FormScreen({
                 <SourcePicker
                   source={source}
                   onSourceChange={(s) => {
+                    setIconKeys((keys) => iconKeysForSourceChange(source, s, keys))
+                    setReferrerIds([])
                     setSource(s)
                     touch()
                   }}
@@ -841,6 +854,15 @@ export function FormScreen({
                     touch()
                   }}
                   error={tried ? platformErr : null}
+                />
+                <ReferrerPicker
+                  source={source}
+                  value={referrerIds}
+                  onChange={(ids) => {
+                    setReferrerIds(ids)
+                    touch()
+                  }}
+                  error={tried ? referrerErr : null}
                 />
               </div>
 
@@ -857,6 +879,7 @@ export function FormScreen({
                     setIconKeys(keys)
                     touch()
                   }}
+                  starLocked={starLockedBySource(source)}
                 />
               </div>
             </div>

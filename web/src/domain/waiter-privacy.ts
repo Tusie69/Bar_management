@@ -31,6 +31,8 @@ export const WAITER_REDACTED_CLAIM_FIELDS = [
   "canCall",
   "contactStatus",
   "contactedAt",
+  // 20/12/2026: tên cổ đông / nhân viên giới thiệu.
+  "referrers",
 ] as const
 
 function redactClaim(claim: ClaimView | null | undefined): ClaimView | null {
@@ -48,6 +50,7 @@ function redactClaim(claim: ClaimView | null | undefined): ClaimView | null {
     canCall: false,
     contactStatus: null,
     contactedAt: null,
+    referrers: [],
   }
 }
 

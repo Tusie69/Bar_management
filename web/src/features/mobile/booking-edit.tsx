@@ -1,3 +1,5 @@
+import { ReferrerPicker } from "@/components/referrer-picker"
+import { iconKeysForSourceChange, starLockedBySource } from "@/domain/referrers"
 import { useQueryClient } from "@tanstack/react-query"
 import { AlertTriangle, ChevronLeft, LoaderCircle, Lock, Pencil, RotateCcw } from "lucide-react"
 import {
@@ -49,7 +51,7 @@ import {
 import { formatBookingSource, type BookingSourceCode } from "@/domain/enums"
 import type { ReservationView, TableAvailability, WaitlistEntryView } from "@/domain/models"
 import { MOCK_NOTE, useAction } from "@/hooks/use-action"
-import { qk, useReservations, useVenueSettings, useWaitlist } from "@/hooks/use-data"
+import { qk, useReferrers, useReservations, useVenueSettings, useWaitlist } from "@/hooks/use-data"
 import { addDays, fmtBusinessDate, fmtDayMonth, fmtTime, type BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
@@ -343,6 +345,7 @@ function BookingEditBody({
   const tableChangeFocus = useRestoreTriggerFocus(confirmTableChange, { suppressRestore: !parentOpen })
 
   const diff = useMemo(() => diffBookingEditDraft(source, draft), [source, draft])
+  const referrerList = useReferrers()
 
   // Sync source+draft together only while clean; dirty sessions keep their pinned source and version.
   const synced = syncBookingEditSession(session, liveRecord)
@@ -540,7 +543,7 @@ function BookingEditBody({
         silent: true,
       })
       if (!result) return null
-      const saved = applySavedBookingEdit(source, draft)
+      const saved = applySavedBookingEdit(source, draft, referrerList.data ?? [])
       if (mountedRef.current) {
         setSession({ source: saved, draft: initialBookingEditDraft(saved), versionConfirmed: false })
         setPickerError(null)
@@ -664,11 +667,19 @@ function BookingEditBody({
 
   const isBooked = source.status === "BOOKED"
   const savedSourceLabel = formatSourceSummary(source.sourceCode, source.socialPlatform)
+  // 20/12/2026: tên cổ đông / nhân viên đi kèm nguồn.
+  const referrerLabels = draft.referrerIds.flatMap((id) => {
+    const label =
+      source.referrers?.find((item) => item.id === id)?.label ?? referrerList.data?.find((item) => item.id === id)?.label
+    return label ? [label] : []
+  })
   const sourceDisplay =
     draft.source === "SOCIAL" && !draft.platform ? (
       <span>
         Social · <EmptyPlaceholder />
       </span>
+    ) : referrerLabels.length ? (
+      `${formatSourceSummary(draft.source, draft.platform)} · ${referrerLabels.join(", ")}`
     ) : (
       formatSourceSummary(draft.source, draft.platform)
     )
@@ -1048,8 +1059,8 @@ function BookingEditBody({
               label="Nguồn đặt"
               editing={isBooked && editingField === "source"}
               disabled={fieldsDisabled}
-              changed={diff.changed.source || diff.changed.platform}
-              error={editingField === "source" ? null : validation.errors.platform}
+              changed={diff.changed.source || diff.changed.platform || diff.changed.referrers}
+              error={editingField === "source" ? null : (validation.errors.platform ?? validation.errors.referrers)}
               display={sourceDisplay}
               onOpen={() => isBooked && !fieldsDisabled && setEditingField("source")}
               onDone={() => setEditingField(null)}
@@ -1057,12 +1068,26 @@ function BookingEditBody({
               <div className="flex flex-col gap-2">
                 <SourcePicker
                   source={draft.source}
-                  onSourceChange={(source) => updateDraft({ source, platform: "" })}
+                  onSourceChange={(next) =>
+                    updateDraft({
+                      source: next,
+                      platform: "",
+                      referrerIds: [],
+                      iconKeys: iconKeysForSourceChange(draft.source, next, draft.iconKeys),
+                    })
+                  }
                   platform={draft.platform}
                   onPlatformChange={(platform: SocialPlatform | "") => updateDraft({ platform })}
                   error={validation.errors.platform}
                 />
-                {diff.changed.source || diff.changed.platform ? (
+                <ReferrerPicker
+                  source={draft.source}
+                  value={draft.referrerIds}
+                  onChange={(referrerIds) => updateDraft({ referrerIds })}
+                  error={validation.errors.referrers}
+                  stored={source.referrers}
+                />
+                {diff.changed.source || diff.changed.platform || diff.changed.referrers ? (
                   <RestoreSavedButton
                     label={`Khôi phục: ${savedSourceLabel}`}
                     disabled={fieldsDisabled}
@@ -1086,6 +1111,7 @@ function BookingEditBody({
                 onBirthdayChange={(isBirthday) => updateDraft({ isBirthday })}
                 iconKeys={draft.iconKeys}
                 onIconKeysChange={(iconKeys) => updateDraft({ iconKeys })}
+                starLocked={starLockedBySource(draft.source)}
               />
             </EditableRow>
 
