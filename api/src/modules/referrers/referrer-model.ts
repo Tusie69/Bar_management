@@ -1,8 +1,8 @@
 /**
  * "Tag phụ" của nguồn đặt bàn (Hưng chốt 20/12/2026, migration 0068).
  *
- * - Nguồn `SHAREHOLDER` (Cổ đông): bắt buộc ít nhất một cổ đông, được chọn nhiều người. Danh sách cố định
- *   sáu người mỗi quán. Booking nguồn Cổ đông luôn là ⭐ Bàn sếp.
+ * - Nguồn `SHAREHOLDER` (Cổ đông): bắt buộc ít nhất một cổ đông, được chọn nhiều người. Danh sách
+ *   riêng của từng quán, tự thêm/sửa/ẩn như nhân viên (21/12/2026). Booking nguồn Cổ đông luôn là ⭐ Bàn sếp.
  * - Nguồn `STAFF` (Nhân sự): tối đa một nhân viên, nhãn "Tên - Vai" (vd. "Bằng - PV"). Danh sách nhân viên
  *   từng quán do Admin tổng và Lễ tân tự thêm/sửa.
  * - Nguồn khác: không có tag phụ; đổi sang nguồn khác thì tag phụ bị gỡ.
@@ -28,16 +28,6 @@ export const STAFF_ROLE_TAG: Record<StaffRole, string> = {
   QL: 'QL',
 }
 
-/** Sáu cổ đông cố định của mỗi quán, đúng thứ tự nhân viên gửi. */
-export const DEFAULT_SHAREHOLDERS: readonly string[] = [
-  'Mr Việt',
-  'Mr Bình',
-  'Mr Luân',
-  'Mr Lee Kung',
-  'Mr Quang',
-  'Mr Nam',
-]
-
 export const MAX_REFERRER_NAME_LENGTH = 60
 /** Một booking không cần nhiều hơn số cổ đông của quán; trần để chặn payload bất thường. */
 export const MAX_REFERRERS_PER_BOOKING = 20
@@ -57,14 +47,14 @@ export function referrerLabel(kind: ReferrerKind, displayName: string, staffRole
  */
 export function parseReferrerName(value: unknown): string {
   if (typeof value !== 'string') {
-    throw new AppError(400, 'INVALID_REFERRER_NAME', 'Tên nhân viên không hợp lệ.')
+    throw new AppError(400, 'INVALID_REFERRER_NAME', 'Tên không hợp lệ.')
   }
   const name = value.replace(/\s+/g, ' ').trim()
   if (!name || name.length > MAX_REFERRER_NAME_LENGTH) {
     throw new AppError(
       400,
       'INVALID_REFERRER_NAME',
-      `Tên nhân viên phải có từ 1 đến ${MAX_REFERRER_NAME_LENGTH} ký tự.`,
+      `Tên phải có từ 1 đến ${MAX_REFERRER_NAME_LENGTH} ký tự.`,
     )
   }
   return name

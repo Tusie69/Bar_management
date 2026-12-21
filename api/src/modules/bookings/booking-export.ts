@@ -24,7 +24,6 @@ import { phoneKeyRing } from './booking.repository.js'
 import { revealPhoneNumber, type PhoneKeyRing } from './phone-security.js'
 import type { BookingClassification, BookingStatus } from './booking.repository.js'
 import {
-  getLiveTableCounts,
   getReceptionGuestCount,
   getShiftTotals,
   type GuestCountValues,
@@ -905,10 +904,8 @@ export async function getDailyBookingTextInput(
          AND status IN ('WAITING','CONTACTING','OFFERED')`,
       [actor.organizationId, actor.venueId, businessDate],
     )
-    // Feedback 08/12/2026: ba dòng bàn tự đếm dùng chung hàm với cửa sổ Đếm khách, nên text
-    // và cửa sổ luôn ra cùng số.
-    const liveCounts = await getLiveTableCounts(actor, businessDate, connection)
-    // Yêu cầu 10/12/2026: bốn ô khách đặt tự đếm trong cùng ảnh chụp dữ liệu với danh sách booking.
+    // Mọi dòng số lấy từ chính cửa sổ Đếm khách (tự đếm hoặc Lễ tân điền), trong cùng ảnh chụp dữ liệu với
+    // danh sách booking, nên text và cửa sổ luôn ra cùng số.
     const guestCount = await getReceptionGuestCount(actor, businessDate, connection)
     // Yêu cầu 17/12/2026: Tổng bàn/Tổng khách toàn ca, Bàn hủy, Bàn out — cùng ảnh chụp dữ liệu.
     const shiftTotals = await getShiftTotals(actor, businessDate, connection)
@@ -953,10 +950,12 @@ export async function getDailyBookingTextInput(
       walkIns: normalizeWalkIns(walkInRows),
       waitlistCount: Number(waitlistRows[0]?.waiting_count ?? 0),
       guestCount: exportGuestCount(guestCount),
-      liveCounts,
-      // Yêu cầu 21/12/2026: tắt tự đếm trong Cài đặt thì hai số này là số Lễ tân điền ở cửa sổ Đếm khách.
+      liveCounts: guestCount.live,
+      // Yêu cầu 21/12/2026: ô nào tắt tự đếm thì text in số Lễ tân điền ở cửa sổ Đếm khách; Tổng bàn/Tổng khách
+      // cộng lại từ các ô đó. Số khách Walk-in không có ô riêng nên luôn tự đếm.
       shiftTotals: {
-        ...shiftTotals,
+        tables: guestCount.bookedTables + guestCount.live.walkInTables,
+        guests: guestCount.bookedGuests + shiftTotals.walkInGuests,
         outTables: guestCount.exits.outTables,
         cancelledTables: guestCount.exits.cancelledTables,
       },

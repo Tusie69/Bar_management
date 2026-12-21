@@ -36,8 +36,6 @@ export interface SettingsFormValues {
   /** "HH:mm" trên giao diện; cột trong database là "HH:mm:ss". */
   startLocal: string
   cutoffLocal: string
-  /** Bàn out / Bàn hủy: bật = tự đếm, tắt = Lễ tân tự điền. */
-  autoOutCancelCount: boolean
 }
 
 export interface SettingsIssues {
@@ -55,7 +53,6 @@ export function formValuesOf(view: VenueSettingsView): SettingsFormValues {
     noShowMinutes: String(view.noShowMinutes),
     startLocal: view.businessDayStartLocal.slice(0, 5),
     cutoffLocal: view.businessDayCutoffLocal.slice(0, 5),
-    autoOutCancelCount: view.autoOutCancelCount ?? true,
   }
 }
 
@@ -137,7 +134,6 @@ export function isDirty(values: SettingsFormValues, view: VenueSettingsView): bo
     parseQuickTimes(values.quickTimes).join(",") !== parseQuickTimes(stored.quickTimes).join(",") ||
     values.upcomingMinutes.trim() !== stored.upcomingMinutes ||
     values.noShowMinutes.trim() !== stored.noShowMinutes ||
-    values.autoOutCancelCount !== stored.autoOutCancelCount ||
     shiftMoved(values, view)
   )
 }
@@ -156,9 +152,6 @@ export function buildUpdate(values: SettingsFormValues, view: VenueSettingsView)
     quickTimes: parseQuickTimes(values.quickTimes),
     upcomingMinutes: Number(values.upcomingMinutes.trim()),
     noShowMinutes: Number(values.noShowMinutes.trim()),
-    ...(values.autoOutCancelCount !== (view.autoOutCancelCount ?? true)
-      ? { autoOutCancelCount: values.autoOutCancelCount }
-      : {}),
     ...(shiftMoved(values, view)
       ? {
           businessDayStartLocal: normalizeShiftBoundary(values.startLocal),

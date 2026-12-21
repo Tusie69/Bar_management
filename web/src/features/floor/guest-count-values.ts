@@ -1,4 +1,5 @@
-import type { ReceptionGuestCountManualValues, ReceptionOutCancelled } from "@/domain/models"
+import { AUTO_COUNT_KEYS, autoCountsOf, countValue, type AutoCountKey, type ManualCounts } from "@/domain/auto-counts"
+import type { ReceptionGuestCount, ReceptionGuestCountManualValues } from "@/domain/models"
 import { GUEST_COUNT_SPLIT } from "./guest-count"
 
 /**
@@ -7,28 +8,28 @@ import { GUEST_COUNT_SPLIT } from "./guest-count"
  */
 export const guestCountKeys = ["arrivedBefore", "arrivedAfter"] as const
 
-/** 21/12/2026: thêm hai ô Bàn out / Bàn hủy khi quán tắt tự đếm trong Cài đặt. */
-export const outCancelKeys = ["outTables", "cancelledTables"] as const
-
 export type GuestCountKey = (typeof guestCountKeys)[number]
-export type OutCancelKey = (typeof outCancelKeys)[number]
-export type GuestCountEditKey = GuestCountKey | OutCancelKey
-export type GuestCountDraft = Record<GuestCountKey, string> & Partial<Record<OutCancelKey, string>>
+/** 21/12/2026: thêm ô cho mỗi số quán tắt tự đếm trong Cài đặt. */
+export type GuestCountEditKey = GuestCountKey | AutoCountKey
+export type GuestCountDraft = Record<GuestCountKey, string> & Partial<Record<AutoCountKey, string>>
 
 export const guestCountDraft = (
-  value: Pick<ReceptionGuestCountManualValues, GuestCountKey> & { exits?: ReceptionOutCancelled },
-): GuestCountDraft => ({
-  arrivedBefore: String(value.arrivedBefore),
-  arrivedAfter: String(value.arrivedAfter),
-  ...(value.exits && !value.exits.auto
-    ? { outTables: String(value.exits.outTables), cancelledTables: String(value.exits.cancelledTables) }
-    : {}),
-})
+  value: Pick<ReceptionGuestCount, GuestCountKey> & Partial<ReceptionGuestCount>,
+): GuestCountDraft => {
+  const auto = autoCountsOf(value)
+  return {
+    arrivedBefore: String(value.arrivedBefore),
+    arrivedAfter: String(value.arrivedAfter),
+    ...Object.fromEntries(
+      AUTO_COUNT_KEYS.filter((key) => !auto[key]).map((key) => [key, String(countValue(value, key))]),
+    ),
+  }
+}
 
 /** Các ô đang có trong bản nháp, theo thứ tự trên màn. */
 export const guestCountDraftKeys = (draft: GuestCountDraft): GuestCountEditKey[] => [
   ...guestCountKeys,
-  ...outCancelKeys.filter((key) => draft[key] !== undefined),
+  ...AUTO_COUNT_KEYS.filter((key) => draft[key] !== undefined),
 ]
 
 /** Tổng đã tới luôn bằng Trước 21:30 + Sau 21:30 (yêu cầu 12/12/2026). */
@@ -36,17 +37,19 @@ export const guestCountTotal = (value: Pick<ReceptionGuestCountManualValues, Gue
   value.arrivedBefore + value.arrivedAfter
 
 export function parseGuestCountDraft(draft: GuestCountDraft): ReceptionGuestCountManualValues | null {
-  const values = {} as Record<GuestCountKey, number> & Partial<Record<OutCancelKey, number>>
+  const parsed = {} as Record<GuestCountEditKey, number>
   for (const key of guestCountDraftKeys(draft)) {
     const raw = draft[key] ?? ""
     if (!/^\d+$/.test(raw)) return null
     const value = Number(raw)
     if (!Number.isSafeInteger(value) || value < 0 || value > GUEST_COUNT_MAX) return null
-    values[key] = value
+    parsed[key] = value
   }
-  const arrivedTotal = guestCountTotal(values)
+  const { arrivedBefore, arrivedAfter, ...rest } = parsed
+  const arrivedTotal = guestCountTotal(parsed)
   if (arrivedTotal > GUEST_COUNT_MAX) return null
-  return { ...values, arrivedTotal }
+  const manual: ManualCounts = rest
+  return { arrivedBefore, arrivedAfter, arrivedTotal, ...(Object.keys(manual).length ? { manual } : {}) }
 }
 
 /** Tổng hiện trong ô sửa khi Lễ tân đang gõ: ô trống/sai tính như 0. */

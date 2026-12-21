@@ -30,19 +30,7 @@ describe("formValuesOf", () => {
       noShowMinutes: "30",
       startLocal: "17:00",
       cutoffLocal: "05:00",
-      // Máy chủ chưa trả công tắc = đang tự đếm.
-      autoOutCancelCount: true,
     })
-  })
-})
-
-describe("21/12/2026 — công tắc tự đếm bàn out / bàn hủy", () => {
-  it("đổi thì bật nút Lưu và gửi lên; không đổi thì không gửi", () => {
-    expect(isDirty(values({ autoOutCancelCount: false }), VIEW)).toBe(true)
-    expect(buildUpdate(values({ autoOutCancelCount: false }), VIEW)).toMatchObject({ autoOutCancelCount: false })
-    expect(buildUpdate(values(), VIEW)).not.toHaveProperty("autoOutCancelCount")
-    const off = { ...VIEW, autoOutCancelCount: false }
-    expect(isDirty(formValuesOf(off), off)).toBe(false)
   })
 })
 

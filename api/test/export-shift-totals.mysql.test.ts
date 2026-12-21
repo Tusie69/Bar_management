@@ -15,6 +15,7 @@ import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules
 import {
   getReceptionGuestCount, getShiftTotals, updateReceptionGuestCount,
 } from '../src/modules/reception/guest-count.repository.js'
+import { getAutoCounts, updateAutoCounts } from '../src/modules/venues/auto-counts.js'
 import { updateVenueSettings } from '../src/modules/venues/venue-settings.repository.js'
 import { closeVisit } from '../src/modules/visits/visit.repository.js'
 import { actor, businessDate, clearFixture, initializeFixture, resetFixture, tableId } from './support/integration-fixture.js'
@@ -57,7 +58,7 @@ mysqlDescribe('Xuất text 17/12/2026: Tổng bàn/Tổng khách, Bàn hủy, B�
   })
 
   it('đếm cả ca: booking + Walk-in, huỷ booking, nhả bàn', async () => {
-    expect(await getShiftTotals(actor, businessDate)).toEqual({ tables: 0, guests: 0, cancelledTables: 0, outTables: 0 })
+    expect(await getShiftTotals(actor, businessDate)).toEqual({ tables: 0, guests: 0, cancelledTables: 0, outTables: 0, walkInGuests: 0 })
 
     // Booking tới rồi Nhả bàn: vẫn là 1 bàn / 3 khách của ca, và +1 Bàn out.
     const arrived = await createAndAssignBooking(actor, {
@@ -89,7 +90,7 @@ mysqlDescribe('Xuất text 17/12/2026: Tổng bàn/Tổng khách, Bàn hủy, B�
       visitId: mistake.visitId, expectedVersion: await visitVersion(mistake.visitId), mode: 'MANUAL', reason: 'ENTRY_ERROR',
     })
 
-    expect(await getShiftTotals(actor, businessDate)).toEqual({ tables: 2, guests: 7, cancelledTables: 1, outTables: 1 })
+    expect(await getShiftTotals(actor, businessDate)).toEqual({ tables: 2, guests: 7, cancelledTables: 1, outTables: 1, walkInGuests: 4 })
 
     const text = formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
     expect(text).toContain('_____\nBàn Out: 1\n\nBàn Huỷ: 1')
@@ -111,7 +112,7 @@ mysqlDescribe('Xuất text 17/12/2026: Tổng bàn/Tổng khách, Bàn hủy, B�
     expect(await exits()).toEqual({ auto: true, outTables: 0, cancelledTables: 1 })
     // Đang tự đếm thì số gửi lên bị bỏ qua, không lưu ngầm để hiện ra lúc tắt.
     await updateReceptionGuestCount(actor, {
-      businessDate, expectedVersion: 0, arrivedBefore: 1, arrivedAfter: 0, outTables: 50, cancelledTables: 60,
+      businessDate, expectedVersion: 0, arrivedBefore: 1, arrivedAfter: 0, manual: { outTables: 50, cancelledTables: 60 },
     })
     expect(await exits()).toEqual({ auto: true, outTables: 0, cancelledTables: 1 })
 
@@ -119,7 +120,7 @@ mysqlDescribe('Xuất text 17/12/2026: Tổng bàn/Tổng khách, Bàn hủy, B�
     // Chưa điền là 0.
     expect(await exits()).toEqual({ auto: false, outTables: 0, cancelledTables: 0 })
     const saved = await updateReceptionGuestCount(actor, {
-      businessDate, expectedVersion: 1, arrivedBefore: 1, arrivedAfter: 0, outTables: 7, cancelledTables: 3,
+      businessDate, expectedVersion: 1, arrivedBefore: 1, arrivedAfter: 0, manual: { outTables: 7, cancelledTables: 3 },
     })
     expect(saved.guestCount.exits).toEqual({ auto: false, outTables: 7, cancelledTables: 3 })
     // Nút + − ngoài sơ đồ chỉ gửi số khách: hai số đã điền phải còn nguyên.
@@ -130,5 +131,38 @@ mysqlDescribe('Xuất text 17/12/2026: Tổng bàn/Tổng khách, Bàn hủy, B�
     await setAuto(true)
     expect(await exits()).toEqual({ auto: true, outTables: 0, cancelledTables: 1 })
     expect(await text()).toContain('_____\nBàn Out: 0\n\nBàn Huỷ: 1')
+  })
+
+  it('21/12/2026: tắt từng số — ô tắt lấy số Lễ tân điền, ô còn lại vẫn tự đếm, text in đúng cửa sổ', async () => {
+    await createBooking(actor, {
+      guestName: 'Khach dat', partySize: 5, expectedAt: `${businessDate}T22:00:00+07:00`, businessDate,
+      sourceCode: 'HOTLINE',
+    }, now)
+    const count = async () => getReceptionGuestCount(actor, businessDate)
+    expect(await count()).toMatchObject({ bookedTables: 1, bookedGuests: 5, live: { walkInTables: 0 } })
+
+    await updateAutoCounts(actor, { bookedTables: false, walkInTables: false, outTables: false })
+    expect(await getAutoCounts(actor)).toEqual({
+      bookedTables: false, bookedGuests: true, returningGuests: true, newGuests: true,
+      walkInTables: false, reservedTables: true, inUseTables: true, outTables: false, cancelledTables: true,
+    })
+    await updateReceptionGuestCount(actor, {
+      businessDate, expectedVersion: 0, arrivedBefore: 0, arrivedAfter: 0,
+      // Tổng khách đặt đang tự đếm: số gửi kèm bị bỏ qua.
+      manual: { bookedTables: 9, walkInTables: 4, outTables: 2, bookedGuests: 99 },
+    })
+    expect(await count()).toMatchObject({
+      bookedTables: 9, bookedGuests: 5,
+      live: { walkInTables: 4, bookedTables: 0, inUseTables: 0 },
+      exits: { auto: false, outTables: 2, cancelledTables: 0 },
+    })
+    const text = formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
+    expect(text).toContain('Tổng bàn/ Tổng khách: 13/5')
+    expect(text).toContain('Tổng bàn Walk-in: 4')
+    expect(text).toContain('Bàn Out: 2')
+
+    // Bật lại thì về số tự đếm; số từng gửi lúc ô còn tự đếm không được lưu ngầm.
+    await updateAutoCounts(actor, { bookedTables: true, walkInTables: true, outTables: true, bookedGuests: false })
+    expect(await count()).toMatchObject({ bookedTables: 1, bookedGuests: 0, live: { walkInTables: 0 } })
   })
 })

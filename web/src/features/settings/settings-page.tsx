@@ -2,6 +2,8 @@ import { Check, Lock, Minus } from "lucide-react"
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { AutoCountSwitches } from "@/components/auto-count-switches"
+import { StaffListSettings } from "@/components/referrer-picker"
 import { GroupSymbolIcon, GuardedButton, PendingTag, SectionTitle } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -33,6 +35,7 @@ const ROLES: RoleCode[] = ["OWNER", "ADMIN", "RECEPTIONIST", "CUSTOMER_CARE", "C
 
 export default function SettingsPage() {
   const canConfigure = useCan("venue.configure")
+  const canToggleCounts = useCan("guest_count.auto.configure")
   return (
     <div className="h-full scrollbar-thin overflow-y-auto">
       <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-5 p-4 md:p-6">
@@ -59,6 +62,13 @@ export default function SettingsPage() {
           </TabsList>
           <TabsContent value="venue">
             <DynamicVenueSettings readOnly={!canConfigure} />
+            <section className="mb-6 grid gap-2" aria-label="Tự động đếm và danh sách nhân sự">
+              <p className="text-sm text-muted-foreground">
+                Tắt số nào thì Lễ tân tự điền số đó trong cửa sổ Đếm khách.
+              </p>
+              <AutoCountSwitches canEdit={canToggleCounts} />
+              <StaffListSettings />
+            </section>
             {api.mode === "mock" ? <VenueSettings readOnly={!canConfigure} /> : null}
           </TabsContent>
           <TabsContent value="floor">
@@ -81,7 +91,14 @@ export function DynamicVenueSettings({ readOnly }: { readOnly: boolean }) {
   const settings = useVenueSettings()
   const value = settings.data
   if (!value) return null
-  return <DynamicVenueSettingsForm key={JSON.stringify(value)} value={value} readOnly={readOnly} />
+  // Công tắc tự đếm lưu riêng, nên gạt nó không được làm mất ô đang gõ dở.
+  return (
+    <DynamicVenueSettingsForm
+      key={JSON.stringify({ ...value, autoCounts: undefined })}
+      value={value}
+      readOnly={readOnly}
+    />
+  )
 }
 
 function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsView; readOnly: boolean }) {
@@ -92,8 +109,6 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
   // TU-38: the operating shift, edited as "HH:mm" and sent as the pair the API expects.
   const [startLocal, setStartLocal] = useState(value.businessDayStartLocal.slice(0, 5))
   const [cutoffLocal, setCutoffLocal] = useState(value.businessDayCutoffLocal.slice(0, 5))
-  const storedAutoCount = value.autoOutCancelCount ?? true
-  const [autoOutCancelCount, setAutoOutCancelCount] = useState(storedAutoCount)
   const [pending, setPending] = useState(false)
   const parsedQuickTimes = quickTimes
     .split(/[\s,]+/)
@@ -105,7 +120,6 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
     quickTimes !== value.quickTimes.join(", ") ||
     upcomingMinutes !== value.upcomingMinutes ||
     noShowMinutes !== value.noShowMinutes ||
-    autoOutCancelCount !== storedAutoCount ||
     shiftDirty
   // Checked here so the reason is on screen beside the field, not only in a toast after a
   // round trip. The API validates the same thing: this does not replace it.
@@ -124,7 +138,6 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
         quickTimes: parsedQuickTimes,
         upcomingMinutes,
         noShowMinutes,
-        ...(autoOutCancelCount !== storedAutoCount ? { autoOutCancelCount } : {}),
         // Sent only when it moved: an unchanged shift is the server's to keep, and a save
         // that always sends it would trip the open-visits guard for no reason.
         ...(shiftDirty
@@ -220,21 +233,6 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
           disabled={readOnly || pending}
           min={0}
           max={65535}
-        />
-      </Row>
-      <Row
-        label="Tự đếm bàn out và bàn hủy"
-        hint={
-          autoOutCancelCount
-            ? "Đang bật: mỗi lần nhả bàn cộng 1 bàn out, mỗi lần hủy booking cộng 1 bàn hủy."
-            : "Đang tắt: Lễ tân tự điền hai số trong cửa sổ Đếm khách. Chưa điền thì text Zalo in 0."
-        }
-      >
-        <Switch
-          aria-label="Tự đếm bàn out và bàn hủy"
-          checked={autoOutCancelCount}
-          disabled={readOnly || pending}
-          onCheckedChange={setAutoOutCancelCount}
         />
       </Row>
       <div className="flex justify-end gap-2 py-4">

@@ -43,12 +43,21 @@ describe('reception guest-count payload', () => {
 
   it('21/12/2026: accepts hand-typed Bàn out / Bàn hủy, and leaves them out when not sent', () => {
     expect(parseGuestCountUpdate({ ...valid, outTables: 4, cancelledTables: 0 })).toEqual({
-      ...parsed, outTables: 4, cancelledTables: 0,
+      ...parsed, manual: { outTables: 4, cancelledTables: 0 },
     })
-    expect(parseGuestCountUpdate({ ...valid, outTables: 4 })).toEqual({ ...parsed, outTables: 4 })
+    expect(parseGuestCountUpdate({ ...valid, outTables: 4 })).toEqual({ ...parsed, manual: { outTables: 4 } })
     for (const bad of [-1, 1.5, '2', null, 4_294_967_296]) {
       expect(() => parseGuestCountUpdate({ ...valid, outTables: bad })).toThrow()
       expect(() => parseGuestCountUpdate({ ...valid, cancelledTables: bad })).toThrow()
+    }
+  })
+
+  it('21/12/2026: nhận số tự điền của mọi ô trong `manual`, từ chối ô lạ hoặc số sai', () => {
+    const manual = { bookedTables: 3, reservedTables: 0, inUseTables: 12 }
+    expect(parseGuestCountUpdate({ ...valid, manual })).toEqual({ ...parsed, manual })
+    for (const bad of [null, [], 3, { arrivedBefore: 1 }, { newGuests: -1 }, { newGuests: '2' }]) {
+      if (bad === null) expect(parseGuestCountUpdate({ ...valid, manual: bad })).toEqual(parsed)
+      else expect(() => parseGuestCountUpdate({ ...valid, manual: bad })).toThrow()
     }
   })
 

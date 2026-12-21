@@ -29,6 +29,8 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { AutoCountSwitches } from "@/components/auto-count-switches"
+import { StaffListSettings } from "@/components/referrer-picker"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -89,6 +91,7 @@ function SettingsView({
   loggingOut,
   onLogout,
   onOpenVenueSettings,
+  canToggleCounts,
 }: {
   name: string | null
   role: string
@@ -97,6 +100,7 @@ function SettingsView({
   loggingOut: boolean
   onLogout: (() => void) | null
   onOpenVenueSettings: (() => void) | null
+  canToggleCounts: boolean
 }) {
   return (
     <>
@@ -107,6 +111,8 @@ function SettingsView({
           <ThemeToggle value={theme} onChange={onTheme} />
         </div>
       </div>
+      {canToggleCounts ? <AutoCountSwitches canEdit /> : null}
+      <StaffListSettings />
       {onOpenVenueSettings ? (
         <div className="shrink-0 overflow-hidden rounded-2xl border border-border bg-background">
           <MenuRow icon={Settings} label="Cấu hình quán" onClick={onOpenVenueSettings} />
@@ -449,6 +455,7 @@ export function AccountSheet({
                     }
                   : null
               }
+              canToggleCounts={allows("guest_count.auto.configure")}
               onOpenVenueSettings={
                 canOpenVenueSettings
                   ? () => {

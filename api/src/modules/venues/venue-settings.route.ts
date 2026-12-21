@@ -3,6 +3,7 @@ import { Router } from 'express'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
+import { parseAutoCountsUpdate, updateAutoCounts } from './auto-counts.js'
 import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
 import {
   getVenueSettings,
@@ -29,6 +30,8 @@ function publicSettings(settings: VenueSettings) {
     businessDayCutoffLocal: settings.business_day_cutoff_local,
     // 21/12/2026: Bàn out / Bàn hủy tự đếm hay Lễ tân tự điền.
     autoOutCancelCount: settings.auto_out_cancel_count,
+    // Từng số của cửa sổ Đếm khách; đổi bằng `PUT /settings/auto-counts`.
+    autoCounts: settings.auto_counts,
   }
 }
 
@@ -127,6 +130,19 @@ settingsRouter.put(
     const { bookingWindow } = await getVenueShift(actor)
     const settings = await updateVenueSettings(actor, parseSettingsUpdate(request.body as unknown, bookingWindow))
     response.set('Cache-Control', 'no-store').json(publicSettings(settings))
+  },
+)
+
+/** 21/12/2026: bật/tắt tự đếm từng số. Quyền riêng để Lễ tân đổi được mà không đụng cấu hình khác của quán. */
+settingsRouter.put(
+  '/auto-counts',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('guest_count.auto.configure'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    await updateAutoCounts(actor, parseAutoCountsUpdate(request.body as unknown))
+    response.set('Cache-Control', 'no-store').json(publicSettings(await getVenueSettings(actor)))
   },
 )
 

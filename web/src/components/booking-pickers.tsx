@@ -15,6 +15,8 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react"
+import { SocialPlatformIcon } from "@/components/social-platform-icon"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SOURCE_LABEL, type BookingSourceCode } from "@/domain/enums"
 import {
   BOOKING_FIRST_SLOT,
@@ -423,7 +425,11 @@ export function BookingTimePicker({
             value={hour}
             onPick={(h) => pick(h, minute || "00")}
             isDisabled={(h) =>
-              isPast(h === BOOKING_LAST_SLOT.slice(0, 2) ? BOOKING_LAST_SLOT : `${h}:${BOOKING_MINUTES[BOOKING_MINUTES.length - 1]}`)
+              isPast(
+                h === BOOKING_LAST_SLOT.slice(0, 2)
+                  ? BOOKING_LAST_SLOT
+                  : `${h}:${BOOKING_MINUTES[BOOKING_MINUTES.length - 1]}`,
+              )
             }
           />
           <Wheel
@@ -431,7 +437,9 @@ export function BookingTimePicker({
             items={BOOKING_MINUTES}
             value={minute}
             onPick={(m) => pick(hour || BOOKING_HOURS[0]!, m)}
-            isDisabled={(m) => (!!hour && !isWithinBookingReceptionWindow(`${hour}:${m}`)) || (!!hour && isPast(`${hour}:${m}`))}
+            isDisabled={(m) =>
+              (!!hour && !isWithinBookingReceptionWindow(`${hour}:${m}`)) || (!!hour && isPast(`${hour}:${m}`))
+            }
           />
         </div>
       ) : null}
@@ -753,6 +761,64 @@ export function validateSocialPlatform(
   return null
 }
 
+/** Ô chọn nền tảng khi nguồn là Social. Dùng chung cho mọi form đặt bàn. */
+export function SocialPlatformSelect({
+  value,
+  onChange,
+  invalid = false,
+  id,
+  describedBy,
+  className,
+}: {
+  value?: SocialPlatform | string | null
+  onChange: (platform: SocialPlatform) => void
+  invalid?: boolean
+  id?: string
+  describedBy?: string
+  className?: string
+}) {
+  const selected = SOCIAL_PLATFORMS.find((p) => p.value === value)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  // Danh sách mở ra ngoài form nên không thừa hưởng phông chữ của form: lấy theo ô chọn.
+  const [fontFamily, setFontFamily] = useState<string>()
+  return (
+    <Select
+      value={selected?.value ?? ""}
+      onValueChange={(next) => next && onChange(next as SocialPlatform)}
+      onOpenChange={(open) => {
+        if (open && triggerRef.current) setFontFamily(getComputedStyle(triggerRef.current).fontFamily)
+      }}
+    >
+      <SelectTrigger
+        ref={triggerRef}
+        id={id}
+        aria-label="Chọn nền tảng"
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
+        data-platform={selected?.value ?? ""}
+        className={cn("w-full font-medium data-[size=default]:h-11", className)}
+      >
+        <SelectValue placeholder="Chọn nền tảng">
+          {selected ? (
+            <>
+              <SocialPlatformIcon platform={selected.value} />
+              {selected.label}
+            </>
+          ) : undefined}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent position="popper" align="start" style={{ fontFamily }}>
+        {SOCIAL_PLATFORMS.map((p) => (
+          <SelectItem key={p.value} value={p.value} className="min-h-11 font-medium">
+            <SocialPlatformIcon platform={p.value} />
+            {p.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 export interface SourcePickerProps {
   source: BookingSourceCode
   onSourceChange: (source: BookingSourceCode) => void
@@ -827,28 +893,13 @@ export function SourcePicker({
 
       {showSelect ? (
         <div className="flex flex-col gap-1.5 pt-0.5">
-          <select
+          <SocialPlatformSelect
             id={`${id}-platform`}
-            aria-label="Chọn nền tảng"
-            aria-invalid={!!error}
-            aria-describedby={error ? `${id}-platform-error` : undefined}
-            value={platform || ""}
-            onChange={(e) => onPlatformChange((e.target.value || "") as SocialPlatform | "")}
-            className={cn(
-              "h-11 w-full rounded-md border border-input bg-surface-1 px-3 text-base font-medium shadow-xs transition-[border-color,box-shadow] outline-none md:text-sm",
-              "focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/20 aria-[invalid=true]:border-st-noshow",
-              !platform && "text-tx-3",
-            )}
-          >
-            <option value="" disabled>
-              Chọn nền tảng
-            </option>
-            {SOCIAL_PLATFORMS.map((p) => (
-              <option key={p.value} value={p.value} className="text-foreground">
-                {p.label}
-              </option>
-            ))}
-          </select>
+            value={platform}
+            onChange={onPlatformChange}
+            invalid={!!error}
+            describedBy={error ? `${id}-platform-error` : undefined}
+          />
           {error ? (
             <span id={`${id}-platform-error`} role="alert" className="text-xs text-st-noshow-ink">
               {error}
@@ -1020,9 +1071,7 @@ export function IconPicker({
         aria-checked={hasStar}
         aria-disabled={starLocked || undefined}
         disabled={!supported}
-        title={
-          !supported ? "Chưa hỗ trợ Sếp đặt trên HTTP" : starLocked ? "Nguồn Cổ đông luôn là Sếp đặt" : "Sếp đặt"
-        }
+        title={!supported ? "Chưa hỗ trợ Sếp đặt trên HTTP" : starLocked ? "Nguồn Cổ đông luôn là Sếp đặt" : "Sếp đặt"}
         className={cn(
           chip(hasStar),
           "flex items-center justify-center font-medium",

@@ -32,7 +32,7 @@ async function shareholderId(name: string): Promise<number> {
 }
 
 describe("mock: tag phụ cổ đông / nhân viên", () => {
-  it("lists six fixed shareholders then active staff", async () => {
+  it("lists the venue's shareholders then active staff", async () => {
     const list = await api.listReferrers()
     expect(list.filter((item) => item.kind === "SHAREHOLDER").map((item) => item.label)).toEqual([
       "Mr Việt",
@@ -71,19 +71,31 @@ describe("mock: tag phụ cổ đông / nhân viên", () => {
     expect(text).toContain("(CĐ: MR LEE KUNG)")
   })
 
-  it("adds, renames and hides staff; refuses duplicates and editing a shareholder", async () => {
-    const created = await api.createStaffReferrer({ displayName: "  Hà ", staffRole: "TN" })
+  it("adds, renames and hides staff; refuses duplicates", async () => {
+    const created = await api.createReferrer({ kind: "STAFF", displayName: "  Hà ", staffRole: "TN" })
     expect(created.label).toBe("Hà - TN")
-    await expect(api.createStaffReferrer({ displayName: "Hà", staffRole: "TN" })).rejects.toMatchObject({
+    await expect(api.createReferrer({ kind: "STAFF", displayName: "Hà", staffRole: "TN" })).rejects.toMatchObject({
       code: "REFERRER_DUPLICATE",
     })
-    const hidden = await api.updateStaffReferrer({ id: created.id, version: created.version, isActive: false })
+    const hidden = await api.updateReferrer({ id: created.id, version: created.version, isActive: false })
     expect(hidden.isActive).toBe(false)
     expect((await api.listReferrers()).some((item) => item.id === created.id)).toBe(false)
     expect((await api.listReferrers({ includeInactive: true })).some((item) => item.id === created.id)).toBe(true)
-    await expect(
-      api.updateStaffReferrer({ id: await shareholderId("Mr Việt"), version: 1, displayName: "X" }),
-    ).rejects.toMatchObject({ code: "REFERRER_FIXED" })
+  })
+
+  it("21/12/2026: thêm, đổi tên và ẩn cổ đông của quán", async () => {
+    const created = await api.createReferrer({ kind: "SHAREHOLDER", displayName: " Mr  Tú " })
+    expect(created).toMatchObject({ kind: "SHAREHOLDER", label: "Mr Tú", staffRole: null })
+    await expect(api.createReferrer({ kind: "SHAREHOLDER", displayName: "Mr Tú" })).rejects.toMatchObject({
+      code: "REFERRER_DUPLICATE",
+    })
+    const id = await shareholderId("Mr Việt")
+    expect((await api.updateReferrer({ id, version: 1, displayName: "Mr X" })).label).toBe("Mr X")
+    await expect(api.updateReferrer({ id, version: 2, staffRole: "PV" })).rejects.toMatchObject({ status: 400 })
+    await api.updateReferrer({ id, version: 2, isActive: false })
+    await expect(api.createReservation({ ...base(), referrerIds: [id] })).rejects.toMatchObject({
+      code: "REFERRER_INACTIVE",
+    })
   })
 })
 

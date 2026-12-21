@@ -742,12 +742,14 @@ try {
   await expect(editPage.getByRole("radio", { name: "Social", exact: true })).toHaveAttribute("aria-checked", "true")
   await expect(editPage.getByText("Vui lòng chọn nền tảng mạng xã hội.", { exact: true })).toBeVisible()
   await expect(saveBtn).toBeDisabled()
-  await editPage.getByLabel("Chọn nền tảng", { exact: true }).selectOption("FB")
+  await editPage.getByLabel("Chọn nền tảng", { exact: true }).click()
+  await editPage.getByRole("option", { name: "FB", exact: true }).click()
   await expect(saveBtn).toBeEnabled()
   await editPage.getByRole("radio", { name: "Hotline", exact: true }).click()
   await expect(saveBtn).toBeDisabled()
   await editPage.getByRole("radio", { name: "Social", exact: true }).click()
-  await editPage.getByLabel("Chọn nền tảng", { exact: true }).selectOption("IG")
+  await editPage.getByLabel("Chọn nền tảng", { exact: true }).click()
+  await editPage.getByRole("option", { name: "IG", exact: true }).click()
   await expect(saveBtn).toBeEnabled()
 
   // Đặc điểm (IconPicker): multi-select chips
@@ -830,7 +832,8 @@ try {
   await editPage.getByRole("radio", { name: "Hotline", exact: true }).click()
   await expect(saveBtn).toBeEnabled()
   await editPage.getByRole("radio", { name: "Social", exact: true }).click()
-  await editPage.getByLabel("Chọn nền tảng", { exact: true }).selectOption("IG")
+  await editPage.getByLabel("Chọn nền tảng", { exact: true }).click()
+  await editPage.getByRole("option", { name: "IG", exact: true }).click()
   await expect(saveBtn).toBeDisabled()
 
   await editPage.getByRole("button", { name: /^Đặc điểm/ }).click()

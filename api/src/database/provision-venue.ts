@@ -15,7 +15,6 @@
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import { shiftServesBookingWindow } from '../modules/venues/venue-settings.repository.js'
-import { ensureDefaultShareholders } from '../modules/referrers/referrer.repository.js'
 
 /** Cùng dạng với `VenueData` của web (`web/src/domain/venue-layout/venue-data.ts`). */
 export interface VenueData {
@@ -145,8 +144,8 @@ export async function provisionVenue(connection: PoolConnection, data: VenueData
         [organizationId, code, name, index],
       )
     }
-    // 20/12/2026 (migration 0068): sáu cổ đông cố định làm tag phụ của nguồn Cổ đông.
-    await ensureDefaultShareholders(connection, organizationId, venueId)
+    // 21/12/2026: mỗi quán có cổ đông riêng, nên quán mới bắt đầu với danh sách trống; quán tự thêm ở form đặt bàn
+    // hoặc trang Cổ đông & nhân viên của Admin.
 
     await connection.execute(
       `INSERT INTO floors (organization_id, venue_id, code, name) VALUES (?, ?, ?, ?)

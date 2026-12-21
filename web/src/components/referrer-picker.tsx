@@ -1,22 +1,24 @@
 /**
  * Tag phụ của nguồn đặt bàn (Hưng chốt 20/12/2026).
  *
- * - `ReferrerPicker`: hiện ngay dưới ô Nguồn. Nguồn Cổ đông → sáu nút tên cổ đông, chọn một hoặc nhiều
- *   (bắt buộc ít nhất một). Nguồn Nhân sự → nút tên nhân viên "Tên - Vai", chọn một (không bắt buộc), kèm nút
- *   "Sửa danh sách" cho ai có quyền `booking.referrer.manage`.
- * - `StaffReferrerManager`: thêm / đổi tên, vai / ẩn nhân viên của quán. Dùng chung cho hộp thoại của Lễ tân
- *   và trang "Nhân viên" của Admin tổng.
+ * - `ReferrerPicker`: hiện ngay dưới ô Nguồn. Nguồn Cổ đông → nút tên cổ đông của quán, chọn một hoặc nhiều
+ *   (bắt buộc ít nhất một). Nguồn Nhân sự → nút tên nhân viên "Tên - Vai", chọn một (không bắt buộc).
+ *   Cổ đông kèm nút "Sửa danh sách" cho ai có quyền `booking.referrer.manage`; danh sách nhân sự sửa trong
+ *   Cài đặt (`StaffListSettings`), không sửa trong form đặt bàn (21/12/2026).
+ * - `ReferrerManager`: thêm / đổi tên / ẩn cổ đông hoặc nhân viên của quán. Dùng chung cho hộp thoại của Lễ tân
+ *   và trang "Nhân viên & cổ đông" của Admin tổng.
  */
 import { Check, Crown, Pencil, Plus, Users } from "lucide-react"
 import { useId, useState } from "react"
 import { toast } from "sonner"
+import { SettingsDisclosure } from "@/components/settings-disclosure"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import type { BookingSourceCode } from "@/domain/enums"
-import type { BookingReferrer, ReferrerView, StaffRole } from "@/domain/models"
+import type { BookingReferrer, ReferrerKind, ReferrerView, StaffRole } from "@/domain/models"
 import { MAX_REFERRER_NAME_LENGTH, referrerKindOf, STAFF_ROLES } from "@/domain/referrers"
-import { useReferrers, useSaveStaffReferrer } from "@/hooks/use-data"
+import { useReferrers, useSaveReferrer } from "@/hooks/use-data"
 import { cn } from "@/lib/utils"
 import { ApiError } from "@/services/contracts"
 import { useCan } from "@/state/session"
@@ -24,13 +26,28 @@ import { useCan } from "@/state/session"
 const chipBase = cn(
   "inline-flex h-10 min-w-0 items-center justify-center gap-1 rounded-md border px-2.5 text-[13px] whitespace-nowrap outline-none select-none",
   "transition-[transform,background-color,border-color,color,box-shadow] duration-[var(--duration-hover)] ease-[var(--ease-spring-default)]",
-  "active:scale-[0.97] focus-visible:ring-[3px] focus-visible:ring-primary/25",
+  "focus-visible:ring-[3px] focus-visible:ring-primary/25 active:scale-[0.97]",
 )
 
 const chipOff = "border-border bg-surface-1 font-medium text-tx-1 hover:border-border-strong hover:bg-surface-2"
 /** Nút cổ đông đã chọn: vàng đồng, cùng họ màu với ⭐ Bàn sếp. */
 const chipGold = "gm-gold-chip border-transparent font-semibold shadow-xs"
 const chipOn = "border-primary bg-primary-tint font-semibold text-primary-ink shadow-xs"
+
+const KIND_TEXT: Record<ReferrerKind, { noun: string; title: string; placeholder: string; hint: string }> = {
+  SHAREHOLDER: {
+    noun: "cổ đông",
+    title: "Cổ đông",
+    placeholder: "Tên cổ đông, vd. Mr Việt",
+    hint: "Danh sách riêng của quán này. Ẩn một người thì booking cũ vẫn giữ tên.",
+  },
+  STAFF: {
+    noun: "nhân viên",
+    title: "Nhân viên",
+    placeholder: "Tên nhân viên, vd. Bằng",
+    hint: "Booking ghi “Tên - Vai”. Nhân viên nghỉ thì ẩn đi, booking cũ vẫn giữ tên.",
+  },
+}
 
 export interface ReferrerPickerProps {
   source: BookingSourceCode
@@ -47,6 +64,7 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
   const id = useId()
   const referrers = useReferrers({ enabled: kind !== null })
   const canManage = useCan("booking.referrer.manage")
+  const canEditHere = canManage && kind === "SHAREHOLDER"
   const [managing, setManaging] = useState(false)
   if (!kind) return null
 
@@ -61,7 +79,6 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
       staffRole: null,
       label: item.label,
       isActive: false,
-      isFixed: item.kind === "SHAREHOLDER",
       version: 0,
     }))
   const options = [...listed, ...extra]
@@ -87,10 +104,10 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
             </>
           )}
         </span>
-        {kind === "STAFF" && canManage ? (
+        {canEditHere ? (
           <button
             type="button"
-            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12px] font-medium text-primary-ink hover:bg-surface-2"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] font-medium whitespace-nowrap text-primary-ink hover:bg-surface-2"
             onClick={() => setManaging(true)}
           >
             <Pencil className="size-3.5" aria-hidden />
@@ -106,11 +123,13 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
       >
         {referrers.isLoading ? <span className="text-[12px] text-tx-3">Đang tải danh sách…</span> : null}
         {referrers.isError ? (
-          <span className="text-[12px] text-st-noshow-ink">Không tải được danh sách. Kiểm tra kết nối rồi mở lại form.</span>
+          <span className="text-[12px] text-st-noshow-ink">
+            Không tải được danh sách. Kiểm tra kết nối rồi mở lại form.
+          </span>
         ) : null}
         {!referrers.isLoading && !referrers.isError && options.length === 0 ? (
           <span className="text-[12px] text-tx-3">
-            {kind === "STAFF" ? "Chưa có nhân viên nào. Bấm “Sửa danh sách” để thêm." : "Quán chưa có danh sách cổ đông."}
+            {`Chưa có ${KIND_TEXT[kind].noun} nào.${!canManage ? "" : canEditHere ? " Bấm “Sửa danh sách” để thêm." : " Thêm trong Cài đặt → Danh sách nhân sự."}`}
           </span>
         ) : null}
         {options.map((item) => {
@@ -122,7 +141,11 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
               role="checkbox"
               aria-checked={on}
               title={item.isActive ? item.label : `${item.label} (đã ẩn khỏi danh sách)`}
-              className={cn(chipBase, on ? (kind === "SHAREHOLDER" ? chipGold : chipOn) : chipOff, !item.isActive && "border-dashed")}
+              className={cn(
+                chipBase,
+                on ? (kind === "SHAREHOLDER" ? chipGold : chipOn) : chipOff,
+                !item.isActive && "border-dashed",
+              )}
               onClick={() => toggle(item.id)}
             >
               {on && kind === "STAFF" ? <Check className="size-3.5 shrink-0" aria-hidden /> : null}
@@ -136,32 +159,36 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
           {error}
         </span>
       ) : null}
-      {kind === "STAFF" ? (
-        <Dialog open={managing} onOpenChange={setManaging}>
-          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Danh sách nhân viên</DialogTitle>
-              <DialogDescription>
-                Tag phụ của nguồn Nhân sự, ghi “Tên - Vai”. Nhân viên nghỉ thì ẩn đi, booking cũ vẫn giữ tên.
-              </DialogDescription>
-            </DialogHeader>
-            <StaffReferrerManager />
-          </DialogContent>
-        </Dialog>
-      ) : null}
+      <Dialog open={managing} onOpenChange={setManaging}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{`Danh sách ${KIND_TEXT[kind].noun}`}</DialogTitle>
+            <DialogDescription>{KIND_TEXT[kind].hint}</DialogDescription>
+          </DialogHeader>
+          <ReferrerManager kind={kind} />
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
 function managerError(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 403) return "Tài khoản không có quyền sửa danh sách nhân viên."
+    if (error.status === 403) return "Tài khoản không có quyền sửa danh sách này."
     return error.message
   }
   return "Không gọi được máy chủ. Kiểm tra kết nối rồi thử lại."
 }
 
-function RoleButtons({ value, onChange, name }: { value: StaffRole; onChange: (role: StaffRole) => void; name: string }) {
+function RoleButtons({
+  value,
+  onChange,
+  name,
+}: {
+  value: StaffRole
+  onChange: (role: StaffRole) => void
+  name: string
+}) {
   return (
     <div role="radiogroup" aria-label={name} className="grid grid-cols-6 gap-1">
       {STAFF_ROLES.map((role) => {
@@ -184,22 +211,25 @@ function RoleButtons({ value, onChange, name }: { value: StaffRole; onChange: (r
   )
 }
 
-/** Thêm / sửa / ẩn nhân viên của quán đang đăng nhập. */
-export function StaffReferrerManager({ className }: { className?: string }) {
+/** Thêm / sửa / ẩn cổ đông hoặc nhân viên của quán đang đăng nhập. */
+export function ReferrerManager({ kind, className }: { kind: ReferrerKind; className?: string }) {
+  const text = KIND_TEXT[kind]
+  const isStaff = kind === "STAFF"
   const canManage = useCan("booking.referrer.manage")
   const list = useReferrers({ includeInactive: true })
-  const save = useSaveStaffReferrer()
+  const save = useSaveReferrer()
   const [name, setName] = useState("")
   const [role, setRole] = useState<StaffRole>("PV")
   const [editing, setEditing] = useState<{ id: number; name: string; role: StaffRole } | null>(null)
-  const staff = (list.data ?? []).filter((item) => item.kind === "STAFF")
-  const shareholders = (list.data ?? []).filter((item) => item.kind === "SHAREHOLDER")
+  const people = (list.data ?? []).filter((item) => item.kind === kind)
   const trimmed = name.replace(/\s+/g, " ").trim()
 
   const add = () => {
     if (!trimmed) return
     save.mutate(
-      { kind: "create", displayName: trimmed, staffRole: role },
+      isStaff
+        ? { action: "create", kind: "STAFF", displayName: trimmed, staffRole: role }
+        : { action: "create", kind: "SHAREHOLDER", displayName: trimmed },
       {
         onSuccess: (created) => {
           setName("")
@@ -211,7 +241,7 @@ export function StaffReferrerManager({ className }: { className?: string }) {
   }
 
   return (
-    <div className={cn("flex flex-col gap-4", className)} data-testid="staff-referrer-manager">
+    <div className={cn("flex flex-col gap-4", className)} data-testid="referrer-manager" data-kind={kind}>
       {canManage ? (
         <form
           className="flex flex-col gap-2 rounded-lg border border-border bg-surface-1 p-3"
@@ -220,19 +250,26 @@ export function StaffReferrerManager({ className }: { className?: string }) {
             add()
           }}
         >
-          <span className="text-[12px] font-medium text-tx-2">Thêm nhân viên</span>
+          <span className="text-[12px] font-medium text-tx-2">{`Thêm ${text.noun}`}</span>
           <Input
-            aria-label="Tên nhân viên"
-            placeholder="Tên nhân viên, vd. Bằng"
+            aria-label={`Tên ${text.noun}`}
+            placeholder={text.placeholder}
             maxLength={MAX_REFERRER_NAME_LENGTH}
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
-          <RoleButtons value={role} onChange={setRole} name="Vai của nhân viên mới" />
+          {isStaff ? <RoleButtons value={role} onChange={setRole} name="Vai của nhân viên mới" /> : null}
           <div className="flex items-center justify-between gap-2">
-            <span className="tnum text-[12px] text-tx-3">
-              Tag: <b className="text-tx-1">{trimmed ? `${trimmed} - ${STAFF_ROLES.find((r) => r.value === role)?.tag}` : "—"}</b>
-            </span>
+            {isStaff ? (
+              <span className="tnum text-[12px] text-tx-3">
+                Tag:{" "}
+                <b className="text-tx-1">
+                  {trimmed ? `${trimmed} - ${STAFF_ROLES.find((r) => r.value === role)?.tag}` : "—"}
+                </b>
+              </span>
+            ) : (
+              <span />
+            )}
             <Button type="submit" size="sm" disabled={!trimmed || save.isPending}>
               <Plus className="size-4" aria-hidden />
               Thêm
@@ -243,15 +280,23 @@ export function StaffReferrerManager({ className }: { className?: string }) {
         <p className="text-[12px] text-tx-3">Tài khoản chỉ xem được danh sách, không sửa được.</p>
       )}
 
-      <section className="flex flex-col gap-1.5" aria-label="Nhân viên của quán">
+      <section className="flex flex-col gap-1.5" aria-label={`${text.title} của quán`}>
         <span className="flex items-center gap-1.5 text-[12px] font-medium text-tx-2">
-          <Users className="size-3.5" aria-hidden /> Nhân viên ({staff.filter((item) => item.isActive).length} đang dùng)
+          {isStaff ? <Users className="size-3.5" aria-hidden /> : <Crown className="size-3.5" aria-hidden />}
+          {`${text.title} (${people.filter((item) => item.isActive).length} đang dùng)`}
         </span>
         {list.isLoading ? <span className="text-[12px] text-tx-3">Đang tải…</span> : null}
         {list.isError ? <span className="text-[12px] text-st-noshow-ink">{managerError(list.error)}</span> : null}
-        {!list.isLoading && staff.length === 0 ? <span className="text-[12px] text-tx-3">Chưa có nhân viên nào.</span> : null}
-        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
-          {staff.map((item) => {
+        {list.data && people.length === 0 ? (
+          <span className="text-[12px] text-tx-3">{`Chưa có ${text.noun} nào.`}</span>
+        ) : null}
+        <ul
+          className={cn(
+            "flex flex-col divide-y divide-border rounded-lg border border-border",
+            !people.length && "hidden",
+          )}
+        >
+          {people.map((item) => {
             const isEditing = editing?.id === item.id
             return (
               <li key={item.id} className={cn("flex flex-col gap-2 px-3 py-2", !item.isActive && "bg-surface-2/60")}>
@@ -263,11 +308,13 @@ export function StaffReferrerManager({ className }: { className?: string }) {
                       value={editing.name}
                       onChange={(event) => setEditing({ ...editing, name: event.target.value })}
                     />
-                    <RoleButtons
-                      value={editing.role}
-                      onChange={(next) => setEditing({ ...editing, role: next })}
-                      name={`Vai mới của ${item.label}`}
-                    />
+                    {isStaff ? (
+                      <RoleButtons
+                        value={editing.role}
+                        onChange={(next) => setEditing({ ...editing, role: next })}
+                        name={`Vai mới của ${item.label}`}
+                      />
+                    ) : null}
                     <div className="flex justify-end gap-2">
                       <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>
                         Huỷ
@@ -279,11 +326,11 @@ export function StaffReferrerManager({ className }: { className?: string }) {
                         onClick={() =>
                           save.mutate(
                             {
-                              kind: "update",
+                              action: "update",
                               id: item.id,
                               version: item.version,
                               displayName: editing.name,
-                              staffRole: editing.role,
+                              ...(isStaff ? { staffRole: editing.role } : {}),
                             },
                             {
                               onSuccess: () => setEditing(null),
@@ -308,7 +355,9 @@ export function StaffReferrerManager({ className }: { className?: string }) {
                             type="button"
                             size="sm"
                             variant="ghost"
-                            onClick={() => setEditing({ id: item.id, name: item.displayName, role: item.staffRole ?? "PV" })}
+                            onClick={() =>
+                              setEditing({ id: item.id, name: item.displayName, role: item.staffRole ?? "PV" })
+                            }
                           >
                             Sửa
                           </Button>
@@ -320,7 +369,7 @@ export function StaffReferrerManager({ className }: { className?: string }) {
                           disabled={save.isPending}
                           onClick={() =>
                             save.mutate(
-                              { kind: "update", id: item.id, version: item.version, isActive: !item.isActive },
+                              { action: "update", id: item.id, version: item.version, isActive: !item.isActive },
                               { onError: (caught) => toast.error(managerError(caught)) },
                             )
                           }
@@ -336,20 +385,24 @@ export function StaffReferrerManager({ className }: { className?: string }) {
           })}
         </ul>
       </section>
-
-      <section className="flex flex-col gap-1.5" aria-label="Cổ đông">
-        <span className="flex items-center gap-1.5 text-[12px] font-medium text-tx-2">
-          <Crown className="size-3.5" aria-hidden /> Cổ đông (danh sách cố định)
-        </span>
-        <div className="flex flex-wrap gap-1.5">
-          {shareholders.map((item) => (
-            <span key={item.id} className={cn(chipBase, chipGold, "h-8 cursor-default active:scale-100")}>
-              {item.label}
-            </span>
-          ))}
-        </div>
-      </section>
     </div>
+  )
+}
+
+/** Mục "Danh sách nhân sự" trong Cài đặt. Chỉ hiện với ai có quyền sửa danh sách. */
+export function StaffListSettings() {
+  const canManage = useCan("booking.referrer.manage")
+  const list = useReferrers({ includeInactive: true, enabled: canManage })
+  if (!canManage) return null
+  const active = list.data?.filter((item) => item.kind === "STAFF" && item.isActive).length
+  return (
+    <SettingsDisclosure
+      title="Danh sách nhân sự"
+      summary={active === undefined ? undefined : `${active} người`}
+      testId="staff-list-settings"
+    >
+      <ReferrerManager kind="STAFF" className="p-3" />
+    </SettingsDisclosure>
   )
 }
 

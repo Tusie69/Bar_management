@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
+import { AUTO_COUNT_KEYS, AUTO_COUNT_LABEL, autoCountsOf, countValue, type AutoCountKey } from "@/domain/auto-counts"
 import type {
   ReceptionGuestCount,
   ReceptionGuestCountValues,
@@ -26,7 +27,6 @@ import {
   stepGuestCountValue,
   type GuestCountDraft,
   type GuestCountEditKey,
-  type OutCancelKey,
 } from "./guest-count-values"
 import { useGuestCountStep, type GuestCountStep } from "./use-guest-count-step"
 import { GUEST_COUNT_SPLIT_LABEL as K } from "./guest-count"
@@ -46,7 +46,7 @@ const emptyCount = (businessDate: BusinessDate): ReceptionGuestCount => ({
 })
 
 interface FieldMeta {
-  key: Exclude<keyof ReceptionGuestCountValues, OutCancelKey>
+  key: Exclude<keyof ReceptionGuestCountValues, "manual">
   label: string
   shortLabel: string
   /** Nhãn trên thẻ nổi ở MỌI cỡ màn hình khi nhãn đầy đủ không vừa cột (thẻ chỉ rộng 296px). */
@@ -75,34 +75,87 @@ const fieldOf = (key: FieldMeta["key"]) => FIELDS.find((field) => field.key === 
 /** Hai ô Lễ tân gõ tay, theo thứ tự trong ô sửa. Tổng đã tới tự cộng, không sửa được. */
 const EDIT_FIELDS = guestCountKeys.map((key) => ({ ...fieldOf(key), key }))
 
-/**
- * Yêu cầu 10/12/2026 (Đức): bốn ô khách đặt hệ thống tự đếm từ booking, chỉ đọc. Trên thẻ vẫn
- * nằm đúng chỗ cũ; trong bảng thì thành một nhóm riêng, không có nút − +.
- */
-const BOOKED_FIELDS = (["bookedTables", "bookedGuests", "returningGuests", "newGuests"] as const).map(fieldOf)
+/** Một nhóm số trong bảng Đếm khách. */
+interface CountGroup {
+  title: string
+  testId: string
+  columns: string
+  fields: { key: AutoCountKey; label: string; testId: string }[]
+}
 
-function BookedRow({ count }: { count: ReceptionGuestCountValues }): ReactElement {
+/**
+ * Ba nhóm số của bảng. Yêu cầu 21/12/2026: từng số bật/tắt tự đếm riêng trong Cài đặt; số nào tắt thì Lễ tân điền
+ * ở ô sửa phía trên, còn trong nhóm nó mang chữ "tự điền".
+ */
+const COUNT_GROUPS: CountGroup[] = [
+  {
+    title: "Khách đặt",
+    testId: "guest-count-booked",
+    columns: "grid-cols-2",
+    fields: (["bookedTables", "bookedGuests", "returningGuests", "newGuests"] as const).map((key) => ({
+      key,
+      label: fieldOf(key).label,
+      testId: `guest-count-booked-${key}`,
+    })),
+  },
+  {
+    title: "Bàn",
+    testId: "guest-count-live",
+    columns: "grid-cols-3",
+    fields: [
+      { key: "walkInTables", label: "Walk-in", testId: "guest-count-live-walkInTables" },
+      { key: "reservedTables", label: "Đã đặt", testId: "guest-count-live-bookedTables" },
+      { key: "inUseTables", label: "Đang sử dụng", testId: "guest-count-live-inUseTables" },
+    ],
+  },
+  {
+    title: "Bàn out, bàn hủy",
+    testId: "guest-count-exits",
+    columns: "grid-cols-2",
+    fields: [
+      { key: "outTables", label: "Bàn out", testId: "guest-count-exit-outTables" },
+      { key: "cancelledTables", label: "Bàn hủy", testId: "guest-count-exit-cancelledTables" },
+    ],
+  },
+]
+
+/** Các nhóm số chỉ đọc. Đang sửa (`draft`) thì bỏ những số đã có ô nhập phía trên. */
+function CountGroups({ count, draft }: { count: ReceptionGuestCount; draft?: GuestCountDraft | null }): ReactElement {
+  const auto = autoCountsOf(count)
   return (
-    <div data-testid="guest-count-booked">
-      <div className="mb-1.5 text-xs font-medium text-tx-2">Khách đặt · hệ thống tự đếm</div>
-      <div className="grid grid-cols-2 gap-2.5">
-        {BOOKED_FIELDS.map((field) => (
-          <div key={field.key} className="rounded-xl border border-border bg-surface-2 px-3 py-2.5">
-            <div className="text-xs font-medium whitespace-nowrap text-tx-2">{field.label}</div>
-            <div
-              data-testid={`guest-count-booked-${field.key}`}
-              className="tnum mt-1 text-xl leading-tight font-bold text-tx-strong"
-            >
-              {count[field.key]}
+    <>
+      {COUNT_GROUPS.map((group) => {
+        // Máy chủ chưa nâng cấp không trả `exits`: không vẽ hai số đó.
+        if (group.testId === "guest-count-exits" && !count.exits) return null
+        const fields = group.fields.filter((field) => draft?.[field.key] === undefined)
+        if (!fields.length) return null
+        const counted = fields.filter((field) => auto[field.key]).length
+        const source =
+          counted === fields.length ? "hệ thống tự đếm" : counted === 0 ? "Lễ tân tự điền" : "tự đếm và tự điền"
+        return (
+          <div key={group.testId} data-testid={group.testId} className="mt-3">
+            <div className="mb-1.5 text-xs font-medium text-tx-2">{`${group.title} · ${source}`}</div>
+            <div className={cn("grid gap-2.5", group.columns)}>
+              {fields.map((field) => (
+                <div key={field.key} className="rounded-xl border border-border bg-surface-2 px-3 py-2.5">
+                  <div className="text-xs font-medium whitespace-nowrap text-tx-2">{field.label}</div>
+                  <div className="mt-1 flex items-baseline justify-between gap-1">
+                    <span data-testid={field.testId} className="tnum text-xl leading-tight font-bold text-tx-strong">
+                      {countValue(count, field.key)}
+                    </span>
+                    {auto[field.key] ? null : <span className="text-xs text-tx-2">tự điền</span>}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
-        ))}
-      </div>
-    </div>
+        )
+      })}
+    </>
   )
 }
 
-/** 08/12/2026: ba số hệ thống tự đếm theo tốp khách, chỉ đọc, cùng nguồn với ba dòng trong text xuất. */
+/** 08/12/2026: ba số bàn theo tốp khách trên thẻ nổi, cùng nguồn với ba dòng trong text xuất. */
 const LIVE_FIELDS: { key: keyof ReceptionLiveCounts; label: string; cardLabel: string }[] = [
   { key: "walkInTables", label: "Walk-in", cardLabel: "Walk-in" },
   { key: "bookedTables", label: "Đã đặt", cardLabel: "Đã đặt" },
@@ -110,30 +163,10 @@ const LIVE_FIELDS: { key: keyof ReceptionLiveCounts; label: string; cardLabel: s
   { key: "inUseTables", label: "Đang sử dụng", cardLabel: "Đang dùng" },
 ]
 
-function LiveRow({ live, size }: { live: ReceptionLiveCounts; size: "card" | "sheet" }): ReactElement {
-  if (size === "sheet") {
-    return (
-      <div data-testid="guest-count-live">
-        <div className="mb-1.5 text-xs font-medium text-tx-2">Bàn · hệ thống tự đếm</div>
-        <div className="grid grid-cols-3 gap-2.5">
-          {LIVE_FIELDS.map((field) => (
-            <div key={field.key} className="rounded-xl border border-border bg-surface-2 px-3 py-2.5">
-              <div className="text-xs font-medium whitespace-nowrap text-tx-2">{field.label}</div>
-              <div
-                data-testid={`guest-count-live-${field.key}`}
-                className="tnum mt-1 text-xl leading-tight font-bold text-tx-strong"
-              >
-                {live[field.key]}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
+function LiveRow({ live }: { live: ReceptionLiveCounts }): ReactElement {
   return (
     <div data-testid="guest-count-live" className="border-t border-border pt-1">
-      <span className="sr-only">Bàn, hệ thống tự đếm: </span>
+      <span className="sr-only">Bàn: </span>
       <div className="grid grid-cols-3 gap-x-2 md:gap-x-3">
         {LIVE_FIELDS.map((field) => (
           <div key={field.key} className="flex min-w-0 items-center justify-between gap-1">
@@ -154,39 +187,17 @@ function LiveRow({ live, size }: { live: ReceptionLiveCounts; size: "card" | "sh
 }
 
 /**
- * 21/12/2026: Bàn out / Bàn hủy, đúng hai số in trong text xuất. Bật tự đếm trong Cài đặt thì chỉ đọc; tắt thì Lễ tân
- * điền trong bảng Sửa.
+ * 21/12/2026: Bàn out / Bàn hủy, đúng hai số in trong text xuất. Trên thẻ nổi chỉ đọc.
  */
 const EXIT_FIELDS = [
   { key: "outTables", label: "Bàn out" },
   { key: "cancelledTables", label: "Bàn hủy" },
 ] as const
 
-function ExitRow({ exits, size }: { exits: ReceptionOutCancelled; size: "card" | "sheet" }): ReactElement {
-  const source = exits.auto ? "hệ thống tự đếm" : "Lễ tân tự điền"
-  if (size === "sheet") {
-    return (
-      <div data-testid="guest-count-exits">
-        <div className="mb-1.5 text-xs font-medium text-tx-2">{`Bàn out, bàn hủy · ${source}`}</div>
-        <div className="grid grid-cols-2 gap-2.5">
-          {EXIT_FIELDS.map((field) => (
-            <div key={field.key} className="rounded-xl border border-border bg-surface-2 px-3 py-2.5">
-              <div className="text-xs font-medium whitespace-nowrap text-tx-2">{field.label}</div>
-              <div
-                data-testid={`guest-count-exit-${field.key}`}
-                className="tnum mt-1 text-xl leading-tight font-bold text-tx-strong"
-              >
-                {exits[field.key]}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
+function ExitRow({ exits }: { exits: ReceptionOutCancelled }): ReactElement {
   return (
     <div data-testid="guest-count-exits" className="border-t border-border pt-1">
-      <span className="sr-only">{`Bàn out, bàn hủy, ${source}: `}</span>
+      <span className="sr-only">{"Bàn out, bàn hủy: "}</span>
       <div className="grid grid-cols-2 gap-x-2.5 md:gap-x-3">
         {EXIT_FIELDS.map((field) => (
           <div key={field.key} className="flex min-w-0 items-center justify-between gap-1">
@@ -468,8 +479,8 @@ export function GuestCountCard({
             />
           ))}
         </button>
-        <LiveRow live={count.live} size="card" />
-        {count.exits ? <ExitRow exits={count.exits} size="card" /> : null}
+        <LiveRow live={count.live} />
+        {count.exits ? <ExitRow exits={count.exits} /> : null}
     </>
   )
 
@@ -579,17 +590,7 @@ export function GuestCountSheetPanel({
           ))}
           <TotalTile value={guestCountTotal(count)} />
         </div>
-        <div className="mt-3">
-          <BookedRow count={count} />
-        </div>
-        <div className="mt-3">
-          <LiveRow live={count.live} size="sheet" />
-        </div>
-        {count.exits ? (
-          <div className="mt-3">
-            <ExitRow exits={count.exits} size="sheet" />
-          </div>
-        ) : null}
+        <CountGroups count={count} />
         {canEdit ? (
           <Button
             type="button"
@@ -606,10 +607,13 @@ export function GuestCountSheetPanel({
     )
   }
 
-  // Hai ô Bàn out / Bàn hủy chỉ có trong bản nháp khi quán tắt tự đếm.
+  // Số nào tắt tự đếm trong Cài đặt thì có trong bản nháp, thành một ô gõ.
   const editFields: { key: GuestCountEditKey; label: string; highlighted?: boolean }[] = [
     ...EDIT_FIELDS,
-    ...EXIT_FIELDS.filter((field) => draft?.[field.key] !== undefined),
+    ...AUTO_COUNT_KEYS.filter((key) => draft?.[key] !== undefined).map((key) => ({
+      key,
+      label: AUTO_COUNT_LABEL[key],
+    })),
   ]
   return (
     <>
@@ -701,14 +705,7 @@ export function GuestCountSheetPanel({
           Nhập số nguyên không âm (≥ 0) cho mọi ô.
         </p>
       ) : null}
-      <div className="mt-3">
-        <BookedRow count={count} />
-      </div>
-      {count.exits?.auto ? (
-        <div className="mt-3">
-          <ExitRow exits={count.exits} size="sheet" />
-        </div>
-      ) : null}
+      <CountGroups count={count} draft={draft} />
       <div className="mt-4 grid grid-cols-2 gap-2.5">
         <Button type="button" variant="outline" size="lg" onClick={onCancel} disabled={pending}>
           <X aria-hidden /> Hủy

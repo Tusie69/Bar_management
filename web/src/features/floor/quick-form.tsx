@@ -21,7 +21,7 @@ import {
   GuestPicker,
   IconPicker,
   MAIN_SOURCE_BUTTONS,
-  SOCIAL_PLATFORMS,
+  SocialPlatformSelect,
   handleSourceChange,
   HonorificPicker,
   honorificSupported,
@@ -165,8 +165,6 @@ const chip = (on: boolean) =>
   )
 // 16px on phones stops iOS focus zoom.
 const inputCls = "h-11 text-base md:text-sm"
-const selectCls =
-  "h-10 w-full min-w-0 rounded-md border border-input bg-surface-1 px-2.5 text-base font-medium shadow-xs outline-none focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/20 aria-[invalid=true]:border-st-noshow md:text-sm"
 
 function FieldError({ children }: { children?: string }) {
   return children ? (
@@ -864,22 +862,7 @@ export function QuickForm({
                   })}
                 </div>
                 {socialPlatformSupported && source === "SOCIAL" ? (
-                  <select
-                    aria-label="Chọn nền tảng"
-                    aria-invalid={!!shown.platform}
-                    value={platform}
-                    onChange={(e) => setPlatform((e.target.value || "") as SocialPlatform | "")}
-                    className={cn(selectCls, !platform && "text-tx-3")}
-                  >
-                    <option value="" disabled>
-                      Chọn nền tảng
-                    </option>
-                    {SOCIAL_PLATFORMS.map((p) => (
-                      <option key={p.value} value={p.value} className="text-foreground">
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
+                  <SocialPlatformSelect value={platform} onChange={setPlatform} invalid={!!shown.platform} />
                 ) : null}
                 <FieldError>{shown.platform}</FieldError>
               </div>

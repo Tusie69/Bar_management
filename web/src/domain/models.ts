@@ -3,6 +3,7 @@
  * They are derived from the DDL rows, never contain raw phone numbers, and
  * map 1:1 to the REST payloads proposed in src/services/contracts.ts.
  */
+import type { AutoCounts, ManualCounts } from "./auto-counts"
 import type { BusinessDate } from "@/lib/time"
 import type {
   BookingSourceCode,
@@ -149,8 +150,8 @@ export interface VenueSettingsView {
   /** TU-38 — the operating shift, "HH:MM:SS", as `venues` stores it. */
   businessDayStartLocal: string
   businessDayCutoffLocal: string
-  /** 21/12/2026: Bàn out / Bàn hủy tự đếm (bật) hay Lễ tân tự điền (tắt). Máy chủ cũ không trả = bật. */
-  autoOutCancelCount?: boolean
+  /** 21/12/2026: từng số của cửa sổ Đếm khách tự đếm hay Lễ tân tự điền. Máy chủ cũ không trả = tự đếm hết. */
+  autoCounts?: AutoCounts
 }
 
 export interface ZoneView {
@@ -347,8 +348,6 @@ export interface ReferrerView {
   staffRole: StaffRole | null
   label: string
   isActive: boolean
-  /** Cổ đông: danh sách cố định, không sửa được. */
-  isFixed: boolean
   version: number
 }
 
@@ -818,14 +817,13 @@ export interface ReceptionGuestCountManualValues {
   arrivedBefore: number
   arrivedAfter: number
   arrivedTotal: number
-  /** 21/12/2026: chỉ gửi khi quán tắt tự đếm; không gửi thì máy chủ giữ số đang lưu. */
-  outTables?: number
-  cancelledTables?: number
+  /** 21/12/2026: chỉ những số đang tắt tự đếm; số không gửi thì máy chủ giữ số đang lưu. */
+  manual?: ManualCounts
 }
 
 /**
- * 21/12/2026: Bàn out / Bàn hủy trong cửa sổ Đếm khách và trong text xuất. `auto` theo công tắc trong Cài đặt:
- * bật thì hệ thống đếm, tắt thì là số Lễ tân tự điền (chưa điền là 0).
+ * 21/12/2026: Bàn out / Bàn hủy trong cửa sổ Đếm khách và trong text xuất. `auto` = cả hai
+ * đều tự đếm; từng số thì xem `ReceptionGuestCount.auto`.
  */
 export interface ReceptionOutCancelled {
   auto: boolean
@@ -868,6 +866,8 @@ export interface ReceptionGuestCount extends ReceptionGuestCountValues {
   live: ReceptionLiveCounts
   /** Vắng khi máy chủ chưa nâng cấp: màn không vẽ hai số này. */
   exits?: ReceptionOutCancelled
+  /** 21/12/2026: số nào tự đếm, số nào Lễ tân điền. Vắng = tự đếm hết. */
+  auto?: AutoCounts
 }
 
 export interface OperationView {

@@ -10,6 +10,7 @@
  * (FX-04): a repeated create with the same key replays the first successful result. Unsupported
  * capabilities reject 501.
  */
+import type { AutoCounts } from "@/domain/auto-counts"
 import type { BusinessDate } from "@/lib/time"
 import type {
   BookingSourceCode,
@@ -167,12 +168,12 @@ export interface UpdateReservationInput {
   referrerIds?: number[]
 }
 
-export interface StaffReferrerInput {
-  displayName: string
-  staffRole: StaffRole
-}
+/** Cổ đông chỉ có tên; nhân viên có thêm vai. */
+export type ReferrerInput =
+  | { kind: "STAFF"; displayName: string; staffRole: StaffRole }
+  | { kind: "SHAREHOLDER"; displayName: string }
 
-export interface StaffReferrerUpdate {
+export interface ReferrerUpdate {
   id: number
   version: number
   displayName?: string
@@ -592,8 +593,6 @@ export interface VenueSettingsUpdate {
    */
   businessDayStartLocal?: string
   businessDayCutoffLocal?: string
-  /** 21/12/2026: Bàn out / Bàn hủy tự đếm. Không gửi = giữ nguyên. */
-  autoOutCancelCount?: boolean
 }
 
 export interface ReservationQuery {
@@ -728,14 +727,14 @@ export interface GamApi {
    */
   updateCustomerProfile(id: number, input: CustomerProfileUpdateInput): Promise<LookupCustomer>
   /**
-   * 20/12/2026: danh mục tag phụ của nguồn đặt bàn — sáu cổ đông cố định và nhân viên của quán.
-   * `includeInactive` kèm nhân viên đã ẩn (màn quản lý).
+   * 20/12/2026: danh mục tag phụ của nguồn đặt bàn — cổ đông và nhân viên của quán đang xem.
+   * `includeInactive` kèm người đã ẩn (màn quản lý).
    */
   listReferrers(options?: { includeInactive?: boolean }): Promise<ReferrerView[]>
-  /** 20/12/2026: thêm nhân viên (quyền `booking.referrer.manage`). 409 `REFERRER_DUPLICATE` khi trùng tên + vai. */
-  createStaffReferrer(input: StaffReferrerInput): Promise<ReferrerView>
-  /** 20/12/2026: sửa tên/vai hoặc ẩn/hiện nhân viên. Cổ đông trả 409 `REFERRER_FIXED`. */
-  updateStaffReferrer(input: StaffReferrerUpdate): Promise<ReferrerView>
+  /** Thêm cổ đông hoặc nhân viên (quyền `booking.referrer.manage`). 409 `REFERRER_DUPLICATE` khi trùng. */
+  createReferrer(input: ReferrerInput): Promise<ReferrerView>
+  /** Sửa tên (nhân viên: cả vai) hoặc ẩn/hiện. Booking cũ giữ nhãn lúc đặt. */
+  updateReferrer(input: ReferrerUpdate): Promise<ReferrerView>
   /** 12/12/2026: mọi khách cổ đông (SĐT đầy đủ; server ghi nhật ký mở số). */
   listShareholders(): Promise<LookupCustomer[]>
   /** 12/12/2026: thêm cổ đông. SĐT đã có hồ sơ thì bật cờ trên hồ sơ đó. */
@@ -875,6 +874,8 @@ export interface GamApi {
   redo(undoOperationId: number): Promise<MutationResult>
   updateVenueConfig(patch: VenueConfigPatch): Promise<MutationResult & { venue: VenueConfig }>
   updateVenueSettings(input: VenueSettingsUpdate): Promise<VenueSettingsView>
+  /** 21/12/2026: bật/tắt tự đếm từng số (quyền `guest_count.auto.configure`). Số không gửi giữ nguyên. */
+  updateAutoCounts(input: Partial<AutoCounts>): Promise<VenueSettingsView>
   setZoneFlags(
     zoneId: number,
     version: number,
@@ -890,7 +891,7 @@ export const REST_ENDPOINTS = {
   duplicateCustomers: "GET /customers/duplicates",
   mergeDuplicateCustomers: "POST /customers/duplicates/merge",
   dismissDuplicateCustomers: "POST /customers/duplicates/dismiss",
-  settings: "GET, PUT /settings",
+  settings: "GET, PUT /settings; PUT /settings/auto-counts",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",
   removeAccount: "POST /accounts/:id/remove",

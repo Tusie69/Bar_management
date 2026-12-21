@@ -3,7 +3,7 @@
  *
  * - Nguồn Cổ đông: bắt buộc ≥ 1 cổ đông, được chọn nhiều người; booking tự thành ⭐ Bàn sếp.
  * - Nguồn Nhân sự: tối đa một nhân viên, nhãn "Tên - Vai".
- * - Danh sách nhân viên do Lễ tân / Admin thêm, sửa, ẩn; cổ đông cố định.
+ * - Danh sách cổ đông và nhân viên riêng từng quán, do Lễ tân / Admin thêm, sửa, ẩn (21/12/2026).
  * - Tag phụ đi tới sơ đồ bàn (claim.referrers) và text Zalo (tên cổ đông IN HOA).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -18,7 +18,7 @@ import {
   updateBooking,
 } from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
-import { ensureDefaultShareholders, listReferrers } from '../src/modules/referrers/referrer.repository.js'
+import { listReferrers } from '../src/modules/referrers/referrer.repository.js'
 import { getFloorProjection } from '../src/modules/tables/floor-projection.repository.js'
 import {
   actor,
@@ -52,10 +52,15 @@ async function addSources(): Promise<void> {
 async function seedReferrers(): Promise<void> {
   const connection = await databasePool.getConnection()
   try {
-    await ensureDefaultShareholders(connection, actor.organizationId, actor.venueId)
-    await ensureDefaultShareholders(connection, actor.organizationId, otherVenueId)
-    // Gọi lần hai không nhân đôi danh sách.
-    await ensureDefaultShareholders(connection, actor.organizationId, actor.venueId)
+    for (const venueId of [actor.venueId, otherVenueId]) {
+      for (const [index, name] of ['Mr Việt', 'Mr Bình', 'Mr Luân', 'Mr Lee Kung', 'Mr Quang', 'Mr Nam'].entries()) {
+        await connection.execute(
+          `INSERT INTO booking_referrers (organization_id, venue_id, kind, display_name, sort_order)
+           VALUES (?, ?, 'SHAREHOLDER', ?, ?)`,
+          [actor.organizationId, venueId, name, index],
+        )
+      }
+    }
   } finally {
     connection.release()
   }
@@ -77,12 +82,12 @@ mysqlDescribe('0068 booking referrers (cổ đông / nhân viên)', () => {
   })
   afterAll(clearFixture)
 
-  it('lists the six fixed shareholders of the venue, in order, and nobody from another venue', async () => {
+  it('lists the shareholders of the venue, in order, and nobody from another venue', async () => {
     const list = await listReferrers(actor)
     expect(list.map((item) => item.label)).toEqual([
       'Mr Việt', 'Mr Bình', 'Mr Luân', 'Mr Lee Kung', 'Mr Quang', 'Mr Nam',
     ])
-    expect(list.every((item) => item.kind === 'SHAREHOLDER' && item.isFixed && item.isActive)).toBe(true)
+    expect(list.every((item) => item.kind === 'SHAREHOLDER' && item.isActive)).toBe(true)
     const [rows] = await databasePool.execute<import('mysql2/promise').RowDataPacket[]>(
       'SELECT COUNT(*) AS total FROM booking_referrers WHERE venue_id = ?', [actor.venueId],
     )
@@ -131,7 +136,7 @@ mysqlDescribe('0068 booking referrers (cổ đông / nhân viên)', () => {
     )).rejects.toMatchObject({ code: 'REFERRER_NOT_FOUND' })
   })
 
-  it('manages staff over HTTP: create "Tên - Vai", refuse duplicates, hide, and keep shareholders fixed', async () => {
+  it('manages staff over HTTP: create "Tên - Vai", refuse duplicates, hide', async () => {
     const { agent, csrfToken } = await login()
     const send = (method: 'post' | 'patch', url: string, body: Record<string, unknown>) =>
       agent[method](url).set('Origin', env.webOrigin).set('X-CSRF-Token', csrfToken).send(body)
@@ -172,11 +177,45 @@ mysqlDescribe('0068 booking referrers (cổ đông / nhân viên)', () => {
       .toContainEqual(expect.objectContaining({ label: 'Bằng - Bar', isActive: false }))
     const active = await agent.get('/api/v1/referrers').set('Origin', env.webOrigin)
     expect((active.body as { referrers: { kind: string }[] }).referrers.every((item) => item.kind === 'SHAREHOLDER')).toBe(true)
+  })
 
-    const ids = await shareholderIds()
-    const fixed = await send('patch', `/api/v1/referrers/${ids.get('Mr Việt')}`, { version: 1, displayName: 'Mr X' })
-    expect(fixed.status).toBe(409)
-    expect(errorCode(fixed.body)).toBe('REFERRER_FIXED')
+  it('21/12/2026: cổ đông riêng từng quán — thêm, đổi tên, ẩn qua HTTP, không đụng quán khác và booking cũ', async () => {
+    const { agent, csrfToken } = await login()
+    const send = (method: 'post' | 'patch', url: string, body: Record<string, unknown>) =>
+      agent[method](url).set('Origin', env.webOrigin).set('X-CSRF-Token', csrfToken).send(body)
+    const labels = async (venueId: number) => (await listReferrers({ ...actor, venueId })).map((item) => item.label)
+    const otherBefore = await labels(otherVenueId)
+
+    const created = await send('post', '/api/v1/referrers', { kind: 'SHAREHOLDER', displayName: ' Mr  Tú ' })
+    expect(created.status).toBe(201)
+    expect((created.body as { referrer: unknown }).referrer).toMatchObject({
+      kind: 'SHAREHOLDER', label: 'Mr Tú', staffRole: null,
+    })
+    expect(await labels(actor.venueId)).toContain('Mr Tú')
+    const again = await send('post', '/api/v1/referrers', { kind: 'SHAREHOLDER', displayName: 'Mr Tú' })
+    expect(again.status).toBe(409)
+    expect(errorCode(again.body)).toBe('REFERRER_DUPLICATE')
+    for (const body of [
+      { kind: 'SHAREHOLDER', displayName: 'Mr A', staffRole: 'PV' },
+      { kind: 'BOSS', displayName: 'Mr A' },
+    ]) expect((await send('post', '/api/v1/referrers', body)).status).toBe(400)
+
+    const viet = (await shareholderIds()).get('Mr Việt')!
+    const booking = await createBooking(actor, { ...base, sourceCode: 'SHAREHOLDER', referrerIds: [viet] }, now)
+    const url = `/api/v1/referrers/${viet}`
+    expect((await send('patch', url, { version: 1, staffRole: 'PV' })).status).toBe(400)
+    const renamed = await send('patch', url, { version: 1, displayName: 'Mr X' })
+    expect((renamed.body as { referrer: unknown }).referrer).toMatchObject({ label: 'Mr X', staffRole: null, version: 2 })
+    expect((await getBookingById(actor, booking.id)).referrers[0]?.label).toBe('Mr Việt')
+    expect((await send('patch', url, { version: 2, isActive: false })).status).toBe(200)
+    await expect(createBooking(actor, { ...base, sourceCode: 'SHAREHOLDER', referrerIds: [viet] }, now))
+      .rejects.toMatchObject({ code: 'REFERRER_INACTIVE' })
+
+    const [foreign] = await databasePool.execute<import('mysql2/promise').RowDataPacket[]>(
+      "SELECT id FROM booking_referrers WHERE venue_id = ? AND kind = 'SHAREHOLDER' LIMIT 1", [otherVenueId],
+    )
+    expect((await send('patch', `/api/v1/referrers/${foreign[0]!.id}`, { version: 1, displayName: 'Mr Y' })).status).toBe(404)
+    expect(await labels(otherVenueId)).toEqual(otherBefore)
   })
 
   it('clears the tags when the source changes and requires a shareholder when switching to Cổ đông', async () => {

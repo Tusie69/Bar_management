@@ -9,6 +9,7 @@ import {
   IconPicker,
   MAIN_SOURCE_BUTTONS,
   SOCIAL_PLATFORMS,
+  SocialPlatformSelect,
   SourcePicker,
   formatBookingIcons,
   handleSourceChange,
@@ -74,7 +75,7 @@ describe("SourcePicker and source rules", () => {
     expect(html).toContain("disabled")
     expect(html).toContain('title="Chưa có mã nguồn WK từ API"')
     // Select should not be rendered when source is HOTLINE
-    expect(html).not.toContain("<select")
+    expect(html).not.toContain("Chọn nền tảng")
   })
 
   it("renders compact select only when source is SOCIAL and capability is on", () => {
@@ -87,12 +88,8 @@ describe("SourcePicker and source rules", () => {
         supported: true,
       }),
     )
-    expect(htmlSocial).toContain("<select")
+    expect(htmlSocial).toContain('role="combobox"')
     expect(htmlSocial).toContain("Chọn nền tảng")
-    for (const p of SOCIAL_PLATFORMS) {
-      expect(htmlSocial).toContain(`value="${p.value}"`)
-      expect(htmlSocial).toContain(p.label)
-    }
 
     const htmlHotline = renderToString(
       React.createElement(SourcePicker, {
@@ -103,7 +100,16 @@ describe("SourcePicker and source rules", () => {
         supported: true,
       }),
     )
-    expect(htmlHotline).not.toContain("<select")
+    expect(htmlHotline).not.toContain("Chọn nền tảng")
+  })
+
+  it("shows the chosen platform name in the select", () => {
+    for (const p of SOCIAL_PLATFORMS) {
+      const html = renderToString(React.createElement(SocialPlatformSelect, { value: p.value, onChange: () => {} }))
+      expect(html).toContain(`data-platform="${p.value}"`)
+      expect(html).toContain(p.label)
+      expect(html).not.toContain("Chọn nền tảng</")
+    }
   })
 
   it("has no default platform and never preselects FB", () => {
@@ -116,9 +122,8 @@ describe("SourcePicker and source rules", () => {
         supported: true,
       }),
     )
-    // FB option must not be preselected
-    expect(html).toContain('<option value="" disabled="" selected="">Chọn nền tảng</option>')
-    expect(html).not.toContain('<option value="FB" selected')
+    expect(html).toContain('data-platform=""')
+    expect(html).toContain("data-placeholder")
   })
 
   it("clears platform value when switching away from Social", () => {
@@ -169,7 +174,7 @@ describe("SourcePicker and source rules", () => {
         supported: false,
       }),
     )
-    expect(htmlHttp).not.toContain("<select")
+    expect(htmlHttp).not.toContain("Chọn nền tảng")
     expect(validateSocialPlatform("SOCIAL", "", false)).toBeNull()
   })
 
@@ -183,8 +188,7 @@ describe("SourcePicker and source rules", () => {
         supported: true,
       }),
     )
-    expect(html).toContain('value="TIKTOK"')
-    expect(html).toContain('selected=""')
+    expect(html).toContain('data-platform="TIKTOK"')
     expect(html).toContain("TikTok")
   })
 

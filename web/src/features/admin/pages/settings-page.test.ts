@@ -36,6 +36,7 @@ vi.mock("@/hooks/use-data", () => ({
   qk: { settings: ["settings"], catalog: ["catalog"] },
   useVenueSettings: () => mockState.settingsResult,
   useCatalog: () => mockState.catalogResult,
+  useUpdateAutoCounts: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
 }))
 vi.mock("@/hooks/use-action", () => ({ reportError: vi.fn() }))
 vi.mock("@/services", () => ({ api: { mode: "http", updateVenueSettings: vi.fn() } }))
@@ -46,6 +47,8 @@ vi.mock("../use-admin-session", () => ({
   }),
 }))
 
+import { AutoCountSwitches } from "@/components/auto-count-switches"
+import { allAutoCounts } from "@/domain/auto-counts"
 import AdminSettingsPage from "./settings-page"
 
 const html = (element: ReactElement = createElement(AdminSettingsPage)) => renderToString(element)
@@ -89,12 +92,22 @@ describe("biểu mẫu", () => {
     expect(output).toMatch(/>4<!-- --> mốc giờ\./)
   })
 
-  it("21/12/2026: công tắc tự đếm bàn out / bàn hủy theo giá trị đang lưu", () => {
-    expect(html()).toMatch(/aria-checked="true"[^>]*id="adm-auto-out-cancel"|id="adm-auto-out-cancel"[^>]*aria-checked="true"/)
-    mockState.settingsResult = { ...mockState.settingsResult, data: { ...VIEW, autoOutCancelCount: false } }
-    const off = html()
-    expect(off).toMatch(/aria-checked="false"/)
-    expect(off).toContain("Lễ tân tự điền hai số")
+  it("21/12/2026: mỗi số có một công tắc tự đếm riêng, theo giá trị đang lưu", () => {
+    const list = () => html(createElement(AutoCountSwitches, { canEdit: true, defaultOpen: true }))
+    expect(list().match(/role="switch"[^>]*aria-checked="true"/g)).toHaveLength(9)
+    const autoCounts = { ...allAutoCounts(), newGuests: false }
+    mockState.settingsResult = { ...mockState.settingsResult, data: { ...VIEW, autoCounts } }
+    expect(list().match(/role="switch"[^>]*aria-checked="false"/g)).toHaveLength(1)
+    expect(list()).toContain("Tự đếm Chưa từng đặt bàn (N)")
+  })
+
+  it("21/12/2026: phần tự động đếm thu gọn sẵn, dòng tiêu đề vẫn báo có mấy số tự điền", () => {
+    const autoCounts = { ...allAutoCounts(), newGuests: false }
+    mockState.settingsResult = { ...mockState.settingsResult, data: { ...VIEW, autoCounts } }
+    const output = html()
+    expect(output).toContain('aria-expanded="false"')
+    expect(output).toContain("1 số tự điền")
+    expect(output).not.toContain("Tự đếm Chưa từng đặt bàn (N)")
   })
 
   it("nói rõ giới hạn dưới thật của mốc không tới thay vì để người dùng đoán", () => {

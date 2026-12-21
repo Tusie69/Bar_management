@@ -12,6 +12,7 @@ vi.hoisted(() => {
   })
 })
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+import { allAutoCounts } from "@/domain/auto-counts"
 import { qk } from "@/hooks/use-data"
 import { GuestCountCard, GuestCountSheetPanel } from "./guest-count-card"
 import {
@@ -154,7 +155,11 @@ describe("GuestCountCard", () => {
 
   it("21/12/2026: Bàn out / Bàn hủy chỉ đọc khi tự đếm, thành ô gõ khi tắt trong Cài đặt", () => {
     const panel = (auto: boolean, editing: boolean) => {
-      const count = { ...sampleCount, exits: { auto, outTables: 71, cancelledTables: 83 } }
+      const count = {
+        ...sampleCount,
+        exits: { auto, outTables: 71, cancelledTables: 83 },
+        auto: { ...allAutoCounts(), outTables: auto, cancelledTables: auto },
+      }
       return renderToString(
         createElement(GuestCountSheetPanel, {
           count,
@@ -183,15 +188,53 @@ describe("GuestCountCard", () => {
   })
 
   it("21/12/2026: bản nháp có ô Bàn out / Bàn hủy thì gửi kèm và kiểm cùng luật", () => {
-    const draft = guestCountDraft({ ...values, exits: { auto: false, outTables: 4, cancelledTables: 0 } })
+    const draft = guestCountDraft({
+      ...values,
+      exits: { auto: false, outTables: 4, cancelledTables: 0 },
+      auto: { ...allAutoCounts(), outTables: false, cancelledTables: false },
+    })
     expect(parseGuestCountDraft({ ...draft, cancelledTables: "2" })).toEqual({
       arrivedBefore: 2,
       arrivedAfter: 0,
       arrivedTotal: 2,
-      outTables: 4,
-      cancelledTables: 2,
+      manual: { outTables: 4, cancelledTables: 2 },
     })
     expect(parseGuestCountDraft({ ...draft, outTables: "" })).toBeNull()
+  })
+
+  it("21/12/2026: tắt từng số thì chỉ số đó thành ô gõ, các số còn lại trong nhóm vẫn chỉ đọc", () => {
+    const count = {
+      ...sampleCount,
+      exits: { auto: true, outTables: 0, cancelledTables: 0 },
+      auto: { ...allAutoCounts(), bookedGuests: false, reservedTables: false },
+    }
+    const draft = guestCountDraft(count)
+    expect(draft).toEqual({ arrivedBefore: "2", arrivedAfter: "0", bookedGuests: "6", reservedTables: "4" })
+    const panel = (editing: boolean) =>
+      renderToString(
+        createElement(GuestCountSheetPanel, {
+          count,
+          editing,
+          canEdit: true,
+          draft: editing ? draft : null,
+          valid: true,
+          remoteChanged: false,
+          pending: false,
+          onStartEdit: () => undefined,
+          onDraftChange: () => undefined,
+          onReload: () => undefined,
+          onCancel: () => undefined,
+          onSave: () => undefined,
+        }),
+      )
+    expect(panel(false)).toContain("Khách đặt · tự đếm và tự điền")
+    expect(panel(false).match(/>tự điền</g)).toHaveLength(2)
+    const editing = panel(true)
+    expect(editing.match(/<input/g)).toHaveLength(4)
+    expect(editing).toContain('aria-label="Tổng khách đặt"')
+    expect(editing).toContain('aria-label="Bàn đã đặt, chưa tới"')
+    expect(editing).not.toContain('data-testid="guest-count-booked-bookedGuests"')
+    expect(editing).toContain('data-testid="guest-count-booked-bookedTables"')
   })
 
   it("Tổng đã tới luôn tự cộng = Trước 21:30 + Sau 21:30 (12/12/2026)", () => {

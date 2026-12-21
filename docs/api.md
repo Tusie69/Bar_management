@@ -275,8 +275,9 @@ ADMIN grants are resolved on every request. For `READ_ONLY`, the backend returns
 
 | Method | Path        | Access                             | Request / response                                                  |
 | ------ | ----------- | ---------------------------------- | ------------------------------------------------------------------- |
-| GET    | `/settings` | Authenticated session              | `{quickTimes:string[],upcomingMinutes:number,noShowMinutes:number,businessDayStartLocal:string,businessDayCutoffLocal:string,autoOutCancelCount:boolean}` |
+| GET    | `/settings` | Authenticated session              | `{quickTimes:string[],upcomingMinutes:number,noShowMinutes:number,businessDayStartLocal:string,businessDayCutoffLocal:string,autoOutCancelCount:boolean,autoCounts:{…}}` |
 | PUT    | `/settings` | Session + CSRF + `venue.configure` | Full body and response use the same camelCase shape                 |
+| PUT    | `/settings/auto-counts` | Session + CSRF + `guest_count.auto.configure` | One or more `{<count>:boolean}`; response is the full settings |
 
 Both endpoints derive organization and venue exclusively from the authenticated actor. There is no venue selector in the URL or body. `GET` is read-only, sends `Cache-Control: no-store`, never initializes missing rows and uses `['21:00','21:30','22:00','22:30']` only as the fallback when the venue has no valid `quick_times` row. The existing `GET /venues/:id/settings` compatibility endpoint and its snake_case wrapper remain unchanged.
 
@@ -284,7 +285,15 @@ Both endpoints derive organization and venue exclusively from the authenticated 
 
 The update locks the venue and writes `venue_settings.quick_times`, `venues.upcoming_warning_minutes`, `venues.no_show_warning_minutes`, `venues.business_day_start_local`, `venues.business_day_cutoff_local`, the venue version/change sequence and a redacted `VENUE_SETTINGS_UPDATED` audit in one transaction. `late_warning_minutes` is not modified. Failure of any write rolls everything back. Other venues are unaffected. Each committed update bumps `change_seq`; current floor polling and the settings query's 15-second polling refetch server-derived state without introducing another realtime channel. The booking forms show the database quick times as shortcuts and never replace the time already entered by the user. The pickers offer the slots the API accepts, which is the 5-minute step described under Transport; they do not offer a 30-minute-only list.
 
-**`autoOutCancelCount` (21/12/2026).** `true` (also when the venue has no `auto_out_cancel_count` row): Bàn out and Bàn hủy are counted by the system. `false`: the receptionist types them in the guest-count sheet (`outTables` / `cancelledTables` on `PUT /reception/guest-counts`, optional, ignored while counting is automatic; 0 until typed). `GET /reception/guest-counts` returns the effective pair as `exits:{auto,outTables,cancelledTables}`, and the Zalo text prints the same two numbers. Omitting the field on `PUT /settings` keeps the stored value.
+**`autoCounts` (21/12/2026, migration `0071_auto_count_switches.sql`).** One switch per number of the guest-count sheet: `bookedTables`, `bookedGuests`, `returningGuests`, `newGuests`, `walkInTables`, `reservedTables` (the "Đã đặt" cell, `live.bookedTables`), `inUseTables`, `outTables`, `cancelledTables`. `true` (also when nothing is stored): counted by the system. `false`: the receptionist types it, 0 until typed. `PUT /settings/auto-counts` changes only the keys it is sent; anything else is 400 `INVALID_AUTO_COUNTS`. OWNER, ADMIN and RECEPTIONIST hold `guest_count.auto.configure`; the rest of `/settings` stays `venue.configure`.
+
+Typed numbers travel as `manual:{<count>:number}` on `PUT /reception/guest-counts`: optional, a missing key keeps the stored number, and a key that is counted automatically is ignored. `GET /reception/guest-counts` returns the effective numbers in their usual places plus `auto`, the switch map. The Zalo text prints the same numbers, and its `Tổng bàn/ Tổng khách` line is re-added from them (walk-in guests have no cell, so they are always counted).
+
+`autoOutCancelCount` stays for web builds opened before this change: it reads `outTables && cancelledTables`, and sending it on `PUT /settings` sets both. Top-level `outTables` / `cancelledTables` on the guest-count `PUT` are accepted for the same reason.
+
+### Shareholders and staff (`/referrers`)
+
+`GET /referrers` lists the shareholders and staff of the caller's venue (`?all=1` includes hidden ones). `POST /referrers` adds one: `{kind:"SHAREHOLDER",displayName}` or `{kind:"STAFF",displayName,staffRole}`; `PATCH /referrers/:id` renames, changes a staff role or hides with `isActive:false`. Both need `booking.referrer.manage`. Since 21/12/2026 shareholders are editable per venue; existing venues keep the six names seeded by migration 0068 until they edit them, and newly provisioned venues start with none. Bookings keep the label they were saved with.
 
 ### The operating shift (TU-38)
 

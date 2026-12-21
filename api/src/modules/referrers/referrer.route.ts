@@ -4,14 +4,15 @@ import { requireAuthentication, requireCsrfProtection, requirePermission } from 
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
 import { parseReferrerName, parseStaffRole } from './referrer-model.js'
-import { createStaffReferrer, listReferrers, updateStaffReferrer, type UpdateReferrerInput } from './referrer.repository.js'
+import { createReferrer, listReferrers, updateReferrer, type UpdateReferrerInput } from './referrer.repository.js'
 
 /**
  * `/api/v1/referrers` — danh mục tag phụ của nguồn đặt bàn (migration 0068).
  *
  * - Đọc: ai xem được booking (`customer.view_masked`) thì đọc được danh sách để hiện và chọn tag.
  *   `?all=1` kèm người đã ẩn, cho màn quản lý.
- * - Ghi: chỉ nhân viên (`STAFF`); cổ đông là danh sách cố định. Quyền `booking.referrer.manage`
+ * - Ghi: cổ đông (`SHAREHOLDER`, chỉ có tên) và nhân viên (`STAFF`, tên + vai; mặc định khi không gửi `kind`)
+ *   của quán đang đăng nhập. Quyền `booking.referrer.manage`
  *   (Chủ quán, Admin, Lễ tân).
  */
 export const referrerRouter: Router = Router()
@@ -36,13 +37,20 @@ referrerRouter.post(
   requirePermission('booking.referrer.manage'),
   async (request, response) => {
     const body = objectBody(request.body)
-    if (body.kind !== undefined && body.kind !== 'STAFF') {
-      throw new AppError(400, 'REFERRER_FIXED', 'Chỉ thêm được nhân viên; danh sách cổ đông là cố định.')
+    const kind = body.kind ?? 'STAFF'
+    if (kind !== 'STAFF' && kind !== 'SHAREHOLDER') {
+      throw new AppError(400, 'INVALID_REFERRER_KIND', 'Chỉ thêm được cổ đông hoặc nhân viên.')
     }
-    const referrer = await createStaffReferrer(requireAuthenticatedActor(request), {
-      displayName: parseReferrerName(body.displayName),
-      staffRole: parseStaffRole(body.staffRole),
-    })
+    if (kind === 'SHAREHOLDER' && body.staffRole !== undefined && body.staffRole !== null) {
+      throw new AppError(400, 'INVALID_STAFF_ROLE', 'Cổ đông không có vai nhân viên.')
+    }
+    const displayName = parseReferrerName(body.displayName)
+    const referrer = await createReferrer(
+      requireAuthenticatedActor(request),
+      kind === 'STAFF'
+        ? { kind, displayName, staffRole: parseStaffRole(body.staffRole) }
+        : { kind, displayName, staffRole: null },
+    )
     response.status(201).json({ referrer })
   },
 )
@@ -54,11 +62,11 @@ referrerRouter.patch(
   requirePermission('booking.referrer.manage'),
   async (request, response) => {
     const id = Number(request.params.id)
-    if (!Number.isSafeInteger(id) || id <= 0) throw new AppError(400, 'INVALID_REFERRER_ID', 'Mã nhân viên không hợp lệ.')
+    if (!Number.isSafeInteger(id) || id <= 0) throw new AppError(400, 'INVALID_REFERRER_ID', 'Mã người giới thiệu không hợp lệ.')
     const body = objectBody(request.body)
     const expectedVersion = Number(body.version)
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion <= 0) {
-      throw new AppError(400, 'INVALID_VERSION', 'Thiếu phiên bản của nhân viên.')
+      throw new AppError(400, 'INVALID_VERSION', 'Thiếu phiên bản của người giới thiệu.')
     }
     if (body.isActive !== undefined && typeof body.isActive !== 'boolean') {
       throw new AppError(400, 'INVALID_ACTIVE', 'Trạng thái hiện/ẩn phải là boolean.')
@@ -69,6 +77,6 @@ referrerRouter.patch(
       ...(body.staffRole === undefined ? {} : { staffRole: parseStaffRole(body.staffRole) }),
       ...(body.isActive === undefined ? {} : { isActive: body.isActive }),
     }
-    response.json({ referrer: await updateStaffReferrer(requireAuthenticatedActor(request), id, input) })
+    response.json({ referrer: await updateReferrer(requireAuthenticatedActor(request), id, input) })
   },
 )

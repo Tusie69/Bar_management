@@ -106,7 +106,7 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     title: "Nhân viên & cổ đông",
     permission: "customer.view_masked",
     status: "integrated",
-    note: "Danh sách nhân viên của quán (tag phụ nguồn Nhân sự) và sáu cổ đông cố định (tag phụ nguồn Cổ đông).",
+    note: "Danh sách cổ đông và nhân viên riêng của từng quán, dùng làm tag phụ của nguồn đặt bàn.",
   },
   {
     path: "settings",

@@ -17,6 +17,7 @@ import {
   resetFixture,
   tableId,
 } from './support/integration-fixture.js'
+import { AUTO_COUNT_KEYS } from '../src/modules/venues/auto-counts.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' ? describe : describe.skip
 const origin = 'http://localhost:5173'
@@ -30,6 +31,8 @@ const defaults = {
   // 21/12/2026: chưa cấu hình = tự đếm Bàn out / Bàn hủy.
   autoOutCancelCount: true,
 }
+
+const allAuto = Object.fromEntries(AUTO_COUNT_KEYS.map((key) => [key, true]))
 
 mysqlDescribe('venue settings API and dynamic configuration', () => {
   beforeAll(initializeFixture)
@@ -120,7 +123,7 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
     const response = await agent.get('/api/v1/settings')
     expect(response.status).toBe(200)
     expect(response.headers['cache-control']).toBe('no-store')
-    expect(response.body).toEqual(defaults)
+    expect(response.body).toEqual({ ...defaults, autoCounts: allAuto })
 
     const [afterVenue] = await databasePool.execute<RowDataPacket[]>(
       'SELECT version, change_seq, updated_at FROM venues WHERE id = ?',
@@ -151,7 +154,7 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
     expect(superAdmin.status).toBe(200)
     expect(superAdmin.body).toEqual({
       quickTimes: ['19:00', '23:45', '01:00'], upcomingMinutes: 20, noShowMinutes: 50,
-      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00', autoOutCancelCount: true,
+      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00', autoOutCancelCount: true, autoCounts: allAuto,
     })
 
     await resetFixture()
@@ -193,7 +196,7 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
     expect((await agent.get('/api/v1/settings')).body).toEqual({
       quickTimes: ['20:15', '21:45', '00:15'], upcomingMinutes: 18, noShowMinutes: 42,
       // TU-38: a save that omits the shift keeps the stored pair rather than blanking it.
-      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00', autoOutCancelCount: true,
+      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00', autoOutCancelCount: true, autoCounts: allAuto,
     })
     const [home] = await databasePool.execute<RowDataPacket[]>(
       `SELECT version, change_seq, upcoming_warning_minutes, late_warning_minutes, no_show_warning_minutes
@@ -226,7 +229,7 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
       },
     )).rejects.toMatchObject({ code: 'ER_NO_REFERENCED_ROW_2' })
     const { agent } = await login()
-    expect((await agent.get('/api/v1/settings')).body).toEqual(defaults)
+    expect((await agent.get('/api/v1/settings')).body).toEqual({ ...defaults, autoCounts: allAuto })
     const [audits] = await databasePool.execute<RowDataPacket[]>(
       "SELECT * FROM operation_log WHERE action = 'VENUE_SETTINGS_UPDATED'",
     )
@@ -299,6 +302,22 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
     const { agent } = await login('integration_reception')
     expect((await agent.get('/api/v1/settings')).body).toMatchObject({ autoOutCancelCount: false })
     expect((await putSettings('integration_owner', defaults)).body).toMatchObject({ autoOutCancelCount: true })
+  })
+
+  it('21/12/2026: Lễ tân bật/tắt từng số tự đếm, không đụng được cấu hình khác của quán', async () => {
+    const { agent, csrfToken } = await login('integration_reception')
+    const put = (url: string, body: object) =>
+      agent.put(url).set('Origin', origin).set('X-CSRF-Token', csrfToken).send(body)
+    const off = await put('/api/v1/settings/auto-counts', { newGuests: false })
+    expect(off.status).toBe(200)
+    expect(off.body).toMatchObject({ autoCounts: { newGuests: false, bookedTables: true }, autoOutCancelCount: true })
+    // Chỉ đổi số được gửi: công tắc tắt trước đó giữ nguyên.
+    expect((await put('/api/v1/settings/auto-counts', { inUseTables: false })).body)
+      .toMatchObject({ autoCounts: { newGuests: false, inUseTables: false } })
+    for (const body of [{}, { newGuests: 'false' }, { arrivedBefore: false }]) {
+      expect((await put('/api/v1/settings/auto-counts', body)).status).toBe(400)
+    }
+    expect((await put('/api/v1/settings', defaults)).status).toBe(403)
   })
 
   /* ---------------- TU-38: the operating shift is configuration, not a constant ---------------- */

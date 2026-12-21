@@ -4,7 +4,6 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import {
-  DEFAULT_SHAREHOLDERS,
   referrerLabel,
   SHAREHOLDER_SOURCE_CODE,
   STAFF_SOURCE_CODE,
@@ -21,8 +20,6 @@ export interface ReferrerView {
   /** Nhãn in trên booking: "Mr Việt" hoặc "Bằng - PV". */
   label: string
   isActive: boolean
-  /** Cổ đông là danh sách cố định: không thêm, sửa, ẩn được qua API. */
-  isFixed: boolean
   version: number
 }
 
@@ -43,7 +40,6 @@ function toView(row: ReferrerRow): ReferrerView {
     staffRole: row.staff_role,
     label: referrerLabel(row.kind, row.display_name, row.staff_role),
     isActive: Number(row.is_active) !== 0,
-    isFixed: row.kind === 'SHAREHOLDER',
     version: Number(row.version),
   }
 }
@@ -70,7 +66,7 @@ async function findReferrerForUpdate(connection: PoolConnection, actor: Authenti
     [actor.organizationId, actor.venueId, id],
   )
   const row = rows[0]
-  if (!row) throw new AppError(404, 'REFERRER_NOT_FOUND', 'Không tìm thấy nhân viên.')
+  if (!row) throw new AppError(404, 'REFERRER_NOT_FOUND', 'Không tìm thấy người này trong danh sách.')
   return row
 }
 
@@ -109,27 +105,41 @@ async function logReferrerChange(
   )
 }
 
-export async function createStaffReferrer(
+function duplicateError(kind: ReferrerKind): AppError {
+  return new AppError(
+    409,
+    'REFERRER_DUPLICATE',
+    kind === 'STAFF' ? 'Quán đã có nhân viên trùng tên và vai này.' : 'Quán đã có cổ đông trùng tên này.',
+  )
+}
+
+export type CreateReferrerInput =
+  | { kind: 'STAFF'; displayName: string; staffRole: StaffRole }
+  | { kind: 'SHAREHOLDER'; displayName: string; staffRole: null }
+
+/** Thêm cổ đông hoặc nhân viên vào danh sách của quán đang đăng nhập. */
+export async function createReferrer(
   actor: AuthenticatedActor,
-  input: { displayName: string; staffRole: StaffRole },
+  input: CreateReferrerInput,
 ): Promise<ReferrerView> {
   const connection = await databasePool.getConnection()
   try {
     await connection.beginTransaction()
     const [orderRows] = await connection.execute<(RowDataPacket & { next_order: number })[]>(
       `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM booking_referrers
-       WHERE organization_id = ? AND venue_id = ? AND kind = 'STAFF'`,
-      [actor.organizationId, actor.venueId],
+       WHERE organization_id = ? AND venue_id = ? AND kind = ?`,
+      [actor.organizationId, actor.venueId, input.kind],
     )
     let insertId: number
     try {
       const [result] = await connection.execute<ResultSetHeader>(
         `INSERT INTO booking_referrers
           (organization_id, venue_id, kind, display_name, staff_role, sort_order, created_by_user_id)
-         VALUES (?, ?, 'STAFF', ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
           actor.organizationId,
           actor.venueId,
+          input.kind,
           input.displayName,
           input.staffRole,
           Number(orderRows[0]?.next_order ?? 0),
@@ -138,9 +148,7 @@ export async function createStaffReferrer(
       )
       insertId = result.insertId
     } catch (error) {
-      if (duplicate(error)) {
-        throw new AppError(409, 'REFERRER_DUPLICATE', 'Quán đã có nhân viên trùng tên và vai này.')
-      }
+      if (duplicate(error)) throw duplicateError(input.kind)
       throw error
     }
     await logReferrerChange(connection, actor, 'BOOKING_REFERRER_CREATED', insertId, null, 1, {
@@ -164,7 +172,7 @@ export interface UpdateReferrerInput {
   isActive?: boolean
 }
 
-export async function updateStaffReferrer(
+export async function updateReferrer(
   actor: AuthenticatedActor,
   id: number,
   input: UpdateReferrerInput,
@@ -173,15 +181,15 @@ export async function updateStaffReferrer(
   try {
     await connection.beginTransaction()
     const current = await findReferrerForUpdate(connection, actor, id)
-    if (current.kind !== 'STAFF') {
-      throw new AppError(409, 'REFERRER_FIXED', 'Danh sách cổ đông là cố định, không sửa được.')
+    if (current.kind === 'SHAREHOLDER' && input.staffRole !== undefined) {
+      throw new AppError(400, 'INVALID_STAFF_ROLE', 'Cổ đông không có vai nhân viên.')
     }
     if (Number(current.version) !== input.expectedVersion) {
-      throw new AppError(409, 'VERSION_CONFLICT', 'Nhân viên vừa được người khác sửa. Vui lòng tải lại.')
+      throw new AppError(409, 'VERSION_CONFLICT', 'Người này vừa được máy khác sửa. Vui lòng tải lại.')
     }
     const next = {
       displayName: input.displayName ?? current.display_name,
-      staffRole: input.staffRole ?? (current.staff_role as StaffRole),
+      staffRole: input.staffRole ?? current.staff_role,
       isActive: input.isActive ?? Number(current.is_active) !== 0,
     }
     const before = {
@@ -200,9 +208,7 @@ export async function updateStaffReferrer(
         [next.displayName, next.staffRole, next.isActive, actor.organizationId, actor.venueId, id, input.expectedVersion],
       )
     } catch (error) {
-      if (duplicate(error)) {
-        throw new AppError(409, 'REFERRER_DUPLICATE', 'Quán đã có nhân viên trùng tên và vai này.')
-      }
+      if (duplicate(error)) throw duplicateError(current.kind)
       throw error
     }
     await logReferrerChange(connection, actor, 'BOOKING_REFERRER_UPDATED', id, input.expectedVersion, input.expectedVersion + 1, {
@@ -249,7 +255,7 @@ async function storedBookingReferrers(
  * - Nhân sự: không bắt buộc, tối đa một nhân viên.
  * - Nguồn khác: luôn rỗng (đổi nguồn là gỡ tag phụ cũ).
  *
- * Người đã ẩn (nhân viên nghỉ) vẫn giữ được trên booking đang có họ, nhưng không chọn mới được.
+ * Người đã ẩn (nhân viên nghỉ, cổ đông rút) vẫn giữ được trên booking đang có họ, nhưng không chọn mới được.
  */
 export async function resolveBookingReferrers(
   connection: PoolConnection,
@@ -299,7 +305,7 @@ export async function resolveBookingReferrers(
       )
     }
     if (Number(row.is_active) === 0 && !storedIds.has(id)) {
-      throw new AppError(400, 'REFERRER_INACTIVE', 'Nhân viên này đã ẩn khỏi danh sách.')
+      throw new AppError(400, 'REFERRER_INACTIVE', `${kind === 'SHAREHOLDER' ? 'Cổ đông' : 'Nhân viên'} này đã ẩn khỏi danh sách.`)
     }
     // Giữ nguyên nhãn cũ của người đã có trên booking: nhãn là sự thật lúc đặt.
     const kept = stored.find((item) => item.id === id)
@@ -354,25 +360,4 @@ export async function readReferrersForReservations(
     result.set(key, list)
   }
   return result
-}
-
-/** Dựng quán mới: sáu cổ đông cố định, chỉ khi quán chưa có cổ đông nào. */
-export async function ensureDefaultShareholders(
-  connection: PoolConnection,
-  organizationId: number,
-  venueId: number,
-): Promise<void> {
-  const [rows] = await connection.execute<(RowDataPacket & { total: number })[]>(
-    `SELECT COUNT(*) AS total FROM booking_referrers
-     WHERE organization_id = ? AND venue_id = ? AND kind = 'SHAREHOLDER'`,
-    [organizationId, venueId],
-  )
-  if (Number(rows[0]?.total ?? 0) > 0) return
-  for (const [index, name] of DEFAULT_SHAREHOLDERS.entries()) {
-    await connection.execute(
-      `INSERT INTO booking_referrers (organization_id, venue_id, kind, display_name, sort_order)
-       VALUES (?, ?, 'SHAREHOLDER', ?, ?)`,
-      [organizationId, venueId, name, index],
-    )
-  }
 }

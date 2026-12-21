@@ -116,7 +116,7 @@ describe("quyền truy cập", () => {
 describe("từ khoá rỗng", () => {
   it("hiện hướng dẫn và không bao giờ gửi một query rỗng tới server", () => {
     const html = render()
-    expect(html).toContain("Nhập từ khoá hoặc chọn ngày để tra cứu")
+    expect(html).toContain("Nhập tên, SĐT hoặc chọn ngày")
     // Yêu cầu 11/12: có ô lọc theo ngày khách tới/đặt.
     expect(html).toContain("Lọc khách theo ngày tới hoặc đặt bàn")
     // Hook vẫn được gọi (nó là hook), nhưng luôn với query rỗng — và chính hook
@@ -134,10 +134,13 @@ describe("từ khoá rỗng", () => {
     expect(went).toEqual([])
   })
 
-  it("nhắc rằng số hiện đầy đủ và mỗi lần tra cứu đều được ghi nhật ký", () => {
-    const html = render()
-    expect(html).toContain("Hiện số điện thoại đầy đủ")
-    expect(html).toContain("ghi vào nhật ký")
+  it("21/12/2026: không còn dòng cảnh báo SĐT đầy đủ; ô SĐT và ô ngày cùng một dòng", () => {
+    const html = render("tung")
+    expect(html).not.toContain("Hiện số điện thoại đầy đủ")
+    expect(html).not.toContain("nhật ký")
+    const row = html.slice(html.indexOf("grid grid-cols-2"))
+    expect(row.indexOf("Tra cứu khách theo số điện thoại")).toBeGreaterThan(0)
+    expect(row.indexOf("Lọc khách theo ngày tới hoặc đặt bàn")).toBeGreaterThan(0)
   })
 })
 
@@ -155,7 +158,7 @@ describe("21/12/2026 — ô số điện thoại riêng", () => {
     mockState.list = { ...mockState.list, data: page1 }
     for (const phone of ["09", "0901234", "1234567890", "abc"]) {
       const html = render("tung", phone)
-      expect(html, phone).toContain("Nhập 3 số cuối hoặc đủ 10 số bắt đầu bằng 0 để tra")
+      expect(html, phone).toContain("Nhập 3 số cuối hoặc đủ 10 số.")
       expect(html, phone).not.toContain("Anh Tùng")
       expect(mockState.lookupCalls.at(-1)!.enabled, phone).toBe(false)
     }

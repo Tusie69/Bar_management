@@ -730,9 +730,9 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
           options?.includeInactive ? "/referrers?all=1" : "/referrers",
         )
       ).referrers,
-    createStaffReferrer: async (input) =>
+    createReferrer: async (input) =>
       (await client.post<{ referrer: ReferrerView }>("/referrers", input)).referrer,
-    updateStaffReferrer: async ({ id, ...input }) =>
+    updateReferrer: async ({ id, ...input }) =>
       (await client.patch<{ referrer: ReferrerView }>(`/referrers/${id}`, input)).referrer,
     listShareholders: async () =>
       (await client.get<{ items: LookupCustomer[] }>("/le-tan/co-dong", { reviver: revive })).items,
@@ -816,6 +816,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       invalidateCatalog()
       return settings
     },
+    updateAutoCounts: (input) => put<VenueSettingsView>("/settings/auto-counts", input),
     setZoneFlags: rejectUnsupported("cấu hình khu"),
   }
 }

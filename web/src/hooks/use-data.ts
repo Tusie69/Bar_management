@@ -14,11 +14,11 @@ import type {
   ReceptionGuestCountManualValues,
   ReportQuery,
   SessionNo,
-  StaffRole,
   TableTurnQuery,
   TableTurnsParams,
 } from "@/domain/models"
-import type { StaffReferrerUpdate } from "@/services/contracts"
+import type { AutoCounts } from "@/domain/auto-counts"
+import type { ReferrerInput, ReferrerUpdate } from "@/services/contracts"
 import { businessDateOf, FALLBACK_BUSINESS_SHIFT, shiftHour, type BusinessDate, type BusinessShift } from "@/lib/time"
 import { api, clock } from "@/services"
 import { useSession } from "@/state/session"
@@ -102,6 +102,19 @@ export function useVenueSettings() {
     queryFn: () => api.getVenueSettings(),
     refetchInterval: 15_000,
     refetchIntervalInBackground: true,
+  })
+}
+
+/** 21/12/2026: bật/tắt tự đếm từng số. Cửa sổ Đếm khách và text xuất đổi theo ngay. */
+export function useUpdateAutoCounts() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Partial<AutoCounts>) => api.updateAutoCounts(input),
+    onSuccess: (settings) => {
+      client.setQueryData(qk.settings, settings)
+      void client.invalidateQueries({ queryKey: ["guest-count"] })
+      void client.invalidateQueries({ queryKey: ["booking-export"] })
+    },
   })
 }
 
@@ -337,8 +350,8 @@ export function useRemoveShareholder() {
 }
 
 /**
- * 20/12/2026: danh mục tag phụ của nguồn đặt bàn — sáu cổ đông cố định và nhân viên của quán. Ít đổi, nên giữ
- * 5 phút; thêm/sửa nhân viên làm mới ngay.
+ * 20/12/2026: danh mục tag phụ của nguồn đặt bàn — cổ đông và nhân viên của quán đang xem. Ít đổi, nên giữ
+ * 5 phút; thêm/sửa làm mới ngay.
  */
 export function useReferrers(options: { includeInactive?: boolean; enabled?: boolean } = {}) {
   const includeInactive = options.includeInactive ?? false
@@ -350,15 +363,18 @@ export function useReferrers(options: { includeInactive?: boolean; enabled?: boo
   })
 }
 
-export function useSaveStaffReferrer() {
+export type SaveReferrerInput = ({ action: "create" } & ReferrerInput) | ({ action: "update" } & ReferrerUpdate)
+
+export function useSaveReferrer() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (
-      input: { kind: "create"; displayName: string; staffRole: StaffRole } | ({ kind: "update" } & StaffReferrerUpdate),
-    ) => {
-      if (input.kind === "create") return api.createStaffReferrer({ displayName: input.displayName, staffRole: input.staffRole })
-      const { kind: _kind, ...update } = input
-      return api.updateStaffReferrer(update)
+    mutationFn: (input: SaveReferrerInput) => {
+      if (input.action === "create") {
+        const { action: _action, ...created } = input
+        return api.createReferrer(created)
+      }
+      const { action: _action, ...update } = input
+      return api.updateReferrer(update)
     },
     onSuccess: () => void client.invalidateQueries({ queryKey: ["referrers"] }),
   })

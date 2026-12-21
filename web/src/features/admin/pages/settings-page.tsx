@@ -20,8 +20,8 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { AutoCountSwitches } from "@/components/auto-count-switches"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
 import type { VenueSettingsView } from "@/domain/models"
 import { reportError } from "@/hooks/use-action"
 import { qk, useCatalog, useVenueSettings } from "@/hooks/use-data"
@@ -67,7 +67,8 @@ export default function AdminSettingsPage() {
   // `key` buộc biểu mẫu dựng lại khi máy chủ trả giá trị khác: hook này tự làm
   // mới mỗi 15 giây, và một bản nháp dựng trên số liệu cũ là một bản nháp sẽ
   // ghi đè thay đổi của người khác.
-  return <SettingsForm key={JSON.stringify(settings.data)} view={settings.data} />
+  // Công tắc tự đếm lưu riêng, nên gạt nó không được làm mất ô đang gõ dở.
+  return <SettingsForm key={JSON.stringify({ ...settings.data, autoCounts: undefined })} view={settings.data} />
 }
 
 function SettingsForm({ view }: { view: VenueSettingsView }) {
@@ -107,7 +108,7 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
   }
 
   return (
-    <div className="grid min-w-0 max-w-3xl gap-4">
+    <div className="grid max-w-3xl min-w-0 gap-4">
       {!canWrite ? (
         <p
           data-adm-reveal
@@ -221,35 +222,17 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
       </Group>
 
       <Group
-        title="Đếm bàn out và bàn hủy"
-        description="Hai số này hiện trong cửa sổ Đếm khách của Lễ tân và trong text xuất Zalo."
+        title="Tự động đếm"
+        description="Tắt số nào thì Lễ tân tự điền số đó trong cửa sổ Đếm khách. Gạt là lưu ngay."
       >
-        <div className="flex items-start justify-between gap-4">
-          <div className="grid gap-1">
-            <Label htmlFor="adm-auto-out-cancel" className="adm-label">
-              Tự đếm bàn out và bàn hủy
-            </Label>
-            <p id="adm-auto-out-cancel-hint" className="adm-caption">
-              {values.autoOutCancelCount
-                ? "Đang bật: mỗi lần nhả bàn cộng 1 bàn out, mỗi lần hủy booking cộng 1 bàn hủy."
-                : "Đang tắt: Lễ tân tự điền hai số trong cửa sổ Đếm khách. Chưa điền thì text in 0."}
-            </p>
-          </div>
-          <Switch
-            id="adm-auto-out-cancel"
-            checked={values.autoOutCancelCount}
-            disabled={!canWrite || pending}
-            onCheckedChange={(next) => set("autoOutCancelCount", next)}
-            aria-describedby="adm-auto-out-cancel-hint"
-          />
-        </div>
+        <AutoCountSwitches canEdit={can("guest_count.auto.configure") && !readOnly} />
       </Group>
 
       <Group title="Chưa cấu hình được ở đây" description={null} icon={Info} muted>
         <ul className="adm-body grid gap-2 text-[var(--adm-text-muted)]">
           <li>
-            <b className="text-[var(--adm-text)]">Danh mục nguồn đặt bàn</b> — máy chủ chỉ cho đọc
-            (<code className="adm-caption">GET /bookings/sources</code>), chưa có endpoint thêm hoặc sửa.
+            <b className="text-[var(--adm-text)]">Danh mục nguồn đặt bàn</b> — máy chủ chỉ cho đọc (
+            <code className="adm-caption">GET /bookings/sources</code>), chưa có endpoint thêm hoặc sửa.
           </li>
           <li>
             <b className="text-[var(--adm-text)]">Mẫu text Zalo</b> — đang nằm trong mã nguồn phần xuất text, chưa phải

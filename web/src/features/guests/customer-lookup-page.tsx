@@ -21,9 +21,8 @@
  * Yêu cầu 21/12/2026: ô số điện thoại riêng dưới ô tên, dùng cùng lúc: khách phải khớp cả tên lẫn số. Số đang gõ dở
  * (chưa đủ 3 số cuối hoặc 10 số) thì chưa tra.
  *
- * SĐT hiện ở đây là SỐ ĐẦY ĐỦ. Đó là điểm của NA-52, nhưng nó cũng là lý do
- * màn có một dòng nhắc ngay dưới ô tìm kiếm: người dùng cần biết rằng mỗi lần
- * tra cứu đều được ghi lại.
+ * SĐT hiện ở đây là SỐ ĐẦY ĐỦ và mỗi lần tra cứu đều được máy chủ ghi nhật ký. Yêu cầu 21/12/2026: bỏ dòng nhắc
+ * việc đó trên màn, ô SĐT và ô ngày nằm cùng một dòng, chữ hướng dẫn rút gọn.
  */
 import {
   ArrowLeft,
@@ -189,58 +188,72 @@ function LookupContent({ initialQuery, initialPhone }: { initialQuery: string; i
                 </Button>
               ) : null}
             </div>
-            <div className="relative">
-              <Phone
-                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle"
-                aria-hidden
-              />
-              <Input
-                type="tel"
-                inputMode="tel"
-                value={typedPhone}
-                onChange={(event) => setTypedPhone(event.target.value)}
-                placeholder="Số điện thoại: 3 số cuối hoặc 10 số"
-                className="tnum h-11 pr-10 pl-9"
-                aria-label="Tra cứu khách theo số điện thoại"
-                aria-describedby={phoneIncomplete ? "lookup-phone-hint" : undefined}
-                autoComplete="off"
-              />
-              {typedPhone ? (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="absolute top-1/2 right-1 -translate-y-1/2"
-                  aria-label="Xoá số điện thoại"
-                  onClick={() => setTypedPhone("")}
-                >
-                  <X />
-                </Button>
-              ) : null}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="relative min-w-0">
+                <Phone
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle"
+                  aria-hidden
+                />
+                <Input
+                  type="tel"
+                  inputMode="tel"
+                  value={typedPhone}
+                  onChange={(event) => setTypedPhone(event.target.value)}
+                  placeholder="SĐT"
+                  className="tnum h-11 pr-9 pl-9"
+                  aria-label="Tra cứu khách theo số điện thoại"
+                  aria-describedby={phoneIncomplete ? "lookup-phone-hint" : undefined}
+                  autoComplete="off"
+                />
+                {typedPhone ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="absolute top-1/2 right-1 -translate-y-1/2"
+                    aria-label="Xoá số điện thoại"
+                    onClick={() => setTypedPhone("")}
+                  >
+                    <X />
+                  </Button>
+                ) : null}
+              </div>
+              <div className="relative min-w-0">
+                <Input
+                  type="date"
+                  value={date ?? ""}
+                  onChange={(event) => setDate(event.target.value ? (event.target.value as BusinessDate) : null)}
+                  // Nút xoá nằm đúng chỗ biểu tượng lịch của trình duyệt, nên bấm vào ô là mở lịch.
+                  onClick={(event) => {
+                    try {
+                      event.currentTarget.showPicker()
+                    } catch {
+                      // Trình duyệt không hỗ trợ: vẫn gõ ngày được.
+                    }
+                  }}
+                  className={cn(
+                    "h-11 w-full min-w-0 px-2.5",
+                    date && "pr-9 [&::-webkit-calendar-picker-indicator]:hidden",
+                  )}
+                  aria-label="Lọc khách theo ngày tới hoặc đặt bàn"
+                />
+                {date ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="absolute top-1/2 right-1 -translate-y-1/2"
+                    aria-label="Bỏ lọc ngày"
+                    onClick={() => setDate(null)}
+                  >
+                    <X />
+                  </Button>
+                ) : null}
+              </div>
             </div>
             {phoneIncomplete ? (
               <p id="lookup-phone-hint" role="status" className="text-xs font-medium text-muted-foreground">
-                Nhập 3 số cuối hoặc đủ 10 số bắt đầu bằng 0 để tra.
+                Nhập 3 số cuối hoặc đủ 10 số.
               </p>
             ) : null}
-            <div className="flex items-center gap-2">
-              <CalendarClock className="size-4 shrink-0 text-subtle" aria-hidden />
-              <Input
-                type="date"
-                value={date ?? ""}
-                onChange={(event) => setDate(event.target.value ? (event.target.value as BusinessDate) : null)}
-                className="h-10 flex-1"
-                aria-label="Lọc khách theo ngày tới hoặc đặt bàn"
-              />
-              {date ? (
-                <Button variant="ghost" size="icon-sm" aria-label="Bỏ lọc ngày" onClick={() => setDate(null)}>
-                  <X />
-                </Button>
-              ) : null}
-            </div>
-            <p className="flex items-start gap-1.5 text-xs text-subtle">
-              <ShieldAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-              <span>Hiện số điện thoại đầy đủ. Mỗi lần tra cứu đều được ghi vào nhật ký.</span>
-            </p>
           </div>
 
           <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto">
@@ -312,21 +325,9 @@ function ResultList({
   selected: number | null
   onPick: (id: number) => void
 }) {
-  if (phoneIncomplete) {
-    return (
-      <EmptyState icon={<Phone />} title="Số điện thoại chưa đủ">
-        Nhập 3 số cuối hoặc đủ 10 số, hoặc xoá ô số để chỉ tra theo tên.
-      </EmptyState>
-    )
-  }
-  if (!active) {
-    return (
-      <EmptyState icon={<Search />} title="Nhập từ khoá hoặc chọn ngày để tra cứu">
-        Tên không cần dấu. Số điện thoại nhập 3 số cuối hoặc cả 10 số. Điền cả hai ô để tìm đúng khách khớp cả tên và số.
-        Chọn ngày để xem khách đã tới hoặc đặt bàn trong ngày đó.
-      </EmptyState>
-    )
-  }
+  // Câu nhắc đã hiện ngay dưới ô số, không lặp lại ở đây.
+  if (phoneIncomplete) return null
+  if (!active) return <EmptyState icon={<Search />} title="Nhập tên, SĐT hoặc chọn ngày" />
   // Từ khoá đã gõ nhưng chưa tới lượt gọi: giữ danh sách cũ, chỉ hiện khung chờ
   // khi thật sự chưa có gì.
   if (list.isLoading || (typed !== query && list.isFetching && items.length === 0)) {
@@ -348,13 +349,7 @@ function ResultList({
   if (items.length === 0) {
     return (
       <EmptyState icon={<Users />} title="Không tìm thấy khách">
-        {query.trim() !== "" && hasPhone
-          ? "Không có khách nào khớp cả tên và số. Thử xoá bớt một ô."
-          : query.trim() !== ""
-            ? "Thử viết tên không dấu, hoặc tra bằng số điện thoại."
-            : hasPhone
-              ? "Không có khách nào khớp số điện thoại này."
-              : "Không có khách nào tới hoặc đặt bàn trong ngày này."}
+        {query.trim() !== "" && hasPhone ? "Thử xoá bớt một ô." : null}
       </EmptyState>
     )
   }

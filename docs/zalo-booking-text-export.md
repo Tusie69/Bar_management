@@ -17,8 +17,8 @@ gọi Clipboard API và chỉ báo thành công sau khi trình duyệt hoàn t�
 - `BC (Bàn Chờ +n)` đếm entry `WAITING`, `CONTACTING`, `OFFERED` của đúng venue/ngày nghiệp vụ từ TU-03.
 - TU-51: `Bàn Out` và `Bàn Huỷ` là **ô trống** cho Lễ tân tự điền. Formatter không in số nào ở hai mục đó, kể cả 0,
   và query không còn đọc bàn `OUT_OF_SERVICE`.
-- 17/12/2026: `Bàn Out` và `Bàn Huỷ` tự đếm. 21/12/2026: Cài đặt có công tắc `autoOutCancelCount`; tắt thì hai mục này in
-  số Lễ tân điền trong cửa sổ Đếm khách (chưa điền in 0). Mục này thay cho dòng TU-51 ở trên.
+- 17/12/2026: `Bàn Out` và `Bàn Huỷ` tự đếm. 21/12/2026: Cài đặt có công tắc riêng cho từng số (`autoCounts`); số nào tắt
+  thì text in số Lễ tân điền trong cửa sổ Đếm khách (chưa điền in 0). Mục này thay cho dòng TU-51 ở trên.
 - Booking active là `BOOKED` hoặc `CHECKED_IN`. Tổng booking/khách đặt loại booking hủy và no-show.
 - Feedback 04/12/2026 (a Hưng): `Tổng khách đã đến` cũng thành **ô trống**. Formatter không cộng `party_size` của booking
   `CHECKED_IN` nữa vì Lễ tân tự đếm khách trong quán; ba ô tự điền hiện tại là hai mốc 21:30 và ô này.

@@ -667,35 +667,30 @@ describe("MockGamApi", () => {
 
   it("21/12/2026: tắt tự đếm thì Bàn Out / Bàn Huỷ là số Lễ tân điền, bật lại thì về số tự đếm", async () => {
     const receptionist = DEMO_USERS.find((u) => u.role === "RECEPTIONIST")!
-    const owner = DEMO_USERS.find((u) => u.role === "OWNER")!
     const auto = (await api.getReceptionGuestCount(bd)).exits!
     expect(auto.auto).toBe(true)
 
-    api.setSession(owner)
-    const { quickTimes, upcomingMinutes, noShowMinutes } = await api.getVenueSettings()
-    const base = { quickTimes, upcomingMinutes, noShowMinutes }
-    expect((await api.updateVenueSettings({ ...base, autoOutCancelCount: false })).autoOutCancelCount).toBe(false)
-    // Lưu cấu hình khác mà không gửi công tắc thì giữ nguyên.
-    expect((await api.updateVenueSettings(base)).autoOutCancelCount).toBe(false)
-
+    // Lễ tân tự gạt được công tắc, không cần Chủ quán.
     api.setSession(receptionist)
+    const off = await api.updateAutoCounts({ outTables: false, cancelledTables: false })
+    expect(off.autoCounts).toMatchObject({ outTables: false, cancelledTables: false, newGuests: true })
     let count = await api.getReceptionGuestCount(bd)
     expect(count.exits).toEqual({ auto: false, outTables: 0, cancelledTables: 0 })
     const arrived = { businessDate: bd, arrivedBefore: 1, arrivedAfter: 0, arrivedTotal: 1 }
     count = await api.updateReceptionGuestCount({
       ...arrived,
       version: count.version,
-      outTables: 7,
-      cancelledTables: 3,
+      // Tổng khách đặt đang tự đếm: số gửi kèm bị bỏ qua.
+      manual: { outTables: 7, cancelledTables: 3, bookedGuests: 999 },
     })
+    expect(count.bookedGuests).not.toBe(999)
     expect(count.exits).toEqual({ auto: false, outTables: 7, cancelledTables: 3 })
     // Nút + − ngoài sơ đồ không gửi hai số này: phải còn nguyên.
     count = await api.updateReceptionGuestCount({ ...arrived, version: count.version })
     expect(count.exits).toEqual({ auto: false, outTables: 7, cancelledTables: 3 })
     expect(await api.exportDailyBookingText(bd)).toContain("Bàn Out: 7\n\nBàn Huỷ: 3")
 
-    api.setSession(owner)
-    await api.updateVenueSettings({ ...base, autoOutCancelCount: true })
+    await api.updateAutoCounts({ outTables: true, cancelledTables: true })
     expect((await api.getReceptionGuestCount(bd)).exits).toEqual(auto)
   })
 

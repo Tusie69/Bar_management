@@ -20,9 +20,6 @@ export const STAFF_ROLES: ReadonlyArray<{ value: StaffRole; tag: string; label: 
   { value: "QL", tag: "QL", label: "Quản lý" },
 ]
 
-/** Sáu cổ đông cố định của mỗi quán (cùng thứ tự với máy chủ). */
-export const DEFAULT_SHAREHOLDERS: readonly string[] = ["Mr Việt", "Mr Bình", "Mr Luân", "Mr Lee Kung", "Mr Quang", "Mr Nam"]
-
 export const MAX_REFERRER_NAME_LENGTH = 60
 
 export function referrerLabel(kind: ReferrerKind, displayName: string, staffRole: StaffRole | null): string {

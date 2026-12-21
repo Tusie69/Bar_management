@@ -164,15 +164,21 @@ import type {
   VisitPayStatus,
 } from "../payment/contracts"
 import { MAX_SESSION_NO, SESSION_NUMBERS } from "@/domain/models"
-import type { BookingReferrer, ReferrerView } from "@/domain/models"
+import type { BookingReferrer, ReferrerView, StaffRole } from "@/domain/models"
 import {
-  DEFAULT_SHAREHOLDERS,
   MAX_REFERRER_NAME_LENGTH,
   referrerKindOf,
   referrerLabel,
   STAFF_ROLES,
 } from "@/domain/referrers"
-import type { StaffReferrerInput, StaffReferrerUpdate } from "../contracts"
+import {
+  allAutoCounts,
+  AUTO_COUNT_KEYS,
+  type AutoCountKey,
+  type AutoCounts,
+  type ManualCounts,
+} from "@/domain/auto-counts"
+import type { ReferrerInput, ReferrerUpdate } from "../contracts"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const ACTIVE_ENTRY = ["WAITING", "CONTACTING", "OFFERED", "HOLD_ACTIVE"] as const
@@ -240,7 +246,7 @@ interface MockSyncedState {
   armed: boolean
   guestCounts: Map<BusinessDate, ReceptionGuestCount>
   quickTimes: string[]
-  autoOutCancelCount: boolean
+  autoCounts: AutoCounts
   callLog: {
     callId: number
     targetKey: string
@@ -308,7 +314,7 @@ export class MockGamApi implements GamApi, DemoControls {
   private guestCounts = new Map<BusinessDate, ReceptionGuestCount>()
   private quickTimes = ["21:00", "21:30", "22:00", "22:30"]
   /** 21/12/2026: công tắc tự đếm Bàn out / Bàn hủy trong Cài đặt. */
-  private autoOutCancelCount = true
+  private autoCounts: AutoCounts = allAutoCounts()
   /** 20/12/2026: danh mục tag phụ (như bảng `booking_referrers` của máy chủ). */
   private referrers: ReferrerView[] = defaultMockReferrers()
   /** In-memory stand-in for booking_call_logs, so the history panel has data. */
@@ -452,23 +458,31 @@ export class MockGamApi implements GamApi, DemoControls {
           version: 0,
           updatedAt: null,
         }
-    // Số tự đếm luôn tính lại lúc đọc, không lưu cùng số Lễ tân nhập.
+    // Số tự đếm luôn tính lại lúc đọc; số nào tắt tự đếm thì lấy số Lễ tân điền (chưa điền là 0).
+    const { manual, ...rest } = base as typeof base & { manual?: ManualCounts }
+    const auto = this.autoCounts
+    const pick = (key: AutoCountKey, counted: number) => (auto[key] ? counted : (manual?.[key] ?? 0))
+    const booking = this.bookingCounts(businessDate)
+    const live = this.liveTableCounts(businessDate)
+    const totals = this.shiftTotals(businessDate)
     return {
-      ...base,
-      ...this.bookingCounts(businessDate),
-      live: this.liveTableCounts(businessDate),
-      exits: this.outCancelled(businessDate),
+      ...rest,
+      bookedTables: pick("bookedTables", booking.bookedTables),
+      bookedGuests: pick("bookedGuests", booking.bookedGuests),
+      returningGuests: pick("returningGuests", booking.returningGuests),
+      newGuests: pick("newGuests", booking.newGuests),
+      live: {
+        walkInTables: pick("walkInTables", live.walkInTables),
+        bookedTables: pick("reservedTables", live.bookedTables),
+        inUseTables: pick("inUseTables", live.inUseTables),
+      },
+      exits: {
+        auto: auto.outTables && auto.cancelledTables,
+        outTables: pick("outTables", totals.outTables),
+        cancelledTables: pick("cancelledTables", totals.cancelledTables),
+      },
+      auto: { ...auto },
     }
-  }
-
-  /** 21/12/2026: bản mock của `readExits` — tự đếm, hoặc số Lễ tân điền khi tắt trong Cài đặt. */
-  private outCancelled(bd: BusinessDate): NonNullable<ReceptionGuestCount["exits"]> {
-    if (this.autoOutCancelCount) {
-      const { outTables, cancelledTables } = this.shiftTotals(bd)
-      return { auto: true, outTables, cancelledTables }
-    }
-    const typed = this.guestCounts.get(bd)
-    return { auto: false, outTables: typed?.outTables ?? 0, cancelledTables: typed?.cancelledTables ?? 0 }
   }
 
   /**
@@ -538,10 +552,11 @@ export class MockGamApi implements GamApi, DemoControls {
         updatedAt: this.now,
         live: this.liveTableCounts(input.businessDate),
       }
-      const typed = this.guestCounts.get(input.businessDate)
-      const manual = !this.autoOutCancelCount
-      saved.outTables = (manual ? input.outTables : undefined) ?? typed?.outTables ?? 0
-      saved.cancelledTables = (manual ? input.cancelledTables : undefined) ?? typed?.cancelledTables ?? 0
+      saved.manual = { ...this.guestCounts.get(input.businessDate)?.manual }
+      for (const key of AUTO_COUNT_KEYS) {
+        const typed = input.manual?.[key]
+        if (!this.autoCounts[key] && typed !== undefined) saved.manual[key] = typed
+      }
       this.guestCounts.set(input.businessDate, structuredClone(saved))
       this.seq += 1
       this.venue.changeSeq = this.seq
@@ -616,7 +631,7 @@ export class MockGamApi implements GamApi, DemoControls {
       armed: this.armed,
       guestCounts: this.guestCounts,
       quickTimes: this.quickTimes,
-      autoOutCancelCount: this.autoOutCancelCount,
+      autoCounts: this.autoCounts,
       callLog: this.callLog,
       paymentMeta: this.paymentMeta,
       paymentPaidLog: this.paymentPaidLog,
@@ -639,7 +654,7 @@ export class MockGamApi implements GamApi, DemoControls {
     this.armed = state.armed
     this.guestCounts = state.guestCounts
     this.quickTimes = state.quickTimes
-    this.autoOutCancelCount = state.autoOutCancelCount ?? true
+    this.autoCounts = { ...allAutoCounts(), ...state.autoCounts }
     this.callLog = state.callLog
     this.paymentMeta = state.paymentMeta
     this.paymentPaidLog = state.paymentPaidLog
@@ -1432,7 +1447,7 @@ export class MockGamApi implements GamApi, DemoControls {
       noShowMinutes: this.venue.noShowWarningMinutes,
       businessDayStartLocal: this.venue.businessDayStartLocal,
       businessDayCutoffLocal: this.venue.businessDayCutoffLocal,
-      autoOutCancelCount: this.autoOutCancelCount,
+      autoCounts: { ...this.autoCounts },
     }
   }
 
@@ -1635,9 +1650,11 @@ export class MockGamApi implements GamApi, DemoControls {
       guestCount,
       liveCounts,
       shiftTotals: {
-        ...this.shiftTotals(bd),
-        outTables: this.outCancelled(bd).outTables,
-        cancelledTables: this.outCancelled(bd).cancelledTables,
+        // Tổng cộng lại từ các ô của cửa sổ; số khách Walk-in không có ô riêng nên luôn tự đếm.
+        tables: guestCount.bookedTables + liveCounts.walkInTables,
+        guests: guestCount.bookedGuests + this.shiftTotals(bd).walkInGuests,
+        outTables: guestCount.exits?.outTables ?? 0,
+        cancelledTables: guestCount.exits?.cancelledTables ?? 0,
       },
     })
   }
@@ -1648,18 +1665,13 @@ export class MockGamApi implements GamApi, DemoControls {
    * bằng Nhả bàn (khách rời, không qua thanh toán bill — Nhả bàn tay bị chặn khi đã thanh toán).
    */
   private shiftTotals(bd: BusinessDate) {
-    const booked = [...this.db.reservations.values()].filter(
-      (row) => row.businessDate === bd && (row.status === "BOOKED" || row.status === "CHECKED_IN"),
-    )
     const bookedVisitIds = new Set(
       [...this.db.reservations.values()].map((row) => row.visitId).filter((id): id is number => id !== null),
     )
     const visits = [...this.db.visits.values()].filter((visit) => visit.businessDate === bd)
     const walkIns = visits.filter((visit) => !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR")
     return {
-      tables: booked.length + walkIns.length,
-      guests:
-        booked.reduce((sum, row) => sum + row.partySize, 0) + walkIns.reduce((sum, visit) => sum + visit.guestCount, 0),
+      walkInGuests: walkIns.reduce((sum, visit) => sum + visit.guestCount, 0),
       cancelledTables: [...this.db.reservations.values()].filter(
         (row) => row.businessDate === bd && row.status === "CANCELLED",
       ).length,
@@ -1825,54 +1837,69 @@ export class MockGamApi implements GamApi, DemoControls {
       .map((item) => ({ ...item }))
   }
 
-  async createStaffReferrer(input: StaffReferrerInput): Promise<ReferrerView> {
+  private assertReferrerFree(kind: ReferrerView["kind"], displayName: string, staffRole: StaffRole | null, exceptId = 0) {
+    const taken = this.referrers.some(
+      (item) =>
+        item.id !== exceptId &&
+        item.kind === kind &&
+        item.displayName === displayName &&
+        item.staffRole === staffRole,
+    )
+    if (!taken) return
+    throw new ApiError(
+      409,
+      "REFERRER_DUPLICATE",
+      kind === "STAFF" ? "Quán đã có nhân viên trùng tên và vai này." : "Quán đã có cổ đông trùng tên này.",
+    )
+  }
+
+  async createReferrer(input: ReferrerInput): Promise<ReferrerView> {
     return this.runSerializedMutation("m", () => {
       this.require("booking.referrer.manage")
       const displayName = mockReferrerName(input.displayName)
-      if (!STAFF_ROLES.some((role) => role.value === input.staffRole)) {
+      const staffRole = input.kind === "STAFF" ? input.staffRole : null
+      if (staffRole !== null && !STAFF_ROLES.some((role) => role.value === staffRole)) {
         throw new ApiError(400, "INVALID_STAFF_ROLE", "Vai nhân viên không hợp lệ.")
       }
-      if (this.referrers.some((item) => item.kind === "STAFF" && item.displayName === displayName && item.staffRole === input.staffRole)) {
-        throw new ApiError(409, "REFERRER_DUPLICATE", "Quán đã có nhân viên trùng tên và vai này.")
-      }
+      this.assertReferrerFree(input.kind, displayName, staffRole)
       const created: ReferrerView = {
         id: Math.max(0, ...this.referrers.map((item) => item.id)) + 1,
-        kind: "STAFF",
+        kind: input.kind,
         displayName,
-        staffRole: input.staffRole,
-        label: referrerLabel("STAFF", displayName, input.staffRole),
+        staffRole,
+        label: referrerLabel(input.kind, displayName, staffRole),
         isActive: true,
-        isFixed: false,
         version: 1,
       }
-      this.referrers = [...this.referrers, created]
+      // Cổ đông đứng trước nhân viên, như thứ tự máy chủ trả.
+      const all = [...this.referrers, created]
+      this.referrers = [
+        ...all.filter((item) => item.kind === "SHAREHOLDER"),
+        ...all.filter((item) => item.kind === "STAFF"),
+      ]
       return { ...created }
     })
   }
 
-  async updateStaffReferrer(input: StaffReferrerUpdate): Promise<ReferrerView> {
+  async updateReferrer(input: ReferrerUpdate): Promise<ReferrerView> {
     return this.runSerializedMutation("m", () => {
       this.require("booking.referrer.manage")
       const current = this.referrers.find((item) => item.id === input.id)
-      if (!current) throw new ApiError(404, "REFERRER_NOT_FOUND", "Không tìm thấy nhân viên.")
-      if (current.kind !== "STAFF") throw new ApiError(409, "REFERRER_FIXED", "Danh sách cổ đông là cố định, không sửa được.")
+      if (!current) throw new ApiError(404, "REFERRER_NOT_FOUND", "Không tìm thấy người này trong danh sách.")
+      if (current.kind === "SHAREHOLDER" && input.staffRole !== undefined) {
+        throw new ApiError(400, "INVALID_STAFF_ROLE", "Cổ đông không có vai nhân viên.")
+      }
       if (current.version !== input.version) {
-        throw new ApiError(409, "VERSION_CONFLICT", "Nhân viên vừa được người khác sửa. Vui lòng tải lại.")
+        throw new ApiError(409, "VERSION_CONFLICT", "Người này vừa được máy khác sửa. Vui lòng tải lại.")
       }
       const displayName = input.displayName === undefined ? current.displayName : mockReferrerName(input.displayName)
       const staffRole = input.staffRole ?? current.staffRole
-      if (
-        this.referrers.some(
-          (item) => item.id !== current.id && item.kind === "STAFF" && item.displayName === displayName && item.staffRole === staffRole,
-        )
-      ) {
-        throw new ApiError(409, "REFERRER_DUPLICATE", "Quán đã có nhân viên trùng tên và vai này.")
-      }
+      this.assertReferrerFree(current.kind, displayName, staffRole, current.id)
       const next: ReferrerView = {
         ...current,
         displayName,
         staffRole,
-        label: referrerLabel("STAFF", displayName, staffRole),
+        label: referrerLabel(current.kind, displayName, staffRole),
         isActive: input.isActive ?? current.isActive,
         version: current.version + 1,
       }
@@ -1906,7 +1933,7 @@ export class MockGamApi implements GamApi, DemoControls {
         throw new ApiError(400, "REFERRER_NOT_FOUND", kind === "SHAREHOLDER" ? "Cổ đông không hợp lệ." : "Nhân viên không hợp lệ.")
       }
       const kept = stored.find((item) => item.id === id)
-      if (!row.isActive && !kept) throw new ApiError(400, "REFERRER_INACTIVE", "Nhân viên này đã ẩn khỏi danh sách.")
+      if (!row.isActive && !kept) throw new ApiError(400, "REFERRER_INACTIVE", `${kind === "SHAREHOLDER" ? "Cổ đông" : "Nhân viên"} này đã ẩn khỏi danh sách.`)
       return { id, kind, label: kept?.label ?? row.label }
     })
   }
@@ -3381,6 +3408,11 @@ export class MockGamApi implements GamApi, DemoControls {
         ? allAllocations.some((a) => a.businessDate === allocs[0].businessDate && ownerKey(a) !== ownerKey(allocs[0]))
         : owners.size > 1
       const tables = allocs.map((a) => a.tableId)
+      if (input.expectedTableIds) {
+        const expected = new Set(input.expectedTableIds)
+        if (expected.size !== tables.length || tables.some((id) => !expected.has(id)))
+          throw new ApiError(409, "GROUP_STATE_CHANGED", "Nhóm ghép vừa được thay đổi, hãy tải lại sơ đồ.")
+      }
       if (!input.keepTableIds.length) throw new ApiError(400, "TABLES_REQUIRED", apiErrorMessage("TABLES_REQUIRED", ""))
       if (input.keepTableIds.some((t) => !tables.includes(t))) this.fail("Bàn giữ lại không thuộc nhóm.")
       // SPL-02 (PO 07/11/2026): a Split must release at least one table.
@@ -3408,11 +3440,6 @@ export class MockGamApi implements GamApi, DemoControls {
           kept.layoutTableIds = [...input.keepTableIds]
           kept.layoutDay = layoutDay
         }
-      if (input.expectedTableIds) {
-        const expected = new Set(input.expectedTableIds)
-        if (expected.size !== tables.length || tables.some((id) => !expected.has(id)))
-          throw new ApiError(409, "GROUP_STATE_CHANGED", "Nhóm ghép vừa được thay đổi, hãy tải lại sơ đồ.")
-      }
         keep.forEach((a) =>
           this.newAllocation(tx, {
             tableId: a.tableId,
@@ -4229,7 +4256,6 @@ export class MockGamApi implements GamApi, DemoControls {
       }
 
       this.quickTimes = [...input.quickTimes]
-      this.autoOutCancelCount = input.autoOutCancelCount ?? this.autoOutCancelCount
       this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, (tx) => {
         const row = tx.edit("venue", this.venue.id)
         row.upcomingWarningMinutes = input.upcomingMinutes
@@ -4238,6 +4264,14 @@ export class MockGamApi implements GamApi, DemoControls {
         row.businessDayCutoffLocal = cutoffLocal
         return { entityId: row.id, summary: "Cập nhật cấu hình quán" }
       })
+      return this.readVenueSettings()
+    })
+  }
+
+  async updateAutoCounts(input: Partial<AutoCounts>) {
+    return this.runSerializedMutation("m", () => {
+      this.require("guest_count.auto.configure")
+      this.autoCounts = { ...this.autoCounts, ...input }
       return this.readVenueSettings()
     })
   }
@@ -4384,7 +4418,7 @@ export class MockGamApi implements GamApi, DemoControls {
       this.history = this.createCustomerHistory()
       this.guestCounts.clear()
       this.quickTimes = ["21:00", "21:30", "22:00", "22:30"]
-      this.autoOutCancelCount = true
+      this.autoCounts = allAutoCounts()
       this.referrers = defaultMockReferrers()
       this.initPaymentBills()
       this.paymentPaidLog = []
@@ -5758,21 +5792,21 @@ export class MockGamApi implements GamApi, DemoControls {
   }
 }
 
-/** 20/12/2026: sáu cổ đông cố định + hai nhân viên mẫu, như dữ liệu demo của máy chủ. */
+/** 20/12/2026: sáu cổ đông + hai nhân viên mẫu, như dữ liệu demo của máy chủ. */
 function defaultMockReferrers(): ReferrerView[] {
-  const shareholders = DEFAULT_SHAREHOLDERS.map((name, index): ReferrerView => ({
+  const names = ["Mr Việt", "Mr Bình", "Mr Luân", "Mr Lee Kung", "Mr Quang", "Mr Nam"]
+  const shareholders = names.map((name, index): ReferrerView => ({
     id: index + 1,
     kind: "SHAREHOLDER",
     displayName: name,
     staffRole: null,
     label: name,
     isActive: true,
-    isFixed: true,
     version: 1,
   }))
   const staff: ReferrerView[] = [
-    { id: 7, kind: "STAFF", displayName: "Bằng", staffRole: "PV", label: "Bằng - PV", isActive: true, isFixed: false, version: 1 },
-    { id: 8, kind: "STAFF", displayName: "Đức", staffRole: "LT", label: "Đức - LT", isActive: true, isFixed: false, version: 1 },
+    { id: 7, kind: "STAFF", displayName: "Bằng", staffRole: "PV", label: "Bằng - PV", isActive: true, version: 1 },
+    { id: 8, kind: "STAFF", displayName: "Đức", staffRole: "LT", label: "Đức - LT", isActive: true, version: 1 },
   ]
   return [...shareholders, ...staff]
 }
@@ -5780,7 +5814,7 @@ function defaultMockReferrers(): ReferrerView[] {
 function mockReferrerName(value: string): string {
   const name = value.replace(/\s+/g, " ").trim()
   if (!name || name.length > MAX_REFERRER_NAME_LENGTH) {
-    throw new ApiError(400, "INVALID_REFERRER_NAME", `Tên nhân viên phải có từ 1 đến ${MAX_REFERRER_NAME_LENGTH} ký tự.`)
+    throw new ApiError(400, "INVALID_REFERRER_NAME", `Tên phải có từ 1 đến ${MAX_REFERRER_NAME_LENGTH} ký tự.`)
   }
   return name
 }
