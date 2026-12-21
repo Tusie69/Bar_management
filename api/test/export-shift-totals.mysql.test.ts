@@ -12,7 +12,10 @@ import {
   checkInBooking, closeBooking, createAndAssignBooking, createBooking, createWalkIn,
 } from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
-import { getShiftTotals } from '../src/modules/reception/guest-count.repository.js'
+import {
+  getReceptionGuestCount, getShiftTotals, updateReceptionGuestCount,
+} from '../src/modules/reception/guest-count.repository.js'
+import { updateVenueSettings } from '../src/modules/venues/venue-settings.repository.js'
 import { closeVisit } from '../src/modules/visits/visit.repository.js'
 import { actor, businessDate, clearFixture, initializeFixture, resetFixture, tableId } from './support/integration-fixture.js'
 
@@ -91,5 +94,41 @@ mysqlDescribe('Xuất text 17/12/2026: Tổng bàn/Tổng khách, Bàn hủy, B�
     const text = formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
     expect(text).toContain('_____\nBàn Out: 1\n\nBàn Huỷ: 1')
     expect(text).toContain('Tổng bàn/ Tổng khách: 2/7')
+  })
+
+  it('21/12/2026: tắt tự đếm thì cửa sổ và text lấy số Lễ tân điền; bật lại thì về số tự đếm', async () => {
+    const cancelled = await createBooking(actor, {
+      guestName: 'Khach huy', partySize: 2, expectedAt: `${businessDate}T22:00:00+07:00`, businessDate,
+      sourceCode: 'HOTLINE',
+    }, now)
+    await closeBooking(actor, cancelled.id, cancelled.version, 'CANCELLED')
+    const setAuto = (autoOutCancelCount: boolean) => updateVenueSettings(actor, {
+      quickTimes: ['21:00'], upcomingMinutes: 10, noShowMinutes: 30, autoOutCancelCount,
+    })
+    const exits = async () => (await getReceptionGuestCount(actor, businessDate)).exits
+    const text = async () => formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
+
+    expect(await exits()).toEqual({ auto: true, outTables: 0, cancelledTables: 1 })
+    // Đang tự đếm thì số gửi lên bị bỏ qua, không lưu ngầm để hiện ra lúc tắt.
+    await updateReceptionGuestCount(actor, {
+      businessDate, expectedVersion: 0, arrivedBefore: 1, arrivedAfter: 0, outTables: 50, cancelledTables: 60,
+    })
+    expect(await exits()).toEqual({ auto: true, outTables: 0, cancelledTables: 1 })
+
+    await setAuto(false)
+    // Chưa điền là 0.
+    expect(await exits()).toEqual({ auto: false, outTables: 0, cancelledTables: 0 })
+    const saved = await updateReceptionGuestCount(actor, {
+      businessDate, expectedVersion: 1, arrivedBefore: 1, arrivedAfter: 0, outTables: 7, cancelledTables: 3,
+    })
+    expect(saved.guestCount.exits).toEqual({ auto: false, outTables: 7, cancelledTables: 3 })
+    // Nút + − ngoài sơ đồ chỉ gửi số khách: hai số đã điền phải còn nguyên.
+    await updateReceptionGuestCount(actor, { businessDate, expectedVersion: 2, arrivedBefore: 2, arrivedAfter: 0 })
+    expect(await exits()).toEqual({ auto: false, outTables: 7, cancelledTables: 3 })
+    expect(await text()).toContain('_____\nBàn Out: 7\n\nBàn Huỷ: 3')
+
+    await setAuto(true)
+    expect(await exits()).toEqual({ auto: true, outTables: 0, cancelledTables: 1 })
+    expect(await text()).toContain('_____\nBàn Out: 0\n\nBàn Huỷ: 1')
   })
 })

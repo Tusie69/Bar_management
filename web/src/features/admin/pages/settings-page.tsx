@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
 import type { VenueSettingsView } from "@/domain/models"
 import { reportError } from "@/hooks/use-action"
 import { qk, useCatalog, useVenueSettings } from "@/hooks/use-data"
@@ -97,6 +98,8 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
         await queryClient.invalidateQueries({ queryKey: qk.settings })
         await queryClient.invalidateQueries({ queryKey: qk.catalog })
         await queryClient.invalidateQueries({ queryKey: ["floor"] })
+        await queryClient.invalidateQueries({ queryKey: ["guest-count"] })
+        await queryClient.invalidateQueries({ queryKey: ["booking-export"] })
         toast.success("Đã lưu cấu hình vận hành.")
       })
       .catch(reportError)
@@ -213,6 +216,31 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
                 : `Phải lớn hơn mốc đến muộn (${lateWarningMinutes} phút), tối đa ${NO_SHOW_MINUTES_MAX}.`
             }
             issue={issues.noShowMinutes}
+          />
+        </div>
+      </Group>
+
+      <Group
+        title="Đếm bàn out và bàn hủy"
+        description="Hai số này hiện trong cửa sổ Đếm khách của Lễ tân và trong text xuất Zalo."
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="grid gap-1">
+            <Label htmlFor="adm-auto-out-cancel" className="adm-label">
+              Tự đếm bàn out và bàn hủy
+            </Label>
+            <p id="adm-auto-out-cancel-hint" className="adm-caption">
+              {values.autoOutCancelCount
+                ? "Đang bật: mỗi lần nhả bàn cộng 1 bàn out, mỗi lần hủy booking cộng 1 bàn hủy."
+                : "Đang tắt: Lễ tân tự điền hai số trong cửa sổ Đếm khách. Chưa điền thì text in 0."}
+            </p>
+          </div>
+          <Switch
+            id="adm-auto-out-cancel"
+            checked={values.autoOutCancelCount}
+            disabled={!canWrite || pending}
+            onCheckedChange={(next) => set("autoOutCancelCount", next)}
+            aria-describedby="adm-auto-out-cancel-hint"
           />
         </div>
       </Group>

@@ -10,6 +10,7 @@
 import { foldVietnamese, NOTE_PHONE_ERROR, noteHasPhoneNumber, normalizePhone } from "@/lib/text"
 import { MockCustomerHistory } from "./customer-history"
 import { addDays, atBusinessTime, businessDateOf, fmtTime, fromVenueLocal, MS, type BusinessDate } from "@/lib/time"
+import { isPhoneLookupReady } from "@/domain/phone-shape"
 import { roleCan, PERMISSION_LABEL, type Permission } from "@/domain/access"
 import {
   BOOKING_FIRST_SLOT,
@@ -239,6 +240,7 @@ interface MockSyncedState {
   armed: boolean
   guestCounts: Map<BusinessDate, ReceptionGuestCount>
   quickTimes: string[]
+  autoOutCancelCount: boolean
   callLog: {
     callId: number
     targetKey: string
@@ -305,6 +307,8 @@ export class MockGamApi implements GamApi, DemoControls {
   private armed = false
   private guestCounts = new Map<BusinessDate, ReceptionGuestCount>()
   private quickTimes = ["21:00", "21:30", "22:00", "22:30"]
+  /** 21/12/2026: công tắc tự đếm Bàn out / Bàn hủy trong Cài đặt. */
+  private autoOutCancelCount = true
   /** 20/12/2026: danh mục tag phụ (như bảng `booking_referrers` của máy chủ). */
   private referrers: ReferrerView[] = defaultMockReferrers()
   /** In-memory stand-in for booking_call_logs, so the history panel has data. */
@@ -449,7 +453,22 @@ export class MockGamApi implements GamApi, DemoControls {
           updatedAt: null,
         }
     // Số tự đếm luôn tính lại lúc đọc, không lưu cùng số Lễ tân nhập.
-    return { ...base, ...this.bookingCounts(businessDate), live: this.liveTableCounts(businessDate) }
+    return {
+      ...base,
+      ...this.bookingCounts(businessDate),
+      live: this.liveTableCounts(businessDate),
+      exits: this.outCancelled(businessDate),
+    }
+  }
+
+  /** 21/12/2026: bản mock của `readExits` — tự đếm, hoặc số Lễ tân điền khi tắt trong Cài đặt. */
+  private outCancelled(bd: BusinessDate): NonNullable<ReceptionGuestCount["exits"]> {
+    if (this.autoOutCancelCount) {
+      const { outTables, cancelledTables } = this.shiftTotals(bd)
+      return { auto: true, outTables, cancelledTables }
+    }
+    const typed = this.guestCounts.get(bd)
+    return { auto: false, outTables: typed?.outTables ?? 0, cancelledTables: typed?.cancelledTables ?? 0 }
   }
 
   /**
@@ -519,6 +538,10 @@ export class MockGamApi implements GamApi, DemoControls {
         updatedAt: this.now,
         live: this.liveTableCounts(input.businessDate),
       }
+      const typed = this.guestCounts.get(input.businessDate)
+      const manual = !this.autoOutCancelCount
+      saved.outTables = (manual ? input.outTables : undefined) ?? typed?.outTables ?? 0
+      saved.cancelledTables = (manual ? input.cancelledTables : undefined) ?? typed?.cancelledTables ?? 0
       this.guestCounts.set(input.businessDate, structuredClone(saved))
       this.seq += 1
       this.venue.changeSeq = this.seq
@@ -530,7 +553,7 @@ export class MockGamApi implements GamApi, DemoControls {
         actorUserId: this.session.id,
         summary: "Đã cập nhật bộ đếm khách",
       })
-      return structuredClone(saved)
+      return this.readReceptionGuestCount(input.businessDate)
     })
   }
 
@@ -593,6 +616,7 @@ export class MockGamApi implements GamApi, DemoControls {
       armed: this.armed,
       guestCounts: this.guestCounts,
       quickTimes: this.quickTimes,
+      autoOutCancelCount: this.autoOutCancelCount,
       callLog: this.callLog,
       paymentMeta: this.paymentMeta,
       paymentPaidLog: this.paymentPaidLog,
@@ -615,6 +639,7 @@ export class MockGamApi implements GamApi, DemoControls {
     this.armed = state.armed
     this.guestCounts = state.guestCounts
     this.quickTimes = state.quickTimes
+    this.autoOutCancelCount = state.autoOutCancelCount ?? true
     this.callLog = state.callLog
     this.paymentMeta = state.paymentMeta
     this.paymentPaidLog = state.paymentPaidLog
@@ -1407,6 +1432,7 @@ export class MockGamApi implements GamApi, DemoControls {
       noShowMinutes: this.venue.noShowWarningMinutes,
       businessDayStartLocal: this.venue.businessDayStartLocal,
       businessDayCutoffLocal: this.venue.businessDayCutoffLocal,
+      autoOutCancelCount: this.autoOutCancelCount,
     }
   }
 
@@ -1608,7 +1634,11 @@ export class MockGamApi implements GamApi, DemoControls {
       ).length,
       guestCount,
       liveCounts,
-      shiftTotals: this.shiftTotals(bd),
+      shiftTotals: {
+        ...this.shiftTotals(bd),
+        outTables: this.outCancelled(bd).outTables,
+        cancelledTables: this.outCancelled(bd).cancelledTables,
+      },
     })
   }
 
@@ -1685,11 +1715,21 @@ export class MockGamApi implements GamApi, DemoControls {
    * nhận một bộ dữ liệu mà bản thật từ chối: 3 số cuối, đủ 10 số bắt đầu bằng
    * 0, hoặc tên từ 2 ký tự. Trang cố định 20 dòng.
    */
-  async lookupCustomers(query: string, page = 1, date: BusinessDate | null = null): Promise<LookupCustomersResult> {
+  async lookupCustomers(
+    query: string,
+    page = 1,
+    date: BusinessDate | null = null,
+    phone = "",
+  ): Promise<LookupCustomersResult> {
     await this.latency("q")
     this.require("customer.directory.lookup")
     const q = query.trim()
-    if (!q && !date) throw new ApiError(422, "VALIDATION_FAILED", "Cần nhập tên hoặc số điện thoại để tra cứu.")
+    // 21/12/2026: ô số điện thoại riêng, khách phải khớp cả tên lẫn số.
+    const phoneDigits = phone.replace(/[\s().-]/g, "")
+    if (phoneDigits && !isPhoneLookupReady(phoneDigits)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Số điện thoại phải là 3 số cuối hoặc đủ 10 số bắt đầu bằng 0.")
+    }
+    if (!q && !date && !phoneDigits) throw new ApiError(422, "VALIDATION_FAILED", "Cần nhập tên hoặc số điện thoại để tra cứu.")
     const digits = q.replace(/[\s().-]/g, "")
     const byLast3 = /^\d{3}$/.test(digits)
     const byFullPhone = /^0\d{9}$/.test(digits)
@@ -1711,6 +1751,11 @@ export class MockGamApi implements GamApi, DemoControls {
             : byFullPhone
               ? c.phoneE164 === e164
               : !!c.nameSearch?.includes(folded),
+      )
+      .filter(
+        (c) =>
+          !phoneDigits ||
+          (phoneDigits.length === 3 ? c.phoneLast3 === phoneDigits : c.phoneE164 === `+84${phoneDigits.slice(1)}`),
       )
       .filter((c) => !date || lookupHistory(this.db, c.id).some((entry) => entry.businessDate === date))
       .map((c) => lookupCustomer(this.db, c))
@@ -4143,6 +4188,7 @@ export class MockGamApi implements GamApi, DemoControls {
       }
 
       this.quickTimes = [...input.quickTimes]
+      this.autoOutCancelCount = input.autoOutCancelCount ?? this.autoOutCancelCount
       this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, (tx) => {
         const row = tx.edit("venue", this.venue.id)
         row.upcomingWarningMinutes = input.upcomingMinutes
@@ -4297,6 +4343,7 @@ export class MockGamApi implements GamApi, DemoControls {
       this.history = this.createCustomerHistory()
       this.guestCounts.clear()
       this.quickTimes = ["21:00", "21:30", "22:00", "22:30"]
+      this.autoOutCancelCount = true
       this.referrers = defaultMockReferrers()
       this.initPaymentBills()
       this.paymentPaidLog = []

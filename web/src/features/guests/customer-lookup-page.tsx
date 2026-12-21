@@ -18,6 +18,9 @@
  * Yêu cầu 11/12/2026: tra được theo NGÀY khách tới/đặt, và lịch sử hiện cả giờ
  * VÀO lẫn giờ RA quán của từng lượt đến.
  *
+ * Yêu cầu 21/12/2026: ô số điện thoại riêng dưới ô tên, dùng cùng lúc: khách phải khớp cả tên lẫn số. Số đang gõ dở
+ * (chưa đủ 3 số cuối hoặc 10 số) thì chưa tra.
+ *
  * SĐT hiện ở đây là SỐ ĐẦY ĐỦ. Đó là điểm của NA-52, nhưng nó cũng là lý do
  * màn có một dòng nhắc ngay dưới ô tìm kiếm: người dùng cần biết rằng mỗi lần
  * tra cứu đều được ghi lại.
@@ -48,7 +51,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PERMISSION_LABEL } from "@/domain/access"
 import type { LookupCustomer, LookupHistoryEntry } from "@/domain/models"
-import { formatNationalPhone } from "@/domain/phone-shape"
+import { formatNationalPhone, isPhoneLookupReady, phoneLookupDigits } from "@/domain/phone-shape"
 import { useCustomerLookup, useCustomerLookupHistory, useUpdateCustomerProfile } from "@/hooks/use-data"
 import { useMediaQuery } from "@/hooks/use-media"
 import { type BusinessDate, fmtBusinessDate, fmtDayMonth, fmtTime, venueDateString } from "@/lib/time"
@@ -96,7 +99,13 @@ function lookupErrorMessage(error: unknown): string {
  * `initialQuery` chỉ để dựng màn với một từ khoá có sẵn (test, và sau này là
  * link sâu từ màn khác). Mặc định rỗng: màn không tự tra khi chưa ai gõ gì.
  */
-export default function CustomerLookupPage({ initialQuery = "" }: { initialQuery?: string }) {
+export default function CustomerLookupPage({
+  initialQuery = "",
+  initialPhone = "",
+}: {
+  initialQuery?: string
+  initialPhone?: string
+}) {
   const allowed = useCan("customer.directory.lookup")
   if (!allowed) {
     return (
@@ -107,22 +116,28 @@ export default function CustomerLookupPage({ initialQuery = "" }: { initialQuery
       </div>
     )
   }
-  return <LookupContent initialQuery={initialQuery} />
+  return <LookupContent initialQuery={initialQuery} initialPhone={initialPhone} />
 }
 
-function LookupContent({ initialQuery }: { initialQuery: string }) {
+function LookupContent({ initialQuery, initialPhone }: { initialQuery: string; initialPhone: string }) {
   const [typed, setTyped] = useState(initialQuery)
+  const [typedPhone, setTypedPhone] = useState(initialPhone)
   const [date, setDate] = useState<BusinessDate | null>(null)
   const [page, setPage] = useState(1)
   const [picked, setPicked] = useState<number | null>(null)
   const query = useDebounced(typed)
   const wide = useMediaQuery("(min-width: 1024px)")
-  const list = useCustomerLookup(query, page, date)
+  // Lấy theo số đang gõ chứ không theo số đã hoãn, để câu nhắc dưới ô hiện và tắt ngay.
+  const phoneIncomplete = typedPhone.trim() !== "" && !isPhoneLookupReady(phoneLookupDigits(typedPhone))
+  const phone = useDebounced(phoneLookupDigits(typedPhone))
+  const phoneReady = phone === "" || isPhoneLookupReady(phone)
+  const active = !phoneIncomplete && phoneReady && (query.trim() !== "" || phone !== "" || date !== null)
+  const list = useCustomerLookup(query, page, date, phone, active)
 
   // Đổi từ khoá hoặc ngày thì về trang 1 và bỏ khách đang chọn: giữ lại sẽ hiện
   // lịch sử của một người không còn trong danh sách bên cạnh. Chỉnh trong lúc
   // render thay vì trong một effect, nên không có một lần vẽ trung gian.
-  const filterKey = `${query}|${date ?? ""}`
+  const filterKey = `${query}|${phone}|${date ?? ""}`
   const [appliedFilter, setAppliedFilter] = useState(filterKey)
   if (appliedFilter !== filterKey) {
     setAppliedFilter(filterKey)
@@ -130,7 +145,9 @@ function LookupContent({ initialQuery }: { initialQuery: string }) {
     setPicked(null)
   }
 
-  const items = list.data?.items ?? []
+  // Chưa đủ điều kiện tra thì không giữ kết quả của lần tra trước trên màn.
+  const data = active ? list.data : undefined
+  const items = data?.items ?? []
   const selected = picked ?? (wide ? (items[0]?.id ?? null) : null)
   const showList = wide || selected === null
   const showDetail = wide || selected !== null
@@ -155,9 +172,9 @@ function LookupContent({ initialQuery }: { initialQuery: string }) {
               <Input
                 value={typed}
                 onChange={(event) => setTyped(event.target.value)}
-                placeholder="Tên, 3 số cuối, hoặc cả 10 số"
+                placeholder="Tên khách"
                 className="h-11 pr-10 pl-9"
-                aria-label="Tra cứu khách theo tên hoặc số điện thoại"
+                aria-label="Tra cứu khách theo tên"
                 autoComplete="off"
               />
               {typed ? (
@@ -172,6 +189,39 @@ function LookupContent({ initialQuery }: { initialQuery: string }) {
                 </Button>
               ) : null}
             </div>
+            <div className="relative">
+              <Phone
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle"
+                aria-hidden
+              />
+              <Input
+                type="tel"
+                inputMode="tel"
+                value={typedPhone}
+                onChange={(event) => setTypedPhone(event.target.value)}
+                placeholder="Số điện thoại: 3 số cuối hoặc 10 số"
+                className="tnum h-11 pr-10 pl-9"
+                aria-label="Tra cứu khách theo số điện thoại"
+                aria-describedby={phoneIncomplete ? "lookup-phone-hint" : undefined}
+                autoComplete="off"
+              />
+              {typedPhone ? (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="absolute top-1/2 right-1 -translate-y-1/2"
+                  aria-label="Xoá số điện thoại"
+                  onClick={() => setTypedPhone("")}
+                >
+                  <X />
+                </Button>
+              ) : null}
+            </div>
+            {phoneIncomplete ? (
+              <p id="lookup-phone-hint" role="status" className="text-xs font-medium text-muted-foreground">
+                Nhập 3 số cuối hoặc đủ 10 số bắt đầu bằng 0 để tra.
+              </p>
+            ) : null}
             <div className="flex items-center gap-2">
               <CalendarClock className="size-4 shrink-0 text-subtle" aria-hidden />
               <Input
@@ -195,8 +245,10 @@ function LookupContent({ initialQuery }: { initialQuery: string }) {
 
           <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto">
             <ResultList
+              active={active}
+              phoneIncomplete={phoneIncomplete}
+              hasPhone={phone !== ""}
               query={query}
-              date={date}
               typed={typed}
               list={list}
               items={items}
@@ -205,8 +257,8 @@ function LookupContent({ initialQuery }: { initialQuery: string }) {
             />
           </div>
 
-          {list.data && list.data.total > 0 ? (
-            <Pager page={list.data.page} total={list.data.total} hasMore={list.data.hasMore} onPage={setPage} />
+          {data && data.total > 0 ? (
+            <Pager page={data.page} total={data.total} hasMore={data.hasMore} onPage={setPage} />
           ) : null}
         </aside>
       ) : null}
@@ -239,27 +291,39 @@ function BackToFloor() {
 }
 
 function ResultList({
+  active,
+  phoneIncomplete,
+  hasPhone,
   query,
-  date,
   typed,
   list,
   items,
   selected,
   onPick,
 }: {
+  /** Đã đủ điều kiện để tra (có tên, số hợp lệ hoặc ngày). */
+  active: boolean
+  phoneIncomplete: boolean
+  hasPhone: boolean
   query: string
-  date: BusinessDate | null
   typed: string
   list: ReturnType<typeof useCustomerLookup>
   items: LookupCustomer[]
   selected: number | null
   onPick: (id: number) => void
 }) {
-  if (query === "" && date === null) {
+  if (phoneIncomplete) {
+    return (
+      <EmptyState icon={<Phone />} title="Số điện thoại chưa đủ">
+        Nhập 3 số cuối hoặc đủ 10 số, hoặc xoá ô số để chỉ tra theo tên.
+      </EmptyState>
+    )
+  }
+  if (!active) {
     return (
       <EmptyState icon={<Search />} title="Nhập từ khoá hoặc chọn ngày để tra cứu">
-        Tên không cần dấu, hoặc 3 số cuối, hoặc cả 10 số điện thoại. Chọn ngày để xem khách đã tới hoặc đặt bàn trong
-        ngày đó.
+        Tên không cần dấu. Số điện thoại nhập 3 số cuối hoặc cả 10 số. Điền cả hai ô để tìm đúng khách khớp cả tên và số.
+        Chọn ngày để xem khách đã tới hoặc đặt bàn trong ngày đó.
       </EmptyState>
     )
   }
@@ -284,9 +348,13 @@ function ResultList({
   if (items.length === 0) {
     return (
       <EmptyState icon={<Users />} title="Không tìm thấy khách">
-        {query === ""
-          ? "Không có khách nào tới hoặc đặt bàn trong ngày này."
-          : "Thử 3 số cuối, hoặc viết tên không dấu."}
+        {query.trim() !== "" && hasPhone
+          ? "Không có khách nào khớp cả tên và số. Thử xoá bớt một ô."
+          : query.trim() !== ""
+            ? "Thử viết tên không dấu, hoặc tra bằng số điện thoại."
+            : hasPhone
+              ? "Không có khách nào khớp số điện thoại này."
+              : "Không có khách nào tới hoặc đặt bàn trong ngày này."}
       </EmptyState>
     )
   }

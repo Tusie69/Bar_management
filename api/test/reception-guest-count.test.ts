@@ -41,6 +41,17 @@ describe('reception guest-count payload', () => {
     expect(() => parseGuestCountUpdate(payload)).toThrow()
   })
 
+  it('21/12/2026: accepts hand-typed Bàn out / Bàn hủy, and leaves them out when not sent', () => {
+    expect(parseGuestCountUpdate({ ...valid, outTables: 4, cancelledTables: 0 })).toEqual({
+      ...parsed, outTables: 4, cancelledTables: 0,
+    })
+    expect(parseGuestCountUpdate({ ...valid, outTables: 4 })).toEqual({ ...parsed, outTables: 4 })
+    for (const bad of [-1, 1.5, '2', null, 4_294_967_296]) {
+      expect(() => parseGuestCountUpdate({ ...valid, outTables: bad })).toThrow()
+      expect(() => parseGuestCountUpdate({ ...valid, cancelledTables: bad })).toThrow()
+    }
+  })
+
   it('rejects unknown fields so updates remain atomic and explicit', () => {
     expect(() => parseGuestCountUpdate({ ...valid, partySize: 10 })).toThrow()
   })

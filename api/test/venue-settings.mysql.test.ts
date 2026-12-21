@@ -27,6 +27,8 @@ const defaults = {
   // TU-38: the shift travels with the rest of the configuration.
   businessDayStartLocal: '17:00:00',
   businessDayCutoffLocal: '05:00:00',
+  // 21/12/2026: chưa cấu hình = tự đếm Bàn out / Bàn hủy.
+  autoOutCancelCount: true,
 }
 
 mysqlDescribe('venue settings API and dynamic configuration', () => {
@@ -149,7 +151,7 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
     expect(superAdmin.status).toBe(200)
     expect(superAdmin.body).toEqual({
       quickTimes: ['19:00', '23:45', '01:00'], upcomingMinutes: 20, noShowMinutes: 50,
-      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00',
+      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00', autoOutCancelCount: true,
     })
 
     await resetFixture()
@@ -166,6 +168,8 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
       { quickTimes: ['21:00'], upcomingMinutes: 10.5, noShowMinutes: 30 },
       { quickTimes: ['21:00'], upcomingMinutes: 10, noShowMinutes: 15 },
       { ...defaults, venueId: otherVenueId },
+      { ...defaults, autoOutCancelCount: 'false' },
+      { ...defaults, autoOutCancelCount: null },
     ]
     for (const body of invalid) {
       const response = await putSettings('integration_owner', body)
@@ -189,7 +193,7 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
     expect((await agent.get('/api/v1/settings')).body).toEqual({
       quickTimes: ['20:15', '21:45', '00:15'], upcomingMinutes: 18, noShowMinutes: 42,
       // TU-38: a save that omits the shift keeps the stored pair rather than blanking it.
-      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00',
+      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00', autoOutCancelCount: true,
     })
     const [home] = await databasePool.execute<RowDataPacket[]>(
       `SELECT version, change_seq, upcoming_warning_minutes, late_warning_minutes, no_show_warning_minutes
@@ -270,6 +274,31 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
     )
     expect(reservations[0]).toMatchObject({ status: 'BOOKED' })
     expect(allocations[0]?.released_at).toBeNull()
+  })
+
+  it('21/12/2026: tắt/bật tự đếm Bàn out, Bàn hủy; client cũ không gửi thì giữ nguyên; chỉ audit khi đổi', async () => {
+    const lastTypes = async () => {
+      const [rows] = await databasePool.execute<(RowDataPacket & { changes: unknown })[]>(
+        `SELECT changes FROM operation_log WHERE action = 'VENUE_SETTINGS_UPDATED'
+         AND venue_id = ? ORDER BY id DESC LIMIT 1`,
+        [actor.venueId],
+      )
+      return auditedTypes(rows[0]!.changes)
+    }
+    const off = await putSettings('integration_owner', { ...defaults, autoOutCancelCount: false })
+    expect(off.status).toBe(200)
+    expect(off.body).toMatchObject({ autoOutCancelCount: false })
+    expect(await lastTypes()).toContain('auto_out_cancel_count')
+
+    const oldClient = {
+      quickTimes: defaults.quickTimes, upcomingMinutes: defaults.upcomingMinutes, noShowMinutes: defaults.noShowMinutes,
+    }
+    expect((await putSettings('integration_owner', oldClient)).body).toMatchObject({ autoOutCancelCount: false })
+    expect(await lastTypes()).not.toContain('auto_out_cancel_count')
+
+    const { agent } = await login('integration_reception')
+    expect((await agent.get('/api/v1/settings')).body).toMatchObject({ autoOutCancelCount: false })
+    expect((await putSettings('integration_owner', defaults)).body).toMatchObject({ autoOutCancelCount: true })
   })
 
   /* ---------------- TU-38: the operating shift is configuration, not a constant ---------------- */

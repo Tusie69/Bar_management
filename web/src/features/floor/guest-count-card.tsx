@@ -4,7 +4,12 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
-import type { ReceptionGuestCount, ReceptionGuestCountValues, ReceptionLiveCounts } from "@/domain/models"
+import type {
+  ReceptionGuestCount,
+  ReceptionGuestCountValues,
+  ReceptionLiveCounts,
+  ReceptionOutCancelled,
+} from "@/domain/models"
 import { useReceptionGuestCount, useUpdateReceptionGuestCount } from "@/hooks/use-data"
 import { useMediaQuery } from "@/hooks/use-media"
 import type { BusinessDate } from "@/lib/time"
@@ -14,12 +19,14 @@ import { useCan } from "@/state/session"
 import {
   draftGuestCountTotal,
   guestCountDraft,
+  guestCountDraftKeys,
   guestCountKeys,
   guestCountTotal,
   parseGuestCountDraft,
   stepGuestCountValue,
   type GuestCountDraft,
-  type GuestCountKey,
+  type GuestCountEditKey,
+  type OutCancelKey,
 } from "./guest-count-values"
 import { useGuestCountStep, type GuestCountStep } from "./use-guest-count-step"
 import { GUEST_COUNT_SPLIT_LABEL as K } from "./guest-count"
@@ -39,7 +46,7 @@ const emptyCount = (businessDate: BusinessDate): ReceptionGuestCount => ({
 })
 
 interface FieldMeta {
-  key: keyof ReceptionGuestCountValues
+  key: Exclude<keyof ReceptionGuestCountValues, OutCancelKey>
   label: string
   shortLabel: string
   /** Nhãn trên thẻ nổi ở MỌI cỡ màn hình khi nhãn đầy đủ không vừa cột (thẻ chỉ rộng 296px). */
@@ -63,10 +70,10 @@ const FIELDS: FieldMeta[] = [
   { key: "newGuests", label: "Chưa từng đặt bàn (N)", shortLabel: "Chưa đặt (N)", cardLabel: "Chưa đặt (N)" },
 ]
 
-const fieldOf = (key: keyof ReceptionGuestCountValues) => FIELDS.find((field) => field.key === key)!
+const fieldOf = (key: FieldMeta["key"]) => FIELDS.find((field) => field.key === key)!
 
 /** Hai ô Lễ tân gõ tay, theo thứ tự trong ô sửa. Tổng đã tới tự cộng, không sửa được. */
-const EDIT_FIELDS = guestCountKeys.map(fieldOf) as (FieldMeta & { key: GuestCountKey })[]
+const EDIT_FIELDS = guestCountKeys.map((key) => ({ ...fieldOf(key), key }))
 
 /**
  * Yêu cầu 10/12/2026 (Đức): bốn ô khách đặt hệ thống tự đếm từ booking, chỉ đọc. Trên thẻ vẫn
@@ -138,6 +145,57 @@ function LiveRow({ live, size }: { live: ReceptionLiveCounts; size: "card" | "sh
               className="tnum shrink-0 text-xs leading-[1.35] font-bold text-tx-strong"
             >
               {live[field.key]}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * 21/12/2026: Bàn out / Bàn hủy, đúng hai số in trong text xuất. Bật tự đếm trong Cài đặt thì chỉ đọc; tắt thì Lễ tân
+ * điền trong bảng Sửa.
+ */
+const EXIT_FIELDS = [
+  { key: "outTables", label: "Bàn out" },
+  { key: "cancelledTables", label: "Bàn hủy" },
+] as const
+
+function ExitRow({ exits, size }: { exits: ReceptionOutCancelled; size: "card" | "sheet" }): ReactElement {
+  const source = exits.auto ? "hệ thống tự đếm" : "Lễ tân tự điền"
+  if (size === "sheet") {
+    return (
+      <div data-testid="guest-count-exits">
+        <div className="mb-1.5 text-xs font-medium text-tx-2">{`Bàn out, bàn hủy · ${source}`}</div>
+        <div className="grid grid-cols-2 gap-2.5">
+          {EXIT_FIELDS.map((field) => (
+            <div key={field.key} className="rounded-xl border border-border bg-surface-2 px-3 py-2.5">
+              <div className="text-xs font-medium whitespace-nowrap text-tx-2">{field.label}</div>
+              <div
+                data-testid={`guest-count-exit-${field.key}`}
+                className="tnum mt-1 text-xl leading-tight font-bold text-tx-strong"
+              >
+                {exits[field.key]}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div data-testid="guest-count-exits" className="border-t border-border pt-1">
+      <span className="sr-only">{`Bàn out, bàn hủy, ${source}: `}</span>
+      <div className="grid grid-cols-2 gap-x-2.5 md:gap-x-3">
+        {EXIT_FIELDS.map((field) => (
+          <div key={field.key} className="flex min-w-0 items-center justify-between gap-1">
+            <span className="text-xs leading-[1.35] whitespace-nowrap text-tx-2">{field.label}</span>
+            <span
+              data-testid={`guest-count-exit-${field.key}`}
+              className="tnum shrink-0 text-xs leading-[1.35] font-bold text-tx-strong"
+            >
+              {exits[field.key]}
             </span>
           </div>
         ))}
@@ -411,6 +469,7 @@ export function GuestCountCard({
           ))}
         </button>
         <LiveRow live={count.live} size="card" />
+        {count.exits ? <ExitRow exits={count.exits} size="card" /> : null}
     </>
   )
 
@@ -501,7 +560,7 @@ export function GuestCountSheetPanel({
   remoteChanged: boolean
   pending: boolean
   onStartEdit: () => void
-  onDraftChange: (key: GuestCountKey, value: string) => void
+  onDraftChange: (key: GuestCountEditKey, value: string) => void
   onReload: () => void
   onCancel: () => void
   onSave: () => void
@@ -526,6 +585,11 @@ export function GuestCountSheetPanel({
         <div className="mt-3">
           <LiveRow live={count.live} size="sheet" />
         </div>
+        {count.exits ? (
+          <div className="mt-3">
+            <ExitRow exits={count.exits} size="sheet" />
+          </div>
+        ) : null}
         {canEdit ? (
           <Button
             type="button"
@@ -542,6 +606,11 @@ export function GuestCountSheetPanel({
     )
   }
 
+  // Hai ô Bàn out / Bàn hủy chỉ có trong bản nháp khi quán tắt tự đếm.
+  const editFields: { key: GuestCountEditKey; label: string; highlighted?: boolean }[] = [
+    ...EDIT_FIELDS,
+    ...EXIT_FIELDS.filter((field) => draft?.[field.key] !== undefined),
+  ]
   return (
     <>
       {/*
@@ -572,7 +641,7 @@ export function GuestCountSheetPanel({
         </div>
       ) : null}
       <div className="grid gap-2.5" data-testid="guest-count-editor">
-        {EDIT_FIELDS.map((field) => {
+        {editFields.map((field) => {
           const value = draft?.[field.key] ?? ""
           const step = (delta: number) => onDraftChange(field.key, stepGuestCountValue(value, delta))
           return (
@@ -629,12 +698,17 @@ export function GuestCountSheetPanel({
       </div>
       {!valid ? (
         <p role="status" className="mt-2.5 text-xs font-medium text-destructive">
-          Nhập số nguyên không âm (≥ 0) cho cả 2 mục.
+          Nhập số nguyên không âm (≥ 0) cho mọi ô.
         </p>
       ) : null}
       <div className="mt-3">
         <BookedRow count={count} />
       </div>
+      {count.exits?.auto ? (
+        <div className="mt-3">
+          <ExitRow exits={count.exits} size="sheet" />
+        </div>
+      ) : null}
       <div className="mt-4 grid grid-cols-2 gap-2.5">
         <Button type="button" variant="outline" size="lg" onClick={onCancel} disabled={pending}>
           <X aria-hidden /> Hủy
@@ -672,11 +746,15 @@ function GuestCountSheetInner({
   const [base, setBase] = useState<GuestCountDraft>(() => guestCountDraft(count))
   const parsed = draft ? parseGuestCountDraft(draft) : null
   const dirty = useMemo(
-    () => Boolean(editing && draft && guestCountKeys.some((key) => draft[key] !== String(count[key]))),
+    () => {
+      if (!editing || !draft) return false
+      const saved = guestCountDraft(count)
+      return guestCountDraftKeys(draft).some((key) => draft[key] !== saved[key])
+    },
     [count, draft, editing],
   )
   const typedKeys = useMemo(
-    () => (editing && draft ? guestCountKeys.filter((key) => draft[key] !== base[key]) : []),
+    () => (editing && draft ? guestCountDraftKeys(draft).filter((key) => draft[key] !== base[key]) : []),
     [base, draft, editing],
   )
   const remoteChanged = editing && count.version !== baseVersion
@@ -724,7 +802,10 @@ function GuestCountSheetInner({
     setDraft((current) =>
       current
         ? (Object.fromEntries(
-            guestCountKeys.map((key) => [key, current[key] !== base[key] ? current[key] : fresh[key]]),
+            guestCountDraftKeys(fresh).map((key) => [
+              key,
+              current[key] !== undefined && current[key] !== base[key] ? current[key] : fresh[key],
+            ]),
           ) as GuestCountDraft)
         : fresh,
     )

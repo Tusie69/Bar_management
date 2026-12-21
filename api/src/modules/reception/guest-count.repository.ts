@@ -3,6 +3,7 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { getAutoOutCancelCount } from '../venues/venue-settings.repository.js'
 
 /**
  * Số khách đã tới. Lễ tân gõ tay Trước/Sau 21:30; yêu cầu 12/12/2026: `arrivedTotal` luôn là tổng
@@ -30,7 +31,18 @@ export interface BookingCountValues {
 
 export interface GuestCountValues extends ManualGuestCountValues, BookingCountValues {}
 
+/**
+ * Yêu cầu 21/12/2026 — Bàn out / Bàn hủy trong cửa sổ Đếm khách. `auto` theo công tắc trong Cài đặt: bật thì hai số
+ * do hệ thống đếm (`getShiftTotals`), tắt thì là số Lễ tân tự điền (chưa điền là 0). Xuất text dùng đúng hai số này.
+ */
+export interface OutCancelledCounts {
+  auto: boolean
+  outTables: number
+  cancelledTables: number
+}
+
 export interface GuestCountRecord extends GuestCountValues {
+  exits: OutCancelledCounts
   businessDate: string
   version: number
   updatedAt: string | null
@@ -39,6 +51,9 @@ export interface GuestCountRecord extends GuestCountValues {
 export interface GuestCountUpdate extends EnteredGuestCountValues {
   businessDate: string
   expectedVersion: number
+  /** Bàn out / Bàn hủy gõ tay. Vắng mặt = giữ số đang lưu; đang tự đếm thì bỏ qua. */
+  outTables?: number
+  cancelledTables?: number
 }
 
 interface GuestCountRow extends RowDataPacket {
@@ -47,6 +62,8 @@ interface GuestCountRow extends RowDataPacket {
   arrived_before: number
   arrived_after: number
   arrived_total: number
+  manual_out_tables: number
+  manual_cancelled_tables: number
   updated_at: Date | string
   version: number
 }
@@ -61,7 +78,8 @@ interface QueryExecutor {
   execute: typeof databasePool.execute
 }
 
-const COLUMNS = 'id, business_date, arrived_before, arrived_after, arrived_total, updated_at, version'
+const COLUMNS = `id, business_date, arrived_before, arrived_after, arrived_total,
+  manual_out_tables, manual_cancelled_tables, updated_at, version`
 
 function dateOnly(value: Date | string): string {
   if (typeof value === 'string') return value.slice(0, 10)
@@ -79,11 +97,29 @@ function manualValues(row: GuestCountRow): ManualGuestCountValues {
   return { arrivedBefore, arrivedAfter, arrivedTotal: arrivedBefore + arrivedAfter }
 }
 
-function publicRecord(row: GuestCountRow, booking: BookingCountValues): GuestCountRecord {
+async function readExits(
+  actor: Pick<AuthenticatedActor, 'organizationId' | 'venueId'>,
+  businessDate: string,
+  row: GuestCountRow | undefined,
+  executor: QueryExecutor,
+): Promise<OutCancelledCounts> {
+  if (!(await getAutoOutCancelCount(actor, executor))) {
+    return {
+      auto: false,
+      outTables: Number(row?.manual_out_tables ?? 0),
+      cancelledTables: Number(row?.manual_cancelled_tables ?? 0),
+    }
+  }
+  const { outTables, cancelledTables } = await getShiftTotals(actor, businessDate, executor)
+  return { auto: true, outTables, cancelledTables }
+}
+
+function publicRecord(row: GuestCountRow, booking: BookingCountValues, exits: OutCancelledCounts): GuestCountRecord {
   return {
     businessDate: dateOnly(row.business_date),
     ...manualValues(row),
     ...booking,
+    exits,
     version: Number(row.version),
     updatedAt: isoDateTime(row.updated_at),
   }
@@ -101,9 +137,10 @@ export async function getReceptionGuestCount(
     [actor.organizationId, actor.venueId, businessDate],
   )
   const booking = await getBookingCounts(actor, businessDate, executor)
+  const exits = await readExits(actor, businessDate, rows[0], executor)
   return rows[0]
-    ? publicRecord(rows[0], booking)
-    : { businessDate, ...EMPTY_VALUES, ...booking, version: 0, updatedAt: null }
+    ? publicRecord(rows[0], booking, exits)
+    : { businessDate, ...EMPTY_VALUES, ...booking, exits, version: 0, updatedAt: null }
 }
 
 export async function updateReceptionGuestCount(
@@ -141,16 +178,25 @@ export async function updateReceptionGuestCount(
     let entityId: number
     const nextVersion = currentVersion + 1
     const arrivedTotal = input.arrivedBefore + input.arrivedAfter
+    // 21/12/2026: chỉ nhận Bàn out / Bàn hủy gõ tay khi quán đang tắt tự đếm.
+    const manualExits = !(await getAutoOutCancelCount(actor, connection))
+    const storedOut = Number(current?.manual_out_tables ?? 0)
+    const storedCancelled = Number(current?.manual_cancelled_tables ?? 0)
+    const outTables = manualExits ? (input.outTables ?? storedOut) : storedOut
+    const cancelledTables = manualExits ? (input.cancelledTables ?? storedCancelled) : storedCancelled
     if (current) {
       const [updated] = await connection.execute<ResultSetHeader>(
         `UPDATE reception_guest_counts
-         SET arrived_before = ?, arrived_after = ?, arrived_total = ?, updated_by_user_id = ?,
+         SET arrived_before = ?, arrived_after = ?, arrived_total = ?,
+           manual_out_tables = ?, manual_cancelled_tables = ?, updated_by_user_id = ?,
            updated_at = UTC_TIMESTAMP(3), version = version + 1
          WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND version = ?`,
         [
           input.arrivedBefore,
           input.arrivedAfter,
           arrivedTotal,
+          outTables,
+          cancelledTables,
           actor.userId,
           actor.organizationId,
           actor.venueId,
@@ -166,8 +212,8 @@ export async function updateReceptionGuestCount(
       const [inserted] = await connection.execute<ResultSetHeader>(
         `INSERT INTO reception_guest_counts
           (organization_id, venue_id, business_date, arrived_before, arrived_after,
-           arrived_total, created_by_user_id, updated_by_user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           arrived_total, manual_out_tables, manual_cancelled_tables, created_by_user_id, updated_by_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           actor.organizationId,
           actor.venueId,
@@ -175,6 +221,8 @@ export async function updateReceptionGuestCount(
           input.arrivedBefore,
           input.arrivedAfter,
           arrivedTotal,
+          outTables,
+          cancelledTables,
           actor.userId,
           actor.userId,
         ],
@@ -208,11 +256,15 @@ export async function updateReceptionGuestCount(
         JSON.stringify([
           {
             type: 'guest_count_values',
-            before: current ? manualValues(current) : EMPTY_VALUES,
+            before: {
+              ...(current ? manualValues(current) : EMPTY_VALUES),
+              ...(manualExits ? { outTables: storedOut, cancelledTables: storedCancelled } : {}),
+            },
             after: {
               arrivedBefore: input.arrivedBefore,
               arrivedAfter: input.arrivedAfter,
               arrivedTotal,
+              ...(manualExits ? { outTables, cancelledTables } : {}),
             },
           },
         ]),
@@ -226,8 +278,9 @@ export async function updateReceptionGuestCount(
     const saved = savedRows[0]
     if (!saved) throw new AppError(500, 'GUEST_COUNT_SAVE_FAILED', 'Không đọc lại được bộ đếm vừa lưu.')
     const booking = await getBookingCounts(actor, input.businessDate, connection)
+    const exits = await readExits(actor, input.businessDate, saved, connection)
     await connection.commit()
-    return { guestCount: publicRecord(saved, booking), changeSeq }
+    return { guestCount: publicRecord(saved, booking, exits), changeSeq }
   } catch (error) {
     await connection.rollback()
     throw error

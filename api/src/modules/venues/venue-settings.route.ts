@@ -27,6 +27,8 @@ function publicSettings(settings: VenueSettings) {
     // TU-38 — the operating shift, so a client can show and edit it instead of assuming it.
     businessDayStartLocal: settings.business_day_start_local,
     businessDayCutoffLocal: settings.business_day_cutoff_local,
+    // 21/12/2026: Bàn out / Bàn hủy tự đếm hay Lễ tân tự điền.
+    autoOutCancelCount: settings.auto_out_cancel_count,
   }
 }
 
@@ -38,14 +40,14 @@ function parseSettingsUpdate(value: unknown, window: BookingWindow = DEFAULT_BOO
   const required = ['quickTimes', 'upcomingMinutes', 'noShowMinutes'] as const
   // TU-38 — the shift pair is optional, so a client that does not manage it keeps sending the
   // same three keys it always did.
-  const optional = ['businessDayStartLocal', 'businessDayCutoffLocal'] as const
+  const optional = ['businessDayStartLocal', 'businessDayCutoffLocal', 'autoOutCancelCount'] as const
   const allowed = new Set<string>([...required, ...optional])
   if (Object.keys(body).some((key) => !allowed.has(key)) || required.some((key) => !(key in body))) {
     throw new AppError(
       400,
       'INVALID_SETTINGS_PAYLOAD',
       'Chỉ chấp nhận quickTimes, upcomingMinutes, noShowMinutes'
-        + ' và cặp businessDayStartLocal/businessDayCutoffLocal.',
+        + ', cặp businessDayStartLocal/businessDayCutoffLocal và autoOutCancelCount.',
     )
   }
   if (!validQuickTimes(body.quickTimes, window)) {
@@ -61,6 +63,10 @@ function parseSettingsUpdate(value: unknown, window: BookingWindow = DEFAULT_BOO
   if (!Number.isInteger(body.noShowMinutes) || Number(body.noShowMinutes) < 0 || Number(body.noShowMinutes) > 65_535) {
     throw new AppError(400, 'INVALID_NO_SHOW_MINUTES', 'noShowMinutes phải là số nguyên từ 0 đến 65535.')
   }
+  if (body.autoOutCancelCount !== undefined && typeof body.autoOutCancelCount !== 'boolean') {
+    throw new AppError(400, 'INVALID_AUTO_OUT_CANCEL_COUNT', 'autoOutCancelCount phải là true hoặc false.')
+  }
+  const autoCount = body.autoOutCancelCount === undefined ? {} : { autoOutCancelCount: body.autoOutCancelCount }
   const hasStart = body.businessDayStartLocal !== undefined
   const hasCutoff = body.businessDayCutoffLocal !== undefined
   if (hasStart !== hasCutoff) {
@@ -77,6 +83,7 @@ function parseSettingsUpdate(value: unknown, window: BookingWindow = DEFAULT_BOO
       quickTimes: [...body.quickTimes],
       upcomingMinutes: Number(body.upcomingMinutes),
       noShowMinutes: Number(body.noShowMinutes),
+      ...autoCount,
     }
   }
   if (!validShiftBoundary(body.businessDayStartLocal) || !validShiftBoundary(body.businessDayCutoffLocal)) {
@@ -101,6 +108,7 @@ function parseSettingsUpdate(value: unknown, window: BookingWindow = DEFAULT_BOO
     noShowMinutes: Number(body.noShowMinutes),
     businessDayStartLocal: startLocal,
     businessDayCutoffLocal: cutoffLocal,
+    ...autoCount,
   }
 }
 

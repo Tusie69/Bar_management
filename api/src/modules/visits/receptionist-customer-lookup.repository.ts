@@ -231,6 +231,18 @@ export function parseLookupQuery(query: string): LookupCriteria {
   return { kind: 'name', pattern: `%${normalized}%` }
 }
 
+/**
+ * Yêu cầu 21/12/2026: ô số điện thoại riêng, dùng cùng lúc với ô tên. Chỉ nhận 3 số cuối hoặc đủ 10 số; chữ trong ô
+ * này là gõ nhầm ô, không được âm thầm chuyển thành tra theo tên.
+ */
+export function parseLookupPhone(phone: string): Exclude<LookupCriteria, { kind: 'name' }> {
+  const criteria = /^[\d\s().-]+$/.test(phone.trim()) ? parseLookupQuery(phone) : null
+  if (criteria === null || criteria.kind === 'name') {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Số điện thoại phải là 3 số cuối hoặc đủ 10 số bắt đầu bằng 0.')
+  }
+  return criteria
+}
+
 function criteriaSql(criteria: LookupCriteria | null): { sql: string; parameters: (string | Buffer)[] } {
   if (criteria === null) return { sql: '1 = 1', parameters: [] }
   if (criteria.kind === 'phone') return { sql: 'c.phone_hmac = ?', parameters: [criteria.hmac] }
@@ -297,21 +309,28 @@ function disclosedCustomerIds(rows: readonly LookupRow[]): number[] {
  * API 1: tìm khách theo tên không dấu, theo 3 số cuối, hoặc theo số đầy đủ,
  * và/hoặc theo ngày kinh doanh khách tới/đặt (yêu cầu 11/12).
  *
- * Không có ngày: kết quả gồm khách của MỌI ngày. Cần ít nhất một trong hai
- * (từ khoá hoặc ngày) — không có đường xuất toàn bộ danh bạ. Phân trang theo
- * `page`, mỗi trang `LOOKUP_PAGE_SIZE` dòng.
+ * Không có ngày: kết quả gồm khách của MỌI ngày. Cần ít nhất một điều kiện
+ * (từ khoá, số điện thoại hoặc ngày) — không có đường xuất toàn bộ danh bạ. Có
+ * nhiều điều kiện thì khách phải khớp TẤT CẢ (yêu cầu 21/12: tên và SĐT cùng
+ * lúc). Phân trang theo `page`, mỗi trang `LOOKUP_PAGE_SIZE` dòng.
  */
 export async function lookupCustomers(
   actor: AuthenticatedActor,
   query: string,
   page = 1,
   date?: string,
+  phone?: string,
 ): Promise<LookupSearchResult> {
   const businessDate = date === undefined || date.trim() === '' ? null : parseLookupDate(date)
-  const criteria = businessDate !== null && query.trim() === '' ? null : parseLookupQuery(query)
+  const phoneCriteria = phone === undefined || phone.trim() === '' ? null : parseLookupPhone(phone)
+  const criteria = (businessDate !== null || phoneCriteria !== null) && query.trim() === '' ? null : parseLookupQuery(query)
   const textFilter = criteriaSql(criteria)
+  const phoneFilter = criteriaSql(phoneCriteria)
   const byDate = dateSql(businessDate, actor)
-  const filter = { sql: `${textFilter.sql}${byDate.sql}`, parameters: [...textFilter.parameters, ...byDate.parameters] }
+  const filter = {
+    sql: `${textFilter.sql} AND ${phoneFilter.sql}${byDate.sql}`,
+    parameters: [...textFilter.parameters, ...phoneFilter.parameters, ...byDate.parameters],
+  }
   const offset = (page - 1) * LOOKUP_PAGE_SIZE
   const keys = phoneKeyRing()
   const connection = await databasePool.getConnection()

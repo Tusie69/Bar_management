@@ -92,6 +92,8 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
   // TU-38: the operating shift, edited as "HH:mm" and sent as the pair the API expects.
   const [startLocal, setStartLocal] = useState(value.businessDayStartLocal.slice(0, 5))
   const [cutoffLocal, setCutoffLocal] = useState(value.businessDayCutoffLocal.slice(0, 5))
+  const storedAutoCount = value.autoOutCancelCount ?? true
+  const [autoOutCancelCount, setAutoOutCancelCount] = useState(storedAutoCount)
   const [pending, setPending] = useState(false)
   const parsedQuickTimes = quickTimes
     .split(/[\s,]+/)
@@ -103,6 +105,7 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
     quickTimes !== value.quickTimes.join(", ") ||
     upcomingMinutes !== value.upcomingMinutes ||
     noShowMinutes !== value.noShowMinutes ||
+    autoOutCancelCount !== storedAutoCount ||
     shiftDirty
   // Checked here so the reason is on screen beside the field, not only in a toast after a
   // round trip. The API validates the same thing: this does not replace it.
@@ -121,6 +124,7 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
         quickTimes: parsedQuickTimes,
         upcomingMinutes,
         noShowMinutes,
+        ...(autoOutCancelCount !== storedAutoCount ? { autoOutCancelCount } : {}),
         // Sent only when it moved: an unchanged shift is the server's to keep, and a save
         // that always sends it would trip the open-visits guard for no reason.
         ...(shiftDirty
@@ -133,6 +137,8 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
       await queryClient.invalidateQueries({ queryKey: qk.settings })
       await queryClient.invalidateQueries({ queryKey: qk.catalog })
       await queryClient.invalidateQueries({ queryKey: ["floor"] })
+      await queryClient.invalidateQueries({ queryKey: ["guest-count"] })
+      await queryClient.invalidateQueries({ queryKey: ["booking-export"] })
       toast.success("Đã cập nhật cấu hình động của quán.")
     } catch (error) {
       reportError(error)
@@ -214,6 +220,21 @@ function DynamicVenueSettingsForm({ value, readOnly }: { value: VenueSettingsVie
           disabled={readOnly || pending}
           min={0}
           max={65535}
+        />
+      </Row>
+      <Row
+        label="Tự đếm bàn out và bàn hủy"
+        hint={
+          autoOutCancelCount
+            ? "Đang bật: mỗi lần nhả bàn cộng 1 bàn out, mỗi lần hủy booking cộng 1 bàn hủy."
+            : "Đang tắt: Lễ tân tự điền hai số trong cửa sổ Đếm khách. Chưa điền thì text Zalo in 0."
+        }
+      >
+        <Switch
+          aria-label="Tự đếm bàn out và bàn hủy"
+          checked={autoOutCancelCount}
+          disabled={readOnly || pending}
+          onCheckedChange={setAutoOutCancelCount}
         />
       </Row>
       <div className="flex justify-end gap-2 py-4">

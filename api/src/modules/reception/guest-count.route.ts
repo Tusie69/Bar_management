@@ -15,6 +15,8 @@ import {
 export const receptionRouter: Router = Router()
 
 const valueKeys = ['arrivedBefore', 'arrivedAfter'] as const
+/** 21/12/2026: Bàn out / Bàn hủy gõ tay khi quán tắt tự đếm. Không gửi = giữ số đang lưu. */
+const manualExitKeys = ['outTables', 'cancelledTables'] as const
 /** Trần một ô đếm: UNSIGNED INT của MySQL. */
 const GUEST_COUNT_MAX = 4_294_967_295
 /**
@@ -35,7 +37,7 @@ export function parseGuestCountUpdate(value: unknown): GuestCountUpdate {
   }
   const body = value as Record<string, unknown>
   const required = ['businessDate', 'version', ...valueKeys]
-  const allowed = new Set<string>([...required, ...ignoredKeys])
+  const allowed = new Set<string>([...required, ...manualExitKeys, ...ignoredKeys])
   if (Object.keys(body).some((key) => !allowed.has(key)) || required.some((key) => !(key in body))) {
     throw new AppError(400, 'INVALID_GUEST_COUNT', 'Phải gửi đủ số khách trước và sau 21:30, ngày và version.')
   }
@@ -43,19 +45,23 @@ export function parseGuestCountUpdate(value: unknown): GuestCountUpdate {
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) {
     throw new AppError(400, 'INVALID_VERSION', 'Phiên bản bộ đếm không hợp lệ.')
   }
+  const countOf = (key: string, label: string): number => {
+    const parsed = body[key]
+    if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed < 0 || parsed > GUEST_COUNT_MAX) {
+      throw new AppError(400, 'INVALID_GUEST_COUNT', `${label} phải là số nguyên không âm hợp lệ.`)
+    }
+    return parsed
+  }
   const values = Object.fromEntries(
-    valueKeys.map((key) => {
-      const parsed = body[key]
-      if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed < 0 || parsed > GUEST_COUNT_MAX) {
-        throw new AppError(400, 'INVALID_GUEST_COUNT', 'Số khách phải là số nguyên không âm hợp lệ.')
-      }
-      return [key, parsed]
-    }),
+    valueKeys.map((key) => [key, countOf(key, 'Số khách')]),
   ) as unknown as Pick<GuestCountUpdate, (typeof valueKeys)[number]>
+  const exits: Pick<GuestCountUpdate, (typeof manualExitKeys)[number]> = Object.fromEntries(
+    manualExitKeys.filter((key) => key in body).map((key) => [key, countOf(key, 'Số bàn out / bàn hủy')]),
+  )
   if (values.arrivedBefore + values.arrivedAfter > GUEST_COUNT_MAX) {
     throw new AppError(400, 'INVALID_GUEST_COUNT', 'Tổng số khách vượt quá giới hạn.')
   }
-  return { businessDate: businessDate(body.businessDate), expectedVersion: version, ...values }
+  return { businessDate: businessDate(body.businessDate), expectedVersion: version, ...values, ...exits }
 }
 
 receptionRouter.get(

@@ -665,6 +665,51 @@ describe("MockGamApi", () => {
     )
   })
 
+  it("21/12/2026: tắt tự đếm thì Bàn Out / Bàn Huỷ là số Lễ tân điền, bật lại thì về số tự đếm", async () => {
+    const receptionist = DEMO_USERS.find((u) => u.role === "RECEPTIONIST")!
+    const owner = DEMO_USERS.find((u) => u.role === "OWNER")!
+    const auto = (await api.getReceptionGuestCount(bd)).exits!
+    expect(auto.auto).toBe(true)
+
+    api.setSession(owner)
+    const { quickTimes, upcomingMinutes, noShowMinutes } = await api.getVenueSettings()
+    const base = { quickTimes, upcomingMinutes, noShowMinutes }
+    expect((await api.updateVenueSettings({ ...base, autoOutCancelCount: false })).autoOutCancelCount).toBe(false)
+    // Lưu cấu hình khác mà không gửi công tắc thì giữ nguyên.
+    expect((await api.updateVenueSettings(base)).autoOutCancelCount).toBe(false)
+
+    api.setSession(receptionist)
+    let count = await api.getReceptionGuestCount(bd)
+    expect(count.exits).toEqual({ auto: false, outTables: 0, cancelledTables: 0 })
+    const arrived = { businessDate: bd, arrivedBefore: 1, arrivedAfter: 0, arrivedTotal: 1 }
+    count = await api.updateReceptionGuestCount({
+      ...arrived,
+      version: count.version,
+      outTables: 7,
+      cancelledTables: 3,
+    })
+    expect(count.exits).toEqual({ auto: false, outTables: 7, cancelledTables: 3 })
+    // Nút + − ngoài sơ đồ không gửi hai số này: phải còn nguyên.
+    count = await api.updateReceptionGuestCount({ ...arrived, version: count.version })
+    expect(count.exits).toEqual({ auto: false, outTables: 7, cancelledTables: 3 })
+    expect(await api.exportDailyBookingText(bd)).toContain("Bàn Out: 7\n\nBàn Huỷ: 3")
+
+    api.setSession(owner)
+    await api.updateVenueSettings({ ...base, autoOutCancelCount: true })
+    expect((await api.getReceptionGuestCount(bd)).exits).toEqual(auto)
+  })
+
+  it("21/12/2026: tra cứu khách bằng tên và số điện thoại cùng lúc phải khớp cả hai", async () => {
+    api.setSession(DEMO_USERS.find((u) => u.role === "RECEPTIONIST")!)
+    const target = (await api.lookupCustomers("an")).items.find((c) => c.phoneNumber)!
+    const full = `0${target.phoneNumber!.slice(3)}`
+    const both = await api.lookupCustomers(target.name, 1, null, full)
+    expect(both.items.map((c) => c.id)).toEqual([target.id])
+    expect((await api.lookupCustomers("", 1, null, full.slice(-3))).items.map((c) => c.id)).toContain(target.id)
+    expect((await api.lookupCustomers("khong co ai ten nay", 1, null, full)).items).toEqual([])
+    await expect(api.lookupCustomers(target.name, 1, null, "0901")).rejects.toMatchObject({ status: 422 })
+  })
+
   it("17/12/2026: Bàn Huỷ +1 mỗi lần Hủy booking, Bàn Out +1 mỗi lần Nhả bàn", async () => {
     const numberAfter = (text: string, label: string) => Number(new RegExp(`${label}: (\\d+)`).exec(text)?.[1])
     const before = await api.exportDailyBookingText(bd)

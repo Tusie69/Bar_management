@@ -132,6 +132,29 @@ mysqlDescribe('NA-52 tra cứu khách của Lễ tân (gam21_platform_it_test on
   beforeEach(resetFixture)
   afterAll(async () => { await clearFixture(); await databasePool.end() })
 
+  it('21/12/2026: tìm bằng tên VÀ số điện thoại cùng lúc chỉ ra khách khớp cả hai', async () => {
+    const tung = await customer('Anh Tùng', TUNG_PHONE)
+    const other = await customer('Anh Tùng', OTHER_PHONE)
+    await customer('Chị Hoa', '0987654678')
+    const { agent } = await login()
+    const ids = async (query: Record<string, string>) => {
+      const response = await agent.get('/api/v1/le-tan/khach-hang').query(query)
+      expect(response.status).toBe(200)
+      const body = response.body as SearchBody
+      expect(body.total).toBe(body.items.length)
+      return body.items.map((item) => item.id).sort((left, right) => left - right)
+    }
+    expect(await ids({ q: 'tung' })).toEqual([tung, other])
+    expect(await ids({ q: 'tung', sdt: '678' })).toEqual([tung])
+    expect(await ids({ q: 'tung', sdt: OTHER_PHONE })).toEqual([other])
+    expect(await ids({ q: 'hoa', sdt: TUNG_PHONE })).toEqual([])
+    // Chỉ có số, không có tên: vẫn tra được.
+    expect(await ids({ sdt: TUNG_PHONE })).toEqual([tung])
+    for (const query of [{ q: 'tung', sdt: '0901' }, { q: '', sdt: '' }]) {
+      expect((await agent.get('/api/v1/le-tan/khach-hang').query(query)).status).toBe(422)
+    }
+  })
+
   it('tìm "tung" ra khách Anh Tùng, kèm SĐT đầy đủ và mốc đặt/đến', async () => {
     const tung = await customer('Anh Tùng', TUNG_PHONE)
     await customer('Chị Hoa', OTHER_PHONE)

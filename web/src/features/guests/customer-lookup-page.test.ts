@@ -23,7 +23,7 @@ const mockState = vi.hoisted(() => ({
   canEdit: true,
   wide: false,
   navigate: (_to: string) => {},
-  lookupCalls: [] as { query: string; page: number }[],
+  lookupCalls: [] as { query: string; page: number; phone: string; enabled: boolean }[],
   historyCalls: [] as (number | null)[],
   list: {
     data: undefined as LookupCustomersResult | undefined,
@@ -51,8 +51,8 @@ vi.mock("@/hooks/use-media", () => ({
 }))
 
 vi.mock("@/hooks/use-data", () => ({
-  useCustomerLookup: (query: string, page: number) => {
-    mockState.lookupCalls.push({ query, page })
+  useCustomerLookup: (query: string, page: number, _date: unknown, phone: string, enabled: boolean) => {
+    mockState.lookupCalls.push({ query, page, phone, enabled })
     return mockState.list
   },
   useCustomerLookupHistory: (id: number | null) => {
@@ -71,8 +71,10 @@ import CustomerLookupPage from "./customer-lookup-page"
  * React SSR chèn `<!-- -->` giữa các đoạn text nối nhau, nên bỏ chúng đi để
  * điều test nói về câu người dùng đọc, không về cách React cắt chuỗi.
  */
-function render(query = ""): string {
-  const html = renderToString(createElement(CustomerLookupPage, { initialQuery: query }) as ReactElement)
+function render(query = "", phone = ""): string {
+  const html = renderToString(
+    createElement(CustomerLookupPage, { initialQuery: query, initialPhone: phone }) as ReactElement,
+  )
   return html.replaceAll("<!-- -->", "")
 }
 
@@ -136,6 +138,32 @@ describe("từ khoá rỗng", () => {
     const html = render()
     expect(html).toContain("Hiện số điện thoại đầy đủ")
     expect(html).toContain("ghi vào nhật ký")
+  })
+})
+
+describe("21/12/2026 — ô số điện thoại riêng", () => {
+  it("gửi tên và số cùng lúc, số đã bỏ dấu cách và đổi +84 về 0", () => {
+    mockState.list = { ...mockState.list, data: page1 }
+    const html = render("tung", "+84 901 234 678")
+    expect(html).toContain('aria-label="Tra cứu khách theo tên"')
+    expect(html).toContain('aria-label="Tra cứu khách theo số điện thoại"')
+    expect(html).toContain("0901 234 678")
+    expect(mockState.lookupCalls.at(-1)).toEqual({ query: "tung", page: 1, phone: "0901234678", enabled: true })
+  })
+
+  it("số gõ dở thì chưa tra, nhắc phải nhập gì, và không giữ kết quả cũ", () => {
+    mockState.list = { ...mockState.list, data: page1 }
+    for (const phone of ["09", "0901234", "1234567890", "abc"]) {
+      const html = render("tung", phone)
+      expect(html, phone).toContain("Nhập 3 số cuối hoặc đủ 10 số bắt đầu bằng 0 để tra")
+      expect(html, phone).not.toContain("Anh Tùng")
+      expect(mockState.lookupCalls.at(-1)!.enabled, phone).toBe(false)
+    }
+  })
+
+  it("chỉ có số cũng tra được", () => {
+    render("", "678")
+    expect(mockState.lookupCalls.at(-1)).toMatchObject({ query: "", phone: "678", enabled: true })
   })
 })
 

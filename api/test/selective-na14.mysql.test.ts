@@ -65,6 +65,7 @@ mysqlDescribe('selective NA-14 integration', () => {
         // TU-38: the snake_case compatibility wrapper carries the shift too.
         business_day_start_local: '17:00:00',
         business_day_cutoff_local: '05:00:00',
+        auto_out_cancel_count: true,
       },
     })
     expect((await agent.get(`/api/v1/venues/${otherVenueId}/settings`)).status).toBe(404)

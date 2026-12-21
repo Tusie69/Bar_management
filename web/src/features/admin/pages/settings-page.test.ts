@@ -89,6 +89,14 @@ describe("biểu mẫu", () => {
     expect(output).toMatch(/>4<!-- --> mốc giờ\./)
   })
 
+  it("21/12/2026: công tắc tự đếm bàn out / bàn hủy theo giá trị đang lưu", () => {
+    expect(html()).toMatch(/aria-checked="true"[^>]*id="adm-auto-out-cancel"|id="adm-auto-out-cancel"[^>]*aria-checked="true"/)
+    mockState.settingsResult = { ...mockState.settingsResult, data: { ...VIEW, autoOutCancelCount: false } }
+    const off = html()
+    expect(off).toMatch(/aria-checked="false"/)
+    expect(off).toContain("Lễ tân tự điền hai số")
+  })
+
   it("nói rõ giới hạn dưới thật của mốc không tới thay vì để người dùng đoán", () => {
     expect(html()).toContain("Phải lớn hơn mốc đến muộn (15 phút)")
   })

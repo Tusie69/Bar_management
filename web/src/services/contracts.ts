@@ -592,6 +592,8 @@ export interface VenueSettingsUpdate {
    */
   businessDayStartLocal?: string
   businessDayCutoffLocal?: string
+  /** 21/12/2026: Bàn out / Bàn hủy tự đếm. Không gửi = giữ nguyên. */
+  autoOutCancelCount?: boolean
 }
 
 export interface ReservationQuery {
@@ -710,7 +712,13 @@ export interface GamApi {
    * Chỉ dùng được ở cổng Lễ tân và cổng Quản trị, với quyền
    * `customer.directory.lookup`. Các vai khác nhận 403 từ backend.
    */
-  lookupCustomers(query: string, page?: number, date?: BusinessDate | null): Promise<LookupCustomersResult>
+  /** `phone` (21/12/2026): ô số điện thoại riêng, 3 số cuối hoặc đủ 10 số; khách phải khớp cả tên lẫn số. */
+  lookupCustomers(
+    query: string,
+    page?: number,
+    date?: BusinessDate | null,
+    phone?: string,
+  ): Promise<LookupCustomersResult>
   /** NA-52: toàn bộ lịch sử đặt bàn và đến quán của một khách, mọi ngày. */
   getCustomerLookupHistory(id: number): Promise<LookupHistoryResult>
   /**
@@ -937,7 +945,7 @@ export const REST_ENDPOINTS = {
   cancelWaitlist: "POST /waitlist/:id/cancel",
   revealPhone: "POST /bookings/:id/phone:reveal",
   revealCustomerPhone: "POST /customers/:id/phone:reveal",
-  letanCustomerLookup: "GET /le-tan/khach-hang?q=<tên hoặc số>&ngay=<YYYY-MM-DD>&page=1",
+  letanCustomerLookup: "GET /le-tan/khach-hang?q=<tên hoặc số>&sdt=<3 số cuối hoặc 10 số>&ngay=<YYYY-MM-DD>&page=1",
   letanCustomerHistory: "GET /le-tan/khach-hang/:id/lich-su",
   referrers: "GET, POST /referrers; PATCH /referrers/:id",
   letanShareholders: "GET /le-tan/co-dong",

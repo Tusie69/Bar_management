@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { attachAuthentication, type AuthenticatedSession } from '../src/auth/authenticated-actor.js'
 import type { AuthPortal } from '../src/auth/auth-portal.js'
 import { env } from '../src/config/env.js'
-import { parseLookupQuery } from '../src/modules/visits/receptionist-customer-lookup.repository.js'
+import { parseLookupPhone, parseLookupQuery } from '../src/modules/visits/receptionist-customer-lookup.repository.js'
 import { parsePage, requireLookupPortal } from '../src/modules/visits/receptionist-customer-lookup.route.js'
 
 const phoneKeysConfigured = env.phone.activeEncryptionKeyId !== undefined && env.phone.activeHmacKeyId !== undefined
@@ -63,6 +63,25 @@ describe('NA-52 lookup query classification', () => {
     expect(() => parseLookupQuery('09012')).toThrowError(/3 số cuối hoặc đủ 10 số/)
     expect(() => parseLookupQuery('1234567890')).toThrowError(/3 số cuối hoặc đủ 10 số/)
     expect(() => parseLookupQuery('a')).toThrowError(/ít nhất 2 ký tự/)
+  })
+})
+
+describe('21/12/2026 — ô số điện thoại riêng', () => {
+  it('reads three digits as the last three and spells every separator the same way', () => {
+    expect(parseLookupPhone(' 678 ')).toEqual({ kind: 'last3', last3: '678' })
+    expect(parseLookupPhone('6.7 8')).toEqual({ kind: 'last3', last3: '678' })
+  })
+
+  it.runIf(phoneKeysConfigured)('turns a full number into the same HMAC as the shared search box', () => {
+    const own = parseLookupPhone('090 123 4678')
+    const shared = parseLookupQuery('0901234678')
+    expect(own.kind === 'phone' && shared.kind === 'phone' && own.hmac.equals(shared.hmac)).toBe(true)
+  })
+
+  it('never falls back to a name search', () => {
+    for (const value of ['tung', '09012', '1234567890', '+84901234678', '']) {
+      expect(() => parseLookupPhone(value)).toThrowError(/3 số cuối hoặc đủ 10 số/)
+    }
   })
 })
 

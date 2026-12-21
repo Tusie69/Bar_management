@@ -149,6 +149,8 @@ export interface VenueSettingsView {
   /** TU-38 — the operating shift, "HH:MM:SS", as `venues` stores it. */
   businessDayStartLocal: string
   businessDayCutoffLocal: string
+  /** 21/12/2026: Bàn out / Bàn hủy tự đếm (bật) hay Lễ tân tự điền (tắt). Máy chủ cũ không trả = bật. */
+  autoOutCancelCount?: boolean
 }
 
 export interface ZoneView {
@@ -811,6 +813,19 @@ export interface ReceptionGuestCountManualValues {
   arrivedBefore: number
   arrivedAfter: number
   arrivedTotal: number
+  /** 21/12/2026: chỉ gửi khi quán tắt tự đếm; không gửi thì máy chủ giữ số đang lưu. */
+  outTables?: number
+  cancelledTables?: number
+}
+
+/**
+ * 21/12/2026: Bàn out / Bàn hủy trong cửa sổ Đếm khách và trong text xuất. `auto` theo công tắc trong Cài đặt:
+ * bật thì hệ thống đếm, tắt thì là số Lễ tân tự điền (chưa điền là 0).
+ */
+export interface ReceptionOutCancelled {
+  auto: boolean
+  outTables: number
+  cancelledTables: number
 }
 
 /**
@@ -846,6 +861,8 @@ export interface ReceptionGuestCount extends ReceptionGuestCountValues {
   version: number
   updatedAt: Date | null
   live: ReceptionLiveCounts
+  /** Vắng khi máy chủ chưa nâng cấp: màn không vẽ hai số này. */
+  exits?: ReceptionOutCancelled
 }
 
 export interface OperationView {

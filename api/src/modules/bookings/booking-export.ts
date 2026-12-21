@@ -954,7 +954,12 @@ export async function getDailyBookingTextInput(
       waitlistCount: Number(waitlistRows[0]?.waiting_count ?? 0),
       guestCount: exportGuestCount(guestCount),
       liveCounts,
-      shiftTotals,
+      // Yêu cầu 21/12/2026: tắt tự đếm trong Cài đặt thì hai số này là số Lễ tân điền ở cửa sổ Đếm khách.
+      shiftTotals: {
+        ...shiftTotals,
+        outTables: guestCount.exits.outTables,
+        cancelledTables: guestCount.exits.cancelledTables,
+      },
       ...zoneSettings,
     }
   } catch (error) {

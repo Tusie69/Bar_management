@@ -13,6 +13,8 @@ export interface VenueSettings {
   /** TU-38 — the operating shift, "HH:MM:SS", as `venues` stores it. */
   business_day_start_local: string
   business_day_cutoff_local: string
+  /** 21/12/2026: Bàn out / Bàn hủy tự đếm (true) hay Lễ tân tự điền (false). */
+  auto_out_cancel_count: boolean
 }
 
 export interface VenueSettingsUpdate {
@@ -26,6 +28,26 @@ export interface VenueSettingsUpdate {
    */
   businessDayStartLocal?: string
   businessDayCutoffLocal?: string
+  /** Vắng mặt = giữ nguyên, để bản web cũ lưu cấu hình không vô tình bật lại bộ đếm. */
+  autoOutCancelCount?: boolean
+}
+
+const AUTO_OUT_CANCEL_KEY = 'auto_out_cancel_count'
+
+/**
+ * Yêu cầu 21/12/2026 — công tắc bộ đếm Bàn out / Bàn hủy. Không có dòng cấu hình = bật (cách chạy từ 17/12/2026).
+ * Cột JSON: tuỳ driver, giá trị về dạng boolean hoặc chuỗi, nên nhận cả hai.
+ */
+export async function getAutoOutCancelCount(
+  actor: Pick<AuthenticatedActor, 'organizationId' | 'venueId'>,
+  executor: { execute: typeof databasePool.execute } = databasePool,
+): Promise<boolean> {
+  const [rows] = await executor.execute<(RowDataPacket & { value: unknown })[]>(
+    'SELECT `value` FROM venue_settings WHERE organization_id = ? AND venue_id = ? AND `key` = ?',
+    [actor.organizationId, actor.venueId, AUTO_OUT_CANCEL_KEY],
+  )
+  const value = rows[0]?.value
+  return !(value === false || value === 'false')
 }
 
 export const DEFAULT_QUICK_TIMES = ['21:00', '21:30', '22:00', '22:30'] as const
@@ -109,6 +131,7 @@ export async function getVenueSettings(
     no_show_minutes: Number(row.no_show_warning_minutes),
     business_day_start_local: row.business_day_start_local,
     business_day_cutoff_local: row.business_day_cutoff_local,
+    auto_out_cancel_count: await getAutoOutCancelCount(actor),
   }
 }
 
@@ -192,6 +215,18 @@ export async function updateVenueSettings(
       [actor.organizationId, actor.venueId, JSON.stringify(input.quickTimes)],
     )
 
+    const storedAutoCount = await getAutoOutCancelCount(actor, connection)
+    const autoCount = input.autoOutCancelCount ?? storedAutoCount
+    const autoCountChanged = autoCount !== storedAutoCount
+    if (autoCountChanged) {
+      await connection.execute<ResultSetHeader>(
+        `INSERT INTO venue_settings (organization_id, venue_id, \`key\`, \`value\`)
+         VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)`,
+        [actor.organizationId, actor.venueId, AUTO_OUT_CANCEL_KEY, JSON.stringify(autoCount)],
+      )
+    }
+
     const changeSequence = (BigInt(venue.change_seq) + 1n).toString()
     const [updated] = await connection.execute<ResultSetHeader>(
       `UPDATE venues
@@ -258,6 +293,9 @@ export async function updateVenueSettings(
                 },
               ]
             : []),
+          ...(autoCountChanged
+            ? [{ type: AUTO_OUT_CANCEL_KEY, before: storedAutoCount, value: autoCount }]
+            : []),
         ]),
       ],
     )
@@ -271,6 +309,7 @@ export async function updateVenueSettings(
       no_show_minutes: input.noShowMinutes,
       business_day_start_local: startLocal,
       business_day_cutoff_local: cutoffLocal,
+      auto_out_cancel_count: autoCount,
     }
   } catch (error) {
     await connection.rollback()

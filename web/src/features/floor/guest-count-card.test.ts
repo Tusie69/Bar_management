@@ -152,6 +152,48 @@ describe("GuestCountCard", () => {
     expect(conflictHtml).toContain("Nhập số nguyên không âm")
   })
 
+  it("21/12/2026: Bàn out / Bàn hủy chỉ đọc khi tự đếm, thành ô gõ khi tắt trong Cài đặt", () => {
+    const panel = (auto: boolean, editing: boolean) => {
+      const count = { ...sampleCount, exits: { auto, outTables: 71, cancelledTables: 83 } }
+      return renderToString(
+        createElement(GuestCountSheetPanel, {
+          count,
+          editing,
+          canEdit: true,
+          draft: editing ? guestCountDraft(count) : null,
+          valid: true,
+          remoteChanged: false,
+          pending: false,
+          onStartEdit: () => undefined,
+          onDraftChange: () => undefined,
+          onReload: () => undefined,
+          onCancel: () => undefined,
+          onSave: () => undefined,
+        }),
+      )
+    }
+    expect(panel(true, false)).toContain("Bàn out, bàn hủy · hệ thống tự đếm")
+    expect(panel(true, true).match(/<input/g)).toHaveLength(2)
+    expect(panel(false, false)).toContain("Bàn out, bàn hủy · Lễ tân tự điền")
+    expect(panel(false, false)).toContain(">71<")
+    const manual = panel(false, true)
+    expect(manual.match(/<input/g)).toHaveLength(4)
+    expect(manual).toContain('aria-label="Bàn out"')
+    expect(manual).toContain('aria-label="Bàn hủy"')
+  })
+
+  it("21/12/2026: bản nháp có ô Bàn out / Bàn hủy thì gửi kèm và kiểm cùng luật", () => {
+    const draft = guestCountDraft({ ...values, exits: { auto: false, outTables: 4, cancelledTables: 0 } })
+    expect(parseGuestCountDraft({ ...draft, cancelledTables: "2" })).toEqual({
+      arrivedBefore: 2,
+      arrivedAfter: 0,
+      arrivedTotal: 2,
+      outTables: 4,
+      cancelledTables: 2,
+    })
+    expect(parseGuestCountDraft({ ...draft, outTables: "" })).toBeNull()
+  })
+
   it("Tổng đã tới luôn tự cộng = Trước 21:30 + Sau 21:30 (12/12/2026)", () => {
     expect(parseGuestCountDraft(guestCountDraft(values))).toEqual({
       arrivedBefore: 2,
