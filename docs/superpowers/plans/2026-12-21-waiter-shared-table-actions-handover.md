@@ -56,13 +56,11 @@ Test đạt 107/107 trên một cơ sở dữ liệu tạo mới từ đầu. **
 `bbaa11e`. Gói thay đổi đã tạo sẵn trong thư mục sổ theo dõi (`review-91e7513..bbaa11e.diff`), cùng
 `task-4b-report.md`.
 
-### Cơ sở dữ liệu test đang lệch, cần chủ dự án cho phép sửa
+### Cơ sở dữ liệu test
 
-- `gam21_platform_it_test` đã chạy bản 0070 cũ. File 0070 vừa sửa nên công cụ migration từ chối chạy tiếp trên đó
-  ("Migration đã bị thay đổi sau khi chạy"). Phải tạo lại cơ sở dữ liệu này từ đầu, hoặc sửa dòng checksum của
-  0070 trong `schema_migrations`. **Hỏi trước khi xoá.** Cơ sở dữ liệu thật chưa chạy 0070 nên không bị ảnh hưởng.
-- `gam21_scratch_0070_check_it_test` là bản tạo tạm trong cùng container, xoá được. Bộ test chỉ cho chạy trên các tên
-  đã khai báo, nên muốn dùng bản này phải thêm tên nó vào `api/test/support/`. Trợ lý đã thêm tạm rồi hoàn lại.
+- `gam21_platform_it_test` đã được tạo lại từ đầu ngày 21/12, chủ dự án đồng ý. Đã chạy đủ migration tới 0070 bản
+  mới, 107/107 test liên quan đạt. Dùng bình thường.
+- `gam21_scratch_0070_check_it_test` là bản tạm còn sót, không cần nữa, xoá được khi chủ dự án đồng ý.
 
 ## Luật tôi đã tự quyết trong lúc làm
 
@@ -120,6 +118,6 @@ Làm tiếp kế hoạch docs/superpowers/plans/2026-12-21-waiter-shared-table-a
 (superpowers:subagent-driven-development). Đọc trước file bàn giao
 docs/superpowers/plans/2026-12-21-waiter-shared-table-actions-handover.md và sổ
 .superpowers/sdd/2026-12-21-waiter-shared-table-actions/progress.md. Bước 1 đến 4 đã xong, đừng làm lại.
-Bắt đầu từ việc kiểm tra độc lập bước 4b, xử lý cơ sở dữ liệu test, rồi làm bước 5. Trả lời tôi bằng tiếng Việt dễ hiểu, không dùng từ code.
+Bắt đầu từ việc kiểm tra độc lập bước 4b, rồi làm bước 5. Trả lời tôi bằng tiếng Việt dễ hiểu, không dùng từ code.
 Không push.
 ```
