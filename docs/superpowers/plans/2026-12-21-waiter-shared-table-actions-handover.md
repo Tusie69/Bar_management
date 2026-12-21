@@ -1,10 +1,10 @@
 # Bàn giao: Phục vụ dùng chung đổi / ghép / tách bàn
 
-Ghi ngày 21/12/2026, khi hạn mức 5 giờ gần hết.
+Cập nhật ngày 21/12/2026. Đã hoàn thành các bước 4b đến 7 và kiểm tra trên máy cục bộ.
 
 ## Tóm tắt
 
-Phục vụ sẽ kéo đổi, đổi chỗ, ghép, tách và hoàn tác bàn bằng đúng bộ thao tác của Lễ tân. Bàn đích đã có lịch
+Phục vụ kéo đổi, đổi chỗ, ghép, tách và hoàn tác bàn bằng đúng bộ thao tác của Lễ tân. Bàn đích đã có lịch
 đặt thì Phục vụ chỉ thấy giờ đặt, không thấy tên hay SĐT.
 
 | Bước | Trạng thái |
@@ -13,13 +13,13 @@ Phục vụ sẽ kéo đổi, đổi chỗ, ghép, tách và hoàn tác bàn b�
 | 2. Nhắc giờ đặt, chặn xếp nhầm bàn đã đặt | **Xong**, đã kiểm tra độc lập. Commit `8ad698d` |
 | 3. Máy chủ gửi giờ đặt cho Phục vụ | **Xong**, đã kiểm tra độc lập. Commit `0c27f87` |
 | 4. Quyền riêng cho Phục vụ (migration 0070) | **Xong**, đã kiểm tra độc lập. Commit `91e7513` |
-| 4b. Vá chỗ lộ tên khách | **Đã vá và test đạt**, chưa kiểm tra độc lập. Commit `bbaa11e` |
-| 5. Gắn kéo thả, chế độ Ghép, hoàn tác vào màn Phục vụ | Chưa làm |
-| 6. Đổi / Ghép / Tách trong cửa sổ bàn | Chưa làm |
-| 7. Chạy thật hai màn, cập nhật tài liệu | Chưa làm |
-| Kiểm tra độc lập toàn bộ nhánh | Chưa làm |
+| 4b. Vá chỗ lộ tên khách | **Xong**, tự kiểm tra lại quyền và chạy thử. Commit `bbaa11e` |
+| 5. Gắn kéo thả, chế độ Ghép, hoàn tác vào màn Phục vụ | **Xong**. `d0c82ed` |
+| 6. Đổi / Ghép / Tách trong cửa sổ bàn | **Xong**. `d0c82ed` |
+| 7. Chạy thật hai màn, cập nhật tài liệu | **Xong**, chạy trên Chrome và MySQL cục bộ |
+| Kiểm tra cuối | Tự kiểm tra theo lựa chọn của chủ dự án |
 
-Màn Phục vụ **chưa có gì thay đổi** cho người dùng: các bước đã xong là phần nền và máy chủ.
+Đã thử hai phiên đăng nhập riêng trên cùng cơ sở dữ liệu thử. Lịch đặt vẫn giữ đúng bàn và giờ khi Phục vụ chuyển khách vào.
 
 ## Tài liệu gốc
 
@@ -34,7 +34,7 @@ Màn Phục vụ **chưa có gì thay đổi** cho người dùng: các bước 
 - Phục vụ có đủ đổi, ghép, tách bàn của Lễ tân, và hai màn **dùng chung** một bộ thao tác.
 - Phương án A: chỉ hiện giờ đặt. Vẫn chuyển khách vào bàn đã đặt được, chỉ nhắc.
 - Giữ nguyên việc trả bàn khi khách chưa trả tiền.
-- Cách làm: **từng bước có duyệt**. Mỗi bước do một trợ lý làm, một trợ lý khác kiểm tra.
+- Từ bước 4b, chủ dự án chọn tự làm và tự kiểm tra.
 - Trả lời bằng tiếng Việt, ngắn, không dùng từ code. Gần hết hạn mức thì cập nhật file này rồi gửi lại.
 
 ## Trạng thái git
@@ -52,9 +52,7 @@ vốn có cả hai quyền.
 Kèm theo: cho migration 0070 chạy lại được khi đứt giữa chừng, chạy thử 0070 trên cơ sở dữ liệu trống, thêm test
 làm lại (redo) cho Phục vụ, sửa cột mã lỗi trong `docs/api.md`.
 
-Test đạt 107/107 trên một cơ sở dữ liệu tạo mới từ đầu. **Việc còn lại:** cho kiểm tra độc lập từ `91e7513` tới
-`bbaa11e`. Gói thay đổi đã tạo sẵn trong thư mục sổ theo dõi (`review-91e7513..bbaa11e.diff`), cùng
-`task-4b-report.md`.
+Đã kiểm tra lại thay đổi từ `91e7513` tới `bbaa11e` và chạy lại trong bộ kiểm thử máy chủ.
 
 ### Cơ sở dữ liệu test
 
@@ -67,57 +65,15 @@ Test đạt 107/107 trên một cơ sở dữ liệu tạo mới từ đầu. **
 - Quyền mới từ chối cả bàn đang có khách. Ghép thêm bàn cho khách phải đi đường ghép của lượt khách.
 - Bàn giữ cho lịch **ngày khác** thì Phục vụ có thể thấy là "đang có lịch giữ", không kèm giờ, tên hay mã.
 
-## Việc phải mang sang các bước sau
+## Kết quả kiểm tra
 
-Những điểm người kiểm tra đã nêu, **chưa có trong kế hoạch**:
+- Đã đối chiếu quyền trên `gam21_platform_it_test`. Cả 69 bản cập nhật đã khớp, không cần ghi lại mã kiểm tra.
+- Máy chủ đạt 1.716 bài, bỏ qua 14 bài. Giao diện đạt 2.211 bài khi chạy với 4 tiến trình, gồm cả hai nhóm từng quá giờ.
+- Kiểm tra kiểu dữ liệu và rà lỗi trên hai phần đã chạy. `pnpm check` dừng ở bước định dạng của toàn dự án. Đã chạy riêng bộ kiểm thử giao diện.
+- `pnpm e2e:waiter-tables` trong `web` chạy thành công với Chrome, cổng 3197 và 5197, cơ sở dữ liệu mẫu `gam21_platform_e2e_test`. Chạy đủ bản cập nhật tới 0070 trên cơ sở dữ liệu này trước khi thử. Bài thử tạo và dọn dữ liệu mẫu. Đặt `PW_CHROMIUM_PATH` nếu dùng Chrome cài sẵn.
+- Phục vụ ở 390 × 844. Đã thử kéo đổi, đổi chỗ, giờ đặt, ghép, tách từ cửa sổ, chọn đích trên sơ đồ, hoàn tác, làm lại và kiểm tra phản hồi không có thông tin khách.
+- Lễ tân ở 390 × 844 và 1280 × 800. Đã thử cập nhật giữa hai máy, đổi bàn, đổi chỗ với lịch đặt, chạm đúp nhận rồi hủy nhận khách trong lúc chờ, thùng rác, ghép, tách, hoàn tác, làm lại và ghép bàn ngày mai.
 
-- **Bước 5:**
-  - Thêm test cho phần truyền quyền và lệnh vào `useFloorQuickActions`: đổi bàn, ghép bàn và hoàn tác ghép đi
-    qua `ops`; đổi bàn của booking vẫn đi đường cũ. Hiện chưa có test nào.
-  - Thêm test cho `groupPermission` và `allowBooking={false}` của `LayoutMergeControls`.
-  - Kiểm lại lịch đặt trên màn hình khi chỉ bỏ bàn khỏi cụm (`layout-merge-controls.tsx`, dòng 131–137). Máy chủ
-    đã chặn, màn hình thì chưa báo trước.
-  - Thêm test: đổi chỗ hai khách không có đuôi giờ đặt; kéo bàn của cụm đã đặt ra ngoài thì có thông báo.
-- **Bước 6:** xác nhận `api.splitGroup` chạy được với tài khoản Phục vụ, không đọc sơ đồ Lễ tân.
-- **Kiểm tra cuối:** trong hai lần chạy toàn bộ test web, một lần quá giờ 3 test ở `mock-payment.test.ts`, một lần
-  2 test ở `w3-cashier.test.tsx`. Trợ lý báo nhóm đầu bị cả khi chưa sửa, nhóm sau chạy riêng thì đạt. Chạy lại
-  lúc máy rảnh để chắc chắn.
+## Khi triển khai
 
-Các điểm nhỏ còn lại ghi trong sổ theo dõi, dòng "Deferred minors".
-
-## Lệnh kiểm tra
-
-Trong `web/`:
-
-```powershell
-pnpm typecheck
-```
-
-```powershell
-npx vitest run src/features/floor src/features/mobile src/features/operations src/features/waiter
-```
-
-Test MySQL, chạy bằng Git Bash, mỗi lúc một lượt:
-
-```bash
-docker start 21gam-mysql
-cd api
-DB_NAME=gam21_platform_it_test NODE_ENV=test npx tsx src/database/migrate.ts
-RUN_MYSQL_INTEGRATION=1 DB_NAME=gam21_platform_it_test NODE_ENV=test npx vitest run test/waiter-module1.mysql.test.ts
-```
-
-**Kết quả tới sau bước 4, theo báo cáo của trợ lý:** test MySQL của bước 4 đạt 154/154, các bộ MySQL liên quan đạt
-103/103, test API không cần MySQL đạt 724.
-
-**Chưa làm:** cả bộ MySQL (khoảng 10 phút), e2e, và chưa mở app để thử màn nào.
-
-## Mở phiên mới thì dán câu này
-
-```text
-Làm tiếp kế hoạch docs/superpowers/plans/2026-12-21-waiter-shared-table-actions.md theo cách "từng bước có duyệt"
-(superpowers:subagent-driven-development). Đọc trước file bàn giao
-docs/superpowers/plans/2026-12-21-waiter-shared-table-actions-handover.md và sổ
-.superpowers/sdd/2026-12-21-waiter-shared-table-actions/progress.md. Bước 1 đến 4 đã xong, đừng làm lại.
-Bắt đầu từ việc kiểm tra độc lập bước 4b, rồi làm bước 5. Trả lời tôi bằng tiếng Việt dễ hiểu, không dùng từ code.
-Không push.
-```
+Chạy bản cập nhật 0070 trước máy chủ mới, sau đó tải lại trang Phục vụ để nhận quyền mới. Chưa triển khai và chưa đẩy thay đổi lên kho từ xa.

@@ -235,6 +235,7 @@ async function verifyHistoricalNote(guestName: string | undefined) {
 
 async function cleanup() {
   const statements = [
+    "UPDATE operation_log SET compensates_operation_id = NULL WHERE organization_id = ? AND compensates_operation_id IS NOT NULL",
     "DELETE FROM operation_log WHERE organization_id = ?",
     "DELETE FROM table_turns WHERE organization_id = ?",
     "DELETE FROM table_allocations WHERE organization_id = ?",
@@ -259,6 +260,7 @@ async function cleanup() {
     "DELETE FROM zones WHERE organization_id = ?",
     "DELETE FROM floors WHERE organization_id = ?",
     "DELETE FROM booking_sources WHERE organization_id = ?",
+    "DELETE FROM booking_referrers WHERE organization_id = ?",
     "DELETE FROM venue_settings WHERE organization_id = ?",
     "DELETE FROM venues WHERE organization_id = ?",
     "DELETE FROM organizations WHERE id = ?",
@@ -334,15 +336,16 @@ async function setup() {
      VALUES (?, ?, 'E2E', '21GAM E2E', 'Asia/Ho_Chi_Minh', '17:00:00', '05:00:00')`,
     [venueId, organizationId],
   );
-  async function insertReceptionist(
+  async function insertStaff(
     id: number,
     membership: number,
     name: string,
+    role: "RECEPTIONIST" | "WAITER" = "RECEPTIONIST",
   ) {
     await databasePool.execute(
       `INSERT INTO users (id, username, display_name, password_hash, status)
-       VALUES (?, ?, 'Lễ tân E2E', ?, 'ACTIVE')`,
-      [id, name, passwordHash],
+       VALUES (?, ?, ?, ?, 'ACTIVE')`,
+      [id, name, role === "WAITER" ? "Phục vụ E2E" : "Lễ tân E2E", passwordHash],
     );
     await databasePool.execute(
       `INSERT INTO memberships (id, organization_id, user_id, status) VALUES (?, ?, ?, 'ACTIVE')`,
@@ -350,14 +353,14 @@ async function setup() {
     );
     await databasePool.execute(
       `INSERT INTO membership_roles (organization_id, membership_id, role_id, venue_id)
-       SELECT ?, ?, id, ? FROM roles WHERE code = 'RECEPTIONIST'`,
-      [organizationId, membership, venueId],
+       SELECT ?, ?, id, ? FROM roles WHERE code = ?`,
+      [organizationId, membership, venueId, role],
     );
   }
-  await insertReceptionist(userId, membershipId, username);
+  await insertStaff(userId, membershipId, username);
   const secondUsername = process.env.E2E_SECOND_USERNAME;
   if (secondUsername)
-    await insertReceptionist(secondUserId, secondUserId, secondUsername);
+    await insertStaff(secondUserId, secondUserId, secondUsername, process.env.E2E_SECOND_ROLE === "WAITER" ? "WAITER" : "RECEPTIONIST");
   await databasePool.execute(
     `INSERT INTO zones (id, organization_id, venue_id, code, name, sort_order)
      VALUES (9501, ?, ?, 'A', 'Khu A', 1), (9502, ?, ?, 'B', 'Khu B', 2)`,
@@ -418,6 +421,15 @@ async function setup() {
   await databasePool.execute(
     "UPDATE dining_tables SET status = 'OUT_OF_SERVICE' WHERE id = 9504",
   );
+  if (process.env.E2E_SECOND_ROLE === "WAITER") {
+    // Keep the test targets within the phone plan, in two rows below A1–A2.
+    await databasePool.execute(
+      `UPDATE dining_tables SET pos_x = CASE id WHEN 9507 THEN 200 WHEN 9514 THEN 300 ELSE 100 END,
+       pos_y = CASE id WHEN 9514 THEN 260 ELSE 340 END
+       WHERE id IN (9514, 9506, 9507) AND organization_id = ?`,
+      [organizationId],
+    );
+  }
   await databasePool.execute(
     `INSERT INTO booking_sources (id, organization_id, code, name, sort_order)
      VALUES (9501, ?, 'HOTLINE', 'Hotline', 1), (9502, ?, 'OTHER', 'Khác', 2)`,

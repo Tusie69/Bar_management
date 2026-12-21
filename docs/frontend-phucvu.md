@@ -54,6 +54,7 @@ ngay lần đầu có ai kê lại bàn, và lúc đó không ai biết bản n�
 Nó **không** dùng `useFloorModel` của Lễ tân: hook đó gọi `GET /tables` bằng
 `customer.view_masked`, nên với tài khoản Phục vụ sẽ trả 403 và màn hình trắng.
 
+Mỗi bàn có thể có `nextBookingAt`, giờ đặt sớm nhất trong ngày của khách chưa đến.
 Phép chiếu của Phục vụ không mang tên khách, số điện thoại, nguồn đặt, ghi chú
 booking hay cờ nhận dạng khách — máy chủ đã lược chúng trước khi payload rời
 server (xem `docs/api.md`). `hideGuestNames` trên `FloorCanvas` vẫn được bật,
@@ -99,24 +100,18 @@ quy tắc hiện tại; panel liệt kê chúng ở dòng “Gồm các bàn …
 
 ## 6. Đổi / Ghép / Tách
 
-Luật nằm trong `waiter-rearrange.ts` (hàm thuần, có test), component chỉ render:
+Phục vụ và Lễ tân dùng chung các thao tác trên sơ đồ. Phục vụ chỉ thao tác trong ca hiện tại. Bartender không có các quyền này.
 
-- **Đổi bàn** → `POST /visits/:id/move`, `tableIds` là **bộ bàn cuối cùng**.
-- **Ghép bàn** → `POST /visits/:id/merge`, cũng là bộ bàn cuối cùng.
-- **Tách bàn** → `POST /tables/groups/:id/split` với `keepTableIds` (bàn GIỮ LẠI).
+- **Đổi bàn** bằng cách giữ rồi kéo khách sang bàn trống. Nếu bàn đích thuộc cụm trống, khách nhận cả cụm. Kéo lên bàn đang có khách để hai đoàn đổi chỗ.
+- **Ghép bàn** bằng cách kéo bàn trống lên bàn khách hoặc kéo hai bàn trống vào nhau. Chạm đúp bàn trống để chọn hoặc sửa cụm bằng cách chạm và rê. Kéo một bàn trong cụm trống ra ngoài để tách.
+- **Từ cửa sổ bàn khách**, chọn Đổi bàn rồi chạm một hoặc nhiều bàn đích trên sơ đồ. Chọn Ghép bàn để bắt đầu với bàn của đoàn đã được chọn sẵn. Tách bàn chỉ hiện khi đoàn giữ nhiều bàn. Bỏ chọn những bàn cần nhả.
+- **Hoàn tác và làm lại** áp dụng cho thao tác được hỗ trợ của chính phiên đăng nhập. Tách bàn trong cửa sổ chi tiết không có nút hoàn tác riêng.
 
-Hai thao tác đầu đi qua `api.updateWaiterVisitTables`, **không** qua
-`moveClaim`/`combineTables`: hai hàm đó đọc lại sơ đồ đầy đủ của Lễ tân để tìm
-claim và tài khoản Phục vụ nhận 403 ở đó. Phép chiếu của Phục vụ đã mang
-`visitId` và `version`, nên không cần đọc gì thêm.
+Bàn có lịch đặt vẫn hiện như bàn trống. Khi chuyển hoặc ghép cho khách đang ngồi, sơ đồ nhắc giờ đặt sớm nhất trong ngày và vẫn cho chuyển. Lịch đặt ở lại bàn cũ. Phục vụ không được sắp xếp cụm trống có lịch đặt.
 
-Bàn đích chỉ gồm bàn **trống và đang hoạt động**. Bàn sơ cua bị loại (dùng bàn
-sơ cua là quyết định mặt bằng cần người xác nhận), bàn đang có khách cũng bị
-loại (ghép hai đoàn khách là nghiệp vụ của Lễ tân).
+`waiterFloorOps` gửi bộ bàn cuối của lượt khách qua `api.updateWaiterVisitTables` đến `POST /visits/:id/move` hoặc `POST /visits/:id/merge`. Khi tách, `POST /tables/groups/:id/split` nhận `keepTableIds` và chủ sở hữu là lượt khách. Nếu lượt khách đổi bàn trong khi chọn đích, màn hình đóng chế độ chọn. Nếu chỉ phiên bản thay đổi, lệnh dùng phiên bản mới nhất.
 
-Máy chủ vẫn là nơi kiểm Phiên còn mở, sức chứa, bàn còn trống, venue và
-`version`. Những gì chặn ở frontend chỉ để Phục vụ không gửi một yêu cầu mà họ
-đã biết trước là sai.
+Chạy bản cập nhật 0070 trước khi triển khai máy chủ. Tải lại trang để nhận quyền `table.group.service` và `operation.undo`. Chạy `pnpm e2e:waiter-tables` trong thư mục `web` với cơ sở dữ liệu thử riêng `gam21_platform_e2e_test`. Bài thử tạo và dọn dữ liệu mẫu của quán thử.
 
 ## 7. Giỏ gọi món và gửi đơn (Module 3)
 
