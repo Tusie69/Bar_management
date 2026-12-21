@@ -167,8 +167,9 @@ describe("định tuyến khu vực Phục vụ", () => {
 })
 
 describe("phân quyền của vai Phục vụ", () => {
-  it("có quyền gọi món, sửa số lượng, xin hủy và ba quyền dọn chỗ; không có gì khác", () => {
+  it("có quyền gọi món, sửa số lượng, xin hủy, dọn chỗ, xếp bàn trống hôm nay và hoàn tác; không có gì khác", () => {
     expect([...permissionsOf("WAITER")].sort()).toEqual([
+      "operation.undo",
       // Module Phục vụ 5 thêm hai quyền: sửa số lượng khi quầy chưa nhận phiếu,
       // và GỬI yêu cầu hủy. Quyền phê duyệt và quyền ghi hao cố ý không có —
       // người gọi món không phải người cho phép bỏ món.
@@ -176,6 +177,8 @@ describe("phân quyền của vai Phục vụ", () => {
       "order.create",
       "order.line.adjust",
       "order.read",
+      // Migration 0070: quyền HẸP, chỉ cụm bàn trống của hôm nay.
+      "table.group.service",
       "visit.combine",
       "visit.move",
       "visit.split",
@@ -192,6 +195,7 @@ describe("phân quyền của vai Phục vụ", () => {
     const granted = permissionsOf("WAITER")
     for (const forbidden of [
       "table.group.manage",
+      "table.assign",
       "customer.view_masked",
       "customer.phone.reveal",
       "booking.phone.call",
@@ -209,6 +213,11 @@ describe("phân quyền của vai Phục vụ", () => {
     ] as Permission[]) {
       expect(granted, `Phục vụ KHÔNG được có ${forbidden}`).not.toContain(forbidden)
     }
+  })
+
+  it("Bartender không được hoàn tác hay xếp bàn trống", () => {
+    expect(permissionsOf("BAR")).not.toContain("table.group.service")
+    expect(permissionsOf("BAR")).not.toContain("operation.undo")
   })
 
   it("ba quyền dọn chỗ đều có thật trong ma trận RBAC", () => {

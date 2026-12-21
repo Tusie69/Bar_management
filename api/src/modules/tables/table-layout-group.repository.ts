@@ -93,6 +93,8 @@ export interface CreateLayoutGroupInput {
   businessDate?: string
   /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
   now?: Date
+  /** Người gọi chỉ có `table.group.service` (Phục vụ): chỉ cụm trống, chỉ sơ đồ hôm nay. Route đặt, không lấy từ body. */
+  serviceOnly?: true
 }
 
 export interface AddLayoutGroupMembersInput {
@@ -113,6 +115,8 @@ export interface AddLayoutGroupMembersInput {
   businessDate?: string
   /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
   now?: Date
+  /** Người gọi chỉ có `table.group.service` (Phục vụ): chỉ cụm trống, chỉ sơ đồ hôm nay. Route đặt, không lấy từ body. */
+  serviceOnly?: true
 }
 
 /** 13/12/2026: bỏ riêng một số bàn khỏi cụm, cụm còn lại giữ nguyên danh tính. */
@@ -125,6 +129,8 @@ export interface RemoveLayoutGroupMembersInput {
   businessDate?: string
   /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
   now?: Date
+  /** Người gọi chỉ có `table.group.service` (Phục vụ): chỉ cụm trống, chỉ sơ đồ hôm nay. Route đặt, không lấy từ body. */
+  serviceOnly?: true
 }
 
 export interface RemoveLayoutGroupMembersResult {
@@ -150,6 +156,8 @@ export interface DissolveLayoutGroupInput {
   businessDate?: string
   /** Giờ nghiệp vụ để biết "hôm nay" là ngày kinh doanh nào; mặc định đồng hồ của API (test truyền vào). */
   now?: Date
+  /** Người gọi chỉ có `table.group.service` (Phục vụ): chỉ cụm trống, chỉ sơ đồ hôm nay. Route đặt, không lấy từ body. */
+  serviceOnly?: true
 }
 
 interface LayoutGroupRow extends RowDataPacket {
@@ -436,6 +444,37 @@ async function assertSingleClaim(
   return rows[0]!
 }
 
+/**
+ * 21/12/2026 — người gọi chỉ có `table.group.service` không động vào bàn đang giữ cho lịch hôm nay (booking hay
+ * Bàn chờ). Gọi sau khi đã khoá bàn và đọc có khoá: màn Phục vụ không kiểm lại khi chỉ bỏ bàn, nên lịch Lễ tân
+ * vừa đặt phải được thấy ở đây. Không nói lịch của ai.
+ */
+async function assertNotReservedToday(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  tableIds: number[],
+  today: string,
+): Promise<void> {
+  const [rows] = await connection.execute<(RowDataPacket & { table_id: number; table_code: string })[]>(
+    `SELECT a.table_id, dt.code AS table_code
+     FROM table_allocations AS a
+     JOIN dining_tables AS dt ON dt.venue_id = a.venue_id AND dt.id = a.table_id
+     WHERE a.organization_id = ? AND a.venue_id = ? AND a.released_at IS NULL
+       AND a.kind = 'HOLD' AND a.business_date = ? AND a.table_id IN (${tableIds.map(() => '?').join(',')})
+     ORDER BY a.table_id, a.id FOR UPDATE OF a`,
+    [actor.organizationId, actor.venueId, today, ...tableIds],
+  )
+  if (!rows.length) return
+  // Một bàn có thể mang nhiều phiên đặt trong ngày.
+  const reserved = new Map(rows.map((row) => [Number(row.table_id), row.table_code]))
+  throw new AppError(
+    409,
+    'TABLE_RESERVED_FOR_BOOKING',
+    `Bàn ${[...reserved.values()].join(', ')} có lịch đặt. Nhờ Lễ tân đổi.`,
+    { conflictingTableIds: [...reserved.keys()] },
+  )
+}
+
 /* ------------------------------------------------------------------ *
  * Read
  * ------------------------------------------------------------------ */
@@ -462,10 +501,13 @@ async function activeMembers(
  * ------------------------------------------------------------------ */
 
 /** Ngày của sơ đồ đang sửa: ngày Lễ tân đang xem, mặc định hôm nay. Không sửa sơ đồ của ngày đã qua. */
-function layoutDay(businessDate: string | undefined, today: string): string {
+function layoutDay(businessDate: string | undefined, today: string, serviceOnly?: true): string {
   if (businessDate === undefined) return today
   if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
     throw new AppError(400, 'INVALID_BUSINESS_DATE', 'Ngày kinh doanh không hợp lệ.')
+  }
+  if (serviceOnly && businessDate !== today) {
+    throw new AppError(403, 'PERMISSION_DENIED', 'Tài khoản chỉ được ghép, tách cụm bàn trống của hôm nay.')
   }
   if (businessDate < today) {
     throw new AppError(409, 'LAYOUT_DAY_PASSED', 'Không sửa được sơ đồ cụm của ngày đã qua.')
@@ -586,6 +628,9 @@ function claimsOnDay(day: string, today: string): { sql: string; params: string[
   return day === today ? { sql: claimCountsToday, params: [today] } : { sql: 'a.business_date = ?', params: [day] }
 }
 
+/** `table.group.service` chỉ dành cho bàn trống; ghép bàn cho khách đang ngồi đi qua /visits/:id/merge. */
+const serviceOnlyInUseMessage = 'Bàn đang có khách. Chỉ ghép, tách được cụm bàn trống.'
+
 function groupInUseError(claim: ClaimRow, message: string): AppError {
   return new AppError(409, 'TABLE_GROUP_IN_USE', message, {
     holdId: claim.hold_id === null ? null : Number(claim.hold_id),
@@ -621,6 +666,7 @@ async function currentClaim(
    * với một NHÓM TẠM (CLAIM) khác còn hoạt động. Lượt đó không dùng cụm sơ đồ này (vd. booking đặt trên cụm
    * rồi ghép thêm bàn ngoài cụm → chuyển sang nhóm tạm, sau đó Tách và nhả vài bàn), nên tách cụm sơ đồ không
    * đụng tới nó. Lượt gắn chính cụm này, gắn cụm sơ đồ khác hoặc không có nhóm vẫn chặn như cũ.
+   * Người gọi `serviceOnly` không được bỏ qua: quyền đó chỉ dành cho cụm mà mọi bàn đều trống.
    */
   layoutGroupId?: number,
 ): Promise<ClaimRow | null> {
@@ -789,7 +835,7 @@ export async function createLayoutGroup(
   try {
     if (ownsTransaction) await connection.beginTransaction()
     const today = await todayBusinessDate(connection, actor, input.now)
-    const day = layoutDay(input.businessDate, today)
+    const day = layoutDay(input.businessDate, today, input.serviceOnly)
     const tableIds = await resolveTableIds(connection, actor, input)
     // A cluster is at least two physical tables; one table is not a cluster.
     if (tableIds.length < 2) {
@@ -800,8 +846,10 @@ export async function createLayoutGroup(
     await assertAdjacency(connection, actor, tableIds)
     // Ghép trên sơ đồ ngày `day` chỉ sửa sơ đồ của ngày đó.
     await ensureDayPlan(connection, actor, day)
+    if (input.serviceOnly) await assertNotReservedToday(connection, actor, tableIds, today)
     await assertNotGroupedElsewhere(connection, actor, tableIds, null, day)
-    await assertSingleClaim(connection, actor, tableIds, claimsOnDay(day, today))
+    const claim = await assertSingleClaim(connection, actor, tableIds, claimsOnDay(day, today))
+    if (input.serviceOnly && claim) throw groupInUseError(claim, serviceOnlyInUseMessage)
 
     // createTableGroup takes the venue row FOR UPDATE to allocate a symbol, which
     // serialises every cluster creation in this venue: two devices merging at the
@@ -934,7 +982,7 @@ export async function addLayoutGroupMembers(
   try {
     if (ownsTransaction) await connection.beginTransaction()
     const today = await todayBusinessDate(connection, actor, input.now)
-    const day = layoutDay(input.businessDate, today)
+    const day = layoutDay(input.businessDate, today, input.serviceOnly)
     const requested = await resolveTableIds(connection, actor, input)
     if (!requested.length) {
       throw new AppError(400, 'INVALID_TABLE_CODES', 'Cần chọn ít nhất một bàn để thêm vào cụm.')
@@ -969,11 +1017,14 @@ export async function addLayoutGroupMembers(
     const combined = [...new Set([...existingIds, ...additions])].sort((left, right) => left - right)
     const tables = await lockLayoutTables(connection, actor, combined, input.spareOverrideConfirmed, removals)
     await assertAdjacency(connection, actor, tables.map((table) => Number(table.id)))
+    // `combined` gồm cả bàn sắp bỏ ra; cụm bị gộp chỉ được gộp khi mọi bàn của nó nằm trong `additions`.
+    if (input.serviceOnly) await assertNotReservedToday(connection, actor, combined, today)
     const absorbedGroups = input.absorbGroups
       ? await absorbWholeGroups(connection, actor, groupId, additions, day)
       : []
     await assertNotGroupedElsewhere(connection, actor, additions, null, day)
-    await assertSingleClaim(connection, actor, combined, claimsOnDay(day, today))
+    const claim = await assertSingleClaim(connection, actor, combined, claimsOnDay(day, today))
+    if (input.serviceOnly && claim) throw groupInUseError(claim, serviceOnlyInUseMessage)
 
     for (const tableId of additions) {
       await connection.execute(
@@ -1022,6 +1073,7 @@ export async function addLayoutGroupMembers(
       // including their logs, so a refused removal also rolls back absorption.
       const removed = await removeLayoutGroupMembers(actor, {
         groupId, version: view.version, tableIds: removals, businessDate: day, ...(input.now ? { now: input.now } : {}),
+        ...(input.serviceOnly ? { serviceOnly: input.serviceOnly } : {}),
       }, connection)
       if (!removed.group) throw new AppError(409, 'TABLE_GROUP_ALREADY_DISSOLVED', 'Cụm bàn đã được tách trước đó.')
       if (ownsTransaction) await connection.commit()
@@ -1068,7 +1120,7 @@ export async function removeLayoutGroupMembers(
   try {
     if (ownsTransaction) await connection.beginTransaction()
     const today = await todayBusinessDate(connection, actor, input.now)
-    const day = layoutDay(input.businessDate, today)
+    const day = layoutDay(input.businessDate, today, input.serviceOnly)
     const requested = await resolveTableIds(connection, actor, input)
     if (!requested.length) {
       throw new AppError(400, 'INVALID_TABLE_CODES', 'Cần chọn ít nhất một bàn để tách khỏi cụm.')
@@ -1093,11 +1145,16 @@ export async function removeLayoutGroupMembers(
       throw new AppError(409, 'TABLE_NOT_IN_GROUP', 'Bàn đã chọn không thuộc cụm này.')
     }
 
+    if (input.serviceOnly) await assertNotReservedToday(connection, actor, existingIds, today)
+
     const remaining = existingIds.filter((id) => !requested.includes(id))
     if (remaining.length < 2) {
       const dissolved = await dissolveLayoutGroup(
         actor,
-        { groupId, version: input.version, businessDate: day, ...(input.now ? { now: input.now } : {}) },
+        {
+          groupId, version: input.version, businessDate: day, ...(input.now ? { now: input.now } : {}),
+          ...(input.serviceOnly ? { serviceOnly: input.serviceOnly } : {}),
+        },
         connection,
       )
       if (ownsTransaction) await connection.commit()
@@ -1114,7 +1171,9 @@ export async function removeLayoutGroupMembers(
       }
     }
 
-    const claim = await currentClaim(connection, actor, existingIds, claimsOnDay(day, today), groupId)
+    const claim = await currentClaim(
+      connection, actor, existingIds, claimsOnDay(day, today), input.serviceOnly ? undefined : groupId,
+    )
     if (claim) {
       throw groupInUseError(
         claim,
@@ -1207,7 +1266,7 @@ export async function dissolveLayoutGroup(
   try {
     if (ownsTransaction) await connection.beginTransaction()
     const today = await todayBusinessDate(connection, actor, input.now)
-    const day = layoutDay(input.businessDate, today)
+    const day = layoutDay(input.businessDate, today, input.serviceOnly)
     await ensureDayPlan(connection, actor, day)
     const group = await groupForDay(connection, actor, input.groupId, day)
     const groupId = Number(group.id)
@@ -1230,7 +1289,10 @@ export async function dissolveLayoutGroup(
     // would break that claim apart. The receptionist closes or moves the party
     // first; nothing here closes a visit on its own. Chỉ xét khách / booking của
     // chính ngày D: booking tối nay không chặn việc tách cụm của ngày mai.
-    const claim = await currentClaim(connection, actor, tableIds, claimsOnDay(day, today), groupId)
+    if (input.serviceOnly) await assertNotReservedToday(connection, actor, tableIds, today)
+    const claim = await currentClaim(
+      connection, actor, tableIds, claimsOnDay(day, today), input.serviceOnly ? undefined : groupId,
+    )
     if (claim) {
       throw groupInUseError(
         claim,

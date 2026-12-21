@@ -167,4 +167,18 @@ mysqlDescribe('hai máy cùng đụng một cụm', () => {
       expect(await claims()).toEqual([[b3, true], [b4, true], [b5, true]])
     },
   )
+
+  // 21/12/2026: màn Phục vụ không kiểm lại khi chỉ bỏ bàn, nên máy chủ phải thấy lịch vừa đặt.
+  it.each<[string, (connection: PoolConnection) => Promise<unknown>]>([
+    ['tách cụm', (connection) => dissolveLayoutGroup(actor, { ...cluster, businessDate, now, serviceOnly: true }, connection)],
+    ['bớt bàn', (connection) =>
+      removeLayoutGroupMembers(actor, { ...cluster, tableIds: [b5], businessDate, now, serviceOnly: true }, connection)],
+  ])('Phục vụ %s trong lúc Lễ tân đang đặt bàn của cụm: bị chặn theo lịch vừa đặt', async (_name, change) => {
+    const result = await whileOpen(
+      (connection) => createAndAssignBooking(actor, booking([b3]), now, connection),
+      () => withEarlierSnapshot(change),
+    )
+    expect(result.code).toBe('TABLE_RESERVED_FOR_BOOKING')
+    expect(await claims()).toEqual([[b3, true], [b4, true], [b5, true]])
+  })
 })

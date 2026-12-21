@@ -150,10 +150,10 @@ Ba quyền này đều gắn vào một Visit ĐANG MỞ, nên chúng không m�
 | `visit.move`         | Có           | Có        | Đổi bàn của một Phiên đang mở                 |
 | `visit.combine`      | Có           | Có        | Ghép bàn vào một Phiên đang mở                |
 | `visit.split`        | Có           | Có        | Tách cụm bàn ĐANG CÓ KHÁCH                    |
-| `table.group.manage` | Có           | **Không** | Ghép / rã cụm bàn TRỐNG để sắp xếp mặt bằng   |
+| `table.group.manage` | Có           | **Không** | Ghép / rã cụm bàn trên sơ đồ của mọi ngày     |
 
-`table.group.manage` cố ý KHÔNG cấp cho Phục vụ. Nó là quyền trên cụm bàn chưa có khách nào (C1/0017), tức là quyền xếp
-mặt bằng quán — biên bản giữ việc đó cho Lễ tân. Vì `POST /tables/groups/:id/split` nhận cả `visit.split`, route đó tự
+`table.group.manage` cố ý KHÔNG cấp cho Phục vụ: quyền đó còn sửa được sơ đồ ngày khác và cụm của booking chưa tới. Từ
+migration 0070 Phục vụ có quyền hẹp hơn, xem mục dưới. Vì `POST /tables/groups/:id/split` nhận cả `visit.split`, route đó tự
 kiểm thêm hai điều khi người gọi KHÔNG có `table.group.manage`:
 
 - nhánh `mode: "ALL_TO_SINGLE"` (rã cả cụm, kể cả cụm trống) trả 403 `PERMISSION_DENIED`;
@@ -164,6 +164,19 @@ Phục vụ vẫn KHÔNG có: `reservation.*`, `waitlist.*`, `visit.checkin`, `v
 `payment.collect`, `report.read`, `audit.read`, `venue.configure`, `user.*` và mọi `customer.*`.
 
 Số permission của `WAITER` sau 0032: 5.
+
+### Phục vụ xếp bàn trống và hoàn tác (migration 0070, 21/12/2026)
+
+`0070_waiter_table_layout_permission.sql` tạo `table.group.service` và cấp thêm `operation.undo` cho `WAITER`.
+
+| Permission            | OWNER | ADMIN (WRITE) | RECEPTIONIST              | WAITER    | BAR   | Phạm vi                                      |
+| --------------------- | ----- | ------------- | ------------------------- | --------- | ----- | -------------------------------------------- |
+| `table.group.service` | Có    | Có            | Không (có quyền rộng hơn) | Có        | Không | Ghép / tách cụm bàn TRỐNG của hôm nay        |
+| `operation.undo`      | Có    | Có            | Có                        | Có        | Không | Hoàn tác thao tác của chính phiên đăng nhập  |
+| `table.group.manage`  | Có    | Có            | Có                        | **Không** | Không | Cụm bàn của mọi ngày                         |
+| `table.assign`        | Có    | Có            | Có                        | **Không** | Không | Gán, đổi bàn của booking                     |
+
+Giới hạn ngày, bàn đã đặt và việc bỏ `holdId` do máy chủ kiểm, xem **Table groups — cụm bàn (C1)**.
 
 ### Quản lý thiết bị và phiên (TU-33)
 
@@ -419,11 +432,28 @@ happened — append-only, never rewritten by a layout change).
 | ------ | -------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GET    | `/tables/groups?includeDissolved=true` | `customer.view_masked`                | —                                                                                                        | `{groups:LayoutGroupView[]}`                                                                                          | —                                                                                                                                                                                                                                                                                                                                                                                                                |
 | GET    | `/tables/groups/:id`                   | `customer.view_masked`                | —                                                                                                        | `{group:LayoutGroupView}`                                                                                             | `INVALID_GROUP_ID`, `TABLE_GROUP_NOT_FOUND`                                                                                                                                                                                                                                                                                                                                                                      |
-| POST   | `/tables/groups`                       | `table.group.manage`                  | `{tableCodes:["B3","B4","B5"]}` or `{tableIds:[101,102,103]}`, optional `name`, `spareOverrideConfirmed` | 201 `{operationId,changeSeq,summary,undoable:false,group:LayoutGroupView}`                                            | `INVALID_TABLE_CODES`, `DUPLICATE_TABLE_CODE`, `MERGE_REQUIRES_MULTIPLE_TABLES`, `TABLE_NOT_FOUND`, `TABLE_ALREADY_GROUPED`, `SPARE_TABLE_OVERRIDE_REQUIRED`, `INVALID_SPARE_OVERRIDE`, `ZONE_NOT_BOOKABLE`, `TABLE_KIND_MISMATCH`, `CROSS_ZONE_MERGE_DISABLED`, `TABLE_NOT_ADJACENT`, `TABLE_GROUP_MIXED_STATE`, `TABLE_GROUP_MULTIPLE_CLAIMS`, `TABLE_GROUP_CONFLICT`, `GROUP_SYMBOL_UNAVAILABLE`, `FORBIDDEN` |
-| POST   | `/tables/groups/:id/members`           | `table.group.manage`                  | `{version, tableCodes                                                                                    | tableIds}`, optional `spareOverrideConfirmed`, `absorbGroups` (13/12/2026: the added tables are a WHOLE other idle cluster, which is dissolved with `left_reason='GROUP_MERGED'` in the same transaction; audit `absorbedGroups`) | `{operationId,changeSeq,summary,undoable:false,group:LayoutGroupView}`                                                                                                                                                                                                                                                                                                                                           | as POST `/tables/groups`, plus `INVALID_VERSION`, `TABLE_GROUP_VERSION_CONFLICT`, `TABLE_GROUP_ALREADY_DISSOLVED`, `TABLE_ASSIGNMENT_UNCHANGED` |
-| POST   | `/tables/groups/:id/dissolve`          | `table.group.manage`                  | `{}` or `{version}`                                                                                      | `{operationId,changeSeq,summary,undoable:false,groupId,groupCode,status:"DISSOLVED",releasedTableIds,releasedTables}` | `INVALID_GROUP_ID`, `TABLE_GROUP_NOT_FOUND`, `TABLE_GROUP_ALREADY_DISSOLVED`, `TABLE_GROUP_IN_USE`, `TABLE_GROUP_VERSION_CONFLICT`, `TABLE_GROUP_CONFLICT`, `FORBIDDEN`                                                                                                                                                                                                                                          |
+| POST   | `/tables/groups`                       | `table.group.manage` or `table.group.service` | `{tableCodes:["B3","B4","B5"]}` or `{tableIds:[101,102,103]}`, optional `name`, `spareOverrideConfirmed` | 201 `{operationId,changeSeq,summary,undoable:false,group:LayoutGroupView}`                                            | `INVALID_TABLE_CODES`, `DUPLICATE_TABLE_CODE`, `MERGE_REQUIRES_MULTIPLE_TABLES`, `TABLE_NOT_FOUND`, `TABLE_ALREADY_GROUPED`, `SPARE_TABLE_OVERRIDE_REQUIRED`, `INVALID_SPARE_OVERRIDE`, `ZONE_NOT_BOOKABLE`, `TABLE_KIND_MISMATCH`, `CROSS_ZONE_MERGE_DISABLED`, `TABLE_NOT_ADJACENT`, `TABLE_GROUP_MIXED_STATE`, `TABLE_GROUP_MULTIPLE_CLAIMS`, `TABLE_GROUP_CONFLICT`, `GROUP_SYMBOL_UNAVAILABLE`, `FORBIDDEN` |
+| POST   | `/tables/groups/:id/members`           | `table.group.manage` or `table.group.service` | `{version, tableCodes                                                                                    | tableIds}`, optional `spareOverrideConfirmed`, `absorbGroups` (13/12/2026: the added tables are a WHOLE other idle cluster, which is dissolved with `left_reason='GROUP_MERGED'` in the same transaction; audit `absorbedGroups`) | `{operationId,changeSeq,summary,undoable:false,group:LayoutGroupView}`                                                                                                                                                                                                                                                                                                                                           | as POST `/tables/groups`, plus `INVALID_VERSION`, `TABLE_GROUP_VERSION_CONFLICT`, `TABLE_GROUP_ALREADY_DISSOLVED`, `TABLE_ASSIGNMENT_UNCHANGED` |
+| POST   | `/tables/groups/:id/members/remove`    | `table.group.manage` or `table.group.service` | `{version, tableIds}` or `{version, tableCodes}`, optional `businessDate` | `{operationId,changeSeq,summary,undoable:false,groupId,status:"ACTIVE"\|"DISSOLVED",group,releasedTableIds,businessDate}`; fewer than two tables left dissolves the cluster | `INVALID_VERSION`, `TABLE_NOT_IN_GROUP`, `TABLE_GROUP_IN_USE`, `TABLE_GROUP_VERSION_CONFLICT`, `TABLE_GROUP_ALREADY_DISSOLVED`, `TABLE_NOT_ADJACENT` |
+| POST   | `/tables/groups/:id/dissolve`          | `table.group.manage` or `table.group.service` | `{}` or `{version}`                                                                                      | `{operationId,changeSeq,summary,undoable:false,groupId,groupCode,status:"DISSOLVED",releasedTableIds,releasedTables}` | `INVALID_GROUP_ID`, `TABLE_GROUP_NOT_FOUND`, `TABLE_GROUP_ALREADY_DISSOLVED`, `TABLE_GROUP_IN_USE`, `TABLE_GROUP_VERSION_CONFLICT`, `TABLE_GROUP_CONFLICT`, `FORBIDDEN`                                                                                                                                                                                                                                          |
 | POST   | `/tables/groups/:id/split`             | `table.group.manage` or `visit.split` | `{keepTableIds}` **or** `{version, mode:"ALL_TO_SINGLE"}`                                                | the BA-021 split result, or the dissolve result for `ALL_TO_SINGLE`                                                   | BA-021 codes below, plus `INVALID_SPLIT_MODE` and the dissolve codes                                                                                                                                                                                                                                                                                                                                             |
 | GET    | `/tables/stream`                       | `customer.view_masked`                | —                                                                                                        | `text/event-stream`                                                                                                   | —                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+**Narrow permission `table.group.service` (21/12/2026, migration 0070).** The four cluster commands (create, `/members`,
+`/members/remove`, `/dissolve`) also accept `table.group.service`, held by WAITER, OWNER and ADMIN WRITE. A caller
+**without** `table.group.manage` is limited by the server, whatever the client sends:
+
+- today's layout only: any other `businessDate` answers 403 `PERMISSION_DENIED`;
+- no table held today, by a booking or a waitlist hold: 409 `TABLE_RESERVED_FOR_BOOKING`,
+  `Bàn A4 có lịch đặt. Nhờ Lễ tân đổi.`, `details.conflictingTableIds`. Every table involved counts: added, removed, the
+  rest of the cluster, and clusters being absorbed. It is read under lock after the tables are locked, so a booking that
+  lands mid-edit is seen;
+- empty tables only: a table with a seated party answers 409 (`TABLE_GROUP_IN_USE` or `TABLE_GROUP_MIXED_STATE`). Adding
+  a table to a seated party goes through `POST /visits/:id/merge`.
+
+`/tables/groups/:id/split` is unchanged and does not accept `table.group.service`. On all five commands a caller without
+`customer.view_masked` never receives `holdId`, neither in a response (including an idempotent replay) nor in error
+`details`.
 
 `mode:"ALL_TO_SINGLE"` is the shipped client's spelling of Tách bàn on a cluster and delegates to the same dissolve
 implementation, so the two paths cannot drift apart. A body with neither `mode` nor `keepTableIds` still answers
@@ -1284,6 +1314,9 @@ earlier steps stay out of reach. Restored tables are re-validated under lock. Ot
 `NOT_LATEST_DEVICE_OPERATION` (not the next step), `UNDO_SESSION_REQUIRED`, `REDO_REQUIRED`, `UNDO_REQUIRED` and
 `INSUFFICIENT_TABLE_CAPACITY`. Both mutations accept `Idempotency-Key` and advance the venue `change_seq`. There is no time
 window.
+
+WAITER holds `operation.undo` since migration 0070 (21/12/2026), with the same rule: only operations of its own session.
+A waiter cannot undo a receptionist's operation (409 `NOT_LATEST_DEVICE_OPERATION`).
 
 ## Accounts
 

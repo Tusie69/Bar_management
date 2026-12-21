@@ -21,6 +21,7 @@ export type Permission =
   | "visit.combine"
   | "visit.split"
   | "table.group.manage"
+  | "table.group.service"
   | "visit.end"
   | "visit.mark_paid"
   | "waitlist.create"
@@ -92,13 +93,16 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "visit.walkin": [...M, R],
   // Module Phục vụ 1 (migration 0032): Phục vụ dọn chỗ cho khách ĐANG NGỒI.
   // Ba quyền này đều gắn vào một Visit đang mở, nên chúng không mở ra việc xếp
-  // mặt bằng — `table.group.manage` ở dưới vẫn chỉ thuộc Lễ tân và quản trị.
+  // mặt bằng — việc đó đi qua hai quyền cụm bàn ở dưới.
   "visit.move": [...M, R, W],
   "visit.combine": [...M, R, W],
   "visit.split": [...M, R, W],
   // C1: a layout cluster is managed without touching a guest, so it has its own
   // permission; the server grants it to Lễ tân and the management roles.
   "table.group.manage": [...M, R],
+  // 21/12/2026 (migration 0070): quyền hẹp của Phục vụ, chỉ cụm trống và chỉ hôm nay.
+  // Lễ tân không cần vì đã có quyền rộng hơn; Bartender không có.
+  "table.group.service": [...M, W],
   "visit.end": [...M, R, C],
   "visit.mark_paid": [...M, C],
   "waitlist.create": [...M, R, CC],
@@ -121,7 +125,8 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "venue.configure": [O],
   "user.read": M,
   "user.manage": M,
-  "operation.undo": [...M, R],
+  // Máy chủ chỉ cho hoàn tác thao tác của chính phiên đăng nhập đó.
+  "operation.undo": [...M, R, W],
   // Phuc vu goi mon va xem trang thai cho thanh toan; Bartender xem hoa don quay bar
   // de in/chot bill nhung KHONG co quyen thu tien; Thu ngan co ca thu tien.
   "order.create": [...M, C, W],
@@ -155,6 +160,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "visit.combine": "Ghép bàn",
   "visit.split": "Tách bàn",
   "table.group.manage": "Ghép / tách cụm bàn",
+  "table.group.service": "Ghép / tách cụm bàn trống của hôm nay",
   "visit.end": "Nhả bàn khi khách rời",
   "visit.mark_paid": "Đánh dấu đã thanh toán",
   "waitlist.create": "Thêm vào danh sách chờ",
@@ -219,6 +225,7 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "visit.combine",
       "visit.split",
       "table.group.manage",
+      "table.group.service",
       "visit.end",
       "visit.mark_paid",
     ],

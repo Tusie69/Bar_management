@@ -280,6 +280,87 @@ describe("Tu contract mock preview", () => {
       api.removeTableGroupMembers({ groupId: group.id, version: group.version!, tableIds: ids(["C1"]) }),
     ).rejects.toMatchObject(denied)
   })
+  describe("Phục vụ chỉ xếp bàn trống của hôm nay", () => {
+    const as = (role: string) => api.setSession(DEMO_USERS.find((u) => u.role === role)!)
+    const groupOf = async (code: string) => {
+      const group = (await api.getFloorState(clock.now())).groups.find((g) => g.tableIds.includes(ids([code])[0]))!
+      return { groupId: group.id, version: group.version! }
+    }
+    const reserved = (codes: string[]) => ({
+      status: 409,
+      code: "TABLE_RESERVED_FOR_BOOKING",
+      message: `Bàn ${codes.join(", ")} có lịch đặt. Nhờ Lễ tân đổi.`,
+      details: { conflictingTableIds: ids(codes) },
+    })
+
+    it("tạo, thêm, bỏ và giải tán cụm trống; /split vẫn từ chối", async () => {
+      as("WAITER")
+      await api.createTableGroup({ tableIds: ids(["C1", "C2"]), businessDate: bd })
+      await api.addTableGroupMembers({ ...(await groupOf("C1")), tableIds: ids(["C4"]) })
+      await api.removeTableGroupMembers({ ...(await groupOf("C1")), tableIds: ids(["C4"]) })
+      const group = await groupOf("C1")
+      await expect(api.splitGroup({ ...group, mode: "ALL_TO_SINGLE" })).rejects.toMatchObject({
+        status: 403,
+        code: "PERMISSION_DENIED",
+      })
+      await api.dissolveTableGroup(group)
+      expect(await groupOf("C1").catch(() => null)).toBeNull()
+    })
+
+    it("ngày khác hôm nay thì cả bốn lệnh 403", async () => {
+      const businessDate = addDays(bd, 1)
+      await api.createTableGroup({ tableIds: ids(["C1", "C2"]) })
+      const group = await groupOf("C1")
+      as("WAITER")
+      const denied = { status: 403, code: "PERMISSION_DENIED" }
+      await expect(api.createTableGroup({ tableIds: ids(["C4", "C5"]), businessDate })).rejects.toMatchObject(denied)
+      await expect(api.addTableGroupMembers({ ...group, tableIds: ids(["C4"]), businessDate })).rejects.toMatchObject(
+        denied,
+      )
+      await expect(
+        api.removeTableGroupMembers({ ...group, tableIds: ids(["C1"]), businessDate }),
+      ).rejects.toMatchObject(denied)
+      await expect(api.dissolveTableGroup({ ...group, businessDate })).rejects.toMatchObject(denied)
+    })
+
+    it("bàn đã đặt hôm nay chặn cả bốn lệnh, kể cả khi một booking giữ trọn cụm", async () => {
+      await api.createReservation(booking(atBusinessTime(bd, "23:05"), ids(["C4"]), 2))
+      await api.createTableGroup({ tableIds: ids(["C1", "C2"]) })
+      const free = await groupOf("C1")
+      as("WAITER")
+      await expect(api.createTableGroup({ tableIds: ids(["C4", "C5"]) })).rejects.toMatchObject(reserved(["C4"]))
+      await expect(api.addTableGroupMembers({ ...free, tableIds: ids(["C4"]) })).rejects.toMatchObject(reserved(["C4"]))
+
+      as("RECEPTIONIST")
+      await api.createReservation(booking(atBusinessTime(bd, "23:05"), ids(["C1", "C2"]), 2))
+      const held = await groupOf("C1")
+      as("WAITER")
+      const refused = reserved(["C1", "C2"])
+      await expect(api.addTableGroupMembers({ ...held, tableIds: ids(["C5"]) })).rejects.toMatchObject(refused)
+      await expect(api.removeTableGroupMembers({ ...held, tableIds: ids(["C1"]) })).rejects.toMatchObject(refused)
+      await expect(api.dissolveTableGroup(held)).rejects.toMatchObject(refused)
+    })
+
+    it("bàn đang có khách không phải bàn trống", async () => {
+      await api.createTableGroup({ tableIds: ids(["C1", "C2"]) })
+      await api.seatWalkIn({ tableIds: ids(["C1", "C2"]), guestCount: 2 })
+      const group = await groupOf("C1")
+      as("WAITER")
+      await expect(api.removeTableGroupMembers({ ...group, tableIds: ids(["C1"]) })).rejects.toMatchObject({
+        status: 409,
+        code: "TABLE_GROUP_IN_USE",
+      })
+      await expect(api.dissolveTableGroup(group)).rejects.toMatchObject({ status: 409 })
+    })
+
+    it("Bartender vẫn không xếp được bàn", async () => {
+      api.setSession({ ...DEMO_USERS.find((u) => u.role === "WAITER")!, role: "BAR" })
+      await expect(api.createTableGroup({ tableIds: ids(["C1", "C2"]) })).rejects.toMatchObject({
+        status: 403,
+        code: "PERMISSION_DENIED",
+      })
+    })
+  })
   it("counts seated visits once per day and group, including the current visit and retaining checkout", async () => {
     const tableIds = ids(["C4", "C5"])
     await api.createTableGroup({ tableIds })

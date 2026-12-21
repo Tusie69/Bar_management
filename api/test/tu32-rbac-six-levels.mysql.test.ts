@@ -163,18 +163,21 @@ mysqlDescribe('TU-32 — sáu cấp tài khoản', () => {
 
     it('Phục vụ chỉ gọi món và dọn chỗ cho Phiên đang có khách', async () => {
       const session = await signIn(find(6))
-      // Module Phục vụ 1 (migration 0032) thêm ba quyền đổi / ghép / tách, và
-      // chỉ ba quyền đó: chúng đều gắn vào một Visit đang mở. `table.group.manage`
-      // là quyền xếp mặt bằng trên cụm bàn trống và vẫn thuộc Lễ tân.
+      // Migration 0032 thêm ba quyền đổi / ghép / tách gắn vào một Visit đang mở.
+      // Migration 0070 thêm hoàn tác và quyền HẸP `table.group.service` (cụm trống,
+      // hôm nay). `table.group.manage` và `table.assign` vẫn thuộc Lễ tân.
       expect([...session.permissions].sort()).toEqual([
+        'operation.undo',
         'order.cancel.request', 'order.create', 'order.line.adjust', 'order.read',
         'preparation.ready.acknowledge', 'preparation.ready.read',
+        'table.group.service',
         'visit.combine', 'visit.move', 'visit.split',
       ])
       // Biên bản không cấp cho Phục vụ quyền nào về khách hàng, kể cả 3 số cuối.
       expect(session.permissions).not.toContain('customer.view_masked')
       expect(session.permissions).not.toContain('booking.phone.call')
       expect(session.permissions).not.toContain('table.group.manage')
+      expect(session.permissions).not.toContain('table.assign')
     })
 
     it('Thu ngân lên đơn và thu tiền nhưng không đặt bàn', async () => {
@@ -339,7 +342,7 @@ mysqlDescribe('TU-32 — sáu cấp tài khoản', () => {
         'reservation.create', 'reservation.update', 'reservation.cancel',
         'table.assign', 'visit.checkin', 'visit.walkin', 'visit.move', 'visit.end',
         'waitlist.create', 'hold.release', 'user.manage', 'venue.configure',
-        'operation.undo', 'order.create', 'payment.collect',
+        'operation.undo', 'table.group.service', 'order.create', 'payment.collect',
       ]
       for (const permission of writePermissions) {
         expect(session.permissions, `Admin Read-Only KHÔNG được có ${permission}`)

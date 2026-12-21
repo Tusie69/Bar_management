@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type RequestHandler } from 'express'
 
 import {
   requireAnyPermission,
@@ -6,7 +6,11 @@ import {
   requireCsrfProtection,
   requirePermission,
 } from '../../auth/auth.middleware.js'
-import { getAuthentication, requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
+import {
+  getAuthentication,
+  requireAuthenticatedActor,
+  type AuthenticatedActor,
+} from '../../auth/authenticated-actor.js'
 import { hasPermission, inspectSession } from '../../auth/auth.service.js'
 import { AppError } from '../../errors/app-error.js'
 import { afterIdempotencyCommit, idempotent, idempotencyTransaction } from '../../middleware/idempotency.js'
@@ -206,8 +210,41 @@ tableRouter.patch(
  * own permission (anh Luân, 10/11/2026): table.group.manage, granted to Lễ tân and
  * to the management roles. The BA-021 split-with-keepTableIds branch still serves
  * a seated party, so that route also accepts the older visit.split.
+ *
+ * 21/12/2026: bốn route cụm (tạo, thêm bàn, bỏ bàn, giải tán) nhận thêm quyền hẹp `table.group.service` của
+ * Phục vụ: chỉ cụm trống, chỉ hôm nay (`serviceOnly`). Không dùng `requireAnyPermission` vì mã lỗi 403 của các
+ * route này là PERMISSION_DENIED, không phải FORBIDDEN.
  */
-const requireGroupManage = requirePermission('table.group.manage')
+const requireGroupLayout: RequestHandler = async (request, _response, next) => {
+  const actor = requireAuthenticatedActor(request)
+  if (!(await hasPermission(actor, 'table.group.manage')) && !(await hasPermission(actor, 'table.group.service'))) {
+    throw new AppError(403, 'PERMISSION_DENIED', 'Tài khoản không có quyền thực hiện thao tác này.')
+  }
+  next()
+}
+
+/** Giới hạn của người gọi không có `table.group.manage`; tính từ quyền, không bao giờ từ body. */
+async function layoutScope(actor: AuthenticatedActor): Promise<{ serviceOnly?: true }> {
+  return await hasPermission(actor, 'table.group.manage') ? {} : { serviceOnly: true }
+}
+
+function withoutHoldId(body: unknown): unknown {
+  return JSON.parse(JSON.stringify(body, (key, value: unknown) => (key === 'holdId' ? undefined : value))) as unknown
+}
+
+/**
+ * `holdId` dẫn tới một booking, nên người gọi không có `customer.view_masked` không được nhận. Bọc `response.json`
+ * TRƯỚC `idempotent`: phản hồi thành công, phản hồi phát lại từ idempotency_keys và lỗi do errorHandler gửi đều đi
+ * qua đây, nên lỗi tạo sâu trong repository cũng không lọt.
+ */
+const hideHoldIdFromUnauthorized: RequestHandler = async (request, response, next) => {
+  if (!(await hasPermission(requireAuthenticatedActor(request), 'customer.view_masked'))) {
+    const sendJson = response.json.bind(response)
+    response.json = ((body: unknown) => sendJson(withoutHoldId(body))) as typeof response.json
+  }
+  next()
+}
+
 const requireGroupSplit = requireAnyPermission('table.group.manage', 'visit.split')
 
 function parseGroupId(value: unknown): number {
@@ -340,7 +377,8 @@ tableRouter.post(
   '/groups',
   requireAuthentication,
   requireCsrfProtection,
-  requireGroupManage,
+  requireGroupLayout,
+  hideHoldIdFromUnauthorized,
   idempotent('table.group.create'),
   async (request, response) => {
     const body = parseBody(request.body)
@@ -352,6 +390,7 @@ tableRouter.post(
         ...(typeof body.name === 'string' ? { name: body.name } : {}),
         ...parseSpareOverride(body),
         ...parseViewedBusinessDate(body),
+        ...await layoutScope(actor),
       },
       idempotencyTransaction(response),
     )
@@ -365,7 +404,8 @@ tableRouter.post(
   '/groups/:id/members',
   requireAuthentication,
   requireCsrfProtection,
-  requireGroupManage,
+  requireGroupLayout,
+  hideHoldIdFromUnauthorized,
   idempotent('table.group.add_members'),
   async (request, response) => {
     const body = parseBody(request.body)
@@ -384,6 +424,7 @@ tableRouter.post(
         ...parseAbsorbGroups(body),
         ...(body.removeTableIds === undefined ? {} : { removeTableIds: body.removeTableIds as number[] }),
         ...parseViewedBusinessDate(body),
+        ...await layoutScope(actor),
       },
       idempotencyTransaction(response),
     )
@@ -397,7 +438,8 @@ tableRouter.post(
   '/groups/:id/members/remove',
   requireAuthentication,
   requireCsrfProtection,
-  requireGroupManage,
+  requireGroupLayout,
+  hideHoldIdFromUnauthorized,
   idempotent('table.group.remove_members'),
   async (request, response) => {
     const body = parseBody(request.body)
@@ -409,6 +451,7 @@ tableRouter.post(
         version: parseGroupVersion(body.version),
         ...parseTableSelection(body),
         ...parseViewedBusinessDate(body),
+        ...await layoutScope(actor),
       },
       idempotencyTransaction(response),
     )
@@ -426,7 +469,8 @@ tableRouter.post(
   '/groups/:id/dissolve',
   requireAuthentication,
   requireCsrfProtection,
-  requireGroupManage,
+  requireGroupLayout,
+  hideHoldIdFromUnauthorized,
   idempotent('table.group.dissolve'),
   async (request, response) => {
     const body = parseBody(request.body)
@@ -437,6 +481,7 @@ tableRouter.post(
         groupId: parseGroupId(request.params.id),
         ...(body.version === undefined ? {} : { version: parseGroupVersion(body.version) }),
         ...parseViewedBusinessDate(body),
+        ...await layoutScope(actor),
       },
       idempotencyTransaction(response),
     )
@@ -456,6 +501,7 @@ tableRouter.post(
   requireAuthentication,
   requireCsrfProtection,
   requireGroupSplit,
+  hideHoldIdFromUnauthorized,
   idempotent('table.group.split'),
   async (request, response) => {
     const body = parseBody(request.body)
