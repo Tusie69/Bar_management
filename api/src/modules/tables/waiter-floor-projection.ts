@@ -14,6 +14,11 @@
  * phiên của mình. Hàm dưới đây xoá các trường đó khỏi payload trước khi nó rời
  * máy chủ, nên frontend không có gì để lỡ tay hiển thị.
  *
+ * Có đúng MỘT ngoại lệ, theo quyết định sản phẩm 21/12/2026: mỗi bàn mang
+ * `nextBookingAt`, giờ đặt sớm nhất của bàn, để Phục vụ được nhắc "A4 có lịch
+ * đặt 21:30" khi đổi/ghép bàn. Đó chỉ là một thời điểm: không tên, không SĐT,
+ * không mã booking, không `holdId`, và ô bàn vẫn trắng như bàn trống.
+ *
  * Hàm là THUẦN và nhận vào `FloorProjection` đã dựng sẵn: nó không truy vấn
  * lại database, không nhân đôi câu SQL dài 200 dòng của Lễ tân, và vì thế
  * không thể lệch khỏi trạng thái mà Lễ tân đang thấy. Nó cũng test được không
@@ -88,7 +93,8 @@ export interface WaiterFloorTable {
    * Phục vụ, y như một bàn trống thật. Việc thu gọn làm Ở MÁY CHỦ chứ không
    * phải bằng cách frontend lờ đi `BOOKED`: giữ giá trị thật trong payload
    * nghĩa là "bàn A4 có khách đặt lúc 21:35 cho 2 người" vẫn nằm trong
-   * DevTools và trong cache của bất kỳ máy Phục vụ nào.
+   * DevTools và trong cache của bất kỳ máy Phục vụ nào. Ngoại lệ duy nhất là
+   * `nextBookingAt` bên dưới: chỉ giờ, không kèm bất cứ điều gì về khách.
    */
   displayState: 'EMPTY' | 'IN_USE' | 'OUT_OF_SERVICE'
   /**
@@ -116,6 +122,12 @@ export interface WaiterFloorTable {
   arrivalPhase: null
   arrivalTime: null
   minutesLate: 0
+  /**
+   * Giờ đặt sớm nhất của bàn (chuỗi ISO), hoặc `null` khi bàn không có lịch hoặc
+   * đang có khách ngồi. Chỉ giờ: đây là thứ DUY NHẤT về lịch đặt đi qua phép
+   * chiếu này. Lịch đã quá giờ mà khách chưa tới vẫn được tính.
+   */
+  nextBookingAt: string | null
 }
 
 export interface WaiterFloorGroup {
@@ -152,6 +164,24 @@ export interface WaiterFloorProjection {
  */
 function isSeated(table: FloorTableProjection): boolean {
   return table.displayState === 'IN_USE'
+}
+
+/**
+ * Giờ đặt sớm nhất của bàn, so theo THỜI ĐIỂM (không so chuỗi: 23:30 và 00:30
+ * cùng ngày làm việc nằm ở hai ngày lịch). Bàn đang có khách ngồi trả `null` dù
+ * các phiên sau đã được đặt. Chỉ đọc `claim.startsAt`; không đọc gì khác của phiên.
+ */
+function nextBookingAt(table: FloorTableProjection): string | null {
+  if (isSeated(table)) return null
+  let earliest: { at: number; iso: string } | null = null
+  for (const session of table.sessions) {
+    if (session.kind === 'VISIT') continue
+    const iso = session.claim.startsAt
+    const at = Date.parse(iso)
+    if (Number.isNaN(at)) continue
+    if (earliest === null || at < earliest.at) earliest = { at, iso }
+  }
+  return earliest?.iso ?? null
 }
 
 function toWaiterClaim(claim: FloorClaimProjection | null): WaiterFloorClaim | null {
@@ -221,6 +251,7 @@ export function toWaiterFloorProjection(
         arrivalPhase: null,
         arrivalTime: null,
         minutesLate: 0,
+        nextBookingAt: nextBookingAt(table),
       }
     }),
     groups: groups.map((group) => ({

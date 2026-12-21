@@ -264,24 +264,30 @@ describe('toWaiterFloorProjection — dữ liệu khách không rời máy chủ
    * người" vẫn đọc được từ DevTools của bất kỳ máy Phục vụ nào, và đó đúng là
    * thứ biên bản 15/11 không cấp cho cấp thứ sáu.
    */
-  it('bàn đã đặt chưa tới được chiếu thành bàn trống, không còn dấu vết đặt bàn', () => {
+  it('bàn đã đặt chưa tới được chiếu thành bàn trống, dấu vết duy nhất là nextBookingAt', () => {
+    const bookedAt = '2026-11-20T15:00:00.000Z'
     const result = toWaiterFloorProjection(projection({
       tables: [
         table({ tableId: 21, tableCode: 'B1', displayState: 'EMPTY', claim: null, activeVisit: null }),
         table({
           tableId: 22, tableCode: 'B2', displayState: 'BOOKED', arrivalPhase: 'SCHEDULED',
-          arrivalTime: '2026-11-20T15:00:00.000Z', activeVisit: null,
-          claim: claim({ kind: 'RESERVATION', visitId: null, paid: false }),
+          arrivalTime: bookedAt, activeVisit: null,
+          claim: claim({ kind: 'RESERVATION', visitId: null, paid: false, startsAt: bookedAt }),
         }),
       ],
     }))
     expect(result.tables[0]?.claim).toBeNull()
     expect(result.tables[1]?.claim).toBeNull()
+    expect(result.tables[1]?.sessions).toEqual([])
     expect(result.tables[1]?.displayState).toBe('EMPTY')
     expect(result.tables[1]?.waiterPhase).toBeNull()
     expect(result.tables[1]?.arrivalTime).toBeNull()
     expect(result.tables[1]?.arrivalPhase).toBeNull()
-    expect(JSON.stringify(result)).not.toContain('2026-11-20T15:00:00.000Z')
+    // Giờ đặt là ngoại lệ DUY NHẤT: bỏ trường này đi thì không còn dấu vết nào của booking.
+    expect(result.tables[1]?.nextBookingAt).toBe(bookedAt)
+    const withoutException = JSON.stringify(result, (key, value: unknown) => (key === 'nextBookingAt' ? undefined : value))
+    expect(withoutException).not.toContain(bookedAt)
+    expect(withoutException).not.toContain(GUEST_NAME)
     expect(JSON.stringify(result)).not.toContain(GUEST_NAME)
   })
 
@@ -331,5 +337,136 @@ describe('toWaiterFloorProjection — dữ liệu khách không rời máy chủ
     toWaiterFloorProjection(source)
     expect(JSON.stringify(source)).toBe(snapshot)
     expect(source.tables[0]?.claim?.guestName).toBe(GUEST_NAME)
+  })
+})
+
+/** Phiên của bàn, đúng hình dạng repository dựng: chỗ giữ mang giờ ở `claim.startsAt`. */
+function session(sessionNo: 1 | 2 | 3, kind: FloorClaimProjection['kind'], startsAt: string) {
+  const sessionClaim = claim({ kind, sessionNo, startsAt, visitId: kind === 'VISIT' ? 9000 + sessionNo : null })
+  return {
+    sessionNo,
+    kind,
+    displayState: kind === 'VISIT' ? ('IN_USE' as const) : ('BOOKED' as const),
+    arrivalPhase: null,
+    guestName: GUEST_NAME,
+    partySize: 4,
+    arrivalTime: startsAt,
+    reservationId: sessionClaim.reservationId,
+    visitId: sessionClaim.visitId,
+    holdId: null,
+    version: 1,
+    minutesLate: 0,
+    claim: sessionClaim,
+  }
+}
+
+function bookedTable(
+  tableId: number,
+  tableCode: string,
+  sessions: ReturnType<typeof session>[],
+  displayState: FloorTableProjection['displayState'] = 'BOOKED',
+) {
+  return table({ tableId, tableCode, displayState, claim: sessions[0]?.claim ?? null, activeVisit: null, sessions })
+}
+
+describe('toWaiterFloorProjection — giờ đặt của bàn (nextBookingAt)', () => {
+  const BOOKING = '2026-11-20T14:30:00.000Z'
+
+  it('bàn đặt trước hiện như bàn trống nhưng mang đúng giờ hẹn', () => {
+    const result = toWaiterFloorProjection(projection({
+      tables: [bookedTable(21, 'B1', [session(1, 'RESERVATION', BOOKING)])],
+    }))
+    expect(result.tables[0]).toMatchObject({
+      nextBookingAt: BOOKING,
+      displayState: 'EMPTY',
+      claim: null,
+      sessions: [],
+      arrivalTime: null,
+    })
+  })
+
+  it('hai phiên 00:30 và 23:30 cùng ngày làm việc: lấy 23:30', () => {
+    // 17:30Z = 00:30 giờ VN, 16:30Z = 23:30. Phiên muộn đứng đầu danh sách.
+    const result = toWaiterFloorProjection(projection({
+      tables: [bookedTable(21, 'B1', [
+        session(1, 'RESERVATION', '2026-11-20T17:30:00.000Z'),
+        session(2, 'RESERVATION', '2026-11-20T16:30:00.000Z'),
+      ])],
+    }))
+    expect(result.tables[0]?.nextBookingAt).toBe('2026-11-20T16:30:00.000Z')
+  })
+
+  it('so theo thời điểm chứ không theo chữ khi hai chuỗi lệch múi giờ', () => {
+    // 23:00-05:00 ngày 20 là 04:00Z ngày 21; 00:30+07:00 ngày 21 là 17:30Z ngày 20, tức sớm hơn
+    // dù chuỗi của nó lớn hơn theo thứ tự chữ.
+    const result = toWaiterFloorProjection(projection({
+      tables: [bookedTable(21, 'B1', [
+        session(1, 'RESERVATION', '2026-11-20T23:00:00-05:00'),
+        session(2, 'RESERVATION', '2026-11-21T00:30:00+07:00'),
+      ])],
+    }))
+    expect(result.tables[0]?.nextBookingAt).toBe('2026-11-21T00:30:00+07:00')
+  })
+
+  it('phiên LATE đã quá giờ hẹn mà khách chưa tới vẫn trả giờ hẹn', () => {
+    const late = '2026-11-20T13:00:00.000Z'
+    const result = toWaiterFloorProjection(projection({
+      serverNow: '2026-11-20T14:00:00.000Z',
+      tables: [bookedTable(21, 'B1', [session(1, 'RESERVATION', late)], 'LATE')],
+    }))
+    expect(result.tables[0]?.nextBookingAt).toBe(late)
+    expect(result.tables[0]?.displayState).toBe('EMPTY')
+  })
+
+  it('bàn đang giữ cho Bàn chờ trả giờ bắt đầu của chỗ giữ', () => {
+    const holdStart = '2026-11-20T14:45:00.000Z'
+    const result = toWaiterFloorProjection(projection({
+      tables: [bookedTable(21, 'B1', [session(1, 'WAITLIST_HOLD', holdStart)])],
+    }))
+    expect(result.tables[0]?.nextBookingAt).toBe(holdStart)
+  })
+
+  it('bàn có khách ngồi là null dù các phiên sau đã được đặt', () => {
+    const result = toWaiterFloorProjection(projection({
+      tables: [table({
+        tableId: 21, tableCode: 'B1',
+        sessions: [session(1, 'VISIT', '2026-11-20T13:05:00.000Z'), session(2, 'RESERVATION', BOOKING)],
+      })],
+    }))
+    expect(result.tables[0]?.displayState).toBe('IN_USE')
+    expect(result.tables[0]?.nextBookingAt).toBeNull()
+  })
+
+  it('bàn trống không lịch và bàn ngừng phục vụ là null', () => {
+    const result = toWaiterFloorProjection(projection({
+      tables: [
+        table({ tableId: 21, tableCode: 'B1', displayState: 'EMPTY', claim: null, activeVisit: null, sessions: [] }),
+        table({ tableId: 22, tableCode: 'B2', displayState: 'OUT_OF_SERVICE', claim: null, activeVisit: null, sessions: [] }),
+      ],
+    }))
+    expect(result.tables.map((entry) => entry.nextBookingAt)).toEqual([null, null])
+  })
+
+  it('payload có đủ năm ca không chứa khoá cấm hay chuỗi nhận dạng khách', () => {
+    const result = toWaiterFloorProjection(projection({
+      tables: [
+        bookedTable(21, 'B1', [session(1, 'RESERVATION', BOOKING)]),
+        bookedTable(22, 'B2', [session(1, 'RESERVATION', '2026-11-20T17:30:00.000Z'), session(2, 'RESERVATION', '2026-11-20T16:30:00.000Z')]),
+        bookedTable(23, 'B3', [session(1, 'RESERVATION', '2026-11-20T13:00:00.000Z')], 'LATE'),
+        bookedTable(24, 'B4', [session(1, 'WAITLIST_HOLD', '2026-11-20T14:45:00.000Z')]),
+        table({ tableId: 25, tableCode: 'B5', sessions: [session(1, 'VISIT', '2026-11-20T13:05:00.000Z'), session(2, 'RESERVATION', BOOKING)] }),
+        table({ tableId: 26, tableCode: 'B6', displayState: 'EMPTY', claim: null, activeVisit: null, sessions: [] }),
+      ],
+    }))
+    const keys = [...allKeys(result)]
+    for (const forbidden of WAITER_FORBIDDEN_KEYS) expect(keys, `khoá bị cấm: ${forbidden}`).not.toContain(forbidden)
+    const serialized = JSON.stringify(result)
+    for (const leaked of [GUEST_NAME, 'Nguyễn', GUEST_PHONE_LAST3, 'HOTLINE', 'BIRTHDAY', 'Mr Việt']) {
+      expect(serialized, `lộ: ${leaked}`).not.toContain(leaked)
+    }
+    // Trường mới chỉ mang giờ: chuỗi hoặc null, không bao giờ là đối tượng.
+    for (const entry of result.tables) {
+      expect(entry.nextBookingAt === null || typeof entry.nextBookingAt === 'string').toBe(true)
+    }
   })
 })

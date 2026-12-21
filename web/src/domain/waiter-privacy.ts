@@ -68,11 +68,27 @@ function redactGroup(group: FloorGroup): FloorGroup {
  */
 function redactTableState(table: FloorTableState): FloorTableState {
   const seated = table.state === "seated"
+  const nextBookingAt = mockNextBookingAt(table)
   if (!seated && table.state !== "oos" && table.state !== "spare") {
-    return { ...table, state: "free", claim: null, waiterPhase: null }
+    return { ...table, state: "free", claim: null, waiterPhase: null, nextBookingAt }
   }
-  if (!seated) return { ...table, claim: redactClaim(table.claim), waiterPhase: null }
-  return { ...table, claim: redactClaim(table.claim), waiterPhase: mockVisitPhase(table) }
+  if (!seated) return { ...table, claim: redactClaim(table.claim), waiterPhase: null, nextBookingAt }
+  return { ...table, claim: redactClaim(table.claim), waiterPhase: mockVisitPhase(table), nextBookingAt }
+}
+
+/**
+ * Giờ đặt sớm nhất của bàn, cùng luật với `nextBookingAt` của máy chủ: so theo thời điểm, bỏ phiên
+ * đang ngồi, bàn đang có khách ngồi là `null`. Chỉ lấy giờ; không mang tên hay mã booking đi theo.
+ * Mock chưa mang phiên thì dùng claim hiện tại.
+ */
+function mockNextBookingAt(table: FloorTableState): Date | null {
+  if (table.state === "seated") return null
+  const times = table.sessions
+    ? table.sessions.filter((session) => session.kind !== "visit").map((session) => session.claim?.startsAt ?? session.arrivalAt)
+    : table.claim && table.claim.kind !== "visit"
+      ? [table.claim.startsAt]
+      : []
+  return times.reduce<Date | null>((first, at) => (first === null || at.getTime() < first.getTime() ? at : first), null)
 }
 
 /**

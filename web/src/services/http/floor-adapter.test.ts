@@ -639,3 +639,43 @@ describe("15/12/2026 — toạ độ bàn của MID9, Blank theo file sơ đồ"
     expect(layoutTableGeometry("A1", getVenueLayout(1))).toBeNull()
   })
 })
+
+describe("nextBookingAt của sơ đồ Phục vụ", () => {
+  const catalog = mapCatalog(catalogPayload, sources)
+  const emptyTable = (extra: Record<string, unknown>): BackendFloorTableProjection =>
+    ({
+      tableId: 1,
+      tableCode: "A1",
+      catalogStatus: "ACTIVE",
+      isSpare: false,
+      displayState: "EMPTY",
+      arrivalPhase: null,
+      arrivalTime: null,
+      minutesLate: 0,
+      claim: null,
+      groupId: null,
+      groupDisplayCode: null,
+      groupMemberTableIds: [],
+      staleFromPreviousDay: false,
+      ...extra,
+    }) as BackendFloorTableProjection
+  const map = (table: BackendFloorTableProjection) =>
+    mapFloorProjection(
+      { businessDate: "2026-11-20", serverNow: "2026-11-20T13:00:00.000Z", changeSeq: "1", groups: [], tables: [table] },
+      catalog,
+    ).tables[0]!
+
+  it("giữ nguyên giờ đặt máy chủ gửi (đã là Date sau bộ revive)", () => {
+    const at = new Date("2026-11-20T14:30:00.000Z")
+    expect(map(emptyTable({ nextBookingAt: at })).nextBookingAt).toEqual(at)
+  })
+
+  it("giữ null: bàn không có lịch", () => {
+    const state = map(emptyTable({ nextBookingAt: null }))
+    expect(state).toHaveProperty("nextBookingAt", null)
+  })
+
+  it("vắng ở payload Lễ tân thì vắng ở kết quả, để mọi luật theo giờ đặt không chạy", () => {
+    expect(map(emptyTable({}))).not.toHaveProperty("nextBookingAt")
+  })
+})

@@ -156,6 +156,11 @@ export interface BackendFloorTableProjection {
    * mặt ở `GET /tables`, nên nó là tuỳ chọn chứ không phải nullable bắt buộc.
    */
   waiterPhase?: WaiterVisitPhase | null
+  /**
+   * Chỉ `GET /tables/service`: giờ đặt sớm nhất của bàn (chỉ giờ, không kèm khách). Bộ `revive` đổi
+   * khoá kết thúc bằng `At` thành Date. Vắng ở `GET /tables`.
+   */
+  nextBookingAt?: Date | null
 }
 
 export interface BackendFloorProjection {
@@ -604,6 +609,7 @@ export function mapFloorProjection(payload: BackendFloorProjection, catalog: Cat
       ...(table.sessions === undefined ? {} : { sessions: projectionSessions(table, groupsById) ?? [] }),
       staleFromPreviousDay: Boolean(table.staleFromPreviousDay),
       ...(table.waiterPhase === undefined ? {} : { waiterPhase: table.waiterPhase }),
+      ...(table.nextBookingAt === undefined ? {} : { nextBookingAt: table.nextBookingAt }),
     }
   })
   return {
