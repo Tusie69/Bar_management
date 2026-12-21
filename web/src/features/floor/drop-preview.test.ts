@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { ClaimView } from "@/domain/models"
 import { DROP_VOCAB, joinCodes, previewTableDrop, type DropTone } from "./drop-preview"
 import { resolveTableDrop, type DropPermissions, type TableDropPlan } from "./table-drag"
+import { fromVenueLocal } from "@/lib/time"
 import type { FloorModel } from "./use-floor-model"
 
 const claim = (over: Partial<ClaimView>): ClaimView =>
@@ -165,5 +166,34 @@ describe("review 14/12/2026 — chữ trên nhãn đọc được ở cả chế
     expect(DROP_VOCAB.swap.fgVar).toBe("var(--drop-swap-fg)")
     expect(DROP_VOCAB.merge.fgVar).toBe("var(--drop-merge-fg)")
     expect(DROP_VOCAB.blocked.fgVar).toBe("var(--destructive-foreground)")
+  })
+})
+
+describe("21/12/2026 — nhãn kéo kèm giờ đặt của bàn đích", () => {
+  const at = fromVenueLocal("2026-12-21", "21:30")
+  const bookingAt = (ids: readonly number[]) => (ids.includes(3) ? at : null)
+  const withBooking = (fromId: number, toId: number) => {
+    const m = model()
+    return previewTableDrop(resolveTableDrop(m, fromId, toId, [], ALL), {
+      fromIds: m.states.get(fromId)?.claim?.tableIds ?? [fromId],
+      overId: toId,
+      label: m.label,
+      groupOf: (id) => m.floor!.groups.find((g) => g.tableIds.includes(id))?.tableIds ?? [id],
+      idleGroup: false,
+      bookingAt,
+    })
+  }
+
+  it("đổi bàn sang bàn có lịch đặt: thêm đuôi giờ", () => {
+    expect(withBooking(2, 3)).toMatchObject({ tone: "move", text: "A2 → B3 · đặt 21:30" })
+  })
+
+  it("ghép bàn có lịch đặt vào khách đang ngồi: thêm đuôi giờ", () => {
+    expect(withBooking(3, 2)).toMatchObject({ tone: "merge", text: "B3 + A2 · đặt 21:30" })
+  })
+
+  it("đổi chỗ và bàn không có lịch: không có đuôi", () => {
+    expect(withBooking(2, 4)).toMatchObject({ tone: "swap", text: "A2 ↔ B4" })
+    expect(withBooking(2, 5)).toMatchObject({ tone: "move", text: "A2 → B5" })
   })
 })

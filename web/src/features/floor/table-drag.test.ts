@@ -10,9 +10,12 @@ import {
   moveHighlightPlan,
   planDropOutside,
   planTableDrop,
+  resolveTableDrop,
   shouldDropStalePointers,
   swapSide,
 } from "./table-drag"
+import { fromVenueLocal } from "@/lib/time"
+import { editableLayoutGroup } from "./layout-merge"
 import type { FloorModel } from "./use-floor-model"
 
 const claim = (over: Partial<ClaimView>): ClaimView =>
@@ -311,5 +314,67 @@ describe("14/12/2026 — kéo thả bàn giữ từ Bàn chờ", () => {
     } as never)
     expect(planTableDrop(m, 2, 5)).toMatchObject({ kind: "blocked" })
     expect(planTableDrop(m, 5, 6)).toMatchObject({ kind: "blocked" })
+  })
+})
+
+/**
+ * 21/12/2026 — sơ đồ Phục vụ: bàn đã đặt hiện như bàn trống, kèm `nextBookingAt` (chỉ giờ, không khách).
+ * A2 khách ngồi, A4 trống có lịch 21:30, B5 và B6 trống, cụm trống Bar 19 + Bar 20 với Bar 20 đặt 21:30.
+ */
+function waiterModel(booked: Record<number, Date> = { 4: fromVenueLocal("2026-12-21", "21:30"), 20: fromVenueLocal("2026-12-21", "21:30") }) {
+  const seated = claim({ kind: "visit", visitId: 9, tableIds: [2] })
+  const ids = [2, 4, 5, 6, 19, 20]
+  return {
+    states: new Map(
+      ids.map((id) => [id, { tableId: id, claim: id === 2 ? seated : null, nextBookingAt: booked[id] ?? null }]),
+    ),
+    freeIds: new Set(ids.filter((id) => id !== 2)),
+    label: (id: number) => ({ 2: "A2", 4: "A4", 5: "B5", 6: "B6", 19: "Bar 19", 20: "Bar 20" })[id] ?? String(id),
+    floor: { groups: [{ id: 1, symbolNo: 1, version: 1, tableIds: [19, 20] }] },
+  } as unknown as FloorModel
+}
+
+describe("21/12/2026 — luật giờ đặt trên sơ đồ Phục vụ", () => {
+  const blocked = (code: string) => ({ kind: "blocked", message: `${code} có lịch đặt 21:30. Nhờ Lễ tân đổi.` })
+
+  it("khách ngồi chuyển hoặc ghép vào bàn có lịch đặt: vẫn được", () => {
+    const m = waiterModel()
+    expect(planTableDrop(m, 2, 4)).toMatchObject({ kind: "move", target: [4] })
+    expect(planTableDrop(m, 4, 2)).toMatchObject({ kind: "combine", addTableIds: [4] })
+  })
+
+  it("sắp xếp bàn trống có bàn đã đặt ở bên nào cũng bị chặn", () => {
+    const m = waiterModel()
+    expect(planTableDrop(m, 4, 5)).toEqual(blocked("A4"))
+    expect(planTableDrop(m, 5, 4).kind).toBe("blocked")
+    expect(planTableDrop(m, 5, 6).kind).toBe("merge")
+  })
+
+  it("cụm trống có bàn đã đặt: ghép cụm đó với bàn khác bị chặn, nêu đúng bàn đặt", () => {
+    expect(planTableDrop(waiterModel(), 5, 19)).toEqual(blocked("Bar 20"))
+  })
+
+  it("nhiều bàn đã đặt: giờ sớm nhất thắng, so theo thời điểm, và nêu bàn đó", () => {
+    const m = waiterModel({ 4: fromVenueLocal("2026-12-22", "00:30"), 5: fromVenueLocal("2026-12-21", "23:30") })
+    expect(planTableDrop(m, 4, 5)).toEqual({ kind: "blocked", message: "B5 có lịch đặt 23:30. Nhờ Lễ tân đổi." })
+  })
+
+  it("kéo bàn trong cụm trống có bàn đã đặt ra chỗ trống: không tách, và không coi là sửa được", () => {
+    const m = waiterModel()
+    expect(planDropOutside(m, 19)).toEqual({ kind: "none" })
+    expect(editableLayoutGroup(m, 19)).toBeUndefined()
+  })
+
+  it("cụm trống không có lịch đặt vẫn sửa được như cũ", () => {
+    const m = waiterModel({})
+    expect(editableLayoutGroup(m, 19)).toMatchObject({ id: 1 })
+    expect(planDropOutside(m, 19)).toMatchObject({ kind: "split", tableId: 19 })
+  })
+
+  it("lượt kéo 5 → 6: sơ đồ cũ cho ghép, sơ đồ mới có lịch đặt trên B5 thì chặn lúc thả", () => {
+    const perms = { canMoveVisit: true, canAssign: true, canCombine: true, canGroup: true }
+    expect(resolveTableDrop(waiterModel({}), 5, 6, [], perms).kind).toBe("merge")
+    const fresh = waiterModel({ 5: fromVenueLocal("2026-12-21", "21:30") })
+    expect(resolveTableDrop(fresh, 5, 6, [], perms)).toEqual(blocked("B5"))
   })
 })

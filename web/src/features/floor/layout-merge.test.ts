@@ -80,3 +80,21 @@ describe("12/12/2026 — Đổi bàn: chạm một bàn chọn cả nhóm", () =
     ).toEqual([16])
   })
 })
+
+describe("21/12/2026 — chọn ghép bàn có bàn đã đặt (sơ đồ Phục vụ)", () => {
+  const booked = () => {
+    const m = { ...model, states: new Map(model.states), label: (id: number) => `B${id}` }
+    m.states.set(2, { tableId: 2, state: "free", claim: null, nextBookingAt: new Date("2026-12-21T14:30:00Z") } as never)
+    return m
+  }
+
+  it("chọn toàn bàn trống mà có bàn đã đặt: bị chặn bằng câu chặn", () => {
+    expect(layoutSelection(booked(), [2, 3]).reason).toBe("B2 có lịch đặt 21:30. Nhờ Lễ tân đổi.")
+  })
+
+  it("chọn có khách đang ngồi: không chặn", () => {
+    const m = booked()
+    m.states.set(1, { tableId: 1, state: "seated", claim: { visitId: 9, tableIds: [1], partySize: 2 } } as never)
+    expect(layoutSelection(m, [1, 2]).reason).toBe("")
+  })
+})

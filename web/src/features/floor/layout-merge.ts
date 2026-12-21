@@ -1,6 +1,7 @@
 import type { ClaimView, FloorGroup } from "@/domain/models"
 import { useUi } from "@/state/ui"
 import { sweepSelection } from "./sweep-select"
+import { bookingBlockedHint, earliestBooking } from "./booking-hint"
 import type { FloorActionModel } from "./floor-actions"
 
 /**
@@ -45,9 +46,21 @@ export function clusterMembersForDisplay(
  * Chỉ cụm như vậy mới sửa được trên sơ đồ; cụm có khách đi qua hộp Tách bàn để chọn bàn giữ lại.
  */
 export function editableLayoutGroup(model: Pick<FloorActionModel, "floor" | "states">, tableId: number) {
+  const group = idleLayoutGroup(model, tableId)
+  // 21/12/2026: cụm trống có bàn đã đặt (sơ đồ Phục vụ) không sửa được; xem `bookedIdleCluster`.
+  return group && !earliestBooking(model.states, group.tableIds) ? group : undefined
+}
+
+function idleLayoutGroup(model: Pick<FloorActionModel, "floor" | "states">, tableId: number) {
   const group = groupForClaim(model, tableId, null)
   if (!group || group.version === undefined || group.tableIds.length < 2) return undefined
   return group.tableIds.some((id) => model.states.get(id)?.claim) ? undefined : group
+}
+
+/** Cụm trống chứa bàn này mà có bàn đã đặt: lịch đặt sớm nhất, để báo vì sao không sửa/tách được. */
+export function bookedIdleCluster(model: Pick<FloorActionModel, "floor" | "states">, tableId: number) {
+  const group = idleLayoutGroup(model, tableId)
+  return group ? earliestBooking(model.states, group.tableIds) : null
 }
 
 export const groupCode = (g: { id: number; displayCode?: string }) => g.displayCode ?? `#${g.id}`
@@ -194,6 +207,11 @@ export function layoutSelection(model: FloorActionModel, ids: number[]) {
     reason = "Lượt giữ từ Bàn chờ chưa hỗ trợ ghép ở đây. Mở Quản lý đơn để xử lý."
   else if (owner && ids.every((id) => owner.tableIds.includes(id)))
     reason = "Chọn thêm ít nhất một bàn trống ngoài nhóm hiện tại."
+  else if (!claims.length) {
+    // 21/12/2026: ghép bàn trống mà có bàn đã đặt (sơ đồ Phục vụ) chặn; có khách ngồi thì vẫn được.
+    const booked = earliestBooking(model.states, ids)
+    if (booked) reason = bookingBlockedHint(model.label(booked.tableId), booked.at)
+  }
   return { reason, owner }
 }
 

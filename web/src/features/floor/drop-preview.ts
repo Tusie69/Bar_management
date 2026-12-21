@@ -5,6 +5,7 @@
  * Động từ đứng đầu, mã bàn trước tên khách, một dòng. Chú giải ⓘ dùng chung `DROP_VOCAB` để khớp nhãn.
  */
 import { ArrowLeftRight, ArrowRight, Ban, Plus, Scissors, type LucideIcon } from "lucide-react"
+import { fmtTime } from "@/lib/time"
 import type { TableDropPlan } from "./table-drag"
 
 export type DropTone = "idle" | "move" | "swap" | "merge" | "blocked" | "cancel"
@@ -40,6 +41,8 @@ export interface DropPreviewContext {
   groupOf: (id: number) => readonly number[]
   /** Bàn đang kéo thuộc cụm trống: thả ra chỗ trống là tách. */
   idleGroup: boolean
+  /** Giờ đặt sớm nhất của các bàn này (sơ đồ Phục vụ); vắng hoặc `null` = không có lịch, nhãn không đổi. */
+  bookingAt?: (ids: readonly number[]) => Date | null
 }
 
 /**
@@ -49,6 +52,10 @@ export interface DropPreviewContext {
 export function previewTableDrop(plan: TableDropPlan | null, ctx: DropPreviewContext): DropPreview {
   const codes = (ids: readonly number[]) => joinCodes(ids.map(ctx.label))
   const from = codes(ctx.fromIds)
+  const bookingTail = (ids: readonly number[]) => {
+    const at = ctx.bookingAt?.(ids)
+    return at ? ` · đặt ${fmtTime(at)}` : ""
+  }
   const over = ctx.overId === null ? [] : ctx.groupOf(ctx.overId)
   if (!plan || plan.kind === "none") {
     if (!plan && ctx.idleGroup) return { tone: "idle", text: `Tách ${from}`, targetIds: [] }
@@ -58,7 +65,7 @@ export function previewTableDrop(plan: TableDropPlan | null, ctx: DropPreviewCon
     case "blocked":
       return { tone: "blocked", text: `${from} → ${codes(over)}`, targetIds: over }
     case "move":
-      return { tone: "move", text: `${codes(plan.claim.tableIds)} → ${codes(plan.target)}`, targetIds: plan.target }
+      return { tone: "move", text: `${codes(plan.claim.tableIds)} → ${codes(plan.target)}${bookingTail(plan.target)}`, targetIds: plan.target }
     case "swap":
     case "swapSeated":
       return { tone: "swap", text: `${codes(plan.claim.tableIds)} ↔ ${codes(plan.target)}`, targetIds: plan.target }
@@ -74,7 +81,7 @@ export function previewTableDrop(plan: TableDropPlan | null, ctx: DropPreviewCon
     case "combine":
       return {
         tone: "merge",
-        text: `${codes(plan.addTableIds)} + ${codes(plan.claim.tableIds)}`,
+        text: `${codes(plan.addTableIds)} + ${codes(plan.claim.tableIds)}${bookingTail(plan.addTableIds)}`,
         targetIds: plan.claim.tableIds,
       }
   }

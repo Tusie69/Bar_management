@@ -371,6 +371,11 @@ export interface FloorTableState {
    * không phải "bàn chưa có trạng thái".
    */
   waiterPhase?: WaiterVisitPhase | null
+  /**
+   * Chỉ có trong phép chiếu của Phục vụ: giờ đặt gần nhất của bàn (bàn đã đặt hiện như bàn trống).
+   * Chỉ giờ, không tên hay mã booking. Vắng ở màn Lễ tân nên các luật theo giờ đặt không chạy ở đó.
+   */
+  nextBookingAt?: Date | null
 }
 
 /** One row of table_allocations, resolved for display (history + timeline). */

@@ -21,11 +21,12 @@ import { fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { api, clock } from "@/services"
 import type { LayoutMutationResult } from "@/services/contracts"
 import { useUi } from "@/state/ui"
+import { bookingBlockedHint, earliestBooking } from "./booking-hint"
 import { CHECK_IN_DELAY_MS, deferredCheckIns } from "./deferred-check-in"
 import { receptionFloorOps, useReceptionCapabilities, type FloorActionCapabilities, type FloorActionModel, type FloorActionOps } from "./floor-actions"
 import { floorViewDay } from "./floor-view-date"
 import type { DropCancelRequest } from "./drop-cancel-dialog"
-import { groupCode, startLayoutMerge } from "./layout-merge"
+import { bookedIdleCluster, groupCode, startLayoutMerge } from "./layout-merge"
 import { absorbedGroups, layoutUndoTarget, mergeIdleTables, mergeTargetGroup } from "./layout-merge-run"
 import {
   cancelZoneHint,
@@ -98,7 +99,9 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
         !m.states.get(fromId)?.claim &&
         group?.version !== undefined &&
         group.tableIds.length > 1 &&
-        !group.tableIds.some((id) => m.states.get(id)?.claim),
+        !group.tableIds.some((id) => m.states.get(id)?.claim) &&
+        !earliestBooking(m.states, group.tableIds),
+      bookingAt: (ids) => earliestBooking(m.states, ids)?.at ?? null,
     })
   }
 
@@ -455,7 +458,12 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
   const onDropOutside = (fromId: number) => {
     if (!sourceUnchanged(fromId)) return
     const plan = planDropOutside(latest.current, fromId)
-    if (plan.kind === "none") return
+    if (plan.kind === "none") {
+      // 21/12/2026: cụm trống có bàn đã đặt (sơ đồ Phục vụ) không tách được: nói rõ thay vì im lặng.
+      const booked = bookedIdleCluster(latest.current, fromId)
+      if (booked) toast.info(bookingBlockedHint(latest.current.label(booked.tableId), booked.at))
+      return
+    }
     beginFloorAction()
     splitIdleTable(fromId, plan)
   }

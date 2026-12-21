@@ -8,6 +8,7 @@
  * File này chỉ quyết định thả vào đâu thì làm gì với những bàn nào.
  */
 import type { ClaimView, TableView } from "@/domain/models"
+import { bookingBlockedHint, earliestBooking } from "./booking-hint"
 import { layoutMembers } from "./layout-merge"
 import { editableLayoutGroup } from "./layout-merge"
 import type { FloorModel } from "./use-floor-model"
@@ -114,6 +115,9 @@ export function planTableDrop(model: DropModel, fromId: number, toId: number): T
     const busy = [...from, ...to].find((id) => !model.freeIds.has(id))
     if (busy !== undefined)
       return { kind: "blocked", message: `${model.label(to.includes(busy) ? toId : fromId)} không trống.` }
+    // 21/12/2026: sơ đồ Phục vụ hiện bàn đã đặt như bàn trống; xếp bàn trống có bàn đã đặt là việc của Lễ tân.
+    const booked = earliestBooking(model.states, [...from, ...to])
+    if (booked) return { kind: "blocked", message: bookingBlockedHint(model.label(booked.tableId), booked.at) }
     return { kind: "merge", tableIds: [...new Set([...from, ...to])].sort((a, b) => a - b) }
   }
   if (fromId === toId || claim.tableIds.includes(toId)) return { kind: "none" }
