@@ -656,7 +656,6 @@ describe("W2 VM-02 / D1 / TN-02-K7: Bartender & Waiter role gates + /chebien ent
       staleFromPreviousDay: false,
     }
     const byId = new Map([[11, table]])
-    const states = new Map([[11, state]])
     const view = buildWaiterSheetView({
       tableId: 11,
       state,
@@ -673,7 +672,6 @@ describe("W2 VM-02 / D1 / TN-02-K7: Bartender & Waiter role gates + /chebien ent
         createElement(WaiterTableSheetBody, {
           view,
           tables: [table],
-          states,
           byId,
           canMove: true,
           canCombine: true,
@@ -681,7 +679,9 @@ describe("W2 VM-02 / D1 / TN-02-K7: Bartender & Waiter role gates + /chebien ent
           pending: false,
           onOrder: () => undefined,
           onViewOrders: () => undefined,
-          onRearrange: () => undefined,
+          onMove: () => undefined,
+          onMerge: () => undefined,
+          onSplit: async () => undefined,
         }),
       ),
     )
@@ -1129,7 +1129,6 @@ describe("W2 NA45H-06: Bartender scope restricted strictly to bar-area sessions"
         staleFromPreviousDay: false,
       }
       const byId = new Map([[tableId, table]])
-      const states = new Map([[tableId, state]])
       const view = buildWaiterSheetView({
         tableId,
         state,
@@ -1142,7 +1141,6 @@ describe("W2 NA45H-06: Bartender scope restricted strictly to bar-area sessions"
       return {
         view,
         tables: [table],
-        states,
         byId,
         canMove: false,
         canCombine: false,
@@ -1151,7 +1149,9 @@ describe("W2 NA45H-06: Bartender scope restricted strictly to bar-area sessions"
         pending: false,
         onOrder: () => undefined,
         onViewOrders: () => undefined,
-        onRearrange: () => undefined,
+        onMove: () => undefined,
+        onMerge: () => undefined,
+        onSplit: async () => undefined,
       }
     }
 

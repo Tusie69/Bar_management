@@ -13,15 +13,24 @@
  * thông tin Phiên chỉ đọc. Thứ tự này là thứ tự tay người dùng đã học, nên nó
  * được giữ nguyên trong markup, không sắp lại theo trạng thái.
  */
-import { ArrowLeftRight, Clock3, Columns3, Info, ReceiptText, Scissors, UsersRound, UtensilsCrossed } from "lucide-react"
-import { useMemo, useState } from "react"
+import {
+  ArrowLeftRight,
+  Clock3,
+  Columns3,
+  Info,
+  ReceiptText,
+  Scissors,
+  UsersRound,
+  UtensilsCrossed,
+} from "lucide-react"
+import { useState } from "react"
 import { useInRouterContext, useNavigate } from "react-router"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import type { FloorTableState, TableView } from "@/domain/models"
 import { fmtTime } from "@/lib/time"
-import { cn } from "@/lib/utils"
+import { SplitDialog } from "../floor/floor-dialogs"
 import { isPaymentAvailable } from "@/services/payment"
 import { useSession } from "@/state/session"
 import { isBarGuestSession } from "./waiter-invoice-model"
@@ -35,15 +44,7 @@ import {
 import { WaiterBillSheet } from "./waiter-bill-sheet"
 import { useVisitItems, WaiterOrderedItems } from "./waiter-ordered-items"
 import { WAITER_PHASE_TONE } from "./waiter-phase"
-import {
-  WAITER_REARRANGE_HINT,
-  WAITER_REARRANGE_LABEL,
-  waiterCurrentTables,
-  waiterRearrangePlan,
-  waiterTargetTables,
-  type WaiterRearrangeMode,
-  type WaiterRearrangePlan,
-} from "./waiter-rearrange"
+import { waiterCurrentTables } from "./waiter-rearrange"
 
 export interface WaiterSheetView {
   /** "A1" hoặc "Cụm G01" — tên mà Phục vụ gọi trên sàn. */
@@ -104,7 +105,6 @@ export function buildWaiterSheetView(input: {
 export interface WaiterTableSheetBodyProps {
   view: WaiterSheetView
   tables: TableView[]
-  states: Map<number, FloorTableState>
   byId: Map<number, TableView>
   canMove: boolean
   canCombine: boolean
@@ -113,7 +113,9 @@ export interface WaiterTableSheetBodyProps {
   pending: boolean
   onOrder: () => void
   onViewOrders: () => void
-  onRearrange: (plan: WaiterRearrangePlan) => void
+  onMove(): void
+  onMerge(): void
+  onSplit(keepTableIds: number[]): Promise<unknown>
 }
 
 /**
@@ -123,7 +125,6 @@ export interface WaiterTableSheetBodyProps {
 export function WaiterTableSheetBody({
   view,
   tables,
-  states,
   byId,
   canMove,
   canCombine,
@@ -132,75 +133,25 @@ export function WaiterTableSheetBody({
   pending,
   onOrder,
   onViewOrders,
-  onRearrange,
+  onMove,
+  onMerge,
+  onSplit,
 }: WaiterTableSheetBodyProps) {
-  const [mode, setMode] = useState<WaiterRearrangeMode | null>(null)
-  const [selected, setSelected] = useState<number[]>([])
+  const [splitOpen, setSplitOpen] = useState(false)
   const { capability } = view
   const tone = capability.visitPhase === null ? null : WAITER_PHASE_TONE[capability.visitPhase]
   const [billOpen, setBillOpen] = useState(false)
   const storeIsBarRole = useSession((state) => state.user.role === "BAR")
   const isBarRole = isBarRoleProp ?? storeIsBarRole
-  const sessionTables = view.currentTableIds
-    .map((id) => byId.get(id))
-    .filter((t): t is TableView => Boolean(t))
+  const sessionTables = view.currentTableIds.map((id) => byId.get(id)).filter((t): t is TableView => Boolean(t))
   const canOpenSessionBill =
     isPaymentAvailable &&
     capability.visitId !== null &&
-    (!isBarRole ||
-      isBarGuestSession(
-        { tables: sessionTables.length > 0 ? sessionTables : view.tableCodes },
-        tables,
-      ))
+    (!isBarRole || isBarGuestSession({ tables: sessionTables.length > 0 ? sessionTables : view.tableCodes }, tables))
   // Cùng khoá query với danh sách món bên dưới, nên đây không phải một request
   // thứ hai — chỉ là cùng một câu trả lời đọc ở hai chỗ.
   const visitItems = useVisitItems(capability.visitId)
   const hasOrders = (visitItems.data?.items.length ?? 0) > 0
-
-  const modes = useMemo<WaiterRearrangeMode[]>(() => {
-    if (!capability.canRearrange) return []
-    const available: WaiterRearrangeMode[] = []
-    if (canMove) available.push("MOVE")
-    if (canCombine) available.push("MERGE")
-    if (canSplit && view.groupId !== null) available.push("SPLIT")
-    return available
-  }, [canCombine, canMove, canSplit, capability.canRearrange, view.groupId])
-
-  const pickable = useMemo(() => {
-    if (mode === null) return []
-    if (mode === "SPLIT") return view.currentTableIds.map((id) => byId.get(id)).filter((t): t is TableView => !!t)
-    return waiterTargetTables(tables, states, view.currentTableIds)
-  }, [byId, mode, states, tables, view.currentTableIds])
-
-  const plan = useMemo(
-    () =>
-      mode === null
-        ? null
-        : waiterRearrangePlan({
-            mode,
-            visitId: capability.visitId,
-            version: view.visitVersion,
-            groupId: view.groupId,
-            currentTableIds: view.currentTableIds,
-            selectedTableIds: selected,
-            byId,
-          }),
-    [byId, capability.visitId, mode, selected, view.currentTableIds, view.groupId, view.visitVersion],
-  )
-
-  const toggle = (id: number) => {
-    setSelected((current) => {
-      if (mode === "MOVE") return current.includes(id) ? [] : [id]
-      return current.includes(id) ? current.filter((value) => value !== id) : [...current, id]
-    })
-  }
-
-  const openMode = (next: WaiterRearrangeMode) => {
-    setMode(next)
-    // Tách bàn mặc định giữ nguyên cả cụm, để người dùng BỎ bớt bàn thay vì
-    // phải chọn lại từ đầu: nhả bàn là thao tác ít hơn giữ bàn.
-    setSelected(next === "SPLIT" ? [...view.currentTableIds] : [])
-  }
 
   return (
     <div className="grid gap-4" data-waiter-phase={capability.phase}>
@@ -289,76 +240,41 @@ export function WaiterTableSheetBody({
         {canOpenSessionBill && capability.visitId !== null ? (
           <WaiterPaymentLinkButton visitId={capability.visitId} pending={pending} />
         ) : null}
-        {modes.length ? (
-          <div className="grid gap-2 rounded-lg border border-border-subtle p-2">
-            <p className="px-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Đổi / Ghép / Tách bàn
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              {modes.map((candidate) => (
+        {capability.canRearrange && !isBarRole && (
+          <div className="flex flex-wrap gap-2">
+            {canMove && (
+              <Button variant="secondary" className="h-11 flex-1" disabled={pending} onClick={onMove}>
+                <ArrowLeftRight />
+                Đổi bàn
+              </Button>
+            )}
+            {canCombine && (
+              <Button variant="secondary" className="h-11 flex-1" disabled={pending} onClick={onMerge}>
+                <Columns3 />
+                Ghép bàn
+              </Button>
+            )}
+            {canSplit && view.groupId !== null && view.currentTableIds.length > 1 && (
+              <>
                 <Button
-                  key={candidate}
-                  type="button"
-                  variant={mode === candidate ? "default" : "secondary"}
-                  className="h-11"
+                  variant="secondary"
+                  className="h-11 flex-1"
                   disabled={pending}
-                  onClick={() => (mode === candidate ? setMode(null) : openMode(candidate))}
+                  onClick={() => setSplitOpen(true)}
                 >
-                  {candidate === "MOVE" ? (
-                    <ArrowLeftRight className="size-4" aria-hidden="true" />
-                  ) : candidate === "MERGE" ? (
-                    <Columns3 className="size-4" aria-hidden="true" />
-                  ) : (
-                    <Scissors className="size-4" aria-hidden="true" />
-                  )}
-                  <span className="text-xs">{WAITER_REARRANGE_LABEL[candidate]}</span>
+                  <Scissors />
+                  Tách bàn
                 </Button>
-              ))}
-            </div>
-
-            {mode !== null ? (
-              <div className="grid gap-2 px-1 pb-1">
-                <p className="text-xs leading-relaxed text-muted-foreground">{WAITER_REARRANGE_HINT[mode]}</p>
-                {pickable.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Không có bàn nào phù hợp lúc này.</p>
-                ) : (
-                  <ul className="flex flex-wrap gap-2">
-                    {pickable.map((table) => {
-                      const active = selected.includes(table.id)
-                      return (
-                        <li key={table.id}>
-                          <button
-                            type="button"
-                            aria-pressed={active}
-                            disabled={pending}
-                            onClick={() => toggle(table.id)}
-                            className={cn(
-                              "h-11 min-w-14 rounded-lg border px-3 text-sm font-medium",
-                              active
-                                ? "border-primary bg-primary text-primary-foreground"
-                                : "border-border bg-surface-1 text-foreground",
-                            )}
-                          >
-                            {table.code}
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-                {plan?.reason ? <p className="text-sm text-muted-foreground">{plan.reason}</p> : null}
-                <Button
-                  type="button"
-                  className="h-11 w-full"
-                  disabled={pending || !plan || plan.request === null}
-                  onClick={() => plan && onRearrange(plan)}
-                >
-                  {plan?.summary || WAITER_REARRANGE_LABEL[mode]}
-                </Button>
-              </div>
-            ) : null}
+                <SplitDialog
+                  open={splitOpen}
+                  onOpenChange={setSplitOpen}
+                  tables={view.currentTableIds.map((id, i) => ({ id, label: view.tableCodes[i] }))}
+                  onConfirm={onSplit}
+                />
+              </>
+            )}
           </div>
-        ) : null}
+        )}
       </section>
 
       {/* Món đã gọi + nút "+" (PV-06). Chỉ có Phiên thì mới có đơn để liệt kê. */}

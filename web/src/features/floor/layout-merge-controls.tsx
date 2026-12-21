@@ -1,3 +1,4 @@
+import { bookingAllowedHint, bookingBlockedHint, earliestBooking } from "./booking-hint"
 import { useEffect, useRef, useState } from "react"
 import { Combine, Split } from "lucide-react"
 import { toast } from "sonner"
@@ -8,7 +9,16 @@ import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
 import { api } from "@/services"
 import { cn } from "@/lib/utils"
 import { useUi } from "@/state/ui"
-import { consumeStaleSplit, groupCode, groupForClaim, layoutEditLabel, layoutEditPlan, layoutSelection, splitTargetKey, startLayoutMerge } from "./layout-merge"
+import {
+  consumeStaleSplit,
+  groupCode,
+  groupForClaim,
+  layoutEditLabel,
+  layoutEditPlan,
+  layoutSelection,
+  splitTargetKey,
+  startLayoutMerge,
+} from "./layout-merge"
 import type { ClaimView } from "@/domain/models"
 import { mergeIdleTables, saveLayoutEdit } from "./layout-merge-run"
 import { SplitDialog } from "./floor-dialogs"
@@ -17,7 +27,15 @@ import type { Permission } from "@/domain/access"
 import { receptionFloorOps, type FloorActionModel, type FloorActionOps } from "./floor-actions"
 
 /** Shared by the desktop detail and phone sheet; BA-021 keeps its existing owner/keep rules. */
-export function LayoutActions({ model, tableId, claim = model.states.get(tableId)?.claim ?? null }: { model: FloorActionModel; tableId: number; claim?: ClaimView | null }) {
+export function LayoutActions({
+  model,
+  tableId,
+  claim = model.states.get(tableId)?.claim ?? null,
+}: {
+  model: FloorActionModel
+  tableId: number
+  claim?: ClaimView | null
+}) {
   const { run, pending } = useAction()
   const [openedTarget, setOpenedTarget] = useState<string | null>(null)
   const openedRef = useRef<string | null>(null)
@@ -33,7 +51,8 @@ export function LayoutActions({ model, tableId, claim = model.states.get(tableId
     setOpenedTarget(openedRef.current)
   }
   useEffect(() => {
-    if (consumeStaleSplit(openedRef, target, submittingRef.current)) toast.error("Cụm bàn vừa được thay đổi trên máy khác.")
+    if (consumeStaleSplit(openedRef, target, submittingRef.current))
+      toast.error("Cụm bàn vừa được thay đổi trên máy khác.")
   }, [target])
   const idle = !claim
   return (
@@ -80,9 +99,17 @@ export function LayoutActions({ model, tableId, claim = model.states.get(tableId
                 idempotencyKey: key,
               })
             }
-            const owner = claim?.visitId ? { kind: "VISIT" as const, id: claim.visitId }
-              : claim?.holdId ? { kind: "HOLD" as const, id: claim.holdId } : undefined
-            return api.splitGroup({ groupId: group.id, keepTableIds: keep, idempotencyKey: key, ...(owner ? { owner } : {}) })
+            const owner = claim?.visitId
+              ? { kind: "VISIT" as const, id: claim.visitId }
+              : claim?.holdId
+                ? { kind: "HOLD" as const, id: claim.holdId }
+                : undefined
+            return api.splitGroup({
+              groupId: group.id,
+              keepTableIds: keep,
+              idempotencyKey: key,
+              ...(owner ? { owner } : {}),
+            })
           }).finally(() => {
             setOpen(false)
             submittingRef.current = false
@@ -128,13 +155,22 @@ export function LayoutMergeControls({
   const editing = !!edit && edit.removed.length > 0
   const merged = layoutSelection(model, ids)
   const owner = merged.owner
-  const reason = !edit
-    ? merged.reason
-    : !edit.removed.length && !edit.added.length
-      ? "Chạm bàn trong cụm để bỏ ra, chạm bàn trống để thêm."
-      : edit.added.length && edit.kept.length + edit.added.length >= 2
-        ? layoutSelection(model, [...edit.kept, ...edit.added]).reason
-        : ""
+  const booked = owner
+    ? earliestBooking(
+        model.states,
+        ids.filter((id) => !owner.tableIds.includes(id)),
+      )
+    : null
+  const blocked = editing && editGroup ? earliestBooking(model.states, editGroup.tableIds) : null
+  const reason = blocked
+    ? bookingBlockedHint(model.label(blocked.tableId), blocked.at)
+    : !edit
+      ? merged.reason
+      : !edit.removed.length && !edit.added.length
+        ? "Chạm bàn trong cụm để bỏ ra, chạm bàn trống để thêm."
+        : edit.added.length && edit.kept.length + edit.added.length >= 2
+          ? layoutSelection(model, [...edit.kept, ...edit.added]).reason
+          : ""
   const title = editGroup ? `Sửa cụm ${groupCode(editGroup)}` : "Ghép bàn"
   const total = ids.reduce((n, id) => n + (model.byId.get(id)?.capacity ?? 0), 0)
   // Adding to a cluster the selection already touches keeps one cluster identity
@@ -225,7 +261,10 @@ export function LayoutMergeControls({
       )}
       {overlay ? (
         <p className="truncate text-xs text-muted-foreground" id={reason ? "layout-merge-reason" : undefined}>
-          {reason ?? `Chạm ${ids.length ? "tiếp " : ""}các bàn cần ghép trên sơ đồ.`}
+          {reason ||
+            (booked
+              ? bookingAllowedHint(model.label(booked.tableId), booked.at)
+              : `Chạm ${ids.length ? "tiếp " : ""}các bàn cần ghép trên sơ đồ.`)}
         </p>
       ) : (
         <p className="text-xs text-muted-foreground">

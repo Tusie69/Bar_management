@@ -109,7 +109,7 @@ export const WAITER_PHASE_HINT: Record<WaiterVisitPhase, string> = {
   ORDERING: "Đang có người lên đơn cho bàn này.",
   AWAITING_FOOD: "Đơn đã gửi, Bar hoặc Bếp chưa mang ra đủ.",
   DINING: "Đã nhận đủ món. Gọi thêm hoặc chốt bill được.",
-  AWAITING_PAYMENT: "Đã chốt bill, chưa nhận tiền. Gọi thêm bị khoá.",
+  AWAITING_PAYMENT: "Đã chốt bill, chưa nhận tiền. Vẫn gọi thêm được.",
   PAYMENT: "Đã nhận tiền. Bàn sắp trả về trống.",
   CHECKED_OUT: "Khách đã về. Bàn sắp trả về trống.",
 }

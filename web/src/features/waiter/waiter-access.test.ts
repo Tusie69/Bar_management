@@ -13,7 +13,7 @@ import { NAV } from "@/app/nav"
 import { PERMISSION_MATRIX, type Permission } from "@/domain/access"
 import { PORTAL_CONFIG, portalFromPath, portalLoginPath, canonicalPortalPath } from "@/domain/auth-portal"
 import type { RoleCode } from "@/domain/enums"
-import type { ClaimView, FloorTableState, TableView } from "@/domain/models"
+import type { ClaimView, FloorTableState } from "@/domain/models"
 import { FLOOR_H, FLOOR_W, WALL_BOUNDS } from "@/domain/venue-layout"
 import { isRedactedForWaiter, redactFloorForWaiter } from "@/domain/waiter-privacy"
 import {
@@ -40,7 +40,7 @@ import {
   WAITER_TOOLBAR_TEXT_CLASS,
   WAITER_TOOLBAR_TEXT_ITEM_CLASS,
 } from "./waiter-toolbar-layout"
-import { isSplitRequest, waiterCurrentTables, waiterRearrangePlan, waiterTargetTables } from "./waiter-rearrange"
+import { waiterCurrentTables } from "./waiter-rearrange"
 
 const GUEST_NAME = "Chị Hồng Nhung"
 
@@ -72,26 +72,6 @@ function claim(overrides: Partial<ClaimView> = {}): ClaimView {
 function tableState(overrides: Partial<FloorTableState> = {}): FloorTableState {
   return { tableId: 11, state: "seated", claim: claim(), staleFromPreviousDay: false, ...overrides }
 }
-
-const table = (id: number, code: string, extra: Partial<TableView> = {}): TableView => ({
-  id,
-  version: 1,
-  code,
-  displayName: code,
-  zoneId: 1,
-  zoneCode: "A",
-  kind: "TABLE",
-  capacity: 4,
-  seqNo: null,
-  isSpare: false,
-  status: "ACTIVE",
-  x: 0,
-  y: 0,
-  w: 40,
-  h: 30,
-  seating: undefined,
-  ...extra,
-})
 
 function permissionsOf(role: RoleCode): Permission[] {
   return (Object.keys(PERMISSION_MATRIX) as Permission[]).filter((permission) =>
@@ -312,115 +292,6 @@ describe("hành động được phép trên một ô bàn", () => {
 })
 
 describe("đổi / ghép / tách bàn", () => {
-  const tables = [
-    table(11, "A1"),
-    table(12, "A2"),
-    table(13, "A3"),
-    table(14, "A4", { isSpare: true }),
-    table(15, "A5", { status: "OUT_OF_SERVICE" }),
-  ]
-  const states = new Map<number, FloorTableState>([
-    [11, tableState({ tableId: 11 })],
-    [12, tableState({ tableId: 12, state: "free", claim: null })],
-    [13, tableState({ tableId: 13, state: "reserved", claim: claim({ kind: "reservation", visitId: null }) })],
-    [14, tableState({ tableId: 14, state: "spare", claim: null })],
-    [15, tableState({ tableId: 15, state: "oos", claim: null })],
-  ])
-  const byId = new Map(tables.map((entry) => [entry.id, entry]))
-
-  it("bàn đích chỉ gồm bàn trống đang hoạt động", () => {
-    expect(waiterTargetTables(tables, states, [11]).map((entry) => entry.code)).toEqual(["A2"])
-  })
-
-  it("đổi bàn gửi bộ bàn cuối cùng, không tạo Phiên mới", () => {
-    const plan = waiterRearrangePlan({
-      mode: "MOVE",
-      visitId: 9001,
-      version: 3,
-      groupId: null,
-      currentTableIds: [11],
-      selectedTableIds: [12],
-      byId,
-    })
-    expect(plan.request).toEqual({ visitId: 9001, version: 3, mode: "MOVE", tableIds: [12] })
-    expect(plan.summary).toContain("A2")
-  })
-
-  it("ghép bàn gộp bàn hiện tại với bàn được chọn", () => {
-    const plan = waiterRearrangePlan({
-      mode: "MERGE",
-      visitId: 9001,
-      version: 3,
-      groupId: null,
-      currentTableIds: [11],
-      selectedTableIds: [12],
-      byId,
-    })
-    expect(plan.request).toEqual({ visitId: 9001, version: 3, mode: "MERGE", tableIds: [11, 12] })
-  })
-
-  it("chưa chọn bàn thì không gửi được và nói rõ vì sao", () => {
-    for (const mode of ["MOVE", "MERGE"] as const) {
-      const plan = waiterRearrangePlan({
-        mode,
-        visitId: 9001,
-        version: 3,
-        groupId: null,
-        currentTableIds: [11],
-        selectedTableIds: [],
-        byId,
-      })
-      expect(plan.request).toBeNull()
-      expect(plan.reason).toBeTruthy()
-    }
-  })
-
-  it("Phiên không còn mở thì không dựng được yêu cầu", () => {
-    const plan = waiterRearrangePlan({
-      mode: "MOVE",
-      visitId: null,
-      version: null,
-      groupId: null,
-      currentTableIds: [11],
-      selectedTableIds: [12],
-      byId,
-    })
-    expect(plan.request).toBeNull()
-  })
-
-  it("tách bàn gửi danh sách bàn GIỮ LẠI và phải nhả ít nhất một bàn", () => {
-    const base = {
-      mode: "SPLIT" as const,
-      visitId: 9001,
-      version: 3,
-      groupId: 7,
-      currentTableIds: [11, 12],
-      byId,
-    }
-    const ok = waiterRearrangePlan({ ...base, selectedTableIds: [11] })
-    expect(isSplitRequest(ok.request)).toBe(true)
-    expect(ok.request).toEqual({ groupId: 7, keepTableIds: [11], owner: { kind: "VISIT", id: 9001 } })
-
-    expect(waiterRearrangePlan({ ...base, selectedTableIds: [11, 12] }).request).toBeNull()
-    expect(waiterRearrangePlan({ ...base, selectedTableIds: [] }).request).toBeNull()
-    // Không tách sang một bàn ngoài cụm: đó là đổi bàn, không phải tách.
-    expect(waiterRearrangePlan({ ...base, selectedTableIds: [13] }).request).toBeNull()
-  })
-
-  it("Phiên một bàn không có gì để tách", () => {
-    const plan = waiterRearrangePlan({
-      mode: "SPLIT",
-      visitId: 9001,
-      version: 3,
-      groupId: null,
-      currentTableIds: [11],
-      selectedTableIds: [11],
-      byId,
-    })
-    expect(plan.request).toBeNull()
-    expect(plan.reason).toBeTruthy()
-  })
-
   it("bàn hiện tại của một Phiên lấy từ claim, không từ ô bàn vừa chạm", () => {
     expect(waiterCurrentTables(tableState({ tableId: 12, claim: claim({ tableIds: [11, 12] }) }))).toEqual([11, 12])
     expect(waiterCurrentTables(tableState({ tableId: 11, claim: null }))).toEqual([11])

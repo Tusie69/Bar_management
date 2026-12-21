@@ -79,20 +79,13 @@ const BY_ID = new Map(TABLES.map((entry) => [entry.id, entry]))
 function render(
   state: FloorTableState | undefined,
   options: {
-    states?: Map<number, FloorTableState>
+    isBarRole?: boolean
     canOrder?: boolean
     canRearrange?: boolean
     canSplit?: boolean
     tableId?: number
   } = {},
 ): string {
-  const states =
-    options.states ??
-    new Map<number, FloorTableState>([
-      [11, state ?? tableState()],
-      [12, tableState({ tableId: 12, state: "free", claim: null })],
-      [13, tableState({ tableId: 13, state: "free", claim: null })],
-    ])
   const view = buildWaiterSheetView({
     tableId: options.tableId ?? 11,
     state,
@@ -105,7 +98,7 @@ function render(
   const props: WaiterTableSheetBodyProps = {
     view,
     tables: TABLES,
-    states,
+    isBarRole: options.isBarRole,
     byId: BY_ID,
     canMove: true,
     canCombine: true,
@@ -113,7 +106,9 @@ function render(
     pending: false,
     onOrder: () => undefined,
     onViewOrders: () => undefined,
-    onRearrange: () => undefined,
+    onMove: () => undefined,
+    onMerge: () => undefined,
+    onSplit: async () => undefined,
   }
   return renderSheetBody(props)
 }
@@ -323,7 +318,6 @@ describe("panel chi tiết bàn — bàn ghép", () => {
     const html = renderSheetBody({
       view: views[1],
       tables: TABLES,
-      states,
       byId: BY_ID,
       canMove: true,
       canCombine: true,
@@ -331,7 +325,9 @@ describe("panel chi tiết bàn — bàn ghép", () => {
       pending: false,
       onOrder: () => undefined,
       onViewOrders: () => undefined,
-      onRearrange: () => undefined,
+      onMove: () => undefined,
+      onMerge: () => undefined,
+      onSplit: async () => undefined,
     } satisfies WaiterTableSheetBodyProps)
     // v1.1: mã các bàn của cụm nằm trên DÒNG THÔNG TIN gộp, không còn ở một
     // câu riêng bên dưới tiêu đề.
@@ -341,8 +337,13 @@ describe("panel chi tiết bàn — bàn ghép", () => {
     expect(html).toContain(">Tách bàn<")
   })
 
+  it("Bartender không có nút dọn bàn", () => {
+    const html = render(tableState(), { isBarRole: true })
+    expect(html).not.toMatch(/>(Đổi|Ghép|Tách) bàn</)
+  })
   it("Phiên một bàn không hiện nút Tách bàn", () => {
     const html = render(tableState())
+    expect(html).not.toContain("A3")
     expect(html).toContain(">Đổi bàn<")
     expect(html).toContain(">Ghép bàn<")
     expect(html).not.toContain(">Tách bàn<")

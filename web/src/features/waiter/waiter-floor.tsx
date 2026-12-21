@@ -14,10 +14,14 @@
  * mở Walk-in. Những thứ đó không có ở đây vì chúng không được mount, không
  * phải vì chúng bị ẩn bằng CSS.
  */
+import type { ComponentProps } from "react"
 import { FloorCanvas, type FloorCellTone } from "@/features/floor/floor-canvas"
 import type { FloorGroup, FloorTableState, TableView, ZoneView } from "@/domain/models"
 
-export interface WaiterFloorProps {
+export interface WaiterFloorProps extends Pick<
+  Extract<ComponentProps<typeof FloorCanvas>, { readOnly?: false }>,
+  "tableDrag" | "onTableDoubleTap" | "tableAcceptsDoubleTap" | "onTableSweep" | "flashIds" | "removedIds"
+> {
   tables: TableView[]
   zones: ZoneView[]
   states: Map<number, FloorTableState>
@@ -40,9 +44,11 @@ export function WaiterFloor({
   onTableClick,
   cellTones,
   className,
+  ...actions
 }: WaiterFloorProps) {
   return (
     <FloorCanvas
+      {...actions}
       mode="live"
       tables={tables}
       zones={zones}

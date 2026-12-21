@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useMemo } from "react"
 import type { FloorGroup, FloorTableState, TableView, ZoneView } from "@/domain/models"
 import { useNow } from "@/hooks/use-data"
+import type { WaiterFloorSnapshot } from "@/services/contracts"
 import { api } from "@/services"
 import { businessDateOf, FALLBACK_BUSINESS_SHIFT, shiftHour, type BusinessDate, type BusinessShift } from "@/lib/time"
 
@@ -67,7 +68,7 @@ export function useWaiterFloorQuery(businessDate: BusinessDate) {
   })
 }
 
-export interface WaiterFloorModel {
+export interface WaiterFloorModel extends Partial<WaiterFloorSnapshot> {
   loading: boolean
   error: unknown
   businessDate: BusinessDate
@@ -88,6 +89,8 @@ export function useWaiterFloor(): WaiterFloorModel {
   return useMemo(() => {
     const tables = data?.catalog.tables ?? []
     return {
+      floor: data?.floor,
+      catalog: data?.catalog,
       loading: query.isLoading,
       error: query.error,
       businessDate,

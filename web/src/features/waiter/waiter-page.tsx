@@ -9,12 +9,12 @@
  * đơn cho cùng một đoàn khách.
  */
 import { AlertTriangle, ListOrdered, LoaderCircle } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { reportError } from "@/hooks/use-action"
+import { useAction } from "@/hooks/use-action"
 import { useNow } from "@/hooks/use-data"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { fmtBusinessDate, fmtBusinessShift } from "@/lib/time"
@@ -24,10 +24,23 @@ import { usePreparationQueue } from "@/features/preparation/preparation-queue-da
 import { useWaiterBusinessShift, useWaiterFloor } from "./use-waiter-floor"
 import { useWaiterSession } from "./use-waiter-session"
 import { WAITER_QUEUE_ABSOLUTE_PATH, waiterOrderPath, waiterOrdersViewPath } from "./waiter-access"
+import { useUi } from "@/state/ui"
+import { LayoutMergeControls } from "../floor/layout-merge-controls"
+import {
+  layoutMembers,
+  removedFromEditGroup,
+  startLayoutMerge,
+  toggleLayoutTable,
+  togglePickGroup,
+} from "../floor/layout-merge"
+import { useFloorQuickActions } from "../floor/use-floor-quick-actions"
+import { useLayoutSweep } from "../floor/use-layout-sweep"
+import { UndoRedoButtons } from "../operations/undo-redo-buttons"
+import { initWaiterFloor, waiterActionModel, waiterCapabilities, waiterFloorOps } from "./waiter-floor-actions"
 import { WaiterFloor } from "./waiter-floor"
 import { waiterCellTones } from "./waiter-phase"
 import { WaiterStatusLegend } from "./waiter-status-legend"
-import { isSplitRequest, type WaiterRearrangePlan } from "./waiter-rearrange"
+import { movePickState, type WaiterMovePick } from "./waiter-move-pick"
 import { buildWaiterSheetView, WaiterTableSheet } from "./waiter-table-sheet"
 import {
   WAITER_TOOLBAR_ACTION_CLASS,
@@ -71,7 +84,47 @@ export function WaiterPage() {
   const barQueue = usePreparationQueue("BAR", canReadBarQueue, true)
   const barQueueCount = outstandingPreparationCount(barQueue.data?.tickets)
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null)
-  const [pending, setPending] = useState(false)
+  const { run, pending } = useAction()
+  const [move, setMove] = useState<WaiterMovePick | null>(null)
+  const [targets, setTargets] = useState<number[]>([])
+
+  useEffect(() => {
+    initWaiterFloor()
+    return () => useUi.getState().cancelPick()
+  }, [])
+  const actions = waiterActionModel(model)
+  const capabilities = waiterCapabilities(session.can)
+  const quick = useFloorQuickActions(actions, {
+    today: model.businessDate,
+    closeSheet: () => setSelectedTableId(null),
+    fallbackMove: () => {},
+    capabilities,
+    ops: waiterFloorOps,
+  })
+  const pick = useUi((s) => s.pick)
+  const selection = useUi((s) => s.pickSelection)
+  const flashIds = useUi((s) => s.flashTableIds)
+  const layout = pick?.intent === "layout"
+  const sweep = useLayoutSweep(actions, layout)
+  const moving = move && movePickState(actions, move, targets)
+  const stale = !!move && !moving && !model.loading && !model.error && !pending
+  useEffect(() => {
+    if (stale) {
+      setMove(null)
+      toast.info("Lượt khách vừa thay đổi. Kiểm tra lại sơ đồ.")
+    }
+  }, [stale])
+  const dragEnabled =
+    !move && !layout && (capabilities.canMoveVisit || capabilities.canGroup || capabilities.canCombine)
+  const mergeControls = (
+    <LayoutMergeControls
+      model={actions}
+      overlay
+      groupPermission="table.group.service"
+      allowBooking={false}
+      ops={waiterFloorOps}
+    />
+  )
 
   // Mốc của máy chủ khi đã có: "đã phục vụ 40 phút" phải giống nhau trên mọi
   // máy, kể cả máy đặt sai giờ.
@@ -97,25 +150,35 @@ export function WaiterPage() {
     })
   }, [model.byId, model.zones, now, selectedTableId, session.canCreateOrders, session.canRearrange, state])
 
-  const runRearrange = async (plan: WaiterRearrangePlan) => {
-    if (plan.request === null) return
-    setPending(true)
-    try {
-      if (isSplitRequest(plan.request)) {
-        await api.splitGroup(plan.request)
-        toast.success("Đã tách bàn.")
-      } else {
-        const result = await api.updateWaiterVisitTables(plan.request)
-        toast.success(result.summary)
-      }
-      model.refetch()
-      setSelectedTableId(null)
-    } catch (error) {
-      reportError(error)
-      model.refetch()
-    } finally {
-      setPending(false)
+  function tap(id: number) {
+    if (layout) return toggleLayoutTable(actions, id)
+    if (!moving) return setSelectedTableId(id)
+    if (pending) return
+    if (!targets.includes(id) && !moving.canPick(id)) {
+      toast.info("Chỉ chọn bàn trống đang phục vụ.")
+      return
     }
+    const result = togglePickGroup({
+      selection: targets,
+      tappedId: id,
+      members: layoutMembers(actions, id),
+      canAdd: moving.canPick,
+    })
+    setTargets(result.selection)
+    if (result.skipped.length) toast.info("Chỉ chọn bàn trống đang phục vụ.")
+  }
+  async function confirmMove() {
+    if (!move || !moving || !targets.length || !targets.every(moving.canPick)) return
+    const result = await run((_o, c) =>
+      waiterFloorOps.moveVisit({
+        visitId: move.visitId,
+        version: moving.claim.version,
+        currentTableIds: moving.claim.tableIds,
+        tableIds: targets,
+        ...c,
+      }),
+    )
+    if (result) setMove(null)
   }
 
   if (model.loading) {
@@ -165,6 +228,16 @@ export function WaiterPage() {
         ) : null}
         <WaiterStatusLegend states={model.states} className={`ml-auto ${WAITER_TOOLBAR_ACTION_CLASS}`} />
       </div>
+      {!move && !layout && (
+        <div className="flex shrink-0 items-center justify-between gap-2 px-3">
+          {capabilities.canGroup && mergeControls}
+          {session.can("operation.undo") && (
+            <div className="ml-auto flex gap-1">
+              <UndoRedoButtons square />
+            </div>
+          )}
+        </div>
+      )}
       <div className="min-h-0 flex-1">
         <WaiterFloor
           tables={model.tables}
@@ -172,21 +245,55 @@ export function WaiterPage() {
           states={model.states}
           groups={model.groups}
           now={now}
-          selectedIds={selectedTableId === null ? [] : [selectedTableId]}
-          onTableClick={setSelectedTableId}
+          selectedIds={moving ? targets : layout ? selection : selectedTableId === null ? [] : [selectedTableId]}
+          onTableClick={tap}
+          tableDrag={
+            dragEnabled
+              ? {
+                  canStart: quick.canStart,
+                  onDrop: quick.onDrop,
+                  previewDrop: quick.previewDrop,
+                  onDropOutside: quick.onDropOutside,
+                }
+              : undefined
+          }
+          onTableDoubleTap={dragEnabled ? quick.onDoubleTap : undefined}
+          tableAcceptsDoubleTap={dragEnabled ? quick.acceptsDoubleTap : undefined}
+          onTableSweep={sweep}
+          flashIds={flashIds}
+          removedIds={removedFromEditGroup(model.groups, layout ? pick.editGroupId : undefined, selection)}
           cellTones={cellTones}
           className="h-full"
         />
       </div>
 
+      {layout && mergeControls}
+      {moving && (
+        <section className="grid shrink-0 gap-1 p-2 text-sm" aria-label="Chọn bàn đích">
+          <strong>{targets.map(actions.label).join(" + ")}</strong>
+          <p aria-live="polite">{moving.hint}</p>
+          <div className="flex gap-2">
+            <Button className="h-11" variant="outline" disabled={pending} onClick={() => setMove(null)}>
+              Hủy
+            </Button>
+            <Button
+              className="h-11 flex-1"
+              disabled={pending || !targets.length || !targets.every(moving.canPick)}
+              onClick={confirmMove}
+            >
+              Đổi bàn
+            </Button>
+          </div>
+        </section>
+      )}
       {view ? (
         <WaiterTableSheet
+          key={JSON.stringify([view.capability.visitId, view.groupId, view.currentTableIds])}
           open={selectedTableId !== null}
           onClose={() => setSelectedTableId(null)}
           side={mobile ? "bottom" : "right"}
           view={view}
           tables={model.tables}
-          states={model.states}
           byId={model.byId}
           canMove={session.canMove}
           canCombine={session.canCombine}
@@ -196,7 +303,34 @@ export function WaiterPage() {
           onViewOrders={() =>
             view.capability.visitId !== null && navigate(waiterOrdersViewPath(view.capability.visitId))
           }
-          onRearrange={(plan) => void runRearrange(plan)}
+          onMove={() => {
+            if (!state?.claim?.visitId) return
+            setSelectedTableId(null)
+            setTargets([])
+            setMove({
+              visitId: state.claim.visitId,
+              version: state.claim.version,
+              partySize: state.claim.partySize,
+              sourceIds: state.claim.tableIds,
+            })
+          }}
+          onMerge={() => {
+            if (selectedTableId === null) return
+            startLayoutMerge(actions, selectedTableId)
+            setSelectedTableId(null)
+          }}
+          onSplit={async (keepTableIds) => {
+            const {
+              groupId,
+              capability: { visitId },
+            } = view
+            if (!groupId || !visitId) return
+            const result = await run(() =>
+              api.splitGroup({ groupId, keepTableIds, owner: { kind: "VISIT", id: visitId } }),
+            )
+            if (result) setSelectedTableId(null)
+            return result
+          }}
         />
       ) : null}
     </div>
