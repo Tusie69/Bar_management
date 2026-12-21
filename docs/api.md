@@ -366,7 +366,9 @@ on a `USAGE` that date would really carry, so planning a later day beside a tabl
 release time is inferred. This covers walk-in, create-and-assign, assign, booking and visit merge, visit move, waitlist
 seating and undo compensation, which all answer with `TABLE_ALREADY_OCCUPIED`.
 
-Split takes the merge group, not a table. `keepTableIds` are the tables that stay with the party and must all belong to
+Both floor screens send `expectedTableIds` with the full set of tables shown for the selected owner before a split.
+The server checks the locked allocations and returns 409 `GROUP_STATE_CHANGED` if that set has changed. Older clients
+can omit this field. `keepTableIds` are the tables that stay with the party and must all belong to
 the group; every other table of the group is released with reason `SPLIT`. It must release at least one table
 (`SPLIT_RELEASES_NO_TABLE`) and the kept tables must still seat the party (`INSUFFICIENT_TABLE_CAPACITY`), using the
 same capacity rule as merge and assignment. The group is dissolved and the kept tables are re-allocated, forming a new

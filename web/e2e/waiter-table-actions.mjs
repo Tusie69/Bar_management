@@ -196,6 +196,18 @@ try {
   try {
     await Promise.all([r.goto(webUrl + "/letan"), w.goto(webUrl + "/phucvu")])
     await expect(cell(r, "A1")).toHaveAttribute("aria-label", /TestOne/, { timeout: 15000 })
+    // Lễ tân chuyển đoàn đi trong khi Phục vụ đang chọn bàn ghép.
+    await cell(w, "A1").click()
+    await button(w.getByRole("dialog"), "Ghép bàn").click()
+    await expect(w.getByRole("dialog")).toHaveCount(0)
+    await cell(w, "A5").tap()
+    await expect(button(w, "Ghép 2 bàn")).toBeEnabled()
+    await drag(r, "A1", "A6", "/move")
+    await expect(w.getByText(/Bàn vừa thay đổi/)).toBeVisible()
+    await expect(button(w, "Ghép 2 bàn")).toBeDisabled()
+    await button(w, "Hủy").click()
+    await mutate(r, "/undo", () => button(r, "Hoàn tác").first().click())
+    await expect(cell(w, "A1")).toHaveAttribute("aria-label", /2 khách/)
     await drag(w, "A1", "A5", "/move")
     await expect(cell(r, "A5")).toHaveAttribute("aria-label", /TestOne/)
     await mutate(w, "/undo", () => button(w, "Hoàn tác").first().click())
@@ -224,6 +236,11 @@ try {
     await expect(w.getByRole("dialog")).toHaveCount(0)
     await drag(w, "A1", "A2", "/tables/groups")
     await expect(w.getByText("G01").first()).toBeVisible()
+    await cell(w, "A1").dblclick()
+    await cell(w, "A2").tap()
+    await mutate(w, "/members/remove", () => button(w, "Tách cụm").click())
+    await expect(w.getByText("G01")).toHaveCount(0)
+    await drag(w, "A1", "A2", "/tables/groups")
     await cell(w, "A5").click()
     await button(w, "Đổi bàn").click()
     await expect(w.getByRole("dialog")).toHaveCount(0)
@@ -289,6 +306,26 @@ try {
     await r.mouse.move(z.x + z.width / 2, z.y + z.height / 2, { steps: 12 })
     await mutate(r, "/members/remove", () => r.mouse.up())
     console.log("trash OK")
+    // A4 có cả khách đang ngồi và lịch đặt. Ghép, tách riêng cho lịch đặt.
+    const focusBooking = async () => {
+      await cell(r, "A4").click()
+      const detail = r.getByRole("dialog", { name: /Chi tiết/ })
+      await detail.getByRole("button", { name: /bấm để xem phiên này/ }).click()
+      await expect(detail).toContainText("PrivateGuest")
+      return detail
+    }
+    await button(await focusBooking(), "Ghép bàn").click()
+    await cell(r, "A1").click()
+    await mutate(r, "/bookings/" + booking.id + "/merge", () => button(r, "Ghép 2 bàn").click())
+    const readBooking = async () =>
+      (await (await r.request.get(apiUrl + "/api/v1/bookings/" + booking.id)).json()).booking
+    expect((await readBooking()).tableCodes.sort()).toEqual(["A1", "A4"])
+    await button(await focusBooking(), "Tách bàn").click()
+    await r.locator("#keep-9501").click()
+    await mutate(r, "/split", () => button(r, "Tách và nhả A1").click())
+    expect((await readBooking()).tableCodes).toEqual(["A4"])
+    expect((await service()).tables.find((t) => t.tableId === 9505).claim.visitId).toBe(first.visitId)
+    await r.keyboard.press("Escape")
     await drag(r, "A1", "A2", "/tables/groups")
     await r.clock.install({ time: new Date(fixedNow) })
     const date = r.getByRole("button", { name: /Chọn ngày/ }).first()

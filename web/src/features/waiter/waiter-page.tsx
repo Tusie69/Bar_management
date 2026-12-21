@@ -326,7 +326,12 @@ export function WaiterPage() {
             } = view
             if (!groupId || !visitId) return
             const result = await run(() =>
-              api.splitGroup({ groupId, keepTableIds, owner: { kind: "VISIT", id: visitId } }),
+              api.splitGroup({
+                groupId,
+                keepTableIds,
+                expectedTableIds: view.currentTableIds,
+                owner: { kind: "VISIT", id: visitId },
+              }),
             )
             if (result) setSelectedTableId(null)
             return result

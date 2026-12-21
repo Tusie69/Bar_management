@@ -80,12 +80,14 @@ describe("Phase 2A HTTP API", () => {
     await api.addTableGroupMembers({ groupId: 9, version: 42, tableIds: [3], idempotencyKey: "add-member" })
     await api.splitGroup({ groupId: 9, version: 43, mode: "ALL_TO_SINGLE", idempotencyKey: "idle-split" })
     await api.splitGroup({ groupId: 9, keepTableIds: [1], idempotencyKey: "ba-021" })
+    await api.splitGroup({ groupId: 9, keepTableIds: [1], expectedTableIds: [1, 2], idempotencyKey: "checked" })
     await api.removeTableGroupMembers({ groupId: 9, version: 44, tableIds: [3], idempotencyKey: "remove-member" })
     expect(calls).toEqual([
       { path: "/api/v1/tables/groups", body: { tableIds: [1, 2], name: "Cặp bàn" }, key: "create-group" },
       { path: "/api/v1/tables/groups/9/members", body: { version: 42, tableIds: [3] }, key: "add-member" },
       { path: "/api/v1/tables/groups/9/split", body: { version: 43, mode: "ALL_TO_SINGLE" }, key: "idle-split" },
       { path: "/api/v1/tables/groups/9/split", body: { keepTableIds: [1] }, key: "ba-021" },
+      { path: "/api/v1/tables/groups/9/split", body: { keepTableIds: [1], expectedTableIds: [1, 2] }, key: "checked" },
       { path: "/api/v1/tables/groups/9/members/remove", body: { version: 44, tableIds: [3] }, key: "remove-member" },
     ])
   })

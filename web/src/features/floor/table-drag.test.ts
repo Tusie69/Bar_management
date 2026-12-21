@@ -16,6 +16,7 @@ import {
 } from "./table-drag"
 import { fromVenueLocal } from "@/lib/time"
 import { editableLayoutGroup } from "./layout-merge"
+import { canUndoIdleSplit, undoClaim } from "./floor-undo-target"
 import type { FloorModel } from "./use-floor-model"
 
 const claim = (over: Partial<ClaimView>): ClaimView =>
@@ -39,6 +40,45 @@ function model(extra: { busyMember?: boolean } = {}) {
 }
 
 describe("12/12/2026 — giữ bàn rồi kéo sang bàn khác", () => {
+  it("không thả theo cụm khác nếu cụm trống thay đổi khi kéo", () => {
+    const m = model()
+    const key = dragSourceKey(m, 19)
+    m.floor!.groups[0].tableIds.push(5)
+    expect(dragSourceKey(m, 19)).not.toBe(key)
+    m.floor!.groups = []
+    expect(dragSourceKey(m, 19)).not.toBe(key)
+  })
+
+  it("kiểm tra lại quyền theo từng thao tác khi thả", () => {
+    const perms = { canMoveVisit: false, canGroup: false, canAssign: false, canCombine: true }
+    for (const [from, to] of [[2, 5], [4, 5], [4, 6], [5, 19], [5, 4]]) {
+      expect(resolveTableDrop(model(), from, to, [], perms).kind).toBe("blocked")
+    }
+    expect(resolveTableDrop(model(), 5, 2, [], perms).kind).toBe("combine")
+  })
+
+  it("không hoàn tác đổi chỗ nếu lịch đã nhận khách hoặc đã chuyển tiếp", () => {
+    const m = model()
+    const original = m.states.get(4)!.claim!
+    const current = claim({ reservationId: 1, version: 2, tableIds: [6] })
+    m.states.get(6)!.claim = current
+    expect(undoClaim(m, original, [6])).toBe(current)
+    current.visitId = 15
+    expect(undoClaim(m, original, [6])).toBeNull()
+    m.states.get(6)!.claim = null
+    expect(undoClaim(m, original, [6])).toBeNull()
+  })
+
+  it("chỉ ghép lại phần vừa tách khi chưa có người khác sửa hoặc đặt bàn", () => {
+    const m = model()
+    expect(canUndoIdleSplit(m, [5, 19, 20], 5)).toBe(true)
+    expect(canUndoIdleSplit(m, [5, 19], 5)).toBe(false)
+    m.floor!.groups = []
+    expect(canUndoIdleSplit(m, [5, 19, 20], 5)).toBe(false)
+    expect(canUndoIdleSplit(m, [5, 19], 5)).toBe(true)
+    m.states.get(5)!.nextBookingAt = new Date()
+    expect(canUndoIdleSplit(m, [5, 19], 5)).toBe(false)
+  })
   it("chỉ bàn có booking hoặc khách đang ngồi mới kéo được", () => {
     expect(draggableClaim(model(), 4)?.reservationId).toBe(1)
     expect(draggableClaim(model(), 2)?.visitId).toBe(9)

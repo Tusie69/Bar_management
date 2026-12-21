@@ -1905,7 +1905,7 @@ export async function mergeBookingTables(
         [actor.venueId, groupIds[0]],
       )
       if (!rows[0]) throw new AppError(409, 'GROUP_STATE_INCONSISTENT', 'Group của booking không còn hoạt động.')
-      group = { id: groupIds[0], symbolNo: Number(rows[0].symbol_no) }
+      group = { id: Number(groupIds[0]), symbolNo: Number(rows[0].symbol_no) }
       // HF-1412: booking đặt trên CỤM SƠ ĐỒ ghép thêm bàn ngoài cụm thì chuyển sang nhóm tạm mới, như ghép bàn
       // của khách đang ngồi (visit.repository mergeVisitTables).
       const regrouped = await claimGroupForTables(

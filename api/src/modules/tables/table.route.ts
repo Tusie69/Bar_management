@@ -537,6 +537,11 @@ tableRouter.post(
     if (!Array.isArray(body.keepTableIds)) {
       throw new AppError(400, 'TABLES_REQUIRED', 'Danh sách bàn giữ lại không hợp lệ.')
     }
+    const expected = body.expectedTableIds
+    if (expected !== undefined && (!Array.isArray(expected) || !expected.length ||
+      expected.some((id) => typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0))) {
+      throw new AppError(400, 'INVALID_TABLE_ID', 'Danh sách bàn ban đầu không hợp lệ.')
+    }
     const owner = body.owner === undefined ? undefined : parseBody(body.owner)
     if (owner && ((owner.kind !== 'VISIT' && owner.kind !== 'HOLD')
       || typeof owner.id !== 'number' || !Number.isSafeInteger(owner.id) || owner.id <= 0)) {
@@ -547,6 +552,7 @@ tableRouter.post(
       {
         groupId,
         keepTableIds: body.keepTableIds.map(Number),
+        ...(Array.isArray(expected) ? { expectedTableIds: expected.map(Number) } : {}),
         ...(owner ? { owner: { kind: owner.kind as 'VISIT' | 'HOLD', id: owner.id as number } } : {}),
         ...(canManageLayout ? {} : { requireSeatedVisit: true }),
       },

@@ -368,6 +368,28 @@ mysqlDescribe('Module Phục vụ 1 — WAITER', () => {
       expect(await auditRows('TABLES_SPLIT', waiterUserId)).toBe(before + 1)
     })
 
+    it('không tách nhầm bàn vừa được máy khác ghép thêm vào cùng cụm', async () => {
+      const { visitId, groupId } = await mergedCluster([tableId, tableTwoId])
+      const waiter = await signIn('module1_phucvu', 'waiter')
+      const merged = await mergeVisitTables({ ...actor }, {
+        visitId, expectedVersion: await visitVersion(visitId), tableIds: [tableId, tableTwoId, tableThreeId],
+      })
+      expect(merged.group.id).toBe(groupId)
+      const before = await auditRows('TABLES_SPLIT', waiterUserId)
+      const version = await visitVersion(visitId)
+      const split = (expectedTableIds: number[]) => post(waiter, `/api/v1/tables/groups/${groupId}/split`, {
+        keepTableIds: [tableId], owner: { kind: 'VISIT', id: visitId }, expectedTableIds,
+      })
+      const stale = await split([tableId, tableTwoId])
+      expect(stale.status).toBe(409)
+      expect(stale.body).toMatchObject({ error: { code: 'GROUP_STATE_CHANGED' } })
+      expect(await visitVersion(visitId)).toBe(version)
+      expect(await auditRows('TABLES_SPLIT', waiterUserId)).toBe(before)
+      const fresh = await split([tableThreeId, tableId, tableTwoId])
+      expect(fresh.status).toBe(200)
+      expect(fresh.body).toMatchObject({ keptTableIds: [tableId], releasedTableIds: [tableTwoId, tableThreeId] })
+    })
+
     it('/split không rã được cụm bàn trống: việc đó chỉ đi qua route cụm bàn', async () => {
       const cluster = await createLayoutGroup({ ...actor }, { tableIds: [tableThreeId, tableFourId] })
       const waiter = await signIn('module1_phucvu', 'waiter')

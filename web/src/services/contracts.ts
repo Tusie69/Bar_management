@@ -487,7 +487,7 @@ export type SplitInput = {
   /** SPL-03: same key + same payload on a retry replays the committed split. */
   idempotencyKey?: string
 } & (
-  | { keepTableIds: number[]; mode?: never; version?: never; owner?: { kind: "VISIT" | "HOLD"; id: number } }
+  | { keepTableIds: number[]; expectedTableIds?: number[]; mode?: never; version?: never; owner?: { kind: "VISIT" | "HOLD"; id: number } }
   | {
       version: number
       mode: "ALL_TO_SINGLE"

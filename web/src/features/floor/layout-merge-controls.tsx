@@ -13,6 +13,7 @@ import {
   consumeStaleSplit,
   groupCode,
   groupForClaim,
+  layoutChanged,
   layoutEditLabel,
   layoutEditPlan,
   layoutSelection,
@@ -61,14 +62,14 @@ export function LayoutActions({
         <GuardedButton
           permission="table.group.manage"
           variant="outline"
-          onClick={() => startLayoutMerge(model, tableId)}
+          onClick={() => startLayoutMerge(model, tableId, claim)}
         >
           <Combine /> Ghép bàn
         </GuardedButton>
         <GuardedButton
           permission={idle ? "table.group.manage" : "visit.split"}
           variant="outline"
-          disabledReason={group ? undefined : "Bàn chưa thuộc cụm bàn."}
+          disabledReason={group && (!claim || claim.tableIds.length > 1) ? undefined : "Bàn chưa thuộc cụm bàn."}
           disabled={pending}
           onClick={() => setOpen(true)}
         >
@@ -79,7 +80,7 @@ export function LayoutActions({
         open={open}
         onOpenChange={setOpen}
         idle={idle}
-        tables={(group?.tableIds ?? []).map((id) => ({ id, label: model.label(id) }))}
+        tables={(claim?.tableIds ?? group?.tableIds ?? []).map((id) => ({ id, label: model.label(id) }))}
         onConfirm={async (keep) => {
           if (!group || stale || target !== openedTarget) {
             toast.error("Cụm bàn vừa được thay đổi trên máy khác.")
@@ -107,6 +108,7 @@ export function LayoutActions({
             return api.splitGroup({
               groupId: group.id,
               keepTableIds: keep,
+              expectedTableIds: claim.tableIds,
               idempotencyKey: key,
               ...(owner ? { owner } : {}),
             })
@@ -153,7 +155,7 @@ export function LayoutMergeControls({
     pick.editGroupId === undefined ? undefined : model.floor?.groups.find((g) => g.id === pick.editGroupId)
   const edit = editGroup ? layoutEditPlan(editGroup.tableIds, ids) : null
   const editing = !!edit && edit.removed.length > 0
-  const merged = layoutSelection(model, ids)
+  const merged = layoutSelection(model, ids, pick)
   const owner = merged.owner
   const booked = owner
     ? earliestBooking(
@@ -162,15 +164,12 @@ export function LayoutMergeControls({
       )
     : null
   const blocked = editing && editGroup ? earliestBooking(model.states, editGroup.tableIds) : null
-  const reason = blocked
-    ? bookingBlockedHint(model.label(blocked.tableId), blocked.at)
-    : !edit
-      ? merged.reason
-      : !edit.removed.length && !edit.added.length
-        ? "Chạm bàn trong cụm để bỏ ra, chạm bàn trống để thêm."
-        : edit.added.length && edit.kept.length + edit.added.length >= 2
-          ? layoutSelection(model, [...edit.kept, ...edit.added]).reason
-          : ""
+  const stale = layoutChanged(model, pick) || (pick.editGroupId !== undefined && !editGroup)
+  let reason = merged.reason
+  if (stale) reason = "Bàn vừa thay đổi. Hủy và chọn lại trên sơ đồ."
+  else if (blocked) reason = bookingBlockedHint(model.label(blocked.tableId), blocked.at)
+  else if (edit && !edit.added.length) reason = editing ? "" : "Chạm bàn trong cụm để bỏ ra, chạm bàn trống để thêm."
+  else if (editing && owner) reason = "Tách bàn trước khi ghép thêm bàn cho khách."
   const title = editGroup ? `Sửa cụm ${groupCode(editGroup)}` : "Ghép bàn"
   const total = ids.reduce((n, id) => n + (model.byId.get(id)?.capacity ?? 0), 0)
   // Adding to a cluster the selection already touches keeps one cluster identity
@@ -181,6 +180,7 @@ export function LayoutMergeControls({
       : model.floor?.groups.find((g) => g.version !== undefined && g.tableIds.some((id) => ids.includes(id)))
   const canBook =
     allowBooking &&
+    !stale &&
     !editing &&
     ids.length > 0 &&
     !owner &&
@@ -260,7 +260,7 @@ export function LayoutMergeControls({
         </div>
       )}
       {overlay ? (
-        <p className="truncate text-xs text-muted-foreground" id={reason ? "layout-merge-reason" : undefined}>
+        <p className="text-xs text-muted-foreground" id={reason ? "layout-merge-reason" : undefined}>
           {reason ||
             (booked
               ? bookingAllowedHint(model.label(booked.tableId), booked.at)
@@ -314,7 +314,7 @@ export function LayoutMergeControls({
                       })
                   : mergeIdleTables(model, ids, confirmations),
             )
-            if (result) {
+            if (result && useUi.getState().pick === pick) {
               useUi.getState().cancelPick()
               if (editing) useUi.getState().flashTables(ids)
               else useUi.getState().selectTable(ids[0])

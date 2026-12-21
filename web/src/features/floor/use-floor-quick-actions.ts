@@ -43,6 +43,7 @@ import {
 } from "./table-drag"
 import { previewTableDrop, type DropPreview } from "./drop-preview"
 import { beginFloorAction, END_VISIT_UNDO_MS, FLOOR_UNDO_MS, nextFloorUndoId, showFloorUndo } from "./floor-undo-toast"
+import { canUndoIdleSplit, undoClaim } from "./floor-undo-target"
 import { planDoubleTap } from "./table-gestures"
 
 export interface FloorQuickActionsOptions {
@@ -105,47 +106,17 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
     })
   }
 
-  const claimOfReservation = (reservationId: number): ClaimView | null => {
-    for (const state of latest.current.states.values()) {
-      if (state.claim?.reservationId === reservationId) return state.claim
-    }
-    return null
-  }
-
-  const swapBack = (firstId: number, secondId: number) => {
-    const first = claimOfReservation(firstId)
-    const second = claimOfReservation(secondId)
-    if (!first || !second) {
-      toast.error("Không hoàn tác được: một trong hai đặt bàn đã thay đổi.")
-      return
-    }
-    void run(() =>
-      api.swapReservationTables(
-        { id: first.reservationId!, version: bookingVersion(first) ?? first.version },
-        { id: second.reservationId!, version: bookingVersion(second) ?? second.version },
-      ),
-    )
-  }
-
-  /** Phiên bản mới nhất của một bên đổi chỗ (lượt khách hoặc booking), đọc lúc bấm Hoàn tác. */
-  const currentSide = (side: { kind: "VISIT" | "RESERVATION"; id: number }) => {
-    for (const state of latest.current.states.values()) {
-      const c = state.claim
-      if (!c) continue
-      const s = swapSide(c)
-      if (s && s.kind === side.kind && s.id === side.id) return s
-    }
-    return null
-  }
-
-  const swapSeatedBack = (
-    first: { kind: "VISIT" | "RESERVATION"; id: number },
-    second: { kind: "VISIT" | "RESERVATION"; id: number },
-  ) => {
-    const a = currentSide(first)
-    const b = currentSide(second)
+  const swapBack = (first: ClaimView, second: ClaimView) => {
+    const currentFirst = undoClaim(latest.current, first, second.tableIds)
+    const currentSecond = undoClaim(latest.current, second, first.tableIds)
+    const a = currentFirst && swapSide(currentFirst)
+    const b = currentSecond && swapSide(currentSecond)
     if (!a || !b) {
       toast.error("Không hoàn tác được: một trong hai bàn đã thay đổi.")
+      return
+    }
+    if (a.kind === "RESERVATION" && b.kind === "RESERVATION") {
+      void run(() => api.swapReservationTables({ id: a.id, version: a.version }, { id: b.id, version: b.version }))
       return
     }
     void run((_o, c) =>
@@ -153,33 +124,23 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
     )
   }
 
-  /** Hoàn tác ghép bàn cho khách: trả khách/booking về đúng các bàn trước khi ghép (phiên bản mới nhất). */
-  const uncombine = (claim: ClaimView, tableIds: number[]) => {
-    let current: ClaimView | null = null
-    for (const state of latest.current.states.values()) {
-      const c = state.claim
-      if (!c) continue
-      if ((claim.visitId && c.visitId === claim.visitId) || (!claim.visitId && c.reservationId === claim.reservationId)) {
-        current = c
-        break
-      }
-    }
+  const restoreTables = (claim: ClaimView, before: number[], expected: number[]) => {
+    const current = undoClaim(latest.current, claim, expected)
     if (!current) {
       toast.error("Không hoàn tác được: bàn của khách đã thay đổi.")
       return
     }
-    const now = current
     void run((o) =>
-      now.visitId
-        ? ops.moveVisit({ visitId: now.visitId, version: now.version, currentTableIds: now.tableIds, tableIds, overrideReason: o })
-        : api.assignTables(now.reservationId!, bookingVersion(now) ?? now.version, tableIds, o),
+      current.visitId
+        ? ops.moveVisit({ visitId: current.visitId, version: current.version, currentTableIds: current.tableIds, tableIds: before, overrideReason: o })
+        : api.assignTables(current.reservationId!, bookingVersion(current)!, before, o),
     )
   }
 
   const undoGroup = (snapshot: LayoutMutationResult["group"], day: BusinessDate | undefined) => {
     const current = latest.current
     const group = current.floor?.businessDate === day ? layoutUndoTarget(current, snapshot) : undefined
-    if (!group || group.version === undefined || group.tableIds.some((id) => current.states.get(id)?.claim)) {
+    if (!group || group.version === undefined || earliestBooking(current.states, group.tableIds) || group.tableIds.some((id) => current.states.get(id)?.claim)) {
       toast.error("Không hoàn tác được: cụm bàn đã thay đổi.")
       return undefined
     }
@@ -193,7 +154,7 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
   }
 
   // Bàn nguồn lúc bắt đầu kéo (xem `dragSourceKey`).
-  const dragStart = useRef<{ tableId: number; key: string | null } | null>(null)
+  const dragStart = useRef<{ tableId: number; key: string | null; day?: BusinessDate } | null>(null)
 
   /**
    * Thả được không: thao tác trước đã lưu xong và sơ đồ đã tải lại, và bàn nguồn còn đúng như lúc
@@ -206,8 +167,8 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
       toast.info("Đang lưu thao tác trước. Đợi một chút rồi kéo lại.")
       return false
     }
-    if (!start || start.tableId !== fromId) return true
-    if (dragSourceKey(latest.current, fromId) === start.key) return true
+    if (!start || start.tableId !== fromId) return false
+    if (latest.current.floor?.businessDate === start.day && dragSourceKey(latest.current, fromId) === start.key) return true
     toast.info(`${model.label(fromId)} vừa thay đổi trong lúc kéo. Kiểm tra lại sơ đồ rồi kéo lại.`)
     return false
   }
@@ -217,7 +178,7 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
     const kind = canDragTable(model, tableId)
     const claim = model.states.get(tableId)?.claim
     const allowed = kind === "free" ? canGroup : kind === "claim" ? (claim?.visitId ? canMoveVisit : canAssign) : false
-    dragStart.current = allowed ? { tableId, key: dragSourceKey(model, tableId) } : null
+    dragStart.current = allowed ? { tableId, key: dragSourceKey(model, tableId), day: model.floor?.businessDate } : null
     return allowed
   }
 
@@ -266,7 +227,7 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
           { silent: true },
         ).then((r) => {
           if (!r) return
-          showFloorUndo(`Đã đổi chỗ ${label}`, { onUndo: () => swapBack(claim.reservationId!, partner.reservationId!) })
+          showFloorUndo(`Đã đổi chỗ ${label}`, { onUndo: () => swapBack(claim, partner) })
         })
         return
       }
@@ -281,7 +242,7 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
           { silent: true },
         ).then((r) => {
           if (!r) return
-          showFloorUndo(`Đã đổi chỗ ${label}`, { onUndo: () => swapSeatedBack(a, b) })
+          showFloorUndo(`Đã đổi chỗ ${label}`, { onUndo: () => swapBack(plan.claim, plan.partner) })
         })
         return
       }
@@ -307,7 +268,7 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
           { silent: true },
         ).then((r) => {
           if (!r) return
-          showFloorUndo(`Đã ghép ${label}`, { onUndo: () => uncombine(claim, before) })
+          showFloorUndo(`Đã ghép ${label}`, { onUndo: () => restoreTables(claim, before, [...before, ...addTableIds]) })
         })
         return
       }
@@ -474,6 +435,7 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
     const code = group ? groupCode(group) : ""
     // Mỗi ngày một sơ đồ cụm: tách trên sơ đồ ngày đang xem chỉ áp dụng cho ngày đó.
     const day = floorViewDay()
+    const businessDate = model.floor?.businessDate
     void run(
       () => api.removeTableGroupMembers({ groupId: plan.groupId, version: plan.version, tableIds: [fromId], ...day }),
       { silent: true },
@@ -481,7 +443,14 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
       if (!r) return
       const forDay = day.businessDate ? ` cho ngày ${fmtDayMonth(day.businessDate)}` : ""
       showFloorUndo(`Đã tách ${model.label(fromId)} khỏi cụm ${code}${forDay}`, {
-        onUndo: () => void run((_o, c) => mergeIdleTables(latest.current, plan.tableIds, c)),
+        onUndo: () => {
+          const current = latest.current
+          if (current.floor?.businessDate !== businessDate || !canUndoIdleSplit(current, plan.tableIds, fromId)) {
+            toast.error("Không hoàn tác được: cụm bàn đã thay đổi.")
+            return
+          }
+          void run((_o, c) => mergeIdleTables(current, plan.tableIds, c, undefined, { businessDate }))
+        },
       })
     })
   }
@@ -542,9 +511,9 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
         const { claim, groupId, keepTableIds } = plan
         const before = [...claim.tableIds]
         const owner = claim.visitId ? { kind: "VISIT" as const, id: claim.visitId } : claim.holdId ? { kind: "HOLD" as const, id: claim.holdId } : undefined
-        void run(() => api.splitGroup({ groupId, keepTableIds, ...(owner ? { owner } : {}) }), { silent: true }).then((r) => {
+        void run(() => api.splitGroup({ groupId, keepTableIds, expectedTableIds: before, ...(owner ? { owner } : {}) }), { silent: true }).then((r) => {
           if (!r) return
-          showFloorUndo(`Đã tách ${model.label(fromId)} khỏi nhóm của ${claim.displayName}`, { onUndo: () => uncombine(claim, before) })
+          showFloorUndo(`Đã tách ${model.label(fromId)} khỏi nhóm của ${claim.displayName}`, { onUndo: () => restoreTables(claim, before, keepTableIds) })
         })
         return
       }

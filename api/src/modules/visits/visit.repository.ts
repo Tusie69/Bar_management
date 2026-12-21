@@ -622,7 +622,7 @@ export async function mergeVisitTables(
         [actor.venueId, groupIds[0]],
       )
       if (!rows[0]) throw new AppError(409, 'GROUP_STATE_INCONSISTENT', 'Group của visit không còn hoạt động.')
-      group = { id: groupIds[0], symbolNo: Number(rows[0].symbol_no) }
+      group = { id: Number(groupIds[0]), symbolNo: Number(rows[0].symbol_no) }
       // HF-1412: khách đang ngồi trên CỤM SƠ ĐỒ (vd. G17 = ghế 19+20) ghép thêm bàn ngoài cụm thì chuyển sang
       // nhóm tạm mới, không mang mã cụm sang bàn không thuộc cụm và không sửa cụm (claimGroupForTables).
       const regrouped = await claimGroupForTables(connection, actor, group.id, requested, dateOnly(visit.business_date))

@@ -80,11 +80,15 @@ const sameClaim = (a: ClaimView, b: ClaimView) =>
  * Khoá này chốt bàn nguồn lúc bắt đầu kéo: ai đang ở đó và phiên bản nào. Lúc thả mà khoá khác thì
  * huỷ lượt kéo. `null` = bàn không có trên sơ đồ.
  */
-export function dragSourceKey(model: Pick<FloorModel, "states" | "freeIds">, tableId: number): string | null {
+export function dragSourceKey(model: Pick<FloorModel, "states" | "freeIds" | "floor">, tableId: number): string | null {
   const state = model.states.get(tableId)
   if (!state) return null
   const claim = state.claim
-  if (!claim) return model.freeIds.has(tableId) ? "free" : "busy"
+  if (!claim) {
+    if (!model.freeIds.has(tableId)) return "busy"
+    const group = model.floor?.groups.find((g) => g.version !== undefined && g.tableIds.includes(tableId))
+    return group ? `group:${group.id}@${group.version}:${[...group.tableIds].sort((a, b) => a - b)}` : "free"
+  }
   const who = claim.visitId
     ? `visit:${claim.visitId}`
     : claim.reservationId
@@ -92,7 +96,7 @@ export function dragSourceKey(model: Pick<FloorModel, "states" | "freeIds">, tab
       : claim.waitlistEntryId
         ? `waitlist:${claim.waitlistEntryId}`
         : "claim"
-  return `${who}@${claim.version}`
+  return `${who}@${bookingVersion(claim) ?? claim.version}`
 }
 
 const membersOf = (model: DropModel, id: number) => (model.floor ? layoutMembers(model, id) : [id])
@@ -171,13 +175,19 @@ export function resolveTableDrop(
   if (fromId !== toId && dropTargetPending(model, toId, pending))
     return { kind: "blocked", message: `${model.label(toId)} đang chờ check-in.` }
   const plan = planTableDrop(model, fromId, toId)
+  if (plan.kind === "move" && !(plan.claim.visitId ? perms.canMoveVisit : perms.canAssign))
+    return { kind: "blocked", message: "Chưa có quyền đổi bàn." }
+  if (plan.kind === "swap" && !perms.canAssign)
+    return { kind: "blocked", message: "Chưa có quyền đổi chỗ lịch đặt." }
+  if (plan.kind === "merge" && !perms.canGroup)
+    return { kind: "blocked", message: "Chưa có quyền ghép bàn trống." }
   if (plan.kind === "swapSeated") {
     const a = swapSide(plan.claim)
     const b = swapSide(plan.partner)
     if (!perms.canMoveVisit || ((a?.kind === "RESERVATION" || b?.kind === "RESERVATION") && !perms.canAssign))
       return { kind: "blocked", message: "Chưa có quyền đổi chỗ khách đang ngồi." }
   }
-  if (plan.kind === "combine" && !perms.canCombine)
+  if (plan.kind === "combine" && (!perms.canCombine || (!plan.claim.visitId && !perms.canAssign)))
     return { kind: "blocked", message: "Chưa có quyền ghép bàn cho khách." }
   return plan
 }

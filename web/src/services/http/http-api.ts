@@ -756,7 +756,11 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
               mode: input.mode,
               ...(input.businessDate ? { businessDate: input.businessDate } : {}),
             }
-          : { keepTableIds: input.keepTableIds, ...(input.owner ? { owner: input.owner } : {}) },
+          : {
+              keepTableIds: input.keepTableIds,
+              ...(input.expectedTableIds ? { expectedTableIds: input.expectedTableIds } : {}),
+              ...(input.owner ? { owner: input.owner } : {}),
+            },
         input.idempotencyKey,
       ),
     markPaid: rejectUnsupported("xác minh thanh toán"),

@@ -1,5 +1,5 @@
 import type { ClaimView, FloorGroup } from "@/domain/models"
-import { useUi } from "@/state/ui"
+import { useUi, type PickRequest } from "@/state/ui"
 import { sweepSelection } from "./sweep-select"
 import { bookingBlockedHint, earliestBooking } from "./booking-hint"
 import type { FloorActionModel } from "./floor-actions"
@@ -16,8 +16,9 @@ export function layoutMembers(model: Pick<FloorActionModel, "floor">, id: number
 }
 
 export function groupForClaim(model: Pick<FloorActionModel, "floor">, tableId: number, claim: ClaimView | null) {
-  return model.floor?.groups.find((g) => g.tableIds.includes(tableId)
-    && (claim ? g.id === claim.groupId : g.version !== undefined))
+  return model.floor?.groups.find(
+    (g) => g.tableIds.includes(tableId) && (claim ? g.id === claim.groupId : g.version !== undefined),
+  )
 }
 
 export function consumeStaleSplit(opened: { current: string | null }, target: string | null, submitting: boolean) {
@@ -28,8 +29,17 @@ export function consumeStaleSplit(opened: { current: string | null }, target: st
 
 export function splitTargetKey(group: FloorGroup | undefined, claim: ClaimView | null) {
   if (!group) return null
-  const identity = group.version === undefined ? group.id : group.displayCode ?? group.symbolNo
-  return JSON.stringify([identity, group.version, [...group.tableIds].sort((a, b) => a - b), claim?.visitId, claim?.holdId, claim?.sessionNo])
+  const identity = group.version === undefined ? group.id : (group.displayCode ?? group.symbolNo)
+  return JSON.stringify([
+    identity,
+    group.version,
+    [...group.tableIds].sort((a, b) => a - b),
+    claim?.visitId,
+    claim?.holdId,
+    claim?.reservationId,
+    claim?.sessionNo,
+    claim?.tableIds.slice().sort((a, b) => a - b),
+  ])
 }
 
 /** Có khách thì chỉ hiện những bàn khách thực sự giữ, kể cả khi phiên khác giữ cả cụm. */
@@ -65,15 +75,74 @@ export function bookedIdleCluster(model: Pick<FloorActionModel, "floor" | "state
 
 export const groupCode = (g: { id: number; displayCode?: string }) => g.displayCode ?? `#${g.id}`
 
-export function startLayoutMerge(model: FloorActionModel, tableId?: number) {
+const ownerKey = (c: ClaimView) =>
+  c.visitId ? `v${c.visitId}` : c.reservationId ? `r${c.reservationId}` : `h${c.waitlistEntryId}`
+
+/** Một ô có thể hiện khách đang ngồi trong khi cửa sổ đang mở lịch đặt của phiên sau. */
+function layoutClaim(model: FloorActionModel, id: number, pick?: PickRequest | null) {
+  const state = model.states.get(id)
+  if (!pick?.layoutOwner || !pick.preselected?.includes(id)) return state?.claim
+  if (state?.claim && ownerKey(state.claim) === pick.layoutOwner) return state.claim
+  return state?.sessions?.find((s) => s.claim && ownerKey(s.claim) === pick.layoutOwner)?.claim
+}
+
+/** Bàn của lượt đang chọn có thể khác cụm mặt bằng dùng cho phiên sau. */
+function mergeMembers(model: FloorActionModel, id: number, pick?: PickRequest | null) {
+  const claim = layoutClaim(model, id, pick)
+  if (claim) return clusterMembersForDisplay(model, id, claim.tableIds)
+  const members = layoutMembers(model, id)
+  return members.some((member) => model.states.get(member)?.claim) ? [id] : members
+}
+
+function layoutKey(model: FloorActionModel, id: number, claim: ClaimView | null | undefined) {
+  const group = groupForClaim(model, id, null)
+  return JSON.stringify([
+    model.floor?.businessDate,
+    group?.id,
+    group?.version,
+    group?.tableIds.slice().sort((a, b) => a - b),
+    claim?.visitId,
+    claim?.reservationId,
+    claim?.holdId,
+    claim?.tableIds.slice().sort((a, b) => a - b),
+  ])
+}
+
+export function layoutChanged(model: FloorActionModel, pick: PickRequest) {
+  for (const [id, key] of pick.layoutKeys ?? []) {
+    const claim = layoutClaim(model, id, pick)
+    if (pick.layoutOwner && pick.preselected?.includes(id) && !claim) return true
+    if (layoutKey(model, id, claim) !== key) return true
+  }
+  return false
+}
+
+function updateLayoutSelection(model: FloorActionModel, pick: PickRequest | null, selection: number[]) {
+  if (pick?.intent !== "layout") return useUi.setState({ pickSelection: selection })
+  // Giữ cả những bàn định nhả để không vô tình tách bàn vừa được thêm từ máy khác.
+  const tracked = new Set([
+    ...(pick.editGroupId === undefined && !pick.layoutOwner ? [] : (pick.preselected ?? [])),
+    ...selection,
+  ])
+  const layoutKeys = new Map(
+    [...tracked].map((id) => [id, pick.layoutKeys?.get(id) ?? layoutKey(model, id, layoutClaim(model, id, pick))]),
+  )
+  useUi.setState({ pickSelection: selection, pick: { ...pick, layoutKeys } })
+}
+
+export function startLayoutMerge(model: FloorActionModel, tableId?: number, focused?: ClaimView | null) {
   useUi.setState({ draft: null, bookingOpen: false, walkInOpen: false, selectedTableId: null })
-  const edit = tableId === undefined ? undefined : editableLayoutGroup(model, tableId)
+  const claim = focused ?? (tableId === undefined ? null : model.states.get(tableId)?.claim)
+  const edit = tableId === undefined || claim ? undefined : editableLayoutGroup(model, tableId)
+  const preselected = tableId === undefined ? [] : claim ? [...claim.tableIds] : mergeMembers(model, tableId)
   useUi.getState().startPick({
     intent: "layout",
     title: edit ? `Sửa cụm ${groupCode(edit)}` : "Ghép bàn",
     hint: edit ? "Chạm bàn trong cụm để bỏ ra, chạm bàn trống để thêm." : "Chọn các vị trí muốn ghép trên sơ đồ.",
     multi: true,
-    preselected: tableId ? layoutMembers(model, tableId) : [],
+    preselected,
+    layoutOwner: claim ? ownerKey(claim) : undefined,
+    layoutKeys: new Map(preselected.map((id) => [id, layoutKey(model, id, claim)])),
     confirmLabel: "Xác nhận ghép",
     editGroupId: edit?.id,
     onConfirm: () => false,
@@ -160,14 +229,16 @@ export function togglePickGroup({
 export function toggleLayoutTable(model: FloorActionModel, id: number) {
   const { pickSelection, pick } = useUi.getState()
   const editMembers = model.floor?.groups.find((g) => g.id === pick?.editGroupId)?.tableIds
-  useUi.setState({
-    pickSelection: toggleLayoutSelection({
+  updateLayoutSelection(
+    model,
+    pick,
+    toggleLayoutSelection({
       selection: pickSelection,
       tappedId: id,
-      members: layoutMembers(model, id),
+      members: mergeMembers(model, id, pick),
       editMembers,
     }),
-  })
+  )
 }
 
 /**
@@ -177,16 +248,16 @@ export function toggleLayoutTable(model: FloorActionModel, id: number) {
 export function applyLayoutSweep(model: FloorActionModel, base: readonly number[], swept: readonly number[]) {
   const { pick } = useUi.getState()
   const editMembers = model.floor?.groups.find((g) => g.id === pick?.editGroupId)?.tableIds
-  useUi.setState({
-    pickSelection: sweepSelection({ base, swept, membersOf: (id) => layoutMembers(model, id), editMembers }),
-  })
+  updateLayoutSelection(
+    model,
+    pick,
+    sweepSelection({ base, swept, membersOf: (id) => mergeMembers(model, id, pick), editMembers }),
+  )
 }
 
-export function layoutSelection(model: FloorActionModel, ids: number[]) {
-  const claims = ids.map((id) => model.states.get(id)?.claim).filter((c): c is ClaimView => !!c)
+export function layoutSelection(model: FloorActionModel, ids: number[], pick?: PickRequest) {
+  const claims = ids.map((id) => layoutClaim(model, id, pick)).filter((c): c is ClaimView => !!c)
   const owner = claims[0]
-  const ownerKey = (c: ClaimView) =>
-    c.visitId ? `v${c.visitId}` : c.reservationId ? `r${c.reservationId}` : `h${c.waitlistEntryId}`
   let reason = ids.length < 2 ? "Chọn ít nhất hai bàn để ghép." : ""
   if (ids.some((id) => !model.byId.has(id) || !model.states.has(id)))
     reason = "Trạng thái bàn chưa sẵn sàng. Vui lòng tải lại."
@@ -211,6 +282,17 @@ export function layoutSelection(model: FloorActionModel, ids: number[]) {
     // 21/12/2026: ghép bàn trống mà có bàn đã đặt (sơ đồ Phục vụ) chặn; có khách ngồi thì vẫn được.
     const booked = earliestBooking(model.states, ids)
     if (booked) reason = bookingBlockedHint(model.label(booked.tableId), booked.at)
+    else if (
+      ids.length >= 2 &&
+      pick?.editGroupId === undefined &&
+      model.floor?.groups.some(
+        (group) =>
+          group.version !== undefined &&
+          group.tableIds.length === ids.length &&
+          group.tableIds.every((id) => ids.includes(id)),
+      )
+    )
+      reason = "Chọn thêm ít nhất một bàn ngoài cụm hiện tại."
   }
   return { reason, owner }
 }

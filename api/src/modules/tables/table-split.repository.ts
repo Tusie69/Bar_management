@@ -24,6 +24,8 @@ export interface SplitTableGroupInput {
   groupId: number
   /** Tables that stay with the party. Every other table of the group is released. */
   keepTableIds: number[]
+  /** All tables shown for this owner when the operator chose which to release. */
+  expectedTableIds?: number[]
   owner?: { kind: 'VISIT' | 'HOLD'; id: number }
   /**
    * Module Phục vụ 1 — người gọi chỉ có `visit.split`, không có
@@ -281,6 +283,13 @@ export async function splitTableGroup(
     }
 
     const groupTableIds = allocations.map((row) => Number(row.table_id))
+    // A second merge can keep the same group ID. Never release newly added tables by omission.
+    if (input.expectedTableIds) {
+      const expected = new Set(input.expectedTableIds)
+      if (expected.size !== groupTableIds.length || groupTableIds.some((id) => !expected.has(id))) {
+        throw new AppError(409, 'GROUP_STATE_CHANGED', 'Nhóm ghép vừa được thay đổi, hãy tải lại sơ đồ.')
+      }
+    }
     if (keep.some((id) => !groupTableIds.includes(id))) {
       throw new AppError(409, 'SPLIT_TABLE_NOT_IN_GROUP', 'Bàn giữ lại không thuộc nhóm ghép.')
     }

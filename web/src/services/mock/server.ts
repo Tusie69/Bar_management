@@ -3408,6 +3408,11 @@ export class MockGamApi implements GamApi, DemoControls {
           kept.layoutTableIds = [...input.keepTableIds]
           kept.layoutDay = layoutDay
         }
+      if (input.expectedTableIds) {
+        const expected = new Set(input.expectedTableIds)
+        if (expected.size !== tables.length || tables.some((id) => !expected.has(id)))
+          throw new ApiError(409, "GROUP_STATE_CHANGED", "Nhóm ghép vừa được thay đổi, hãy tải lại sơ đồ.")
+      }
         keep.forEach((a) =>
           this.newAllocation(tx, {
             tableId: a.tableId,

@@ -14,6 +14,10 @@ import {
   clusterMembersForDisplay,
   editableLayoutGroup,
   layoutMembers,
+  layoutChanged,
+  layoutSelection,
+  toggleLayoutTable,
+  applyLayoutSweep,
   layoutEditLabel,
   layoutEditPlan,
   startLayoutMerge,
@@ -48,6 +52,53 @@ beforeEach(() => {
 })
 
 describe("13/12/2026 — Sửa cụm: bỏ riêng bàn khỏi cụm trên sơ đồ", () => {
+  it("ghép đúng lịch của phiên được mở dù bàn đang có khách khác", () => {
+    const m = model(1)
+    const state = m.states.get(1)!
+    const booking = { ...state.claim!, visitId: null, reservationId: 27, tableIds: [1], version: 2 }
+    state.sessions = [{ claim: booking }] as typeof state.sessions
+    startLayoutMerge(m, 1, booking)
+    toggleLayoutTable(m, 4)
+    const pick = useUi.getState().pick!
+    expect(layoutChanged(m, pick)).toBe(false)
+    const selected = useUi.getState().pickSelection
+    expect(layoutSelection(m, selected, pick).owner?.reservationId).toBe(27)
+    state.sessions = []
+    expect(layoutChanged(m, pick)).toBe(true)
+    expect(layoutSelection(m, selected, pick).owner).toBeUndefined()
+  })
+
+  it("bắt đầu từ khách chỉ chọn bàn của lượt hiện tại và dừng nếu khách đổi chỗ", () => {
+    const m = model(1)
+    startLayoutMerge(m, 1)
+    expect(useUi.getState().pickSelection).toEqual([1])
+    toggleLayoutTable(m, 4)
+    const pick = useUi.getState().pick!
+    expect(layoutChanged(m, pick)).toBe(false)
+    m.states.get(1)!.claim = null
+    expect(layoutChanged(m, pick)).toBe(true)
+  })
+
+  it("giữ dấu cụm gốc khi bỏ bàn bằng chạm hoặc rê, kể cả khi cụm biến mất", () => {
+    const m = model()
+    startLayoutMerge(m, 1)
+    toggleLayoutTable(m, 1)
+    applyLayoutSweep(m, [2, 3], [2, 3])
+    expect(useUi.getState().pickSelection).toEqual([])
+    const pick = useUi.getState().pick!
+    expect(layoutChanged(m, pick)).toBe(false)
+    m.floor!.groups = []
+    expect(layoutChanged(m, pick)).toBe(true)
+  })
+
+  it("rê qua bàn trống không tự ghép bàn của khách thuộc phiên khác", () => {
+    const m = model(1)
+    startLayoutMerge(m)
+    applyLayoutSweep(m, [], [2, 4])
+    expect(useUi.getState().pickSelection).toEqual([2, 4])
+    m.states.get(4)!.claim = m.states.get(1)!.claim
+    expect(layoutChanged(m, useUi.getState().pick!)).toBe(true)
+  })
   it("bàn giữ lại không hiện thành viên hoặc nút tách của phiên khác", () => {
     const m = model(1)
     expect(groupForClaim(m, 1, m.states.get(1)!.claim!)).toBeUndefined()

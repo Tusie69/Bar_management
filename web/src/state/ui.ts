@@ -31,6 +31,10 @@ export interface PickRequest {
   targetParty?: number
   /** 13/12/2026: chế độ Ghép đang sửa cụm trống này — chạm bàn của cụm thì bỏ/chọn riêng bàn đó. */
   editGroupId?: number
+  /** Bàn đã chọn và các bàn gốc của cụm đang sửa, trước khi máy khác thay đổi sơ đồ. */
+  layoutKeys?: ReadonlyMap<number, string>
+  /** Lượt khách hoặc lịch đặt được mở trong cửa sổ bàn, kể cả phiên sau. */
+  layoutOwner?: string
   /** Return true to close pick mode. */
   onConfirm: (tableIds: number[]) => Promise<boolean> | boolean
 }
