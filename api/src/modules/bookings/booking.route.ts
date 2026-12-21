@@ -442,7 +442,7 @@ bookingRouter.post('/:id/assign', requireAuthentication, requireCsrfProtection, 
   ) })
 })
 
-bookingRouter.post('/:id/merge', requireAuthentication, requireCsrfProtection, requirePermission('visit.combine'), async (request, response) => {
+bookingRouter.post('/:id/merge', requireAuthentication, requireCsrfProtection, requirePermission('visit.combine'), requirePermission('table.assign'), async (request, response) => {
   const body = objectBody(request.body)
   if (!Array.isArray(body.tableIds)) throw new AppError(400, 'TABLES_REQUIRED', 'Danh sách bàn không hợp lệ.')
   response.json(await mergeBookingTables(

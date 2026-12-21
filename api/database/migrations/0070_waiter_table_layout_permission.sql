@@ -17,22 +17,30 @@
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
 
+-- Chạy lại được sau khi chạy dở: mỗi INSERT bỏ qua dòng đã có.
 INSERT INTO permissions (code, description, is_sensitive)
-VALUES ('table.group.service', 'Ghép / tách cụm bàn trống của hôm nay', 0);
+SELECT 'table.group.service', 'Ghép / tách cụm bàn trống của hôm nay', 0
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'table.group.service');
 
 INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id
 FROM permissions AS p
 CROSS JOIN roles AS r
 WHERE p.code = 'table.group.service'
-  AND r.code IN ('OWNER', 'ADMIN', 'WAITER');
+  AND r.code IN ('OWNER', 'ADMIN', 'WAITER')
+  AND NOT EXISTS (
+    SELECT 1 FROM role_permissions AS rp WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
 
 INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id
 FROM permissions AS p
 CROSS JOIN roles AS r
 WHERE p.code = 'operation.undo'
-  AND r.code = 'WAITER';
+  AND r.code = 'WAITER'
+  AND NOT EXISTS (
+    SELECT 1 FROM role_permissions AS rp WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
 
 -- migrate:down
 -- irreversible: migrations are forward-only. Restore a backup or fix forward.

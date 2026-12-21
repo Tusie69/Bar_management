@@ -493,6 +493,15 @@ mysqlDescribe('Module Phục vụ 1 — WAITER', () => {
       return response
     }
 
+    function expectNoForbidden(body: unknown, label: string) {
+      const keys = [...allKeys(body)]
+      for (const forbidden of WAITER_FORBIDDEN_KEYS) expect(keys, `${label} lộ khoá ${forbidden}`).not.toContain(forbidden)
+      const serialized = JSON.stringify(body)
+      for (const leaked of [GUEST_NAME, 'Hồng', GUEST_PHONE, 'HOTLINE']) {
+        expect(serialized, `${label} lộ ${leaked}`).not.toContain(leaked)
+      }
+    }
+
     function expectReserved(response: Response, codes: string, tableIds: number[]) {
       expect(response.status).toBe(409)
       expect((response.body as { error: unknown }).error).toEqual({
@@ -689,14 +698,35 @@ mysqlDescribe('Module Phục vụ 1 — WAITER', () => {
       expect(replayed.body).toEqual(created.body)
     })
 
+    it('ghép bàn của lịch đặt chưa tới: Phục vụ bị 403, lịch đặt đứng yên', async () => {
+      const booking = await book([tableThreeId])
+      const readVersion = async () => {
+        const [rows] = await databasePool.execute<(RowDataPacket & { version: number })[]>(
+          'SELECT version FROM reservations WHERE id = ?', [booking.id])
+        return Number(rows[0]!.version)
+      }
+      const before = [await bookingPlace(booking.id), await readVersion()]
+      const refused = await asWaiter(`/bookings/${booking.id}/merge`, {
+        version: booking.version, tableIds: [tableThreeId, tableFourId],
+      })
+      expect([refused.status, code(refused)]).toEqual([403, 'PERMISSION_DENIED'])
+      expect([await bookingPlace(booking.id), await readVersion()]).toEqual(before)
+    })
+
     it('bàn đang có khách không phải bàn trống: không tạo, sửa hay giải tán cụm', async () => {
       await seat([tableThreeId, tableFourId])
       const created = await asWaiter('/tables/groups', { tableIds: [tableThreeId, tableFourId] })
       expect([created.status, code(created)]).toEqual([409, 'TABLE_GROUP_IN_USE'])
       const group = await cluster([tableThreeId, tableFourId])
+      const expected = ['TABLE_GROUP_MIXED_STATE', 'TABLE_GROUP_MIXED_STATE', 'TABLE_GROUP_IN_USE', 'TABLE_GROUP_IN_USE']
+      const refusals = []
       for (const [name, path, body] of edits(group, [tableTwoId], [tableFourId])) {
-        expect((await asWaiter(path, body)).status, name).toBe(409)
+        const refused = await asWaiter(path, body)
+        refusals.push([name, refused.status, code(refused)])
       }
+      expect(refusals).toEqual(
+        edits(group, [], []).map(([name], index) => [name, 409, expected[index]]),
+      )
       expect(await clusterMembers(group.groupId)).toEqual([tableThreeId, tableFourId])
     })
 
@@ -789,10 +819,20 @@ mysqlDescribe('Module Phục vụ 1 — WAITER', () => {
       expect(moved.status).toBe(200)
       const state = await waiter.agent.get('/api/v1/operations/undo-state')
       expect(state.status).toBe(200)
+      expectNoForbidden(state.body, 'undo-state')
       const { undo } = state.body as { undo: { operationId: number; action: string } }
       expect(undo.action).toBe('VISIT_TABLES_MOVED')
-      expect((await asWaiter('/operations/undo', { operationId: undo.operationId })).status).toBe(200)
+      const undone = await asWaiter('/operations/undo', { operationId: undo.operationId })
+      expect(undone.status).toBe(200)
       expect(await visitTableIds(visitId)).toEqual([tableTwoId])
+
+      const afterUndo = await waiter.agent.get('/api/v1/operations/undo-state')
+      expectNoForbidden(afterUndo.body, 'undo-state sau hoàn tác')
+      const { redo } = afterUndo.body as { redo: { operationId: number } }
+      const redone = await asWaiter('/operations/redo', { operationId: redo.operationId })
+      expect(redone.status).toBe(200)
+      expectNoForbidden((await waiter.agent.get('/api/v1/operations/undo-state')).body, 'undo-state sau redo')
+      expect(await visitTableIds(visitId)).toEqual([tableThreeId])
     })
   })
 })
