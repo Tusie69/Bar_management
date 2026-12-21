@@ -20,9 +20,9 @@ import { reportError, useAction } from "@/hooks/use-action"
 import { fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { api, clock } from "@/services"
 import type { LayoutMutationResult } from "@/services/contracts"
-import { useCan } from "@/state/session"
 import { useUi } from "@/state/ui"
 import { CHECK_IN_DELAY_MS, deferredCheckIns } from "./deferred-check-in"
+import { receptionFloorOps, useReceptionCapabilities, type FloorActionCapabilities, type FloorActionModel, type FloorActionOps } from "./floor-actions"
 import { floorViewDay } from "./floor-view-date"
 import type { DropCancelRequest } from "./drop-cancel-dialog"
 import { groupCode, startLayoutMerge } from "./layout-merge"
@@ -43,7 +43,6 @@ import {
 import { previewTableDrop, type DropPreview } from "./drop-preview"
 import { beginFloorAction, END_VISIT_UNDO_MS, FLOOR_UNDO_MS, nextFloorUndoId, showFloorUndo } from "./floor-undo-toast"
 import { planDoubleTap } from "./table-gestures"
-import type { FloorModel } from "./use-floor-model"
 
 export interface FloorQuickActionsOptions {
   /** Ngày làm việc hiện tại (không phải ngày đang xem): chỉ booking của ngày này check-in được. */
@@ -52,20 +51,21 @@ export interface FloorQuickActionsOptions {
   fallbackMove: (plan: Extract<TableDropPlan, { kind: "move" }>) => void
   /** Đóng cửa sổ bàn mà chạm đầu tiên vừa mở. */
   closeSheet: () => void
+  /** Quyền của màn đang dùng. Bỏ trống = quyền của tài khoản Lễ tân. */
+  capabilities?: FloorActionCapabilities
+  /** Lệnh gọi máy chủ cho đổi/ghép bàn của khách đang ngồi. Bỏ trống = lệnh của Lễ tân. */
+  ops?: FloorActionOps
 }
 
-export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsOptions) {
+export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickActionsOptions) {
   // 14/12/2026: mọi thông báo thành công của sơ đồ đi qua `nextFloorUndoId` — thao tác mới thay thông báo cũ.
   const { run, pending } = useAction({ toast: { nextId: nextFloorUndoId, durationMs: FLOOR_UNDO_MS } })
   const qc = useQueryClient()
-  const canMoveVisit = useCan("visit.move")
-  const canAssign = useCan("table.assign")
-  const canGroup = useCan("table.group.manage")
-  const canCheckIn = useCan("visit.checkin")
-  const canCombine = useCan("visit.combine")
-  const canCancelBooking = useCan("reservation.cancel")
-  const canEndVisit = useCan("visit.end")
-  const canSplitVisit = useCan("visit.split")
+  // Gọi hook vô điều kiện (quy tắc hook), rồi mới chọn quyền truyền từ ngoài hay quyền Lễ tân.
+  const receptionCapabilities = useReceptionCapabilities()
+  const { canMoveVisit, canAssign, canGroup, canCheckIn, canCombine, canCancelBooking, canEndVisit, canSplitVisit } =
+    opts.capabilities ?? receptionCapabilities
+  const ops = opts.ops ?? receptionFloorOps
   const [cancelRequest, setCancelRequest] = useState<DropCancelRequest>(null)
   // Hoàn tác bấm sau vài giây: phải đọc phiên bản mới nhất của sơ đồ lúc bấm, không phải lúc thả.
   const latest = useRef(model)
@@ -168,7 +168,7 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
     const now = current
     void run((o) =>
       now.visitId
-        ? api.moveClaim({ claim: { visitId: now.visitId, version: now.version }, tableIds, overrideReason: o })
+        ? ops.moveVisit({ visitId: now.visitId, version: now.version, currentTableIds: now.tableIds, tableIds, overrideReason: o })
         : api.assignTables(now.reservationId!, bookingVersion(now) ?? now.version, tableIds, o),
     )
   }
@@ -233,8 +233,10 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         const { claim, target } = plan
         if (claim.visitId) {
           void run((o) =>
-            api.moveClaim({
-              claim: { visitId: claim.visitId!, version: claim.version },
+            ops.moveVisit({
+              visitId: claim.visitId!,
+              version: claim.version,
+              currentTableIds: claim.tableIds,
               tableIds: target,
               overrideReason: o,
             }),
@@ -286,13 +288,19 @@ export function useFloorQuickActions(model: FloorModel, opts: FloorQuickActionsO
         const label = `${codes(addTableIds)} vào ${codes(before)}`
         void run(
           (_o, c) =>
-            api.combineTables({
-              claim: claim.visitId
-                ? { visitId: claim.visitId, version: claim.version }
-                : { reservationId: claim.reservationId!, version: bookingVersion(claim)! },
-              addTableIds,
-              ...c,
-            }),
+            claim.visitId
+              ? ops.combineVisit({
+                  visitId: claim.visitId,
+                  version: claim.version,
+                  currentTableIds: before,
+                  tableIds: [...before, ...addTableIds],
+                  ...c,
+                })
+              : api.combineTables({
+                  claim: { reservationId: claim.reservationId!, version: bookingVersion(claim)! },
+                  addTableIds,
+                  ...c,
+                }),
           { silent: true },
         ).then((r) => {
           if (!r) return

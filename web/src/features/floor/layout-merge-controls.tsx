@@ -13,10 +13,11 @@ import type { ClaimView } from "@/domain/models"
 import { mergeIdleTables, saveLayoutEdit } from "./layout-merge-run"
 import { SplitDialog } from "./floor-dialogs"
 import { floorViewDay } from "./floor-view-date"
-import type { FloorModel } from "./use-floor-model"
+import type { Permission } from "@/domain/access"
+import { receptionFloorOps, type FloorActionModel, type FloorActionOps } from "./floor-actions"
 
 /** Shared by the desktop detail and phone sheet; BA-021 keeps its existing owner/keep rules. */
-export function LayoutActions({ model, tableId, claim = model.states.get(tableId)?.claim ?? null }: { model: FloorModel; tableId: number; claim?: ClaimView | null }) {
+export function LayoutActions({ model, tableId, claim = model.states.get(tableId)?.claim ?? null }: { model: FloorActionModel; tableId: number; claim?: ClaimView | null }) {
   const { run, pending } = useAction()
   const [openedTarget, setOpenedTarget] = useState<string | null>(null)
   const openedRef = useRef<string | null>(null)
@@ -93,7 +94,22 @@ export function LayoutActions({ model, tableId, claim = model.states.get(tableId
   )
 }
 
-export function LayoutMergeControls({ model, overlay = false }: { model: FloorModel; overlay?: boolean }) {
+export function LayoutMergeControls({
+  model,
+  overlay = false,
+  ops = receptionFloorOps,
+  groupPermission = "table.group.manage",
+  allowBooking = true,
+}: {
+  model: FloorActionModel
+  overlay?: boolean
+  /** Lệnh ghép bàn cho khách đang ngồi. Mặc định là của Lễ tân. */
+  ops?: FloorActionOps
+  /** Quyền cần để mở chế độ Ghép và ghép cụm trống. */
+  groupPermission?: Permission
+  /** Tắt nút "Nhập thông tin đặt" (Phục vụ không đặt bàn). */
+  allowBooking?: boolean
+}) {
   const pick = useUi((s) => s.pick)
   const ids = useUi((s) => s.pickSelection)
   const draft = useUi((s) => s.draft)
@@ -101,7 +117,7 @@ export function LayoutMergeControls({ model, overlay = false }: { model: FloorMo
   if (draft || (pick && pick.intent !== "layout")) return null
   if (!pick)
     return (
-      <GuardedButton permission="table.group.manage" variant="outline" onClick={() => startLayoutMerge(model)}>
+      <GuardedButton permission={groupPermission} variant="outline" onClick={() => startLayoutMerge(model)}>
         <Combine /> Ghép bàn
       </GuardedButton>
     )
@@ -128,6 +144,7 @@ export function LayoutMergeControls({ model, overlay = false }: { model: FloorMo
       ? undefined
       : model.floor?.groups.find((g) => g.version !== undefined && g.tableIds.some((id) => ids.includes(id)))
   const canBook =
+    allowBooking &&
     !editing &&
     ids.length > 0 &&
     !owner &&
@@ -232,7 +249,7 @@ export function LayoutMergeControls({ model, overlay = false }: { model: FloorMo
       ) : null}
       <div className={cn("flex gap-2", overlay ? "flex-row-reverse flex-wrap" : "flex-wrap")}>
         <GuardedButton
-          permission={owner ? "visit.combine" : "table.group.manage"}
+          permission={owner ? "visit.combine" : groupPermission}
           className={overlay ? "min-w-11 px-3" : "min-w-11"}
           disabled={pending || !!reason}
           aria-describedby={reason ? "layout-merge-reason" : undefined}
@@ -243,13 +260,19 @@ export function LayoutMergeControls({ model, overlay = false }: { model: FloorMo
               editing && editGroup
                 ? saveLayoutEdit(model, editGroup, ids, confirmations)
                 : owner
-                  ? api.combineTables({
-                      claim: owner.visitId
-                        ? { visitId: owner.visitId, version: owner.version }
-                        : { reservationId: owner.reservationId!, version: owner.version },
-                      addTableIds: ids.filter((id) => !owner.tableIds.includes(id)),
-                      ...confirmations,
-                    })
+                  ? owner.visitId
+                    ? ops.combineVisit({
+                        visitId: owner.visitId,
+                        version: owner.version,
+                        currentTableIds: owner.tableIds,
+                        tableIds: [...owner.tableIds, ...ids.filter((id) => !owner.tableIds.includes(id))],
+                        ...confirmations,
+                      })
+                    : api.combineTables({
+                        claim: { reservationId: owner.reservationId!, version: owner.version },
+                        addTableIds: ids.filter((id) => !owner.tableIds.includes(id)),
+                        ...confirmations,
+                      })
                   : mergeIdleTables(model, ids, confirmations),
             )
             if (result) {

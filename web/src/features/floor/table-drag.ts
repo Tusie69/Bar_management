@@ -94,7 +94,7 @@ export function dragSourceKey(model: Pick<FloorModel, "states" | "freeIds">, tab
   return `${who}@${claim.version}`
 }
 
-const membersOf = (model: DropModel, id: number) => (model.floor ? layoutMembers(model as FloorModel, id) : [id])
+const membersOf = (model: DropModel, id: number) => (model.floor ? layoutMembers(model, id) : [id])
 
 export function planTableDrop(model: DropModel, fromId: number, toId: number): TableDropPlan {
   const claim = draggableClaim(model, fromId)

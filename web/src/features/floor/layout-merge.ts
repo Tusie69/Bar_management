@@ -1,7 +1,7 @@
 import type { ClaimView, FloorGroup } from "@/domain/models"
 import { useUi } from "@/state/ui"
 import { sweepSelection } from "./sweep-select"
-import type { FloorModel } from "./use-floor-model"
+import type { FloorActionModel } from "./floor-actions"
 
 /**
  * C1 shipped: POST /tables/groups, /members and /dissolve exist on the server, so
@@ -9,12 +9,12 @@ import type { FloorModel } from "./use-floor-model"
  */
 export const independentLayoutEnabled = true
 
-export function layoutMembers(model: FloorModel, id: number) {
+export function layoutMembers(model: Pick<FloorActionModel, "floor">, id: number) {
   const groups = model.floor?.groups ?? []
   return groups.find((g) => g.version !== undefined && g.tableIds.includes(id))?.tableIds ?? [id]
 }
 
-export function groupForClaim(model: Pick<FloorModel, "floor">, tableId: number, claim: ClaimView | null) {
+export function groupForClaim(model: Pick<FloorActionModel, "floor">, tableId: number, claim: ClaimView | null) {
   return model.floor?.groups.find((g) => g.tableIds.includes(tableId)
     && (claim ? g.id === claim.groupId : g.version !== undefined))
 }
@@ -33,7 +33,7 @@ export function splitTargetKey(group: FloorGroup | undefined, claim: ClaimView |
 
 /** Có khách thì chỉ hiện những bàn khách thực sự giữ, kể cả khi phiên khác giữ cả cụm. */
 export function clusterMembersForDisplay(
-  model: FloorModel,
+  model: Pick<FloorActionModel, "floor">,
   id: number,
   claimTableIds?: readonly number[] | null,
 ): number[] {
@@ -44,7 +44,7 @@ export function clusterMembersForDisplay(
  * 13/12/2026: cụm trống (cụm mặt bằng có phiên bản, không bàn nào có khách/booking) chứa bàn này.
  * Chỉ cụm như vậy mới sửa được trên sơ đồ; cụm có khách đi qua hộp Tách bàn để chọn bàn giữ lại.
  */
-export function editableLayoutGroup(model: Pick<FloorModel, "floor" | "states">, tableId: number) {
+export function editableLayoutGroup(model: Pick<FloorActionModel, "floor" | "states">, tableId: number) {
   const group = groupForClaim(model, tableId, null)
   if (!group || group.version === undefined || group.tableIds.length < 2) return undefined
   return group.tableIds.some((id) => model.states.get(id)?.claim) ? undefined : group
@@ -52,7 +52,7 @@ export function editableLayoutGroup(model: Pick<FloorModel, "floor" | "states">,
 
 export const groupCode = (g: { id: number; displayCode?: string }) => g.displayCode ?? `#${g.id}`
 
-export function startLayoutMerge(model: FloorModel, tableId?: number) {
+export function startLayoutMerge(model: FloorActionModel, tableId?: number) {
   useUi.setState({ draft: null, bookingOpen: false, walkInOpen: false, selectedTableId: null })
   const edit = tableId === undefined ? undefined : editableLayoutGroup(model, tableId)
   useUi.getState().startPick({
@@ -144,7 +144,7 @@ export function togglePickGroup({
   return { selection: [...new Set([...selection, ...added])], skipped }
 }
 
-export function toggleLayoutTable(model: FloorModel, id: number) {
+export function toggleLayoutTable(model: FloorActionModel, id: number) {
   const { pickSelection, pick } = useUi.getState()
   const editMembers = model.floor?.groups.find((g) => g.id === pick?.editGroupId)?.tableIds
   useUi.setState({
@@ -161,7 +161,7 @@ export function toggleLayoutTable(model: FloorModel, id: number) {
  * 16/12/2026: rê chọn trong chế độ Ghép (xem `sweepSelection`). `base` là lựa chọn lúc bắt đầu rê,
  * để mỗi lần đi qua thêm bàn tính lại từ đầu thay vì bật/tắt chồng lên nhau.
  */
-export function applyLayoutSweep(model: FloorModel, base: readonly number[], swept: readonly number[]) {
+export function applyLayoutSweep(model: FloorActionModel, base: readonly number[], swept: readonly number[]) {
   const { pick } = useUi.getState()
   const editMembers = model.floor?.groups.find((g) => g.id === pick?.editGroupId)?.tableIds
   useUi.setState({
@@ -169,7 +169,7 @@ export function applyLayoutSweep(model: FloorModel, base: readonly number[], swe
   })
 }
 
-export function layoutSelection(model: FloorModel, ids: number[]) {
+export function layoutSelection(model: FloorActionModel, ids: number[]) {
   const claims = ids.map((id) => model.states.get(id)?.claim).filter((c): c is ClaimView => !!c)
   const owner = claims[0]
   const ownerKey = (c: ClaimView) =>
