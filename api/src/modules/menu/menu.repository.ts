@@ -3,6 +3,7 @@ import type { RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { socialLabelSql } from '../tables/social-table.js'
 import { normalizeSearchText } from '../../lib/search-text.js'
 import { currentPricePredicate, menuSourcePredicate } from './menu-catalog-sql.js'
 import type {
@@ -23,6 +24,7 @@ interface VisitRow extends RowDataPacket {
   ended_at: Date | string | null
   paid_marked_at: Date | string | null
   table_codes: string | null
+  social_label: string | null
 }
 
 interface CategoryRow extends RowDataPacket {
@@ -69,7 +71,8 @@ function escapeLike(value: string): string {
 async function openVisit(actor: AuthenticatedActor, visitId: number): Promise<WaiterMenuVisit> {
   const [rows] = await databasePool.execute<VisitRow[]>(
     `SELECT v.id, v.guest_count, v.started_at, v.ended_at, v.paid_marked_at,
-       GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.code SEPARATOR ',') AS table_codes
+       GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.code SEPARATOR ',') AS table_codes,
+       ${socialLabelSql('v.venue_id', 'v.id')} AS social_label
      FROM visits v
      LEFT JOIN table_allocations ta
        ON ta.organization_id = v.organization_id AND ta.venue_id = v.venue_id
@@ -90,6 +93,7 @@ async function openVisit(actor: AuthenticatedActor, visitId: number): Promise<Wa
   return {
     visitId: Number(visit.id),
     tableCodes: visit.table_codes.split(','),
+    socialLabel: visit.social_label,
     guestCount: Number(visit.guest_count),
     startedAt: isoDateTime(visit.started_at),
     status: 'OPEN',

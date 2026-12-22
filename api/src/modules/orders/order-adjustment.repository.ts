@@ -4,6 +4,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { hasPermission } from '../../auth/auth.service.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { socialLabelSql } from '../tables/social-table.js'
 import type {
   CancellationPolicy,
   CancellationStatus,
@@ -82,6 +83,8 @@ export interface CancellationQueueEntry {
   version: number
   visitId: number
   tableCodes: string[]
+  /** 22/12/2026: tên nhóm khu Social (`tableCodes` lúc đó chỉ là SOCIAL); `null` với bàn thường. */
+  socialLabel: string | null
   orderId: number
   visitSequence: number
   lineNo: number
@@ -167,6 +170,7 @@ interface CancellationRow extends RowDataPacket {
   variant_display_name: string
   visit_sequence: number
   table_codes: string | null
+  social_label: string | null
 }
 
 export const MAX_CANCELLATION_REASON_LENGTH = 200
@@ -808,7 +812,8 @@ export async function listCancellations(
           JOIN dining_tables dt ON dt.organization_id = ta.organization_id AND dt.venue_id = ta.venue_id
            AND dt.id = ta.table_id
           WHERE ta.organization_id = c.organization_id AND ta.venue_id = c.venue_id
-            AND ta.visit_id = c.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes
+            AND ta.visit_id = c.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes,
+       ${socialLabelSql('c.venue_id', 'c.visit_id')} AS social_label
      FROM sales_order_cancellations c
      JOIN sales_order_lines l ON l.id = c.line_id
      JOIN sales_orders o ON o.venue_id = c.venue_id AND o.id = c.order_id
@@ -842,6 +847,7 @@ export async function listCancellations(
         version: Number(row.version),
         visitId: Number(row.visit_id),
         tableCodes: row.table_codes ? row.table_codes.split(',') : [],
+        socialLabel: row.social_label,
         orderId: Number(row.order_id),
         visitSequence: Number(row.visit_sequence),
         lineNo: Number(row.line_no),

@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.mocked(hasPermission).mockResolvedValue(true)
   vi.mocked(getWaiterMenu).mockResolvedValue({
     catalogVersion: 'v1',
-    visit: { visitId: 5, tableCodes: ['A1'], guestCount: 2, startedAt: '2030-01-01T12:00:00.000Z', status: 'OPEN' },
+    visit: { visitId: 5, tableCodes: ['A1'], socialLabel: null, guestCount: 2, startedAt: '2030-01-01T12:00:00.000Z', status: 'OPEN' },
     categories: [],
     items: [],
   })
@@ -67,7 +67,7 @@ describe('GET waiter menu routes', () => {
   it('passes normalized filters and item id to the detail projection', async () => {
     vi.mocked(getWaiterMenuItem).mockResolvedValue({
       catalogVersion: 'v1',
-      visit: { visitId: 5, tableCodes: ['A1'], guestCount: 2, startedAt: '2030-01-01T12:00:00.000Z', status: 'OPEN' },
+      visit: { visitId: 5, tableCodes: ['A1'], socialLabel: null, guestCount: 2, startedAt: '2030-01-01T12:00:00.000Z', status: 'OPEN' },
       item: {
         id: 9, code: 'ITEM', categoryId: 1, name: 'Món', description: null, preparationStation: 'BAR',
         availabilityStatus: 'AVAILABLE', displayOrder: 1, variants: [],

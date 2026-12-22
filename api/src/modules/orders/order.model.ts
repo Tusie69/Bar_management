@@ -153,6 +153,8 @@ export interface WaiterOrderDetail extends WaiterOrderSummary {
 export interface WaiterOrderListView {
   visitId: number
   tableCodes: string[]
+  /** 22/12/2026: tên nhóm khu Social (`tableCodes` lúc đó chỉ là SOCIAL); `null` với bàn thường. */
+  socialLabel: string | null
   orderCount: number
   totalAmountVnd: number
   cancelledAmountVnd: number
@@ -239,6 +241,8 @@ export interface WaiterVisitItem {
 export interface WaiterVisitItemsView {
   visitId: number
   tableCodes: string[]
+  /** 22/12/2026: tên nhóm khu Social (`tableCodes` lúc đó chỉ là SOCIAL); `null` với bàn thường. */
+  socialLabel: string | null
   orderCount: number
   /** Tổng tiền các món còn lại, đã trừ phần đã hủy. */
   netAmountVnd: number

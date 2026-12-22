@@ -176,7 +176,7 @@ describe('POST /waiter/orders', () => {
 describe('GET đơn theo Phiên và chi tiết đơn', () => {
   it('đọc đơn theo visitId bằng order.read', async () => {
     vi.mocked(listVisitOrders).mockResolvedValue({
-      visitId: 5, tableCodes: ['A1'], orderCount: 0, totalAmountVnd: 0,
+      visitId: 5, tableCodes: ['A1'], socialLabel: null, orderCount: 0, totalAmountVnd: 0,
       cancelledAmountVnd: 0, netAmountVnd: 0, orders: [],
     })
     const response = await request(app).get('/waiter/visits/5/orders')

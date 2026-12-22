@@ -15,11 +15,13 @@ interface VenueScope {
   venueId: number
 }
 
+export function socialTableNotAssignable(): AppError {
+  return new AppError(409, 'SOCIAL_TABLE_NOT_ASSIGNABLE', 'Bàn Social chỉ nhận khách bằng nút thêm nhóm Social.')
+}
+
 /** Bàn SOCIAL chỉ nhận khách qua `/social/groups`; đặt, walk-in, chuyển, ghép, đổi chỗ, cấu hình đều từ chối. */
 export function assertNotSocialTable(tables: readonly { kind: string }[]): void {
-  if (tables.some((table) => table.kind === 'SOCIAL')) {
-    throw new AppError(409, 'SOCIAL_TABLE_NOT_ASSIGNABLE', 'Bàn Social chỉ nhận khách bằng nút thêm nhóm Social.')
-  }
+  if (tables.some((table) => table.kind === 'SOCIAL')) throw socialTableNotAssignable()
 }
 
 /** Điều kiện SQL: lượt `visit` đang (hoặc lúc đóng còn) là nhóm Social, chưa chuyển sang bàn thật. */
@@ -28,9 +30,22 @@ export function socialVisitSql(visit: string): string {
     WHERE seat.venue_id = ${visit}.venue_id AND seat.visit_id = ${visit}.id AND seat.shared_table = 0))`
 }
 
+const ANONYMOUS_LABEL = 'Khách lẻ #'
+
 /** Tên của nhóm trên mọi màn; nhóm không tên đọc theo số thứ tự trong ngày. */
 export function socialLabel(guestName: string | null, socialNo: number): string {
-  return guestName ?? `Khách lẻ #${socialNo}`
+  return guestName ?? `${ANONYMOUS_LABEL}${socialNo}`
+}
+
+/**
+ * Biểu thức SQL cho `socialLabel` của lượt khách có mã `visitId`; `NULL` với khách ngồi bàn thật. Dành cho màn Bar, Bếp,
+ * Phục vụ và duyệt hủy: mã bàn ở đó chỉ là SOCIAL, không đủ để biết mang cho ai. Có tên khách nên chỉ đọc, không ghi lại.
+ */
+export function socialLabelSql(venueId: string, visitId: string): string {
+  return `(SELECT COALESCE(sv.contact_name, sc.display_name, CONCAT('${ANONYMOUS_LABEL}', sv.social_no))
+    FROM visits AS sv
+    LEFT JOIN customers AS sc ON sc.organization_id = sv.organization_id AND sc.id = sv.customer_id
+    WHERE sv.venue_id = ${venueId} AND sv.id = ${visitId} AND ${socialVisitSql('sv')})`
 }
 
 export interface SocialTableRow extends RowDataPacket {

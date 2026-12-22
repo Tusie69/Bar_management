@@ -13,6 +13,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { socialLabelSql } from '../tables/social-table.js'
 
 export type StaffNotificationKind = 'CANCELLATION_DECIDED'
 
@@ -38,6 +39,8 @@ export interface StaffNotificationView {
   decidedByDisplayName: string | null
   decidedAt: string | null
   tableCodes: string[]
+  /** 22/12/2026: tên nhóm khu Social (`tableCodes` lúc đó chỉ là SOCIAL); `null` với bàn thường. */
+  socialLabel: string | null
   visitSequence: number | null
   createdAt: string
   acknowledgedAt: string | null
@@ -108,6 +111,7 @@ interface NotificationRow extends RowDataPacket {
   acknowledged_at: Date | string | null
   visit_sequence: number | null
   table_codes: string | null
+  social_label: string | null
 }
 
 function isoDateTime(value: Date | string): string {
@@ -136,7 +140,8 @@ export async function listStaffNotifications(actor: AuthenticatedActor): Promise
                JOIN dining_tables dt ON dt.organization_id = ta.organization_id AND dt.venue_id = ta.venue_id
                 AND dt.id = ta.table_id
               WHERE ta.organization_id = n.organization_id AND ta.venue_id = n.venue_id
-                AND ta.visit_id = n.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes
+                AND ta.visit_id = n.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes,
+            ${socialLabelSql('n.venue_id', 'n.visit_id')} AS social_label
        FROM staff_notifications n
        LEFT JOIN users du ON du.id = n.decided_by_user_id
        LEFT JOIN sales_orders o ON o.venue_id = n.venue_id AND o.id = n.order_id
@@ -163,6 +168,7 @@ export async function listStaffNotifications(actor: AuthenticatedActor): Promise
     decidedByDisplayName: row.decided_by_display_name,
     decidedAt: row.decided_at === null ? null : isoDateTime(row.decided_at),
     tableCodes: row.table_codes ? row.table_codes.split(',') : [],
+    socialLabel: row.social_label,
     visitSequence: row.visit_sequence === null ? null : Number(row.visit_sequence),
     createdAt: isoDateTime(row.created_at),
     acknowledgedAt: row.acknowledged_at === null ? null : isoDateTime(row.acknowledged_at),

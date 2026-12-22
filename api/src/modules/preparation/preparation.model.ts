@@ -55,6 +55,8 @@ export interface PreparationTicketView {
   collectedAt: string | null
   waitSeconds: number
   tableCodes: string[]
+  /** 22/12/2026: tên nhóm khu Social (`tableCodes` lúc đó chỉ là SOCIAL); `null` với bàn thường. */
+  socialLabel: string | null
   orderedByDisplayName: string
   guestFlags: {
     vip: boolean
@@ -88,6 +90,8 @@ export interface ReadyNotificationView {
   visitSequence: number | null
   /** Bàn đang giữ phiên, ví dụ ["A3"]. Rỗng khi phiên đã trả bàn. */
   tableCodes: string[]
+  /** 22/12/2026: tên nhóm khu Social (`tableCodes` lúc đó chỉ là SOCIAL); `null` với bàn thường. */
+  socialLabel: string | null
   /** Số món của phiếu này (đã trừ phần bị hủy). */
   itemCount: number
 }

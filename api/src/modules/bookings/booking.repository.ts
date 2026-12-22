@@ -35,7 +35,7 @@ import {
   ALL_SESSIONS_TAKEN_MESSAGE, findSameTimeSessionConflicts, firstFreeSession, lockOccupancyConflicts,
   pickFreeWalkInSession, toSessionNo, type SessionNo,
 } from '../tables/table-occupancy.js'
-import { assertNotSocialTable } from '../tables/social-table.js'
+import { socialTableNotAssignable } from '../tables/social-table.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
 import {
   referrersFromRaw,
@@ -1692,7 +1692,7 @@ async function lockSwapSide(
     allocations = rows
   }
   // Nhóm Social sang bàn thật bằng Chuyển bàn, không đổi chỗ được: bên kia không thể vào bàn Social.
-  if (allocations.some((row) => Number(row.shared_table) === 1)) assertNotSocialTable([{ kind: 'SOCIAL' }])
+  if (allocations.some((row) => Number(row.shared_table) === 1)) throw socialTableNotAssignable()
   if (!allocations.length)
     throw new AppError(409, 'SWAP_NEEDS_TABLES', 'Cả hai bên phải đang có bàn mới đổi chỗ được.')
   const groupIds = [...new Set(allocations.map((row) => (row.group_id === null ? null : Number(row.group_id))))]

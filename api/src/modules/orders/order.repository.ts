@@ -3,6 +3,7 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { socialLabelSql } from '../tables/social-table.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { currentPricePredicate, menuSourcePredicate } from '../menu/menu-catalog-sql.js'
 import type { MenuUnitCode } from '../menu/menu.model.js'
@@ -133,6 +134,7 @@ interface NextSequenceRow extends RowDataPacket {
 
 interface TableCodesRow extends RowDataPacket {
   table_codes: string | null
+  social_label: string | null
 }
 
 /** Giới hạn một lần gửi. Một giỏ dài hơn thế là một lần bấm sai, không phải một bàn khát. */
@@ -686,7 +688,8 @@ export async function listVisitOrders(
   visitId: number,
 ): Promise<WaiterOrderListView> {
   const [visits] = await databasePool.execute<TableCodesRow[]>(
-    `SELECT GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.code SEPARATOR ',') AS table_codes
+    `SELECT GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.code SEPARATOR ',') AS table_codes,
+       ${socialLabelSql('v.venue_id', 'v.id')} AS social_label
      FROM visits v
      LEFT JOIN table_allocations ta
        ON ta.organization_id = v.organization_id AND ta.venue_id = v.venue_id
@@ -710,6 +713,7 @@ export async function listVisitOrders(
   return {
     visitId,
     tableCodes: visit.table_codes ? visit.table_codes.split(',') : [],
+    socialLabel: visit.social_label,
     orderCount: orders.length,
     totalAmountVnd,
     cancelledAmountVnd,
@@ -772,7 +776,8 @@ export async function listVisitItems(
   visitId: number,
 ): Promise<WaiterVisitItemsView> {
   const [visits] = await databasePool.execute<TableCodesRow[]>(
-    `SELECT GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.code SEPARATOR ',') AS table_codes
+    `SELECT GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.code SEPARATOR ',') AS table_codes,
+       ${socialLabelSql('v.venue_id', 'v.id')} AS social_label
      FROM visits v
      LEFT JOIN table_allocations ta
        ON ta.organization_id = v.organization_id AND ta.venue_id = v.venue_id
@@ -851,6 +856,7 @@ export async function listVisitItems(
   return {
     visitId,
     tableCodes: visit.table_codes ? visit.table_codes.split(',') : [],
+    socialLabel: visit.social_label,
     orderCount: Number(orderCounts[0]?.order_count ?? 0),
     netAmountVnd: items.reduce((total, item) => total + item.totalVnd, 0),
     items,
@@ -879,6 +885,7 @@ export async function getVisitBill(actor: AuthenticatedActor, visitId: number): 
   return buildVisitBill({
     visitId,
     tableCodes: items.tableCodes,
+    socialLabel: items.socialLabel,
     orderCount: items.orderCount,
     lines: items.items.map((item) => ({
       itemName: item.itemName,

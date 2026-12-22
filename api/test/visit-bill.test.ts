@@ -50,7 +50,7 @@ describe('buildVisitBill', () => {
   it('tổng phụ cộng từ chính các dòng trên bill', () => {
     const bill = buildVisitBill({
       visitId: 1,
-      tableCodes: ['A7', 'A6'],
+      tableCodes: ['A7', 'A6'], socialLabel: null,
       orderCount: 3,
       lines: [line(), line({ itemName: 'KHOAI TÂY CHIÊN', quantity: 1, unitPriceVnd: 120_000, amountVnd: 120_000 })],
       vatRateBasisPoints: 1000,
@@ -65,7 +65,7 @@ describe('buildVisitBill', () => {
   it('bàn chưa gọi gì vẫn ra một tờ bill hợp lệ, không phải lỗi', () => {
     const bill = buildVisitBill({
       visitId: 2,
-      tableCodes: ['A1'],
+      tableCodes: ['A1'], socialLabel: null,
       orderCount: 0,
       lines: [],
       vatRateBasisPoints: 1000,
@@ -79,7 +79,7 @@ describe('buildVisitBill', () => {
   it('mang theo giờ in để tờ bill nói được nó cũ bao lâu', () => {
     const bill = buildVisitBill({
       visitId: 1,
-      tableCodes: ['A1'],
+      tableCodes: ['A1'], socialLabel: null,
       orderCount: 1,
       lines: [line()],
       vatRateBasisPoints: 1000,

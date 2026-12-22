@@ -3,6 +3,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { socialLabelSql } from '../tables/social-table.js'
 import type { MenuUnitCode } from '../menu/menu.model.js'
 import type {
   PreparationLineView,
@@ -27,6 +28,7 @@ interface TicketRow extends RowDataPacket {
   ready_at: Date | string | null
   collected_at: Date | string | null
   table_codes: string | null
+  social_label: string | null
   ordered_by_user_id: number
   ordered_by_display_name: string
   is_boss_table: number
@@ -168,6 +170,7 @@ function baseTicket(row: TicketRow, lines: PreparationLineView[]): PreparationTi
     collectedAt: iso(row.collected_at),
     waitSeconds: Math.max(0, Math.floor((applicationNow().getTime() - new Date(submittedAt).getTime()) / 1000)),
     tableCodes: row.table_codes ? row.table_codes.split(',') : [],
+    socialLabel: row.social_label,
     orderedByDisplayName: row.ordered_by_display_name || 'Nhân viên',
     guestFlags: {
       vip: Number(row.is_boss_table) !== 0,
@@ -190,7 +193,8 @@ const selectTickets = `SELECT t.id, t.order_id, t.visit_id, o.visit_sequence, t.
        (SELECT GROUP_CONCAT(dt.code ORDER BY dt.code SEPARATOR ',')
           FROM table_allocations ta JOIN dining_tables dt ON dt.venue_id = ta.venue_id AND dt.id = ta.table_id
          WHERE ta.organization_id = t.organization_id AND ta.venue_id = t.venue_id
-           AND ta.visit_id = t.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes
+           AND ta.visit_id = t.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes,
+       ${socialLabelSql('t.venue_id', 't.visit_id')} AS social_label
   FROM preparation_tickets t
   JOIN sales_orders o ON o.organization_id = t.organization_id AND o.venue_id = t.venue_id
    AND o.id = t.order_id AND o.visit_id = t.visit_id
@@ -668,6 +672,7 @@ interface ReadyNotificationRow extends RowDataPacket {
   acknowledged_at: Date | string | null
   visit_sequence: number | null
   table_codes: string | null
+  social_label: string | null
   item_count: number | string | null
 }
 
@@ -691,6 +696,7 @@ export async function listReadyNotifications(actor: AuthenticatedActor): Promise
            AND dt.id = ta.table_id
           WHERE ta.organization_id = e.organization_id AND ta.venue_id = e.venue_id
             AND ta.visit_id = e.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes,
+       ${socialLabelSql('e.venue_id', 'e.visit_id')} AS social_label,
        (SELECT COALESCE(SUM(l.net_quantity), 0) FROM sales_order_lines l
           WHERE l.organization_id = t.organization_id AND l.venue_id = t.venue_id
             AND l.order_id = t.order_id AND l.preparation_station = t.station) AS item_count
@@ -711,6 +717,7 @@ export async function listReadyNotifications(actor: AuthenticatedActor): Promise
     audience: row.audience, createdAt: iso(row.created_at)!, acknowledgedAt: iso(row.acknowledged_at),
     visitSequence: row.visit_sequence === null ? null : Number(row.visit_sequence),
     tableCodes: row.table_codes ? row.table_codes.split(',') : [],
+    socialLabel: row.social_label,
     itemCount: Number(row.item_count ?? 0) })) }
 }
 

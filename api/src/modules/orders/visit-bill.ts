@@ -21,6 +21,8 @@ export interface VisitBillLine {
 export interface VisitBill {
   visitId: number
   tableCodes: string[]
+  /** Tên nhóm khu Social; `null` với bàn thường. */
+  socialLabel: string | null
   /** Số đơn đã gửi của Phiên. */
   orderCount: number
   lines: VisitBillLine[]
@@ -53,6 +55,8 @@ export function vatAmountVnd(subtotalVnd: number, basisPoints: number): number {
 export interface BuildVisitBillInput {
   visitId: number
   tableCodes: string[]
+  /** Tên nhóm khu Social; `null` với bàn thường. */
+  socialLabel: string | null
   orderCount: number
   lines: VisitBillLine[]
   vatRateBasisPoints: number
@@ -72,6 +76,7 @@ export function buildVisitBill(input: BuildVisitBillInput): VisitBill {
   return {
     visitId: input.visitId,
     tableCodes: [...input.tableCodes],
+    socialLabel: input.socialLabel,
     orderCount: input.orderCount,
     lines: input.lines,
     subtotalVnd,
