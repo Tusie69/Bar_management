@@ -114,7 +114,7 @@ function AlertDialogContent({
         data-motion-state={motion?.isOpen === false ? "closing" : "open"}
         style={awaitingMotion ? { opacity: 0, ...style } : style}
         className={cn(
-          "group/alert-dialog-content fixed top-[50%] left-[50%] z-[var(--z-modal)] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border border-border bg-popover p-6 text-popover-foreground shadow-float outline-none data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-lg",
+          "group/alert-dialog-content fixed inset-0 z-[var(--z-modal)] m-auto grid h-fit w-full max-w-[calc(100%-2rem)] gap-4 rounded-xl border border-border bg-popover p-6 text-popover-foreground shadow-float outline-none data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-lg",
           motion && !motion.isOpen && "pointer-events-none",
           className,
         )}

@@ -158,7 +158,7 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
         </span>
       ) : null}
       <Dialog open={managing} onOpenChange={setManaging}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+        <DialogContent className="top-[calc(var(--kb-top,0px)+12px)] bottom-[calc(var(--kb-inset,0px)+12px)] max-h-[calc(100dvh-var(--kb-top,0px)-var(--kb-inset,0px)-24px)] overflow-y-auto overscroll-contain p-4 sm:max-w-md sm:p-6">
           <DialogHeader>
             <DialogTitle>{`Danh sách ${KIND_TEXT[kind].noun}`}</DialogTitle>
             <DialogDescription>{KIND_TEXT[kind].hint}</DialogDescription>
