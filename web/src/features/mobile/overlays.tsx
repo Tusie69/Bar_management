@@ -36,6 +36,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { roleCan, type Permission } from "@/domain/access"
+import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { ROLE_LABEL } from "@/domain/enums"
 import { editedGuests, guestCountText, type GuestMix } from "@/domain/guest-mix"
 import type { ReservationView } from "@/domain/models"
@@ -725,6 +726,20 @@ export function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () =
           >
             {active?.label ?? "Xác nhận"}
           </AlertDialogAction>
+          {active?.purge ? (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={inProgress}
+              onClick={() => {
+                onClose()
+                active.purge?.()
+              }}
+              className="col-span-2 h-11 rounded-xl text-[14px] font-medium text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              {PURGE_ENTRY_TEXT.button}
+            </Button>
+          ) : null}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

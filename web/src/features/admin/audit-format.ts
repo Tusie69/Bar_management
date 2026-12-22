@@ -149,3 +149,10 @@ export function fmtAuditDetail(detail: string): string {
     })
     .join(" · ")
 }
+
+/** Chi tiết của một dòng nhật ký; "Xóa hẳn lượt nhập nhầm" đọc thành một câu. */
+export function fmtAuditEntryDetail(action: string, detail: string | null): string | null {
+  if (action !== "ENTRY_PURGED") return detail ? fmtAuditDetail(detail) : null
+  const codes = detail?.startsWith("tableCodes: ") ? detail.slice("tableCodes: ".length).trim() : ""
+  return `đã xóa 1 lượt nhập nhầm${codes ? ` · bàn ${codes}` : ""}`
+}

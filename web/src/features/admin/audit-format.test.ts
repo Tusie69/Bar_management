@@ -5,7 +5,7 @@
  * giờ quán (UTC+7), không phải giờ của máy đang mở trang.
  */
 import { describe, expect, it } from "vitest"
-import { fmtAuditDetail, fmtAuditTime } from "./audit-format"
+import { fmtAuditDetail, fmtAuditEntryDetail, fmtAuditTime } from "./audit-format"
 
 describe("giờ trên dòng nhật ký", () => {
   it("đổi UTC sang giờ quán", () => {
@@ -51,5 +51,14 @@ describe("UI-52 định dạng chi tiết nhật ký sang tiếng Việt", () =>
     expect(fmtAuditDetail("ticketStatus: PREPARING · policy: READY_WASTE")).toBe(
       "Trạng thái phiếu: Đang làm · Chính sách: Hủy món đã làm",
     )
+  })
+
+  it("xóa hẳn lượt nhập nhầm: một câu có mã bàn, không có tên khách", () => {
+    expect(fmtAuditEntryDetail("ENTRY_PURGED", "tableCodes: A5")).toBe("đã xóa 1 lượt nhập nhầm · bàn A5")
+    expect(fmtAuditEntryDetail("ENTRY_PURGED", "tableCodes: A5, A6")).toBe("đã xóa 1 lượt nhập nhầm · bàn A5, A6")
+    expect(fmtAuditEntryDetail("ENTRY_PURGED", "tableCodes: ")).toBe("đã xóa 1 lượt nhập nhầm")
+    expect(fmtAuditEntryDetail("ENTRY_PURGED", null)).toBe("đã xóa 1 lượt nhập nhầm")
+    expect(fmtAuditEntryDetail("LOGIN", "portal: admin")).toBe("Cổng: Quản trị")
+    expect(fmtAuditEntryDetail("LOGIN", null)).toBeNull()
   })
 })

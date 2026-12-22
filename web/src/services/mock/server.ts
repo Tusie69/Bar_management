@@ -32,6 +32,7 @@ import {
   type BookingSourceCode,
 } from "@/domain/enums"
 import { callTargetKey } from "@/domain/call-target"
+import { PURGE_ENTRY_TEXT, type PurgeEntryInput } from "@/domain/entry-purge"
 import { redactFloorForWaiter } from "@/domain/waiter-privacy"
 import type {
   CallOutcome,
@@ -3594,6 +3595,136 @@ export class MockGamApi implements GamApi, DemoControls {
         }
       })
     })
+  }
+
+  /** 22/12/2026: xóa hẳn booking nhập nhầm; cùng điều kiện, thứ tự và mã lỗi với máy chủ (`entry-purge.repository.ts`). */
+  async purgeBooking({ id, version }: PurgeEntryInput) {
+    return this.runSerializedMutation("m", () => {
+      this.require("booking.purge")
+      const r = this.res(id)
+      this.checkVersion("reservations", r, version, "Booking")
+      if (r.status !== "BOOKED" && r.status !== "CHECKED_IN")
+        this.refusePurge("Booking này đã hủy hoặc đã đóng nên không xóa hẳn được.")
+      return this.purgeEntry(r, r.visitId === null ? null : this.visit(r.visitId))
+    })
+  }
+
+  /** Xóa hẳn lượt khách còn ngồi; lượt đến từ booking thì xóa cả booking. */
+  async purgeVisit({ id, version }: PurgeEntryInput) {
+    return this.runSerializedMutation("m", () => {
+      this.require("booking.purge")
+      const v = this.visit(id)
+      this.checkVersion("visits", v, version, "Lượt ghé")
+      return this.purgeEntry([...this.db.reservations.values()].find((r) => r.visitId === v.id) ?? null, v)
+    })
+  }
+
+  private refusePurge(message: string, code = "ENTRY_NOT_PURGEABLE"): never {
+    throw new ApiError(409, code, message)
+  }
+
+  private purgeEntry(r: ReservationRow | null, seated: VisitRow | null): MutationResult {
+    const db = this.db
+    const instead = seated ? "Hãy dùng Trả bàn." : "Hãy dùng Hủy booking."
+    if (seated?.endedAt) this.refusePurge("Khách này đã trả bàn nên không xóa hẳn được.")
+    if ([r, seated].some((row) => row && row.businessDate !== businessDateOf(this.now)))
+      this.refusePurge(`Chỉ xóa hẳn được lượt của ngày đang chạy. ${instead}`)
+    // Lượt khách cũ của booking đã hủy check-in vẫn giữ tên; chỉ nhật ký còn nối về booking.
+    const reverted = db.ops
+      .filter((op) => r && op.action === "RESERVATION_CHECKIN_REVERTED" && op.entityId === r.id)
+      .flatMap((op) => op.undo.filter((entry) => entry.col === "visits").map((entry) => entry.id))
+    const visitIds = new Set([...reverted, ...(seated ? [seated.id] : [])])
+    const hasSales = [...visitIds].some((id) => {
+      const meta = this.paymentMeta.get(id)
+      return db.visits.get(id)?.paidMarkedAt || meta?.bills.length || meta?.unbilledLines.length
+    })
+    if (hasSales)
+      this.refusePurge("Khách đã gọi món hoặc có hóa đơn nên không xóa hẳn được. Hãy dùng Trả bàn.", "ENTRY_HAS_SALES")
+    if ([...db.visits.values()].some((v) => v.mergedIntoVisitId !== null && visitIds.has(v.mergedIntoVisitId)))
+      this.refusePurge(`Lượt này còn gắn với lượt khác nên không xóa hẳn được. ${instead}`)
+
+    const ofVisit = (id: number | null) => id !== null && visitIds.has(id)
+    const idsOf = <T extends { id: number }>(rows: Map<number, T>, mine: (row: T) => boolean) =>
+      new Set([...rows.values()].filter(mine).map((row) => row.id))
+    const reservationIds = new Set(r ? [r.id] : [])
+    const waitlistIds = idsOf(db.waitlist, (e) => (r !== null && e.reservationId === r.id) || ofVisit(e.visitId))
+    const holdIds = idsOf(
+      db.holds,
+      (h) =>
+        (r !== null && h.reservationId === r.id) ||
+        ofVisit(h.convertedVisitId) ||
+        (h.waitlistEntryId !== null && waitlistIds.has(h.waitlistEntryId)),
+    )
+    const allocations = [...db.allocations.values()].filter(
+      (a) => ofVisit(a.visitId) || (a.holdId !== null && holdIds.has(a.holdId)),
+    )
+    const removed: [CollectionName, Set<number>][] = [
+      ["allocations", new Set(allocations.map((a) => a.id))],
+      ["holds", holdIds],
+      ["attempts", idsOf(db.attempts, (row) => waitlistIds.has(row.entryId))],
+      ["prefs", idsOf(db.prefs, (row) => waitlistIds.has(row.entryId))],
+      ["waitlist", waitlistIds],
+      ["reservations", reservationIds],
+      ["visits", visitIds],
+    ]
+    const roots = removed.slice(-3)
+    // Hồ sơ khách sinh ra trong chính thao tác nhập lượt này.
+    const createdCustomers = db.ops
+      .filter((op) => op.undo.some((e) => !e.before && roots.some(([col, ids]) => e.col === col && ids.has(e.id))))
+      .flatMap((op) => op.undo.filter((e) => e.col === "customers" && !e.before).map((e) => e.id))
+
+    const { operationId, ...result } = this.commit(
+      { action: "ENTRY_PURGED", entityType: r ? "reservation" : "visit", undoable: false },
+      (tx) => {
+        for (const [col, ids] of removed) for (const id of ids) tx.remove(col, id)
+        this.dissolveOrphanGroups(
+          tx,
+          allocations.map((a) => a.groupId),
+        )
+        // Chưa ai sửa và không còn chỗ nào trỏ tới thì xóa; còn nghi ngờ thì giữ.
+        for (const id of new Set(createdCustomers)) {
+          const used = [db.reservations, db.visits, db.waitlist].some((rows) =>
+            [...rows.values()].some((row) => row.customerId === id),
+          )
+          if (db.customers.get(id)?.version === 1 && !used) {
+            tx.remove("customers", id)
+            removed.push(["customers", new Set([id])])
+          }
+        }
+        const tables = allocations.filter((a) => a.releasedAt === null).map((a) => a.tableId)
+        return {
+          entityId: (r ?? seated)!.id,
+          summary: `Xóa hẳn lượt nhập nhầm${tables.length ? ` · ${this.codes(tables)}` : ""}`,
+        }
+      },
+    )
+    // Nhật ký của chính lượt này mất theo; dòng của việc khác (đổi chỗ, ghép bàn, mở SĐT) ở lại nhưng bỏ ảnh chụp dòng đã
+    // xóa và khoá hoàn tác.
+    const gone = (col: CollectionName, id: number) => removed.some(([name, ids]) => name === col && ids.has(id))
+    const collectionOf: Record<string, CollectionName> = {
+      reservation: "reservations",
+      visit: "visits",
+      waitlist_entry: "waitlist",
+      table_hold: "holds",
+    }
+    db.ops = db.ops.filter((op) => {
+      if (op.id === operationId || op.action.startsWith("CUSTOMER_PHONE_")) return true
+      const col = collectionOf[op.entityType]
+      return !col || !gone(col, op.entityId)
+    })
+    for (const op of db.ops) {
+      if (!op.undo.some((entry) => gone(entry.col, entry.id))) continue
+      op.isUndoable = false
+      op.undo = op.undo.filter((entry) => !gone(entry.col, entry.id))
+    }
+    for (const id of visitIds) this.paymentMeta.delete(id)
+    const callKeys = new Set([
+      ...[...reservationIds].map((id) => callTargetKey({ kind: "booking", id })),
+      ...[...visitIds].map((id) => callTargetKey({ kind: "visit", id })),
+      ...[...waitlistIds].map((id) => callTargetKey({ kind: "waitlist", id })),
+    ])
+    this.callLog = this.callLog.filter((call) => !callKeys.has(call.targetKey))
+    return { ...result, operationId: null, summary: PURGE_ENTRY_TEXT.done }
   }
 
   async markPaid(visitId: number, version: number) {

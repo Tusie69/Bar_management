@@ -351,7 +351,12 @@ export function FloorPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <DropCancelDialog request={quick.cancelRequest} onClose={quick.closeCancelRequest} label={model.label} />
+      <DropCancelDialog
+        request={quick.cancelRequest}
+        onClose={quick.closeCancelRequest}
+        label={model.label}
+        businessDate={model.floor?.businessDate}
+      />
       {!receptionist ? <FloorToolbar onOpenList={xl ? undefined : () => setListOpen(true)} /> : null}
       {receptionist ? (
         <div className="shrink-0 border-b border-border-subtle bg-background px-4 py-2">

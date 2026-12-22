@@ -183,6 +183,8 @@ interface ConfirmProps {
   requireNoteFor?: string
   onConfirm: (reason: string | null, note: string) => Promise<unknown> | void
   children?: ReactNode
+  /** Lối phụ dưới hai nút, ví dụ "Xóa hẳn (nhập nhầm)". */
+  secondary?: ReactNode
   /**
    * 17/12/2026: gọn trong một màn điện thoại, không phải cuộn — biểu tượng cạnh tiêu đề, lý do xếp
    * hai cột, ghi chú một dòng, hai nút nằm ngang.
@@ -231,6 +233,7 @@ function ConfirmBody({
   requireNoteFor,
   onConfirm,
   children,
+  secondary,
   compact = false,
   close,
 }: ConfirmProps & { close: () => void }) {
@@ -313,6 +316,7 @@ function ConfirmBody({
             {confirmLabel}
           </Button>
         </AlertDialogFooter>
+        {secondary}
       </>
     )
   }
@@ -381,6 +385,7 @@ function ConfirmBody({
           {confirmLabel}
         </Button>
       </AlertDialogFooter>
+      {secondary}
     </>
   )
 }

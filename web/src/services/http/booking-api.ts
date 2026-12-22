@@ -1,6 +1,7 @@
 import { ApiError, type SeatedSwapSide } from "../contracts"
 import type { BusinessDate } from "@/lib/time"
 import type { BookingCallHistoryEntry, CallOutcome, CallTarget, ReceptionSearchResult } from "@/domain/models"
+import type { PurgeEntryInput } from "@/domain/entry-purge"
 import type { GuestMix } from "@/domain/guest-mix"
 import type { HttpClient } from "./http-client"
 import type { CapacityConfirmation } from "./visit-api"
@@ -124,6 +125,11 @@ export class HttpBookingApi {
       { reviver: dateReviver },
     )
     return mapBooking(response.booking)
+  }
+
+  /** 22/12/2026: xóa hẳn booking nhập nhầm. */
+  async purge({ id, version }: PurgeEntryInput): Promise<void> {
+    await this.client.post<{ purged: true }>(`/bookings/${id}/purge`, { version })
   }
 
   async markNoShow(id: number, version: number): Promise<HttpBooking> {

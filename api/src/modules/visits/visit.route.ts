@@ -3,9 +3,11 @@ import { Router } from 'express'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { AppError } from '../../errors/app-error.js'
+import { idempotent, idempotencyTransaction } from '../../middleware/idempotency.js'
 import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
 import { mountContactCallRoutes } from '../contacts/contact-call.route.js'
 import { parseCapacityOverride } from '../tables/table-capacity.js'
+import { purgeVisit } from './entry-purge.repository.js'
 import { closeVisit, mergeVisitTables, moveVisit, type CloseVisitMode, type ManualCloseReason } from './visit.repository.js'
 import { listTableTurns, summarizeTableTurns, type TurnQuery } from './table-turn.repository.js'
 import { undoBookingCheckIn } from '../bookings/booking.repository.js'
@@ -154,6 +156,22 @@ visitRouter.post(
     ...(note ? { note } : {}),
   })
   response.json({ visit })
+  },
+)
+
+// Yêu cầu 22/12/2026: xóa hẳn lượt nhập nhầm, khác Trả bàn: không để lại lượt khách nào trong báo cáo.
+visitRouter.post(
+  '/:id/purge',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('booking.purge'),
+  idempotent('visit.purge'),
+  async (request, response) => {
+    const body = objectBody(request.body)
+    response.json(await purgeVisit(requireAuthenticatedActor(request), {
+      id: positiveInteger(request.params.id, 'INVALID_VISIT_ID', 'Mã lượt khách không hợp lệ.'),
+      version: positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản lượt khách không hợp lệ.'),
+    }, applicationNow(), idempotencyTransaction(response)))
   },
 )
 

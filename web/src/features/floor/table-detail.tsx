@@ -45,6 +45,7 @@ import {
   TableCodes,
 } from "@/components/common"
 import { ConfirmAction } from "@/components/dialogs"
+import { PurgeEntryButton } from "@/components/purge-entry"
 import { GuestMixInput, GuestMixLine } from "@/components/guest-mix-input"
 import { StateChip } from "@/components/status"
 import { STATE_META } from "@/components/status-meta"
@@ -476,6 +477,7 @@ function SeatedSection({
   const pick = usePickActions(tableId, claim, model)
   const callTarget = claimCallTarget(claim)
   const [endOpen, setEndOpen] = useState(false)
+  const ui = useUi()
   const stale = model.states.get(tableId)?.staleFromPreviousDay
   return (
     <>
@@ -535,6 +537,15 @@ function SeatedSection({
         >
           <DoorOpen /> Nhả bàn (khách rời)
         </GuardedButton>
+        {/* Khách còn ngồi từ ngày trước thì chỉ Nhả bàn. */}
+        {claim.visitId !== null && !stale ? (
+          <PurgeEntryButton
+            target={{ kind: "visit", id: claim.visitId, version: claim.version }}
+            businessDate={model.floor?.businessDate}
+            onPurged={() => ui.selectTable(null)}
+            className="col-span-2"
+          />
+        ) : null}
       </div>
       <ConfirmAction
         open={endOpen}
@@ -695,6 +706,13 @@ function ReservationSection({
         confirmLabel="Hủy booking"
         reasons={CANCEL_REASONS}
         requireNoteFor="OTHER"
+        secondary={
+          <PurgeEntryButton
+            target={{ kind: "booking", id: claim.reservationId!, version: claim.version }}
+            businessDate={model.floor?.businessDate}
+            onPurged={() => ui.selectTable(null)}
+          />
+        }
         onConfirm={async (reason, note) => {
           const r = await run(() =>
             api.cancelReservation(claim.reservationId!, claim.version, reason as ReservationCloseReason, note),
@@ -971,6 +989,13 @@ function HoldSection({
             confirmLabel="Hủy booking"
             reasons={CANCEL_REASONS}
             requireNoteFor="OTHER"
+            secondary={
+              <PurgeEntryButton
+                target={{ kind: "booking", id: linkedRes.id, version: linkedRes.version }}
+                businessDate={linkedRes.businessDate}
+                onPurged={() => ui.selectTable(null)}
+              />
+            }
             onConfirm={async (reason, note) => {
               if (!held.can("reservation.cancel") || !held.policy(entry, linkedRes).canBookingStatus) return
               const r = await run(() =>

@@ -133,6 +133,7 @@ function makeCtx(role: RoleCode): MobileCtx {
     openTable: vi.fn(),
     ask: vi.fn(),
     askCancel: vi.fn(),
+    closeEntry: vi.fn(),
     startPick: vi.fn(),
   }
 }

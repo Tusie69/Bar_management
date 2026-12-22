@@ -31,7 +31,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { reportError } from "@/hooks/use-action"
 import { api } from "@/services"
 import type { AuditEntryView } from "@/services/contracts"
-import { fmtAuditDetail, fmtAuditTime } from "../audit-format"
+import { fmtAuditEntryDetail, fmtAuditTime } from "../audit-format"
 
 const PAGE_SIZE = 50
 
@@ -302,7 +302,7 @@ export default function AdminAuditPage() {
                     <p className="adm-body font-medium break-words text-[var(--adm-text)]">{entry.target}</p>
                     {entry.detail ? (
                       <p className="adm-caption mt-0.5 break-words text-[var(--adm-text-muted)]">
-                        {fmtAuditDetail(entry.detail)}
+                        {fmtAuditEntryDetail(entry.action, entry.detail)}
                       </p>
                     ) : null}
                   </div>
@@ -366,7 +366,7 @@ function AuditRow({ entry }: { entry: AuditEntryView }) {
         <span className="block break-words">{entry.target}</span>
         {entry.detail ? (
           <span className="adm-caption block break-words text-[var(--adm-text-muted)]">
-            {fmtAuditDetail(entry.detail)}
+            {fmtAuditEntryDetail(entry.action, entry.detail)}
           </span>
         ) : null}
       </TableCell>

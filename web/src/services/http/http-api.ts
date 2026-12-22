@@ -24,6 +24,7 @@ import type {
   ReferrerView,
   VisitView,
 } from "@/domain/models"
+import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { clock } from "../clock"
 import {
@@ -404,6 +405,14 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     cancelReservation: async (id, version, reason, note) => {
       await bookings.cancelVersion(id, version, note || reason)
       return result("Đã hủy booking.")
+    },
+    purgeBooking: async (input) => {
+      await bookings.purge(input)
+      return result(PURGE_ENTRY_TEXT.done)
+    },
+    purgeVisit: async (input) => {
+      await visits.purge(input)
+      return result(PURGE_ENTRY_TEXT.done)
     },
     markNoShow: async (id, version) => {
       await bookings.markNoShow(id, version)

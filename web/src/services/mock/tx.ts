@@ -67,6 +67,11 @@ export class Tx {
     map.set(id, restored)
   }
 
+  /** Xóa hẳn một dòng; hỏng giữa chừng thì `rollback` trả lại như cũ. */
+  remove(col: CollectionName, id: number) {
+    this.restore(col, id, undefined)
+  }
+
   entries(): UndoEntry[] {
     return [...this.touched.values()].map((t) => {
       const map = this.db[t.col] as unknown as Map<number, { version: number }>

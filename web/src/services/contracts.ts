@@ -11,6 +11,7 @@
  * capabilities reject 501.
  */
 import type { AutoCounts } from "@/domain/auto-counts"
+import type { PurgeEntryInput } from "@/domain/entry-purge"
 import type { GuestMix, GuestMixTotals } from "@/domain/guest-mix"
 import type { BusinessDate } from "@/lib/time"
 import type {
@@ -856,6 +857,12 @@ export interface GamApi {
    * Đã đặt trên đúng các bàn đang ngồi. Trả id/phiên bản/số khách của booking để Hoàn tác check-in lại.
    */
   undoCheckIn(visitId: number, version: number): Promise<UndoCheckInResult>
+  /**
+   * 22/12/2026: xóa hẳn lượt nhập nhầm trong ngày, chưa gọi món; không hoàn tác được. Booking đã check-in thì xóa cả
+   * lượt khách, và ngược lại. Từ chối: 409 `ENTRY_HAS_SALES` hoặc `ENTRY_NOT_PURGEABLE`.
+   */
+  purgeBooking(input: PurgeEntryInput): Promise<MutationResult>
+  purgeVisit(input: PurgeEntryInput): Promise<MutationResult>
   markPaid(visitId: number, version: number): Promise<MutationResult>
   setTableStatus(
     tableId: number,
@@ -942,6 +949,7 @@ export const REST_ENDPOINTS = {
   swapReservationTables: "POST /bookings/swap-tables",
   swapSeatedTables: "POST /bookings/swap-seated",
   cancelReservation: "POST /bookings/:id/cancel",
+  purgeBooking: "POST /bookings/:id/purge",
   markNoShow: "POST /bookings/:id/no-show",
   startCall: "POST /bookings|waitlist|visits/:id/call",
   listCalls: "GET /bookings|waitlist|visits/:id/calls",
@@ -957,6 +965,7 @@ export const REST_ENDPOINTS = {
   tableGroupSplit: "POST /tables/groups/:id/split",
   floorStream: "GET /tables/stream (SSE)",
   endVisit: "POST /visits/:id/close",
+  purgeVisit: "POST /visits/:id/purge",
   waitlist: "GET /waitlist?date=YYYY-MM-DD",
   addWaitlist: "POST /waitlist",
   contact: "POST /waitlist/:id/contact-attempts",

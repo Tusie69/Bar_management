@@ -9,6 +9,8 @@
  * Nhật ký này là append-only: không có endpoint nào sửa hay xoá một dòng, và
  * mọi nơi ghi đều dùng INSERT. Đó là lý do tồn tại của nó — một bản ghi sửa
  * được thì không truy trách nhiệm được.
+ * Ngoại lệ duy nhất (yêu cầu 22/12/2026): xóa hẳn lượt nhập nhầm xóa luôn nhật ký của đúng lượt đó và thay bằng một
+ * dòng `ENTRY_PURGED` (`entry-purge.repository.ts`).
  */
 
 /** Nhóm lọc, đúng hàng nút trong prototype màn 03. */
@@ -44,6 +46,8 @@ export interface AuditActionInfo {
  */
 export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   RESERVATION_CANCELLED: { type: 'booking_cancel', label: 'Hủy booking' },
+  // 22/12/2026: xóa hẳn lượt nhập nhầm, không phải hủy booking nên không vào nhóm lọc "Hủy booking".
+  ENTRY_PURGED: { type: null, label: 'Xóa hẳn lượt nhập nhầm' },
   WAITLIST_CANCELLED: { type: 'booking_cancel', label: 'Hủy mục chờ' },
 
   VISIT_TABLES_MOVED: { type: 'table_move', label: 'Đổi bàn' },

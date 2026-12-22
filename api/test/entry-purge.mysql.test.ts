@@ -1,0 +1,489 @@
+/**
+ * Yêu cầu 22/12/2026 — xóa hẳn lượt nhập nhầm: khách vào xem rồi về, chưa gọi món. Mọi dòng của lượt đó biến mất,
+ * báo cáo và text như chưa từng nhập, nhật ký chỉ còn một dòng không có tên và số điện thoại.
+ */
+import { randomUUID } from 'node:crypto'
+
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+import request from 'supertest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../src/time/application-clock.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/time/application-clock.js')>(),
+  applicationNow: () => new Date('2030-10-24T19:00:00+07:00'),
+}))
+
+import { env } from '../src/config/env.js'
+import { databasePool } from '../src/database/pool.js'
+import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
+import { businessReport } from '../src/modules/reports/report.repository.js'
+import { purgeBooking as purgeBookingRow, purgeVisit as purgeVisitRow } from '../src/modules/visits/entry-purge.repository.js'
+import {
+  actor, businessDate, clearFixture, initializeFixture, login, otherVenueId, resetFixture, seedFixtureAccount, signInAtPortal,
+  tableId,
+} from './support/integration-fixture.js'
+import { insertMenuCategory, insertMenuItem, insertMenuPrice, insertMenuVariant } from './support/menu-fixture.js'
+
+const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
+  ? describe
+  : describe.skip
+
+const secondTableId = 9821
+const guestName = 'Zuxnhapnham'
+const phoneNumber = '0987654321'
+const guest = { guestName, phoneNumber, partySize: 2 }
+const anonymous = { guestName: undefined, phoneNumber: undefined }
+const bookingBody = {
+  ...guest, expectedAt: `${businessDate}T21:00:00+07:00`, businessDate, sourceCode: 'HOTLINE', note: 'Zuxghichu',
+}
+
+type Row = RowDataPacket & Record<string, unknown>
+type Client = (path: string, body: object, key?: string) => request.Test
+let reception: Client
+let waiter: Client
+
+async function rows(sql: string, values: (string | number)[] = []): Promise<Row[]> {
+  const [result] = await databasePool.execute<Row[]>(sql, values)
+  return result
+}
+
+/** Gửi như trình duyệt: qua route, đủ CSRF và khoá chống lặp. */
+function clientOf(session: Awaited<ReturnType<typeof login>>): Client {
+  return (path, body, key = randomUUID()) => session.agent.post(`/api/v1${path}`)
+    .set('Origin', env.webOrigin).set('X-CSRF-Token', session.csrfToken).set('Idempotency-Key', key).send(body)
+}
+
+/** Số dòng của mọi bảng nghiệp vụ. Nhật ký, khoá chống lặp và phiên đăng nhập kiểm riêng. */
+async function tableCounts(): Promise<Record<string, number>> {
+  const tables = await rows(`SELECT table_name AS name FROM information_schema.tables
+    WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'
+      AND table_name NOT IN ('operation_log', 'idempotency_keys', 'auth_sessions') ORDER BY table_name`)
+  const counts: Record<string, number> = {}
+  for (const { name } of tables) {
+    counts[String(name)] = Number((await rows(`SELECT COUNT(*) AS total FROM \`${String(name)}\``))[0]!.total)
+  }
+  return counts
+}
+
+/** Cột chữ hoặc JSON nào, ở bất kỳ bảng nào, còn chứa một trong các chuỗi này. */
+async function leaks(...needles: string[]): Promise<string[]> {
+  const columns = await rows(`SELECT table_name AS t, column_name AS c FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND data_type IN ('char', 'varchar', 'text', 'mediumtext', 'longtext', 'json')`)
+  const byTable = new Map<string, string[]>()
+  for (const { t, c } of columns) byTable.set(String(t), [...byTable.get(String(t)) ?? [], String(c)])
+  const found: string[] = []
+  for (const [table, names] of byTable) {
+    const stored = JSON.stringify(await rows(`SELECT ${names.map((name) => `\`${name}\``).join(', ')} FROM \`${table}\``)).toLowerCase()
+    if (needles.some((needle) => stored.includes(needle.toLowerCase()))) found.push(table)
+  }
+  return found
+}
+
+/** Những gì người quản lý đọc: báo cáo và text booking trong ngày. */
+async function readings(): Promise<unknown> {
+  return JSON.parse(JSON.stringify({
+    report: await businessReport(actor, { from: businessDate, to: businessDate }),
+    text: formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate)),
+  }))
+}
+
+async function versionOf(table: 'reservations' | 'visits' | 'waitlist_entries', id: number): Promise<number> {
+  return Number((await rows(`SELECT version FROM ${table} WHERE id = ?`, [id]))[0]!.version)
+}
+
+function bodyOf<T>(response: request.Response, status: number): T {
+  expect(response.status, JSON.stringify(response.body)).toBe(status)
+  return response.body as T
+}
+
+async function walkIn(body: object = {}, key?: string): Promise<number> {
+  return bodyOf<{ visitId: number }>(
+    await reception('/bookings/walk-ins', { ...guest, businessDate, tableIds: [tableId], ...body }, key), 201,
+  ).visitId
+}
+
+interface Booking { id: number; version: number }
+
+async function book(body: object = {}, key?: string): Promise<Booking> {
+  return bodyOf<{ booking: Booking }>(
+    await reception('/bookings/direct', { ...bookingBody, tableIds: [tableId], ...body }, key), 201,
+  ).booking
+}
+
+async function checkIn(bookingId: number): Promise<number> {
+  bodyOf(await reception(`/bookings/${bookingId}/check-in`, { version: await versionOf('reservations', bookingId) }), 200)
+  return Number((await rows('SELECT visit_id FROM reservations WHERE id = ?', [bookingId]))[0]!.visit_id)
+}
+
+const purgeVisit = async (id: number) => reception(`/visits/${id}/purge`, { version: await versionOf('visits', id) })
+const purgeBooking = async (id: number) => reception(`/bookings/${id}/purge`, { version: await versionOf('reservations', id) })
+const errorCode = (response: request.Response) => (response.body as { error?: { code?: string } }).error?.code
+const entryLog = () => rows(`SELECT id, action, entity_type, entity_id, changes, is_undoable, change_seq FROM operation_log
+  WHERE entity_type IN ('visit', 'reservation', 'waitlist_entry') ORDER BY id`)
+
+async function insertOrder(visitId: number): Promise<void> {
+  await databasePool.execute(
+    `INSERT INTO sales_orders (organization_id, venue_id, visit_id, visit_sequence, business_date,
+       ordered_by_user_id, ordered_by_membership_id, line_count, item_count, total_amount_vnd)
+     VALUES (?, ?, ?, 1, ?, ?, ?, 1, 1, 50000)`,
+    [actor.organizationId, actor.venueId, visitId, businessDate, actor.userId, actor.membershipId])
+}
+
+mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
+  beforeAll(initializeFixture)
+  beforeEach(async () => {
+    await resetFixture()
+    await databasePool.execute(
+      `INSERT INTO dining_tables
+        (id, organization_id, venue_id, zone_id, code, display_name, kind, capacity, pos_x, pos_y)
+       VALUES (?, ?, ?, ?, 'A2', 'A2', 'TABLE', 4, 80, 10)`,
+      [secondTableId, actor.organizationId, actor.venueId, tableId],
+    )
+    await databasePool.execute(
+      "INSERT INTO booking_sources (organization_id, code, name) VALUES (?, 'OTHER', 'Khác'), (?, 'STAFF', 'Nhân viên')",
+      [actor.organizationId, actor.organizationId],
+    )
+    await seedFixtureAccount(9831, 'purge_waiter', 'WAITER')
+    reception = clientOf(await login())
+    waiter = clientOf(await signInAtPortal('purge_waiter', 'waiter'))
+  })
+  afterAll(async () => { await clearFixture(); await databasePool.end() })
+
+  it('walk-in: không còn dòng nào, báo cáo và text như chưa nhập, nhật ký một dòng không tên', async () => {
+    const before = { counts: await tableCounts(), readings: await readings() }
+    const key = randomUUID()
+    const visitId = await walkIn({}, key)
+    bodyOf(await reception(`/visits/${visitId}/call`, {}), 201)
+    expect(await tableCounts()).not.toEqual(before.counts)
+    expect(await leaks(guestName)).not.toEqual([])
+    const sequence = Number((await rows('SELECT change_seq FROM venues WHERE id = ?', [actor.venueId]))[0]!.change_seq)
+
+    expect(bodyOf(await purgeVisit(visitId), 200)).toEqual({ purged: true })
+
+    expect(await tableCounts()).toEqual(before.counts)
+    expect(await readings()).toEqual(before.readings)
+    expect(await leaks(guestName, phoneNumber)).toEqual([])
+    const log = await entryLog()
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatchObject({ action: 'ENTRY_PURGED', entity_type: 'visit', is_undoable: 0 })
+    expect(log[0]!.changes).toEqual([{ type: 'entry_purged', kind: 'VISIT', tableCodes: ['A1'] }])
+    expect(Number(log[0]!.entity_id)).toBe(visitId)
+    // Máy khác nhận thay đổi sơ đồ qua `change_seq`.
+    expect(Number(log[0]!.change_seq)).toBe(sequence + 1)
+    expect(Number((await rows('SELECT change_seq FROM venues WHERE id = ?', [actor.venueId]))[0]!.change_seq)).toBe(sequence + 1)
+
+    // Máy Lễ tân gửi lại đúng yêu cầu cũ: không tạo lượt mới, không trả lại dữ liệu cũ.
+    const replay = await reception('/bookings/walk-ins', { ...guest, businessDate, tableIds: [tableId] }, key)
+    expect([replay.status, errorCode(replay)]).toEqual([410, 'ENTRY_PURGED'])
+    expect(await tableCounts()).toEqual(before.counts)
+  })
+
+  it('booking ghép bàn, có tag phụ, bàn chờ và cuộc gọi: sạch hết, cụm tạm được tách, Bàn Huỷ không tăng', async () => {
+    const [referrer] = await databasePool.execute<ResultSetHeader>(
+      `INSERT INTO booking_referrers (organization_id, venue_id, kind, display_name, sort_order)
+       VALUES (?, ?, 'STAFF', 'Nhan su', 1)`, [actor.organizationId, actor.venueId])
+    const before = { counts: await tableCounts(), readings: await readings() }
+    const key = randomUUID()
+    const body = { ...bookingBody, sourceCode: 'STAFF', referrerIds: [referrer.insertId] }
+    const { booking } = bodyOf<{ booking: Booking }>(await reception('/bookings', body, key), 201)
+    const { entry } = bodyOf<{ entry: Booking }>(await reception('/waitlist', {
+      kind: 'ADVANCE_RESERVATION', reservationId: booking.id, businessDate, contactChannel: 'IN_PERSON',
+    }), 201)
+    bodyOf(await reception(`/waitlist/${entry.id}/seat`, { version: entry.version, tableIds: [tableId, secondTableId] }), 200)
+    bodyOf(await reception(`/bookings/${booking.id}/call`, {}), 201)
+    await databasePool.execute(
+      `INSERT INTO operation_log (organization_id, venue_id, actor_kind, actor_user_id, action, entity_type, entity_id, changes, is_undoable)
+       VALUES (?, ?, 'USER', ?, 'CUSTOMER_PHONE_REVEAL', 'reservation', ?, '[]', 0)`,
+      [actor.organizationId, actor.venueId, actor.userId, booking.id])
+
+    expect(bodyOf(await purgeBooking(booking.id), 200)).toEqual({ purged: true })
+
+    // Cụm bàn tạm chỉ được tách như khi hủy booking: dòng cụm không mang thông tin khách.
+    const after = await tableCounts()
+    expect({ ...after, table_groups: 0 }).toEqual({ ...before.counts, table_groups: 0 })
+    expect(await rows('SELECT id FROM table_groups WHERE dissolved_at IS NULL')).toEqual([])
+    expect(await readings()).toEqual(before.readings)
+    expect(await leaks(guestName, phoneNumber, 'Zuxghichu')).toEqual([])
+    const log = await entryLog()
+    expect(log.map((entry) => String(entry.action))).toEqual(['CUSTOMER_PHONE_REVEAL', 'ENTRY_PURGED'])
+    expect(log[1]!.changes).toEqual([{ type: 'entry_purged', kind: 'BOOKING', tableCodes: ['A1', 'A2'] }])
+    const replay = await reception('/bookings', body, key)
+    expect([replay.status, errorCode(replay)]).toEqual([410, 'ENTRY_PURGED'])
+  })
+
+  it('booking đã check-in, từng hủy check-in: xóa cả booking và mọi lượt khách của nó', async () => {
+    const before = { counts: await tableCounts(), readings: await readings() }
+    const booking = await book()
+    const first = await checkIn(booking.id)
+    // Giờ check-in máy chủ ghi theo đồng hồ thật; ghim về giờ của test để mốc 15 phút kiểm được.
+    await databasePool.execute('UPDATE reservations SET checked_in_at = ? WHERE id = ?', ['2030-10-24 12:00:00', booking.id])
+    bodyOf(await reception(`/visits/${first}/undo-check-in`, { version: await versionOf('visits', first) }), 200)
+    const second = await checkIn(booking.id)
+    expect(second).not.toBe(first)
+
+    expect(bodyOf(await purgeVisit(second), 200)).toEqual({ purged: true })
+    expect(await tableCounts()).toEqual(before.counts)
+    expect(await readings()).toEqual(before.readings)
+    expect(await leaks(guestName, phoneNumber)).toEqual([])
+    const log = await entryLog()
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatchObject({ action: 'ENTRY_PURGED', entity_type: 'reservation' })
+    expect(log[0]!.changes).toEqual([{ type: 'entry_purged', kind: 'BOOKING', tableCodes: ['A1'] }])
+  })
+
+  it('xóa từ chi tiết booking khi khách đã ngồi cũng xóa cả lượt khách', async () => {
+    const before = await tableCounts()
+    const booking = await book()
+    await checkIn(booking.id)
+    expect(bodyOf(await purgeBooking(booking.id), 200)).toEqual({ purged: true })
+    expect(await tableCounts()).toEqual(before)
+  })
+
+  it.each([true, false])('bàn chờ vào bàn (đã đến: %s) rồi về: sạch cả dòng chờ', async (arrived) => {
+    const before = await tableCounts()
+    const { entry } = bodyOf<{ entry: { id: number; version: number } }>(
+      await reception('/waitlist', { ...guest, businessDate, contactChannel: 'IN_PERSON' }), 201)
+    bodyOf(await reception(`/waitlist/${entry.id}/contact-attempts`,
+      { version: entry.version, channel: 'IN_PERSON', outcome: 'NO_ANSWER' }), 200)
+    const seated = bodyOf<{ entry: { visitId: number }; reservationId: number }>(
+      await reception(`/waitlist/${entry.id}/seat`,
+        { version: await versionOf('waitlist_entries', entry.id), tableIds: [tableId], arrived }), 200)
+    bodyOf(arrived ? await purgeVisit(seated.entry.visitId) : await purgeBooking(seated.reservationId), 200)
+    expect(await tableCounts()).toEqual(before)
+    expect(await leaks(guestName, phoneNumber)).toEqual([])
+  })
+
+  describe('hồ sơ khách', () => {
+    const profiles = async () => JSON.stringify(await rows('SELECT * FROM customers ORDER BY id'))
+
+    it('khách quen: giữ nguyên hồ sơ và lượt cũ', async () => {
+      const old = await walkIn()
+      bodyOf(await reception(`/visits/${old}/close`, { mode: 'MANUAL', reason: 'GUEST_LEFT', version: 1 }), 200)
+      const before = { profiles: await profiles(), counts: await tableCounts(), readings: await readings() }
+      bodyOf(await purgeVisit(await walkIn({ guestName: 'Ten Khac' })), 200)
+      expect({ profiles: await profiles(), counts: await tableCounts(), readings: await readings() }).toEqual(before)
+      expect(await rows('SELECT id FROM table_turns WHERE visit_id = ?', [old])).toHaveLength(1)
+    })
+
+    it.each([
+      ['có sẵn từ trước, chưa từng ghé', 'UPDATE customers SET created_at = created_at - INTERVAL 1 HOUR'],
+      ['đã sửa', 'UPDATE customers SET version = 2'],
+      ['cổ đông', 'UPDATE customers SET is_shareholder = 1'],
+      ['người khác tạo', 'UPDATE customers SET created_by_user_id = 9802'],
+    ])('hồ sơ %s: vẫn giữ', async (_label, change) => {
+      const visitId = await walkIn()
+      await databasePool.execute(change)
+      const before = await profiles()
+      bodyOf(await purgeVisit(visitId), 200)
+      expect(await profiles()).toBe(before)
+    })
+
+    it('hồ sơ còn lượt ghé ở quán khác của tổ chức: vẫn giữ', async () => {
+      const visitId = await walkIn()
+      await databasePool.execute(
+        `INSERT INTO visits (organization_id, venue_id, origin, customer_id, guest_count, started_at, business_date, created_by_user_id)
+         SELECT organization_id, ?, 'WALK_IN', customer_id, 2, started_at, business_date, created_by_user_id FROM visits WHERE id = ?`,
+        [otherVenueId, visitId])
+      const before = await profiles()
+      bodyOf(await purgeVisit(visitId), 200)
+      expect(await profiles()).toBe(before)
+    })
+
+    it('gán khách vào lượt không tên: khoá chống lặp không giữ tên', async () => {
+      const visitId = await walkIn(anonymous)
+      const owner = clientOf(await login('integration_owner'))
+      bodyOf(await owner(`/visits/${visitId}/customer-assignment`, { version: 1, phone: phoneNumber, displayName: guestName }), 200)
+      bodyOf(await purgeVisit(visitId), 200)
+      expect(await leaks(guestName)).toEqual(['customers'])
+    })
+  })
+
+  describe('từ chối, không mất gì', () => {
+    async function expectRefused(send: () => Promise<request.Response>, status: number, code: string, message = /./) {
+      const before = { counts: await tableCounts(), log: await entryLog() }
+      const response = await send()
+      expect([response.status, errorCode(response)]).toEqual([status, code])
+      expect((response.body as { error: { message: string } }).error.message).toMatch(message)
+      expect({ counts: await tableCounts(), log: await entryLog() }).toEqual(before)
+    }
+
+    it('đã có đơn, kể cả khách từ booking → 409 ENTRY_HAS_SALES', async () => {
+      const visitId = await walkIn()
+      await insertOrder(visitId)
+      await expectRefused(() => purgeVisit(visitId), 409, 'ENTRY_HAS_SALES', /Trả bàn/)
+      const booking = await book({ tableIds: [secondTableId] })
+      await insertOrder(await checkIn(booking.id))
+      await expectRefused(() => purgeBooking(booking.id), 409, 'ENTRY_HAS_SALES', /Trả bàn/)
+    })
+
+    it('đã đánh dấu thu tiền → 409 ENTRY_HAS_SALES', async () => {
+      const visitId = await walkIn()
+      await databasePool.execute(
+        'UPDATE visits SET paid_marked_at = UTC_TIMESTAMP(3), paid_marked_by_user_id = ? WHERE id = ?', [actor.userId, visitId])
+      await expectRefused(() => purgeVisit(visitId), 409, 'ENTRY_HAS_SALES', /Trả bàn/)
+    })
+
+    it('có lượt khác gộp vào → 409 ENTRY_NOT_PURGEABLE', async () => {
+      const visitId = await walkIn()
+      const merged = await walkIn({ ...anonymous, tableIds: [secondTableId] })
+      await databasePool.execute(
+        `UPDATE visits SET merged_into_visit_id = ?, end_reason = 'MERGED', ended_at = started_at, ended_by_user_id = ? WHERE id = ?`,
+        [visitId, actor.userId, merged])
+      await expectRefused(() => purgeVisit(visitId), 409, 'ENTRY_NOT_PURGEABLE', /Trả bàn/)
+    })
+
+    it('phiên bản cũ → 409 VERSION_CONFLICT', async () => {
+      const visitId = await walkIn()
+      await expectRefused(async () => reception(`/visits/${visitId}/purge`, { version: 99 }), 409, 'VERSION_CONFLICT')
+      const booking = await book({ tableIds: [secondTableId] })
+      await expectRefused(async () => reception(`/bookings/${booking.id}/purge`, { version: 99 }), 409, 'VERSION_CONFLICT')
+    })
+
+    it('đã trả bàn, đã hủy hoặc không phải ngày đang chạy → 409 ENTRY_NOT_PURGEABLE', async () => {
+      const visitId = await walkIn()
+      bodyOf(await reception(`/visits/${visitId}/close`, { mode: 'MANUAL', reason: 'GUEST_LEFT', version: 1 }), 200)
+      await expectRefused(() => purgeVisit(visitId), 409, 'ENTRY_NOT_PURGEABLE')
+      const booking = await book({ tableIds: [secondTableId] })
+      await databasePool.execute("UPDATE reservations SET business_date = '2030-10-23' WHERE id = ?", [booking.id])
+      await expectRefused(() => purgeBooking(booking.id), 409, 'ENTRY_NOT_PURGEABLE', /ngày đang chạy.*Hủy booking/)
+      await databasePool.execute('UPDATE reservations SET business_date = ? WHERE id = ?', [businessDate, booking.id])
+      bodyOf(await reception(`/bookings/${booking.id}/cancel`, { version: booking.version }), 200)
+      await expectRefused(() => purgeBooking(booking.id), 409, 'ENTRY_NOT_PURGEABLE')
+    })
+
+    it('quán khác → 404; Phục vụ và thiếu CSRF → 403', async () => {
+      const visitId = await walkIn()
+      const booking = await book({ tableIds: [secondTableId] })
+      const other = { ...actor, venueId: otherVenueId }
+      await expect(purgeVisitRow(other, { id: visitId, version: 1 })).rejects.toMatchObject({ status: 404, code: 'VISIT_NOT_FOUND' })
+      await expect(purgeBookingRow(other, { id: booking.id, version: booking.version }))
+        .rejects.toMatchObject({ status: 404, code: 'BOOKING_NOT_FOUND' })
+      await expectRefused(async () => waiter(`/visits/${visitId}/purge`, { version: 1 }), 403, 'PERMISSION_DENIED')
+      await expectRefused(async () => waiter(`/bookings/${booking.id}/purge`, { version: booking.version }), 403, 'PERMISSION_DENIED')
+      const session = await login()
+      expect((await session.agent.post(`/api/v1/visits/${visitId}/purge`).set('Origin', env.webOrigin).send({ version: 1 })).status)
+        .toBe(403)
+      expect(await versionOf('visits', visitId)).toBe(1)
+    })
+  })
+
+  it('từng đổi chỗ với booking khác: booking kia và nhật ký của nó giữ nguyên, Hoàn tác không chạy được', async () => {
+    const mine = await book()
+    const partner = await book({ guestName: 'Khach Kia', phoneNumber: undefined, tableIds: [secondTableId] })
+    bodyOf(await reception('/bookings/swap-tables', {
+      first: { id: mine.id, version: mine.version }, second: { id: partner.id, version: partner.version },
+    }), 200)
+    const partnerState = async () => ({
+      log: (await entryLog()).filter((entry) => entry.action !== 'ENTRY_PURGED' && Number(entry.entity_id) === partner.id),
+      row: await rows('SELECT * FROM reservations WHERE id = ?', [partner.id]),
+      holds: await rows('SELECT * FROM table_holds WHERE reservation_id = ?', [partner.id]),
+    })
+    const before = await partnerState()
+    expect(before.log).toHaveLength(2)
+    const swapIds = (await rows("SELECT id FROM operation_log WHERE action LIKE '%SWAPPED%'")).map((row) => Number(row.id))
+    expect(swapIds).toHaveLength(2)
+
+    bodyOf(await purgeBooking(mine.id), 200)
+    expect(await partnerState()).toEqual(before)
+    expect(await leaks(guestName, phoneNumber)).toEqual([])
+    for (const operationId of swapIds) {
+      const undo = await reception('/operations/undo', { operationId })
+      expect(undo.status, JSON.stringify(undo.body)).toBeGreaterThanOrEqual(400)
+      expect(undo.status).toBeLessThan(500)
+    }
+    expect(await partnerState()).toEqual(before)
+  })
+
+  it('đã chuyển bàn rồi hoàn tác: các dòng nhật ký trỏ nhau vẫn xóa được, bấm Hoàn tác lần nữa không lỗi', async () => {
+    const before = await tableCounts()
+    const visitId = await walkIn()
+    bodyOf(await reception(`/visits/${visitId}/move`, { version: 1, tableIds: [secondTableId] }), 200)
+    const operationId = Number((await entryLog()).at(-1)!.id)
+    bodyOf(await reception('/operations/undo', { operationId }), 200)
+    expect(await rows('SELECT id FROM operation_log WHERE compensates_operation_id IS NOT NULL')).toHaveLength(1)
+    bodyOf(await purgeVisit(visitId), 200)
+    expect(await tableCounts()).toEqual(before)
+    expect((await entryLog()).map((entry) => String(entry.action))).toEqual(['ENTRY_PURGED'])
+    const again = await reception('/operations/undo', { operationId })
+    expect(again.status).toBeGreaterThanOrEqual(400)
+    expect(again.status).toBeLessThan(500)
+  })
+
+  it('Phục vụ gửi đơn đúng lúc Lễ tân xóa: một bên thắng, không 500, không mất món', async () => {
+    const item = await insertMenuItem({
+      venueId: actor.venueId, categoryId: await insertMenuCategory(actor.venueId, 'WHISKY'), code: 'MACALLAN',
+      name: 'MACALLAN', verifiedByUserId: actor.userId,
+    })
+    const variantId = await insertMenuVariant({ venueId: actor.venueId, itemId: item, code: 'GLASS', unit: 'GLASS' })
+    const priceId = await insertMenuPrice(actor.venueId, variantId, 380_000)
+    const sendOrder = (visitId: number) => {
+      const idempotencyKey = randomUUID()
+      return waiter('/waiter/orders',
+        { visitId, idempotencyKey, lines: [{ variantId, priceId, priceVersion: 1, quantity: 1 }] }, idempotencyKey)
+    }
+    const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms) })
+    const tally = { purge: 0, order: 0 }
+    for (let round = 0; round < 12; round += 1) {
+      const visitId = await walkIn({ phoneNumber: undefined })
+      const purge = async () => reception(`/visits/${visitId}/purge`, { version: 1 })
+      const order = async () => sendOrder(visitId)
+      // Giữ khoá lượt khách để cả hai cùng xếp hàng chờ rồi thả: chẵn thì xóa xếp trước, lẻ thì đơn xếp trước.
+      const gate = await databasePool.getConnection()
+      await gate.beginTransaction()
+      await gate.execute('SELECT id FROM visits WHERE id = ? FOR UPDATE', [visitId])
+      const early = round % 2 ? order() : purge()
+      await pause(round < 8 ? 120 : 5)
+      const late = round % 2 ? purge() : order()
+      await pause(120)
+      await gate.commit()
+      gate.release()
+      const [purged, ordered] = round % 2 ? [await late, await early] : [await early, await late]
+      const left = [
+        (await rows('SELECT id FROM visits WHERE id = ?', [visitId])).length,
+        (await rows('SELECT id FROM sales_orders WHERE visit_id = ?', [visitId])).length,
+      ]
+      if (purged.status === 200) {
+        expect([ordered.status, errorCode(ordered), ...left]).toEqual([404, 'VISIT_NOT_FOUND', 0, 0])
+        tally.purge += 1
+      } else {
+        expect([purged.status, errorCode(purged), ordered.status, ...left]).toEqual([409, 'ENTRY_HAS_SALES', 201, 1, 1])
+        tally.order += 1
+        bodyOf(await reception(`/visits/${visitId}/move`,
+          { version: await versionOf('visits', visitId), tableIds: [secondTableId] }), 200)
+        await databasePool.execute(
+          `UPDATE table_allocations SET released_at = GREATEST(starts_at, UTC_TIMESTAMP(3)), released_by_user_id = ?,
+             release_reason = 'GUEST_LEFT' WHERE visit_id = ? AND released_at IS NULL`, [actor.userId, visitId])
+      }
+    }
+    // Cả hai chiều đều phải xảy ra, nếu không test này không chứng minh được gì.
+    expect(tally.purge).toBeGreaterThan(0)
+    expect(tally.order).toBeGreaterThan(0)
+  }, 60_000)
+
+  /** Thêm khoá ngoại mới trỏ vào lượt khách mà quên `entry-purge.repository.ts` thì test này đỏ. */
+  it('biết mọi khoá ngoại trỏ tới booking, lượt khách, bàn chờ, chỗ giữ và khách', async () => {
+    const keys = await rows(`SELECT CONCAT(table_name, '.', column_name) AS child, referenced_table_name AS parent
+      FROM information_schema.key_column_usage
+      WHERE table_schema = DATABASE()
+        AND referenced_table_name IN ('reservations', 'visits', 'waitlist_entries', 'table_holds', 'customers')
+        AND column_name NOT IN ('organization_id', 'venue_id')`)
+    const children = (parent: string) => [...new Set(keys.filter((key) => key.parent === parent).map((key) => String(key.child)))].sort()
+    expect({
+      reservations: children('reservations'), visits: children('visits'), waitlist: children('waitlist_entries'),
+      holds: children('table_holds'), customers: children('customers'),
+    }).toEqual({
+      reservations: ['booking_call_logs.reservation_id', 'reservation_referrers.reservation_id', 'table_holds.reservation_id',
+        'table_turns.reservation_id', 'waitlist_entries.reservation_id'],
+      visits: ['bills.visit_id', 'booking_call_logs.visit_id', 'preparation_ready_events.visit_id',
+        'preparation_ready_notifications.visit_id', 'preparation_tickets.visit_id', 'reservations.visit_id',
+        'sales_order_cancellations.visit_id', 'sales_orders.visit_id', 'staff_notifications.visit_id',
+        'table_allocations.visit_id', 'table_holds.converted_visit_id', 'table_turns.visit_id',
+        'visits.merged_into_visit_id', 'waitlist_entries.visit_id'],
+      waitlist: ['booking_call_logs.waitlist_entry_id', 'table_holds.waitlist_entry_id',
+        'waitlist_contact_attempts.entry_id', 'waitlist_table_preferences.entry_id'],
+      holds: ['table_allocations.hold_id'],
+      customers: ['customer_duplicate_dismissals.source_customer_id', 'customer_duplicate_dismissals.target_customer_id',
+        'customers.merged_into_customer_id', 'reservations.customer_id', 'visits.customer_id', 'waitlist_entries.customer_id'],
+    })
+  })
+})

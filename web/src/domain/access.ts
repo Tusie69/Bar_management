@@ -42,6 +42,8 @@ export type Permission =
   // 20/12/2026 (migration 0068): thêm/sửa danh sách cổ đông và nhân viên làm tag phụ của nguồn đặt.
   | "booking.referrer.manage"
   | "booking.shareholder.manage"
+  // 22/12/2026 (migration 0074): xóa hẳn booking hoặc lượt khách nhập nhầm, không khôi phục được.
+  | "booking.purge"
   // 21/12/2026 (migration 0071): bật/tắt tự đếm từng số của cửa sổ Đếm khách.
   | "guest_count.auto.configure"
   | "booking.phone.call"
@@ -122,6 +124,7 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "booking.referrer.manage": [...M, R],
   // 22/12/2026 (migration 0072): danh sách cổ đông chỉ Chủ quán và Admin sửa; Lễ tân chỉ chọn tên.
   "booking.shareholder.manage": [...M],
+  "booking.purge": [...M, R],
   "guest_count.auto.configure": [...M, R],
   "booking.phone.call": [...M, R],
   "booking.phone.reveal": [...M, R],
@@ -182,6 +185,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "customer.profile.update": "Sửa hồ sơ khách (tên, SĐT, cổ đông)",
   "booking.referrer.manage": "Sửa danh sách nhân viên (tag phụ nguồn đặt)",
   "booking.shareholder.manage": "Sửa danh sách cổ đông (tag phụ nguồn đặt)",
+  "booking.purge": "Xóa hẳn lượt nhập nhầm",
   "guest_count.auto.configure": "Bật, tắt tự đếm khách và bàn",
   "booking.phone.call": "Gọi khách qua trình gọi điện",
   "booking.phone.reveal": "Xem SĐT đầy đủ của booking",
@@ -217,6 +221,7 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "reservation.create",
       "reservation.update",
       "reservation.cancel",
+      "booking.purge",
       "reservation.mark_no_show",
       "table.assign",
       "table.assign_override",

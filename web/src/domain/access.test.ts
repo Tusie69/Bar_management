@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { roleCan } from "./access"
+import { PERMISSION_GROUPS, roleCan } from "./access"
 
 describe("BA-023 calling permission matrix", () => {
   it("lets receptionists call and, from 13/12/2026 (migration 0061), reveal phones", () => {
@@ -37,5 +37,11 @@ describe("HU-44 v1.1 D1 Bartender payment/order permissions", () => {
     expect(roleCan("CASHIER", "payment.collect")).toBe(true)
     expect(roleCan("RECEPTIONIST", "order.read")).toBe(false)
     expect(roleCan("KITCHEN", "order.read")).toBe(false)
+  })
+
+  it("xóa hẳn lượt nhập nhầm: Chủ quán, Admin và Lễ tân (migration 0074)", () => {
+    for (const role of ["OWNER", "ADMIN", "RECEPTIONIST"] as const) expect(roleCan(role, "booking.purge")).toBe(true)
+    for (const role of ["WAITER", "CASHIER", "CUSTOMER_CARE"] as const) expect(roleCan(role, "booking.purge")).toBe(false)
+    expect(PERMISSION_GROUPS.some((group) => group.items.includes("booking.purge"))).toBe(true)
   })
 })

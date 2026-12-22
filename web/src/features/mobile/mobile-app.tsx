@@ -334,6 +334,14 @@ export default function MobileApp() {
       setStatusFor(null)
       setCancelReq(req)
     },
+    closeEntry: () => {
+      setStatusFor(null)
+      setDetail(null)
+      setBookingEdit(null)
+      setPickReturnEdit(null)
+      setEntryDetail(null)
+      setTableSel(null)
+    },
     startPick: (p) => {
       setPickReturnEdit(bookingEdit ? { id: bookingEdit.id, bd: p.targetDate ?? bookingEdit.bd } : null)
       setDetail(null)

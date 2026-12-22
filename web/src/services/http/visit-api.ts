@@ -1,3 +1,4 @@
+import type { PurgeEntryInput } from "@/domain/entry-purge"
 import type { GuestMix } from "@/domain/guest-mix"
 import type { HttpClient } from "./http-client"
 
@@ -55,6 +56,11 @@ export class HttpVisitApi {
     const body = await this.client.post<{ booking: UndoneCheckIn }>(`/visits/${id}/undo-check-in`, { version })
     const { id: bookingId, version: bookingVersion, partySize, guestMix } = body.booking
     return { id: bookingId, version: bookingVersion, partySize, guestMix: guestMix ?? null }
+  }
+
+  /** 22/12/2026: xóa hẳn lượt khách nhập nhầm. */
+  async purge({ id, version }: PurgeEntryInput): Promise<void> {
+    await this.client.post<{ purged: true }>(`/visits/${id}/purge`, { version })
   }
 
   async move(

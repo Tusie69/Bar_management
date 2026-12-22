@@ -5,9 +5,11 @@
  * - Khách đang ngồi không qua hộp này: Trả bàn chạy ngay, có nút Hoàn tác (mở lại lượt khách).
  */
 import { ConfirmAction } from "@/components/dialogs"
+import { PurgeEntryButton } from "@/components/purge-entry"
 import { CANCEL_REASONS, type ReservationCloseReason } from "@/domain/enums"
 import type { ClaimView } from "@/domain/models"
 import { useAction } from "@/hooks/use-action"
+import type { BusinessDate } from "@/lib/time"
 import { api } from "@/services"
 
 export type DropCancelRequest = { kind: "cancelBooking"; claim: ClaimView } | null
@@ -16,10 +18,13 @@ export function DropCancelDialog({
   request,
   onClose,
   label,
+  businessDate,
 }: {
   request: DropCancelRequest
   onClose: () => void
   label: (tableId: number) => string
+  /** Ngày kinh doanh của sơ đồ đang mở. */
+  businessDate: BusinessDate | undefined
 }) {
   const { run } = useAction()
   const claim = request?.claim
@@ -35,6 +40,15 @@ export function DropCancelDialog({
         confirmLabel="Hủy booking"
         reasons={CANCEL_REASONS}
         requireNoteFor="OTHER"
+        secondary={
+          claim?.reservationId ? (
+            <PurgeEntryButton
+              target={{ kind: "booking", id: claim.reservationId, version: claim.version }}
+              businessDate={businessDate}
+              onPurged={onClose}
+            />
+          ) : null
+        }
         onConfirm={async (reason, note) => {
           if (!claim?.reservationId) return
           const r = await run(() =>

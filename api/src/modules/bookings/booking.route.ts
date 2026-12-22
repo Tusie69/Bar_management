@@ -44,6 +44,7 @@ import { resolveBookingMetadata, type GuestType } from './booking-metadata.js'
 import { parseHonorific, parseIconKeys, parseSocialPlatform } from './booking-flags.js'
 import { searchReception } from './reception-search.repository.js'
 import { parseReferrerIds } from '../referrers/referrer-model.js'
+import { purgeBooking } from '../visits/entry-purge.repository.js'
 import { parseGuestMix } from '../visits/guest-mix.js'
 
 export const bookingRouter: Router = Router()
@@ -475,6 +476,15 @@ bookingRouter.post('/:id/cancel', requireAuthentication, requireCsrfProtection, 
     'CANCELLED',
     reasonNote || undefined,
   ) })
+})
+
+// Yêu cầu 22/12/2026: xóa hẳn booking nhập nhầm, khác Hủy booking: không tính vào Bàn Huỷ hay báo cáo.
+bookingRouter.post('/:id/purge', requireAuthentication, requireCsrfProtection, requirePermission('booking.purge'), idempotent('booking.purge'), async (request, response) => {
+  const body = objectBody(request.body)
+  response.json(await purgeBooking(requireAuthenticatedActor(request), {
+    id: positiveInteger(request.params.id, 'INVALID_BOOKING_ID', 'Mã booking không hợp lệ.'),
+    version: positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản booking không hợp lệ.'),
+  }, applicationNow(), idempotencyTransaction(response)))
 })
 
 bookingRouter.post('/:id/no-show', requireAuthentication, requireCsrfProtection, requirePermission('reservation.mark_no_show'), async (request, response) => {

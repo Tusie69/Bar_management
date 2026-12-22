@@ -26,6 +26,7 @@ import {
 import { GuestMixField, GuestMixLine } from "@/components/guest-mix-input"
 import { GuardedButton, SectionTitle, TableCodes } from "@/components/common"
 import { ConfirmAction } from "@/components/dialogs"
+import { PurgeEntryButton } from "@/components/purge-entry"
 import { RevealPhone } from "@/components/reveal-phone"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -486,6 +487,13 @@ function Detail({ r }: { r: ReservationView }) {
         confirmLabel="Hủy booking"
         reasons={CANCEL_REASONS}
         requireNoteFor="OTHER"
+        secondary={
+          <PurgeEntryButton
+            target={{ kind: "booking", id: r.id, version: r.version }}
+            businessDate={r.businessDate}
+            onPurged={() => ui.openReservation(null)}
+          />
+        }
         onConfirm={async (reason, note) => {
           if (!held.bookingPolicy(r).canBookingStatus || !held.can("reservation.cancel")) return
           await run(async () => {

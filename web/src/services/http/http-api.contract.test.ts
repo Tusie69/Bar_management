@@ -1043,6 +1043,18 @@ describe("undo check-in HTTP contract", () => {
   })
 })
 
+describe("xóa hẳn lượt nhập nhầm HTTP contract", () => {
+  it("gửi đúng phiên bản của booking hoặc lượt khách, không có Hoàn tác", async () => {
+    const done = { summary: "Đã xóa hẳn lượt nhập nhầm.", undoable: false }
+    expect(await api.purgeBooking({ id: 11, version: 4 })).toMatchObject(done)
+    expect(await api.purgeVisit({ id: 31, version: 5 })).toMatchObject(done)
+    expect(writes()).toEqual([
+      { method: "POST", path: "/bookings/11/purge", body: { version: 4 } },
+      { method: "POST", path: "/visits/31/purge", body: { version: 5 } },
+    ])
+  })
+})
+
 describe("customer directory", () => {
   it("searches customers over the masked endpoint", async () => {
     const list = await api.searchCustomers("  An  ")

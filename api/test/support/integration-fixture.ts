@@ -193,6 +193,14 @@ export async function loginAtPortal(
   return request(app).post('/api/v1/auth/login').set('Origin', env.webOrigin).send({ username, password, portal })
 }
 
+/** Phiên đăng nhập có cookie ở một cổng bất kỳ, dùng tài khoản do `seedFixtureAccount` tạo. */
+export async function signInAtPortal(username: string, portal: Parameters<typeof loginAtPortal>[1]) {
+  const agent = request.agent(app)
+  const response = await agent.post('/api/v1/auth/login').set('Origin', env.webOrigin).send({ username, password, portal })
+  if (response.status !== 200) throw new Error(`Fixture login failed: ${response.status}`)
+  return { agent, csrfToken: (response.body as { csrfToken: string }).csrfToken }
+}
+
 /** Adds a venue-scoped account using the fixture credential. */
 export async function seedFixtureAccount(id: number, username: string, role: string, venueId = actor.venueId): Promise<void> {
   await databasePool.execute(

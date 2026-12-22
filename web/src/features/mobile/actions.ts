@@ -7,10 +7,11 @@ import type {
   TableView,
   WaitlistEntryView,
 } from "@/domain/models"
+import { PURGE_ENTRY_TEXT, type PurgeTarget } from "@/domain/entry-purge"
 import type { EditedGuests, StoredGuests } from "@/domain/guest-mix"
 import { validateBookingCheckInDate } from "@/domain/booking-rules"
 import { useAction } from "@/hooks/use-action"
-import { fmtTime } from "@/lib/time"
+import { fmtTime, type BusinessDate } from "@/lib/time"
 import { api, clock } from "@/services"
 import { toast } from "sonner"
 import { buildCancelBookingArgs } from "./cancel-booking"
@@ -208,6 +209,8 @@ export interface MobileCancelActionDeps {
     reason: BookingCancelReason,
     note?: string,
   ) => Promise<MutationResult>
+  /** Mở hộp "Xóa hẳn (nhập nhầm)"; vắng khi không được phép. */
+  purge?: () => void
 }
 
 /**
@@ -231,6 +234,7 @@ export function triggerMobileCancel(r: ReservationView, deps: MobileCancelAction
     deps.askCancel({
       reservation: r,
       run: (reason, note) => submit(() => buildCancelBookingArgs(reason, note)),
+      purge: deps.purge,
     })
     return
   }
@@ -240,6 +244,7 @@ export function triggerMobileCancel(r: ReservationView, deps: MobileCancelAction
     body: "Booking bị hủy và bàn được nhả. Thao tác được ghi vào nhật ký.",
     label: "Hủy booking",
     run: () => submit(() => ({ reason: "CUSTOMER_REQUEST" })),
+    purge: deps.purge,
   })
 }
 
@@ -349,6 +354,25 @@ export function useMobileActions() {
       run: () => run(() => api.endVisit(claim.visitId!, claim.version)),
     })
 
+  /** Mở hộp hỏi lại trước khi xóa hẳn; `undefined` khi thiếu quyền hoặc lượt không thuộc ngày đang chạy. */
+  const purge = (target: PurgeTarget, businessDate: BusinessDate | undefined): (() => void) | undefined => {
+    if (!canNow("booking.purge") || businessDate !== m.today) return undefined
+    const input = { id: target.id, version: target.version }
+    return () =>
+      m.ask({
+        title: PURGE_ENTRY_TEXT.title,
+        body: PURGE_ENTRY_TEXT.body,
+        label: PURGE_ENTRY_TEXT.confirm,
+        run: () =>
+          run(async () => {
+            const done = await (target.kind === "booking" ? api.purgeBooking(input) : api.purgeVisit(input))
+            // Đóng chi tiết trước khi `run` tải lại dữ liệu, không để hiện một lượt vừa biến mất.
+            m.closeEntry()
+            return done
+          }),
+      })
+  }
+
   const arrival = ({
     entry,
     reservation,
@@ -397,6 +421,7 @@ export function useMobileActions() {
     assign,
     moveVisit,
     endVisit,
+    purge,
     /**
      * Mở lại phục vụ một bàn ngay trên điện thoại (chốt 05/12/2026). Trước đây chỉ bảng
      * chi tiết bàn bản máy tính làm được, mà Lễ tân thì làm việc trên điện thoại — nên
@@ -509,6 +534,7 @@ export function useMobileActions() {
           note !== undefined
             ? api.cancelReservation(id, version, reason, note)
             : api.cancelReservation(id, version, reason),
+        purge: purge({ kind: "booking", id: r.id, version: r.version }, r.businessDate),
       }),
   }
 }

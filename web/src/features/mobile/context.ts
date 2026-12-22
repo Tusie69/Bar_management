@@ -17,11 +17,15 @@ export interface Confirm {
   guests?: StoredGuests
   /** `guests` chỉ có khi hộp có phần số khách. */
   run: (guests?: EditedGuests) => Promise<unknown>
+  /** Lối phụ "Xóa hẳn (nhập nhầm)"; vắng = không được phép hoặc không phải lượt của ngày đang chạy. */
+  purge?: () => void
 }
 
 export interface CancelBookingRequest {
   reservation: ReservationView
   run: (reason: BookingCancelReason, note: string) => Promise<unknown>
+  /** Như `Confirm.purge`. */
+  purge?: () => void
 }
 
 /** Choose tables on the map (assign, move, combine, split). */
@@ -83,6 +87,8 @@ export interface MobileCtx {
   ask: (c: Confirm) => void
   askCancel: (req: CancelBookingRequest) => void
   startPick: (p: TablePick) => void
+  /** Đóng chi tiết đang mở của một lượt vừa bị xóa hẳn. */
+  closeEntry: () => void
 }
 
 export const MobileContext = createContext<MobileCtx | null>(null)

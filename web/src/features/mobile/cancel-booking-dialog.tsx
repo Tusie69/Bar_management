@@ -12,9 +12,11 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { CANCEL_REASONS, type BookingCancelReason } from "@/domain/enums"
+import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { fmtTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { CANCEL_NOTE_MAX_LENGTH, DEFAULT_CANCEL_REASON, validateCancelBookingInput } from "./cancel-booking"
@@ -191,6 +193,20 @@ export function CancelBookingDialog({ req, onClose }: { req: CancelBookingReques
           >
             Hủy booking
           </AlertDialogAction>
+          {active?.purge ? (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={inProgress}
+              onClick={() => {
+                onClose()
+                active.purge?.()
+              }}
+              className="col-span-2 h-11 rounded-xl text-[14px] font-medium text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              {PURGE_ENTRY_TEXT.button}
+            </Button>
+          ) : null}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

@@ -169,6 +169,17 @@ describe("triggerMobileCancel role gating", () => {
     },
   )
 
+  it.each<RoleCode>(["RECEPTIONIST", "ADMIN"])("hộp Hủy booking của %s mang theo lối Xóa hẳn khi được phép", (role) => {
+    const { deps, ask, askCancel } = makeDeps(role, true)
+    const purge = vi.fn()
+    triggerMobileCancel(sampleReservation, { ...deps, purge })
+    triggerMobileCancel(sampleReservation, deps)
+    const requests = (role === "RECEPTIONIST" ? askCancel : ask).mock.calls.map(([request]) => request)
+    expect(requests[0].purge).toBe(purge)
+    expect(requests[1].purge).toBeUndefined()
+    expect(purge).not.toHaveBeenCalled()
+  })
+
   it("blocks READ_ONLY ADMIN (missing reservation.cancel) from opening either dialog or cancelling", () => {
     const { deps, ask, askCancel, cancelReservation } = makeDeps("ADMIN", false)
 

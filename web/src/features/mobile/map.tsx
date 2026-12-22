@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { ConfirmAction } from "@/components/dialogs"
+import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { guestCountText } from "@/domain/guest-mix"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
@@ -874,7 +875,12 @@ export function MapScreen({
             ) : null}
           </>
         ) : null}
-        <DropCancelDialog request={quick.cancelRequest} onClose={quick.closeCancelRequest} label={m.model.label} />
+        <DropCancelDialog
+          request={quick.cancelRequest}
+          onClose={quick.closeCancelRequest}
+          label={m.model.label}
+          businessDate={m.model.floor?.businessDate}
+        />
         <AlertDialog
           open={confirmLeave}
           onOpenChange={(next) => {
@@ -967,6 +973,8 @@ interface Action {
   go?: () => void
   primary?: boolean
   danger?: boolean
+  /** Nút nguy hiểm phụ: không viền, đứng dưới nút chính. */
+  quiet?: boolean
   wide?: boolean
   disabled?: boolean
   title?: string
@@ -1067,12 +1075,18 @@ export function TableSheet({
 
   let actions: Action[] = []
   if (c?.kind === "visit") {
+    // Khách còn ngồi từ ngày trước thì chỉ Nhả bàn.
+    const purgeVisit =
+      c.visitId === null || fs?.staleFromPreviousDay
+        ? undefined
+        : a.purge({ kind: "visit", id: c.visitId, version: c.version }, m.model.floor?.businessDate)
     who = `${c.displayName}, ${guestCountText(c)}`
     when = `Đang ngồi từ ${fmtTime(c.startsAt)}, ${duration(m.now.getTime() - c.startsAt.getTime())}`
     actions = [
       { label: "Đổi bàn", go: () => a.moveVisit(c, activeId) },
       ...(c.reservationId ? [bookingDetailAction(c.reservationId, r?.businessDate ?? m.today, r)] : []),
       { label: "Nhả bàn", danger: true, wide: true, go: () => a.endVisit(c) },
+      ...(purgeVisit ? [{ label: PURGE_ENTRY_TEXT.button, danger: true, quiet: true, wide: true, go: purgeVisit }] : []),
     ]
   } else if (c?.kind === "waitlist_hold" || (c?.kind === "reservation" && linkedEntry)) {
     const entry = linkedEntry ?? (c?.waitlistEntryId ? m.waitlist?.find((x) => x.id === c.waitlistEntryId) : undefined)
@@ -1357,7 +1371,12 @@ export function TableSheet({
                 onClick={x.go}
                 disabled={x.disabled || a.pending || pending}
                 title={x.title}
-                className="gm-press h-12 rounded-xl border border-destructive/40 bg-[var(--destructive-tint)] text-[14.5px] font-semibold text-[var(--st-late-ink)] hover:border-destructive/60 disabled:pointer-events-none disabled:opacity-45"
+                className={cn(
+                  "gm-press h-12 rounded-xl border text-[14.5px] font-semibold text-[var(--st-late-ink)] disabled:pointer-events-none disabled:opacity-45",
+                  x.quiet
+                    ? "border-transparent bg-transparent hover:bg-[var(--destructive-tint)]"
+                    : "border-destructive/40 bg-[var(--destructive-tint)] hover:border-destructive/60",
+                )}
               >
                 {x.label}
               </button>

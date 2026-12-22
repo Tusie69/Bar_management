@@ -112,7 +112,7 @@ const WAITLIST_PHONE_SQL = `SELECT
    LEFT JOIN reservations r ON r.venue_id = w.venue_id AND r.id = w.reservation_id
    LEFT JOIN customers rc ON rc.organization_id = r.organization_id AND rc.id = r.customer_id
    LEFT JOIN customers c ON c.organization_id = w.organization_id AND c.id = w.customer_id
-   WHERE w.organization_id = ? AND w.venue_id = ? AND w.id = ?`
+   WHERE w.organization_id = ? AND w.venue_id = ? AND w.id = ? FOR SHARE OF w`
 
 const VISIT_PHONE_SQL = `SELECT
      COALESCE(r.phone_ciphertext, rc.phone_ciphertext, c.phone_ciphertext) AS phone_ciphertext,
@@ -121,7 +121,7 @@ const VISIT_PHONE_SQL = `SELECT
    LEFT JOIN reservations r ON r.venue_id = v.venue_id AND r.visit_id = v.id
    LEFT JOIN customers rc ON rc.organization_id = r.organization_id AND rc.id = r.customer_id
    LEFT JOIN customers c ON c.organization_id = v.organization_id AND c.id = v.customer_id
-   WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ?`
+   WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ? FOR SHARE OF v`
 
 /**
  * Mở trình gọi cho một đơn chờ hoặc một lượt ghé.
