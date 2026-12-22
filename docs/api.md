@@ -293,7 +293,7 @@ Typed numbers travel as `manual:{<count>:number}` on `PUT /reception/guest-count
 
 ### Shareholders and staff (`/referrers`)
 
-`GET /referrers` lists the shareholders and staff of the caller's venue (`?all=1` includes hidden ones). `POST /referrers` adds one: `{kind:"SHAREHOLDER",displayName}` or `{kind:"STAFF",displayName,staffRole}`; `PATCH /referrers/:id` renames, changes a staff role or hides with `isActive:false`. Both need `booking.referrer.manage`. Since 21/12/2026 shareholders are editable per venue; existing venues keep the six names seeded by migration 0068 until they edit them, and newly provisioned venues start with none. Bookings keep the label they were saved with.
+`GET /referrers` lists the shareholders and staff of the caller's venue (`?all=1` includes hidden ones). `POST /referrers` adds one: `{kind:"SHAREHOLDER",displayName}` or `{kind:"STAFF",displayName,staffRole}`; `PATCH /referrers/:id` renames, changes a staff role or hides with `isActive:false`. Both need `booking.referrer.manage`; since 22/12/2026 (migration 0072) a SHAREHOLDER row also needs `booking.shareholder.manage` (OWNER, ADMIN only), else 403 `PERMISSION_DENIED`. `PATCH` decides by the kind stored on the row, checked under the row lock, never by the request body. RECEPTIONIST keeps editing staff. Since 21/12/2026 shareholders are editable per venue; existing venues keep the six names seeded by migration 0068 until they edit them, and newly provisioned venues start with none. Bookings keep the label they were saved with.
 
 ### The operating shift (TU-38)
 

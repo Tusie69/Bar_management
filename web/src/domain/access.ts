@@ -41,6 +41,7 @@ export type Permission =
   | "customer.profile.update"
   // 20/12/2026 (migration 0068): thêm/sửa danh sách cổ đông và nhân viên làm tag phụ của nguồn đặt.
   | "booking.referrer.manage"
+  | "booking.shareholder.manage"
   // 21/12/2026 (migration 0071): bật/tắt tự đếm từng số của cửa sổ Đếm khách.
   | "guest_count.auto.configure"
   | "booking.phone.call"
@@ -119,6 +120,8 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "customer.directory.lookup": [...M, R],
   "customer.profile.update": [...M, R],
   "booking.referrer.manage": [...M, R],
+  // 22/12/2026 (migration 0072): danh sách cổ đông chỉ Chủ quán và Admin sửa; Lễ tân chỉ chọn tên.
+  "booking.shareholder.manage": [...M],
   "guest_count.auto.configure": [...M, R],
   "booking.phone.call": [...M, R],
   "booking.phone.reveal": [...M, R],
@@ -177,7 +180,8 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "customer.phone.reveal": "Xem SĐT đầy đủ",
   "customer.directory.lookup": "Tra cứu khách (SĐT đầy đủ + lịch sử)",
   "customer.profile.update": "Sửa hồ sơ khách (tên, SĐT, cổ đông)",
-  "booking.referrer.manage": "Sửa danh sách cổ đông, nhân viên (tag phụ nguồn đặt)",
+  "booking.referrer.manage": "Sửa danh sách nhân viên (tag phụ nguồn đặt)",
+  "booking.shareholder.manage": "Sửa danh sách cổ đông (tag phụ nguồn đặt)",
   "guest_count.auto.configure": "Bật, tắt tự đếm khách và bàn",
   "booking.phone.call": "Gọi khách qua trình gọi điện",
   "booking.phone.reveal": "Xem SĐT đầy đủ của booking",
@@ -254,6 +258,7 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "customer.directory.lookup",
       "customer.profile.update",
       "booking.referrer.manage",
+      "booking.shareholder.manage",
       "guest_count.auto.configure",
       "booking.phone.call",
       "booking.phone.reveal",

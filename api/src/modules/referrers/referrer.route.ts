@@ -2,9 +2,16 @@ import { Router } from 'express'
 
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
+import { hasPermission } from '../../auth/auth.service.js'
 import { AppError } from '../../errors/app-error.js'
 import { parseReferrerName, parseStaffRole } from './referrer-model.js'
-import { createReferrer, listReferrers, updateReferrer, type UpdateReferrerInput } from './referrer.repository.js'
+import {
+  createReferrer,
+  listReferrers,
+  SHAREHOLDER_MANAGE_DENIED,
+  updateReferrer,
+  type UpdateReferrerInput,
+} from './referrer.repository.js'
 
 /**
  * `/api/v1/referrers` — danh mục tag phụ của nguồn đặt bàn (migration 0068).
@@ -12,8 +19,8 @@ import { createReferrer, listReferrers, updateReferrer, type UpdateReferrerInput
  * - Đọc: ai xem được booking (`customer.view_masked`) thì đọc được danh sách để hiện và chọn tag.
  *   `?all=1` kèm người đã ẩn, cho màn quản lý.
  * - Ghi: cổ đông (`SHAREHOLDER`, chỉ có tên) và nhân viên (`STAFF`, tên + vai; mặc định khi không gửi `kind`)
- *   của quán đang đăng nhập. Quyền `booking.referrer.manage`
- *   (Chủ quán, Admin, Lễ tân).
+ *   của quán đang đăng nhập. Nhân viên: quyền `booking.referrer.manage` (Chủ quán, Admin, Lễ tân).
+ *   Cổ đông: thêm quyền `booking.shareholder.manage` (Chủ quán, Admin; migration 0072).
  */
 export const referrerRouter: Router = Router()
 
@@ -44,9 +51,13 @@ referrerRouter.post(
     if (kind === 'SHAREHOLDER' && body.staffRole !== undefined && body.staffRole !== null) {
       throw new AppError(400, 'INVALID_STAFF_ROLE', 'Cổ đông không có vai nhân viên.')
     }
+    const actor = requireAuthenticatedActor(request)
+    if (kind === 'SHAREHOLDER' && !await hasPermission(actor, 'booking.shareholder.manage')) {
+      throw new AppError(403, 'PERMISSION_DENIED', SHAREHOLDER_MANAGE_DENIED)
+    }
     const displayName = parseReferrerName(body.displayName)
     const referrer = await createReferrer(
-      requireAuthenticatedActor(request),
+      actor,
       kind === 'STAFF'
         ? { kind, displayName, staffRole: parseStaffRole(body.staffRole) }
         : { kind, displayName, staffRole: null },
@@ -77,6 +88,9 @@ referrerRouter.patch(
       ...(body.staffRole === undefined ? {} : { staffRole: parseStaffRole(body.staffRole) }),
       ...(body.isActive === undefined ? {} : { isActive: body.isActive }),
     }
-    response.json({ referrer: await updateReferrer(requireAuthenticatedActor(request), id, input) })
+    // Cổ đông hay nhân viên do dòng đang lưu quyết định (kiểm trong transaction), không theo body.
+    const actor = requireAuthenticatedActor(request)
+    const canManageShareholders = await hasPermission(actor, 'booking.shareholder.manage')
+    response.json({ referrer: await updateReferrer(actor, id, input, { canManageShareholders }) })
   },
 )

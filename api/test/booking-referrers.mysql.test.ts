@@ -180,7 +180,7 @@ mysqlDescribe('0068 booking referrers (cổ đông / nhân viên)', () => {
   })
 
   it('21/12/2026: cổ đông riêng từng quán — thêm, đổi tên, ẩn qua HTTP, không đụng quán khác và booking cũ', async () => {
-    const { agent, csrfToken } = await login()
+    const { agent, csrfToken } = await login('integration_owner')
     const send = (method: 'post' | 'patch', url: string, body: Record<string, unknown>) =>
       agent[method](url).set('Origin', env.webOrigin).set('X-CSRF-Token', csrfToken).send(body)
     const labels = async (venueId: number) => (await listReferrers({ ...actor, venueId })).map((item) => item.label)
@@ -216,6 +216,43 @@ mysqlDescribe('0068 booking referrers (cổ đông / nhân viên)', () => {
     )
     expect((await send('patch', `/api/v1/referrers/${foreign[0]!.id}`, { version: 1, displayName: 'Mr Y' })).status).toBe(404)
     expect(await labels(otherVenueId)).toEqual(otherBefore)
+  })
+
+  it('22/12/2026: cổ đông chỉ Chủ quán/Admin sửa; Lễ tân vẫn thêm, sửa nhân viên', async () => {
+    const reception = await login()
+    const owner = await login('integration_owner')
+    const send = (who: typeof reception, method: 'post' | 'patch', url: string, body: Record<string, unknown>) =>
+      who.agent[method](url).set('Origin', env.webOrigin).set('X-CSRF-Token', who.csrfToken).send(body)
+    const names = async () => (await listReferrers(actor, { includeInactive: true })).map((item) => `${item.label}:${item.version}:${item.isActive}`)
+    const before = await names()
+
+    // Lễ tân: thêm cổ đông bị chặn, danh sách không đổi.
+    const denied = await send(reception, 'post', '/api/v1/referrers', { kind: 'SHAREHOLDER', displayName: 'Mr Lén' })
+    expect(denied.status).toBe(403)
+    expect(errorCode(denied.body)).toBe('PERMISSION_DENIED')
+    expect(await names()).toEqual(before)
+
+    // Lễ tân: sửa/ẩn cổ đông bị chặn, dữ liệu không đổi (kiểm theo kind đang lưu, body không đổi được điều đó).
+    const viet = (await shareholderIds()).get('Mr Việt')!
+    const url = `/api/v1/referrers/${viet}`
+    for (const body of [{ version: 1, displayName: 'Mr Lén' }, { version: 1, isActive: false }, { version: 1, displayName: 'Mr Lén', kind: 'STAFF', staffRole: 'PV' }]) {
+      const patched = await send(reception, 'patch', url, body)
+      expect(patched.status).toBe(403)
+      expect(errorCode(patched.body)).toBe('PERMISSION_DENIED')
+    }
+    expect(await names()).toEqual(before)
+
+    // Lễ tân: nhân viên vẫn thêm và sửa được.
+    const staff = await send(reception, 'post', '/api/v1/referrers', { kind: 'STAFF', displayName: 'Bằng', staffRole: 'PV' })
+    expect(staff.status).toBe(201)
+    const staffRow = (staff.body as { referrer: { id: number; version: number } }).referrer
+    expect((await send(reception, 'patch', `/api/v1/referrers/${staffRow.id}`, { version: staffRow.version, staffRole: 'BAR' })).status).toBe(200)
+
+    // Chủ quán: làm được cả hai.
+    const added = await send(owner, 'post', '/api/v1/referrers', { kind: 'SHAREHOLDER', displayName: 'Mr Tú' })
+    expect(added.status).toBe(201)
+    expect((await send(owner, 'patch', url, { version: 1, displayName: 'Mr X' })).status).toBe(200)
+    expect((await send(owner, 'post', '/api/v1/referrers', { kind: 'STAFF', displayName: 'Hà', staffRole: 'PV' })).status).toBe(201)
   })
 
   it('clears the tags when the source changes and requires a shareholder when switching to Cổ đông', async () => {

@@ -18,6 +18,16 @@ describe("BA-023 calling permission matrix", () => {
   })
 })
 
+describe("22/12/2026 shareholder list permission (migration 0072)", () => {
+  it("lets only the owner and admin edit shareholders while receptionists keep editing staff", () => {
+    expect(roleCan("OWNER", "booking.shareholder.manage")).toBe(true)
+    expect(roleCan("ADMIN", "booking.shareholder.manage")).toBe(true)
+    expect(roleCan("RECEPTIONIST", "booking.shareholder.manage")).toBe(false)
+    expect(roleCan("RECEPTIONIST", "booking.referrer.manage")).toBe(true)
+    expect(roleCan("CUSTOMER_CARE", "booking.shareholder.manage")).toBe(false)
+  })
+})
+
 describe("HU-44 v1.1 D1 Bartender payment/order permissions", () => {
   it("grants BAR order.read to view bar bills and issue invoices without payment.collect", () => {
     expect(roleCan("BAR", "order.read")).toBe(true)

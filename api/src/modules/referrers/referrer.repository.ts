@@ -165,6 +165,8 @@ export async function createReferrer(
   }
 }
 
+export const SHAREHOLDER_MANAGE_DENIED = 'Chỉ Chủ quán hoặc Admin mới sửa được danh sách cổ đông.'
+
 export interface UpdateReferrerInput {
   expectedVersion: number
   displayName?: string
@@ -176,11 +178,15 @@ export async function updateReferrer(
   actor: AuthenticatedActor,
   id: number,
   input: UpdateReferrerInput,
+  permissions: { canManageShareholders: boolean },
 ): Promise<ReferrerView> {
   const connection = await databasePool.getConnection()
   try {
     await connection.beginTransaction()
     const current = await findReferrerForUpdate(connection, actor, id)
+    if (current.kind === 'SHAREHOLDER' && !permissions.canManageShareholders) {
+      throw new AppError(403, 'PERMISSION_DENIED', SHAREHOLDER_MANAGE_DENIED)
+    }
     if (current.kind === 'SHAREHOLDER' && input.staffRole !== undefined) {
       throw new AppError(400, 'INVALID_STAFF_ROLE', 'Cổ đông không có vai nhân viên.')
     }

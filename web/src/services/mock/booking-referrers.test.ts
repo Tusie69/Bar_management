@@ -83,7 +83,8 @@ describe("mock: tag phụ cổ đông / nhân viên", () => {
     expect((await api.listReferrers({ includeInactive: true })).some((item) => item.id === created.id)).toBe(true)
   })
 
-  it("21/12/2026: thêm, đổi tên và ẩn cổ đông của quán", async () => {
+  it("21/12/2026: thêm, đổi tên và ẩn cổ đông của quán (Admin)", async () => {
+    api.setSession(DEMO_USERS.find((user) => user.role === "ADMIN")!)
     const created = await api.createReferrer({ kind: "SHAREHOLDER", displayName: " Mr  Tú " })
     expect(created).toMatchObject({ kind: "SHAREHOLDER", label: "Mr Tú", staffRole: null })
     await expect(api.createReferrer({ kind: "SHAREHOLDER", displayName: "Mr Tú" })).rejects.toMatchObject({
@@ -96,6 +97,27 @@ describe("mock: tag phụ cổ đông / nhân viên", () => {
     await expect(api.createReservation({ ...base(), referrerIds: [id] })).rejects.toMatchObject({
       code: "REFERRER_INACTIVE",
     })
+  })
+
+  it("22/12/2026: Lễ tân không sửa được cổ đông, vẫn sửa nhân viên; Admin sửa cả hai", async () => {
+    const id = await shareholderId("Mr Việt")
+    const before = await api.listReferrers()
+    await expect(api.createReferrer({ kind: "SHAREHOLDER", displayName: "Mr Lén" })).rejects.toMatchObject({
+      status: 403,
+      code: "PERMISSION_DENIED",
+    })
+    await expect(api.updateReferrer({ id, version: 1, displayName: "Mr Lén" })).rejects.toMatchObject({ status: 403 })
+    await expect(api.updateReferrer({ id, version: 1, isActive: false })).rejects.toMatchObject({ status: 403 })
+    expect(await api.listReferrers()).toEqual(before)
+
+    const staff = await api.createReferrer({ kind: "STAFF", displayName: "Hà", staffRole: "PV" })
+    expect((await api.updateReferrer({ id: staff.id, version: staff.version, staffRole: "BAR" })).label).toBe("Hà - Bar")
+
+    api.setSession(DEMO_USERS.find((user) => user.role === "ADMIN")!)
+    await expect(api.createReferrer({ kind: "SHAREHOLDER", displayName: "Mr Tú" })).resolves.toMatchObject({
+      label: "Mr Tú",
+    })
+    expect((await api.updateReferrer({ id, version: 1, displayName: "Mr X" })).label).toBe("Mr X")
   })
 })
 

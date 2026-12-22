@@ -1855,7 +1855,7 @@ export class MockGamApi implements GamApi, DemoControls {
 
   async createReferrer(input: ReferrerInput): Promise<ReferrerView> {
     return this.runSerializedMutation("m", () => {
-      this.require("booking.referrer.manage")
+      this.require(input.kind === "SHAREHOLDER" ? "booking.shareholder.manage" : "booking.referrer.manage")
       const displayName = mockReferrerName(input.displayName)
       const staffRole = input.kind === "STAFF" ? input.staffRole : null
       if (staffRole !== null && !STAFF_ROLES.some((role) => role.value === staffRole)) {
@@ -1886,6 +1886,8 @@ export class MockGamApi implements GamApi, DemoControls {
       this.require("booking.referrer.manage")
       const current = this.referrers.find((item) => item.id === input.id)
       if (!current) throw new ApiError(404, "REFERRER_NOT_FOUND", "Không tìm thấy người này trong danh sách.")
+      // Theo dòng đang lưu, không theo dữ liệu gửi lên (như máy chủ).
+      if (current.kind === "SHAREHOLDER") this.require("booking.shareholder.manage")
       if (current.kind === "SHAREHOLDER" && input.staffRole !== undefined) {
         throw new ApiError(400, "INVALID_STAFF_ROLE", "Cổ đông không có vai nhân viên.")
       }

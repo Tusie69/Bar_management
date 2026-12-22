@@ -3,7 +3,7 @@
  *
  * - `ReferrerPicker`: hiện ngay dưới ô Nguồn. Nguồn Cổ đông → nút tên cổ đông của quán, chọn một hoặc nhiều
  *   (bắt buộc ít nhất một). Nguồn Nhân sự → nút tên nhân viên "Tên - Vai", chọn một (không bắt buộc).
- *   Cổ đông kèm nút "Sửa danh sách" cho ai có quyền `booking.referrer.manage`; danh sách nhân sự sửa trong
+ *   Cổ đông kèm nút "Sửa danh sách" cho ai có quyền `booking.shareholder.manage`; danh sách nhân sự sửa trong
  *   Cài đặt (`StaffListSettings`), không sửa trong form đặt bàn (21/12/2026).
  * - `ReferrerManager`: thêm / đổi tên / ẩn cổ đông hoặc nhân viên của quán. Dùng chung cho hộp thoại của Lễ tân
  *   và trang "Nhân viên & cổ đông" của Admin tổng.
@@ -63,8 +63,9 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
   const kind = referrerKindOf(source)
   const id = useId()
   const referrers = useReferrers({ enabled: kind !== null })
-  const canManage = useCan("booking.referrer.manage")
-  const canEditHere = canManage && kind === "SHAREHOLDER"
+  const canManageStaff = useCan("booking.referrer.manage")
+  // Cổ đông chỉ Chủ quán/Admin sửa; Lễ tân vẫn chọn được tên.
+  const canEditHere = useCan("booking.shareholder.manage") && kind === "SHAREHOLDER"
   const [managing, setManaging] = useState(false)
   if (!kind) return null
 
@@ -129,7 +130,7 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
         ) : null}
         {!referrers.isLoading && !referrers.isError && options.length === 0 ? (
           <span className="text-[12px] text-tx-3">
-            {`Chưa có ${KIND_TEXT[kind].noun} nào.${!canManage ? "" : canEditHere ? " Bấm “Sửa danh sách” để thêm." : " Thêm trong Cài đặt → Danh sách nhân sự."}`}
+            {`Chưa có ${KIND_TEXT[kind].noun} nào.${canEditHere ? " Bấm “Sửa danh sách” để thêm." : kind === "STAFF" && canManageStaff ? " Thêm trong Cài đặt → Danh sách nhân sự." : ""}`}
           </span>
         ) : null}
         {options.map((item) => {
@@ -215,7 +216,7 @@ function RoleButtons({
 export function ReferrerManager({ kind, className }: { kind: ReferrerKind; className?: string }) {
   const text = KIND_TEXT[kind]
   const isStaff = kind === "STAFF"
-  const canManage = useCan("booking.referrer.manage")
+  const canManage = useCan(isStaff ? "booking.referrer.manage" : "booking.shareholder.manage")
   const list = useReferrers({ includeInactive: true })
   const save = useSaveReferrer()
   const [name, setName] = useState("")
