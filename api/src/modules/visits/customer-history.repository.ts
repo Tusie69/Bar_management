@@ -264,6 +264,11 @@ export async function mergeDuplicateCustomers(actor: AuthenticatedActor, input: 
          WHERE organization_id = ? AND ${column} = ?`, [target.id, actor.organizationId, source.id])
       moved[table] = result.affectedRows
     }
+    // Cổ đông nối với hồ sơ nguồn chuyển sang hồ sơ đích, nhãn 💎 đi theo.
+    await connection.execute('UPDATE booking_referrers SET customer_id = ? WHERE organization_id = ? AND customer_id = ?',
+      [target.id, actor.organizationId, source.id])
+    await connection.execute(`UPDATE customers AS t JOIN customers AS s ON s.id = ?
+      SET t.is_shareholder = GREATEST(t.is_shareholder, s.is_shareholder) WHERE t.id = ?`, [source.id, target.id])
     await connection.execute("UPDATE customers SET status = 'MERGED', merged_into_customer_id = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?", [target.id, source.id])
     await connection.execute('UPDATE customers SET version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?', [target.id])
     const operationId = await audit(connection, actor, 'CUSTOMERS_MERGED', 'customer', source.id, input.sourceVersion, input.sourceVersion + 1,

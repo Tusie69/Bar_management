@@ -7,8 +7,8 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import type {
   CustomerProfileUpdateInput,
-  LookupCustomer,
   ShareholderCreateInput,
+  ShareholderView,
   LookupCustomersResult,
   LookupHistoryResult,
   ReceptionGuestCountManualValues,
@@ -301,6 +301,7 @@ export function useUpdateCustomerProfile() {
       )
       // Bật/tắt cổ đông ở màn Tìm khách thì danh sách Cổ đông lấy lại ở lần mở sau.
       void client.invalidateQueries({ queryKey: qk.shareholders(), refetchType: "none" })
+      void client.invalidateQueries({ queryKey: ["referrers"] })
     },
   })
 }
@@ -315,29 +316,32 @@ export function useShareholders() {
     queryFn: () => api.listShareholders(),
     retry: false,
     refetchOnWindowFocus: false,
-    staleTime: 5 * 60_000,
+    // Mở trang là lấy mới: máy khác hoặc form đặt bàn có thể vừa sửa cùng danh sách này.
+    staleTime: 0,
   })
 }
 
-function patchShareholders(client: ReturnType<typeof useQueryClient>, customer: LookupCustomer) {
-  client.setQueryData<LookupCustomer[]>(qk.shareholders(), (current) => {
+/** Cổ đông vừa đổi: form đặt bàn và nhãn 💎 ở màn Tra cứu khách lấy lại ở lần dùng tới. */
+function shareholderChanged(client: ReturnType<typeof useQueryClient>, changed: ShareholderView) {
+  client.setQueryData<ShareholderView[]>(qk.shareholders(), (current) => {
     if (!current) return current
-    const rest = current.filter((item) => item.id !== customer.id)
-    return customer.isShareholder ? [customer, ...rest] : rest
+    if (!changed.isShareholder) return current.filter((item) => item.id !== changed.id)
+    return current.some((item) => item.id === changed.id)
+      ? current.map((item) => (item.id === changed.id ? changed : item))
+      : [...current, changed]
   })
-  client.setQueriesData<LookupCustomersResult>({ queryKey: ["customer-lookup"] }, (current) =>
-    current ? { ...current, items: current.items.map((item) => (item.id === customer.id ? customer : item)) } : current,
-  )
-  client.setQueryData<LookupHistoryResult>(qk.customerLookupHistory(customer.id), (current) =>
-    current ? { ...current, customer } : current,
-  )
+  void client.invalidateQueries({ queryKey: ["referrers"] })
+  if (changed.customerId === null) return
+  // Có SĐT đầy đủ (mỗi lần gọi là một dòng nhật ký): chỉ đánh dấu cũ, không tự gọi lại.
+  void client.invalidateQueries({ queryKey: ["customer-lookup"], refetchType: "none" })
+  void client.invalidateQueries({ queryKey: qk.customerLookupHistory(changed.customerId), refetchType: "none" })
 }
 
 export function useAddShareholder() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (input: ShareholderCreateInput) => api.addShareholder(input),
-    onSuccess: (customer) => patchShareholders(client, customer),
+    onSuccess: (changed) => shareholderChanged(client, changed),
   })
 }
 
@@ -345,7 +349,7 @@ export function useRemoveShareholder() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: ({ id, version }: { id: number; version: number }) => api.removeShareholder(id, version),
-    onSuccess: (customer) => patchShareholders(client, customer),
+    onSuccess: (changed) => shareholderChanged(client, changed),
   })
 }
 
@@ -359,7 +363,8 @@ export function useReferrers(options: { includeInactive?: boolean; enabled?: boo
     queryKey: ["referrers", includeInactive ? "all" : "active"],
     queryFn: () => api.listReferrers({ includeInactive }),
     enabled: options.enabled ?? true,
-    staleTime: 5 * 60_000,
+    // Mở form là lấy mới: khách 💎 và trang Cổ đông cũng ghi vào danh sách này.
+    staleTime: 0,
   })
 }
 
@@ -376,7 +381,10 @@ export function useSaveReferrer() {
       const { action: _action, ...update } = input
       return api.updateReferrer(update)
     },
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["referrers"] }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["referrers"] })
+      void client.invalidateQueries({ queryKey: qk.shareholders(), refetchType: "none" })
+    },
   })
 }
 

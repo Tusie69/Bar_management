@@ -985,7 +985,11 @@ export async function updateBooking(
     if (updateResult.affectedRows !== 1) {
       throw new AppError(409, 'VERSION_CONFLICT', 'Booking vừa được thay đổi. Vui lòng tải lại.')
     }
-    await markCustomerShareholder(connection, actor, customerId, iconFlags.isShareholder)
+    // Chỉ khi vừa chọn 💎 hoặc booking đổi khách: sửa giờ hay số khách của booking cũ không đưa một người
+    // Lễ tân đã bỏ trở lại danh sách cổ đông.
+    if (!reservation.is_shareholder || Number(reservation.customer_id ?? 0) !== Number(customerId ?? 0)) {
+      await markCustomerShareholder(connection, actor, customerId, iconFlags.isShareholder)
+    }
     if (referrersChanged) await writeBookingReferrers(connection, id, referrers)
 
     const changeSequence = await nextVenueChangeSequence(connection, actor)

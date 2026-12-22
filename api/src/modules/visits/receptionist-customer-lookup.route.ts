@@ -22,6 +22,7 @@ import { Router, type RequestHandler } from 'express'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
+import { MAX_REFERRER_NAME_LENGTH } from '../referrers/referrer-model.js'
 import {
   addShareholder, getCustomerLookupHistory, listShareholders, lookupCustomers, removeShareholder,
   updateCustomerProfile, type CustomerProfileUpdate, type ShareholderCreate,
@@ -156,9 +157,9 @@ receptionistCustomerLookupRouter.patch(
 /**
  * 12/12/2026: màn Cổ đông.
  *
- * `GET    /api/v1/le-tan/co-dong`              -> mọi khách cổ đông (SĐT đầy đủ, có audit)
+ * `GET    /api/v1/le-tan/co-dong`              -> cổ đông của quán (SĐT đầy đủ, có audit)
  * `POST   /api/v1/le-tan/co-dong`              -> `{ name, phoneNumber? }` thêm cổ đông
- * `DELETE /api/v1/le-tan/co-dong/:id?version=` -> bỏ cờ cổ đông, giữ hồ sơ khách
+ * `DELETE /api/v1/le-tan/co-dong/:id?version=` -> ẩn khỏi danh sách, giữ hồ sơ khách
  *
  * Đọc dùng cùng chốt với tra cứu; ghi cần CSRF và quyền `customer.profile.update`.
  */
@@ -173,7 +174,9 @@ export function parseShareholderCreate(value: unknown): ShareholderCreate {
   if (typeof body.name !== 'string' || !body.name.trim()) {
     throw new AppError(422, 'VALIDATION_FAILED', 'Cần nhập tên cổ đông.')
   }
-  if (body.name.trim().length > 120) throw new AppError(422, 'VALIDATION_FAILED', 'Tên cổ đông tối đa 120 ký tự.')
+  if (body.name.trim().length > MAX_REFERRER_NAME_LENGTH) {
+    throw new AppError(422, 'VALIDATION_FAILED', `Tên cổ đông tối đa ${MAX_REFERRER_NAME_LENGTH} ký tự.`)
+  }
   let phoneNumber: string | null = null
   if (body.phoneNumber !== undefined && body.phoneNumber !== null) {
     if (typeof body.phoneNumber !== 'string') throw new AppError(422, 'VALIDATION_FAILED', 'Số điện thoại không hợp lệ.')

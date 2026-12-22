@@ -24,6 +24,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
 import { normalizeSearchText } from '../../lib/search-text.js'
 import type { ProtectedPhone } from '../bookings/phone-security.js'
+import { ensureShareholderListed } from '../referrers/shareholder-list.js'
 
 /** Tên mặc định của walk-in không tên: không phải thông tin Lễ tân nhập. */
 export const DEFAULT_WALK_IN_NAME = 'Khách Walk-in'
@@ -169,6 +170,7 @@ export async function customerHasPhone(
  * Yêu cầu 12/12/2026: booking chọn "Cổ đông" thì hồ sơ khách của booking đó cũng là cổ đông, để
  * lần sau tra cứu thấy ngay. Chỉ BẬT, không bao giờ tắt: bỏ chọn trên một booking không có nghĩa
  * khách thôi là cổ đông — tắt cờ hồ sơ là việc của màn sửa hồ sơ khách.
+ * 22/12/2026: khách đó cũng vào danh sách cổ đông của quán đang đăng nhập.
  */
 export async function markCustomerShareholder(
   connection: PoolConnection,
@@ -182,4 +184,5 @@ export async function markCustomerShareholder(
      WHERE organization_id = ? AND id = ? AND status = 'ACTIVE' AND is_shareholder = 0`,
     [actor.organizationId, customerId],
   )
+  await ensureShareholderListed(connection, actor, customerId)
 }

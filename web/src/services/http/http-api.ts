@@ -20,6 +20,7 @@ import type {
   CustomerProfile,
   LookupCustomersResult,
   LookupCustomer,
+  ShareholderView,
   LookupHistoryResult,
   ReferrerView,
   VisitView,
@@ -735,12 +736,12 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     updateReferrer: async ({ id, ...input }) =>
       (await client.patch<{ referrer: ReferrerView }>(`/referrers/${id}`, input)).referrer,
     listShareholders: async () =>
-      (await client.get<{ items: LookupCustomer[] }>("/le-tan/co-dong", { reviver: revive })).items,
+      (await client.get<{ items: ShareholderView[] }>("/le-tan/co-dong", { reviver: revive })).items,
     addShareholder: async (input) =>
-      (await client.post<{ customer: LookupCustomer }>("/le-tan/co-dong", input, { reviver: revive })).customer,
+      (await client.post<{ customer: ShareholderView }>("/le-tan/co-dong", input, { reviver: revive })).customer,
     removeShareholder: async (id, version) =>
       (
-        await client.delete<{ customer: LookupCustomer }>(`/le-tan/co-dong/${id}?version=${version}`, undefined, {
+        await client.delete<{ customer: ShareholderView }>(`/le-tan/co-dong/${id}?version=${version}`, undefined, {
           reviver: revive,
         })
       ).customer,
