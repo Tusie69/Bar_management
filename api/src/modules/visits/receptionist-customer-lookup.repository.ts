@@ -458,7 +458,7 @@ export async function getCustomerLookupHistory(
     const [visitRows] = await connection.execute<VisitHistoryRow[]>(
       `SELECT v.id, v.business_date, v.started_at, v.ended_at, v.end_reason,
          GROUP_CONCAT(DISTINCT a.table_id ORDER BY a.table_id) AS table_ids,
-         GROUP_CONCAT(DISTINCT t.code ORDER BY a.table_id) AS table_codes
+         GROUP_CONCAT(DISTINCT IF(t.kind = 'SOCIAL', 'Social', t.code) ORDER BY a.table_id) AS table_codes
        FROM visits AS v
        LEFT JOIN table_allocations AS a ON a.venue_id = v.venue_id AND a.visit_id = v.id AND a.kind = 'USAGE'
        LEFT JOIN dining_tables AS t ON t.venue_id = a.venue_id AND t.id = a.table_id

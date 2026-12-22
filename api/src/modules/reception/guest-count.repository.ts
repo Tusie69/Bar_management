@@ -2,6 +2,7 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
+import { socialVisitSql } from '../tables/social-table.js'
 import { AppError } from '../../errors/app-error.js'
 import {
   guestMixColumns, guestMixSelect, guestMixSumSelect, guestMixTotalsFromRow,
@@ -370,6 +371,7 @@ export async function getLiveTableCounts(
            AND (v.end_reason IS NULL OR v.end_reason <> 'ENTRY_ERROR')
            AND NOT EXISTS (SELECT 1 FROM reservations AS r
              WHERE r.organization_id = v.organization_id AND r.venue_id = v.venue_id AND r.visit_id = v.id)
+           AND NOT ${socialVisitSql('v')}
        ) AS walk_in_tables,
        (SELECT COUNT(DISTINCT r.id) FROM reservations AS r
          JOIN table_holds AS h ON h.organization_id = r.organization_id AND h.venue_id = r.venue_id
@@ -380,7 +382,7 @@ export async function getLiveTableCounts(
        ) AS booked_tables,
        (SELECT COUNT(DISTINCT v.id) FROM visits AS v
          JOIN table_allocations AS a ON a.organization_id = v.organization_id AND a.venue_id = v.venue_id
-           AND a.visit_id = v.id AND a.released_at IS NULL
+           AND a.visit_id = v.id AND a.released_at IS NULL AND a.shared_table = 0
          WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ? AND v.ended_at IS NULL
        ) AS in_use_tables`,
     [...scope, ...scope, ...scope],
@@ -441,7 +443,8 @@ export async function getBookingCounts(
  * - `tables` / `guests` ("Tổng bàn/Tổng khách"): gộp cả bàn đặt trước lẫn Walk-in. Phần đặt trước đếm
  *   như `getBookingCounts` (booking Đã đặt / Đã tới, số khách theo `party_size`); phần Walk-in đếm như
  *   `walkInTables` của `getLiveTableCounts` (lượt khách không booking nào trỏ tới, kể cả đã trả bàn,
- *   bỏ lượt đóng vì nhập sai), số khách theo `guest_count` của lượt.
+ *   bỏ lượt đóng vì nhập sai), số khách theo `guest_count` của lượt. Nhóm khu Social (22/12/2026) có trong số khách,
+ *   không có trong số bàn: họ không chiếm bàn thật.
  * - `cancelledTables` ("Bàn hủy"): booking trong ngày đã bị huỷ. Trạng thái `CANCELLED` chỉ đến từ
  *   nút "Hủy booking" (kể cả thả bàn vào thùng rác — cùng một lệnh), booking chưa check-in; Hoàn tác
  *   không huỷ và không khôi phục booking, nên mỗi lần huỷ là đúng +1.
@@ -480,7 +483,7 @@ export async function getShiftTotals(
        ) AS cancelled_tables,
        (SELECT COUNT(*) FROM visits AS v
          WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ?
-           AND v.ended_at IS NOT NULL AND v.end_reason = 'GUEST_LEFT'
+           AND v.ended_at IS NOT NULL AND v.end_reason = 'GUEST_LEFT' AND NOT ${socialVisitSql('v')}
            AND (SELECT ol.action FROM operation_log AS ol
              WHERE ol.organization_id = v.organization_id AND ol.entity_type = 'visit' AND ol.entity_id = v.id
                AND ol.venue_id = v.venue_id AND ol.action IN ('VISIT_CLOSED', 'VISIT_CLOSED_AFTER_PAYMENT')
@@ -491,7 +494,7 @@ export async function getShiftTotals(
          FROM reservations
          WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND status IN ('BOOKED', 'CHECKED_IN')
        ) AS b,
-       (SELECT COUNT(*) AS walk_in_tables, COALESCE(SUM(v.guest_count), 0) AS walk_in_guests
+       (SELECT COALESCE(SUM(NOT ${socialVisitSql('v')}), 0) AS walk_in_tables, COALESCE(SUM(v.guest_count), 0) AS walk_in_guests
          FROM visits AS v
          WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ?
            AND (v.end_reason IS NULL OR v.end_reason <> 'ENTRY_ERROR')

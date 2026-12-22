@@ -75,7 +75,7 @@ export interface ReportTotals {
   guests: number
   /** Khách theo tệp; sáu số cộng lại bằng `guests`. */
   guestMix: GuestMixTotals
-  /** Số cặp (lượt ghé, bàn) khác nhau — một đoàn đổi bàn tính hai lượt bàn. */
+  /** Số cặp (lượt ghé, bàn) khác nhau — một đoàn đổi bàn tính hai lượt bàn; nhóm khu Social không tính. */
   tableTurns: number
   /** Doanh thu / tổng khách. `null` khi chưa có khách nào. */
   revenuePerGuestVnd: number | null
@@ -199,6 +199,7 @@ export async function businessReport(actor: AuthenticatedActor, range: ReportRan
     `SELECT COUNT(DISTINCT a.visit_id, a.table_id) AS turns
      FROM visits AS v
      JOIN table_allocations AS a ON a.venue_id = v.venue_id AND a.visit_id = v.id AND a.kind = 'USAGE'
+       AND a.shared_table = 0
      WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date BETWEEN ? AND ?
        AND ${countableVisit}`,
     scope,

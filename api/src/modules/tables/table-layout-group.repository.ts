@@ -24,6 +24,7 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { assertNotSocialTable } from './social-table.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { businessDateAt } from '../bookings/business-date.js'
 import { getVenueShift } from '../venues/venue-shift.js'
@@ -292,6 +293,7 @@ async function lockLayoutTables(
      ORDER BY dt.id FOR UPDATE`,
     [actor.organizationId, actor.venueId, ...tableIds],
   )
+  assertNotSocialTable(tables)
   if (tables.length !== tableIds.length) {
     throw new AppError(400, 'TABLE_NOT_FOUND', 'Có bàn không tồn tại.')
   }

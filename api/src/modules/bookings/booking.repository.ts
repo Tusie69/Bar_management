@@ -35,6 +35,7 @@ import {
   ALL_SESSIONS_TAKEN_MESSAGE, findSameTimeSessionConflicts, firstFreeSession, lockOccupancyConflicts,
   pickFreeWalkInSession, toSessionNo, type SessionNo,
 } from '../tables/table-occupancy.js'
+import { assertNotSocialTable } from '../tables/social-table.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
 import {
   referrersFromRaw,
@@ -1635,7 +1636,9 @@ export type SeatedSwapWarning = 'DESIGNATED' | 'NEAR_BOOKING'
 /** Booking khác trên bàn mới cách giờ hẹn dưới mức này thì cảnh báo. */
 const NEAR_BOOKING_MS = 60 * 60 * 1000
 
-type SeatedAllocation = RowDataPacket & { id: number; table_id: number; group_id: number | null; session_no: number }
+type SeatedAllocation = RowDataPacket & {
+  id: number; table_id: number; group_id: number | null; session_no: number; shared_table: number
+}
 
 interface LockedSwapSide {
   side: SeatedSwapSide
@@ -1660,7 +1663,7 @@ async function lockSwapSide(
       throw new AppError(409, 'BOOKING_NOT_ASSIGNABLE', 'Chỉ đặt bàn đang chờ mới được đổi bàn.')
     businessDate = dateOnly(reservation.business_date)
     const [rows] = await connection.execute<SeatedAllocation[]>(
-      `SELECT a.id, a.table_id, a.group_id, a.session_no FROM table_allocations AS a
+      `SELECT a.id, a.table_id, a.group_id, a.session_no, a.shared_table FROM table_allocations AS a
        JOIN table_holds AS h ON h.venue_id = a.venue_id AND h.id = a.hold_id
        WHERE h.organization_id = ? AND h.venue_id = ? AND h.reservation_id = ?
          AND h.status = 'ACTIVE' AND a.kind = 'HOLD' AND a.released_at IS NULL
@@ -1681,13 +1684,15 @@ async function lockSwapSide(
       throw new AppError(409, 'VERSION_CONFLICT', 'Lượt khách vừa được thay đổi. Vui lòng tải lại.')
     businessDate = dateOnly(visit.business_date)
     const [rows] = await connection.execute<SeatedAllocation[]>(
-      `SELECT id, table_id, group_id, session_no FROM table_allocations
+      `SELECT id, table_id, group_id, session_no, shared_table FROM table_allocations
        WHERE organization_id = ? AND venue_id = ? AND visit_id = ? AND kind = 'USAGE' AND released_at IS NULL
        ORDER BY table_id, id FOR UPDATE`,
       [actor.organizationId, actor.venueId, side.id],
     )
     allocations = rows
   }
+  // Nhóm Social sang bàn thật bằng Chuyển bàn, không đổi chỗ được: bên kia không thể vào bàn Social.
+  if (allocations.some((row) => Number(row.shared_table) === 1)) assertNotSocialTable([{ kind: 'SOCIAL' }])
   if (!allocations.length)
     throw new AppError(409, 'SWAP_NEEDS_TABLES', 'Cả hai bên phải đang có bàn mới đổi chỗ được.')
   const groupIds = [...new Set(allocations.map((row) => (row.group_id === null ? null : Number(row.group_id))))]

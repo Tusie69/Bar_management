@@ -123,6 +123,8 @@ export interface BillVisitContext {
   sessionCode: string
   /** Mã cụm ghép nếu có, không thì mã bàn đầu tiên. Dùng làm nhãn ngắn. */
   code: string
+  /** 22/12/2026: tên nhóm khu Social (`code` lúc đó luôn là SOCIAL); `null` với khách ngồi bàn. */
+  label: string | null
   tableCodes: string[]
   groupSymbol: string | null
   /** Số khách của Phiên. */

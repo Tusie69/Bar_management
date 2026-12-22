@@ -6,6 +6,7 @@ import { sqlBoolean } from '../../database/row-value.js'
 import { AppError } from '../../errors/app-error.js'
 import { redactPhoneNumbersInNote } from '../../security/note-privacy.js'
 import { getVenueSettings, type VenueSettings } from '../venues/venue-settings.repository.js'
+import { assertNotSocialTable } from './social-table.js'
 import type { TableState } from './table-state.js'
 
 export interface TableView {
@@ -237,7 +238,7 @@ export async function getTableCatalog(actor: AuthenticatedActor): Promise<TableC
   const [zoneRows] = await databasePool.execute<ZoneCatalogRow[]>(
     `SELECT id, version, code, name, is_bookable, is_waiting_area
      FROM zones
-     WHERE organization_id = ? AND venue_id = ? AND is_active = 1
+     WHERE organization_id = ? AND venue_id = ? AND is_active = 1 AND code <> 'SOCIAL'
      ORDER BY sort_order, id`,
     [actor.organizationId, actor.venueId],
   )
@@ -247,7 +248,7 @@ export async function getTableCatalog(actor: AuthenticatedActor): Promise<TableC
        dt.pos_x, dt.pos_y, dt.width, dt.height
      FROM dining_tables AS dt
      JOIN zones AS z ON z.venue_id = dt.venue_id AND z.id = dt.zone_id
-     WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED'
+     WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED' AND dt.kind <> 'SOCIAL'
      ORDER BY z.sort_order, dt.id`,
     [actor.organizationId, actor.venueId],
   )
@@ -388,7 +389,7 @@ export async function listTables(actor: AuthenticatedActor, businessDate: string
      ) AS a ON a.table_id = dt.id
      LEFT JOIN visits AS v ON v.venue_id = dt.venue_id AND v.id = a.active_visit_id AND v.ended_at IS NULL
      LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
-     WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED'
+     WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED' AND dt.kind <> 'SOCIAL'
      ORDER BY z.sort_order, dt.id`,
     [businessDate, actor.organizationId, actor.venueId, businessDate, actor.organizationId, actor.venueId],
   )
@@ -443,12 +444,13 @@ export async function configureTable(
       (RowDataPacket & {
         id: number
         code: string
+        kind: string
         is_spare: number
         status: 'ACTIVE' | 'OUT_OF_SERVICE'
         version: number
       })[]
     >(
-      `SELECT id, code, is_spare, status, version
+      `SELECT id, code, kind, is_spare, status, version
        FROM dining_tables
        WHERE organization_id = ? AND venue_id = ? AND id = ?
        FOR UPDATE`,
@@ -456,6 +458,7 @@ export async function configureTable(
     )
     const table = rows[0]
     if (!table) throw new AppError(404, 'TABLE_NOT_FOUND', 'Không tìm thấy bàn trong địa điểm hiện tại.')
+    assertNotSocialTable([table])
     if (Number(table.version) !== input.expectedVersion) {
       throw new AppError(409, 'VERSION_CONFLICT', 'Bàn vừa được thay đổi. Vui lòng tải lại.')
     }

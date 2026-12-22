@@ -4,6 +4,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { bookingWindowAccepts, bookingWindowEndMinutes, bookingWindowStartMinutes, type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
+import { findActiveSocialTable } from '../tables/social-table.js'
 import { getAutoCounts, saveAutoCounts, type AutoCounts } from './auto-counts.js'
 import { getVenueShift, invalidateVenueShift } from './venue-shift.js'
 
@@ -18,6 +19,8 @@ export interface VenueSettings {
   auto_out_cancel_count: boolean
   /** 21/12/2026: từng số của cửa sổ Đếm khách tự đếm (true) hay Lễ tân tự điền (false). */
   auto_counts: AutoCounts
+  /** 22/12/2026: khu Social cho khách đứng đang bật. */
+  social_enabled: boolean
 }
 
 export interface VenueSettingsUpdate {
@@ -119,6 +122,7 @@ export async function getVenueSettings(
     business_day_cutoff_local: row.business_day_cutoff_local,
     auto_out_cancel_count: autoCounts.outTables && autoCounts.cancelledTables,
     auto_counts: autoCounts,
+    social_enabled: await findActiveSocialTable(actor) !== null,
   }
 }
 
@@ -295,6 +299,7 @@ export async function updateVenueSettings(
       business_day_cutoff_local: cutoffLocal,
       auto_out_cancel_count: autoCount,
       auto_counts: autoCounts,
+      social_enabled: await findActiveSocialTable(actor) !== null,
     }
   } catch (error) {
     await connection.rollback()

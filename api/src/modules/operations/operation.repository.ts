@@ -13,6 +13,7 @@ import {
 import {
   findSameTimeSessionConflicts, lockOccupancyConflicts, pickSeatedSession, toSessionNo, type OccupancyIntent, type SessionNo,
 } from '../tables/table-occupancy.js'
+import { insertSocialAllocation, lockSocialTable } from '../tables/social-table.js'
 import { resolveLayoutExpansion } from '../tables/table-layout-group.repository.js'
 import {
   baseAction, resolveUndoHistory, supportedActions, UNDO_HISTORY_ROWS, type UndoHistoryRow, type UndoStep,
@@ -398,6 +399,7 @@ interface ClosedVisitRow extends RowDataPacket {
   business_date: Date | string
   ended_at: Date | string | null
   paid_marked_at: Date | string | null
+  social_no: number | null
 }
 
 interface ReleasedAllocationRow extends RowDataPacket {
@@ -408,6 +410,7 @@ interface ReleasedAllocationRow extends RowDataPacket {
   business_date: Date | string
   session_no: number
   group_dissolved: number | null
+  shared_table: number
 }
 
 /** Đọc mã dòng phân bổ và lượt bàn mà lần Trả bàn đã ghi vào `changes`. */
@@ -441,7 +444,7 @@ async function reopenClosedVisit(
   const conflict = (message: string) => new AppError(409, 'UNDO_CONFLICT_MODIFIED', message)
   const { allocationIds, turnId } = parseCloseChange(operation.changes)
   const [visits] = await connection.execute<ClosedVisitRow[]>(
-    `SELECT id, version, business_date, ended_at, paid_marked_at FROM visits
+    `SELECT id, version, business_date, ended_at, paid_marked_at, social_no FROM visits
      WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
     [actor.organizationId, actor.venueId, operation.entity_id],
   )
@@ -451,8 +454,10 @@ async function reopenClosedVisit(
   }
   if (visit.paid_marked_at !== null) throw conflict('Lượt khách đã thanh toán, không mở lại được.')
 
+  // Nhóm đã rời Social mang khoá thừa này cũng không sao; nhóm còn ở Social thì phải khoá trước allocation.
+  const socialTable = visit.social_no === null ? null : await lockSocialTable(connection, actor)
   const [released] = await connection.execute<ReleasedAllocationRow[]>(
-    `SELECT a.id, a.table_id, a.group_id, a.starts_at, a.business_date, a.session_no,
+    `SELECT a.id, a.table_id, a.group_id, a.starts_at, a.business_date, a.session_no, a.shared_table,
        g.dissolved_at IS NOT NULL AS group_dissolved
      FROM table_allocations AS a
      LEFT JOIN table_groups AS g ON g.venue_id = a.venue_id AND g.id = a.group_id
@@ -464,6 +469,15 @@ async function reopenClosedVisit(
   if (released.length !== allocationIds.length) throw conflict('Bàn của lượt khách đã được thay đổi sau khi trả bàn.')
   const tableIds = [...new Set(released.map((row) => Number(row.table_id)))].sort((a, b) => a - b)
   const businessDate = dateOnly(visit.business_date)
+
+  if (released.some((row) => Number(row.shared_table) === 1)) {
+    // Nhóm Social: bàn ảo không bao giờ bận, chỉ cần khu Social còn bật.
+    if (socialTable?.status !== 'ACTIVE') throw conflict('Không thể hoàn tác vì khu Social đã tắt.')
+    await insertSocialAllocation(connection, actor, {
+      visitId: Number(operation.entity_id), businessDate, createdByUserId: actor.userId, startsAt: released[0]!.starts_at,
+    })
+    return reopenVisit(connection, actor, operation)
+  }
 
   // Bàn vẫn phục vụ được (chưa bị khoá, chưa bỏ khỏi sơ đồ).
   if (tableIds.length > 1) await lockAndValidateSameKindTables(connection, actor, tableIds)
@@ -524,13 +538,20 @@ async function reopenClosedVisit(
         row.starts_at, dateOnly(row.business_date), sessionNo, actor.userId],
     )
   }
+  return reopenVisit(connection, actor, operation)
+}
+
+/** Bước cuối của mở lại lượt khách, khi chỗ ngồi đã khôi phục xong. */
+async function reopenVisit(connection: PoolConnection, actor: AuthenticatedActor, operation: CompensableRow): Promise<number> {
   const [update] = await connection.execute<ResultSetHeader>(
     `UPDATE visits SET ended_at = NULL, ended_by_user_id = NULL, end_reason = NULL,
        version = version + 1, updated_at = UTC_TIMESTAMP(3)
      WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ?`,
     [actor.organizationId, actor.venueId, operation.entity_id, operation.entity_version_after],
   )
-  if (update.affectedRows !== 1) throw conflict('Lượt khách đã được thay đổi sau khi trả bàn.')
+  if (update.affectedRows !== 1) {
+    throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Lượt khách đã được thay đổi sau khi trả bàn.')
+  }
   return Number(operation.entity_version_after) + 1
 }
 

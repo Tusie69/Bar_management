@@ -14,10 +14,12 @@
  * phiên của mình. Hàm dưới đây xoá các trường đó khỏi payload trước khi nó rời
  * máy chủ, nên frontend không có gì để lỡ tay hiển thị.
  *
- * Có đúng MỘT ngoại lệ, theo quyết định sản phẩm 21/12/2026: mỗi bàn mang
+ * Có đúng HAI ngoại lệ, theo quyết định sản phẩm. Từ 21/12/2026 mỗi bàn mang
  * `nextBookingAt`, giờ đặt sớm nhất của bàn, để Phục vụ được nhắc "A4 có lịch
  * đặt 21:30" khi đổi/ghép bàn. Đó chỉ là một thời điểm: không tên, không SĐT,
  * không mã booking, không `holdId`, và ô bàn vẫn trắng như bàn trống.
+ * Từ 22/12/2026 nhóm Social mang tên khách (`label`, `guestName`): khách đứng
+ * không có mã bàn, Phục vụ chỉ nhận ra nhóm qua tên. Vẫn không SĐT, không tệp khách.
  *
  * Hàm là THUẦN và nhận vào `FloorProjection` đã dựng sẵn: nó không truy vấn
  * lại database, không nhân đôi câu SQL dài 200 dòng của Lễ tân, và vì thế
@@ -30,6 +32,7 @@ import type {
   FloorProjection,
   FloorTableProjection,
 } from './floor-projection.repository.js'
+import type { SocialGroupView } from '../social/social.repository.js'
 import type { WaiterVisitPhase } from './waiter-visit-phase.js'
 
 /**
@@ -147,12 +150,26 @@ export interface WaiterFloorGroup {
   seatedTurnCount?: number
 }
 
+/**
+ * Nhóm khách đứng ở khu Social. Ngoại lệ thứ hai, theo quyết định sản phẩm 22/12/2026: các nhóm không có số bàn nên
+ * Phục vụ gọi nhau bằng TÊN khách. Chỉ tên; không SĐT, không khách theo tệp.
+ */
+export type WaiterSocialGroup = Omit<SocialGroupView, 'guestMix' | 'phoneLast3'>
+
+export interface WaiterSocialView {
+  tableId: number
+  groupCount: number
+  guestCount: number
+  groups: WaiterSocialGroup[]
+}
+
 export interface WaiterFloorProjection {
   businessDate: string
   serverNow: string
   changeSeq: string
   tables: WaiterFloorTable[]
   groups: WaiterFloorGroup[]
+  social: WaiterSocialView | null
 }
 
 /**
@@ -281,11 +298,27 @@ export function toWaiterFloorProjection(
       ...(group.businessDate === undefined ? {} : { businessDate: group.businessDate }),
       ...(group.seatedTurnCount === undefined ? {} : { seatedTurnCount: group.seatedTurnCount }),
     })),
+    social: projection.social && {
+      tableId: projection.social.tableId,
+      groupCount: projection.social.groupCount,
+      guestCount: projection.social.guestCount,
+      groups: projection.social.groups.map((group) => ({
+        visitId: group.visitId,
+        version: group.version,
+        socialNo: group.socialNo,
+        label: group.label,
+        guestName: group.guestName,
+        partySize: group.partySize,
+        startedAt: group.startedAt,
+        payment: group.payment,
+      })),
+    },
   }
 }
 
 /**
  * Mọi khoá mà payload của Phục vụ không bao giờ được chứa, ở bất kỳ độ sâu nào.
+ * Riêng `guestName` có trong `social.groups` (xem `WaiterSocialGroup`), ngoài đó vẫn cấm.
  * Test dùng danh sách này để quét toàn bộ JSON thật, nên một trường mới lọt
  * vào read model sẽ làm test đỏ chứ không âm thầm đi ra ngoài.
  */

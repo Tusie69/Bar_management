@@ -3,6 +3,7 @@ import { Router } from 'express'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
+import { setSocialEnabled } from '../social/social.repository.js'
 import { parseAutoCountsUpdate, updateAutoCounts } from './auto-counts.js'
 import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
 import {
@@ -32,6 +33,8 @@ function publicSettings(settings: VenueSettings) {
     autoOutCancelCount: settings.auto_out_cancel_count,
     // Từng số của cửa sổ Đếm khách; đổi bằng `PUT /settings/auto-counts`.
     autoCounts: settings.auto_counts,
+    // Khu Social; đổi bằng `PUT /settings/social`.
+    socialEnabled: settings.social_enabled,
   }
 }
 
@@ -142,6 +145,21 @@ settingsRouter.put(
   async (request, response) => {
     const actor = requireAuthenticatedActor(request)
     await updateAutoCounts(actor, parseAutoCountsUpdate(request.body as unknown))
+    response.set('Cache-Control', 'no-store').json(publicSettings(await getVenueSettings(actor)))
+  },
+)
+
+/** 22/12/2026: bật/tắt khu Social cho khách đứng. Tắt bị từ chối khi còn nhóm đang mở. */
+settingsRouter.put(
+  '/social',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('venue.social.configure'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    const enabled = (request.body as { enabled?: unknown } | null)?.enabled
+    if (typeof enabled !== 'boolean') throw new AppError(400, 'INVALID_SOCIAL_ENABLED', 'enabled phải là true hoặc false.')
+    await setSocialEnabled(actor, enabled)
     response.set('Cache-Control', 'no-store').json(publicSettings(await getVenueSettings(actor)))
   },
 )

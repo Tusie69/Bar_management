@@ -413,7 +413,7 @@ export const turnProjection = `WITH target_visits AS (
     JSON_ARRAYAGG(d.code) AS table_codes, JSON_ARRAYAGG(a.table_id) AS member_ids
   FROM target_visits v JOIN table_allocations a
     ON a.visit_id = v.id AND a.organization_id = v.organization_id AND a.venue_id = v.venue_id
-      AND a.kind = 'USAGE' AND a.released_at IS NULL
+      AND a.kind = 'USAGE' AND a.released_at IS NULL AND a.shared_table = 0
   JOIN dining_tables d ON d.id = a.table_id AND d.organization_id = v.organization_id AND d.venue_id = v.venue_id
   LEFT JOIN table_groups g ON g.id = a.group_id AND g.organization_id = v.organization_id AND g.venue_id = v.venue_id
   WHERE v.ended_at IS NULL AND NOT EXISTS (
@@ -492,6 +492,7 @@ const scopeInventorySql = `SELECT 'GROUP' AS scope, NULL AS table_id, g.id AS gr
     NULL AS group_name, NULL AS group_symbol_no, d.code AS table_code
   FROM dining_tables d
   WHERE d.organization_id = ? AND d.venue_id = ? AND d.status = 'ACTIVE' AND d.is_spare = 0
+    AND d.kind <> 'SOCIAL'
     AND NOT EXISTS (
       SELECT 1 FROM table_group_members m
       JOIN table_groups g2 ON g2.venue_id = m.venue_id AND g2.id = m.group_id
@@ -642,7 +643,7 @@ export async function summarizeTableTurns(
     )
     const [physical] = await connection.execute<(RowDataPacket & { total: number })[]>(
       `SELECT COUNT(*) AS total FROM dining_tables
-       WHERE organization_id = ? AND venue_id = ? AND status = 'ACTIVE' AND is_spare = 0`,
+       WHERE organization_id = ? AND venue_id = ? AND status = 'ACTIVE' AND is_spare = 0 AND kind <> 'SOCIAL'`,
       [actor.organizationId, actor.venueId],
     )
 

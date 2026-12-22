@@ -18,6 +18,7 @@ import { guestMixFromRow, guestMixSelect, type GuestMix, type GuestMixRow } from
 import { completedTurnCounts } from '../visits/table-turn.repository.js'
 import { toSessionNo, type SessionNo } from './table-occupancy.js'
 import { layoutGroupOnDate } from './layout-day.js'
+import { readSocialView, type SocialView } from '../social/social.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 import {
   deriveTableDisplayState,
@@ -195,6 +196,8 @@ export interface FloorProjection {
   changeSeq: string
   tables: FloorTableProjection[]
   groups: FloorGroupProjection[]
+  /** 22/12/2026: các nhóm khách đứng ở khu Social; `null` khi tắt. Bàn SOCIAL không có trong `tables`. */
+  social: SocialView | null
 }
 
 interface VenueProjectionRow extends RowDataPacket {
@@ -632,7 +635,7 @@ async function readProjection(
      LEFT JOIN reservations AS orr ON orr.organization_id = ow.organization_id AND orr.venue_id = ow.venue_id
        AND orr.id = ow.reservation_id AND orr.business_date = ?
      LEFT JOIN customers AS orc ON orc.organization_id = orr.organization_id AND orc.id = orr.customer_id
-     WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED'
+     WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED' AND dt.kind <> 'SOCIAL'
      ORDER BY dt.id, CASE WHEN a.kind = 'USAGE' THEN 0 ELSE 1 END,
        a.business_date DESC, a.id DESC`,
     [
@@ -1030,6 +1033,7 @@ async function readProjection(
     changeSeq: String(venue.change_seq),
     tables,
     groups,
+    social: await readSocialView(connection, actor, businessDate, currentBusinessDate),
   }
 }
 

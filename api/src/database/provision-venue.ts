@@ -198,10 +198,11 @@ export async function provisionVenue(connection: PoolConnection, data: VenueData
 
     // Bàn không còn trong sơ đồ (vd. ghế bar 10 của MID9 thành bàn lớn B10, 14/12/2026): cho nghỉ
     // (RETIRED) chứ không xoá, vì booking/visit cũ có thể tham chiếu tới. Mọi màn đều bỏ qua bàn RETIRED.
+    // Bàn ảo SOCIAL (0076) không có trong sơ đồ: Lễ tân tự bật tắt, không cho nghỉ ở đây.
     const codes = data.tables.map((table) => table.code)
     await connection.execute<ResultSetHeader>(
       `UPDATE dining_tables SET version = version + 1, status = 'RETIRED'
-       WHERE organization_id = ? AND venue_id = ? AND status <> 'RETIRED'
+       WHERE organization_id = ? AND venue_id = ? AND status <> 'RETIRED' AND kind <> 'SOCIAL'
          AND code NOT IN (${codes.map(() => '?').join(', ')})`,
       [organizationId, venueId, ...codes],
     )

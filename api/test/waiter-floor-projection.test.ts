@@ -126,6 +126,7 @@ function projection(overrides: Partial<FloorProjection> = {}): FloorProjection {
     changeSeq: '5120',
     tables: [table()],
     groups: [],
+    social: null,
     ...overrides,
   }
 }
@@ -191,6 +192,25 @@ describe('toWaiterFloorProjection — dữ liệu khách không rời máy chủ
     for (const forbidden of WAITER_FORBIDDEN_KEYS) {
       expect([...keys], `khoá bị cấm: ${forbidden}`).not.toContain(forbidden)
     }
+  })
+
+  it('nhóm Social giữ tên để Phục vụ nhận ra khách, bỏ ba số cuối và khách theo tệp', () => {
+    const shared = {
+      visitId: 9100, version: 2, socialNo: 1, label: 'Anh Nam', guestName: 'Anh Nam', partySize: 4,
+      startedAt: '2026-11-20T16:10:00.000Z', payment: 'OPEN' as const,
+    }
+    const view = { tableId: 99, groupCount: 1, guestCount: 4 }
+    const result = toWaiterFloorProjection(projection({
+      social: {
+        ...view,
+        groups: [{
+          ...shared, phoneLast3: GUEST_PHONE_LAST3,
+          guestMix: { local: 4, russian: 0, european: 0, asian: 0, foreignUnknown: 0 },
+        }],
+      },
+    }))
+    expect(result.social).toEqual({ ...view, groups: [shared] })
+    expect(toWaiterFloorProjection(projection()).social).toBeNull()
   })
 
   it('không có chuỗi nào chứa tên, ba số cuối, nguồn đặt hay cờ nhận dạng khách', () => {

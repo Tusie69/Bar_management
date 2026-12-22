@@ -34,6 +34,7 @@ import { getVenueShift } from '../venues/venue-shift.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { businessDateAt } from './business-date.js'
 import { isSessionNo, type SessionNo } from '../tables/table-occupancy.js'
+import { socialVisitSql } from '../tables/social-table.js'
 import { referrersFromRaw, referrersRawSql } from '../referrers/referrer-model.js'
 import {
   guestMixFromRow, guestMixSelect, guestMixText, guestMixTotal,
@@ -182,12 +183,22 @@ export interface DailyWalkInItem {
   tableCodes: string[]
 }
 
+/** 22/12/2026: một nhóm khách đứng ở khu Social trong ngày, kể cả đã về; `guestName` null là khách lẻ. */
+export interface DailySocialGroupItem {
+  guestName: string | null
+  partySize: number
+  guestMix: GuestMix | null
+  startedAt: Date
+}
+
 export interface DailyBookingTextInput {
   businessDate: string
   /** Sơ đồ bàn hiện tại. Dòng trong text sinh từ đây, kể cả ngày không có khách nào. */
   layout: ExportLayoutTable[]
   bookings: DailyBookingTextItem[]
   walkIns: DailyWalkInItem[]
+  /** 22/12/2026: các nhóm khu Social, theo số thứ tự. Trống hoặc không có thì text không có mục SOCIAL. */
+  socialGroups?: DailySocialGroupItem[]
   waitlistCount: number
   /**
    * Feedback 08/12/2026 (a Hưng): các dòng thống kê lấy NGUYÊN số Lễ tân nhập trong cửa sổ
@@ -558,6 +569,20 @@ function lineLabel(line: TableLine): string {
   return line.sofa ? `${line.display} (sofa)` : line.display
 }
 
+/** Mục SOCIAL: nhóm có tên mỗi nhóm một dòng, khách lẻ gộp một dòng cuối. `null` khi cả ngày không có nhóm nào. */
+function socialSection(groups: readonly DailySocialGroupItem[]): string | null {
+  if (!groups.length) return null
+  const guests = (items: readonly DailySocialGroupItem[]) => items.reduce((sum, group) => sum + group.partySize, 0)
+  const anonymous = groups.filter((group) => group.guestName === null)
+  return [
+    `SOCIAL (${groups.length} nhóm, ${guests(groups)} khách)`,
+    ...groups.flatMap((group) => group.guestName === null
+      ? []
+      : [`-${safeText(group.guestName)} ${partyText(group)} ${venueTime(group.startedAt)}`]),
+    ...(anonymous.length ? [`-Khách lẻ: ${guests(anonymous)}p (${anonymous.length} nhóm)`] : []),
+  ].join('\n\n')
+}
+
 /**
  * Pure, deterministic and privacy-allowlisted formatter for US-07.
  *
@@ -636,6 +661,9 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     sections.push(['LIÊN KHU', ...multiZone.map(renderLine)].join('\n\n'))
   }
 
+  const social = socialSection(input.socialGroups ?? [])
+  if (social) sections.push(social)
+
   // Feedback 08/12/2026 (a Hưng): số trong các dòng dưới lấy đúng số của cửa sổ "Đếm khách" — ba
   // số Lễ tân gõ tay, bốn số khách đặt tự đếm (yêu cầu 10/12/2026) và ba dòng bàn tự đếm.
   const count = input.guestCount
@@ -686,7 +714,7 @@ async function loadLayout(connection: PoolConnection, actor: AuthenticatedActor,
      LEFT JOIN table_groups AS lg ON lg.organization_id = m.organization_id
        AND lg.venue_id = m.venue_id AND lg.id = m.group_id
        AND lg.origin = 'LAYOUT' AND lg.dissolved_at IS NULL
-     WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED'
+     WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED' AND dt.kind <> 'SOCIAL'
      ORDER BY dt.code`,
     // 13/12/2026: cụm theo sơ đồ của chính ngày xuất (mỗi ngày một sơ đồ cụm).
     [businessDate, businessDate, actor.organizationId, actor.venueId],
@@ -795,13 +823,38 @@ async function loadWalkInRows(connection: PoolConnection, actor: AuthenticatedAc
      LEFT JOIN dining_tables AS dt ON dt.organization_id = a.organization_id
        AND dt.venue_id = a.venue_id AND dt.id = a.table_id
      WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ?
-       AND v.ended_at IS NULL
+       AND v.ended_at IS NULL AND NOT ${socialVisitSql('v')}
        AND NOT EXISTS (SELECT 1 FROM reservations AS r
          WHERE r.organization_id = v.organization_id AND r.venue_id = v.venue_id AND r.visit_id = v.id)
      ORDER BY v.started_at, v.id`,
     [actor.organizationId, actor.venueId, businessDate],
   )
   return rows
+}
+
+interface SocialGroupRow extends RowDataPacket, GuestMixRow {
+  guest_name: string | null
+  guest_count: number
+  started_at: Date
+}
+
+/** Mọi nhóm Social của ngày kể cả đã về; bỏ nhóm nhập nhầm và nhóm đã chuyển sang bàn (đã có dòng bàn). */
+async function loadSocialGroups(
+  connection: PoolConnection, actor: AuthenticatedActor, businessDate: string,
+): Promise<DailySocialGroupItem[]> {
+  const [rows] = await connection.execute<SocialGroupRow[]>(
+    `SELECT COALESCE(v.contact_name, c.display_name) AS guest_name, v.guest_count,
+       ${guestMixSelect((column) => `v.${column}`)}, v.started_at
+     FROM visits AS v
+     LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
+     WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ?
+       AND (v.end_reason IS NULL OR v.end_reason <> 'ENTRY_ERROR') AND ${socialVisitSql('v')}
+     ORDER BY v.social_no`,
+    [actor.organizationId, actor.venueId, businessDate],
+  )
+  return rows.map((row) => ({
+    guestName: row.guest_name, partySize: Number(row.guest_count), guestMix: guestMixFromRow(row), startedAt: row.started_at,
+  }))
 }
 
 /** `+84xxxxxxxxx` (E.164 đã lưu) → `0xxxxxxxxx` như Lễ tân vẫn viết. */
@@ -966,6 +1019,7 @@ export async function getDailyBookingTextInput(
     const claimRows = await loadClaimGroups(connection, actor, businessDate)
     const rows = await loadBookingRows(connection, actor, businessDate)
     const walkInRows = await loadWalkInRows(connection, actor, businessDate)
+    const socialGroups = await loadSocialGroups(connection, actor, businessDate)
     const [waitlistRows] = await connection.execute<WaitlistCountRow[]>(
       `SELECT COUNT(*) AS waiting_count FROM waitlist_entries
        WHERE organization_id = ? AND venue_id = ? AND business_date = ?
@@ -1018,6 +1072,7 @@ export async function getDailyBookingTextInput(
       layout: normalizeLayout(layoutRows, claimRows),
       bookings,
       walkIns: normalizeWalkIns(walkInRows),
+      socialGroups,
       waitlistCount: Number(waitlistRows[0]?.waiting_count ?? 0),
       guestCount: exportGuestCount(guestCount),
       liveCounts: guestCount.live,

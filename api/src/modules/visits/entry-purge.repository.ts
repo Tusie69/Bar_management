@@ -267,7 +267,7 @@ async function eraseStoredResponses(
   const venue = `@venue:${actor.venueId}`
   const targets: { endpoints: string[]; path: string; ids: readonly number[] }[] = [
     { endpoints: [`booking.create${venue}`, `booking.direct${venue}`], path: '$.booking.id', ids: reservationIds },
-    { endpoints: [`booking.walk_in${venue}`], path: '$.visitId', ids: visitIds },
+    { endpoints: [`booking.walk_in${venue}`, `social.group.create${venue}`], path: '$.visitId', ids: visitIds },
     { endpoints: [`waitlist.create${venue}`], path: '$.entry.id', ids: entryIds },
     {
       endpoints: visitIds.flatMap((id) => [

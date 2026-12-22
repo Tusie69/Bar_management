@@ -15,6 +15,7 @@ import {
   lockOccupancyConflicts, pickSeatedSession, seatedSessionBusyMessage, toSessionNo, type SessionNo,
 } from '../tables/table-occupancy.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
+import { assertNotSocialTable, assertSocialGroupPaid, lockSocialTable } from '../tables/social-table.js'
 import { recordTableTurn } from './table-turn.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 
@@ -51,6 +52,7 @@ interface LockedVisitRow extends RowDataPacket {
   version: number
   paid_marked_at: Date | string | null
   guest_count: number
+  social_no: number | null
   /** C2: the turn snapshot's giờ vào and tên khách, read under the same lock. */
   started_at?: Date | string
   contact_name?: string | null
@@ -64,6 +66,7 @@ interface AllocationRow extends RowDataPacket {
   business_date: Date | string
   group_id?: number | null
   session_no?: number
+  shared_table?: number
 }
 
 /** Phiên khách đang mang: mọi bàn của một khách cùng một số phiên. */
@@ -74,6 +77,11 @@ function seatedSessionOf(allocations: AllocationRow[]): SessionNo {
 interface ClosedVisitRow extends RowDataPacket {
   ended_at: Date | string
   version: number
+}
+
+/** Đang là nhóm Social: allocation nằm trên bàn ảo SOCIAL. */
+function isSocialSeat(allocations: AllocationRow[]): boolean {
+  return allocations.some((allocation) => Number(allocation.shared_table) === 1)
 }
 
 function dateOnly(value: Date | string): string {
@@ -240,7 +248,7 @@ async function runVisitClose(
   {
     const [visitRows] = await connection.execute<LockedVisitRow[]>(
       `SELECT v.id, v.business_date, v.ended_at, v.version, v.paid_marked_at, v.guest_count,
-         v.started_at, v.contact_name, c.display_name AS customer_name
+         v.social_no, v.started_at, v.contact_name, c.display_name AS customer_name
        FROM visits AS v
        LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
        WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ?
@@ -254,8 +262,9 @@ async function runVisitClose(
       throw new AppError(409, 'VERSION_CONFLICT', 'Lượt khách vừa được thay đổi. Vui lòng tải lại.')
     }
 
+    if (visit.social_no !== null) await lockSocialTable(connection, actor)
     const [allocations] = await connection.execute<AllocationRow[]>(
-      `SELECT a.id, a.table_id, dt.code AS table_code, a.business_date, a.group_id
+      `SELECT a.id, a.table_id, dt.code AS table_code, a.business_date, a.group_id, a.shared_table
        FROM table_allocations AS a
        JOIN dining_tables AS dt ON dt.venue_id = a.venue_id AND dt.id = a.table_id
        WHERE a.organization_id = ? AND a.venue_id = ? AND a.visit_id = ?
@@ -272,6 +281,9 @@ async function runVisitClose(
     if (allocations.some((allocation) => dateOnly(allocation.business_date) !== visitBusinessDate)) {
       throw new AppError(409, 'VISIT_ALLOCATION_DATE_MISMATCH', 'Ngày nghiệp vụ của lượt khách và bàn không nhất quán.')
     }
+    // Khách đứng dễ đi mất: nhóm Social chỉ đóng tay được khi đã trả hết. Đóng sau thu tiền tự kiểm ở luồng bill.
+    const isSocial = isSocialSeat(allocations)
+    if (isSocial && input.auditAction === 'VISIT_CLOSED') await assertSocialGroupPaid(actor, input.visitId)
 
     const [visitUpdate] = await connection.execute<ResultSetHeader>(
       `UPDATE visits
@@ -322,7 +334,8 @@ async function runVisitClose(
     // before that row lock, so two devices closing two unrelated visits could
     // deadlock; taking the venue row first makes them serialise instead.
     // A rolled-back close still leaves no turn: this is the same transaction.
-    const turn = await recordTableTurn(connection, actor, {
+    // Nhóm Social không chiếm bàn thật nên không có lượt bàn; lịch sử khách đọc từ lượt khách và allocation.
+    const turn = isSocial ? null : await recordTableTurn(connection, actor, {
       visitId: input.visitId,
       businessDate: visitBusinessDate,
       allocations: closingAllocations,
@@ -411,7 +424,7 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
     await connection.beginTransaction()
     await assertVisitPermission(connection, actor, 'visit.move')
     const [visitRows] = await connection.execute<LockedVisitRow[]>(
-      `SELECT id, business_date, ended_at, version, paid_marked_at, guest_count
+      `SELECT id, business_date, ended_at, version, paid_marked_at, guest_count, social_no
        FROM visits WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
       [actor.organizationId, actor.venueId, input.visitId],
     )
@@ -422,8 +435,9 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
       throw new AppError(409, 'VERSION_CONFLICT', 'Lượt khách vừa được thay đổi. Vui lòng tải lại.')
     }
 
+    if (visit.social_no !== null) await lockSocialTable(connection, actor)
     const [currentAllocations] = await connection.execute<AllocationRow[]>(
-      `SELECT a.id, a.table_id, dt.code AS table_code, a.business_date, a.group_id, a.session_no
+      `SELECT a.id, a.table_id, dt.code AS table_code, a.business_date, a.group_id, a.session_no, a.shared_table
        FROM table_allocations AS a
        JOIN dining_tables AS dt ON dt.venue_id = a.venue_id AND dt.id = a.table_id
        WHERE a.organization_id = ? AND a.venue_id = ? AND a.visit_id = ?
@@ -445,12 +459,15 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
     }
 
     const targetPlaceholders = targetTableIds.map(() => '?').join(',')
-    const [targetTables] = await connection.execute<(RowDataPacket & { id: number; code: string; is_spare: number; capacity: number })[]>(
-      `SELECT id, code, is_spare, capacity FROM dining_tables
+    const [targetTables] = await connection.execute<(RowDataPacket & {
+      id: number; code: string; kind: string; is_spare: number; capacity: number
+    })[]>(
+      `SELECT id, code, kind, is_spare, capacity FROM dining_tables
        WHERE organization_id = ? AND venue_id = ? AND status = 'ACTIVE' AND id IN (${targetPlaceholders})
        ORDER BY id FOR UPDATE`,
       [actor.organizationId, actor.venueId, ...targetTableIds],
     )
+    assertNotSocialTable(targetTables)
     if (targetTables.length !== targetTableIds.length) {
       throw new AppError(400, 'TABLE_NOT_FOUND', 'Có bàn không tồn tại hoặc ngừng hoạt động.')
     }
@@ -540,7 +557,8 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
           ...(sessionNo !== currentSession ? { previousSessionNo: currentSession } : {}),
         }]),
         input.note ?? null,
-        actor.authSessionId ? 1 : 0,
+        // Rời Social thì không hoàn tác được: muốn quay lại thì tạo nhóm mới, không đưa khách bàn thật vào Social.
+        actor.authSessionId && !isSocialSeat(currentAllocations) ? 1 : 0,
       ],
     )
     await connection.commit()

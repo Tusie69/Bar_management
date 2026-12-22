@@ -46,6 +46,7 @@ export type Permission =
   | "booking.purge"
   // 21/12/2026 (migration 0071): bật/tắt tự đếm từng số của cửa sổ Đếm khách.
   | "guest_count.auto.configure"
+  | "venue.social.configure"
   | "booking.phone.call"
   | "booking.phone.reveal"
   | "customer.anonymize"
@@ -126,6 +127,8 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "booking.shareholder.manage": [...M],
   "booking.purge": [...M, R],
   "guest_count.auto.configure": [...M, R],
+  // 22/12/2026 (migration 0076): khu Social cho khách đứng.
+  "venue.social.configure": [...M, R],
   "booking.phone.call": [...M, R],
   "booking.phone.reveal": [...M, R],
   "customer.anonymize": [O],
@@ -187,6 +190,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "booking.shareholder.manage": "Sửa danh sách cổ đông (tag phụ nguồn đặt)",
   "booking.purge": "Xóa hẳn lượt nhập nhầm",
   "guest_count.auto.configure": "Bật, tắt tự đếm khách và bàn",
+  "venue.social.configure": "Bật, tắt khu Social",
   "booking.phone.call": "Gọi khách qua trình gọi điện",
   "booking.phone.reveal": "Xem SĐT đầy đủ của booking",
   "customer.anonymize": "Ẩn danh khách",
@@ -265,6 +269,7 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "booking.referrer.manage",
       "booking.shareholder.manage",
       "guest_count.auto.configure",
+      "venue.social.configure",
       "booking.phone.call",
       "booking.phone.reveal",
       "customer.anonymize",

@@ -350,3 +350,32 @@ describe('TU-51 §5 kiểm tra đầu ra text', () => {
     expect(text).toContain('-BC (Bàn Chờ +2):')
   })
 })
+
+describe('mục SOCIAL (22/12/2026)', () => {
+  const group = (guestName: string | null, partySize: number, minute = 10) => ({
+    guestName, partySize, guestMix: null, startedAt: new Date(`2026-11-28T16:${minute}:00.000Z`),
+  })
+
+  it('đứng sau các khu, trước vạch kẻ; nhóm có tên từng dòng, khách lẻ gộp dòng cuối', () => {
+    const text = formatDailyBookingText(input([], {
+      socialGroups: [
+        group(null, 3),
+        { ...group('Anh Nam', 4), guestMix: { local: 1, russian: 3, european: 0, asian: 0, foreignUnknown: 0 } },
+        group(null, 2),
+      ],
+    }))
+    expect(text).toContain([
+      'SOCIAL (3 nhóm, 9 khách)', '-Anh Nam 4p (1 Việt, 3 Nga) 23h10', '-Khách lẻ: 5p (2 nhóm)', '_____',
+    ].join('\n\n'))
+  })
+
+  it('chỉ có nhóm có tên thì không có dòng Khách lẻ', () => {
+    expect(formatDailyBookingText(input([], { socialGroups: [group('Chị An', 2, 20)] }))).not.toContain('Khách lẻ')
+  })
+
+  it('không có nhóm nào thì text y nguyên như trước', () => {
+    const text = formatDailyBookingText(input([], { socialGroups: [] }))
+    expect(text).toBe(formatDailyBookingText(input([])))
+    expect(text).not.toContain('SOCIAL')
+  })
+})

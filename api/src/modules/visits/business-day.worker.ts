@@ -2,6 +2,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 
 import { env } from '../../config/env.js'
 import { databasePool } from '../../database/pool.js'
+import { lockSocialTable } from '../tables/social-table.js'
 import { recordTableTurn } from './table-turn.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 
@@ -13,6 +14,7 @@ interface CandidateRow extends RowDataPacket {
   id: number
   version: number
   business_date: Date | string
+  social_no: number | null
   timezone: string
   cutoff_local: string
 }
@@ -84,7 +86,7 @@ export async function listBusinessDayEndCandidates(
   now: Date,
 ): Promise<BusinessDayEndCandidate[]> {
   const [rows] = await databasePool.execute<CandidateRow[]>(
-    `SELECT vi.id, vi.version, vi.business_date, v.timezone,
+    `SELECT vi.id, vi.version, vi.business_date, vi.social_no, v.timezone,
        TIME_FORMAT(v.business_day_cutoff_local, '%H:%i:%s') AS cutoff_local
      FROM visits AS vi
      JOIN venues AS v ON v.organization_id = vi.organization_id AND v.id = vi.venue_id
@@ -115,7 +117,7 @@ export async function processBusinessDayEndCandidate(
   try {
     await connection.beginTransaction()
     const [visitRows] = await connection.execute<CandidateRow[]>(
-      `SELECT vi.id, vi.version, vi.business_date, v.timezone,
+      `SELECT vi.id, vi.version, vi.business_date, vi.social_no, v.timezone,
          TIME_FORMAT(v.business_day_cutoff_local, '%H:%i:%s') AS cutoff_local
        FROM visits AS vi
        JOIN venues AS v ON v.organization_id = vi.organization_id AND v.id = vi.venue_id
@@ -140,10 +142,11 @@ export async function processBusinessDayEndCandidate(
       return 'SKIPPED'
     }
 
+    if (visit.social_no !== null) await lockSocialTable(connection, { organizationId, venueId })
     const [allocationRows] = await connection.execute<(RowDataPacket & {
-      id: number; table_id: number; table_code: string; group_id: number | null
+      id: number; table_id: number; table_code: string; group_id: number | null; shared_table: number
     })[]>(
-      `SELECT a.id, a.table_id, dt.code AS table_code, a.group_id FROM table_allocations AS a
+      `SELECT a.id, a.table_id, dt.code AS table_code, a.group_id, a.shared_table FROM table_allocations AS a
        JOIN dining_tables AS dt ON dt.venue_id = a.venue_id AND dt.id = a.table_id
        WHERE a.organization_id = ? AND a.venue_id = ? AND a.visit_id = ?
          AND a.kind = 'USAGE' AND a.released_at IS NULL
@@ -182,7 +185,8 @@ export async function processBusinessDayEndCandidate(
       return 'SKIPPED'
     }
 
-    if (seated && allocationRows.length) {
+    // Nhóm Social không có lượt bàn, như lúc đóng tay.
+    if (seated && allocationRows.some((row) => Number(row.shared_table) === 0)) {
       await recordTableTurn(connection, { organizationId, venueId }, {
         visitId: candidate.id,
         businessDate,

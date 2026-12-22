@@ -31,6 +31,7 @@ import { applicationNow } from '../../time/application-clock.js'
 import { createHash } from 'node:crypto'
 
 import { groupDisplayCode } from '../tables/floor-projection.repository.js'
+import { socialLabel, socialVisitSql } from '../tables/social-table.js'
 import { billShortCode, buildBillCode, businessDateString, buildTransferNote } from './bill-code.js'
 import {
   assertGroupingIsConsistent,
@@ -351,8 +352,11 @@ async function readVisitContext(
     started_at: Date | string
     waiter_name: string | null
     round_count: number | string
+    social_no: number | null
+    guest_name: string | null
   })[]>(
-    `SELECT v.guest_count, v.started_at,
+    `SELECT v.guest_count, v.started_at, IF(${socialVisitSql('v')}, v.social_no, NULL) AS social_no,
+            COALESCE(v.contact_name, c.display_name) AS guest_name,
             (SELECT u.display_name
                FROM sales_orders o JOIN users u ON u.id = o.ordered_by_user_id
               WHERE o.venue_id = v.venue_id AND o.visit_id = v.id
@@ -360,6 +364,7 @@ async function readVisitContext(
             (SELECT COUNT(*) FROM sales_orders o
               WHERE o.venue_id = v.venue_id AND o.visit_id = v.id) AS round_count
        FROM visits v
+       LEFT JOIN customers c ON c.organization_id = v.organization_id AND c.id = v.customer_id
       WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ?`,
     [actor.organizationId, actor.venueId, visitId],
   )
@@ -369,6 +374,7 @@ async function readVisitContext(
   return {
     sessionCode: `S-${String(visitId).padStart(4, '0')}`,
     code: seating.groupSymbol ?? seating.tableCodes[0] ?? '—',
+    label: row.social_no === null ? null : socialLabel(row.guest_name, Number(row.social_no)),
     tableCodes: seating.tableCodes,
     groupSymbol: seating.groupSymbol,
     guests: Number(row.guest_count),

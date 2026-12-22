@@ -48,6 +48,9 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   RESERVATION_CANCELLED: { type: 'booking_cancel', label: 'Hủy booking' },
   // 22/12/2026: xóa hẳn lượt nhập nhầm, không phải hủy booking nên không vào nhóm lọc "Hủy booking".
   ENTRY_PURGED: { type: null, label: 'Xóa hẳn lượt nhập nhầm' },
+  // 22/12/2026: khu Social cho khách đứng. Đóng, xóa, chuyển bàn dùng chung mã với lượt khách thường.
+  SOCIAL_GROUP_CREATED: { type: null, label: 'Thêm nhóm Social' },
+  SOCIAL_GROUP_UPDATED: { type: null, label: 'Sửa nhóm Social' },
   WAITLIST_CANCELLED: { type: 'booking_cancel', label: 'Hủy mục chờ' },
 
   VISIT_TABLES_MOVED: { type: 'table_move', label: 'Đổi bàn' },

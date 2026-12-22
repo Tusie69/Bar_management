@@ -3,13 +3,14 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
 import { businessDateAt } from '../bookings/business-date.js'
+import { assertNotSocialTable } from './social-table.js'
 import { DEFAULT_VENUE_SHIFT, shiftFromCutoff } from '../venues/venue-shift.js'
 import { applicationNow } from '../../time/application-clock.js'
 
 export interface GroupTableRow extends RowDataPacket {
   id: number
   code: string
-  kind: 'TABLE' | 'BAR_SEAT'
+  kind: 'TABLE' | 'BAR_SEAT' | 'SOCIAL'
   capacity: number
   is_spare: number
   status: string
@@ -35,6 +36,7 @@ async function lockMergeTables(
      ORDER BY dt.id FOR UPDATE`,
     [actor.organizationId, actor.venueId, ...ids],
   )
+  assertNotSocialTable(tables)
   if (tables.length !== ids.length || tables.some((table) => table.status !== 'ACTIVE')) {
     throw new AppError(400, 'TABLE_NOT_FOUND', 'Có bàn không tồn tại hoặc ngừng hoạt động.')
   }
@@ -64,6 +66,7 @@ export async function lockAndValidateAssignableTables(
      ORDER BY dt.id FOR UPDATE`,
     [actor.organizationId, actor.venueId, ...ids],
   )
+  assertNotSocialTable(tables)
   if (tables.length !== ids.length || tables.some((table) => table.status !== 'ACTIVE')) {
     throw new AppError(400, 'TABLE_NOT_FOUND', 'Có bàn không tồn tại hoặc ngừng hoạt động.')
   }

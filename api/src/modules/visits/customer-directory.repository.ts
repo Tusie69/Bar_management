@@ -19,6 +19,7 @@ import { AppError } from '../../errors/app-error.js'
 import { normalizeSearchText } from '../../lib/search-text.js'
 import { redactPhoneNumbersInNote } from '../../security/note-privacy.js'
 import { listBookingsByCustomer, type BookingView } from '../bookings/booking.repository.js'
+import { socialVisitSql } from '../tables/social-table.js'
 import { revealPhoneNumber } from '../bookings/phone-security.js'
 
 /** Số dòng tối đa của danh sách tìm kiếm, khớp mock (60). */
@@ -48,6 +49,8 @@ export interface CustomerVisitView {
   endReason: string | null
   paidMarkedAt: string | null
   tableIds: number[]
+  /** Lượt ở khu Social: `tableIds` là bàn ảo, không có trong danh mục bàn. */
+  social: boolean
   groupId: number | null
   symbolNo: number | null
   reservationId: number | null
@@ -159,6 +162,7 @@ interface VisitRow extends RowDataPacket {
   business_date: Date | string
   note: string | null
   table_ids: string | null
+  social: number
   group_id: number | null
   symbol_no: number | null
   reservation_id: number | null
@@ -184,6 +188,7 @@ function toVisit(row: VisitRow): CustomerVisitView {
     endReason: row.end_reason,
     paidMarkedAt: row.paid_marked_at === null ? null : isoDateTime(row.paid_marked_at),
     tableIds: tableIds(row.table_ids),
+    social: Number(row.social) === 1,
     groupId: row.group_id === null ? null : Number(row.group_id),
     symbolNo: row.symbol_no === null ? null : Number(row.symbol_no),
     reservationId: row.reservation_id === null ? null : Number(row.reservation_id),
@@ -213,7 +218,7 @@ export async function getCustomerProfile(actor: AuthenticatedActor, id: number):
     `SELECT v.id, v.version, v.origin, v.customer_id,
        COALESCE(v.contact_name, c.display_name) AS display_name, c.phone_last3,
        v.guest_count, v.started_at, v.ended_at, v.end_reason, v.paid_marked_at, v.business_date, v.note,
-       GROUP_CONCAT(DISTINCT a.table_id) AS table_ids,
+       GROUP_CONCAT(DISTINCT a.table_id) AS table_ids, ${socialVisitSql('v')} AS social,
        CASE WHEN COUNT(DISTINCT a.group_id) = 1 THEN MAX(a.group_id) END AS group_id,
        CASE WHEN COUNT(DISTINCT a.group_id) = 1 THEN MAX(g.symbol_no) END AS symbol_no,
        MIN(r.id) AS reservation_id
