@@ -1,7 +1,7 @@
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import { env } from '../../config/env.js'
-import { databasePool } from '../../database/pool.js'
+import { committedReadPool, databasePool } from '../../database/pool.js'
 import { lockSocialTable } from '../tables/social-table.js'
 import { recordTableTurn } from './table-turn.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
@@ -116,22 +116,27 @@ export async function processBusinessDayEndCandidate(
   const connection = await databasePool.getConnection()
   try {
     await connection.beginTransaction()
-    const [visitRows] = await connection.execute<CandidateRow[]>(
-      `SELECT vi.id, vi.version, vi.business_date, vi.social_no, v.timezone,
-         TIME_FORMAT(v.business_day_cutoff_local, '%H:%i:%s') AS cutoff_local
-       FROM visits AS vi
-       JOIN venues AS v ON v.organization_id = vi.organization_id AND v.id = vi.venue_id
-       WHERE vi.organization_id = ? AND vi.venue_id = ? AND vi.id = ? AND vi.ended_at IS NULL
-       FOR UPDATE OF vi`,
+    // Tới khi khoá xong quán (`nextSystemChangeSequence`), kết nối này chỉ đọc có khoá: một SELECT thường mở ảnh chụp dữ
+    // liệu ngay lúc đó, và `recordTableTurn` sẽ đánh số lượt bàn theo sổ cũ. Vì vậy khoá riêng dòng lượt khách, đọc cài
+    // đặt quán bằng kết nối khác, và đọc tên khách sau khi đã khoá quán.
+    const [visitRows] = await connection.execute<(RowDataPacket & Pick<CandidateRow, 'id' | 'version' | 'business_date' | 'social_no'>)[]>(
+      `SELECT id, version, business_date, social_no FROM visits
+       WHERE organization_id = ? AND venue_id = ? AND id = ? AND ended_at IS NULL FOR UPDATE`,
       [organizationId, venueId, candidate.id],
     )
     const visit = visitRows[0]
-    if (!visit) {
+    const [settingRows] = await committedReadPool.execute<(RowDataPacket & Pick<CandidateRow, 'timezone' | 'cutoff_local'>)[]>(
+      `SELECT timezone, TIME_FORMAT(business_day_cutoff_local, '%H:%i:%s') AS cutoff_local
+       FROM venues WHERE organization_id = ? AND id = ?`,
+      [organizationId, venueId],
+    )
+    const settings = settingRows[0]
+    if (!visit || !settings) {
       await connection.rollback()
       return 'SKIPPED'
     }
     const businessDate = dateOnly(visit.business_date)
-    const endsAt = businessDayEndInstant(businessDate, visit.timezone, visit.cutoff_local)
+    const endsAt = businessDayEndInstant(businessDate, settings.timezone, settings.cutoff_local)
     if (
       Number(visit.version) !== candidate.version
       || businessDate !== candidate.businessDate
@@ -153,19 +158,6 @@ export async function processBusinessDayEndCandidate(
        ORDER BY a.id FOR UPDATE`,
       [organizationId, venueId, candidate.id],
     )
-    // C2: the end-of-shift close is recorded in the ledger so a forgotten visit is
-    // not lost to statistics, but it is not a receptionist's Trả bàn, so
-    // recordTableTurn leaves completed_at null and the badge does not count it.
-    const [seatedRows] = await connection.execute<(RowDataPacket & {
-      started_at: Date | string; guest_count: number; contact_name: string | null; customer_name: string | null
-    })[]>(
-      `SELECT v.started_at, v.guest_count, v.contact_name, c.display_name AS customer_name
-       FROM visits AS v
-       LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
-       WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ?`,
-      [organizationId, venueId, candidate.id],
-    )
-    const seated = seatedRows[0]
     const timestamp = mysqlDateTime(now)
     await connection.execute(
       `UPDATE table_allocations
@@ -187,6 +179,19 @@ export async function processBusinessDayEndCandidate(
 
     // Khoá quán sau lượt khách và bàn SOCIAL (thứ tự ở `social-table.ts`), trước khi ghi sổ lượt bàn như lúc trả bàn tay.
     const changeSequence = await nextSystemChangeSequence(connection, organizationId, venueId, now)
+    // C2: the end-of-shift close is recorded in the ledger so a forgotten visit is
+    // not lost to statistics, but it is not a receptionist's Trả bàn, so
+    // recordTableTurn leaves completed_at null and the badge does not count it.
+    const [seatedRows] = await connection.execute<(RowDataPacket & {
+      started_at: Date | string; guest_count: number; contact_name: string | null; customer_name: string | null
+    })[]>(
+      `SELECT v.started_at, v.guest_count, v.contact_name, c.display_name AS customer_name
+       FROM visits AS v
+       LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
+       WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ?`,
+      [organizationId, venueId, candidate.id],
+    )
+    const seated = seatedRows[0]
     // Nhóm Social không có lượt bàn, như lúc đóng tay.
     if (seated && allocationRows.some((row) => Number(row.shared_table) === 0)) {
       await recordTableTurn(connection, { organizationId, venueId }, {

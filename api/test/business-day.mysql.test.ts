@@ -3,8 +3,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
-import { assignBookingTables, checkInBooking, createBooking } from '../src/modules/bookings/booking.repository.js'
+import { assignBookingTables, checkInBooking, createBooking, createWalkIn } from '../src/modules/bookings/booking.repository.js'
 import { runBusinessDayEndSweep, runStaleHoldSweep } from '../src/modules/visits/business-day.worker.js'
+import { closeVisit } from '../src/modules/visits/visit.repository.js'
 import { actor, businessDate, clearFixture, initializeFixture, login, resetFixture, tableId } from './support/integration-fixture.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' ? describe : describe.skip
@@ -124,6 +125,30 @@ mysqlDescribe('business-day auto-close reconciles canonical floor and waitlist H
     // Running again finds nothing left to do.
     expect(await runStaleHoldSweep({ organizationId: actor.organizationId, venueId: actor.venueId, now: cutoff }))
       .toEqual({ released: 0, skipped: 0 })
+  })
+
+  it.each([
+    ['lượt khách', 'SELECT id FROM visits WHERE ended_at IS NULL FOR UPDATE'],
+    ['quán', `SELECT id FROM venues WHERE id = ${actor.venueId} FOR UPDATE`],
+  ])('đánh số lượt bàn theo dữ liệu mới nhất dù phải chờ khoá %s', async (_label, lockSql) => {
+    const seat = async () => (await createWalkIn(actor, { partySize: 2, businessDate, tableIds: [tableId] })).visitId
+    await closeVisit(actor, { visitId: await seat(), expectedVersion: 1, mode: 'MANUAL', reason: 'GUEST_LEFT' })
+    const forgotten = await seat()
+    const connection = await databasePool.getConnection()
+    try {
+      await connection.beginTransaction()
+      await connection.query(lockSql)
+      const sweep = runBusinessDayEndSweep({ organizationId: actor.organizationId, venueId: actor.venueId, now: cutoff })
+      await new Promise((resolve) => { setTimeout(resolve, 500) })
+      // Máy khác vừa ghi thêm lượt cho đúng bàn này trong lúc bộ tự đóng đang chờ.
+      await connection.execute('UPDATE table_turns SET turn_no = 5')
+      await connection.commit()
+      expect(await sweep).toEqual({ closed: 1, skipped: 0 })
+    } finally {
+      connection.release()
+    }
+    const [turns] = await databasePool.execute<RowDataPacket[]>('SELECT turn_no FROM table_turns WHERE visit_id = ?', [forgotten])
+    expect(turns).toEqual([{ turn_no: 6 }])
   })
 
   it('rolls back visit, allocations, group and change sequence when system audit fails', async () => {
