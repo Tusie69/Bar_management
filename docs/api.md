@@ -275,9 +275,10 @@ ADMIN grants are resolved on every request. For `READ_ONLY`, the backend returns
 
 | Method | Path        | Access                             | Request / response                                                  |
 | ------ | ----------- | ---------------------------------- | ------------------------------------------------------------------- |
-| GET    | `/settings` | Authenticated session              | `{quickTimes:string[],upcomingMinutes:number,noShowMinutes:number,businessDayStartLocal:string,businessDayCutoffLocal:string,autoOutCancelCount:boolean,autoCounts:{…}}` |
+| GET    | `/settings` | Authenticated session              | `{quickTimes:string[],upcomingMinutes:number,noShowMinutes:number,businessDayStartLocal:string,businessDayCutoffLocal:string,autoOutCancelCount:boolean,autoCounts:{…},socialEnabled:boolean}` |
 | PUT    | `/settings` | Session + CSRF + `venue.configure` | Full body and response use the same camelCase shape                 |
 | PUT    | `/settings/auto-counts` | Session + CSRF + `guest_count.auto.configure` | One or more `{<count>:boolean}`; response is the full settings |
+| PUT    | `/settings/social` | Session + CSRF + `venue.social.configure` | `{enabled:boolean}`; response is the full settings; see **Khu Social** |
 
 Both endpoints derive organization and venue exclusively from the authenticated actor. There is no venue selector in the URL or body. `GET` is read-only, sends `Cache-Control: no-store`, never initializes missing rows and uses `['21:00','21:30','22:00','22:30']` only as the fallback when the venue has no valid `quick_times` row. The existing `GET /venues/:id/settings` compatibility endpoint and its snake_case wrapper remain unchanged.
 
@@ -405,7 +406,8 @@ plus `flags: []`, `origin: null`, `sourceCode: null` and `turnNo: null` to keep 
 Absent at any depth: `guestName`, `phoneLast3`, `honorific`, `iconKeys`, booking notes, `canCall`, `reservationId`,
 `waitlistEntryId`, `holdId`, `lateConfirmedAt` and the legacy `activeVisit` block. The claim field list is written by
 hand as an **allow-list**, not as `Omit<...>`, so a future guest field added to `FloorClaimProjection` does not flow
-into the WAITER payload on its own.
+into the WAITER payload on its own. One exception since 22/12/2026: `social.groups` carries
+`label` and `guestName`, because standing groups have no table code to be told apart by; never a phone, never `guestMix`.
 
 Every table keeps the operational fields Phục vụ works from: `tableId`, `tableCode`, `catalogStatus`, `isSpare`,
 `displayState`, `arrivalPhase`, `arrivalTime`, `minutesLate`, `staleFromPreviousDay`, `seatedTurnCount`, `claimOwner`
@@ -893,6 +895,21 @@ BA-023 records the approved PO decision: Receptionist calling uses the dedicated
 | POST   | `/visits/:id/merge`       | `visit.combine` | Body `{version,tableIds}`; `{visit:MovedVisitView,group:{id,symbolNo,tableIds}}` |
 | GET    | `/visits/turns?from=&to=` | `report.read`   | Table-turn ledger over a range of operating days; see **Table turns** below      |
 | GET    | `/visits/turns/summary?from=&to=` | `report.read` | Totals, averages and aggregates by business date, month, check-in user and logical table/group scope |
+
+**Khu Social (22/12/2026, migration 0076).** Khách đứng sau 23h, không có bàn cố định. `SOCIAL` là một bàn ảo (`dining_tables.kind = 'SOCIAL'`) chứa không giới hạn nhóm; mỗi nhóm là một lượt khách riêng (`visits.social_no`, số thứ tự trong ngày) với đơn và bill riêng, giữ bàn bằng allocation `shared_table = 1`. Bàn thật vẫn chỉ một nhóm mỗi phiên như cũ.
+
+| Method | Path                       | Permission               | Request / response |
+| ------ | -------------------------- | ------------------------ | ------------------ |
+| PUT    | `/settings/social`         | `venue.social.configure` | `{enabled}`; tắt khi còn nhóm mở trả 409 `SOCIAL_HAS_OPEN_GROUPS`; sai kiểu trả 400 `INVALID_SOCIAL_ENABLED` |
+| POST   | `/social/groups`           | `visit.walkin`           | `{guestName?,phoneNumber?,partySize,guestMix?}` + `Idempotency-Key`; 201 `{visitId}`; đang tắt trả 409 `SOCIAL_DISABLED` |
+| PATCH  | `/social/groups/:visitId`  | `visit.walkin`           | `{version,guestName?,partySize,guestMix?}`; `{visitId,version}`; 404 `SOCIAL_GROUP_NOT_FOUND`, 409 `VISIT_ALREADY_CLOSED`, 409 `VERSION_CONFLICT` |
+
+- `venue.social.configure` cấp cho OWNER, ADMIN, RECEPTIONIST. Khi sửa nhóm: không gửi `guestName` thì giữ tên, gửi `null` hoặc rỗng thì bỏ tên; không gửi `guestMix` là chưa phân loại.
+- `GET /tables` và `GET /tables/service` có `social`: `null` khi tắt, nếu không là `{tableId,groupCount,guestCount,groups}`. Mỗi nhóm: `{visitId,version,socialNo,label,guestName,partySize,guestMix,startedAt,phoneLast3,payment}`. `label` là tên khách, không tên thì `Khách lẻ #<socialNo>`. `payment`: `OPEN` còn món chưa lên bill hoặc bill chưa thu, `PAID` có món và đã thu hết, `NONE` chưa có món. Bản Phục vụ có tên khách nhưng không có `phoneLast3`, `guestMix`.
+- Bàn SOCIAL không có trong `tables` hay danh mục bàn. Đặt, xếp, chuyển, ghép, đổi chỗ hay cấu hình bàn này đều trả 409 `SOCIAL_TABLE_NOT_ASSIGNABLE`.
+- Đóng, xóa nhầm, xếp vào bàn thật dùng `/visits/:id/close`, `/purge`, `/move`. Đóng tay khi còn món chưa lên bill hoặc bill chưa thu trả 409 `SOCIAL_GROUP_UNPAID`; thu xong bill cuối thì nhóm tự đóng; 05:00 đóng mọi nhóm kể cả chưa trả. Đóng tay hoàn tác được nếu Social còn bật; chuyển sang bàn thật thì không hoàn tác được.
+- Khách Social có trong số khách (Đếm khách, báo cáo, tệp khách), không có trong số bàn, lượt bàn, Walk-in, Đang sử dụng, Bàn Out. `turn` của `ClosedVisitView` là `null`.
+- Màn Thu ngân (`visit` của bill và danh sách bill đang mở) có `label`: tên nhóm Social, `null` với bàn thường; `code` là `SOCIAL`. Lịch sử khách (`GET /customers/:id`) có `social:boolean` trên từng lượt.
 
 Manual close reasons are `GUEST_LEFT` or `ENTRY_ERROR`; note is optional, at most 500 characters. Closing releases the visit allocations and dissolves unused groups. `ClosedVisitView` is `{id,businessDate,status:"CLOSED",endedAt,endReason,version,releasedTables:[{id,code}],turn}`, where `turn` is the table turn this close recorded (see **Table turns** below) or null when the visit already had one. Closing releases the operational state only: it never dissolves a LAYOUT cluster. `MovedVisitView` is `{id,businessDate,version,previousTables:[{id,code}],tables:[{id,code}]}`. Move validates capacity and same-kind targets, allows multiple tables across bookable zones without adjacency configuration, and creates or retains their shared group. It rejects every unreleased USAGE allocation on target tables regardless of business date, plus holds on the visit's business date. Merge follows the group rules above.
 

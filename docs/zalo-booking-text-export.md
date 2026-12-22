@@ -86,6 +86,22 @@ chỉ phần B10 đổi nhãn, thứ tự ghép giữ như cũ (ghế quầy tr�
 luôn đọc theo `organization_id` + `venue_id`. Quán không có khoá, hoặc khoá sai dạng, thì text không đổi và không lỗi. Mock
 (`web/src/services/mock/booking-export.ts`) làm y hệt; sơ đồ vẽ icon cái bàn ở giữa mép trên ô B10 (`VenueLayout.highlightTables`).
 
+## Khu Social (22/12/2026)
+
+Nhóm khách đứng in thành một mục riêng sau các khu, ngay trước `_____`:
+
+```
+SOCIAL (3 nhóm, 9 khách)
+
+-Anh Nam 4p (1 Việt, 3 Nga) 23h10
+
+-Khách lẻ: 5p (2 nhóm)
+```
+
+Nhóm có tên mỗi nhóm một dòng theo số thứ tự, nhóm không tên gộp vào dòng `Khách lẻ` cuối mục. Mục gồm cả nhóm đã về, trừ
+`ENTRY_ERROR` và nhóm đã chuyển sang bàn thật (nhóm đó in ở dòng bàn). Cả ngày không có nhóm nào thì không in mục này. Khách
+Social có trong `Tổng khách` và dòng khách theo tệp, không có trong các dòng đếm bàn. Bàn SOCIAL không có dòng bàn.
+
 ## Phiên 1/2/3 trên một dòng bàn (feedback 04/12/2026)
 
 Một bàn nhận tối đa ba phiên khách trong một tối. Trong text, các phiên của cùng một dòng bàn nằm
