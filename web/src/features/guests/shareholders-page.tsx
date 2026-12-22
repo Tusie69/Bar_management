@@ -64,7 +64,9 @@ export default function ShareholdersPage() {
 
 function ShareholdersContent() {
   const navigate = useNavigate()
-  const canEdit = useCan("customer.profile.update")
+  const canEditProfile = useCan("customer.profile.update")
+  const canManageShareholders = useCan("booking.shareholder.manage")
+  const canEdit = canEditProfile && canManageShareholders
   const list = useShareholders()
   const [typed, setTyped] = useState("")
   const [adding, setAdding] = useState(false)

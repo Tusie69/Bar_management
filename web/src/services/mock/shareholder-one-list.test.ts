@@ -31,6 +31,19 @@ describe("một danh sách cổ đông", () => {
     expect(await page()).toEqual(await form())
   })
 
+  it("thiếu quyền booking.shareholder.manage thì trang Cổ đông và nhãn 💎 không sửa được danh sách", async () => {
+    const added = await api.addShareholder({ name: "Anh Tuấn QL", phoneNumber: "0901234678" })
+    const customer = (await api.lookupCustomers("0901234678")).items[0]
+    vi.spyOn(api as unknown as { require: (permission: string) => void }, "require").mockImplementation((permission) => {
+      if (permission === "booking.shareholder.manage") throw new Error("denied")
+    })
+    await expect(api.addShareholder({ name: "Hưng", phoneNumber: null })).rejects.toThrow("denied")
+    await expect(api.removeShareholder(added.id, added.version)).rejects.toThrow("denied")
+    const edit = { version: customer.version, name: "Chị Lan" }
+    await expect(api.updateCustomerProfile(customer.id, { ...edit, isShareholder: false })).rejects.toThrow("denied")
+    expect(await api.updateCustomerProfile(customer.id, { ...edit, isShareholder: true })).toMatchObject({ name: "Chị Lan" })
+  })
+
   it("thêm SĐT cho cổ đông đang chỉ có tên; trùng tên không SĐT thì báo", async () => {
     const count = (await page()).length
     await expect(api.addShareholder({ name: "Mr Bình", phoneNumber: null })).rejects.toMatchObject({

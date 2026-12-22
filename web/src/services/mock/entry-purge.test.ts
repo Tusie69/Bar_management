@@ -86,6 +86,16 @@ describe("xóa hẳn lượt nhập nhầm (mock)", () => {
     expect(db.reservations.has(first.id)).toBe(true)
   })
 
+  it("hồ sơ đã nối với một cổ đông: vẫn giữ, liên kết còn nguyên", async () => {
+    const r = await book({ phone: "0912345678" })
+    const links = (api as unknown as { shareholderCustomers: Map<number, number> }).shareholderCustomers
+    const shareholder = (await api.listShareholders())[0]
+    links.set(shareholder.id, r.customerId!)
+    await api.purgeBooking({ id: r.id, version: r.version })
+    expect(db.customers.has(r.customerId!)).toBe(true)
+    expect((await api.listShareholders())[0]).toMatchObject({ id: shareholder.id, phoneNumber: "+84912345678" })
+  })
+
   it("lượt không tên được gán khách mới: hồ sơ mất theo; gán khách cũ: hồ sơ còn", async () => {
     const receptionist = DEMO_USERS.find((user) => user.role === "RECEPTIONIST")!
     const assignAndPurge = async () => {

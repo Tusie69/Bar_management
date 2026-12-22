@@ -29,7 +29,7 @@ import { AppError } from '../../errors/app-error.js'
 import { normalizeSearchText } from '../../lib/search-text.js'
 import { redactPhoneNumbersInNote } from '../../security/note-privacy.js'
 import { protectPhoneNumber, revealPhoneNumber, type PhoneKeyRing } from '../bookings/phone-security.js'
-import { updateReferrer } from '../referrers/referrer.repository.js'
+import { SHAREHOLDER_MANAGE_DENIED, updateReferrer } from '../referrers/referrer.repository.js'
 import {
   ensureShareholderListed, findShareholderByName, hideShareholderEverywhere, insertShareholder, linkShareholder,
   renameListedShareholder, setCustomerShareholderFlag,
@@ -534,12 +534,14 @@ interface ProfileRow extends RowDataPacket {
  * - Phải còn ít nhất tên hoặc SĐT (`ck_customers_identifiable`).
  * - Chặn ghi đè bằng `version`; nhật ký `CUSTOMER_PROFILE_UPDATED` chỉ ghi TÊN các trường đã đổi,
  *   không ghi số điện thoại.
+ * - Bật/tắt 💎 thêm hoặc ẩn người đó trong danh sách cổ đông, nên cần `booking.shareholder.manage`.
  * - Response trả lại hồ sơ kèm SĐT đầy đủ như tra cứu, nên cũng ghi audit mở số như tra cứu.
  */
 export async function updateCustomerProfile(
   actor: AuthenticatedActor,
   customerId: number,
   input: CustomerProfileUpdate,
+  permissions: { canManageShareholders: boolean },
 ): Promise<LookupCustomerView> {
   const keys = phoneKeyRing()
   const name = input.name?.trim() ? input.name.trim().slice(0, 120) : null
@@ -579,6 +581,9 @@ export async function updateCustomerProfile(
       changedFields.push('phoneNumber')
     }
     if ((Number(current.is_shareholder) !== 0) !== input.isShareholder) changedFields.push('isShareholder')
+    if (changedFields.includes('isShareholder') && !permissions.canManageShareholders) {
+      throw new AppError(403, 'PERMISSION_DENIED', SHAREHOLDER_MANAGE_DENIED)
+    }
 
     if (changedFields.length) {
       const phoneSql = phone === undefined

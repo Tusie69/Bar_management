@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
 import { createBooking, getBookingById, updateBooking } from '../src/modules/bookings/booking.repository.js'
 import { createReferrer, listReferrers, updateReferrer } from '../src/modules/referrers/referrer.repository.js'
@@ -13,7 +14,7 @@ import {
   addShareholder, listShareholders, removeShareholder, updateCustomerProfile,
 } from '../src/modules/visits/receptionist-customer-lookup.repository.js'
 import {
-  actor, businessDate, clearFixture, initializeFixture, otherVenueId, resetFixture,
+  actor, businessDate, clearFixture, initializeFixture, login, otherVenueId, resetFixture,
 } from './support/integration-fixture.js'
 
 const mysqlDescribe = process.env.RUN_MYSQL_INTEGRATION === '1' && /_test$/.test(process.env.DB_NAME ?? '')
@@ -98,12 +99,12 @@ mysqlDescribe('một danh sách cổ đông cho mỗi quán (0079)', () => {
   it('đánh dấu / bỏ 💎 và đổi tên ở hồ sơ khách thì danh sách đổi theo', async () => {
     const added = await addShareholder(actor, { name: 'Lan', phoneNumber: '0901234678' })
     const [[row]] = await databasePool.execute<RowDataPacket[]>('SELECT version FROM customers WHERE id = ?', [added.customerId])
-    const renamed = await updateCustomerProfile(actor, added.customerId!, { version: Number(row!.version), name: 'Chị Lan', isShareholder: true })
+    const renamed = await updateCustomerProfile(actor, added.customerId!, { version: Number(row!.version), name: 'Chị Lan', isShareholder: true }, manage)
     await expectBoth(['Chị Lan'])
-    const off = await updateCustomerProfile(actor, added.customerId!, { version: renamed.version, name: 'Chị Lan', isShareholder: false })
+    const off = await updateCustomerProfile(actor, added.customerId!, { version: renamed.version, name: 'Chị Lan', isShareholder: false }, manage)
     await expectBoth([])
     // Đánh dấu ở quán khác thì vào danh sách của quán đó.
-    await updateCustomerProfile(other, added.customerId!, { version: off.version, name: 'Chị Lan', isShareholder: true })
+    await updateCustomerProfile(other, added.customerId!, { version: off.version, name: 'Chị Lan', isShareholder: true }, manage)
     await expectBoth(['Chị Lan'], other)
     await expectBoth([])
   })
@@ -113,6 +114,37 @@ mysqlDescribe('một danh sách cổ đông cho mỗi quán (0079)', () => {
     await expect(removeShareholder(actor, staff.id, staff.version)).rejects.toMatchObject({ code: 'REFERRER_NOT_FOUND' })
     const foreign = await addShareholder(other, { name: 'Mr Nam', phoneNumber: null })
     await expect(removeShareholder(actor, foreign.id, foreign.version)).rejects.toMatchObject({ code: 'REFERRER_NOT_FOUND' })
+  })
+
+  it('mọi đường sửa danh sách đòi booking.shareholder.manage; Lễ tân có sẵn quyền này (0072, 0077)', async () => {
+    const session = await login()
+    const send = (method: 'post' | 'patch' | 'delete', path: string, body: object = {}) => session.agent[method](`/api/v1${path}`)
+      .set('Origin', env.webOrigin).set('X-CSRF-Token', session.csrfToken).send(body)
+    const profile = (version: number, name: string, isShareholder: boolean) =>
+      send('patch', `/le-tan/khach-hang/${customerId}`, { version, name, isShareholder })
+    const added = await send('post', '/le-tan/co-dong', { name: 'Lan', phoneNumber: '0901234678' })
+    expect(added.status).toBe(201)
+    const { id, version, customerId } = (added.body as { customer: { id: number; version: number; customerId: number } }).customer
+
+    await databasePool.execute(
+      `INSERT INTO user_permission_overrides (organization_id, user_id, permission_id, is_enabled)
+       SELECT ?, ?, id, 0 FROM permissions WHERE code = 'booking.shareholder.manage'`, [actor.organizationId, actor.userId])
+    const [[row]] = await databasePool.execute<RowDataPacket[]>('SELECT version FROM customers WHERE id = ?', [customerId])
+    const denied = [
+      await send('post', '/le-tan/co-dong', { name: 'Hưng' }),
+      await send('delete', `/le-tan/co-dong/${id}?version=${version}`),
+      await send('post', '/referrers', { kind: 'SHAREHOLDER', displayName: 'Hưng' }),
+      await send('patch', `/referrers/${id}`, { version, isActive: false }),
+      await profile(Number(row!.version), 'Lan', false),
+    ]
+    expect(denied.map((response) => response.status)).toEqual([403, 403, 403, 403, 403])
+    await expectBoth(['Lan'])
+    // Không đụng 💎 thì vẫn sửa được hồ sơ.
+    expect((await profile(Number(row!.version), 'Chị Lan', true)).status).toBe(200)
+
+    await databasePool.execute('DELETE FROM user_permission_overrides')
+    expect((await profile(Number(row!.version) + 1, 'Chị Lan', false)).status).toBe(200)
+    await expectBoth([])
   })
 
   it('0079 đưa khách 💎 đang có vào đúng quán, nối vào tên có sẵn, gộp trùng tên', async () => {

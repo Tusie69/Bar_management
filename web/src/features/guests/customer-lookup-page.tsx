@@ -670,6 +670,8 @@ function profileErrorMessage(error: unknown): string {
  */
 function ProfileEditor({ customer, onDone }: { customer: LookupCustomer; onDone: () => void }) {
   const update = useUpdateCustomerProfile()
+  // Bật/tắt 💎 là sửa danh sách cổ đông của quán (22/12/2026).
+  const canManageShareholders = useCan("booking.shareholder.manage")
   const initialPhone = nationalDigits(customer.phoneNumber)
   const [name, setName] = useState(customer.name === "Khách ẩn danh" ? "" : customer.name)
   const [phone, setPhone] = useState(initialPhone)
@@ -740,6 +742,7 @@ function ProfileEditor({ customer, onDone }: { customer: LookupCustomer; onDone:
         <input
           type="checkbox"
           checked={shareholder}
+          disabled={!canManageShareholders}
           onChange={(event) => setShareholder(event.target.checked)}
           className="size-4 accent-sky-600"
         />

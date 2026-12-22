@@ -1840,6 +1840,7 @@ export class MockGamApi implements GamApi, DemoControls {
         (c.isShareholder ?? false) === input.isShareholder
       // Như backend: không đổi gì thì không tăng version, không ghi nhật ký.
       if (unchanged) return lookupCustomer(this.db, c)
+      if ((c.isShareholder ?? false) !== input.isShareholder) this.require("booking.shareholder.manage")
       this.commit({ action: "CUSTOMER_PROFILE_UPDATED", entityType: "customer", undoable: false }, (tx) => {
         const row = tx.edit("customers", c.id)
         row.displayName = name
@@ -2073,6 +2074,7 @@ export class MockGamApi implements GamApi, DemoControls {
   async addShareholder(input: ShareholderCreateInput): Promise<ShareholderView> {
     return this.runSerializedMutation("m", () => {
       this.require("customer.profile.update")
+      this.require("booking.shareholder.manage")
       const name = mockReferrerName(input.name)
       const digits = input.phoneNumber?.replace(/[\s().-]/g, "") ?? ""
       if (digits && !/^0\d{9}$/.test(digits)) {
@@ -3786,9 +3788,10 @@ export class MockGamApi implements GamApi, DemoControls {
         )
         // Chưa ai sửa và không còn chỗ nào trỏ tới thì xóa; còn nghi ngờ thì giữ.
         for (const id of new Set(createdCustomers)) {
-          const used = [db.reservations, db.visits, db.waitlist].some((rows) =>
-            [...rows.values()].some((row) => row.customerId === id),
-          )
+          const used =
+            [db.reservations, db.visits, db.waitlist].some((rows) =>
+              [...rows.values()].some((row) => row.customerId === id),
+            ) || [...this.shareholderCustomers.values()].includes(id)
           if (db.customers.get(id)?.version === 1 && !used) {
             tx.remove("customers", id)
             removed.push(["customers", new Set([id])])

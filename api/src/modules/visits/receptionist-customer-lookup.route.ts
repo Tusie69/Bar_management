@@ -20,6 +20,7 @@
 import { Router, type RequestHandler } from 'express'
 
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
+import { hasPermission } from '../../auth/auth.service.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
 import { MAX_REFERRER_NAME_LENGTH } from '../referrers/referrer-model.js'
@@ -96,7 +97,8 @@ receptionistCustomerLookupRouter.get('/khach-hang/:id/lich-su', ...guards, async
 
 /**
  * 12/12/2026: `PATCH /api/v1/le-tan/khach-hang/:id` — Lễ tân sửa hồ sơ khách (tên, SĐT, cổ đông).
- * Cùng chốt cổng như tra cứu, cộng CSRF và mã quyền riêng `customer.profile.update`.
+ * Cùng chốt cổng như tra cứu, cộng CSRF và mã quyền riêng `customer.profile.update`; đổi `isShareholder` cần thêm
+ * `booking.shareholder.manage`.
  *
  * Body: `{ version, name, isShareholder, phoneNumber? }`. `phoneNumber` vắng = giữ số cũ, `null` hoặc
  * chuỗi rỗng = xoá số, chuỗi = số mới (10 số bắt đầu bằng 0).
@@ -144,13 +146,11 @@ receptionistCustomerLookupRouter.patch(
   requireLookupPortal,
   requirePermission('customer.profile.update'),
   async (request, response) => {
-    response.json({
-      customer: await updateCustomerProfile(
-        requireAuthenticatedActor(request),
-        customerId(request.params.id),
-        parseCustomerProfileUpdate(request.body),
-      ),
-    })
+    const actor = requireAuthenticatedActor(request)
+    const id = customerId(request.params.id)
+    const input = parseCustomerProfileUpdate(request.body)
+    const canManageShareholders = await hasPermission(actor, 'booking.shareholder.manage')
+    response.json({ customer: await updateCustomerProfile(actor, id, input, { canManageShareholders }) })
   },
 )
 
