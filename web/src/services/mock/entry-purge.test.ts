@@ -86,6 +86,34 @@ describe("xóa hẳn lượt nhập nhầm (mock)", () => {
     expect(db.reservations.has(first.id)).toBe(true)
   })
 
+  it("lượt không tên được gán khách mới: hồ sơ mất theo; gán khách cũ: hồ sơ còn", async () => {
+    const receptionist = DEMO_USERS.find((user) => user.role === "RECEPTIONIST")!
+    const assignAndPurge = async () => {
+      api.setSession(receptionist)
+      const { visitId } = await api.seatWalkIn({ tableIds: [tableId], guestCount: 2 })
+      api.setSession(DEMO_USERS.find((user) => user.role === "OWNER")!)
+      const v = db.visits.get(visitId)!
+      const { customerCreated } = await api.assignAnonymousVisit({
+        visitId,
+        version: v.version,
+        phone: "0912345678",
+        displayName: NAME,
+      })
+      api.setSession(receptionist)
+      await api.purgeVisit({ id: visitId, version: v.version })
+      return customerCreated
+    }
+    const before = sizes()
+    expect(await assignAndPurge()).toBe(true)
+    expect(sizes()).toEqual(before)
+
+    const other = await book({ phone: "0912345678" })
+    await api.cancelReservation(other.id, other.version, "OTHER", "đổi ý")
+    const kept = sizes()
+    expect(await assignAndPurge()).toBe(false)
+    expect(sizes()).toEqual(kept)
+  })
+
   it("từ chối khi đã thanh toán, đã trả bàn, khác ngày, sai phiên bản hoặc thiếu quyền", async () => {
     const v = await walkIn()
     await expect(api.purgeVisit({ id: v.id, version: v.version + 1 })).rejects.toMatchObject({

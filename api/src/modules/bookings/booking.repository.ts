@@ -28,7 +28,8 @@ import {
 } from './booking-flags.js'
 import { protectPhoneNumber, revealPhoneNumber, type PhoneKeyRing, type ProtectedPhone } from './phone-security.js'
 import {
-  customerHasPhone, enteredGuestName, markCustomerShareholder, renameNameOnlyCustomer, resolveCustomerIdentity,
+  customerHasPhone, enteredGuestName, hasCustomerWithPhone, markCustomerShareholder, renameNameOnlyCustomer,
+  resolveCustomer, resolveCustomerIdentity, type ResolvedCustomer,
 } from '../visits/customer-identity.js'
 import {
   ALL_SESSIONS_TAKEN_MESSAGE, findSameTimeSessionConflicts, firstFreeSession, lockOccupancyConflicts,
@@ -961,15 +962,20 @@ export async function updateBooking(
     if (!guestName && !storedPhone) {
       throw new AppError(400, 'BOOKING_CONTACT_REQUIRED', 'Cần ít nhất tên khách hoặc số điện thoại.')
     }
-    let customerId: number | null
+    const previousCustomerId = reservation.customer_id === null ? null : Number(reservation.customer_id)
+    let customer: ResolvedCustomer | null
     if (storedPhone) {
-      customerId = await resolveCustomerIdentity(connection, actor, { name: guestName, phone: storedPhone })
-    } else if (reservation.customer_id !== null && !(await customerHasPhone(connection, actor, reservation.customer_id))) {
-      customerId = reservation.customer_id
-      await renameNameOnlyCustomer(connection, actor, customerId, guestName)
+      const known = phone === undefined && await hasCustomerWithPhone(connection, actor, storedPhone)
+      customer = await resolveCustomer(connection, actor, { name: guestName, phone: storedPhone })
+      if (customer && known) customer.created = false
+    } else if (previousCustomerId !== null && !(await customerHasPhone(connection, actor, previousCustomerId))) {
+      const renamed = await renameNameOnlyCustomer(connection, actor, previousCustomerId, guestName)
+      customer = { id: previousCustomerId, created: false, renamed }
     } else {
-      customerId = await resolveCustomerIdentity(connection, actor, { name: guestName, phone: null })
+      customer = await resolveCustomer(connection, actor, { name: guestName, phone: null })
     }
+    const customerId = customer?.id ?? null
+    const replacedCustomerId = previousCustomerId === customerId ? null : previousCustomerId
     const [updateResult] = await connection.execute<ResultSetHeader>(
       `UPDATE reservations
        SET customer_id = ?, contact_name = ?, contact_name_search = ?, party_size = ?, ${guestMixAssignments}, source_id = ?,
@@ -1036,6 +1042,13 @@ export async function updateBooking(
             versionAfter: input.expectedVersion + 1,
             changedFields,
           },
+          // Chỉ mã hồ sơ, không tên hay SĐT: xóa hẳn lượt nhập nhầm dựa vào đây để biết hồ sơ nào sinh ra từ booking này.
+          ...(customer?.created || customer?.renamed || replacedCustomerId !== null
+            ? [{
+                type: 'booking_customer', customerId, created: customer?.created ?? false, replacedCustomerId,
+                renamed: customer?.renamed ?? false,
+              }]
+            : []),
           ...(scheduleChanged && allocationIds.length
             ? [
                 {

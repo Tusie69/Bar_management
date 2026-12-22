@@ -40,6 +40,8 @@ const bookingBody = {
 type Row = RowDataPacket & Record<string, unknown>
 type Client = (path: string, body: object, key?: string) => request.Test
 let reception: Client
+let receptionPut: Client
+let receptionPatch: Client
 let waiter: Client
 
 async function rows(sql: string, values: (string | number)[] = []): Promise<Row[]> {
@@ -48,8 +50,8 @@ async function rows(sql: string, values: (string | number)[] = []): Promise<Row[
 }
 
 /** Gửi như trình duyệt: qua route, đủ CSRF và khoá chống lặp. */
-function clientOf(session: Awaited<ReturnType<typeof login>>): Client {
-  return (path, body, key = randomUUID()) => session.agent.post(`/api/v1${path}`)
+function clientOf(session: Awaited<ReturnType<typeof login>>, method: 'post' | 'put' | 'patch' = 'post'): Client {
+  return (path, body, key = randomUUID()) => session.agent[method](`/api/v1${path}`)
     .set('Origin', env.webOrigin).set('X-CSRF-Token', session.csrfToken).set('Idempotency-Key', key).send(body)
 }
 
@@ -144,7 +146,10 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
       [actor.organizationId, actor.organizationId],
     )
     await seedFixtureAccount(9831, 'purge_waiter', 'WAITER')
-    reception = clientOf(await login())
+    const receptionist = await login()
+    reception = clientOf(receptionist)
+    receptionPut = clientOf(receptionist, 'put')
+    receptionPatch = clientOf(receptionist, 'patch')
     waiter = clientOf(await signInAtPortal('purge_waiter', 'waiter'))
   })
   afterAll(async () => { await clearFixture(); await databasePool.end() })
@@ -289,12 +294,119 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
       expect(await profiles()).toBe(before)
     })
 
-    it('gán khách vào lượt không tên: khoá chống lặp không giữ tên', async () => {
+    /** Sửa booking như form: gửi lại đủ trường, thiếu `phoneNumber` là giữ số đang lưu. */
+    const edit = async (booking: Booking, patch: object) => bodyOf(await receptionPut(`/bookings/${booking.id}`,
+      { ...bookingBody, phoneNumber: undefined, version: await versionOf('reservations', booking.id), ...patch }), 200)
+    const assign = async (visitId: number, body: object = {}) => bodyOf(
+      await clientOf(await login('integration_owner'))(`/visits/${visitId}/customer-assignment`,
+        { version: 1, phone: phoneNumber, displayName: guestName, ...body }), 200)
+    const editLogs = async () => (await rows(
+      "SELECT changes FROM operation_log WHERE action = 'RESERVATION_UPDATED' ORDER BY id")).map((row) => row.changes as unknown)
+
+    it.each([false, true])('nhập tên rồi sửa thêm, đổi, bỏ SĐT (đã check-in: %s): mọi hồ sơ sinh ra đều mất', async (seated) => {
+      const before = await tableCounts()
+      const booking = await book({ phoneNumber: undefined })
+      await edit(booking, { phoneNumber })
+      const [first, second] = await rows('SELECT id FROM customers ORDER BY id')
+      expect(await editLogs()).toEqual([[
+        expect.objectContaining({ type: 'reservation' }),
+        { type: 'booking_customer', customerId: Number(second!.id), created: true, replacedCustomerId: Number(first!.id), renamed: false },
+      ]])
+      expect(JSON.stringify(await editLogs())).not.toMatch(new RegExp(`${guestName}|${phoneNumber.slice(-3)}(?!\\d)`, 'i'))
+      await edit(booking, { phoneNumber: '0912345678' })
+      await edit(booking, { phoneNumber: null })
+      expect(await rows('SELECT id FROM customers')).toHaveLength(4)
+      if (seated) await checkIn(booking.id)
+      bodyOf(await purgeBooking(booking.id), 200)
+      expect(await tableCounts()).toEqual(before)
+      expect(await leaks(guestName, phoneNumber, '0912345678')).toEqual([])
+    })
+
+    it('đổi tên khi sửa booking, và điền tên sau cho hồ sơ chỉ có SĐT: vẫn mất', async () => {
+      const before = await tableCounts()
+      const named = await book({ phoneNumber: undefined })
+      await edit(named, { guestName: 'Zuxten hai' })
+      await edit(named, { guestName: 'Zuxten ba' })
+      bodyOf(await purgeBooking(named.id), 200)
+      const phoneOnly = await book({ guestName: undefined })
+      await edit(phoneOnly, {})
+      expect(await rows('SELECT version FROM customers')).toEqual([{ version: 2 }])
+      bodyOf(await purgeBooking(phoneOnly.id), 200)
+      expect(await tableCounts()).toEqual(before)
+      expect(await leaks(guestName, 'Zuxten')).toEqual([])
+    })
+
+    it('lượt không tên được gán khách mới, kể cả đã hoàn tác gán: hồ sơ mất theo', async () => {
+      const before = await tableCounts()
       const visitId = await walkIn(anonymous)
-      const owner = clientOf(await login('integration_owner'))
-      bodyOf(await owner(`/visits/${visitId}/customer-assignment`, { version: 1, phone: phoneNumber, displayName: guestName }), 200)
+      await assign(visitId)
       bodyOf(await purgeVisit(visitId), 200)
-      expect(await leaks(guestName)).toEqual(['customers'])
+      expect(await tableCounts()).toEqual(before)
+      expect(await leaks(guestName, phoneNumber)).toEqual([])
+
+      const undone = await walkIn(anonymous)
+      const { undo } = await assign(undone) as { undo: { operationId: number; version: number } }
+      bodyOf(await clientOf(await login('integration_owner'))(`/visits/${undone}/customer-assignment/undo`,
+        { version: undo.version, operationId: undo.operationId }), 200)
+      bodyOf(await purgeVisit(undone), 200)
+      expect(await tableCounts()).toEqual(before)
+    })
+
+    it('khách cũ được gán, được nối khi sửa hoặc bị thay khi sửa: hồ sơ và lịch sử còn nguyên', async () => {
+      const old = await walkIn()
+      bodyOf(await reception(`/visits/${old}/close`, { mode: 'MANUAL', reason: 'GUEST_LEFT', version: 1 }), 200)
+      const before = { profiles: await profiles(), counts: await tableCounts(), readings: await readings() }
+      const now = async () => ({ profiles: await profiles(), counts: await tableCounts(), readings: await readings() })
+      const visitId = await walkIn(anonymous)
+      await assign(visitId)
+      bodyOf(await purgeVisit(visitId), 200)
+      expect(await now()).toEqual(before)
+
+      const linked = await book({ guestName: 'Zuxkhac', phoneNumber: undefined })
+      await edit(linked, { guestName: 'Zuxkhac', phoneNumber })
+      bodyOf(await purgeBooking(linked.id), 200)
+      expect(await now()).toEqual(before)
+
+      const replaced = await book()
+      await edit(replaced, { phoneNumber: '0912345678' })
+      bodyOf(await purgeBooking(replaced.id), 200)
+      expect(await now()).toEqual(before)
+    })
+
+    it('hồ sơ có từ trước, chưa có lượt nào, được lượt này điền tên hoặc đổi tên: vẫn giữ', async () => {
+      const booking = await book({ guestName: undefined })
+      await databasePool.execute('UPDATE customers SET created_at = created_at - INTERVAL 1 HOUR')
+      await edit(booking, {})
+      bodyOf(await purgeBooking(booking.id), 200)
+      expect(await rows('SELECT version FROM customers')).toEqual([{ version: 2 }])
+    })
+
+    it('sửa booking không gửi lại SĐT: không nhận nhầm hồ sơ đang có là vừa tạo', async () => {
+      const booking = await book()
+      await edit(booking, { note: 'Gan cua so' })
+      expect(await editLogs()).toEqual([[expect.objectContaining({ type: 'reservation' })]])
+      await databasePool.execute('UPDATE customers SET created_at = created_at - INTERVAL 1 HOUR')
+      bodyOf(await purgeBooking(booking.id), 200)
+      expect(await rows('SELECT id FROM customers')).toHaveLength(1)
+    })
+
+    it('hồ sơ sinh ra khi sửa nhưng booking khác đã dùng: vẫn giữ', async () => {
+      const booking = await book({ phoneNumber: undefined })
+      await edit(booking, { phoneNumber })
+      const other = await book({ tableIds: [secondTableId] })
+      const kept = Number((await rows('SELECT customer_id FROM reservations WHERE id = ?', [other.id]))[0]!.customer_id)
+      bodyOf(await purgeBooking(booking.id), 200)
+      expect((await rows('SELECT id FROM customers')).map((row) => Number(row.id))).toEqual([kept])
+    })
+
+    it('hồ sơ sinh ra khi sửa rồi được sửa ở trang khách: vẫn giữ', async () => {
+      const booking = await book({ phoneNumber: undefined })
+      await edit(booking, { phoneNumber })
+      const customerId = Number((await rows('SELECT customer_id FROM reservations WHERE id = ?', [booking.id]))[0]!.customer_id)
+      bodyOf(await receptionPatch(`/le-tan/khach-hang/${customerId}`,
+        { version: 1, name: 'Zuxsuatay', isShareholder: false }), 200)
+      bodyOf(await purgeBooking(booking.id), 200)
+      expect((await rows('SELECT id FROM customers')).map((row) => Number(row.id))).toEqual([customerId])
     })
   })
 
@@ -458,6 +570,29 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
     // Cả hai chiều đều phải xảy ra, nếu không test này không chứng minh được gì.
     expect(tally.purge).toBeGreaterThan(0)
     expect(tally.order).toBeGreaterThan(0)
+  }, 60_000)
+
+  it('xóa hẳn đua với hủy check-in: không bao giờ còn nửa vời', async () => {
+    for (let round = 0; round < 8; round += 1) {
+      const before = await tableCounts()
+      const booking = await book()
+      const visitId = await checkIn(booking.id)
+      const version = await versionOf('visits', visitId)
+      const purge = async () => reception(`/visits/${visitId}/purge`, { version })
+      const undo = async () => reception(`/visits/${visitId}/undo-check-in`, { version })
+      const [purged, undone] = round % 2
+        ? await Promise.all([purge(), undo()])
+        : await Promise.all([undo(), purge()]).then(([second, first]) => [first, second] as const)
+      expect([200, 404, 409], JSON.stringify(purged.body)).toContain(purged.status)
+      expect([200, 404, 409], JSON.stringify(undone.body)).toContain(undone.status)
+      expect(purged.status === 200 && undone.status === 200).toBe(false)
+      if (purged.status !== 200) {
+        const [row] = await rows('SELECT status, visit_id FROM reservations WHERE id = ?', [booking.id])
+        expect(row).toEqual(undone.status === 200 ? { status: 'BOOKED', visit_id: null } : { status: 'CHECKED_IN', visit_id: visitId })
+        bodyOf(await purgeBooking(booking.id), 200)
+      }
+      expect(await tableCounts()).toEqual(before)
+    }
   }, 60_000)
 
   /** Thêm khoá ngoại mới trỏ vào lượt khách mà quên `entry-purge.repository.ts` thì test này đỏ. */

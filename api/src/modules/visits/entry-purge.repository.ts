@@ -7,10 +7,14 @@
  * Mọi lệnh DELETE đều theo mã dòng cụ thể đã gom sau khi khoá, trong đúng tổ chức và quán; không bao giờ xóa theo tên,
  * số điện thoại hay khoảng giờ.
  *
- * Thứ tự khoá: booking → lượt khách → bàn chờ → hồ sơ khách → chỗ giữ, phân bổ bàn → quán (`venues`). Khoá lượt khách
+ * Thứ tự khoá: booking → lượt khách → bàn chờ → hồ sơ khách (theo mã) → chỗ giữ → phân bổ bàn → quán (`venues`). Khoá lượt khách
  * trước quán giống `createWaiterOrder` (lượt khách → … → quán) và `closeVisit`, nên đơn gửi cùng lúc hoặc vào trước
  * (xóa bị từ chối vì đã có đơn), hoặc vào sau và nhận 404 `VISIT_NOT_FOUND`. Khoá booking, lượt khách và bàn chờ rồi thì
  * không máy nào thêm được dòng con (InnoDB phải khoá dòng cha khi kiểm khoá ngoại), nên danh sách dòng cần xóa là đủ.
+ *
+ * Còn một chỗ ngược thứ tự: `undoBookingCheckIn` khoá lượt khách trước rồi mới tới booking. Hủy check-in và xóa hẳn cùng
+ * một khách đúng một lúc thì MySQL có thể hủy một bên vì khoá chéo; bên đó nhận 409 `CONCURRENT_UPDATE_RETRY`, chưa ghi gì
+ * và bấm lại được.
  */
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
@@ -121,6 +125,45 @@ async function lockVisits(connection: PoolConnection, actor: AuthenticatedActor,
   return rows
 }
 
+/** Dấu vết hồ sơ khách trong nhật ký của chính lượt này. */
+interface CustomerTrace {
+  /** Mọi hồ sơ từng gắn vào lượt qua sửa booking hoặc gán khách. */
+  ids: number[]
+  created: Set<number>
+  /** Số lần chính lượt này đổi hoặc điền tên từng hồ sơ; mỗi lần tăng một phiên bản. */
+  renames: Map<number, number>
+}
+
+/** Gọi sau khi đã khoá booking và lượt khách: nhật ký của chúng chỉ ghi dưới khoá đó nên không thiếu dòng nào. */
+async function traceCustomers(
+  actor: AuthenticatedActor, reservationIds: readonly number[], visitIds: readonly number[],
+): Promise<CustomerTrace> {
+  const [logs] = await committedReadPool.execute<(RowDataPacket & { action: string; changes: unknown })[]>(
+    `SELECT action, changes FROM operation_log WHERE organization_id = ? AND venue_id = ?
+       AND ((action = 'RESERVATION_UPDATED' AND entity_type = 'reservation' AND entity_id IN (${marks([0, ...reservationIds])}))
+         OR (action = 'VISIT_CUSTOMER_ASSIGNED' AND entity_type = 'visit' AND entity_id IN (${marks([0, ...visitIds])})))`,
+    [actor.organizationId, actor.venueId, 0, ...reservationIds, 0, ...visitIds],
+  )
+  const trace: CustomerTrace = { ids: [], created: new Set(), renames: new Map() }
+  for (const log of logs) {
+    const changes = (typeof log.changes === 'string' ? JSON.parse(log.changes) : log.changes) as {
+      type?: string; customerId?: number | null; created?: boolean; replacedCustomerId?: number | null; renamed?: boolean
+      after?: { customerId?: number | null; customerCreated?: boolean }
+    }[]
+    for (const change of changes) {
+      const { customerId, created, replacedCustomerId, renamed } = log.action === 'VISIT_CUSTOMER_ASSIGNED'
+        ? { customerId: change.after?.customerId, created: change.after?.customerCreated, replacedCustomerId: null, renamed: false }
+        : change.type === 'booking_customer' ? change : {}
+      if (replacedCustomerId) trace.ids.push(replacedCustomerId)
+      if (!customerId) continue
+      trace.ids.push(customerId)
+      if (created) trace.created.add(customerId)
+      if (renamed) trace.renames.set(customerId, (trace.renames.get(customerId) ?? 0) + 1)
+    }
+  }
+  return trace
+}
+
 /** Các lượt khách cũ của booking đã hủy check-in: đã đóng `ENTRY_ERROR` nhưng vẫn giữ tên, chỉ nhật ký còn nối về booking. */
 async function revertedVisitIds(actor: AuthenticatedActor, reservationId: number): Promise<number[]> {
   const [rows] = await committedReadPool.execute<(RowDataPacket & { changes: unknown })[]>(
@@ -184,7 +227,8 @@ async function nextVenueChangeSequence(connection: PoolConnection, actor: Authen
  * - `CUSTOMER_PHONE_*`: ai đã mở số điện thoại nào, lúc nào;
  * - đổi chỗ với khách khác: mỗi bên một dòng, dòng của bên kia chỉ ghi mã bàn và mã lượt, `is_undoable = 0`;
  * - ghép / tách cụm bàn (`table_group`): là lịch sử của cụm bàn, `is_undoable = 0`.
- * Hoàn tác tìm dòng theo mã lượt khách / booking nên không còn gì để chạy trên lượt đã xóa. Dòng được giữ mà đang bù cho
+ * Hoàn tác tìm dòng theo mã lượt khách / booking nên không còn gì để chạy trên lượt đã xóa. Máy khác có bước vừa mất theo
+ * lượt này thì nút Hoàn tác của máy đó chuyển sang bước trước đó của chính máy đó. Dòng được giữ mà đang bù cho
  * một dòng bị xóa thì bỏ liên kết và khoá hoàn tác.
  */
 async function deleteEntryLog(
@@ -253,21 +297,25 @@ async function eraseStoredResponses(
 }
 
 /**
- * Xóa hồ sơ khách chỉ khi chắc chắn nó sinh ra từ chính lượt này: chưa ai sửa (`version = 1`), không phải cổ đông, không
- * dính gộp hồ sơ, cùng người tạo và cùng lúc tạo với lượt, và không còn chỗ nào trong cả tổ chức trỏ tới. Còn nghi ngờ
- * thì giữ. Gọi sau khi đã xóa lượt; dòng hồ sơ đang bị khoá nên không máy nào gắn thêm được.
+ * Xóa hồ sơ khách chỉ khi chắc chắn nó sinh ra từ chính lượt này: nhật ký của lượt ghi là đã tạo nó, hoặc cùng người tạo
+ * và cùng lúc tạo với lượt. Ngoài ra phải chưa ai khác sửa (phiên bản chỉ tăng đúng số lần lượt này đổi tên), không phải cổ
+ * đông, không dính gộp hồ sơ, và không còn chỗ nào trong cả tổ chức trỏ tới. Hồ sơ có từ trước mà chỉ được gắn, thay hay
+ * điền tên thì luôn giữ. Còn nghi ngờ thì giữ. Gọi sau khi đã xóa lượt; dòng hồ sơ đang bị khoá nên không máy nào gắn thêm được.
  */
 async function deleteCustomerOfEntry(
   connection: PoolConnection, actor: AuthenticatedActor, customer: LockedCustomer, origins: readonly EntryRow[],
+  trace: CustomerTrace,
 ): Promise<void> {
-  const createdHere = origins.some((origin) => {
+  const id = Number(customer.id)
+  const createdHere = trace.created.has(id) || origins.some((origin) => {
     const elapsed = new Date(origin.created_at).getTime() - new Date(customer.created_at).getTime()
     return customer.created_by_user_id !== null
       && Number(origin.created_by_user_id) === Number(customer.created_by_user_id)
       && elapsed >= 0 && elapsed <= SAME_TRANSACTION_MS
   })
-  if (!createdHere || customer.status !== 'ACTIVE' || Number(customer.version) !== 1 || Number(customer.is_shareholder) !== 0) return
-  const scope = [actor.organizationId, Number(customer.id)]
+  const editedElsewhere = Number(customer.version) - 1 !== (trace.renames.get(id) ?? 0)
+  if (!createdHere || editedElsewhere || customer.status !== 'ACTIVE' || Number(customer.is_shareholder) !== 0) return
+  const scope = [actor.organizationId, id]
   const [references] = await connection.execute<RowDataPacket[]>(
     `SELECT 1 FROM reservations WHERE organization_id = ? AND customer_id = ?
      UNION ALL SELECT 1 FROM visits WHERE organization_id = ? AND customer_id = ?
@@ -322,7 +370,10 @@ async function purgeLockedEntry(
     : [[]]
   const entryIds = entries.map((entry) => Number(entry.id))
   const origins: EntryRow[] = [...(reservation ? [reservation] : []), ...visits, ...entries]
-  const customerIds = [...new Set(origins.flatMap((row) => row.customer_id === null ? [] : [Number(row.customer_id)]))].sort((a, b) => a - b)
+  const trace = await traceCustomers(actor, reservationIds, visitIds)
+  const customerIds = [...new Set([
+    ...origins.flatMap((row) => row.customer_id === null ? [] : [Number(row.customer_id)]), ...trace.ids,
+  ])].sort((a, b) => a - b)
   const [customers] = customerIds.length
     ? await connection.execute<LockedCustomer[]>(
       `SELECT id, status, version, is_shareholder, created_by_user_id, created_at FROM customers
@@ -346,16 +397,20 @@ async function purgeLockedEntry(
   const holdIds = await childIds(connection, actor, 'table_holds', [
     ['reservation_id', reservationIds], ['converted_visit_id', visitIds], ['waitlist_entry_id', entryIds],
   ])
-  const foreignHolds = holdIds.length
-    ? await selectIds(connection, `SELECT id FROM table_holds WHERE organization_id = ? AND venue_id = ? AND id IN (${marks(holdIds)})
-        AND ((reservation_id IS NOT NULL AND reservation_id <> ?)
-          OR (waitlist_entry_id IS NOT NULL AND waitlist_entry_id NOT IN (${marks([0, ...entryIds])})))`,
-    [...org, ...holdIds, reservationIds[0] ?? 0, 0, ...entryIds])
-    : []
+  const [holds] = holdIds.length
+    ? await connection.execute<(RowDataPacket & { reservation_id: number | null; waitlist_entry_id: number | null })[]>(
+      `SELECT reservation_id, waitlist_entry_id FROM table_holds
+       WHERE organization_id = ? AND venue_id = ? AND id IN (${marks(holdIds)}) ORDER BY id FOR UPDATE`,
+      [...org, ...holdIds],
+    )
+    : [[]]
+  const foreignHold = holds.some((hold) =>
+    (hold.reservation_id !== null && !reservationIds.includes(Number(hold.reservation_id)))
+    || (hold.waitlist_entry_id !== null && !entryIds.includes(Number(hold.waitlist_entry_id))))
   const otherReservations = (await childIds(connection, actor, 'reservations', [['visit_id', visitIds]]))
     .filter((id) => !reservationIds.includes(id))
   if (
-    foreignHolds.length || otherReservations.length
+    foreignHold || otherReservations.length
     || (await childIds(connection, actor, 'visits', [['merged_into_visit_id', visitIds]])).length
     || entries.some((entry) => entry.reservation_id !== null && !reservationIds.includes(Number(entry.reservation_id)))
     || visits.some((visit) => visit !== seated && visit.end_reason !== 'ENTRY_ERROR')
@@ -407,7 +462,7 @@ async function purgeLockedEntry(
     ['reservation', reservationIds], ['visit', visitIds], ['waitlist_entry', entryIds],
   ])
   await eraseStoredResponses(connection, actor, reservationIds, visitIds, entryIds)
-  for (const customer of customers) await deleteCustomerOfEntry(connection, actor, customer, origins)
+  for (const customer of customers) await deleteCustomerOfEntry(connection, actor, customer, origins, trace)
 
   await connection.execute(
     `INSERT INTO operation_log

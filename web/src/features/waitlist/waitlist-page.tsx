@@ -33,6 +33,7 @@ import {
 } from "@/components/common"
 import { GuestMixInput, GuestMixLine } from "@/components/guest-mix-input"
 import { ConfirmAction } from "@/components/dialogs"
+import { PurgeEntryButton } from "@/components/purge-entry"
 import { RevealPhone } from "@/components/reveal-phone"
 import { CallCustomerControl } from "@/features/bookings/call-customer"
 import { StateChip } from "@/components/status"
@@ -891,6 +892,13 @@ function EntryCard({
             confirmLabel="Hủy booking"
             reasons={CANCEL_REASONS}
             requireNoteFor="OTHER"
+            secondary={
+              <PurgeEntryButton
+                target={{ kind: "booking", id: linkedRes.id, version: linkedRes.version }}
+                businessDate={linkedRes.businessDate}
+                onPurged={() => setCancelResOpen(false)}
+              />
+            }
             onConfirm={async (reason, note) => {
               await run(() =>
                 held.can("reservation.cancel") && held.policy(e, linkedRes).canBookingStatus

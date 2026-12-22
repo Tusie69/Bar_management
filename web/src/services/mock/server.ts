@@ -3668,10 +3668,15 @@ export class MockGamApi implements GamApi, DemoControls {
       ["visits", visitIds],
     ]
     const roots = removed.slice(-3)
-    // Hồ sơ khách sinh ra trong chính thao tác nhập lượt này.
+    // Hồ sơ khách sinh ra trong chính thao tác nhập lượt này, hoặc khi gán khách cho lượt không tên.
     const createdCustomers = db.ops
       .filter((op) => op.undo.some((e) => !e.before && roots.some(([col, ids]) => e.col === col && ids.has(e.id))))
       .flatMap((op) => op.undo.filter((e) => e.col === "customers" && !e.before).map((e) => e.id))
+    for (const op of db.ops) {
+      if (op.action !== "VISIT_CUSTOMER_ASSIGNED" || !visitIds.has(op.entityId)) continue
+      const [change] = op.changes as { after: { customerId: number; customerCreated: boolean } }[]
+      if (change.after.customerCreated) createdCustomers.push(change.after.customerId)
+    }
 
     const { operationId, ...result } = this.commit(
       { action: "ENTRY_PURGED", entityType: r ? "reservation" : "visit", undoable: false },

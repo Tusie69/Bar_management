@@ -37,6 +37,7 @@ interface CustomerRow extends RowDataPacket {
   merged_into_customer_id: number | null
   display_name: string | null
   phone_hmac: Buffer | null
+  phone_ciphertext: Buffer | null
 }
 
 /** Tên Lễ tân thật sự nhập; rỗng hoặc tên mặc định của walk-in thì là không có. */
@@ -48,7 +49,7 @@ export function enteredGuestName(value: string | null | undefined): string | nul
 
 async function lockCustomer(connection: PoolConnection, actor: AuthenticatedActor, id: number): Promise<CustomerRow | null> {
   const [rows] = await connection.execute<CustomerRow[]>(
-    `SELECT id, status, merged_into_customer_id, display_name, phone_hmac FROM customers
+    `SELECT id, status, merged_into_customer_id, display_name, phone_hmac, phone_ciphertext FROM customers
      WHERE organization_id = ? AND id = ? FOR UPDATE`,
     [actor.organizationId, id],
   )
@@ -71,13 +72,14 @@ async function fillMissingName(
   actor: AuthenticatedActor,
   customer: CustomerRow,
   name: string | null,
-): Promise<void> {
-  if (!name || customer.display_name !== null) return
-  await connection.execute(
+): Promise<boolean> {
+  if (!name || customer.display_name !== null) return false
+  const [result] = await connection.execute<ResultSetHeader>(
     `UPDATE customers SET display_name = ?, name_search = ?, updated_at = UTC_TIMESTAMP(3), version = version + 1
      WHERE organization_id = ? AND id = ? AND display_name IS NULL`,
     [name, normalizeSearchText(name), actor.organizationId, customer.id],
   )
+  return result.affectedRows === 1
 }
 
 export interface CustomerIdentityInput {
@@ -85,6 +87,14 @@ export interface CustomerIdentityInput {
   name?: string | null | undefined
   /** SĐT đã mã hoá; `null` khi không có. */
   phone?: ProtectedPhone | null | undefined
+}
+
+export interface ResolvedCustomer {
+  id: number
+  /** Hồ sơ vừa được tạo trong lần gọi này. */
+  created: boolean
+  /** Hồ sơ có sẵn vừa được điền tên (tăng một phiên bản). */
+  renamed: boolean
 }
 
 /**
@@ -96,6 +106,15 @@ export async function resolveCustomerIdentity(
   actor: AuthenticatedActor,
   input: CustomerIdentityInput,
 ): Promise<number | null> {
+  return (await resolveCustomer(connection, actor, input))?.id ?? null
+}
+
+/** Như `resolveCustomerIdentity`, kèm việc hồ sơ có phải vừa tạo hay vừa được điền tên không. */
+export async function resolveCustomer(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  input: CustomerIdentityInput,
+): Promise<ResolvedCustomer | null> {
   const name = enteredGuestName(input.name)
   const phone = input.phone ?? null
   if (phone) {
@@ -122,8 +141,11 @@ export async function resolveCustomerIdentity(
     const row = await lockCustomer(connection, actor, Number(upsert.insertId))
     if (!row) throw new AppError(409, 'CUSTOMER_IDENTITY_UNAVAILABLE', 'Danh tính khách theo số điện thoại không còn hoạt động.')
     const customer = await followMerges(connection, actor, row)
-    await fillMissingName(connection, actor, customer, name)
-    return Number(customer.id)
+    const renamed = await fillMissingName(connection, actor, customer, name)
+    // `affectedRows` không phân biệt được chèn với trùng. Bản mã có nonce ngẫu nhiên nên trùng khít là chính dòng vừa
+    // chèn. Gửi lại bản mã đang lưu của booking thì phải tự kiểm trước bằng `hasCustomerWithPhone`.
+    const created = customer.id === row.id && (row.phone_ciphertext?.equals(phone.ciphertext) ?? false)
+    return { id: Number(customer.id), created, renamed }
   }
   if (!name) return null
   const [created] = await connection.execute<ResultSetHeader>(
@@ -131,28 +153,40 @@ export async function resolveCustomerIdentity(
      VALUES (?, ?, ?, ?)`,
     [actor.organizationId, name, normalizeSearchText(name), actor.userId],
   )
-  return Number(created.insertId)
+  return { id: Number(created.insertId), created: true, renamed: false }
 }
 
 /**
  * Sửa tên trên một booking đã gắn hồ sơ CHỈ CÓ TÊN: hồ sơ đó sinh ra từ chính
  * booking này, nên tên của nó đi theo. Hồ sơ có SĐT thì không đổi tên ở đây —
  * nó là hồ sơ chung của số đó.
+ * Trả `true` khi tên thật sự đổi (tăng một phiên bản).
  */
 export async function renameNameOnlyCustomer(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   customerId: number,
   name: string | null | undefined,
-): Promise<void> {
+): Promise<boolean> {
   const entered = enteredGuestName(name)
-  if (!entered) return
-  await connection.execute(
+  if (!entered) return false
+  const [result] = await connection.execute<ResultSetHeader>(
     `UPDATE customers SET display_name = ?, name_search = ?, updated_at = UTC_TIMESTAMP(3), version = version + 1
      WHERE organization_id = ? AND id = ? AND status = 'ACTIVE' AND phone_hmac IS NULL
        AND NOT (display_name <=> ?)`,
     [entered, normalizeSearchText(entered), actor.organizationId, customerId, entered],
   )
+  return result.affectedRows === 1
+}
+
+/** Đã có hồ sơ mang số này chưa. Đọc thường, nên chỉ gọi khi transaction đã đọc dữ liệu trước đó. */
+export async function hasCustomerWithPhone(
+  connection: PoolConnection, actor: AuthenticatedActor, phone: ProtectedPhone,
+): Promise<boolean> {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    'SELECT 1 FROM customers WHERE organization_id = ? AND phone_hmac = ?', [actor.organizationId, phone.hmac],
+  )
+  return rows.length > 0
 }
 
 /** Hồ sơ hiện gắn có SĐT hay không — để biết có được đổi sang hồ sơ khác. */
