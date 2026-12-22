@@ -24,7 +24,6 @@ import type {
   ReferrerView,
   VisitView,
 } from "@/domain/models"
-import { sameGuestMix } from "@/domain/guest-mix"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { clock } from "../clock"
 import {
@@ -422,29 +421,27 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     },
     checkIn: async (input) => {
       if (input.overrideReason) unsupported("check-in vượt quy tắc")
-      let current = await bookings.detail(input.reservationId)
-      const guestsChanged =
-        input.guestCount !== current.partySize ||
-        (input.guestMix !== undefined && !sameGuestMix(input.guestMix, current.guestMix))
-      // Preserve the UI's version, even when the detail read sees a newer row.
-      current = { ...current, version: input.version }
+      let version = input.version
       if (input.tableIds) {
+        const current = await bookings.detail(input.reservationId)
         const currentIds = await idsForCodes(current.tableCodes)
         if (
           currentIds.length !== new Set(input.tableIds).size ||
           input.tableIds.some((id) => !currentIds.includes(id))
         ) {
-          current = await bookings.assignVersion(current.id, current.version, input.tableIds, capacityConfirmation(input))
+          const assigned = await bookings.assignVersion(
+            input.reservationId,
+            version,
+            input.tableIds,
+            capacityConfirmation(input),
+          )
+          version = assigned.version
         }
       }
-      // Máy chủ check-in theo số khách đang lưu, nên số vừa sửa ở hộp xác nhận phải vào booking trước.
-      // Sau bước gán bàn: gán có thể hỏi lại (bàn sơ cua) rồi gửi lại bằng version cũ.
-      if (guestsChanged)
-        current = await bookings.update(current, {
-          partySize: input.guestCount,
-          ...(input.guestMix === undefined ? {} : { guestMix: input.guestMix }),
-        })
-      await bookings.checkIn(current)
+      await bookings.checkIn(input.reservationId, version, {
+        partySize: input.guestCount,
+        ...(input.guestMix === undefined ? {} : { guestMix: input.guestMix }),
+      })
       return result("Đã check-in.")
     },
     seatWalkIn: async (input) => {

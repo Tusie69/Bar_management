@@ -105,8 +105,8 @@ function GuestCountBody({
         <div className="grid gap-1.5">
           <Label>Số khách thực tế</Label>
           <GuestMixField
-            partySize={guests.partySize}
-            value={edited ?? guests.guestMix ?? null}
+            stored={guests}
+            edited={edited}
             onChange={setEdited}
             compact
             disabled={busy}

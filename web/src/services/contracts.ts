@@ -213,10 +213,10 @@ export interface UndoCheckInResult extends MutationResult {
 export interface CheckInInput {
   reservationId: number
   version: number
-  /** Khác số đang lưu thì booking được sửa trước rồi mới check-in. */
+  /** Ghi vào booking và lượt khách trong cùng lệnh check-in. */
   guestCount: number
-  /** Khách theo tệp vừa sửa ở hộp xác nhận. Vắng = không đụng tới tệp của booking. */
-  guestMix?: GuestMix
+  /** Khách theo tệp vừa sửa. Vắng = giữ tệp nếu số khách như cũ, đổi số thì về chưa phân loại; null = bỏ phân loại. */
+  guestMix?: GuestMix | null
   tableIds?: number[]
   overrideReason?: string
   capacityOverrideConfirmed?: boolean

@@ -14,6 +14,7 @@ import {
   swapBookingTables,
   swapSeatedTables,
   checkInBooking,
+  type CheckInGuests,
   confirmBookingLate,
   initiateBookingCall,
   listBookingCalls,
@@ -496,12 +497,28 @@ bookingRouter.post('/:id/late-confirm', requireAuthentication, requireCsrfProtec
   ))
 })
 
+/** Số khách vừa đếm ở hộp check-in; client cũ chỉ gửi `version` thì giữ số đang lưu. */
+function checkInGuests(body: Record<string, unknown>): CheckInGuests | undefined {
+  if (body.partySize === undefined) {
+    if (body.guestMix === undefined) return undefined
+    throw new AppError(400, 'INVALID_GUEST_MIX', 'Gửi khách theo tệp thì phải gửi kèm số khách.')
+  }
+  const partySize = positiveInteger(body.partySize, 'INVALID_PARTY_SIZE', 'Số khách không hợp lệ.')
+  if (partySize > 500) throw new AppError(400, 'INVALID_PARTY_SIZE', 'Số khách phải từ 1 đến 500.')
+  return {
+    partySize,
+    ...(body.guestMix === undefined ? {} : { guestMix: parseGuestMix(body.guestMix, partySize) }),
+  }
+}
+
 bookingRouter.post('/:id/check-in', requireAuthentication, requireCsrfProtection, requirePermission('visit.checkin'), async (request, response) => {
   const body = objectBody(request.body)
+  const guests = checkInGuests(body)
   response.json({ booking: await checkInBooking(
     requireAuthenticatedActor(request),
     positiveInteger(request.params.id, 'INVALID_BOOKING_ID', 'Mã booking không hợp lệ.'),
     positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản booking không hợp lệ.'),
     applicationNow(),
+    guests,
   ) })
 })

@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { emptyGuestMix, type GuestMix } from "@/domain/guest-mix"
+import { emptyGuestMix, setGuestGroup, type GuestMix } from "@/domain/guest-mix"
 
 // Môi trường test không có DOM: nút giả ghi lại props để gọi thẳng onClick như một lần chạm.
 const buttons = vi.hoisted(() => new Map<string, ComponentProps<"button">>())
@@ -12,6 +12,7 @@ vi.mock("@/components/ui/button", () => ({
   },
 }))
 
+import { shownCount, typeCount } from "./guest-count-draft"
 import { GuestMixField, GuestMixInput } from "./guest-mix-input"
 
 const mix = (patch: Partial<GuestMix>): GuestMix => ({ ...emptyGuestMix(0), ...patch })
@@ -87,15 +88,74 @@ describe("GuestMixInput", () => {
 describe("GuestMixField", () => {
   it("bản ghi cũ hiện Chưa phân loại, chạm Phân loại mới tạo tệp từ số khách đang lưu", () => {
     const onChange = vi.fn()
-    const html = renderToStaticMarkup(<GuestMixField partySize={5} value={null} onChange={onChange} />)
+    const html = renderToStaticMarkup(<GuestMixField stored={{ partySize: 5 }} edited={null} onChange={onChange} />)
     expect(html).toContain("Chưa phân loại 5 khách")
     expect(html).not.toContain("Tổng:")
+    expect(html).not.toContain("Bỏ phân loại")
     tap("Phân loại")
     expect(onChange).toHaveBeenCalledWith(emptyGuestMix(5))
   })
   it("đã phân loại thì hiện ô nhập theo tệp", () => {
     expect(
-      renderToStaticMarkup(<GuestMixField partySize={5} value={mix({ local: 5 })} onChange={() => undefined} />),
+      renderToStaticMarkup(
+        <GuestMixField
+          stored={{ partySize: 5, guestMix: mix({ local: 5 }) }}
+          edited={null}
+          onChange={() => undefined}
+        />,
+      ),
     ).toContain("Tổng: 5 khách")
+  })
+  it("lỡ chạm Phân loại thì Bỏ phân loại trả về trạng thái chưa chạm", () => {
+    const onChange = vi.fn()
+    renderToStaticMarkup(<GuestMixField stored={{ partySize: 5 }} edited={mix({ local: 6 })} onChange={onChange} />)
+    tap("Bỏ phân loại")
+    expect(onChange).toHaveBeenCalledWith(null)
+  })
+  it("bản ghi đang có tệp thì không có nút Bỏ phân loại", () => {
+    const html = renderToStaticMarkup(
+      <GuestMixField
+        stored={{ partySize: 5, guestMix: mix({ local: 5 }) }}
+        edited={mix({ local: 6 })}
+        onChange={() => undefined}
+      />,
+    )
+    expect(html).not.toContain("Bỏ phân loại")
+  })
+})
+
+describe("gõ số khách Việt", () => {
+  /** Như ô nhập: mỗi lần gõ, trình duyệt nối phím vào chữ đang hiện. */
+  const session = (start: GuestMix) => {
+    let value = start
+    let draft: ReturnType<typeof typeCount> | null = null
+    const apply = (count: number) => (value = setGuestGroup(value, "local", count, 60)).local
+    return {
+      key: (text: string) => (draft = typeCount(text, value.local, apply)),
+      press: (digit: string) => (draft = typeCount(shownCount(draft, value.local) + digit, value.local, apply)),
+      step: (by: number) => apply(value.local + by),
+      shown: () => shownCount(draft, value.local),
+      count: () => value.local,
+    }
+  }
+  it("gõ 0 rồi 5 ra 5, không ra 15", () => {
+    const input = session(emptyGuestMix(2))
+    input.key("0")
+    expect(input.shown()).toBe("0")
+    input.press("5")
+    expect(input.count()).toBe(5)
+  })
+  it("xóa trắng để gõ lại thì giữ số cũ; quá giới hạn vẫn hiện chữ đang gõ", () => {
+    const input = session(emptyGuestMix(4))
+    input.key("")
+    expect([input.shown(), input.count()]).toEqual(["", 4])
+    input.key("75")
+    expect([input.shown(), input.count()]).toEqual(["75", 60])
+  })
+  it("bấm + khi ô còn đang gõ thì hiện số mới", () => {
+    const input = session(emptyGuestMix(2))
+    input.key("5")
+    input.step(1)
+    expect(input.shown()).toBe("6")
   })
 })

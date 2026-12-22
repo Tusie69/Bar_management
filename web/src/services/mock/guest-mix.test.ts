@@ -102,6 +102,20 @@ describe("đếm khách theo tệp (mock)", () => {
     })
   })
 
+  it("check-in đổi số mà không gửi tệp, hoặc gửi null, thì về chưa phân loại", async () => {
+    const first = await booking((await create({ guestMix: MIX, tableIds: [tableId] })).reservationId)
+    await api.checkIn({ reservationId: first.id, version: first.version, guestCount: 6 })
+    expect(await claim()).toMatchObject({ partySize: 6, guestMix: null })
+    const seated = await claim()
+    const undone = await api.undoCheckIn(seated.visitId!, seated.version)
+    const again = await booking(first.id)
+    expect(undone).toMatchObject({ partySize: 6, guestMix: null })
+    await api.updateReservation({ id: first.id, version: again.version, partySize: 5, guestMix: MIX })
+    const reclassified = await booking(first.id)
+    await api.checkIn({ reservationId: first.id, version: reclassified.version, guestCount: 5, guestMix: null })
+    expect(await claim()).toMatchObject({ partySize: 5, guestMix: null })
+  })
+
   it("walk-in và phiên của bàn mang tệp", async () => {
     await api.seatWalkIn({ tableIds: [tableId], guestCount: 5, guestMix: MIX })
     const table = (await api.getFloorState(clock.now())).tables.find((t) => t.tableId === tableId)!

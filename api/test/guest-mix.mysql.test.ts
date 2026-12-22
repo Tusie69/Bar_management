@@ -214,6 +214,124 @@ mysqlDescribe('số khách theo tệp (MySQL)', () => {
     expect(await getBookingById(actor, current.id)).toMatchObject({ partySize: 6, guestMix: null })
   })
 
+  describe('check-in kèm số khách vừa sửa', () => {
+    const checkIn = async (booking: { id: number; version: number }, body: object) =>
+      (await client())('post', `/bookings/${booking.id}/check-in`, { version: booking.version, ...body })
+    const counts = async (bookingId: number) => {
+      const [rows] = await databasePool.execute<(RowDataPacket & {
+        party_size: number; guest_count: number | null; status: string; version: number
+      })[]>(
+        `SELECT r.party_size, r.status, r.version, v.guest_count FROM reservations AS r
+         LEFT JOIN visits AS v ON v.id = r.visit_id WHERE r.id = ?`, [bookingId],
+      )
+      return rows[0]!
+    }
+    const checkInLog = async (bookingId: number) => {
+      const [rows] = await databasePool.execute<(RowDataPacket & { changes: Record<string, unknown>[] })[]>(
+        "SELECT changes FROM operation_log WHERE action = 'RESERVATION_CHECKED_IN' AND entity_id = ?", [bookingId],
+      )
+      expect(rows).toHaveLength(1)
+      return rows[0]!.changes[0]!
+    }
+    const held = (input: object = {}) =>
+      createAndAssignBooking(actor, { ...bookingInput, guestMix: mix, tableIds: [tableId], ...input }, now)
+    const arrived: GuestMix = { ...mix, asian: 3 }
+
+    it('ghi số mới vào booking và lượt khách, tăng một phiên bản, nhật ký chỉ có tên trường', async () => {
+      const booking = await held()
+      const response = await checkIn(booking, { partySize: 6, guestMix: arrived })
+      expect(response.status, JSON.stringify(response.body)).toBe(200)
+      expect(response.body).toMatchObject({
+        booking: { status: 'CHECKED_IN', partySize: 6, guestMix: arrived, version: booking.version + 1 },
+      })
+      expect(await counts(booking.id)).toMatchObject({ party_size: 6, guest_count: 6 })
+      const visit = await visitOf(booking.id)
+      expect(await storedMix('visits', visit.id)).toEqual(arrived)
+      const log = await checkInLog(booking.id)
+      expect(log).toEqual({
+        type: 'reservation', id: booking.id, versionBefore: booking.version, versionAfter: booking.version + 1,
+        changedFields: ['partySize', 'guestMix'],
+      })
+
+      // Hủy check-in: booking giữ số vừa đếm, khớp với lượt khách đã đóng.
+      await databasePool.execute('UPDATE reservations SET checked_in_at = ? WHERE id = ?', ['2030-10-24 12:00:00', booking.id])
+      expect(await undoBookingCheckIn(actor, visit.id, visit.version, now))
+        .toMatchObject({ status: 'BOOKED', partySize: 6, guestMix: arrived })
+    })
+
+    it('khách từ bàn chờ: giờ giữ bàn khác giờ hẹn vẫn sửa số khách khi check-in được', async () => {
+      const entry = await createWaitlistEntry(actor, {
+        guestName: 'Khach cho', partySize: 4, guestMix: mix, businessDate, contactChannel: 'IN_PERSON',
+      }, now)
+      const seated = await seatWaitlistEntry(actor, {
+        entryId: entry.id, expectedVersion: entry.version, tableIds: [tableId],
+      }, now)
+      const booking = await getBookingById(actor, seated.reservationId)
+      // Tiền đề: đúng trường hợp mà PUT /bookings/:id từ chối.
+      await databasePool.execute(
+        'UPDATE table_holds SET starts_at = starts_at - INTERVAL 5 MINUTE WHERE reservation_id = ?', [booking.id],
+      )
+      const edited = await (await client())('put', `/bookings/${booking.id}`, {
+        ...bookingInput, expectedAt: booking.expectedAt, version: booking.version, partySize: 6, guestMix: arrived,
+      })
+      expect(edited.body).toMatchObject({ error: { code: 'BOOKING_HOLD_SCHEDULE_MISMATCH' } })
+
+      const response = await checkIn(booking, { partySize: 6, guestMix: arrived })
+      expect(response.status, JSON.stringify(response.body)).toBe(200)
+      expect(await counts(booking.id)).toMatchObject({ party_size: 6, guest_count: 6, status: 'CHECKED_IN' })
+      expect(await storedMix('reservations', booking.id)).toEqual(arrived)
+      expect(await storedMix('visits', (await visitOf(booking.id)).id)).toEqual(arrived)
+    })
+
+    it('bàn đang có khách: check-in bị từ chối và số khách đang lưu không đổi', async () => {
+      const booking = await held({ sessionNo: 2 })
+      await createWalkIn(actor, { partySize: 2, businessDate, tableIds: [tableId] })
+      const response = await checkIn(booking, { partySize: 6, guestMix: arrived })
+      expect(response.status).toBe(409)
+      expect(response.body).toMatchObject({ error: { code: 'TABLE_ALREADY_OCCUPIED' } })
+      expect(await counts(booking.id)).toMatchObject({ party_size: 4, status: 'BOOKED', version: booking.version })
+      expect(await storedMix('reservations', booking.id)).toEqual(mix)
+    })
+
+    it('client cũ chỉ gửi version: giữ số khách, tệp và nhật ký như trước', async () => {
+      const booking = await held()
+      expect((await checkIn(booking, {})).status).toBe(200)
+      expect(await counts(booking.id)).toMatchObject({ party_size: 4, guest_count: 4 })
+      expect(await storedMix('visits', (await visitOf(booking.id)).id)).toEqual(mix)
+      expect(await checkInLog(booking.id)).not.toHaveProperty('changedFields')
+    })
+
+    it.each([
+      ['cùng số khách, không gửi tệp: giữ tệp', { partySize: 4 }, 4, mix, undefined],
+      ['đổi số khách, không gửi tệp: về chưa phân loại', { partySize: 5 }, 5, null, ['partySize', 'guestMix']],
+      ['null: bỏ phân loại', { partySize: 4, guestMix: null }, 4, null, ['guestMix']],
+    ])('%s', async (_name, body, partySize, expected, changedFields) => {
+      const booking = await held()
+      expect((await checkIn(booking, body)).status).toBe(200)
+      expect(await counts(booking.id)).toMatchObject({ party_size: partySize, guest_count: partySize })
+      expect(await storedMix('reservations', booking.id)).toEqual(expected)
+      expect(await storedMix('visits', (await visitOf(booking.id)).id)).toEqual(expected)
+      expect((await checkInLog(booking.id)).changedFields).toEqual(changedFields)
+    })
+
+    it('số khách hoặc tệp sai là 400 và chưa check-in', async () => {
+      const booking = await held()
+      for (const [body, code] of [
+        [{ guestMix: arrived }, 'INVALID_GUEST_MIX'],
+        [{ guestMix: null }, 'INVALID_GUEST_MIX'],
+        [{ partySize: 5, guestMix: arrived }, 'INVALID_GUEST_MIX'],
+        [{ partySize: 0 }, 'INVALID_PARTY_SIZE'],
+        [{ partySize: 501 }, 'INVALID_PARTY_SIZE'],
+        [{ partySize: null }, 'INVALID_PARTY_SIZE'],
+      ] as const) {
+        const response = await checkIn(booking, body)
+        expect(response.status, JSON.stringify(body)).toBe(400)
+        expect(response.body, JSON.stringify(body)).toMatchObject({ error: { code } })
+      }
+      expect(await counts(booking.id)).toMatchObject({ party_size: 4, status: 'BOOKED', version: booking.version })
+    })
+  })
+
   it('text: đếm booking còn hiệu lực và mọi walk-in của ngày trừ lượt nhập nhầm, đúng tập của Tổng khách', async () => {
     const text = async () => formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
     const old = await createWalkIn(actor, { partySize: 3, businessDate, tableIds: [secondTableId] })

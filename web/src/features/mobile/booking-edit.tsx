@@ -898,8 +898,8 @@ function BookingEditBody({
             >
               <div className="flex flex-col gap-2.5">
                 <GuestMixField
-                  partySize={source.partySize}
-                  value={draft.guestMix}
+                  stored={source}
+                  edited={draft.guestMix}
                   onChange={(guestMix) => updateDraft({ guestMix })}
                 />
                 {validation.capacityWarning ? (

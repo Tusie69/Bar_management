@@ -694,8 +694,8 @@ export function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () =
         </AlertDialogHeader>
         {active?.guests ? (
           <GuestMixField
-            partySize={active.guests.partySize}
-            value={editedMix ?? active.guests.guestMix ?? null}
+            stored={active.guests}
+            edited={editedMix}
             onChange={setEditedMix}
             compact
             disabled={inProgress}

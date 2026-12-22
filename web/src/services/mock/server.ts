@@ -2701,12 +2701,11 @@ export class MockGamApi implements GamApi, DemoControls {
           // Check-in phiên này không bị chỗ giữ của phiên khác trên cùng bàn chặn.
           sessionNo: r.sessionNo ?? 1,
         })
-        // Số vừa sửa ở hộp xác nhận vào booking trước (adapter HTTP cũng sửa booking rồi mới check-in),
-        // lượt khách chép lại từ booking.
+        // Số vừa sửa ở hộp xác nhận ghi vào booking trong cùng lệnh, lượt khách chép lại từ booking.
         const row = tx.edit("reservations", r.id)
         if (input.guestCount !== row.partySize) row.guestMix = null
         row.partySize = input.guestCount
-        if (input.guestMix) row.guestMix = input.guestMix
+        if (input.guestMix !== undefined) row.guestMix = input.guestMix
         const v = tx.insert("visits", {
           organizationId: ORG_ID,
           venueId: VENUE_ID,

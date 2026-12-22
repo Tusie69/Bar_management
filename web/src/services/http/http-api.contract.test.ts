@@ -876,48 +876,26 @@ describe("canonical contract writes", () => {
   })
   describe("đếm khách theo tệp", () => {
     const mix = { local: 2, russian: 3, european: 0, asian: 0, foreignUnknown: 0 }
-    /** Máy chủ giả trả booking với số khách và tệp cho trước; lệnh sửa trả bản mới, version 4. */
-    const serveBooking = (stored: Record<string, unknown>) => {
-      const original = vi.mocked(fetch).getMockImplementation()!
-      vi.mocked(fetch).mockImplementation(async (input, init) => {
-        if (new URL(String(input)).pathname !== "/api/v1/bookings/11") return original(input, init)
-        if (init?.method !== "PUT") return json({ booking: { ...booking, ...stored } })
-        const body = JSON.parse(String(init.body))
-        calls.push({ method: "PUT", path: "/bookings/11", body })
-        return json({ booking: { ...booking, ...stored, ...body, version: 4 } })
-      })
-    }
-
-    it("sửa số khách ở hộp check-in: lưu booking trước rồi check-in bằng version mới", async () => {
-      serveBooking({ guestMix: null })
+    it("sửa số khách ở hộp check-in: đi cùng lệnh check-in, không sửa booking trước", async () => {
       await api.checkIn({ reservationId: 11, version: 3, guestCount: 5, guestMix: mix })
-      expect(writes()).toMatchObject([
-        { method: "PUT", path: "/bookings/11", body: { version: 3, partySize: 5, guestMix: mix } },
-        { method: "POST", path: "/bookings/11/check-in", body: { version: 4 } },
+      expect(writes()).toEqual([
+        { method: "POST", path: "/bookings/11/check-in", body: { version: 3, partySize: 5, guestMix: mix } },
       ])
     })
-    it("tổng không đổi nhưng tệp đổi vẫn phải lưu booking", async () => {
-      serveBooking({ partySize: 5, guestMix: { ...mix, local: 5, russian: 0 } })
+    it("vừa chọn bàn vừa sửa số khách: gán bàn trước, rồi check-in bằng version mới", async () => {
       await api.checkIn({ reservationId: 11, version: 3, guestCount: 5, guestMix: mix, tableIds: [2] })
-      expect(writes()).toMatchObject([
+      expect(writes()).toEqual([
         { method: "POST", path: "/bookings/11/assign", body: { version: 3, tableIds: [2] } },
-        { method: "PUT", path: "/bookings/11", body: { version: 4, partySize: 5, guestMix: mix } },
-        { method: "POST", path: "/bookings/11/check-in" },
+        { method: "POST", path: "/bookings/11/check-in", body: { version: 4, partySize: 5, guestMix: mix } },
       ])
     })
-    it("vừa chọn bàn vừa sửa số khách: gán bàn trước, để hộp hỏi bàn sơ cua hiện khi chưa ghi gì", async () => {
-      await api.checkIn({ reservationId: 11, version: 3, guestCount: 5, guestMix: mix, tableIds: [2] })
-      expect(writes().map((call) => call.path)).toEqual([
-        "/bookings/11/assign",
-        "/bookings/11",
-        "/bookings/11/check-in",
-      ])
-    })
-    it("tệp không đổi, hoặc màn hình không gửi tệp, thì check-in thẳng", async () => {
-      serveBooking({ partySize: 5, guestMix: mix })
-      await api.checkIn({ reservationId: 11, version: 3, guestCount: 5, guestMix: { ...mix } })
+    it("không chạm tệp thì chỉ gửi số khách; null là bỏ phân loại", async () => {
       await api.checkIn({ reservationId: 11, version: 3, guestCount: 5 })
-      expect(writes().map((call) => call.path)).toEqual(["/bookings/11/check-in", "/bookings/11/check-in"])
+      await api.checkIn({ reservationId: 11, version: 3, guestCount: 5, guestMix: null })
+      expect(writes().map((call) => call.body)).toEqual([
+        { version: 3, partySize: 5 },
+        { version: 3, partySize: 5, guestMix: null },
+      ])
     })
     it("tạo booking, walk-in và khách chờ gửi tệp kèm số khách", async () => {
       await api.createReservation({
@@ -983,18 +961,18 @@ describe("canonical contract writes", () => {
   })
   it("checks in an equal guest count without changing the observed version", async () => {
     await api.checkIn({ reservationId: 11, version: 1, guestCount: 4 })
-    expect(writes()).toEqual([{ method: "POST", path: "/bookings/11/check-in", body: { version: 1 } }])
+    expect(writes()).toEqual([{ method: "POST", path: "/bookings/11/check-in", body: { version: 1, partySize: 4 } }])
   })
   it("assigns changed tables before check-in and uses the returned version", async () => {
     await api.checkIn({ reservationId: 11, version: 3, guestCount: 4, tableIds: [2] })
     expect(writes()).toEqual([
       { method: "POST", path: "/bookings/11/assign", body: { version: 3, tableIds: [2] } },
-      { method: "POST", path: "/bookings/11/check-in", body: { version: 4 } },
+      { method: "POST", path: "/bookings/11/check-in", body: { version: 4, partySize: 4 } },
     ])
   })
   it("checks in unchanged tables without reassigning or replacing a stale version", async () => {
     await api.checkIn({ reservationId: 11, version: 1, guestCount: 4, tableIds: [1] })
-    expect(writes()).toEqual([{ method: "POST", path: "/bookings/11/check-in", body: { version: 1 } }])
+    expect(writes()).toEqual([{ method: "POST", path: "/bookings/11/check-in", body: { version: 1, partySize: 4 } }])
   })
   it("combines idle tables using the layout even when a hidden claim comes first", async () => {
     floorGroups = [
@@ -1002,7 +980,9 @@ describe("canonical contract writes", () => {
       { id: 80, symbolNo: 8, version: 3, tableIds: [1, 3] },
     ]
     await api.combineTables({ claim: {}, addTableIds: [1, 2] })
-    expect(writes()).toEqual([{ method: "POST", path: "/tables/groups/80/members", body: { version: 3, tableIds: [2] } }])
+    expect(writes()).toEqual([
+      { method: "POST", path: "/tables/groups/80/members", body: { version: 3, tableIds: [2] } },
+    ])
   })
 
   it.each(["visit", "reservation"] as const)("moves and combines a %s through its real endpoints", async (kind) => {

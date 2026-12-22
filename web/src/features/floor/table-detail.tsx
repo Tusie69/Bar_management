@@ -240,6 +240,8 @@ export function TableDetail({ tableId, model, onBack }: { tableId: number; model
             </div>
           ) : !claim && (state === "free" || state === "spare") ? (
             <FreeSection
+              // Mỗi bàn một form: đổi bàn thì số khách, tên và SĐT đang gõ không đi theo.
+              key={tableId}
               tableId={tableId}
               model={model}
               title={title}
@@ -1054,7 +1056,7 @@ function FreeSection({
         <h3 id="walkin-title" className="flex items-center gap-2 text-[15px] font-semibold">
           <UserPlus className="size-4 text-muted-foreground" aria-hidden /> Walk-in
         </h3>
-        <GuestMixInput value={mix} onChange={setMix} max={60} />
+        <GuestMixInput value={mix} onChange={setMix} max={t.kind === "BAR_SEAT" ? 2 : 6} />
         <Input
           id="walkin-name"
           className="h-11"

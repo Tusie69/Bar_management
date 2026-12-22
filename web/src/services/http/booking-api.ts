@@ -1,6 +1,7 @@
 import { ApiError, type SeatedSwapSide } from "../contracts"
 import type { BusinessDate } from "@/lib/time"
 import type { BookingCallHistoryEntry, CallOutcome, CallTarget, ReceptionSearchResult } from "@/domain/models"
+import type { GuestMix } from "@/domain/guest-mix"
 import type { HttpClient } from "./http-client"
 import type { CapacityConfirmation } from "./visit-api"
 import {
@@ -232,10 +233,14 @@ export class HttpBookingApi {
     return { booking: mapBooking(response.booking), groupId: response.group.id }
   }
 
-  async checkIn(current: HttpBooking): Promise<HttpBooking> {
+  async checkIn(
+    id: number,
+    version: number,
+    guests: { partySize: number; guestMix?: GuestMix | null },
+  ): Promise<HttpBooking> {
     const response = await this.client.post<{ booking: BackendBookingPayload }>(
-      `/bookings/${current.id}/check-in`,
-      { version: current.version },
+      `/bookings/${id}/check-in`,
+      { version, ...guests },
       { reviver: dateReviver },
     )
     return mapBooking(response.booking)

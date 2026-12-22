@@ -2,6 +2,7 @@ import { ChevronDown, Minus, Plus } from "lucide-react"
 import { useId, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { GUEST_QUICK } from "@/domain/booking-rules"
+import { shownCount, typeCount, type CountDraft } from "./guest-count-draft"
 import {
   emptyGuestMix,
   FOREIGN_GUEST_KEYS,
@@ -11,6 +12,7 @@ import {
   guestMixTotal,
   setGuestGroup,
   type GuestMix,
+  type StoredGuests,
 } from "@/domain/guest-mix"
 import { cn } from "@/lib/utils"
 
@@ -47,7 +49,12 @@ export function GuestMixInput({
     if (foreign > 0) setOpen(true)
   }
   const total = guestMixTotal(value)
-  const set = (key: keyof GuestMix, count: number) => onChange(setGuestGroup(value, key, count, max))
+  /** Trả về số thật sự được nhận sau khi chặn giới hạn. */
+  const set = (key: keyof GuestMix, count: number) => {
+    const next = setGuestGroup(value, key, count, max)
+    onChange(next)
+    return next[key]
+  }
   const steps = (key: keyof GuestMix) => ({
     name: key === "foreignUnknown" ? "chưa rõ" : GUEST_MIX_LABEL[key],
     canDecrease: !disabled && value[key] > 0 && total > 1,
@@ -194,10 +201,10 @@ function CountInput({
   id: string
   value: number
   disabled: boolean
-  onCount: (count: number) => void
+  onCount: (count: number) => number
 }) {
-  // Chữ đang gõ chỉ còn đúng khi số hiện hành vẫn là số nó đại diện; bấm − / + thì hiện số mới ngay.
-  const [draft, setDraft] = useState<{ text: string; count: number } | null>(null)
+  const [draft, setDraft] = useState<CountDraft | null>(null)
+  if (draft && draft.count !== value) setDraft(null)
   return (
     <input
       id={id}
@@ -208,15 +215,10 @@ function CountInput({
       autoComplete="off"
       maxLength={3}
       disabled={disabled}
-      value={draft?.count === value ? draft.text : value}
+      value={shownCount(draft, value)}
       onFocus={(e) => e.target.select()}
       onBlur={() => setDraft(null)}
-      onChange={(e) => {
-        const text = e.target.value.trim()
-        const typed = /^\d+$/.test(text)
-        setDraft({ text: typed ? text : "", count: typed ? Number(text) : value })
-        if (typed) onCount(Number(text))
-      }}
+      onChange={(e) => setDraft(typeCount(e.target.value, value, onCount))}
     />
   )
 }
@@ -229,22 +231,44 @@ export function GuestMixLine({ mix, className }: { mix: GuestMix | null | undefi
 
 /**
  * Ô nhập cho bản ghi đã có: booking cũ chưa phân loại chỉ hiện số khách, chạm "Phân loại" mới bắt đầu
- * đếm theo tệp. Không chạm thì form không gửi `guestMix` và bản ghi giữ nguyên.
+ * đếm theo tệp. `edited` là null khi chưa chạm: form không gửi `guestMix` và bản ghi giữ nguyên.
  */
 export function GuestMixField({
-  partySize,
-  value,
+  stored,
+  edited,
+  onChange,
   ...props
-}: Omit<React.ComponentProps<typeof GuestMixInput>, "value"> & { partySize: number; value: GuestMix | null }) {
-  if (value) return <GuestMixInput value={value} {...props} />
+}: Omit<React.ComponentProps<typeof GuestMixInput>, "value" | "onChange"> & {
+  stored: StoredGuests
+  edited: GuestMix | null
+  onChange: (edited: GuestMix | null) => void
+}) {
+  const value = edited ?? stored.guestMix
+  if (value)
+    return (
+      <div className="grid gap-1">
+        <GuestMixInput value={value} onChange={onChange} {...props} />
+        {stored.guestMix ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            className="justify-self-start px-2 text-tx-2"
+            disabled={props.disabled}
+            onClick={() => onChange(null)}
+          >
+            Bỏ phân loại
+          </Button>
+        )}
+      </div>
+    )
   return (
     <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
-      <span className="tnum text-sm font-medium">{`Chưa phân loại ${partySize} khách`}</span>
+      <span className="tnum text-sm font-medium">{`Chưa phân loại ${stored.partySize} khách`}</span>
       <Button
         type="button"
         variant="outline"
         disabled={props.disabled}
-        onClick={() => props.onChange(emptyGuestMix(partySize))}
+        onClick={() => onChange(emptyGuestMix(stored.partySize))}
       >
         Phân loại
       </Button>

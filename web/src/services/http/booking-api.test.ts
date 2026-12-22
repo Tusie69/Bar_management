@@ -260,19 +260,12 @@ describe("HTTP booking endpoints", () => {
       }),
     )
     const api = new HttpBookingApi(new HttpClient("http://api.test"))
-    const checkedIn = await api.checkIn({
-      ...booking,
-      expectedAt: new Date(booking.expectedAt),
-      businessDate: "2030-10-24",
-      status: "BOOKED",
-      sourceCode: "HOTLINE",
-      displayStatus: "UPCOMING",
-    })
+    const checkedIn = await api.checkIn(booking.id, 1, { partySize: 4 })
 
     expect(checkedIn).toMatchObject({ status: "CHECKED_IN", version: 2 })
     expect(requests[0]).toMatchObject({
       method: "POST",
-      body: { version: 1 },
+      body: { version: 1, partySize: 4 },
     })
     expect(new URL(requests[0]!.url).pathname).toBe("/api/v1/bookings/7/check-in")
   })

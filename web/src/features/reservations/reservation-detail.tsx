@@ -579,8 +579,8 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
           <div className="grid gap-1.5">
             <Label>Số khách</Label>
             <GuestMixField
-              partySize={r.partySize}
-              value={editedMix ?? r.guestMix ?? null}
+              stored={r}
+              edited={editedMix}
               onChange={setEditedMix}
               max={60}
               compact

@@ -853,12 +853,8 @@ export async function updateBooking(
 
     const changedFields: string[] = []
     if (reservation.contact_name !== (guestName ?? null)) changedFields.push('guestName')
-    const partySizeChanged = Number(reservation.party_size) !== input.partySize
-    if (partySizeChanged) changedFields.push('partySize')
-    // Client cũ sửa số khách mà không gửi tệp: tệp đang lưu không còn khớp tổng nên về chưa phân loại.
-    const storedGuestMix = guestMixFromRow(reservation)
-    const guestMix = input.guestMix !== undefined ? input.guestMix : partySizeChanged ? null : storedGuestMix
-    if (!sameGuestMix(storedGuestMix, guestMix)) changedFields.push('guestMix')
+    const { guestMix, changedFields: guestFields } = resolveGuestChange(reservation, input)
+    changedFields.push(...guestFields)
     if (Number(reservation.source_id) !== Number(source.id)) changedFields.push('sourceCode')
     if ((reservation.note ?? '') !== (resolvedNote ?? '')) changedFields.push('note')
     const metadata = resolveBookingMetadata(input, reservation.customer_classification ?? 'UNCLASSIFIED')
@@ -2101,11 +2097,31 @@ export async function closeBooking(
   return getBookingById(actor, id)
 }
 
+/** Số khách vừa đếm lúc check-in. `guestMix` vắng: giữ tệp nếu số khách như cũ, đổi số thì về chưa phân loại. */
+export interface CheckInGuests {
+  partySize: number
+  guestMix?: GuestMix | null
+}
+
+/** Dùng chung cho sửa booking và check-in: tệp sẽ lưu và tên các trường số khách thay đổi. */
+function resolveGuestChange(reservation: GuestMixRow & { party_size: number }, guests: CheckInGuests) {
+  const partySizeChanged = Number(reservation.party_size) !== guests.partySize
+  const stored = guestMixFromRow(reservation)
+  // Client cũ sửa số khách mà không gửi tệp: tệp đang lưu không còn khớp tổng nên về chưa phân loại.
+  const guestMix = guests.guestMix !== undefined ? guests.guestMix : partySizeChanged ? null : stored
+  const changedFields = [
+    ...(partySizeChanged ? ['partySize'] : []),
+    ...(sameGuestMix(stored, guestMix) ? [] : ['guestMix']),
+  ]
+  return { guestMix, changedFields }
+}
+
 export async function checkInBooking(
   actor: AuthenticatedActor,
   id: number,
   expectedVersion: number,
   now = applicationNow(),
+  guests?: CheckInGuests,
 ): Promise<BookingView> {
   const connection = await databasePool.getConnection()
   try {
@@ -2147,6 +2163,10 @@ export async function checkInBooking(
       const codes = usageConflicts.map((row) => row.code.replace(/^BAR0?/, '')).join(', ')
       throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', `Không thể check-in: bàn ${codes} đang được sử dụng.`)
     }
+    // Ghi cùng giao dịch với check-in, không qua sửa booking: chỗ giữ từ Bàn chờ có giờ khác giờ hẹn nên
+    // `updateBooking` từ chối, và check-in hỏng thì số khách đang lưu phải còn nguyên.
+    const partySize = guests?.partySize ?? Number(reservation.party_size)
+    const { guestMix, changedFields } = resolveGuestChange(reservation, { ...guests, partySize })
     const [visitResult] = await connection.execute<ResultSetHeader>(
       `INSERT INTO visits
         (organization_id, venue_id, origin, customer_id, contact_name, guest_count, ${guestMixColumns}, started_at,
@@ -2157,8 +2177,8 @@ export async function checkInBooking(
         actor.venueId,
         reservation.customer_id,
         reservation.contact_name,
-        reservation.party_size,
-        ...guestMixValues(guestMixFromRow(reservation)),
+        partySize,
+        ...guestMixValues(guestMix),
         dateOnly(reservation.business_date),
         actor.userId,
       ],
@@ -2202,9 +2222,10 @@ export async function checkInBooking(
       )
     }
     await connection.execute(
-      `UPDATE reservations SET status = 'CHECKED_IN', visit_id = ?, checked_in_at = UTC_TIMESTAMP(3),
-       checked_in_by_user_id = ?, updated_by_user_id = ?, version = version + 1 WHERE id = ?`,
-      [visitResult.insertId, actor.userId, actor.userId, id],
+      `UPDATE reservations SET status = 'CHECKED_IN', visit_id = ?, party_size = ?, ${guestMixAssignments},
+       checked_in_at = UTC_TIMESTAMP(3), checked_in_by_user_id = ?, updated_by_user_id = ?, version = version + 1
+       WHERE id = ?`,
+      [visitResult.insertId, partySize, ...guestMixValues(guestMix), actor.userId, actor.userId, id],
     )
     // REC-BUG-002 (15/12/2026): check-in đổi sơ đồ bàn nên phải tăng `change_seq` và ghi nhật ký như
     // walk-in — không thì máy Lễ tân khác không nhận tín hiệu realtime và chỉ thấy khách tới ở lần tải
@@ -2220,7 +2241,10 @@ export async function checkInBooking(
         actor.organizationId, actor.venueId, checkInSequence, actor.userId, actor.membershipId,
         actor.authSessionId ?? null, id, reservation.version, reservation.version + 1,
         JSON.stringify([
-          { type: 'reservation', id, versionBefore: reservation.version, versionAfter: reservation.version + 1 },
+          {
+            type: 'reservation', id, versionBefore: reservation.version, versionAfter: reservation.version + 1,
+            ...(changedFields.length ? { changedFields } : {}),
+          },
           { type: 'visit', id: visitResult.insertId },
           { type: 'table_allocation', tableIds: allocationRows.map((allocation) => Number(allocation.table_id)) },
         ]),
