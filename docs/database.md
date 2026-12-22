@@ -84,3 +84,28 @@ pnpm --filter @21gam/api db:migrate:status -- --repair=0031_x.sql --reason="chay
 
 Không bao giờ áp dụng một migration bằng script riêng rồi tự chèn dòng vào `schema_migrations`: cách đó bỏ qua thứ tự chạy và không để lại dấu vết nào cho người sau.
 
+### Khi `0076_social_table.sql` dừng giữa chừng
+
+File này có ba `ALTER`, MySQL lưu từng câu ngay khi xong, còn `schema_migrations` chỉ ghi khi cả file xong. Chạy lại sau khi dừng giữa chừng sẽ báo `Duplicate column name 'shared_table'` (hoặc `'social_no'`). Không sửa file, không tự ghi `schema_migrations`. Giữ API bản mới tắt, bỏ phần đã chạy rồi chạy lại `db:migrate`; lúc này chưa có nhóm Social nào nên không mất dữ liệu.
+
+1. Xem câu nào đã xong: `SHOW COLUMNS FROM table_allocations LIKE 'shared_table'` và `SHOW COLUMNS FROM visits LIKE 'social_no'`. `ALTER` đầu tiên (`dining_tables`) chạy lại được, không cần bỏ.
+2. Có `visits.social_no` thì chạy:
+
+```sql
+ALTER TABLE visits DROP KEY uq_visits_social_no, DROP COLUMN social_no;
+```
+
+3. Có `table_allocations.shared_table` thì chạy (dựng lại bảng, chặn ghi vài giây):
+
+```sql
+ALTER TABLE table_allocations
+  DROP CHECK ck_alloc_shared,
+  MODIFY COLUMN active_usage_table_key BIGINT UNSIGNED
+    AS (IF(kind = 'USAGE' AND released_at IS NULL, table_id, NULL)) STORED,
+  MODIFY COLUMN open_claim_table_key BIGINT UNSIGNED
+    AS (IF(released_at IS NULL AND planned_until IS NULL, table_id, NULL)) STORED,
+  DROP COLUMN shared_table;
+```
+
+4. Chạy lại `db:migrate`.
+
