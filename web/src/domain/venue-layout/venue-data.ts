@@ -32,6 +32,8 @@ export interface VenueData {
   bookingWindow: { start: string; end: string }
   businessDayStartLocal: string
   guestCountSplit: string
+  /** Mã bàn nổi bật (`venue_settings.highlight_tables`); cơ sở không có thì bỏ khoá này. */
+  highlightTables?: string[]
   zones: { code: string; name: string; sortOrder: number; isBookable: boolean }[]
   tables: {
     code: string
@@ -69,6 +71,7 @@ export function buildVenueData(layout: VenueLayout, meta: VenueMeta): VenueData 
     bookingWindow: meta.bookingWindow,
     businessDayStartLocal: meta.businessDayStartLocal,
     guestCountSplit: meta.guestCountSplit,
+    ...(layout.highlightTables?.length ? { highlightTables: [...layout.highlightTables] } : {}),
     zones: layout.zones.map((z, i) => ({ code: z.code, name: z.name, sortOrder: i, isBookable: z.isBookable })),
     tables: [
       ...layout.tables

@@ -33,6 +33,14 @@ describe("dữ liệu bàn cho DB khớp sơ đồ web", () => {
     expect(data.exportZoneOrder).toEqual(["V", "D", "BAR", "E", "G"])
   })
 
+  test("MID9 khai bàn nổi bật B10; Blank không có khoá này", () => {
+    const mid9 = buildVenueData(getVenueLayout(11), VENUE_META[11]!)
+    const blank = buildVenueData(getVenueLayout(12), VENUE_META[12]!)
+    expect(mid9.highlightTables).toEqual(["B10"])
+    expect(blank).not.toHaveProperty("highlightTables")
+    expect(mid9.tables.map((t) => t.code)).toContain("B10")
+  })
+
   test("khung giờ đặt bàn và giờ mở ca theo biên bản họp anh Bằng", () => {
     const mid9 = buildVenueData(getVenueLayout(11), VENUE_META[11]!)
     const blank = buildVenueData(getVenueLayout(12), VENUE_META[12]!)

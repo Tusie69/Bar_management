@@ -141,6 +141,11 @@ export interface VenueLayout {
    */
   menuInDock?: boolean
   /**
+   * 22/12/2026: mã bàn nổi bật (MID9: B10, bàn to). Sơ đồ vẽ icon cái bàn cạnh mã; text Zalo ghi
+   * `🍾 B10 (BÀN TO)`. Cùng giá trị với `venue_settings.highlight_tables`. Bỏ trống = không có.
+   */
+  highlightTables?: readonly string[]
+  /**
    * 17/12/2026: Bàn chờ và Tìm khách nằm trong dọc nút bên phải thay vì dưới ☰ ở góc trên trái (góc
    * trái của MID9 / Blank sát bàn).
    */

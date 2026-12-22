@@ -98,18 +98,22 @@ mysqlDescribe('3 cơ sở — khách tách theo tổ chức (DB _test)', () => {
     await createBooking(mid9, booking('Anh Minh MID9'), now)
     const input = await getDailyBookingTextInput(mid9, businessDate)
     expect(input.zoneOrder).toEqual(['V', 'D', 'BAR', 'E', 'G'])
+    // 22/12/2026: B10 là bàn to của MID9; cơ sở 1 không có khoá nên text không đổi.
+    expect(input.highlightTables).toEqual(['B10'])
     const text = formatDailyBookingText(input)
     expect(text).toMatch(/^Danh sách bàn đặt MID9 /)
     expect(text).toContain('KHU V\n\n-BC (Bàn Chờ +0):\n\n-V1:')
     expect(text.indexOf('\nKHU D\n')).toBeLessThan(text.indexOf('\nQUẦY BAR\n'))
     expect(text.indexOf('\nQUẦY BAR\n')).toBeLessThan(text.indexOf('\nKHU G\n'))
     expect(text).toContain('QUẦY BAR\n\n-1:\n\n-2:')
+    expect(text).toContain('-🍾 B10 (BÀN TO):')
     // Biên bản họp anh Bằng 14/12/2026: MID9 chia K sớm/K sau ở 22:30.
     expect(text).toContain('Khách vào trước 22:30: ')
     expect(text).toContain('Khách vào sau 22:30: ')
 
     const home = await getDailyBookingTextInput({ ...actor, userId: 9801, membershipId: 9801 }, businessDate)
     expect(home).not.toHaveProperty('zoneOrder')
+    expect(home).not.toHaveProperty('highlightTables')
     expect(formatDailyBookingText(home)).toMatch(/^Danh sách bàn đặt 21Gam /)
     expect(formatDailyBookingText(home)).toContain('Khách vào trước 21:30: ')
   })

@@ -48,6 +48,7 @@ import {
   stretchRectPath,
   tableLabel,
   LARGE_CELLS,
+  HIGHLIGHT_TABLES,
   WALL_BOUNDS,
   ZONES,
   type ZoneCode,
@@ -73,6 +74,7 @@ import {
   fitSvgTextToWidth,
   formatGroupCode,
   cellPhoneDigits,
+  getHighlightIconBox,
   getTableCornerGeometry,
   getTableCornerObstacleBoxes,
   GUEST_BADGE_HEIGHT,
@@ -2377,11 +2379,11 @@ function describe(
   t: TableView,
   state: TableLiveState,
   fs?: FloorTableState,
-  options?: { hideGuestNames?: boolean; maskPhoneNames?: boolean },
+  options?: { hideGuestNames?: boolean; maskPhoneNames?: boolean; highlighted?: boolean },
 ) {
   const lateConfirmed = state === "late_confirmed" || !!fs?.claim?.lateConfirmedAt
   const statusLabel = `${STATE_META[state].label}${lateConfirmed ? " (đã báo tới muộn)" : ""}`
-  const base = `${t.kind === "BAR_SEAT" ? `Ghế Bar ${t.seqNo}` : `Bàn ${tableLabel(t.code)}`}, ${statusLabel}`
+  const base = `${t.kind === "BAR_SEAT" ? `Ghế Bar ${t.seqNo}` : `Bàn ${tableLabel(t.code)}`}${options?.highlighted ? ", bàn to" : ""}, ${statusLabel}`
   const c = fs?.claim
   const spare = t.isSpare ? ", bàn sơ cua" : ""
   if (!c) return `${base}${spare}`
@@ -2463,6 +2465,23 @@ function GuestCountBadge({
       >
         {count}
       </text>
+    </g>
+  )
+}
+
+/** Icon cái bàn của bàn nổi bật, giữa mép trên ô (xem `getHighlightIconBox`). Đặc ruột để còn rõ ở cỡ nhỏ. */
+function HighlightTableIcon({ w, h, strokeWidth, color }: { w: number; h: number; strokeWidth: number; color: string }) {
+  const box = getHighlightIconBox({ w, h }, strokeWidth)
+  const width = box.right - box.left
+  const height = box.bottom - box.top
+  const slab = Number((height * 0.4).toFixed(2))
+  const leg = Number((width * 0.14).toFixed(2))
+  const legInset = Number((width * 0.12).toFixed(2))
+  return (
+    <g data-highlight-table="1" aria-hidden pointerEvents="none" fill={color}>
+      <rect x={box.left} y={box.top} width={width} height={slab} rx={slab / 2} />
+      <rect x={box.left + legInset} y={box.top + slab} width={leg} height={height - slab} />
+      <rect x={box.right - legInset - leg} y={box.top + slab} width={leg} height={height - slab} />
     </g>
   )
 }
@@ -2654,7 +2673,8 @@ const LiveGlyph = memo(function LiveGlyph({
         : undefined
     : undefined
 
-  const ariaText = describe(t, rawState, fs, { hideGuestNames, maskPhoneNames })
+  const highlighted = HIGHLIGHT_TABLES.includes(t.code)
+  const ariaText = describe(t, rawState, fs, { hideGuestNames, maskPhoneNames, highlighted })
 
   const hitBox = readOnly ? null : computeTableHitBox(t, minHitSvg)
 
@@ -2991,6 +3011,7 @@ const LiveGlyph = memo(function LiveGlyph({
           onActivate={activateOtherSession}
         />
       ) : null}
+      {highlighted ? <HighlightTableIcon w={t.w} h={t.h} strokeWidth={strokeWidth} color={textColor} /> : null}
       {cellLayout.codeLine ? (
         <text
           data-cell-label="code"

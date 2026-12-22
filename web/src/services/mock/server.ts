@@ -59,6 +59,7 @@ import type { ReservationRow, TableHoldRow, VisitRow, WaitlistEntryRow } from "@
 import { GROUP_SYMBOL_COUNT_MAX, symbolByNo } from "@/domain/symbols"
 import { groupCodeFromSymbol } from "@/domain/group-code"
 import { emptyGuestMix, GUEST_MIX_KEYS, guestMixError, type GuestMix, type GuestMixTotals } from "@/domain/guest-mix"
+import { HIGHLIGHT_TABLES } from "@/domain/venue-layout"
 import { clock } from "../clock"
 import {
   ApiError,
@@ -1629,6 +1630,7 @@ export class MockGamApi implements GamApi, DemoControls {
     return formatDailyBookingText({
       businessDate: bd,
       layout,
+      highlightTables: [...HIGHLIGHT_TABLES],
       walkIns,
       bookings: reservations.map((row) => ({
         id: row.id,

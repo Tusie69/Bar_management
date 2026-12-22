@@ -78,6 +78,14 @@ mock chỉ phục vụ dev và test.
 Hai nửa sofa `B11`/`B12` vẫn in là `B1` (và `B21`/`B22` là `B2`) vì đó là **một vị trí vật lý**,
 không phải ghép bàn — chúng không tách rời nhau được nên không phụ thuộc cụm nào.
 
+## Bàn to nổi bật (22/12/2026)
+
+MID9 có bàn to `B10`. Khoá `venue_settings.highlight_tables` (mảng JSON mã bàn, migration `0075` và provisioning ghi cho MID9)
+làm nhãn của bàn đó in `🍾 B10 (BÀN TO)`: `-🍾 B10 (BÀN TO): Anh Nam 6p ...`. Bàn trống cũng in nhãn này. Khi B10 ghép với bàn khác,
+chỉ phần B10 đổi nhãn, thứ tự ghép giữ như cũ (ghế quầy trước: `9+🍾 B10 (BÀN TO)`). So khớp theo đúng mã bàn trong khoá, và khoá
+luôn đọc theo `organization_id` + `venue_id`. Quán không có khoá, hoặc khoá sai dạng, thì text không đổi và không lỗi. Mock
+(`web/src/services/mock/booking-export.ts`) làm y hệt; sơ đồ vẽ icon cái bàn ở giữa mép trên ô B10 (`VenueLayout.highlightTables`).
+
 ## Phiên 1/2/3 trên một dòng bàn (feedback 04/12/2026)
 
 Một bàn nhận tối đa ba phiên khách trong một tối. Trong text, các phiên của cùng một dòng bàn nằm

@@ -5,6 +5,8 @@ import {
   type BookingExportMetadata,
   type DailyBookingTextInput,
   type DailyBookingTextItem,
+  type ExportLayoutTable,
+  parseHighlightTables,
 } from '../src/modules/bookings/booking-export.js'
 import { barSeatPairs, extraTable, venueLayout } from './support/export-layout.js'
 
@@ -271,5 +273,53 @@ describe('Export text theo thứ tự khu của cơ sở mới', () => {
     }))
     expect(text).toContain('VIP\n\n-BC (Bàn Chờ +0):\n\n-VIP:\n\nKHU A\n\n-A1:\n\nBÀN ĐỨNG\n\n-DUNG:')
     expect(text).not.toContain('(sofa)')
+  })
+})
+
+/**
+ * 22/12/2026: bàn to B10 của MID9 nổi bật trong text. Khoá `venue_settings.highlight_tables` liệt kê mã bàn;
+ * quán không có khoá thì text không đổi.
+ */
+describe('Export text: bàn to nổi bật', () => {
+  const ZONES: Record<string, string> = { V: 'Khu V', BAR: 'Quầy Bar' }
+  const table = (code: string, zoneCode: string, groupId: number | null = null): ExportLayoutTable =>
+    ({ code, zoneCode, zoneName: ZONES[zoneCode]!, barSeat: null, groupId })
+  const seat = (no: number, groupId: number | null = null): ExportLayoutTable =>
+    ({ code: `BAR${String(no).padStart(2, '0')}`, zoneCode: 'BAR', zoneName: 'Quầy Bar', barSeat: no, groupId })
+  const mid9 = (layout: ExportLayoutTable[], options: Partial<DailyBookingTextInput> = {}, bookings: DailyBookingTextItem[] = []) =>
+    input(bookings, { venueName: 'MID9', zoneOrder: ['V', 'BAR'], zoneNames: ZONES, layout, ...options })
+
+  it('bàn trống: nhãn B10 thành "🍾 B10 (BÀN TO)", bàn khác giữ nguyên', () => {
+    const text = formatDailyBookingText(mid9([table('V1', 'V'), table('B10', 'BAR'), seat(1)], { highlightTables: ['B10'] }))
+    expect(text).toContain('-🍾 B10 (BÀN TO):')
+    expect(text).toContain('-V1:')
+    expect(text).toContain('-1:')
+  })
+
+  it('bàn có khách: nhãn nổi bật đứng trước chi tiết khách', () => {
+    const text = formatDailyBookingText(mid9([table('B10', 'BAR')], { highlightTables: ['B10'] }, [booking(7, ['B10'])]))
+    expect(text).toContain('-🍾 B10 (BÀN TO): Khách 7 2p 20h00 (hotline)')
+  })
+
+  it('ghép B10 với ghế 9: chỉ đơn vị B10 mang nhãn nổi bật, thứ tự ghép giữ như cũ (ghế quầy trước)', () => {
+    const text = formatDailyBookingText(mid9([table('B10', 'BAR', 5), seat(9, 5)], { highlightTables: ['B10'] }))
+    expect(text).toContain('-9+🍾 B10 (BÀN TO):')
+    expect(formatDailyBookingText(mid9([table('B10', 'BAR', 5), seat(9, 5)]))).toContain('-9+B10:')
+  })
+
+  it('quán không có khoá hoặc danh sách rỗng: text y như cũ', () => {
+    const layout = [table('B10', 'BAR'), seat(9)]
+    const plain = formatDailyBookingText(mid9(layout))
+    expect(plain).toContain('-B10:')
+    expect(plain).not.toContain('🍾')
+    expect(formatDailyBookingText(mid9(layout, { highlightTables: [] }))).toBe(plain)
+  })
+
+  it('đọc khoá: mảng mã hợp lệ; sai dạng hoặc thiếu thì không nổi bật', () => {
+    expect(parseHighlightTables(['B10'])).toEqual(['B10'])
+    expect(parseHighlightTables('["B10"]')).toEqual(['B10'])
+    for (const bad of [undefined, null, 'không phải JSON', '{"a":1}', 'B10', 3, [1], ['B10', 2], '[1]']) {
+      expect(parseHighlightTables(bad)).toEqual([])
+    }
   })
 })

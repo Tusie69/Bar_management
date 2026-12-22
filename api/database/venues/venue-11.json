@@ -22,6 +22,9 @@
   },
   "businessDayStartLocal": "19:30",
   "guestCountSplit": "22:30",
+  "highlightTables": [
+    "B10"
+  ],
   "zones": [
     {
       "code": "V",

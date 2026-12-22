@@ -220,6 +220,11 @@ export interface DailyBookingTextInput {
    * 14/12/2026: MID9 22:30). Không có thì 21:30 như cơ sở 1.
    */
   guestCountSplit?: string
+  /**
+   * 22/12/2026: mã bàn nổi bật (`venue_settings.highlight_tables`; MID9: B10). Nhãn của bàn đó in
+   * `🍾 B10 (BÀN TO)`. Không có thì text không đổi.
+   */
+  highlightTables?: string[]
 }
 
 export interface ExportGuestCount {
@@ -381,10 +386,17 @@ interface TableLine {
   label: string
   zone: string
   zoneName: string
+  /** Nhãn in ra text: như `label`, riêng bàn nổi bật mang thêm dấu hiệu (`label` vẫn là khoá xếp thứ tự). */
+  display: string
   /** Mã bàn thuộc dòng này, để gắn khách lên đúng dòng. */
   codes: string[]
   rank: number
   sofa: boolean
+}
+
+/** Nhãn đơn vị của bàn nổi bật (MID9 B10), ví dụ `🍾 B10 (BÀN TO)`. */
+function highlightedLabel(label: string): string {
+  return `🍾 ${label} (BÀN TO)`
 }
 
 const SOFA_SLOT = /^(A[1-6]|B11|B12|B21|B22)$/
@@ -397,7 +409,7 @@ const SOFA_SLOT = /^(A[1-6]|B11|B12|B21|B22)$/
  * hoạt động — `uq_group_member_active` trong database bảo đảm điều đó — nên gom theo
  * `groupId` là đủ.
  */
-function linesOf(layout: ExportLayoutTable[], rules: ZoneRules): TableLine[] {
+function linesOf(layout: ExportLayoutTable[], rules: ZoneRules, highlight: ReadonlySet<string>): TableLine[] {
   const units = unitsOf(layout)
   // Cụm LAYOUT và cụm CLAIM có thể chồng nhau (cụm A1+A2 rồi kéo thêm A3 cho khách ngồi đó):
   // gộp bắc cầu như sơ đồ, nên mọi bàn nối nhau qua bất kỳ cụm nào về chung một dòng.
@@ -438,6 +450,9 @@ function linesOf(layout: ExportLayoutTable[], rules: ZoneRules): TableLine[] {
     const first = ordered[0]!
     return {
       label: ordered.map((unit) => unit.label).join('+'),
+      display: ordered
+        .map((unit) => (unit.barSeat === null && highlight.has(unit.label) ? highlightedLabel(unit.label) : unit.label))
+        .join('+'),
       zone: zones.length === 1 ? zones[0]! : 'MULTI_ZONE',
       zoneName: first.zoneName,
       codes: ordered.flatMap((unit) => unit.codes),
@@ -540,7 +555,7 @@ function renderOccupants(occupants: Occupant[]): string {
 }
 
 function lineLabel(line: TableLine): string {
-  return line.sofa ? `${line.label} (sofa)` : line.label
+  return line.sofa ? `${line.display} (sofa)` : line.display
 }
 
 /**
@@ -559,7 +574,8 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   const rules: ZoneRules = input.zoneOrder === undefined
     ? { order: ZONE_ORDER, venueOneLayout: true }
     : { order: input.zoneOrder.map((zone) => zone.toUpperCase()), venueOneLayout: false }
-  const lines = linesOf(input.layout, rules)
+  const highlight = new Set((input.highlightTables ?? []).map((code) => code.toUpperCase()))
+  const lines = linesOf(input.layout, rules, highlight)
   const occupants = occupantsOf(input)
 
   const byCode = new Map<string, TableLine[]>()
@@ -880,6 +896,27 @@ function exportGuestCount(record: GuestCountValues): ExportGuestCount {
  * Kế hoạch 3 cơ sở, Task 7: cơ sở mới khai `export_zone_order` khi provisioning. Cơ sở 1 không
  * có khoá này, nên không trả gì và formatter giữ nguyên mẫu 21Gam.
  */
+/**
+ * `venue_settings.highlight_tables` là mảng mã bàn. Sai dạng hoặc thiếu thì coi như không có bàn nổi bật:
+ * một cấu hình hỏng không được làm hỏng cả bản xuất text.
+ */
+export function parseHighlightTables(raw: unknown): string[] {
+  let parsed: unknown = raw
+  if (typeof raw === 'string') {
+    try { parsed = JSON.parse(raw) } catch { return [] }
+  }
+  if (!Array.isArray(parsed) || !parsed.every((code): code is string => typeof code === 'string')) return []
+  return parsed
+}
+
+async function loadHighlightTables(connection: PoolConnection, actor: AuthenticatedActor): Promise<string[]> {
+  const [rows] = await connection.execute<(RowDataPacket & { value: unknown })[]>(
+    "SELECT `value` FROM venue_settings WHERE organization_id = ? AND venue_id = ? AND `key` = 'highlight_tables'",
+    [actor.organizationId, actor.venueId],
+  )
+  return parseHighlightTables(rows[0]?.value)
+}
+
 async function loadZoneSettings(
   connection: PoolConnection,
   actor: AuthenticatedActor,
@@ -942,6 +979,7 @@ export async function getDailyBookingTextInput(
     const shiftTotals = await getShiftTotals(actor, businessDate, connection)
     const guestMix = await getShiftGuestMix(actor, businessDate, connection)
     const zoneSettings = await loadZoneSettings(connection, actor)
+    const highlightTables = await loadHighlightTables(connection, actor)
     const bookings = normalizeBookings(rows, keys)
     // REC-BUG-008 (15/12/2026): chỉ ghi dấu vết cho SĐT thật sự in ra text — `formatDailyBookingText` chỉ in
     // booking BOOKED / CHECKED_IN; booking đã huỷ hay no-show có SĐT nhưng không ra text, không được ghi là đã xuất.
@@ -993,6 +1031,7 @@ export async function getDailyBookingTextInput(
         cancelledTables: guestCount.exits.cancelledTables,
       },
       ...zoneSettings,
+      ...(highlightTables.length ? { highlightTables } : {}),
     }
   } catch (error) {
     await connection.rollback()

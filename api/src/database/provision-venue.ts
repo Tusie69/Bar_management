@@ -27,6 +27,8 @@ export interface VenueData {
   businessDayStartLocal: string
   /** Mốc chia K sớm / K sau trong bản text Zalo (`venue_settings.guest_count_split`), "HH:MM". */
   guestCountSplit: string
+  /** Mã bàn nổi bật (`venue_settings.highlight_tables`), ví dụ MID9 `["B10"]`. Thiếu = không có. */
+  highlightTables?: string[]
   zones: { code: string; name: string; sortOrder: number; isBookable: boolean }[]
   tables: {
     code: string
@@ -83,6 +85,11 @@ function assertShape(data: VenueData): void {
   if (!time.test(data.guestCountSplit ?? '')) {
     throw new Error('File sơ đồ thiếu hoặc sai mốc K sớm/K sau (guestCountSplit).')
   }
+  if (data.highlightTables !== undefined) {
+    if (!Array.isArray(data.highlightTables) || !data.highlightTables.every((code) => tableCodes.has(code))) {
+      throw new Error('File sơ đồ có bàn nổi bật (highlightTables) không có trong danh sách bàn.')
+    }
+  }
   if (!shiftServesBookingWindow(`${data.businessDayStartLocal}:00`, '05:00:00', window)) {
     throw new Error('Giờ mở ca phải bao trọn khung giờ nhận đặt bàn.')
   }
@@ -129,6 +136,7 @@ export async function provisionVenue(connection: PoolConnection, data: VenueData
       ['export_zone_order', data.exportZoneOrder],
       ['booking_window', data.bookingWindow],
       ['guest_count_split', data.guestCountSplit],
+      ...(data.highlightTables?.length ? [['highlight_tables', data.highlightTables] as const] : []),
     ] as const
     for (const [key, value] of settings) {
       await connection.execute(

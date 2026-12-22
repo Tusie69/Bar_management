@@ -2012,6 +2012,18 @@ export interface RectBox {
   bottom: number
 }
 
+/**
+ * 22/12/2026: icon cái bàn của bàn nổi bật (MID9 B10). Nằm giữa mép trên ô — chỗ trống duy nhất mà
+ * bốn góc (số khách, số lượt, dấu cũ, góc gấp, icon góc dưới) và hai dòng chữ giữa ô không dùng. Dòng chữ
+ * cao nhất của ô 41 cao bắt đầu ở -7,5 nên icon (toạ độ quanh tâm ô) kết thúc trước -9,5.
+ */
+export function getHighlightIconBox(table: { w: number; h: number }, strokeWidth: number): RectBox {
+  const w = Math.min(14, table.w * 0.3)
+  const h = Number((w * 0.58).toFixed(2))
+  const top = Number((-table.h / 2 + strokeWidth / 2 + 1.5).toFixed(2))
+  return { left: -w / 2, right: w / 2, top, bottom: Number((top + h).toFixed(2)) }
+}
+
 export interface ClusterDecoration {
   key: string
   x: number

@@ -98,6 +98,8 @@ export interface DailyBookingTextInput {
   shiftTotals?: ExportShiftTotals
   /** Khách theo tệp của cả ca (`getShiftGuestMix` phía máy chủ). */
   guestMix?: GuestMixTotals
+  /** Mã bàn nổi bật của quán (`venue_settings.highlight_tables` phía máy chủ). Không có thì text không đổi. */
+  highlightTables?: string[]
 }
 
 export interface ExportShiftTotals {
@@ -255,10 +257,17 @@ interface TableLine {
   label: string
   zone: string
   zoneName: string
+  /** Nhãn in ra text: như `label`, riêng bàn nổi bật mang thêm dấu hiệu (`label` vẫn là khoá xếp thứ tự). */
+  display: string
   /** Mã bàn thuộc dòng này, để gắn khách lên đúng dòng. */
   codes: string[]
   rank: number
   sofa: boolean
+}
+
+/** Nhãn đơn vị của bàn nổi bật (MID9 B10), như máy chủ: `🍾 B10 (BÀN TO)`. */
+function highlightedLabel(label: string): string {
+  return `🍾 ${label} (BÀN TO)`
 }
 
 const SOFA_SLOT = /^(A[1-6]|B11|B12|B21|B22)$/
@@ -271,7 +280,7 @@ const SOFA_SLOT = /^(A[1-6]|B11|B12|B21|B22)$/
  * hoạt động — `uq_group_member_active` trong database bảo đảm điều đó — nên gom theo
  * `groupId` là đủ.
  */
-function linesOf(layout: ExportLayoutTable[]): TableLine[] {
+function linesOf(layout: ExportLayoutTable[], highlight: ReadonlySet<string>): TableLine[] {
   const units = unitsOf(layout)
   // Cụm LAYOUT và cụm CLAIM có thể chồng nhau: gộp bắc cầu như sơ đồ (bản port của server).
   const parent = new Map<string, string>()
@@ -307,6 +316,9 @@ function linesOf(layout: ExportLayoutTable[]): TableLine[] {
     const first = ordered[0]!
     return {
       label: ordered.map((unit) => unit.label).join("+"),
+      display: ordered
+        .map((unit) => (unit.barSeat === null && highlight.has(unit.label) ? highlightedLabel(unit.label) : unit.label))
+        .join("+"),
       zone: zones.length === 1 ? zones[0]! : "MULTI_ZONE",
       zoneName: first.zoneName,
       codes: ordered.flatMap((unit) => unit.codes),
@@ -407,7 +419,7 @@ function renderOccupants(occupants: Occupant[]): string {
 }
 
 function lineLabel(line: TableLine): string {
-  return line.sofa ? `${line.label} (sofa)` : line.label
+  return line.sofa ? `${line.display} (sofa)` : line.display
 }
 
 /**
@@ -426,7 +438,8 @@ function lineLabel(line: TableLine): string {
 export function formatDailyBookingText(input: DailyBookingTextInput): string {
   const title = dateTitle(input.businessDate)
   const sections: string[] = [title]
-  const lines = linesOf(input.layout)
+  const highlight = new Set((input.highlightTables ?? []).map((code) => code.toUpperCase()))
+  const lines = linesOf(input.layout, highlight)
   const occupants = occupantsOf(input)
 
   const byCode = new Map<string, TableLine[]>()
