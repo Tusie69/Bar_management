@@ -122,7 +122,7 @@ export async function processBusinessDayEndCandidate(
        FROM visits AS vi
        JOIN venues AS v ON v.organization_id = vi.organization_id AND v.id = vi.venue_id
        WHERE vi.organization_id = ? AND vi.venue_id = ? AND vi.id = ? AND vi.ended_at IS NULL
-       FOR UPDATE`,
+       FOR UPDATE OF vi`,
       [organizationId, venueId, candidate.id],
     )
     const visit = visitRows[0]
@@ -185,6 +185,8 @@ export async function processBusinessDayEndCandidate(
       return 'SKIPPED'
     }
 
+    // Khoá quán sau lượt khách và bàn SOCIAL (thứ tự ở `social-table.ts`), trước khi ghi sổ lượt bàn như lúc trả bàn tay.
+    const changeSequence = await nextSystemChangeSequence(connection, organizationId, venueId, now)
     // Nhóm Social không có lượt bàn, như lúc đóng tay.
     if (seated && allocationRows.some((row) => Number(row.shared_table) === 0)) {
       await recordTableTurn(connection, { organizationId, venueId }, {
@@ -224,7 +226,6 @@ export async function processBusinessDayEndCandidate(
     }
     // Check-in already closed linked waitlist entries as SEATED with its own audit.
     // Ending the visit preserves that terminal history and the CHECKED_IN reservation.
-    const changeSequence = await nextSystemChangeSequence(connection, organizationId, venueId, now)
     await connection.execute(
       `INSERT INTO operation_log
         (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,

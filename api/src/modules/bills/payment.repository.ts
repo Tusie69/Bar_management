@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto'
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
-import { databasePool } from '../../database/pool.js'
+import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
 import { readBillView } from './bill.repository.js'
@@ -84,11 +84,30 @@ interface LockedBillRow extends RowDataPacket {
   version: number | string
 }
 
+/**
+ * Khoá lượt khách rồi mới khoá bill; phải là lệnh đọc ĐẦU TIÊN của transaction thu tiền.
+ *
+ * Gửi đơn, sửa số lượng, duyệt hủy, xuất hoá đơn, trả bàn, chuyển bàn và đóng ngày đều khoá lượt khách. Giữ khoá đó từ đầu
+ * thì không món hay bill nào của lượt đổi được cho tới khi commit. Ảnh chụp dữ liệu của transaction chỉ mở ở lệnh đọc
+ * thường đầu tiên, tức là sau khoá này, nên `finalizeBill` thấy cả đơn vừa commit trong lúc chờ khoá. Vì vậy mã lượt khách
+ * đọc bằng kết nối khác. Không dùng `FOR SHARE` ở `finalizeBill`: nó khoá cả khoảng trống chỉ mục của lượt khách khác.
+ */
 async function lockBill(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   billId: number,
 ): Promise<LockedBillRow> {
+  // `visit_id` của bill không bao giờ đổi. Không có bill thì câu khoá bên dưới trả 404.
+  const [owners] = await committedReadPool.execute<(RowDataPacket & { visit_id: number })[]>(
+    'SELECT visit_id FROM bills WHERE organization_id = ? AND venue_id = ? AND id = ?',
+    [actor.organizationId, actor.venueId, billId],
+  )
+  if (owners[0]) {
+    await connection.execute(
+      'SELECT id FROM visits WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE',
+      [actor.organizationId, actor.venueId, owners[0].visit_id],
+    )
+  }
   const [rows] = await connection.execute<LockedBillRow[]>(
     `SELECT id, visit_id, business_date, bill_code, status, total_vnd,
             qr_payload, qr_transfer_note, version FROM bills
@@ -562,6 +581,8 @@ export async function capturePayment(
  *
  * Thiếu điều kiện 2 thì một bàn vừa gọi thêm sẽ bị trả về Trống trong khi khách
  * còn ngồi đó — và Lễ tân sẽ xếp tốp mới vào đúng cái bàn ấy.
+ *
+ * Cả hai điều kiện đọc dưới khoá lượt khách mà `lockBill` đã giữ từ đầu transaction (xem ở đó).
  *
  * Trả `null` khi Phiên chưa đóng: màn hình đọc `settlement` để biết có hiện
  * "bàn đã về Trống" hay không.

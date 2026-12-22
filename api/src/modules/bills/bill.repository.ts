@@ -703,8 +703,9 @@ export async function closeBill(
   try {
     if (ownsTransaction) await connection.beginTransaction()
 
-    const vatRateBasisPoints = await lockVenue(connection, actor)
+    // Lượt khách trước, quán sau, như gửi đơn, thu tiền và trả bàn; ngược lại thì hai máy trên cùng một bàn khoá chéo nhau.
     const visit = await readVisit(connection, actor, input.visitId, true)
+    const vatRateBasisPoints = await lockVenue(connection, actor)
 
     if (visit.ended_at !== null) {
       throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Phiên bàn đã kết thúc, không chốt bill được.')

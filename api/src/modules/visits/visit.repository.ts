@@ -281,7 +281,8 @@ async function runVisitClose(
     if (allocations.some((allocation) => dateOnly(allocation.business_date) !== visitBusinessDate)) {
       throw new AppError(409, 'VISIT_ALLOCATION_DATE_MISMATCH', 'Ngày nghiệp vụ của lượt khách và bàn không nhất quán.')
     }
-    // Khách đứng dễ đi mất: nhóm Social chỉ đóng tay được khi đã trả hết. Đóng sau thu tiền tự kiểm ở luồng bill.
+    // Khách đứng dễ đi mất: nhóm Social chỉ đóng tay được khi đã trả hết. Đóng sau thu tiền thì `finalizeBill` đã
+    // kiểm cho mọi lượt khách, dưới chính khoá lượt khách này; ở đây kiểm lại sẽ vướng bill đang thu chưa commit.
     const isSocial = isSocialSeat(allocations)
     if (isSocial && input.auditAction === 'VISIT_CLOSED') await assertSocialGroupPaid(actor, input.visitId)
 
