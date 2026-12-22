@@ -6,6 +6,7 @@
  * hiện một định dạng khác với production, đúng kiểu lệch mà feedback đang phàn nàn.
  */
 import type { ReservationStatus as BookingStatus } from "@/domain/enums"
+import { guestMixStatistic, guestMixText, type GuestMix, type GuestMixTotals } from "@/domain/guest-mix"
 import type { SessionNo } from "@/domain/models"
 import { GUEST_COUNT_SPLIT_LABEL } from "@/features/floor/guest-count"
 
@@ -47,6 +48,8 @@ export interface DailyBookingTextItem {
   id: number
   guestName: string
   partySize: number
+  /** Khách theo tệp; null khi chưa phân loại. */
+  guestMix?: GuestMix | null
   expectedAt: Date
   checkedInAt: Date | null
   status: BookingStatus
@@ -72,6 +75,7 @@ export interface DailyWalkInItem {
   id: number
   guestName: string
   partySize: number
+  guestMix?: GuestMix | null
   startedAt: Date
   tableCodes: string[]
 }
@@ -92,6 +96,8 @@ export interface DailyBookingTextInput {
   liveCounts: ExportLiveCounts
   /** Yêu cầu 17/12/2026: Tổng bàn/Tổng khách toàn ca, Bàn hủy, Bàn out (`getShiftTotals` phía máy chủ). */
   shiftTotals?: ExportShiftTotals
+  /** Khách theo tệp của cả ca (`getShiftGuestMix` phía máy chủ). */
+  guestMix?: GuestMixTotals
 }
 
 export interface ExportShiftTotals {
@@ -356,15 +362,21 @@ function sourceLabel(item: DailyBookingTextItem): string {
   return `${base}: ${shown.join(", ")}`
 }
 
+/** "5p (2 Việt, 3 Nga)"; chưa phân loại hoặc toàn khách Việt thì chỉ có số khách. */
+function partyText(item: { partySize: number; guestMix?: GuestMix | null }): string {
+  const mix = guestMixText(item.guestMix)
+  return `${item.partySize}p${mix ? ` (${mix})` : ""}`
+}
+
 function bookingDetails(item: DailyBookingTextItem): string {
   const honorific = item.honorific === "MR" ? "Mr " : item.honorific === "MS" ? "Ms " : ""
   const phone = item.phoneNumber ? ` ${item.phoneNumber}` : ""
-  return `${honorific}${safeText(item.guestName)} ${item.partySize}p ${venueTime(item.expectedAt)}${phone} (${sourceLabel(item)})${icons(item)}`
+  return `${honorific}${safeText(item.guestName)} ${partyText(item)} ${venueTime(item.expectedAt)}${phone} (${sourceLabel(item)})${icons(item)}`
 }
 
 /** Walk-in: `(walk-in)` thay nguồn booking, và `✅` vì khách đang ngồi ở bàn. */
 function walkInDetails(item: DailyWalkInItem): string {
-  return `${safeText(item.guestName)} ${item.partySize}p ${venueTime(item.startedAt)} (walk-in) ✅`
+  return `${safeText(item.guestName)} ${partyText(item)} ${venueTime(item.startedAt)} (walk-in) ✅`
 }
 
 function occupantsOf(input: DailyBookingTextInput): Occupant[] {
@@ -480,6 +492,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     cancelledTables: 0,
     outTables: 0,
   }
+  const guestMixLine = guestMixStatistic(input.guestMix)
   const statistics = [
     `Khách vào trước ${GUEST_COUNT_SPLIT_LABEL}: ${count.arrivedBefore}`,
     `Khách vào sau ${GUEST_COUNT_SPLIT_LABEL}: ${count.arrivedAfter}`,
@@ -490,6 +503,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     `Bàn khách từng đặt bàn O: ${count.returningGuests}`,
     `Bàn khách chưa từng đặt bàn N: ${count.newGuests}`,
     `Tổng khách đã đến: ${count.arrivedTotal}`,
+    ...(guestMixLine ? [guestMixLine] : []),
   ].join("\n")
   const legend = [
     "⭐️Sếp đặt",

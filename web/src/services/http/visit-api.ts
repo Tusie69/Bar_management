@@ -1,3 +1,4 @@
+import type { GuestMix } from "@/domain/guest-mix"
 import type { HttpClient } from "./http-client"
 
 /**
@@ -7,6 +8,14 @@ import type { HttpClient } from "./http-client"
  */
 export interface CapacityConfirmation {
   capacityOverrideConfirmed?: boolean
+}
+
+/** Booking đã về Đã đặt sau khi hủy check-in, kèm số khách để hoàn tác nhập lại đúng. */
+export interface UndoneCheckIn {
+  id: number
+  version: number
+  partySize: number
+  guestMix: GuestMix | null
 }
 
 export interface MovedVisit {
@@ -42,12 +51,10 @@ export class HttpVisitApi {
   }
 
   /** 14/12/2026: hủy check-in; máy chủ trả booking đã về Đã đặt. */
-  async undoCheckIn(id: number, version: number): Promise<{ id: number; version: number; partySize: number }> {
-    const body = await this.client.post<{ booking: { id: number; version: number; partySize: number } }>(
-      `/visits/${id}/undo-check-in`,
-      { version },
-    )
-    return { id: body.booking.id, version: body.booking.version, partySize: body.booking.partySize }
+  async undoCheckIn(id: number, version: number): Promise<UndoneCheckIn> {
+    const body = await this.client.post<{ booking: UndoneCheckIn }>(`/visits/${id}/undo-check-in`, { version })
+    const { id: bookingId, version: bookingVersion, partySize, guestMix } = body.booking
+    return { id: bookingId, version: bookingVersion, partySize, guestMix: guestMix ?? null }
   }
 
   async move(

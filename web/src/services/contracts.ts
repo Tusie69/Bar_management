@@ -11,6 +11,7 @@
  * capabilities reject 501.
  */
 import type { AutoCounts } from "@/domain/auto-counts"
+import type { GuestMix, GuestMixTotals } from "@/domain/guest-mix"
 import type { BusinessDate } from "@/lib/time"
 import type {
   BookingSourceCode,
@@ -123,6 +124,8 @@ export interface CreateReservationInput {
   /** Sent once on create; the API stores ciphertext + last3 and never echoes it. */
   phone?: string
   partySize: number
+  /** Khách theo tệp, tổng phải bằng số khách. Vắng = màn hình không phân loại. */
+  guestMix?: GuestMix
   expectedAt: Date
   sourceCode: BookingSourceCode
   socialPlatform?: string | null
@@ -155,6 +158,11 @@ export interface UpdateReservationInput {
   version: number
   contactName?: string
   partySize?: number
+  /**
+   * Khách theo tệp. Vắng = giữ tệp đang có nếu số khách không đổi, ngược lại về chưa phân loại;
+   * null = xóa phân loại.
+   */
+  guestMix?: GuestMix | null
   expectedAt?: Date
   sourceCode?: BookingSourceCode
   socialPlatform?: string | null
@@ -184,6 +192,8 @@ export interface ReferrerUpdate {
 export interface WalkInInput {
   tableIds: number[]
   guestCount: number
+  /** Khách theo tệp, tổng phải bằng số khách. Vắng = màn hình không phân loại. */
+  guestMix?: GuestMix
   contactName?: string
   /** Optional customer phone, stored protected and only exposed as last 3 digits. */
   phone?: string
@@ -197,12 +207,16 @@ export interface UndoCheckInResult extends MutationResult {
   reservationId: number
   reservationVersion: number
   partySize: number
+  guestMix: GuestMix | null
 }
 
 export interface CheckInInput {
   reservationId: number
   version: number
+  /** Khác số đang lưu thì booking được sửa trước rồi mới check-in. */
   guestCount: number
+  /** Khách theo tệp vừa sửa ở hộp xác nhận. Vắng = không đụng tới tệp của booking. */
+  guestMix?: GuestMix
   tableIds?: number[]
   overrideReason?: string
   capacityOverrideConfirmed?: boolean
@@ -286,6 +300,7 @@ export interface BusinessReportTotals {
   averageBillVnd: number | null
   visits: number
   guests: number
+  guestMix: GuestMixTotals
   tableTurns: number
   revenuePerGuestVnd: number | null
   outstandingVnd: number
@@ -298,6 +313,7 @@ export interface BusinessReportDay {
   paidBills: number
   visits: number
   guests: number
+  guestMix: GuestMixTotals
 }
 
 export interface BusinessReportSource {
@@ -543,6 +559,8 @@ export interface AddWaitlistInput {
   reservationId?: number
   contactName?: string
   partySize?: number
+  /** Khách theo tệp, tổng phải bằng số khách. Vắng = màn hình không phân loại. */
+  guestMix?: GuestMix
   channel: WaitlistChannel
   preferenceMode: WaitlistPreferenceMode
   preferences: { tableId?: number; combinationId?: number; zoneCode?: ZoneCode }[]

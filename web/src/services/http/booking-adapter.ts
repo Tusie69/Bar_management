@@ -1,4 +1,5 @@
 import type { BookingSourceCode } from "@/domain/enums"
+import type { GuestMix } from "@/domain/guest-mix"
 import type { BookingReferrer, SessionNo } from "@/domain/models"
 import { isPlausibleVnPhone } from "@/lib/text"
 import { venueParts, type BusinessDate } from "@/lib/time"
@@ -19,6 +20,7 @@ export interface BackendBookingPayload {
   hasGuestName?: boolean
   phoneLast3: string | null
   partySize: number
+  guestMix?: GuestMix | null
   expectedAt: Date
   businessDate: string
   classification: string
@@ -48,6 +50,7 @@ export interface HttpBooking {
   hasGuestName?: boolean
   phoneLast3: string | null
   partySize: number
+  guestMix?: GuestMix | null
   expectedAt: Date
   businessDate: BusinessDate
   classification: BookingClassification
@@ -76,6 +79,8 @@ export interface HttpBooking {
 export interface BookingWriteFields {
   guestName?: string
   partySize: number
+  /** Vắng = không gửi (khi sửa: máy chủ giữ tệp đang có nếu số khách không đổi). */
+  guestMix?: GuestMix | null
   expectedAt: Date
   businessDate: BusinessDate
   sourceCode: BookingSourceCode
@@ -101,6 +106,7 @@ export interface BookingWriteFields {
 export interface BookingCreatePayload {
   guestName?: string
   partySize: number
+  guestMix?: GuestMix | null
   expectedAt: string
   businessDate: BusinessDate
   sourceCode: BookingSourceCode
@@ -172,6 +178,7 @@ export function mapBooking(payload: BackendBookingPayload): HttpBooking {
     hasGuestName: payload.hasGuestName ?? true,
     version: Number(payload.version),
     partySize: Number(payload.partySize),
+    guestMix: payload.guestMix ?? null,
     minutesLate: Number(payload.minutesLate),
     expectedAt: requireDate(payload.expectedAt, payload.id),
     businessDate: payload.businessDate,
@@ -220,6 +227,7 @@ function commonPayload(fields: BookingWriteFields, options: BookingWriteOptions,
   return {
     ...(guestName ? { guestName } : {}),
     partySize: fields.partySize,
+    ...(fields.guestMix === undefined ? {} : { guestMix: fields.guestMix }),
     expectedAt: venueRfc3339(fields.expectedAt),
     businessDate: fields.businessDate,
     sourceCode: fields.sourceCode,
@@ -274,6 +282,7 @@ export function fullUpdateBookingPayload(
       ? current.hasGuestName !== false ? { guestName: current.guestName } : {}
       : { guestName: fields.guestName }),
     partySize: fields.partySize ?? current.partySize,
+    ...(fields.guestMix === undefined ? {} : { guestMix: fields.guestMix }),
     expectedAt: fields.expectedAt ?? current.expectedAt,
     businessDate: fields.businessDate ?? current.businessDate,
     sourceCode: targetSource,

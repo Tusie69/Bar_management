@@ -108,6 +108,26 @@ describe("redactFloorForWaiter — nextBookingAt", () => {
     expect(table!.nextBookingAt).toBeNull()
   })
 
+  it("không đưa khách theo tệp tới màn Phục vụ, kể cả trong danh sách phiên", () => {
+    const guestMix = { local: 1, russian: 3, european: 0, asian: 0, foreignUnknown: 0 }
+    const seated = session(1, "visit", "2026-11-20T13:05:00.000Z")
+    const floor = redactFloorForWaiter(
+      floorOf(
+        tableOf({
+          state: "seated",
+          claim: claim({ kind: "visit", visitId: 9, guestMix }),
+          sessions: [{ ...seated, guestMix, claim: claim({ guestMix }) }],
+        }),
+      ),
+    )
+    expect(floor.tables[0]!.claim).toMatchObject({ partySize: 4, guestMix: null })
+    expect(floor.tables[0]!.sessions).toEqual([])
+    expect(JSON.stringify(floor)).not.toContain("russian")
+    expect(isRedactedForWaiter(floorOf(tableOf({ claim: claim({ ...floor.tables[0]!.claim!, guestMix }) })))).toBe(
+      false,
+    )
+  })
+
   it("vẫn qua kiểm tra không lộ khách", () => {
     expect(
       isRedactedForWaiter(

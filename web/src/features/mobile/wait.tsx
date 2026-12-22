@@ -3,6 +3,7 @@ import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { PREFERENCE_MODE_LABEL, WAITLIST_STATUS_LABEL } from "@/domain/enums"
+import { guestCountText } from "@/domain/guest-mix"
 import type { TableView, WaitlistEntryView } from "@/domain/models"
 import { useAction } from "@/hooks/use-action"
 import { useWaitlist } from "@/hooks/use-data"
@@ -262,7 +263,7 @@ export function WaitCard({ e }: { e: WaitlistEntryView }) {
         <span className="rounded-full border border-border-strong bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-tx-2">
           {e.kind === "WALK_IN" ? "Walk-in" : "Đặt trước"}
         </span>
-        <span className="tnum font-medium">{party} khách</span>
+        <span className="tnum font-medium">{guestCountText({ ...e, partySize: party })}</span>
         {time ? <span className="tnum text-[var(--text-muted)]">{time}</span> : null}
         {pref ? <span className="text-subtle">{pref}</span> : null}
       </div>
@@ -507,7 +508,9 @@ export function EntryDetailScreen({
             </div>
             <div className="flex min-h-12 items-center gap-3 px-4 py-2.5">
               <span className="w-[118px] shrink-0 text-[13px] font-medium text-[var(--text-muted)]">Số khách</span>
-              <span className="tnum min-w-0 flex-1 text-[14px] text-tx-1">{party} khách</span>
+              <span className="tnum min-w-0 flex-1 text-[14px] text-tx-1">
+                {guestCountText({ ...e, partySize: party })}
+              </span>
             </div>
             {tableCodes ? (
               <div className="flex min-h-12 items-center gap-3 px-4 py-2.5">

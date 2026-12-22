@@ -41,11 +41,11 @@ import {
   GuardedButton,
   GuestAvatar,
   MaskedPhone,
-  QuickCounts,
   SectionTitle,
   TableCodes,
 } from "@/components/common"
 import { ConfirmAction } from "@/components/dialogs"
+import { GuestMixInput, GuestMixLine } from "@/components/guest-mix-input"
 import { StateChip } from "@/components/status"
 import { STATE_META } from "@/components/status-meta"
 import { groupCode, groupDisplayName, sessionCheckInBlock } from "./floor-visual-rules"
@@ -66,6 +66,7 @@ import {
   type VisitOrigin,
   type ReservationCloseReason,
 } from "@/domain/enums"
+import { emptyGuestMix, guestCountText, guestMixTotal, type EditedGuests } from "@/domain/guest-mix"
 import type { ClaimView, SessionNo, TableSessionView, TableView, WaitlistEntryView } from "@/domain/models"
 import { tableLabel } from "@/domain/venue-layout"
 import { symbolByNo } from "@/domain/symbols"
@@ -412,6 +413,7 @@ function ClaimCard({ claim, children, model }: { claim: ClaimView; children?: Re
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-semibold">{claim.displayName}</p>
           <MaskedPhone last3={claim.phoneLast3} />
+          <GuestMixLine mix={claim.guestMix} />
         </div>
         <span
           className="tnum inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-2 px-3 text-base font-semibold"
@@ -661,16 +663,19 @@ function ReservationSection({
         title={`Check-in ${claim.displayName}`}
         description={
           <>
-            Booking {fmtTime(claim.startsAt)} · {claim.partySize} khách ·{" "}
-            {claim.tableIds.map((id) => model.label(id)).join(" + ")}
+            Booking {fmtTime(claim.startsAt)} · {claim.tableIds.map((id) => model.label(id)).join(" + ")}
           </>
         }
-        initial={claim.partySize}
-        readOnly
+        guests={claim}
         confirmLabel="Check-in"
-        onConfirm={async () => {
+        onConfirm={async ({ partySize, guestMix }) => {
           const r = await run(() =>
-            api.checkIn({ reservationId: claim.reservationId!, version: claim.version, guestCount: claim.partySize }),
+            api.checkIn({
+              reservationId: claim.reservationId!,
+              version: claim.version,
+              guestCount: partySize,
+              guestMix,
+            }),
           )
           if (r) setCheckInOpen(false)
         }}
@@ -714,7 +719,7 @@ function HoldSection({
   const held = useHeldOrderActions(model)
   const callTarget = claimCallTarget(claim)
   const [seatOpen, setSeatOpen] = useState(false)
-  const [arrival, setArrival] = useState<(() => Promise<unknown>) | null>(null)
+  const [arrival, setArrival] = useState<((guests: EditedGuests) => Promise<unknown>) | null>(null)
   const [statusOpen, setStatusOpen] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [releaseOpen, setReleaseOpen] = useState(false)
@@ -796,7 +801,7 @@ function HoldSection({
           disabledReason={!policy.supported ? "Chưa hỗ trợ" : undefined}
           onClick={() => {
             if (held.policy(entry, linkedRes).canArrival) {
-              setArrival(() => () => held.arrive(entry, linkedRes, linkedRes?.partySize ?? claim.partySize))
+              setArrival(() => (guests: EditedGuests) => held.arrive(entry, linkedRes, guests))
               setSeatOpen(true)
             }
           }}
@@ -866,12 +871,11 @@ function HoldSection({
         open={seatOpen}
         onOpenChange={setSeatOpen}
         title={`Xác nhận khách đã đến: ${claim.displayName}`}
-        description={`Khách: ${claim.displayName} · Bàn: ${claim.tableIds.map((id) => model.label(id)).join(" + ")} · Số khách: ${claim.partySize || linkedRes?.partySize || 1} khách. Xác nhận khách nhận bàn và hoàn tất mục chờ.`}
-        initial={claim.partySize || linkedRes?.partySize || 1}
-        readOnly
+        description={`Khách: ${claim.displayName} · Bàn: ${claim.tableIds.map((id) => model.label(id)).join(" + ")}. Xác nhận khách nhận bàn và hoàn tất mục chờ.`}
+        guests={linkedRes ?? claim}
         confirmLabel="Khách đã đến"
-        onConfirm={async () => {
-          const result = await arrival?.()
+        onConfirm={async (guests) => {
+          const result = await arrival?.(guests)
           if (result) setSeatOpen(false)
         }}
       />
@@ -887,9 +891,9 @@ function HoldSection({
               <span className="text-muted-foreground">Khách hàng:</span>
               <span className="font-medium">{claim.displayName}</span>
             </div>
-            <div className="flex justify-between border-b pb-1">
-              <span className="text-muted-foreground">Số khách:</span>
-              <span className="font-medium">{claim.partySize} khách</span>
+            <div className="flex justify-between gap-3 border-b pb-1">
+              <span className="shrink-0 text-muted-foreground">Số khách:</span>
+              <span className="text-right font-medium">{guestCountText(claim)}</span>
             </div>
             <div className="flex justify-between border-b pb-1">
               <span className="text-muted-foreground">Bàn đang giữ:</span>
@@ -1013,7 +1017,8 @@ function FreeSection({
   spare: boolean
 }) {
   const t = model.byId.get(tableId)!
-  const [count, setCount] = useState(Math.min(t.capacity, 2))
+  const [mix, setMix] = useState(() => emptyGuestMix(Math.min(t.capacity, 2)))
+  const count = guestMixTotal(mix)
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
   const phoneInvalid = !!phone.trim() && !isPlausibleVnPhone(phone)
@@ -1049,7 +1054,7 @@ function FreeSection({
         <h3 id="walkin-title" className="flex items-center gap-2 text-[15px] font-semibold">
           <UserPlus className="size-4 text-muted-foreground" aria-hidden /> Walk-in
         </h3>
-        <QuickCounts value={count} onChange={setCount} options={t.kind === "BAR_SEAT" ? [1, 2] : [1, 2, 3, 4, 5, 6]} />
+        <GuestMixInput value={mix} onChange={setMix} max={60} />
         <Input
           id="walkin-name"
           className="h-11"
@@ -1081,6 +1086,7 @@ function FreeSection({
               api.seatWalkIn({
                 tableIds: [tableId],
                 guestCount: count,
+                guestMix: mix,
                 contactName: name || undefined,
                 phone: phone.trim() || undefined,
                 overrideReason: o,
@@ -1148,6 +1154,7 @@ function FreeSection({
                         <Users className="size-3" aria-hidden />
                         {entry.partySize}
                       </span>
+                      <GuestMixLine mix={entry.guestMix} />
                       <span className="tnum inline-flex items-center gap-1">
                         <Clock3 className="size-3" aria-hidden />
                         {fmtTime(entry.queuedAt)}
@@ -1190,15 +1197,16 @@ function FreeSection({
         onOpenChange={(o) => !o && setSeatEntry(null)}
         title={`Xếp ${shownSeatEntry?.displayName ?? ""} vào ${title}`}
         description="Chỉ xác nhận khi khách đang có mặt và đồng ý nhận bàn này."
-        initial={shownSeatEntry?.partySize ?? 1}
+        guests={shownSeatEntry ?? { partySize: 1 }}
+        readOnly
         confirmLabel="Khách đã nhận bàn"
-        onConfirm={async (count) => {
+        onConfirm={async ({ partySize }) => {
           if (!seatEntry) return
           const r = await run((o) =>
             api.seatWaitlist({
               entryId: seatEntry.id,
               version: seatEntry.version,
-              guestCount: count,
+              guestCount: partySize,
               tableIds: [tableId],
               overrideReason: o,
             }),
@@ -1252,7 +1260,7 @@ function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionVi
               <span className="tnum shrink-0 rounded-sm border px-1.5 text-xs font-semibold">{session.sessionNo}</span>
               <span className="truncate">{session.displayName}</span>
               <span className="tnum shrink-0 text-xs text-tx-2">
-                {session.partySize} khách · {fmtTime(session.arrivalAt)}
+                {guestCountText(session)} · {fmtTime(session.arrivalAt)}
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
@@ -1290,18 +1298,18 @@ function SessionCheckInButton({ session, sessions }: { session: TableSessionView
         title={`Check-in ${session.displayName}`}
         description={
           <>
-            Phiên {session.sessionNo} · booking {fmtTime(session.arrivalAt)} · {session.partySize} khách
+            Phiên {session.sessionNo} · booking {fmtTime(session.arrivalAt)}
           </>
         }
-        initial={session.partySize}
-        readOnly
+        guests={session}
         confirmLabel="Check-in"
-        onConfirm={async () => {
+        onConfirm={async ({ partySize, guestMix }) => {
           const result = await run(() =>
             api.checkIn({
               reservationId: session.reservationId!,
               version: session.version,
-              guestCount: session.partySize,
+              guestCount: partySize,
+              guestMix,
             }),
           )
           if (result) setOpen(false)

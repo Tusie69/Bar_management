@@ -7,6 +7,7 @@ import type {
   TableView,
   WaitlistEntryView,
 } from "@/domain/models"
+import type { EditedGuests, StoredGuests } from "@/domain/guest-mix"
 import { validateBookingCheckInDate } from "@/domain/booking-rules"
 import { useAction } from "@/hooks/use-action"
 import { fmtTime } from "@/lib/time"
@@ -115,7 +116,7 @@ export function useHeldOrderActions(model: FloorModel) {
   const arrive = (
     entry: WaitlistEntryView | null | undefined,
     reservation: ReservationView | null | undefined,
-    party: number,
+    guests: EditedGuests,
   ) =>
     run(async (overrideReason) => {
       if (!policy(entry, reservation).canArrival) throw new Error("Chưa hỗ trợ hoặc thiếu quyền nhận khách.")
@@ -129,7 +130,7 @@ export function useHeldOrderActions(model: FloorModel) {
         const assigned = await api.seatWaitlist({
           entryId: entry!.id,
           version: entry!.version,
-          guestCount: party,
+          guestCount: guests.partySize,
           tableIds: entry!.hold!.tableIds,
           overrideReason,
         })
@@ -139,7 +140,13 @@ export function useHeldOrderActions(model: FloorModel) {
       }
       if (!booking) throw new Error("Không tìm thấy thông tin đặt bàn liên kết.")
       if (!canNow("visit.checkin")) throw new Error("Thiếu quyền nhận khách.")
-      return api.checkIn({ reservationId: booking.id, version: booking.version, guestCount: party, overrideReason })
+      return api.checkIn({
+        reservationId: booking.id,
+        version: booking.version,
+        guestCount: guests.partySize,
+        guestMix: guests.guestMix,
+        overrideReason,
+      })
     })
   const picker = (
     entry: WaitlistEntryView | null | undefined,
@@ -353,17 +360,21 @@ export function useMobileActions() {
     partySize?: number
     tableCodes?: string
   }) => {
-    const party = reservation?.partySize ?? partySize ?? entry?.partySize ?? 1
+    const stored: StoredGuests = reservation ?? {
+      partySize: partySize ?? entry?.partySize ?? 1,
+      guestMix: entry?.guestMix,
+    }
     if (reservation && !held.bookingPolicy(reservation).canArrival) return
     if (entry && !held.policy(entry, reservation).canArrival) return
     if (!entry && (!canNow("visit.checkin") || reservation?.status !== "BOOKED")) return
     m.ask({
       title: "Xác nhận khách đã đến",
-      body: `Khách: ${reservation?.displayName ?? entry?.displayName} · Bàn: ${tableCodes || "Chưa có"} · Số khách: ${party} khách. Xác nhận khách nhận bàn và hoàn tất mục chờ.`,
+      body: `Khách: ${reservation?.displayName ?? entry?.displayName} · Bàn: ${tableCodes || "Chưa có"}. Xác nhận khách nhận bàn và hoàn tất mục chờ.`,
       label: "Khách đã đến",
-      run: () =>
+      guests: stored,
+      run: (guests = { partySize: stored.partySize }) =>
         entry
-          ? held.arrive(entry, reservation, party)
+          ? held.arrive(entry, reservation, guests)
           : run(async () => {
               if (!canNow("visit.checkin")) throw new Error("Thiếu quyền nhận khách.")
               const current = await held.verifyBooking(reservation!)
@@ -371,7 +382,12 @@ export function useMobileActions() {
                 throw new Error("Đơn chờ đã thay đổi. Vui lòng mở lại.")
               const error = validateBookingCheckInDate(reservation!.businessDate, m.now)
               if (error) throw new Error(error)
-              return api.checkIn({ reservationId: reservation!.id, version: reservation!.version, guestCount: party })
+              return api.checkIn({
+                reservationId: reservation!.id,
+                version: reservation!.version,
+                guestCount: guests.partySize,
+                guestMix: guests.guestMix,
+              })
             }),
     })
   }
@@ -402,14 +418,16 @@ export function useMobileActions() {
       if (session.reservationId === null) return
       m.ask({
         title: `Check-in ${session.displayName}`,
-        body: `Phiên ${session.sessionNo} · hẹn ${fmtTime(session.arrivalAt)} · ${session.partySize} khách.`,
+        body: `Phiên ${session.sessionNo} · hẹn ${fmtTime(session.arrivalAt)}.`,
         label: "Check-in",
-        run: () =>
+        guests: session,
+        run: (guests = { partySize: session.partySize }) =>
           run(() =>
             api.checkIn({
               reservationId: session.reservationId!,
               version: session.version,
-              guestCount: session.partySize,
+              guestCount: guests.partySize,
+              guestMix: guests.guestMix,
             }),
           ),
       })

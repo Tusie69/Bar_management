@@ -7,13 +7,13 @@ import {
 } from "@/domain/referrers"
 import { formatBookingSource } from "@/domain/enums"
 import { formatHonorificName } from "@/domain/booking-identity"
-import { guestCount, guestValueFrom, type GuestValue } from "@/domain/booking-rules"
+import { emptyGuestMix, guestCountText, guestMixTotal } from "@/domain/guest-mix"
 /**
  * Booking flow (OpenTable/Eat App pattern, adapted):
  * 1 Ngày giờ + số khách -> 2 Khả dụng + vị trí -> 3 Thông tin khách -> 4 Xác nhận.
  * The server re-checks availability on confirm; a 409 sends the user back to
  * step 2 with fresh availability.
- * Guest count (1–10 + Khác) and arrival slots (19:00 → 01:00, 30') come from domain/booking-rules
+ * Guest count (GuestMixInput) and arrival slots (19:00 → 01:00, 30') come from domain/booking-rules
  * through components/booking-pickers, shared with the inline form on Điều phối.
  */
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -23,7 +23,6 @@ import { useForm, useWatch } from "react-hook-form"
 import { z } from "zod"
 import {
   BookingTimePicker,
-  GuestPicker,
   IconPicker,
   SessionPicker,
   SourcePicker,
@@ -33,6 +32,7 @@ import {
   socialPlatformSupported,
   type SocialPlatform,
 } from "@/components/booking-pickers"
+import { GuestMixInput } from "@/components/guest-mix-input"
 import { MaskedPhone, PendingTag, SectionTitle } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -135,11 +135,10 @@ function BookingBody() {
   const [date, setDate] = useState<BusinessDate>(prefill.date ?? today)
   // Preserve the caller's value while venue settings load; validation can update without mutating the draft.
   const [time, setTime] = useState(() => prefill.time ?? ui.availTime)
-  const [guest, setGuest] = useState<GuestValue>(() =>
-    guestValueFrom(prefill.party ?? (prefill.tableIds?.length ? Math.min(8, prefill.tableIds.length * 4) : 2)),
+  const [guestMix, setGuestMix] = useState(() =>
+    emptyGuestMix(prefill.party ?? (prefill.tableIds?.length ? Math.min(8, prefill.tableIds.length * 4) : 2)),
   )
-  // While "Khác" is being typed, availability keeps the last valid count.
-  const party = guestCount(guest) ?? guest.party
+  const party = guestMixTotal(guestMix)
   const [tables, setTables] = useState<number[]>(prefill.tableIds ?? [])
   const [later, setLater] = useState(false)
   // Phiên 1/2/3 (chốt 05/12/2026): availability trả lời theo phiên, nên phiên phải nằm ngay
@@ -240,7 +239,7 @@ function BookingBody() {
   }, [tables, model.byId, model.tables, availMap])
 
   const canNext = [
-    !timeError && guestCount(guest) !== null,
+    !timeError,
     later || (tables.length > 0 && blockedSelected.length === 0 && !compatError),
     true,
     true,
@@ -267,6 +266,7 @@ function BookingBody() {
         contactName: v.contactName || undefined,
         phone: v.phone || undefined,
         partySize: party,
+        guestMix,
         expectedAt: at,
         sourceCode: v.sourceCode as BookingSourceCode,
         socialPlatform:
@@ -351,7 +351,7 @@ function BookingBody() {
             </section>
             <section className="grid gap-2">
               <SectionTitle>Số khách</SectionTitle>
-              <GuestPicker value={guest} onChange={setGuest} />
+              <GuestMixInput value={guestMix} onChange={setGuestMix} />
             </section>
             <section className="grid gap-2">
               <SectionTitle>Giờ đến</SectionTitle>
@@ -597,7 +597,7 @@ function BookingBody() {
                   </span>
                 }
               />
-              <Summary k="Số khách" v={`${party} khách`} />
+              <Summary k="Số khách" v={guestCountText({ partySize: party, guestMix })} />
               <Summary
                 k="Vị trí"
                 v={

@@ -9,15 +9,9 @@ import {
   validateSocialPlatform,
 } from "@/components/booking-pickers"
 import { contactNameUpdate, initialContactName } from "@/domain/booking-identity"
-import {
-  guestCount,
-  guestError,
-  guestValueFrom,
-  isBookingSlot,
-  validateBookingTime,
-  type GuestValue,
-} from "@/domain/booking-rules"
+import { isBookingSlot, validateBookingTime } from "@/domain/booking-rules"
 import type { BookingClassification, BookingSourceCode } from "@/domain/enums"
+import { editedGuests, type GuestMix } from "@/domain/guest-mix"
 import type { FloorTableState, ReservationView, TableAvailability, TableView } from "@/domain/models"
 import { NOTE_PHONE_ERROR } from "@/lib/text"
 import { atBusinessTime, fmtTime, venueParts, type BusinessDate } from "@/lib/time"
@@ -47,7 +41,8 @@ export interface BookingEditDraft {
   name: string
   honorific: Honorific | null
   classification: BookingClassification
-  guest: GuestValue
+  /** null = booking chưa phân loại và chưa ai chạm vào: số khách giữ nguyên, không gửi tệp. */
+  guestMix: GuestMix | null
   businessDate: BusinessDate
   time: string
   tableIds: number[]
@@ -109,7 +104,7 @@ export function initialBookingEditDraft(r: ReservationView): BookingEditDraft {
     name: initialContactName(r.hasGuestName, r.displayName),
     honorific: r.honorific ?? null,
     classification: r.classification,
-    guest: guestValueFrom(r.partySize),
+    guestMix: r.guestMix ?? null,
     businessDate: r.businessDate,
     time,
     tableIds: sortedUniqueNumbers(r.tableIds),
@@ -124,8 +119,7 @@ export function initialBookingEditDraft(r: ReservationView): BookingEditDraft {
 
 export function diffBookingEditDraft(r: ReservationView, draft: BookingEditDraft): BookingEditDiff {
   const saved = initialBookingEditDraft(r)
-  const count = guestCount(draft.guest)
-  const partySizeChanged = count === null ? true : count !== r.partySize
+  const guestsChanged = editedGuests(r, draft.guestMix).guestMix !== undefined
 
   const draftPlatform = draft.source === "SOCIAL" ? draft.platform : ""
   const savedPlatform = saved.source === "SOCIAL" ? saved.platform : ""
@@ -134,7 +128,7 @@ export function diffBookingEditDraft(r: ReservationView, draft: BookingEditDraft
     name: draft.name.trim() !== saved.name.trim(),
     honorific: draft.honorific !== saved.honorific,
     classification: draft.classification !== saved.classification,
-    partySize: partySizeChanged,
+    partySize: guestsChanged,
     businessDate: draft.businessDate !== saved.businessDate,
     time: draft.time !== saved.time,
     tables: !sameSortedArray(sortedUniqueNumbers(draft.tableIds), saved.tableIds),
@@ -333,13 +327,11 @@ export function validateBookingEditDraft(
     nameError = "Cần ít nhất tên khách hoặc số điện thoại."
   }
 
-  const count = guestCount(draft.guest)
-  let partySizeError: string | null = guestError(draft.guest)
-  if (!partySizeError && count === null) {
-    partySizeError = "Nhập số khách."
-  } else if (!partySizeError && count !== null && (count < PARTY_SIZE_MIN || count > PARTY_SIZE_MAX)) {
-    partySizeError = `Số khách phải từ ${PARTY_SIZE_MIN} đến ${PARTY_SIZE_MAX}.`
-  }
+  const count = editedGuests(r, draft.guestMix).partySize
+  const partySizeError =
+    count < PARTY_SIZE_MIN || count > PARTY_SIZE_MAX
+      ? `Số khách phải từ ${PARTY_SIZE_MIN} đến ${PARTY_SIZE_MAX}.`
+      : null
 
   const originalSchedule = draft.businessDate === r.businessDate && draft.time === fmtTime(r.expectedAt)
   const timeError = originalSchedule
@@ -373,7 +365,7 @@ export function validateBookingEditDraft(
           adjusted.availMap,
           opts.bookableZoneIds,
           opts.isSameBusinessDate,
-          count ?? r.partySize,
+          count,
         )
         tablesError = issues[0] ?? null
       }
@@ -392,7 +384,7 @@ export function validateBookingEditDraft(
 
   const hasErrors = Object.values(errors).some(Boolean)
   const capacityWarning =
-    draft.tableIds.length > 0 && count !== null
+    draft.tableIds.length > 0
       ? capacityWarningText(draft.tableIds.length, selectedTablesCapacity(draft.tableIds, opts.byId), count)
       : null
 
@@ -406,12 +398,11 @@ export function validateBookingEditDraft(
 }
 
 export function buildUpdateReservationInput(r: ReservationView, draft: BookingEditDraft): UpdateReservationInput {
-  const partySize = guestCount(draft.guest) ?? r.partySize
   return {
     id: r.id,
     version: r.version,
     ...contactNameUpdate(r.hasGuestName, draft.name.trim()),
-    partySize,
+    ...editedGuests(r, draft.guestMix),
     expectedAt: atBusinessTime(draft.businessDate, draft.time),
     sourceCode: draft.source,
     socialPlatform: socialPlatformSupported && draft.source === "SOCIAL" ? draft.platform || null : null,
@@ -435,7 +426,6 @@ export function applySavedBookingEdit(
   draft: BookingEditDraft,
   referrerList: readonly ReferrerView[] = [],
 ): ReservationView {
-  const partySize = guestCount(draft.guest) ?? source.partySize
   const trimmedName = draft.name.trim()
   const hasGuestName = Boolean(trimmedName)
   const displayName = hasGuestName ? trimmedName : source.hasGuestName ? "Khách" : source.displayName
@@ -448,7 +438,7 @@ export function applySavedBookingEdit(
     ...source,
     displayName,
     hasGuestName,
-    partySize,
+    ...editedGuests(source, draft.guestMix),
     expectedAt: atBusinessTime(draft.businessDate, draft.time),
     businessDate: draft.businessDate,
     classification: draft.classification,

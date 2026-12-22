@@ -9,6 +9,7 @@ import { foldVietnamese } from "@/lib/text"
 import { addDays, atBusinessTime, businessDateOf, MS, type BusinessDate } from "@/lib/time"
 import type { AllocationReleaseReason, BookingSourceCode, VisitOrigin } from "@/domain/enums"
 import { BAR_SEATS, BAR_SEAT_SIZE, COMBINATIONS, TABLES, ZONES, barSeatCode, venueLayout } from "@/domain/venue-layout"
+import type { GuestMix } from "@/domain/guest-mix"
 import type { ReservationRow, VisitRow, WaitlistEntryRow } from "@/domain/schema"
 import { emptyDb, allocId, ORG_ID, VENUE_ID, type MockDb, type MockUser } from "./db"
 
@@ -299,6 +300,7 @@ export function seedDb(now: Date): MockDb {
     bd: BusinessDate
     time: string
     party: number
+    guestMix?: GuestMix
     customerId: number | null
     name: string
     source: BookingSourceCode
@@ -321,6 +323,7 @@ export function seedDb(now: Date): MockDb {
       contactNameSearch: foldVietnamese(p.name),
       sourceId: sourceId[p.source],
       partySize: p.party,
+      guestMix: p.guestMix ?? null,
       expectedAt,
       businessDate: p.bd,
       // Demo data only: makes the plan exercise the corner-icon system
@@ -365,6 +368,7 @@ export function seedDb(now: Date): MockDb {
     customerId: number | null
     name: string | null
     guests: number
+    guestMix?: GuestMix
     startedAt: Date
     endedAt: Date | null
     paid?: boolean
@@ -379,6 +383,7 @@ export function seedDb(now: Date): MockDb {
       customerId: p.customerId,
       contactName: p.name,
       guestCount: p.guests,
+      guestMix: p.guestMix ?? null,
       startedAt: p.startedAt,
       businessDate: p.bd,
       endedAt: p.endedAt,
@@ -1035,6 +1040,7 @@ export function seedDb(now: Date): MockDb {
       customerId: null,
       name: null,
       guests: 7,
+      guestMix: { local: 3, russian: 0, european: 0, asian: 4, foreignUnknown: 0 },
       startedAt: at("21:08"),
       endedAt: null,
     })
@@ -1140,6 +1146,7 @@ export function seedDb(now: Date): MockDb {
     bd,
     time: "22:30",
     party: 8,
+    guestMix: { local: 2, russian: 4, european: 2, asian: 0, foreignUnknown: 0 },
     customerId: C[7],
     name: nameOf(C[7]) ?? "",
     source: "ZALO",
@@ -1344,6 +1351,7 @@ export function seedDb(now: Date): MockDb {
     kind: "WALK_IN",
     contactName: "Chị mặc váy đỏ",
     partySize: 2,
+    guestMix: { local: 1, russian: 0, european: 0, asian: 0, foreignUnknown: 1 },
     contactChannel: "IN_PERSON",
     preferenceMode: "ANY",
     queuedAt: at("21:24"),

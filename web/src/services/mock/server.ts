@@ -57,6 +57,7 @@ import type {
 import type { ReservationRow, TableHoldRow, VisitRow, WaitlistEntryRow } from "@/domain/schema"
 import { GROUP_SYMBOL_COUNT_MAX, symbolByNo } from "@/domain/symbols"
 import { groupCodeFromSymbol } from "@/domain/group-code"
+import { emptyGuestMix, GUEST_MIX_KEYS, guestMixError, type GuestMix, type GuestMixTotals } from "@/domain/guest-mix"
 import { clock } from "../clock"
 import {
   ApiError,
@@ -585,6 +586,12 @@ export class MockGamApi implements GamApi, DemoControls {
 
   private fail(message: string, code: "VALIDATION_FAILED" | "INVALID_STATE" = "VALIDATION_FAILED"): never {
     throw new ApiError(422, code, message)
+  }
+
+  /** Bản mock của `parseGuestMix` phía máy chủ: cùng mã lỗi và câu lỗi. */
+  private assertGuestMix(guestMix: GuestMix | null | undefined, partySize: number) {
+    const error = guestMix ? guestMixError(guestMix, partySize) : null
+    if (error) throw new ApiError(400, "INVALID_GUEST_MIX", error)
   }
 
   private lastTouch(col: CollectionName, id: number, afterOpId = 0): MockOperation | null {
@@ -1602,6 +1609,7 @@ export class MockGamApi implements GamApi, DemoControls {
         id: visit.id,
         guestName: visit.contactName ?? "Khách Walk-in",
         partySize: visit.guestCount,
+        guestMix: visit.guestMix,
         startedAt: visit.startedAt,
         tableCodes: visitTableIds(this.db, visit.id)
           .map(codeOf)
@@ -1616,6 +1624,7 @@ export class MockGamApi implements GamApi, DemoControls {
       const e164 = includePhone && customerId !== null ? this.db.customers.get(customerId)?.phoneE164 : null
       return e164 ? (e164.startsWith("+84") ? `0${e164.slice(3)}` : e164) : null
     }
+    const shiftTotals = this.shiftTotals(bd)
     return formatDailyBookingText({
       businessDate: bd,
       layout,
@@ -1624,6 +1633,7 @@ export class MockGamApi implements GamApi, DemoControls {
         id: row.id,
         guestName: row.displayName,
         partySize: row.partySize,
+        guestMix: row.guestMix,
         expectedAt: row.expectedAt,
         checkedInAt: row.checkedInAt,
         status: row.status,
@@ -1652,10 +1662,11 @@ export class MockGamApi implements GamApi, DemoControls {
       shiftTotals: {
         // Tổng cộng lại từ các ô của cửa sổ; số khách Walk-in không có ô riêng nên luôn tự đếm.
         tables: guestCount.bookedTables + liveCounts.walkInTables,
-        guests: guestCount.bookedGuests + this.shiftTotals(bd).walkInGuests,
+        guests: guestCount.bookedGuests + shiftTotals.walkInGuests,
         outTables: guestCount.exits?.outTables ?? 0,
         cancelledTables: guestCount.exits?.cancelledTables ?? 0,
       },
+      guestMix: shiftTotals.guestMix,
     })
   }
 
@@ -1670,7 +1681,18 @@ export class MockGamApi implements GamApi, DemoControls {
     )
     const visits = [...this.db.visits.values()].filter((visit) => visit.businessDate === bd)
     const walkIns = visits.filter((visit) => !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR")
+    // Khách theo tệp cùng tập dòng với Tổng khách (`getShiftGuestMix` phía máy chủ).
+    const guestMix: GuestMixTotals = { ...emptyGuestMix(0), unclassified: 0 }
+    const addGuests = (mix: GuestMix | null | undefined, guests: number) => {
+      if (!mix) guestMix.unclassified += guests
+      else for (const key of GUEST_MIX_KEYS) guestMix[key] += mix[key]
+    }
+    for (const row of this.db.reservations.values())
+      if (row.businessDate === bd && (row.status === "BOOKED" || row.status === "CHECKED_IN"))
+        addGuests(row.guestMix, row.partySize)
+    for (const visit of walkIns) addGuests(visit.guestMix, visit.guestCount)
     return {
+      guestMix,
       walkInGuests: walkIns.reduce((sum, visit) => sum + visit.guestCount, 0),
       cancelledTables: [...this.db.reservations.values()].filter(
         (row) => row.businessDate === bd && row.status === "CANCELLED",
@@ -2087,6 +2109,7 @@ export class MockGamApi implements GamApi, DemoControls {
       if (!name && !phone) this.fail("Đặt trước cần ít nhất tên hoặc số điện thoại.")
       if (!Number.isInteger(input.partySize) || input.partySize < 1 || input.partySize > 500)
         this.fail("Số khách phải từ 1 đến 500.")
+      this.assertGuestMix(input.guestMix, input.partySize)
       if (input.note && noteHasPhoneNumber(input.note)) this.fail(NOTE_PHONE_ERROR)
       if (input.expectedAt.getTime() < this.now.getTime() - 5 * MS.MIN) this.fail("Giờ đến đã qua.")
       if (!isWithinBookingReceptionWindow(fmtTime(input.expectedAt))) {
@@ -2124,6 +2147,7 @@ export class MockGamApi implements GamApi, DemoControls {
             referrers,
             honorific: input.honorific ?? null,
             partySize: input.partySize,
+            guestMix: input.guestMix ?? null,
             expectedAt: input.expectedAt,
             businessDate: bd,
             sessionNo: input.sessionNo ?? 1,
@@ -2185,6 +2209,7 @@ export class MockGamApi implements GamApi, DemoControls {
         (!Number.isInteger(input.partySize) || input.partySize < 1 || input.partySize > 500)
       )
         this.fail("Số khách phải từ 1 đến 500.")
+      this.assertGuestMix(input.guestMix, input.partySize ?? r.partySize)
       if (input.contactName !== undefined && !input.contactName.trim() && !r.customerId)
         this.fail("Cần ít nhất tên hoặc số điện thoại.")
       return this.commit({ action: "RESERVATION_UPDATED", entityType: "reservation", undoable: true }, (tx) => {
@@ -2197,7 +2222,10 @@ export class MockGamApi implements GamApi, DemoControls {
         if (input.partySize !== undefined && input.partySize !== row.partySize) {
           notes.push(`${row.partySize} → ${input.partySize} khách`)
           row.partySize = input.partySize
+          row.guestMix = null
         }
+        // Vắng mặt = giữ tệp đang lưu, trừ khi số khách vừa đổi ở trên.
+        if (input.guestMix !== undefined) row.guestMix = input.guestMix
         if (input.sourceCode)
           row.sourceId = [...this.db.sources.values()].find((s) => s.code === input.sourceCode)?.id ?? row.sourceId
         // Mock-only booking form metadata follows the effective source.
@@ -2648,6 +2676,7 @@ export class MockGamApi implements GamApi, DemoControls {
       if (r.status !== "BOOKED") this.fail("Booking không còn ở trạng thái Đã đặt.", "INVALID_STATE")
       if (!Number.isInteger(input.guestCount) || input.guestCount < 1 || input.guestCount > 500)
         this.fail("Số khách phải từ 1 đến 500.")
+      this.assertGuestMix(input.guestMix, input.guestCount)
       const bd = businessDateOf(this.now)
       if (r.businessDate !== bd)
         this.fail(`Booking thuộc ngày ${r.businessDate}, không phải ca hiện tại.`, "INVALID_STATE")
@@ -2672,13 +2701,20 @@ export class MockGamApi implements GamApi, DemoControls {
           // Check-in phiên này không bị chỗ giữ của phiên khác trên cùng bàn chặn.
           sessionNo: r.sessionNo ?? 1,
         })
+        // Số vừa sửa ở hộp xác nhận vào booking trước (adapter HTTP cũng sửa booking rồi mới check-in),
+        // lượt khách chép lại từ booking.
+        const row = tx.edit("reservations", r.id)
+        if (input.guestCount !== row.partySize) row.guestMix = null
+        row.partySize = input.guestCount
+        if (input.guestMix) row.guestMix = input.guestMix
         const v = tx.insert("visits", {
           organizationId: ORG_ID,
           venueId: VENUE_ID,
           origin: entry ? "WAITLIST" : "RESERVATION",
           customerId: r.customerId,
           contactName: r.contactName,
-          guestCount: input.guestCount,
+          guestCount: row.partySize,
+          guestMix: row.guestMix ?? null,
           startedAt: this.now,
           businessDate: bd,
           endedAt: null,
@@ -2692,7 +2728,6 @@ export class MockGamApi implements GamApi, DemoControls {
           createdAt: this.now,
         })
         this.convertHold(tx, hold, v.id, target, sameTables, bd, r.sessionNo ?? 1)
-        const row = tx.edit("reservations", r.id)
         row.status = "CHECKED_IN"
         row.visitId = v.id
         row.checkedInAt = this.now
@@ -2754,6 +2789,7 @@ export class MockGamApi implements GamApi, DemoControls {
       input = { ...input, tableIds: this.expandLayoutTables(input.tableIds) }
       if (!Number.isInteger(input.guestCount) || input.guestCount < 1 || input.guestCount > 500)
         this.fail("Số khách phải từ 1 đến 500.")
+      this.assertGuestMix(input.guestMix, input.guestCount)
       if (input.contactName && noteHasPhoneNumber(input.contactName)) this.fail("Không nhập số điện thoại vào ô tên.")
       const bd = businessDateOf(this.now)
       if (input.tableIds.length) this.maybeTriggerConflict(input.tableIds[0], bd, this.now)
@@ -2786,6 +2822,7 @@ export class MockGamApi implements GamApi, DemoControls {
             customerId,
             contactName: customerId === null ? input.contactName?.trim() || null : null,
             guestCount: input.guestCount,
+            guestMix: input.guestMix ?? null,
             startedAt: this.now,
             businessDate: bd,
             endedAt: null,
@@ -3489,7 +3526,7 @@ export class MockGamApi implements GamApi, DemoControls {
       const previous = [...this.db.allocations.values()].find(
         (a) => a.holdId === hold.id && a.releaseReason === "CONVERTED_TO_USAGE",
       )
-      const out = this.commit<{ reservationId: number; reservationVersion: number; partySize: number }>(
+      const out = this.commit<Pick<UndoCheckInResult, "reservationId" | "reservationVersion" | "partySize" | "guestMix">>(
         { action: "RESERVATION_CHECKIN_REVERTED", entityType: "reservation", undoable: false },
         (tx) => {
           const usage = activeAllocations(this.db).filter((a) => a.visitId === v.id && a.kind === "USAGE")
@@ -3522,7 +3559,12 @@ export class MockGamApi implements GamApi, DemoControls {
           return {
             entityId: r.id,
             summary: "Hủy check-in",
-            extra: { reservationId: r.id, reservationVersion: row.version, partySize: r.partySize },
+            extra: {
+              reservationId: r.id,
+              reservationVersion: row.version,
+              partySize: r.partySize,
+              guestMix: r.guestMix ?? null,
+            },
           }
         },
       )
@@ -3623,6 +3665,7 @@ export class MockGamApi implements GamApi, DemoControls {
         label = `Đặt trước ${fmtTime(r.expectedAt)} · ${r.partySize} khách`
       } else {
         if (!input.partySize || input.partySize < 1) this.fail("Nhập số khách.")
+        this.assertGuestMix(input.guestMix, input.partySize)
         if (!input.contactName?.trim()) this.fail("Nhập tên hoặc đặc điểm nhận dạng (ví dụ: nhóm áo xanh).")
         if (noteHasPhoneNumber(input.contactName)) this.fail("Không nhập số điện thoại vào ô tên.")
         label = `Walk-in · ${input.partySize} khách`
@@ -3639,6 +3682,7 @@ export class MockGamApi implements GamApi, DemoControls {
             customerId: input.kind === "WALK_IN" ? this.upsertCustomer(tx, input.contactName, input.phone) : null,
             contactName: input.kind === "WALK_IN" ? input.contactName!.trim() : null,
             partySize: input.kind === "WALK_IN" ? input.partySize! : null,
+            guestMix: input.kind === "WALK_IN" ? (input.guestMix ?? null) : null,
             preferenceMode: input.preferenceMode,
             contactChannel: input.channel,
             businessDate: bd,
@@ -3889,6 +3933,7 @@ export class MockGamApi implements GamApi, DemoControls {
               contactNameSearch: entry.contactName ? foldVietnamese(entry.contactName) : null,
               sourceId: source.id,
               partySize,
+              guestMix: entry.guestMix ?? null,
               expectedAt: this.now,
               businessDate: entry.businessDate,
               customerClassification: "UNCLASSIFIED",
@@ -3923,6 +3968,7 @@ export class MockGamApi implements GamApi, DemoControls {
           row.customerId = null
           row.contactName = null
           row.partySize = null
+          row.guestMix = null
           row.status = "HOLD_ACTIVE"
           row.claimedByUserId = null
           row.claimedAt = null

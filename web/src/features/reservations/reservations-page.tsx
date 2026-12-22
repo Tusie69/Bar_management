@@ -484,13 +484,12 @@ function ReservationList({
             Booking {fmtTime(shownCheckIn?.expectedAt)} · {shownCheckIn ? codes(shownCheckIn.tableIds).join(" + ") : ""}
           </>
         }
-        initial={shownCheckIn?.partySize ?? 2}
-        readOnly
+        guests={shownCheckIn ?? { partySize: 1 }}
         confirmLabel="Check-in"
-        onConfirm={async () => {
+        onConfirm={async ({ partySize, guestMix }) => {
           if (!checkIn) return
           const r = await run(() =>
-            api.checkIn({ reservationId: checkIn.id, version: checkIn.version, guestCount: checkIn.partySize }),
+            api.checkIn({ reservationId: checkIn.id, version: checkIn.version, guestCount: partySize, guestMix }),
           )
           if (r) setCheckIn(null)
         }}

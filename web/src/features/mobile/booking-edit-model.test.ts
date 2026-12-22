@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { guestValueFrom, toggleClassification } from "@/domain/booking-rules"
+import { toggleClassification } from "@/domain/booking-rules"
+import { emptyGuestMix } from "@/domain/guest-mix"
 import type { FloorTableState, ReservationView, TableAvailability, TableView } from "@/domain/models"
 import { NOTE_PHONE_ERROR } from "@/lib/text"
 import { atBusinessTime } from "@/lib/time"
@@ -132,15 +133,31 @@ describe("booking-edit-model dirty state and field diff", () => {
     // Trailing spaces on name/note do not mark dirty
     const spaceDraft = { ...draft, name: "  Tú  ", note: "   " }
     expect(diffBookingEditDraft(r, spaceDraft).isDirty).toBe(false)
+  })
 
-    // Leading zero in "số khác..." parses to 4 (invalid in GuestPicker because <=6, so dirty & invalid)
-    // while leading zero above the quick buttons (e.g. "09" for partySize 9) stays clean
-    const r9 = makeReservation({ partySize: 9 })
-    const draft9 = initialBookingEditDraft(r9)
-    expect(draft9.guest).toEqual({ mode: "other", party: 9, otherText: "9" })
-    expect(diffBookingEditDraft(r9, { ...draft9, guest: { mode: "other", party: 9, otherText: "09" } }).isDirty).toBe(
-      false,
-    )
+  it("booking cũ chưa phân loại: không chạm thì không gửi tệp, chạm Phân loại là một thay đổi", () => {
+    const r = makeReservation({ partySize: 5, guestMix: null })
+    const draft = { ...initialBookingEditDraft(r), note: "Bàn góc" }
+    expect(draft.guestMix).toBeNull()
+    expect(buildUpdateReservationInput(r, draft)).toMatchObject({ partySize: 5 })
+    expect(buildUpdateReservationInput(r, draft)).not.toHaveProperty("guestMix")
+
+    const classified = { ...initialBookingEditDraft(r), guestMix: emptyGuestMix(5) }
+    expect(diffBookingEditDraft(r, classified).changed.partySize).toBe(true)
+    expect(buildUpdateReservationInput(r, classified)).toMatchObject({ partySize: 5, guestMix: emptyGuestMix(5) })
+  })
+
+  it("đổi nhóm khách mà tổng giữ nguyên vẫn là một thay đổi, lưu xong thì sạch lại", () => {
+    const r = makeReservation({ partySize: 5, guestMix: emptyGuestMix(5) })
+    const guestMix = { ...emptyGuestMix(2), russian: 3 }
+    const draft = { ...initialBookingEditDraft(r), guestMix }
+    expect(diffBookingEditDraft(r, draft).isDirty).toBe(true)
+    expect(buildUpdateReservationInput(r, draft)).toMatchObject({ partySize: 5, guestMix })
+    const saved = applySavedBookingEdit(r, { ...draft, note: "Bàn góc" })
+    expect(saved).toMatchObject({ partySize: 5, guestMix })
+    expect(diffBookingEditDraft(saved, initialBookingEditDraft(saved)).isDirty).toBe(false)
+    // Lưu mà không chạm số khách thì ảnh chụp giữ nguyên tệp.
+    expect(applySavedBookingEdit(saved, initialBookingEditDraft(saved)).guestMix).toEqual(guestMix)
   })
 
   it("detects edits and returns to clean when reverted across all fields", () => {
@@ -163,7 +180,7 @@ describe("booking-edit-model dirty state and field diff", () => {
       name: "Lan",
       honorific: null,
       classification: "NEW" as const,
-      guest: guestValueFrom(6),
+      guestMix: emptyGuestMix(6),
       businessDate: "2026-11-20",
       time: "22:00",
       tableIds: [2],
@@ -200,6 +217,7 @@ describe("booking-edit-model dirty state and field diff", () => {
       socialPlatform: null,
       iconKeys: ["pin"],
       isBirthday: false,
+      guestMix: emptyGuestMix(4),
     })
     const initial = initialBookingEditDraft(r)
     const ctx = makeValidationCtx()
@@ -227,11 +245,11 @@ describe("booking-edit-model dirty state and field diff", () => {
     expect(backUnclassified.classification).toBe("UNCLASSIFIED")
     expect(diffBookingEditDraft(r, backUnclassified).isDirty).toBe(false)
 
-    // 4. GuestPicker: 4 -> 9 ("số khác") -> 4 quick chip
-    const toOther = { ...initial, guest: { mode: "other" as const, party: 9, otherText: "9" } }
+    // 4. Số khách: 4 -> 9 -> 4
+    const toOther = { ...initial, guestMix: emptyGuestMix(9) }
     expect(diffBookingEditDraft(r, toOther).changed.partySize).toBe(true)
     expect(buildUpdateReservationInput(r, toOther).partySize).toBe(9)
-    const backQuick4 = { ...toOther, guest: guestValueFrom(4) }
+    const backQuick4 = { ...toOther, guestMix: emptyGuestMix(4) }
     expect(diffBookingEditDraft(r, backQuick4).isDirty).toBe(false)
 
     // 5. Honorific, date, time: change and revert
@@ -286,21 +304,19 @@ describe("booking-edit-model dirty state and field diff", () => {
 })
 
 describe("booking-edit-model validation", () => {
-  it("validates GuestPicker values (quick 1-6, >6 'số khác', and max 500)", () => {
+  it("nhận số khách từ 1 đến 500", () => {
     const r = makeReservation({ partySize: 4 })
     const base = initialBookingEditDraft(r)
     const ctx = makeValidationCtx()
 
-    // Quick pick 1..6 and valid "số khác" > 6 up to 500
-    const quick6 = { ...base, guest: guestValueFrom(6) }
+    const quick6 = { ...base, guestMix: emptyGuestMix(6) }
     expect(validateBookingEditDraft(r, quick6, diffBookingEditDraft(r, quick6), ctx).errors.partySize).toBeNull()
 
-    const other500 = { ...base, guest: guestValueFrom(500) }
+    const other500 = { ...base, guestMix: emptyGuestMix(500) }
     expect(validateBookingEditDraft(r, other500, diffBookingEditDraft(r, other500), ctx).errors.partySize).toBeNull()
 
-    // Invalid "số khác": empty, 0, <=6, >500, non-numeric
-    for (const badText of ["", "0", "4", "abc", "501"]) {
-      const bad = { ...base, guest: { mode: "other" as const, party: 4, otherText: badText } }
+    for (const count of [0, 501]) {
+      const bad = { ...base, guestMix: emptyGuestMix(count) }
       const res = validateBookingEditDraft(r, bad, diffBookingEditDraft(r, bad), ctx)
       expect(res.errors.partySize).toBeTruthy()
       expect(res.canSave).toBe(false)
@@ -410,7 +426,7 @@ describe("booking-edit-model session pinning (B01) and pending guard (B03)", () 
     expect(next).not.toBe(session)
     expect(next.source.version).toBe(4)
     expect(next.source.partySize).toBe(3)
-    expect(next.draft.guest).toEqual({ mode: "quick", party: 3, otherText: "" })
+    expect(next.draft.guestMix).toBeNull()
     expect(next.draft.note).toBe("Bàn gần cửa")
     expect(diffBookingEditDraft(next.source, next.draft).isDirty).toBe(false)
   })
@@ -446,7 +462,7 @@ describe("booking-edit-model session pinning (B01) and pending guard (B03)", () 
     }
     const syncedAfterRevert = syncBookingEditSession(revertedSession, refreshed)
     expect(syncedAfterRevert.source.version).toBe(4)
-    expect(syncedAfterRevert.draft.guest).toEqual({ mode: "quick", party: 3, otherText: "" })
+    expect(syncedAfterRevert.source.partySize).toBe(3)
     expect(diffBookingEditDraft(syncedAfterRevert.source, syncedAfterRevert.draft).isDirty).toBe(false)
   })
 

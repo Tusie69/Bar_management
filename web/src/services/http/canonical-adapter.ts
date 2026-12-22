@@ -7,6 +7,7 @@ import type {
   ShiftOverview,
   WaitlistEntryView,
 } from "@/domain/models"
+import type { GuestMix } from "@/domain/guest-mix"
 import type { WaitlistChannel, WaitlistKind, WaitlistStatus } from "@/domain/enums"
 import { businessDateOf, fmtTime, venueParts } from "@/lib/time"
 import type { HttpBooking } from "./booking-adapter"
@@ -23,6 +24,7 @@ export function mapReservation(booking: HttpBooking, catalog: Catalog): Reservat
     hasGuestName: booking.hasGuestName ?? true,
     phoneLast3: booking.phoneLast3,
     partySize: booking.partySize,
+    guestMix: booking.guestMix ?? null,
     expectedAt: booking.expectedAt,
     businessDate: booking.businessDate,
     classification: booking.classification,
@@ -67,6 +69,7 @@ export interface BackendWaitlistEntry {
   guestName: string
   phoneLast3?: string | null
   partySize: number
+  guestMix?: GuestMix | null
   businessDate: string
   queuedAt: Date
   status: WaitlistStatus
@@ -86,6 +89,7 @@ export function mapWaitlist(entry: BackendWaitlistEntry): WaitlistEntryView {
     phoneLast3: entry.phoneLast3 ?? null,
     customerId: null,
     partySize: entry.partySize,
+    guestMix: entry.guestMix ?? null,
     preferenceMode: null,
     preferences: [],
     channel: entry.contactChannel,

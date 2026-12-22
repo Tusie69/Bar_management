@@ -130,6 +130,7 @@ describe("Phase 2A floor adapter", () => {
       guestName: "Khách đặt",
       phoneLast3: "123",
       partySize: 6,
+      guestMix: { local: 2, russian: 4, european: 0, asian: 0, foreignUnknown: 0 },
       turnNo: null,
       flags: ["RETURNING" as const],
       groupId: 9,
@@ -199,6 +200,7 @@ describe("Phase 2A floor adapter", () => {
     expect(floor.tables[0]?.claim).toMatchObject({
       reservationId: 11,
       phoneLast3: "123",
+      guestMix: claim.guestMix,
       tableIds: [1, 2],
       symbolNo: 27,
       groupDisplayCode: "G27",

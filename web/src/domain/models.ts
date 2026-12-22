@@ -4,6 +4,7 @@
  * map 1:1 to the REST payloads proposed in src/services/contracts.ts.
  */
 import type { AutoCounts, ManualCounts } from "./auto-counts"
+import type { GuestMix } from "./guest-mix"
 import type { BusinessDate } from "@/lib/time"
 import type {
   BookingSourceCode,
@@ -268,6 +269,8 @@ export interface TableSessionView {
   state: TableLiveState
   displayName: string
   partySize: number
+  /** Khách theo tệp; null khi bản ghi chưa phân loại. */
+  guestMix?: GuestMix | null
   /** Giờ khách báo sẽ đến, hoặc giờ vào bàn với phiên đang sử dụng. */
   arrivalAt: Date
   reservationId: number | null
@@ -295,6 +298,8 @@ export interface ClaimView {
   displayName: string
   phoneLast3: string | null
   partySize: number
+  /** Khách theo tệp; null khi bản ghi chưa phân loại. */
+  guestMix?: GuestMix | null
   /** Visit start, reservation expected time, or hold confirmation time. */
   startsAt: Date
   deadlineAt: Date | null
@@ -467,6 +472,8 @@ export interface ReservationView {
   hasGuestName: boolean
   phoneLast3: string | null
   partySize: number
+  /** Khách theo tệp; null khi bản ghi chưa phân loại. */
+  guestMix?: GuestMix | null
   expectedAt: Date
   businessDate: BusinessDate
   classification: BookingClassification
@@ -604,6 +611,8 @@ export interface VisitView {
   displayName: string
   phoneLast3: string | null
   guestCount: number
+  /** Khách theo tệp; null khi bản ghi chưa phân loại. */
+  guestMix?: GuestMix | null
   startedAt: Date
   endedAt: Date | null
   endReason: VisitEndReason | null
@@ -655,6 +664,8 @@ export interface WaitlistEntryView {
   phoneLast3: string | null
   customerId: number | null
   partySize: number
+  /** Khách theo tệp; null khi bản ghi chưa phân loại. */
+  guestMix?: GuestMix | null
   preferenceMode: WaitlistPreferenceMode | null
   preferences: WaitlistPreferenceView[]
   channel: WaitlistChannel

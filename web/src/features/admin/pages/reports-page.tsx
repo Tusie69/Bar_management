@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { hub, venues } from "@/config/admin-hub"
+import { GUEST_MIX_KEYS, GUEST_MIX_LABEL, type GuestMixTotals } from "@/domain/guest-mix"
 import { useSession } from "@/state/session"
 import { useBusinessDate } from "@/hooks/use-data"
 import { fmtDayMonth } from "@/lib/time"
@@ -231,6 +232,8 @@ function ReportBody({ report }: { report: BusinessReportView }) {
         <Kpi label="Thuế VAT" value={money(totals.vatVnd)} sub={`chưa thuế ${money(totals.subtotalVnd)}`} />
       </dl>
 
+      <GuestMixSection totals={totals.guestMix} byDate={byDate} />
+
       <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-report-chart">
         <div className="grid gap-1">
           <h3 id="adm-report-chart" className="adm-h3 flex items-center gap-2">
@@ -311,6 +314,57 @@ function ReportBody({ report }: { report: BusinessReportView }) {
         Doanh thu chỉ gồm bill ở trạng thái đã thu. Bill bị bỏ và bản cũ của bill đã chốt lại không được cộng vào.
       </p>
     </>
+  )
+}
+
+const GUEST_MIX_COLUMNS: readonly { key: keyof GuestMixTotals; label: string }[] = [
+  ...GUEST_MIX_KEYS.map((key) => ({ key, label: GUEST_MIX_LABEL[key] })),
+  { key: "unclassified", label: "Chưa phân loại" },
+]
+
+function GuestMixSection({ totals, byDate }: { totals: GuestMixTotals; byDate: BusinessReportView["byDate"] }) {
+  return (
+    <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-report-guest-mix">
+      <div className="grid gap-1">
+        <h3 id="adm-report-guest-mix" className="adm-h3">
+          Khách theo tệp
+        </h3>
+        <p className="adm-supporting">
+          Chưa rõ là khách nước ngoài chưa biết nhóm. Chưa phân loại là lượt chỉ có tổng số khách.
+        </p>
+      </div>
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[var(--adm-border)] bg-[var(--adm-border)] sm:grid-cols-3 lg:grid-cols-6">
+        {GUEST_MIX_COLUMNS.map(({ key, label }) => (
+          <Kpi key={key} label={label} value={count(totals[key])} />
+        ))}
+      </dl>
+      <div className="min-w-0 overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Ngày</TableHead>
+              {GUEST_MIX_COLUMNS.map(({ key, label }) => (
+                <TableHead key={key} className="text-right">
+                  {label}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {byDate.map((day) => (
+              <TableRow key={day.businessDate}>
+                <TableCell className="font-medium tabular-nums">{fmtDayMonth(day.businessDate)}</TableCell>
+                {GUEST_MIX_COLUMNS.map(({ key }) => (
+                  <TableCell key={key} className="text-right tabular-nums">
+                    {count(day.guestMix[key])}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
   )
 }
 

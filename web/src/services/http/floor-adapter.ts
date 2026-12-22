@@ -11,6 +11,7 @@ import type {
 import { layoutTableGeometry, ZONES } from "@/domain/venue-layout"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { ApiError } from "../contracts"
+import type { GuestMix } from "@/domain/guest-mix"
 import type { SessionNo } from "@/domain/models"
 
 const sourceCodes = ["HOTLINE", "FANPAGE", "ZALO", "SHAREHOLDER", "STAFF", "SOCIAL", "OTHER"] as const
@@ -68,6 +69,7 @@ export interface BackendFloorSessionProjection {
   arrivalPhase: BackendFloorTableProjection["arrivalPhase"]
   guestName?: string
   partySize: number
+  guestMix?: GuestMix | null
   /**
    * Chuỗi ISO trên dây. Bộ `revive` của HTTP client chỉ đổi các khoá kết thúc bằng `At` sang Date,
    * nên `arrivalTime` tới đây vẫn là chuỗi — `sessionArrivalAt` đổi nó.
@@ -109,6 +111,8 @@ export interface BackendFloorClaimProjection {
   guestName?: string
   phoneLast3?: string | null
   partySize: number
+  /** Vắng mặt trong phép chiếu của Phục vụ. */
+  guestMix?: GuestMix | null
   turnNo: number | null
   flags: Array<"BIRTHDAY" | "NEW" | "RETURNING">
   groupId: number | null
@@ -448,6 +452,7 @@ function projectionClaim(
     displayName: claim.guestName ?? "",
     phoneLast3: claim.phoneLast3 ?? null,
     partySize: claim.partySize,
+    guestMix: claim.guestMix ?? null,
     startsAt: validDate(claim.startsAt, `startsAt của bàn ${table.tableCode}`),
     deadlineAt: claim.deadlineAt === null ? null : validDate(claim.deadlineAt, `deadlineAt của bàn ${table.tableCode}`),
     paid: claim.paid,
@@ -524,6 +529,7 @@ function projectionSessions(
     }),
     displayName: session.guestName ?? "Khách",
     partySize: session.partySize,
+    guestMix: session.guestMix ?? null,
     arrivalAt: validDate(sessionArrivalAt(session.arrivalTime), `arrivalTime của phiên ${session.sessionNo} bàn ${table.tableCode}`),
     reservationId: session.reservationId,
     visitId: session.visitId,

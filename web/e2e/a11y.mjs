@@ -153,7 +153,7 @@ const scenarios = [
       await p.locator('[aria-label^="Ghế Bar 13,"]').first().click()
       await p.getByRole("button", { name: "Mở bàn Walk-in", exact: true }).click()
       const form = p.getByRole("form", { name: /^(Tạo đặt bàn|Mở bàn Walk-in)/ })
-      await form.getByRole("radio", { name: "2 khách" }).click()
+      await form.getByRole("radio", { name: "2 khách Việt" }).click()
       await p.waitForTimeout(500)
     },
     1,

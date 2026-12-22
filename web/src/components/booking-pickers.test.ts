@@ -1,6 +1,5 @@
 import { formatBookingSource } from "@/domain/enums"
 import { formatHonorificName } from "@/domain/booking-identity"
-import { guestCount, guestError, guestValueFrom } from "@/domain/booking-rules"
 import React from "react"
 import { describe, expect, it, vi } from "vitest"
 import { renderToString } from "react-dom/server"
@@ -18,32 +17,6 @@ import {
   socialPlatformSupported,
   validateSocialPlatform,
 } from "./booking-pickers"
-
-describe("booking-pickers guest helpers", () => {
-  it("creates guest value correctly for quick picks (1-6)", () => {
-    const v = guestValueFrom(4)
-    expect(v.mode).toBe("quick")
-    expect(v.party).toBe(4)
-    expect(v.otherText).toBe("")
-    expect(guestCount(v)).toBe(4)
-    expect(guestError(v)).toBeNull()
-  })
-
-  it("creates guest value correctly for other counts (> 6)", () => {
-    const v = guestValueFrom(12)
-    expect(v.mode).toBe("other")
-    expect(v.party).toBe(12)
-    expect(v.otherText).toBe("12")
-    expect(guestCount(v)).toBe(12)
-    expect(guestError(v)).toBeNull()
-  })
-
-  it("handles empty or invalid other text", () => {
-    const v = { mode: "other" as const, party: 0, otherText: "" }
-    expect(guestCount(v)).toBeNull()
-    expect(guestError(v)).toBe("Nhập số khách.")
-  })
-})
 
 describe("SourcePicker and source rules", () => {
   it("defines the 5 main buttons in order with WK disabled", () => {

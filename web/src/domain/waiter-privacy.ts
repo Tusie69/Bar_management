@@ -33,6 +33,8 @@ export const WAITER_REDACTED_CLAIM_FIELDS = [
   "contactedAt",
   // 20/12/2026: tên cổ đông / nhân viên giới thiệu.
   "referrers",
+  // 22/12/2026: khách theo tệp chỉ dành cho Lễ tân; Phục vụ chỉ cần tổng số khách.
+  "guestMix",
 ] as const
 
 function redactClaim(claim: ClaimView | null | undefined): ClaimView | null {
@@ -51,6 +53,7 @@ function redactClaim(claim: ClaimView | null | undefined): ClaimView | null {
     contactStatus: null,
     contactedAt: null,
     referrers: [],
+    guestMix: null,
   }
 }
 
@@ -64,16 +67,23 @@ function redactGroup(group: FloorGroup): FloorGroup {
  *
  * v1.1: sơ đồ chỉ nói về khách đang ngồi, nên mọi trạng thái đặt bàn của Lễ
  * tân thu về "trống". Ở chế độ HTTP việc này do máy chủ làm; ở đây là để bản
- * demo kể đúng câu chuyện đó thay vì hiện bảng màu của Lễ tân.
+ * demo kể đúng câu chuyện đó thay vì hiện bảng màu của Lễ tân. `sessions` cũng rỗng như máy chủ gửi:
+ * mỗi phiên mang đủ tên khách và khách theo tệp.
  */
 function redactTableState(table: FloorTableState): FloorTableState {
   const seated = table.state === "seated"
   const nextBookingAt = mockNextBookingAt(table)
   if (!seated && table.state !== "oos" && table.state !== "spare") {
-    return { ...table, state: "free", claim: null, waiterPhase: null, nextBookingAt }
+    return { ...table, state: "free", claim: null, sessions: [], waiterPhase: null, nextBookingAt }
   }
-  if (!seated) return { ...table, claim: redactClaim(table.claim), waiterPhase: null, nextBookingAt }
-  return { ...table, claim: redactClaim(table.claim), waiterPhase: mockVisitPhase(table), nextBookingAt }
+  if (!seated) return { ...table, claim: redactClaim(table.claim), sessions: [], waiterPhase: null, nextBookingAt }
+  return {
+    ...table,
+    claim: redactClaim(table.claim),
+    sessions: [],
+    waiterPhase: mockVisitPhase(table),
+    nextBookingAt,
+  }
 }
 
 /**
@@ -130,6 +140,7 @@ export function isRedactedForWaiter(floor: FloorState): boolean {
       claim.origin === null &&
       claim.note === null &&
       claim.canCall !== true &&
+      (claim.guestMix ?? null) === null &&
       (claim.contactStatus ?? null) === null &&
       (claim.contactedAt ?? null) === null
     )

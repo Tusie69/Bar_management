@@ -33,11 +33,8 @@ import {
 } from "@/lib/time"
 import { VENUE_META } from "./venue-layout/venue-data"
 
-/** 13/12/2026: nút nhanh 1–8, ô nhập "9+" cho từ 9 khách (trước là 1–7 và "8+"), để chọn 8 không phải gõ. */
+/** Nút nhanh số khách Việt trong `GuestMixInput`; từ 9 khách thì gõ số (13/12/2026: trước là 1–7). */
 export const GUEST_QUICK = [1, 2, 3, 4, 5, 6, 7, 8] as const
-const GUEST_QUICK_MAX = GUEST_QUICK[GUEST_QUICK.length - 1]
-/** Số nhỏ nhất phải nhập tay ở ô "9+". */
-export const GUEST_OTHER_MIN = GUEST_QUICK_MAX + 1
 /**
  * Bước 5 phút (06/12/2026, a Tú nhờ a Hưng; khớp tài liệu nguồn S2/S3/S4 và quyết định bánh xe của a Nam).
  *
@@ -275,39 +272,3 @@ export function validateBookingCheckInDate(
   const currentBusinessDate = parts.hour < cutoffHour ? addDays(calendarDate, -1) : calendarDate
   return bd === currentBusinessDate ? null : "Chỉ được check-in booking thuộc ngày nghiệp vụ hiện tại."
 }
-
-export type GuestParse = { ok: true; value: number; error: null } | { ok: false; value: number | null; error: string }
-
-/** "Số khác": whole numbers above the last quick button only (9 and up). */
-export function parseOtherGuests(text: string): GuestParse {
-  const t = text.trim()
-  if (!t) return { ok: false, value: null, error: "Nhập số khách." }
-  if (/^-/.test(t)) return { ok: false, value: null, error: "Số khách phải lớn hơn 0." }
-  if (/[.,]/.test(t)) return { ok: false, value: null, error: "Chỉ nhập số nguyên, không có phần lẻ." }
-  if (!/^\d+$/.test(t)) return { ok: false, value: null, error: "Chỉ nhập chữ số." }
-  const v = Number(t)
-  if (v === 0) return { ok: false, value: 0, error: "Số khách phải lớn hơn 0." }
-  if (v <= GUEST_QUICK_MAX) return { ok: false, value: v, error: `${v} khách: chạm nút ${v} ở trên.` }
-  return { ok: true, value: v, error: null }
-}
-
-export interface GuestValue {
-  mode: "quick" | "other"
-  /** Last valid count (quick pick or a valid "số khác..."). */
-  party: number
-  /** Raw other text, kept when switching back to 1–6. */
-  otherText: string
-}
-
-export const guestValueFrom = (party: number): GuestValue =>
-  party > GUEST_QUICK_MAX ? { mode: "other", party, otherText: String(party) } : { mode: "quick", party, otherText: "" }
-
-/** Effective guest count, or null while "số khác..." is invalid. */
-export function guestCount(v: GuestValue): number | null {
-  if (v.mode === "quick") return v.party
-  const p = parseOtherGuests(v.otherText)
-  return p.ok ? p.value : null
-}
-
-export const guestError = (v: GuestValue): string | null =>
-  v.mode === "other" ? parseOtherGuests(v.otherText).error : null

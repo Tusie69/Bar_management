@@ -3,7 +3,7 @@
  * starts fresh from props every time (no reset effects).
  */
 import { useState } from "react"
-import { QuickCounts, Stepper } from "@/components/common"
+import { GuestMixField } from "@/components/guest-mix-input"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { editedGuests, guestCountText, type EditedGuests, type GuestMix, type StoredGuests } from "@/domain/guest-mix"
 import { NOTE_PHONE_ERROR, noteHasPhoneNumber } from "@/lib/text"
 import { fmtTime, MS } from "@/lib/time"
 
@@ -37,10 +38,12 @@ function useBusy() {
 interface GuestCountProps {
   title: string
   description: React.ReactNode
-  initial: number
+  /** Số khách đang lưu; nhận thẳng booking, phiên, chỗ giữ hoặc mục chờ. */
+  guests: StoredGuests
+  /** Chỉ dùng khi máy chủ không nhận sửa số khách trong thao tác này. */
   readOnly?: boolean
   confirmLabel: string
-  onConfirm: (count: number) => Promise<unknown>
+  onConfirm: (guests: EditedGuests) => Promise<unknown>
 }
 
 function useOpenSession(open: boolean) {
@@ -63,7 +66,7 @@ export function GuestCountDialog({
   const sessionId = useOpenSession(open)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] scrollbar-thin overflow-y-auto">
         {sessionId > 0 ? <GuestCountBody key={sessionId} {...props} onCancel={() => onOpenChange(false)} /> : null}
       </DialogContent>
     </Dialog>
@@ -73,14 +76,14 @@ export function GuestCountDialog({
 function GuestCountBody({
   title,
   description,
-  initial,
+  guests,
   readOnly = false,
   confirmLabel,
   onConfirm,
   onCancel,
 }: GuestCountProps & { onCancel: () => void }) {
-  const isReadOnly = readOnly || /check-in/i.test(title)
-  const [count, setCount] = useState(initial)
+  // null = chưa chạm: hiện và gửi theo số đang lưu, kể cả khi máy khác vừa sửa lúc hộp đang mở.
+  const [edited, setEdited] = useState<GuestMix | null>(null)
   const [busy, run] = useBusy()
   return (
     <>
@@ -90,28 +93,31 @@ function GuestCountBody({
           <div className="text-[15px] text-muted-foreground">{description}</div>
         </DialogDescription>
       </DialogHeader>
-      {isReadOnly ? (
+      {readOnly ? (
         <div className="grid gap-1.5 py-1">
           <Label>Số khách</Label>
           <div className="flex items-center justify-between rounded-xl border bg-surface-2 px-3.5 py-2.5 text-sm">
-            <span className="font-semibold text-foreground">{initial} khách</span>
-            <span className="text-xs text-muted-foreground">Đổi số khách cần sửa booking trước</span>
+            <span className="font-semibold text-foreground">{guestCountText(guests)}</span>
+            <span className="text-xs text-muted-foreground">Lấy theo mục chờ</span>
           </div>
         </div>
       ) : (
-        <div className="grid gap-3">
+        <div className="grid gap-1.5">
           <Label>Số khách thực tế</Label>
-          <div className="flex flex-wrap items-center gap-3">
-            <Stepper value={count} onChange={setCount} label="số khách" max={60} />
-            <QuickCounts value={count} onChange={setCount} options={[1, 2, 3, 4, 6, 8]} />
-          </div>
+          <GuestMixField
+            partySize={guests.partySize}
+            value={edited ?? guests.guestMix ?? null}
+            onChange={setEdited}
+            compact
+            disabled={busy}
+          />
         </div>
       )}
       <DialogFooter>
         <Button variant="ghost" onClick={onCancel}>
           Quay lại
         </Button>
-        <Button disabled={busy} onClick={() => run(() => onConfirm(isReadOnly ? initial : count))}>
+        <Button disabled={busy} onClick={() => run(() => onConfirm(editedGuests(guests, edited)))}>
           {confirmLabel}
         </Button>
       </DialogFooter>

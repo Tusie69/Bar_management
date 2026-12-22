@@ -29,9 +29,9 @@ import {
   GuestAvatar,
   MaskedPhone,
   SectionTitle,
-  Stepper,
   TableCodes,
 } from "@/components/common"
+import { GuestMixInput, GuestMixLine } from "@/components/guest-mix-input"
 import { ConfirmAction } from "@/components/dialogs"
 import { RevealPhone } from "@/components/reveal-phone"
 import { CallCustomerControl } from "@/features/bookings/call-customer"
@@ -71,6 +71,7 @@ import {
   type WaitlistKind,
   type WaitlistPreferenceMode,
 } from "@/domain/enums"
+import { emptyGuestMix, guestCountText, guestMixTotal, type EditedGuests } from "@/domain/guest-mix"
 import type { WaitlistEntryView } from "@/domain/models"
 import type { ZoneCode } from "@/domain/venue-layout"
 import { useAction } from "@/hooks/use-action"
@@ -390,7 +391,7 @@ function EntryCard({
   const { data: reservations } = useReservations(e.businessDate)
   const [contactOpen, setContactOpen] = useState(false)
   const [seatOpen, setSeatOpen] = useState(false)
-  const [arrival, setArrival] = useState<(() => Promise<unknown>) | null>(null)
+  const [arrival, setArrival] = useState<((guests: EditedGuests) => Promise<unknown>) | null>(null)
   const [extendOpen, setExtendOpen] = useState(false)
   const [releaseOpen, setReleaseOpen] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
@@ -453,6 +454,7 @@ function EntryCard({
               <Users className="size-3.5" aria-hidden />
               {e.partySize}
             </span>
+            <GuestMixLine mix={e.guestMix} />
           </div>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1">
@@ -602,7 +604,7 @@ function EntryCard({
               disabledReason={!policy.supported ? "Chưa hỗ trợ" : undefined}
               onClick={() => {
                 if (held.policy(e, linkedRes).canArrival) {
-                  setArrival(() => () => held.arrive(e, linkedRes, linkedRes?.partySize ?? e.partySize))
+                  setArrival(() => (guests: EditedGuests) => held.arrive(e, linkedRes, guests))
                   setSeatOpen(true)
                 }
               }}
@@ -911,9 +913,9 @@ function EntryCard({
               <span className="text-muted-foreground">Khách hàng:</span>
               <span className="font-medium">{e.displayName}</span>
             </div>
-            <div className="flex justify-between border-b pb-1">
-              <span className="text-muted-foreground">Số khách:</span>
-              <span className="font-medium">{e.partySize} khách</span>
+            <div className="flex justify-between gap-3 border-b pb-1">
+              <span className="shrink-0 text-muted-foreground">Số khách:</span>
+              <span className="text-right font-medium">{guestCountText(e)}</span>
             </div>
             <div className="flex justify-between border-b pb-1">
               <span className="text-muted-foreground">Loại mục chờ:</span>
@@ -1212,7 +1214,11 @@ function SeatDialog({
   open,
   onOpenChange,
   ...props
-}: EntryDialogProps & { open: boolean; onOpenChange: (o: boolean) => void; onArrival?: () => Promise<unknown> }) {
+}: EntryDialogProps & {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  onArrival?: (guests: EditedGuests) => Promise<unknown>
+}) {
   const { entry: e, model } = props
   const { data: reservations } = useReservations(e.businessDate)
   const held = useHeldOrderActions(model)
@@ -1223,7 +1229,6 @@ function SeatDialog({
     const res = reservations?.find((r) => (e.reservationId ? r.id === e.reservationId : r.waitlistEntryId === e.id))
     const tableIds = res?.tableIds?.length ? res.tableIds : (e.hold?.tableIds ?? [])
     const tableCodes = model.codes(tableIds)
-    const storedParty = e.partySize || res?.partySize || 1
 
     return (
       <GuestCountDialog
@@ -1233,20 +1238,18 @@ function SeatDialog({
         description={
           tableCodes.length > 0 ? (
             <>
-              Khách: {e.displayName} · Bàn: {tableCodes.join(" + ")} · Số khách: {storedParty} khách. Xác nhận khách
-              nhận bàn và hoàn tất mục chờ.
+              Khách: {e.displayName} · Bàn: {tableCodes.join(" + ")}. Xác nhận khách nhận bàn và hoàn tất mục chờ.
             </>
           ) : (
             <>
-              Khách: {e.displayName} · Số khách: {storedParty} khách. Xác nhận khách nhận bàn và hoàn tất mục chờ.
+              Khách: {e.displayName}. Xác nhận khách nhận bàn và hoàn tất mục chờ.
             </>
           )
         }
-        initial={storedParty}
-        readOnly
+        guests={res ?? e}
         confirmLabel="Khách đã đến"
-        onConfirm={async () => {
-          const result = onArrival ? await onArrival() : await held.arrive(e, res, storedParty)
+        onConfirm={async (guests) => {
+          const result = onArrival ? await onArrival(guests) : await held.arrive(e, res, guests)
           if (result) onOpenChange(false)
         }}
       />
@@ -1313,7 +1316,7 @@ function SeatBody({ entry: e, model, presetTable, close }: EntryDialogProps & { 
         <div className="grid gap-1.5 py-1">
           <Label>Số khách</Label>
           <div className="flex items-center justify-between rounded-xl border bg-surface-2 px-3.5 py-2.5 text-sm">
-            <span className="font-semibold text-foreground">{storedParty} khách</span>
+            <span className="font-semibold text-foreground">{guestCountText({ ...e, partySize: storedParty })}</span>
             <span className="text-xs text-muted-foreground">Đổi số khách cần sửa mục chờ trước</span>
           </div>
         </div>
@@ -1373,7 +1376,7 @@ function AddWaitlistBody({ model, close }: { model: FloorModel; close: () => voi
   const [kind, setKind] = useState<WaitlistKind>("WALK_IN")
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
-  const [party, setParty] = useState(2)
+  const [guestMix, setGuestMix] = useState(() => emptyGuestMix(2))
   const [channel, setChannel] = useState<WaitlistChannel>("IN_PERSON")
   const [mode, setMode] = useState<WaitlistPreferenceMode>("ANY")
   const [zones, setZones] = useState<ZoneCode[]>([])
@@ -1393,7 +1396,7 @@ function AddWaitlistBody({ model, close }: { model: FloorModel; close: () => voi
   const prefs = [...(tableId ? [{ tableId: Number(tableId) }] : []), ...zones.map((z) => ({ zoneCode: z }))]
   const phoneInvalid = !!phone.trim() && !isPlausibleVnPhone(phone)
   const invalid = noteHasPhoneNumber(note) || noteHasPhoneNumber(name) || phoneInvalid
-  const valid = kind === "WALK_IN" ? name.trim().length > 0 && party > 0 : !!resId
+  const valid = kind === "WALK_IN" ? name.trim().length > 0 : !!resId
   // FX-04: 1 mã chống trùng cho lần mở form; đổi mã sau mỗi lần tạo thành công.
   const [idempotencyKey, renewIdempotencyKey] = useIdempotencyKey()
   return (
@@ -1446,26 +1449,24 @@ function AddWaitlistBody({ model, close }: { model: FloorModel; close: () => voi
               />
               {phoneInvalid ? <p className="text-sm text-destructive">SĐT phải có 10 số và bắt đầu bằng 0.</p> : null}
             </div>
-            <div className="flex flex-wrap items-end gap-4">
-              <div className="grid gap-1.5">
-                <Label>Số khách</Label>
-                <Stepper value={party} onChange={setParty} label="số khách" />
-              </div>
-              <div className="grid min-w-[180px] flex-1 gap-1.5">
-                <Label htmlFor="wl-channel">Liên hệ qua</Label>
-                <Select value={channel} onValueChange={(v) => setChannel(v as WaitlistChannel)}>
-                  <SelectTrigger id="wl-channel" className="h-11 w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(Object.keys(WAITLIST_CHANNEL_LABEL) as WaitlistChannel[]).map((c) => (
-                      <SelectItem key={c} value={c}>
-                        {WAITLIST_CHANNEL_LABEL[c]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+            <div className="grid gap-1.5">
+              <Label>Số khách</Label>
+              <GuestMixInput value={guestMix} onChange={setGuestMix} max={60} compact />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="wl-channel">Liên hệ qua</Label>
+              <Select value={channel} onValueChange={(v) => setChannel(v as WaitlistChannel)}>
+                <SelectTrigger id="wl-channel" className="h-11 w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(WAITLIST_CHANNEL_LABEL) as WaitlistChannel[]).map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {WAITLIST_CHANNEL_LABEL[c]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </>
         ) : (
@@ -1543,7 +1544,8 @@ function AddWaitlistBody({ model, close }: { model: FloorModel; close: () => voi
                       kind,
                       contactName: name.trim(),
                       phone: phone.trim() || undefined,
-                      partySize: party,
+                      partySize: guestMixTotal(guestMix),
+                      guestMix,
                       channel,
                       preferenceMode: api.mode === "http" ? "ANY" : mode,
                       preferences: api.mode === "http" || mode === "ANY" ? [] : prefs,

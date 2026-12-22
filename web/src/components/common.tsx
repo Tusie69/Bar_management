@@ -155,40 +155,6 @@ export function Stepper({
   )
 }
 
-export function QuickCounts({
-  value,
-  onChange,
-  options = [1, 2, 3, 4, 5, 6, 8, 10],
-}: {
-  value: number
-  onChange: (v: number) => void
-  options?: number[]
-}) {
-  return (
-    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Số khách nhanh">
-      {options.map((n) => (
-        <button
-          key={n}
-          type="button"
-          role="radio"
-          aria-checked={value === n}
-          onClick={() => onChange(n)}
-          className={cn(
-            "tnum h-11 min-w-11 rounded-md border px-3 text-base font-semibold transition-[background-color,border-color,color,box-shadow,transform] duration-[var(--duration-hover)] ease-[var(--ease-spring-default)] outline-none select-none",
-            "active:scale-[0.96] active:duration-[var(--duration-press)] active:ease-[var(--ease-press)]",
-            "focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/25",
-            value === n
-              ? "border-primary bg-primary text-primary-foreground shadow-xs"
-              : "border-border bg-surface-1 hover:border-border-strong hover:bg-surface-2",
-          )}
-        >
-          {n}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 export function SectionTitle({
   children,
   aside,

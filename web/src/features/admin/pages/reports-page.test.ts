@@ -17,11 +17,33 @@ const REPORT: BusinessReportView = {
     revenuePerGuestVnd: 201_613,
     outstandingVnd: 350_000,
     outstandingBills: 2,
+    guestMix: { local: 31, russian: 11, european: 7, asian: 5, foreignUnknown: 3, unclassified: 5 },
   },
   byDate: [
-    { businessDate: "2026-11-21", revenueVnd: 2_500_000, paidBills: 5, visits: 4, guests: 12 },
-    { businessDate: "2026-11-22", revenueVnd: 0, paidBills: 0, visits: 0, guests: 0 },
-    { businessDate: "2026-11-23", revenueVnd: 10_000_000, paidBills: 20, visits: 16, guests: 50 },
+    {
+      businessDate: "2026-11-21",
+      revenueVnd: 2_500_000,
+      paidBills: 5,
+      visits: 4,
+      guests: 12,
+      guestMix: { local: 7, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 5 },
+    },
+    {
+      businessDate: "2026-11-22",
+      revenueVnd: 0,
+      paidBills: 0,
+      visits: 0,
+      guests: 0,
+      guestMix: { local: 0, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 0 },
+    },
+    {
+      businessDate: "2026-11-23",
+      revenueVnd: 10_000_000,
+      paidBills: 20,
+      visits: 16,
+      guests: 50,
+      guestMix: { local: 24, russian: 11, european: 7, asian: 5, foreignUnknown: 3, unclassified: 0 },
+    },
   ],
   bySource: [
     { code: "HOTLINE", name: "Hotline", booked: 10, checkedIn: 6, noShow: 1, cancelled: 1, arrivalRate: 0.667 },
@@ -110,6 +132,29 @@ describe("Báo cáo kinh doanh", () => {
     expect(to).toContain('type="date"')
     expect(to).toContain('max="2026-11-28"')
     expect(to).toContain('value="2026-11-27"')
+  })
+
+  it("khách theo tệp: sáu ô tổng và một dòng cho từng ngày", () => {
+    const output = reports()
+    const section = output.slice(output.indexOf("Khách theo tệp"), output.indexOf("Doanh thu theo ngày"))
+    const tiles = [...section.matchAll(/<dt[^>]*>([^<]*)<\/dt>.*?tabular-nums[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]])
+    expect(tiles).toEqual([
+      ["Việt", "31"],
+      ["Nga", "11"],
+      ["Âu", "7"],
+      ["Á", "5"],
+      ["Chưa rõ", "3"],
+      ["Chưa phân loại", "5"],
+    ])
+    const rows = [...section.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((row) =>
+      [...row[1].matchAll(/<t[hd][^>]*>([^<]*)</g)].map((cell) => cell[1]),
+    )
+    expect(rows).toEqual([
+      ["Ngày", "Việt", "Nga", "Âu", "Á", "Chưa rõ", "Chưa phân loại"],
+      ["21/11", "7", "0", "0", "0", "0", "5"],
+      ["22/11", "0", "0", "0", "0", "0", "0"],
+      ["23/11", "24", "11", "7", "5", "3", "0"],
+    ])
   })
 
   it("vẽ đủ mọi ngày trong khoảng, kể cả ngày doanh thu 0", () => {

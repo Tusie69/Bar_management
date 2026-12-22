@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react"
 import type { BookingCancelReason, RoleCode } from "@/domain/enums"
 import type { Permission } from "@/domain/access"
+import type { EditedGuests, StoredGuests } from "@/domain/guest-mix"
 import type { ReservationView, SessionNo, WaitlistEntryView } from "@/domain/models"
 import type { BusinessDate } from "@/lib/time"
 import type { FloorModel } from "../floor/use-floor-model"
@@ -12,7 +13,10 @@ export interface Confirm {
   title: string
   body: string
   label: string
-  run: () => Promise<unknown>
+  /** Hộp check-in: số khách đang lưu, sửa được theo tệp ngay trong hộp. Vắng = hộp chỉ hỏi có/không. */
+  guests?: StoredGuests
+  /** `guests` chỉ có khi hộp có phần số khách. */
+  run: (guests?: EditedGuests) => Promise<unknown>
 }
 
 export interface CancelBookingRequest {

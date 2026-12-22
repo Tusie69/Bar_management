@@ -23,7 +23,8 @@ import {
   type Honorific,
   type SocialPlatform,
 } from "@/components/booking-pickers"
-import { GuardedButton, SectionTitle, Stepper, TableCodes } from "@/components/common"
+import { GuestMixField, GuestMixLine } from "@/components/guest-mix-input"
+import { GuardedButton, SectionTitle, TableCodes } from "@/components/common"
 import { ConfirmAction } from "@/components/dialogs"
 import { RevealPhone } from "@/components/reveal-phone"
 import { Badge } from "@/components/ui/badge"
@@ -52,6 +53,7 @@ import {
   type ReservationCloseReason,
   type WaitlistPreferenceMode,
 } from "@/domain/enums"
+import { editedGuests, guestCountText, type EditedGuests, type GuestMix } from "@/domain/guest-mix"
 import type { ReservationView } from "@/domain/models"
 import { isBookingSlot, validateBookingCheckInDate, validateBookingTime } from "@/domain/booking-rules"
 import { contactNameUpdate, initialContactName } from "@/domain/booking-identity"
@@ -132,7 +134,7 @@ function Detail({ r }: { r: ReservationView }) {
   const holdPolicy = bookingOrderPolicy(r, waitlist.isPlaceholderData ? undefined : waitlist)
   const heldEntry = holdPolicy.entry
   const [checkInOpen, setCheckInOpen] = useState(false)
-  const [heldArrival, setHeldArrival] = useState<(() => Promise<unknown>) | null>(null)
+  const [heldArrival, setHeldArrival] = useState<((guests: EditedGuests) => Promise<unknown>) | null>(null)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [waitOpen, setWaitOpen] = useState(false)
@@ -145,7 +147,7 @@ function Detail({ r }: { r: ReservationView }) {
   const booked = r.status === "BOOKED"
   const history = (ops.data ?? []).filter((o) => o.entityType === "reservation" && o.entityId === r.id)
 
-  const pickOnFloor = (intent: "assign" | "checkin", count?: number) => {
+  const pickOnFloor = (intent: "assign" | "checkin", guests?: EditedGuests) => {
     if (!(intent === "assign" ? held.bookingPolicy(r).canReassign : held.bookingPolicy(r).canArrival)) return
     if (heldEntry) {
       if (intent !== "assign") return
@@ -211,7 +213,8 @@ function Detail({ r }: { r: ReservationView }) {
           return api.checkIn({
             reservationId: r.id,
             version: r.version,
-            guestCount: count ?? r.partySize,
+            guestCount: guests?.partySize ?? r.partySize,
+            guestMix: guests?.guestMix,
             tableIds: ids,
             overrideReason: o,
           })
@@ -250,7 +253,15 @@ function Detail({ r }: { r: ReservationView }) {
         <dl className="grid grid-cols-2 gap-4 text-sm">
           <Item k="Giờ đến" v={<span className="text-base font-semibold">{fmtTime(r.expectedAt)}</span>} />
           <Item k="Ngày kinh doanh" v={fmtBusinessDate(r.businessDate)} />
-          <Item k="Số khách" v={`${r.partySize} khách`} />
+          <Item
+            k="Số khách"
+            v={
+              <>
+                {r.partySize} khách
+                <GuestMixLine mix={r.guestMix} />
+              </>
+            }
+          />
           <Item k="Nguồn" v={formatBookingSource(r.sourceCode, r.socialPlatform)} />
           <Item
             k="Loại khách"
@@ -330,7 +341,7 @@ function Detail({ r }: { r: ReservationView }) {
                   holdPolicy.reason ?? (heldEntry && !holdPolicy.supported ? "Chưa hỗ trợ" : checkInError)
                 }
                 onClick={() => {
-                  setHeldArrival(heldEntry ? () => () => held.arrive(heldEntry, r, r.partySize) : null)
+                  setHeldArrival(heldEntry ? () => (guests: EditedGuests) => held.arrive(heldEntry, r, guests) : null)
                   setCheckInOpen(true)
                 }}
               >
@@ -346,7 +357,7 @@ function Detail({ r }: { r: ReservationView }) {
                   holdPolicy.reason ?? (heldEntry && !holdPolicy.supported ? "Chưa hỗ trợ" : checkInError)
                 }
                 onClick={() => {
-                  setHeldArrival(heldEntry ? () => () => held.arrive(heldEntry, r, r.partySize) : null)
+                  setHeldArrival(heldEntry ? () => (guests: EditedGuests) => held.arrive(heldEntry, r, guests) : null)
                   setCheckInOpen(true)
                 }}
               >
@@ -429,30 +440,34 @@ function Detail({ r }: { r: ReservationView }) {
         description={
           r.tableIds.length ? <>Bàn {codes(r.tableIds).join(" + ")}</> : "Bước tiếp theo: chọn bàn trống trên sơ đồ."
         }
-        initial={r.partySize}
-        readOnly
+        guests={r}
         confirmLabel={r.tableIds.length ? "Check-in" : "Chọn bàn"}
-        onConfirm={async () => {
+        onConfirm={async (guests) => {
           if (!held.bookingPolicy(r).canArrival) {
             toast.error("Đơn chờ đã thay đổi. Vui lòng mở lại.")
             return
           }
           if (heldArrival) {
-            const result = await heldArrival()
+            const result = await heldArrival(guests)
             if (result) setCheckInOpen(false)
             return
           }
           if (held.bookingPolicy(r).kind !== "direct") return
           if (!r.tableIds.length) {
             setCheckInOpen(false)
-            pickOnFloor("checkin", r.partySize)
+            pickOnFloor("checkin", guests)
             return
           }
           const res = await run(async () => {
             const current = await held.verifyBooking(r)
             if (!current.canArrival || current.kind !== "direct")
               throw new Error("Đơn chờ đã thay đổi. Vui lòng mở lại.")
-            return api.checkIn({ reservationId: r.id, version: r.version, guestCount: r.partySize })
+            return api.checkIn({
+              reservationId: r.id,
+              version: r.version,
+              guestCount: guests.partySize,
+              guestMix: guests.guestMix,
+            })
           })
           if (res) setCheckInOpen(false)
         }}
@@ -522,7 +537,8 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
     const p = venueParts(r.expectedAt)
     return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`
   })
-  const [party, setParty] = useState(r.partySize)
+  // null = chưa chạm vào số khách: gửi số đang lưu và không gửi tệp.
+  const [editedMix, setEditedMix] = useState<GuestMix | null>(null)
   const [name, setName] = useState(() => initialContactName(r.hasGuestName, r.displayName))
   const [note, setNote] = useState(r.note ?? "")
   const [source, setSource] = useState<BookingSourceCode>(r.sourceCode)
@@ -560,11 +576,16 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
               <HonorificPicker value={honorific} onChange={setHonorific} disabled={pending} />
             </div>
           </div>
-          <div className="flex flex-wrap items-end gap-4">
-            <div className="grid gap-1.5">
-              <Label>Số khách</Label>
-              <Stepper value={party} onChange={setParty} label="số khách" />
-            </div>
+          <div className="grid gap-1.5">
+            <Label>Số khách</Label>
+            <GuestMixField
+              partySize={r.partySize}
+              value={editedMix ?? r.guestMix ?? null}
+              onChange={setEditedMix}
+              max={60}
+              compact
+              disabled={pending}
+            />
           </div>
           <BookingTimePicker
             date={r.businessDate}
@@ -665,7 +686,7 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
                 version: r.version,
                 // WF-01: omit the name unless it is really the guest's.
                 ...contactNameUpdate(r.hasGuestName, name),
-                partySize: party,
+                ...editedGuests(r, editedMix),
                 expectedAt: atBusinessTime(r.businessDate, time),
                 sourceCode: source,
                 socialPlatform: socialPlatformSupported && source === "SOCIAL" ? platform || null : null,
@@ -722,7 +743,7 @@ function AdvanceWaitlistBody({ r, close }: { r: ReservationView; close: () => vo
       <DialogHeader>
         <DialogTitle>Đưa vào danh sách chờ</DialogTitle>
         <DialogDescription>
-          Booking {fmtTime(r.expectedAt)} · {r.partySize} khách chưa có bàn. Hệ thống chỉ gợi ý khi có bàn trống, không
+          Booking {fmtTime(r.expectedAt)} · {guestCountText(r)} chưa có bàn. Hệ thống chỉ gợi ý khi có bàn trống, không
           tự xếp.
         </DialogDescription>
       </DialogHeader>

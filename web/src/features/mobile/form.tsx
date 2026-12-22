@@ -5,7 +5,7 @@ import {
   starLockedBySource,
   validateReferrerSelection,
 } from "@/domain/referrers"
-import { guestCount, guestValueFrom, type GuestValue } from "@/domain/booking-rules"
+import { emptyGuestMix, guestMixTotal } from "@/domain/guest-mix"
 import { AlertTriangle, ChevronLeft } from "lucide-react"
 import { useEffect, useMemo, useState, type FocusEvent, type MutableRefObject } from "react"
 import {
@@ -28,12 +28,12 @@ import {
   slotLabel,
   validateBookingTime,
 } from "@/domain/booking-rules"
+import { GuestMixInput } from "@/components/guest-mix-input"
 import { type BookingClassification, type BookingSourceCode } from "@/domain/enums"
 import type { SessionNo } from "@/domain/models"
 import { sessionChoices } from "@/features/floor/floor-visual-rules"
 import {
   BookingTimePicker,
-  GuestPicker,
   SessionPicker,
   IconPicker,
   SourcePicker,
@@ -97,9 +97,7 @@ export function FormScreen({
   const quickTimes = useVenueSettings().data?.quickTimes ?? []
   const preset = useMemo(() => req.tableIds ?? [], [req.tableIds])
   const mode = req.mode
-  const [guest, setGuest] = useState<GuestValue>(() =>
-    guestValueFrom(preset.length ? Math.min(8, preset.length * 4) : 4),
-  )
+  const [guestMix, setGuestMix] = useState(() => emptyGuestMix(preset.length ? Math.min(8, preset.length * 4) : 4))
   const [dateIdx, setDateIdx] = useState(() =>
     req.date
       ? Math.max(0, Math.round((Date.parse(`${req.date}T00:00:00Z`) - Date.parse(`${m.today}T00:00:00Z`)) / 86_400_000))
@@ -141,7 +139,7 @@ export function FormScreen({
 
   const isBooking = mode === "booking"
   const bd = addDays(m.today, dateIdx)
-  const guests = guestCount(guest)
+  const guests = guestMixTotal(guestMix)
   const timeErr = isBooking ? validateBookingTime(bd, slot, m.now, undefined, quickTimes) : null
   const at = isBooking && slot && !timeErr ? bookingInstant(bd, slot) : null
   const nextDay = !!at && !!slot && isAfterMidnight(slot)
@@ -165,7 +163,7 @@ export function FormScreen({
   )
 
   // Phiên 1/2/3 (chốt 05/12/2026): availability và booking đều đi theo phiên đang chọn.
-  const availability = useAvailability(isBooking && checked && guests ? at : null, guests ?? 1, sessionNo)
+  const availability = useAvailability(isBooking && checked ? at : null, guests, sessionNo)
   const avail = availability.isPlaceholderData || availability.isError ? undefined : availability.data
   const availMap = useMemo(() => new Map((avail?.tables ?? []).map((t) => [t.tableId, t])), [avail?.tables])
 
@@ -187,7 +185,7 @@ export function FormScreen({
         : null
 
   const presetIssues = useMemo(() => {
-    if (!isBooking || !preset.length || !guests) return []
+    if (!isBooking || !preset.length) return []
     return bookingSelectionIssues(
       preset,
       m.model.byId,
@@ -207,7 +205,7 @@ export function FormScreen({
   }, [preset, m.model.byId, m.model.states, availMap, isSameBusinessDate])
 
   const choiceIssues = useMemo(() => {
-    if (!isBooking || !choice?.ids.length || !guests) return []
+    if (!isBooking || !choice?.ids.length) return []
     return bookingSelectionIssues(
       choice.ids,
       m.model.byId,
@@ -220,7 +218,7 @@ export function FormScreen({
   }, [isBooking, choice, guests, m.model.byId, m.model.states, availMap, bookableZoneIds, isSameBusinessDate])
 
   const options = useMemo<Option[]>(() => {
-    if (!checked || !guests || !isBooking) return []
+    if (!checked || !isBooking) return []
     const fits = m.model.tables
       .filter((t) => t.kind === "TABLE" && bookableZoneIds.has(t.zoneId))
       .filter((t) =>
@@ -289,7 +287,7 @@ export function FormScreen({
   )
   const walkInCapacity = selectedCapacity(selectedWalkInIds, m.model.byId)
   const walkInIssues = walkInSelectionIssues(selectedWalkInIds, m.model.byId, m.model.states, bookableZoneIds)
-  const walkInReady = !!guests && selectedWalkInIds.length > 0 && walkInIssues.length === 0
+  const walkInReady = selectedWalkInIds.length > 0 && walkInIssues.length === 0
   const activeIds = isBooking ? bookingIds : selectedWalkInIds
   const activeCapacity = selectedTablesCapacity(activeIds, m.model.byId)
   const activeCapacityWarning = capacityWarningText(activeIds.length, activeCapacity, guests)
@@ -349,7 +347,6 @@ export function FormScreen({
   const [idempotencyKey, renewIdempotencyKey] = useIdempotencyKey()
   const submit = async () => {
     if (
-      guests === null ||
       (isBooking ? guestMissing || !at || !!bookingSelectionError || !!platformErr || !!referrerErr : false) ||
       !phoneOk ||
       noteBad
@@ -376,6 +373,7 @@ export function FormScreen({
             contactName: name.trim() || undefined,
             phone: phone.trim() || undefined,
             partySize: guests,
+            guestMix,
             expectedAt: at!,
             sourceCode: source,
             socialPlatform: socialPlatformSupported && source === "SOCIAL" && platform ? platform : undefined,
@@ -397,6 +395,7 @@ export function FormScreen({
             api.seatWalkIn({
               tableIds: ids,
               guestCount: guests,
+              guestMix,
               contactName: name.trim() || undefined,
               phone: phone.trim() || undefined,
               overrideReason: o,
@@ -409,6 +408,7 @@ export function FormScreen({
               contactName: name.trim() || `Khách Walk-in ${guests} người`,
               phone: phone.trim() || undefined,
               partySize: guests,
+              guestMix,
               channel: "IN_PERSON",
               preferenceMode: "ANY",
               preferences: [],
@@ -446,14 +446,14 @@ export function FormScreen({
             {isBooking ? "Số khách" : "Khách vừa đến"}
           </h2>
           <div className="flex flex-col gap-3.5 rounded-2xl border border-border bg-surface-1 p-4 shadow-[var(--shadow-xs)]">
-            <GuestPicker
-              value={guest}
-              onChange={(g) => {
-                setGuest(g)
-                reset()
+            <GuestMixInput
+              value={guestMix}
+              onChange={(mix) => {
+                setGuestMix(mix)
+                // Chỉ tổng khách mới đổi chỗ phù hợp; xếp lại nhóm thì giữ bàn đã chọn.
+                if (guestMixTotal(mix) !== guests) reset()
                 touch()
               }}
-              showErrors={tried}
             />
           </div>
         </section>
@@ -628,7 +628,7 @@ export function FormScreen({
                 type="button"
                 variant="outline"
                 size="lg"
-                onClick={() => (guests === null || timeErr ? setTried(true) : setChecked(true))}
+                onClick={() => (timeErr ? setTried(true) : setChecked(true))}
                 className="h-12 w-full rounded-xl border-primary/60 bg-primary-tint text-[15px] font-semibold text-primary-ink hover:bg-primary-tint"
               >
                 Kiểm tra bàn trống
@@ -642,7 +642,7 @@ export function FormScreen({
             <div className="flex items-baseline justify-between px-0.5">
               <h2 className="m-0 text-[15.5px] font-semibold tracking-[-0.01em] text-tx-strong">Chọn bàn</h2>
               <span className="tnum text-[13px] font-medium text-[var(--text-muted)]">
-                {isBooking ? slotText : "Lúc này"}, {guests ?? "?"} khách
+                {isBooking ? slotText : "Lúc này"}, {guests} khách
               </span>
             </div>
             {isBooking && m.model.catalog ? (
@@ -791,7 +791,7 @@ export function FormScreen({
                     {selectedWalkInIds.length ? `Đã chọn: ${codesOf(selectedWalkInIds, m.model)}` : "Chưa chọn bàn"}
                   </span>
                   <span className={cn("tnum text-[13px]", walkInReady ? "text-primary-ink" : "text-tx-2")}>
-                    Sức chứa: {walkInCapacity} chỗ cho {guests ?? "?"} khách
+                    Sức chứa: {walkInCapacity} chỗ cho {guests} khách
                   </span>
                   {walkInIssues[0] || selectionMessage ? (
                     <span className="text-[13px] font-medium text-st-noshow-ink" role="alert">
@@ -914,8 +914,8 @@ export function FormScreen({
       <footer className="gm-glass-chrome flex shrink-0 flex-col gap-2 border-t border-border/70 bg-surface-1/95 px-4 pt-3 pb-[calc(12px+var(--bottom-safe))] backdrop-blur-md">
         <span className="tnum truncate text-[13px] font-medium text-[var(--text-muted)]">
           {isBooking
-            ? `${dateIdx === 0 ? "Hôm nay" : fmtBusinessDate(bd, "short")}, ${slotText || "chưa chọn giờ"}, ${guests ?? "?"} khách, ${tableLabel}`
-            : `Walk-in, ${guests ?? "?"} khách, ${tableLabel}`}
+            ? `${dateIdx === 0 ? "Hôm nay" : fmtBusinessDate(bd, "short")}, ${slotText || "chưa chọn giờ"}, ${guests} khách, ${tableLabel}`
+            : `Walk-in, ${guests} khách, ${tableLabel}`}
         </span>
         {isBooking && selectionMessage ? (
           <span role="alert" className="text-[13px] font-medium text-st-noshow-ink">

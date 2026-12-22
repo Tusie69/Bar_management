@@ -29,6 +29,7 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { GuestMixField } from "@/components/guest-mix-input"
 import { AutoCountSwitches } from "@/components/auto-count-switches"
 import { StaffListSettings } from "@/components/referrer-picker"
 import { Button } from "@/components/ui/button"
@@ -36,6 +37,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { roleCan, type Permission } from "@/domain/access"
 import { ROLE_LABEL } from "@/domain/enums"
+import { editedGuests, guestCountText, type GuestMix } from "@/domain/guest-mix"
 import type { ReservationView } from "@/domain/models"
 import { usePresenceController } from "@/lib/motion"
 import { fmtTime } from "@/lib/time"
@@ -652,9 +654,12 @@ export function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () =
   const focus = useRestoreTriggerFocus(Boolean(c))
   const [cachedC, setCachedC] = useState<Confirm | null>(c)
   const [inProgress, setInProgress] = useState(false)
+  // null = chưa chạm vào số khách của hộp check-in.
+  const [editedMix, setEditedMix] = useState<GuestMix | null>(null)
 
   if (c && c !== cachedC) {
     setCachedC(c)
+    setEditedMix(null)
     if (inProgress) setInProgress(false)
   }
 
@@ -674,7 +679,7 @@ export function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () =
         size="sm"
         onCloseAutoFocus={focus.onCloseAutoFocus}
         aria-label={active?.title ?? "Xác nhận"}
-        className="max-w-[min(calc(100%-2rem),380px)] gap-4 rounded-2xl border-border bg-surface-1 p-5 shadow-[var(--shadow-float)]"
+        className="max-h-[calc(100dvh-2rem)] max-w-[min(calc(100%-2rem),380px)] scrollbar-thin gap-4 overflow-y-auto rounded-2xl border-border bg-surface-1 p-5 shadow-[var(--shadow-float)]"
       >
         <AlertDialogHeader>
           <AlertDialogMedia className="size-11 rounded-xl bg-st-late-tint text-st-late-ink">
@@ -687,6 +692,15 @@ export function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () =
             {active?.body}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {active?.guests ? (
+          <GuestMixField
+            partySize={active.guests.partySize}
+            value={editedMix ?? active.guests.guestMix ?? null}
+            onChange={setEditedMix}
+            compact
+            disabled={inProgress}
+          />
+        ) : null}
         <AlertDialogFooter className="grid grid-cols-2 gap-2.5 pt-1">
           <AlertDialogCancel
             disabled={inProgress}
@@ -703,7 +717,9 @@ export function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () =
               if (inProgress || !active) return
               setInProgress(true)
               onClose()
-              void active.run().finally(() => setInProgress(false))
+              void active
+                .run(active.guests && editedGuests(active.guests, editedMix))
+                .finally(() => setInProgress(false))
             }}
             className="h-12 rounded-xl text-[15px] font-semibold"
           >
@@ -831,7 +847,7 @@ export function Toast15({
             {cachedR.displayName} đã trễ {m.th.late} phút
           </span>
           <span className="tnum truncate text-[12.5px] text-[var(--text-muted)]">
-            {cachedR.partySize} khách · {tableText(cachedR.tableIds, m.model)} · hẹn {fmtTime(cachedR.expectedAt)}
+            {guestCountText(cachedR)} · {tableText(cachedR.tableIds, m.model)} · hẹn {fmtTime(cachedR.expectedAt)}
           </span>
         </span>
         <button

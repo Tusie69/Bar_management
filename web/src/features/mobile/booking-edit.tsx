@@ -17,7 +17,6 @@ import {
 import { toast } from "sonner"
 import {
   BookingTimePicker,
-  GuestPicker,
   HonorificPicker,
   IconPicker,
   SOCIAL_PLATFORMS,
@@ -37,17 +36,17 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { GuestMixField } from "@/components/guest-mix-input"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
   bookingCalendarDate,
-  guestCount,
-  guestError,
   isAfterMidnight,
   slotLabel,
   toggleClassification,
 } from "@/domain/booking-rules"
+import { editedGuests, guestCountText } from "@/domain/guest-mix"
 import { formatBookingSource, type BookingSourceCode } from "@/domain/enums"
 import type { ReservationView, TableAvailability, WaitlistEntryView } from "@/domain/models"
 import { MOCK_NOTE, useAction } from "@/hooks/use-action"
@@ -383,8 +382,10 @@ function BookingEditBody({
     }
   }
 
-  const partyCount = guestCount(draft.guest)
-  const partyGuestError = guestError(draft.guest)
+  const partyText = guestCountText({
+    guestMix: draft.guestMix,
+    partySize: editedGuests(source, draft.guestMix).partySize,
+  })
   const isSameBusinessDate = m.model.floor?.businessDate
     ? draft.businessDate === m.model.floor.businessDate
     : draft.businessDate === m.today
@@ -890,17 +891,17 @@ function BookingEditBody({
               editing={isBooked && editingField === "partySize"}
               disabled={fieldsDisabled}
               changed={diff.changed.partySize}
-              error={editingField === "partySize" && partyGuestError ? null : validation.errors.partySize}
-              display={
-                <span className="tnum">
-                  {partyCount !== null ? `${partyCount} khách` : draft.guest.otherText.trim() || <EmptyPlaceholder />}
-                </span>
-              }
+              error={validation.errors.partySize}
+              display={<span className="tnum">{partyText}</span>}
               onOpen={() => isBooked && !fieldsDisabled && setEditingField("partySize")}
               onDone={() => setEditingField(null)}
             >
               <div className="flex flex-col gap-2.5">
-                <GuestPicker value={draft.guest} onChange={(guest) => updateDraft({ guest })} showErrors />
+                <GuestMixField
+                  partySize={source.partySize}
+                  value={draft.guestMix}
+                  onChange={(guestMix) => updateDraft({ guestMix })}
+                />
                 {validation.capacityWarning ? (
                   <p
                     role="status"

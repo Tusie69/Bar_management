@@ -5,7 +5,7 @@ import {
   starLockedBySource,
   validateReferrerSelection,
 } from "@/domain/referrers"
-import { guestCount, guestError, guestValueFrom, type GuestValue } from "@/domain/booking-rules"
+import { emptyGuestMix, guestMixTotal, type GuestMix } from "@/domain/guest-mix"
 /**
  * The one booking sheet of the floor: "Đặt bàn" / "Walk-in" as a right column on Điều phối and as a
  * bottom sheet (`compact`) under the map on phones and portrait tablets. Date/time/party/tables live in
@@ -18,7 +18,6 @@ import { AlertCircle, Check, LoaderCircle, MousePointerClick, X } from "lucide-r
 import { useRef, useState, type KeyboardEvent } from "react"
 import {
   BookingTimeStrip,
-  GuestPicker,
   IconPicker,
   MAIN_SOURCE_BUTTONS,
   SocialPlatformSelect,
@@ -31,6 +30,7 @@ import {
   type SocialPlatform,
 } from "@/components/booking-pickers"
 import { GuardedButton } from "@/components/common"
+import { GuestMixInput } from "@/components/guest-mix-input"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -227,13 +227,11 @@ export function QuickForm({
   }
   const [honorific, setHonorific] = useState<Honorific | null>(null)
   const [tried, setTried] = useState(false)
-  const [guest, setGuest] = useState<GuestValue>(() => guestValueFrom(draft.party))
+  const [guestMix, setGuestMix] = useState<GuestMix>(() => emptyGuestMix(draft.party))
   const [syncedDraftParty, setSyncedDraftParty] = useState(draft.party)
   if (draft.party !== syncedDraftParty) {
     setSyncedDraftParty(draft.party)
-    if (guestCount(guest) !== draft.party) {
-      setGuest(guestValueFrom(draft.party))
-    }
+    if (guestMixTotal(guestMix) !== draft.party) setGuestMix(emptyGuestMix(draft.party))
   }
   // Selection when "Chọn thêm bàn" was pressed; any change to it reopens the form.
   const [addingFrom, setAddingFrom] = useState<string | null>(null)
@@ -264,14 +262,13 @@ export function QuickForm({
   // Re-derived every render: changing the date re-checks the time without silently replacing it.
   const timeError = isB ? validateBookingTime(draft.date, draft.time, now) : null
   const at = isB && !timeError ? bookingInstant(draft.date, draft.time) : null
-  const party = guestCount(guest)
+  const party = guestMixTotal(guestMix)
 
   const errors: {
     name?: string
     phone?: string
     note?: string
     time?: string
-    party?: string
     platform?: string
     referrers?: string
   } = {}
@@ -279,8 +276,6 @@ export function QuickForm({
   if (phone.trim() && !isPlausibleVnPhone(phone)) errors.phone = "Số điện thoại 10 số, bắt đầu bằng 0"
   if (isB && noteHasPhoneNumber(note)) errors.note = NOTE_PHONE_ERROR
   if (timeError) errors.time = timeError
-  const pErr = guestError(guest)
-  if (pErr) errors.party = pErr
   if (isB && socialPlatformSupported && source === "SOCIAL" && !platform) {
     errors.platform = "Vui lòng chọn nền tảng mạng xã hội."
   }
@@ -288,10 +283,9 @@ export function QuickForm({
   if (referrerError) errors.referrers = referrerError
   const shown = tried ? errors : {}
 
-  const onGuest = (v: GuestValue) => {
-    setGuest(v)
-    const n = guestCount(v)
-    if (n !== null) ui.setDraft({ party: n })
+  const onGuest = (mix: GuestMix) => {
+    setGuestMix(mix)
+    ui.setDraft({ party: guestMixTotal(mix) })
   }
 
   const tables = toWaitlist ? [] : draft.tableIds
@@ -341,7 +335,7 @@ export function QuickForm({
   const [idempotencyKey, renewIdempotencyKey] = useIdempotencyKey()
   const submit = async () => {
     setTried(true)
-    if (Object.keys(errors).length || blocked.length || party === null || compatError) {
+    if (Object.keys(errors).length || blocked.length || compatError) {
       if (errors.name) document.getElementById("qf-name")?.focus()
       else if (errors.phone) document.getElementById("qf-phone")?.focus()
       return
@@ -353,6 +347,7 @@ export function QuickForm({
           contactName: name.trim() || undefined,
           phone: phone.trim() || undefined,
           partySize: party,
+          guestMix,
           expectedAt: at,
           sourceCode: source,
           socialPlatform: socialPlatformSupported && source === "SOCIAL" && platform ? platform : undefined,
@@ -393,6 +388,7 @@ export function QuickForm({
         api.seatWalkIn({
           tableIds: ids,
           guestCount: party,
+          guestMix,
           contactName: name.trim() || undefined,
           phone: phone.trim() || undefined,
           overrideReason: o,
@@ -412,6 +408,7 @@ export function QuickForm({
         contactName: name.trim() || `Khách Walk-in ${party} người`,
         phone: phone.trim() || undefined,
         partySize: party,
+        guestMix,
         channel: "IN_PERSON",
         preferenceMode: "ANY",
         preferences: [],
@@ -514,6 +511,7 @@ export function QuickForm({
                 name,
                 honorific,
                 party,
+                guestMix,
                 time: draft.time,
                 source,
                 platform,
@@ -526,8 +524,8 @@ export function QuickForm({
                   return label ? [label] : []
                 }),
               })
-            : party === null || cap >= party
-              ? `${codes} đang trống · ${cap} chỗ${party === null ? "" : `, đủ ${party} khách`}`
+            : cap >= party
+              ? `${codes} đang trống · ${cap} chỗ, đủ ${party} khách`
               : `${codes} đang trống · ${cap} chỗ`}
         </p>
       ) : toWaitlist ? (
@@ -628,7 +626,7 @@ export function QuickForm({
         )}
       >
         <section className="flex shrink-0 flex-col gap-3" aria-label="Số khách">
-          <GuestPicker value={guest} onChange={onGuest} showErrors={tried} />
+          <GuestMixInput value={guestMix} onChange={onGuest} />
         </section>
 
         {/* Tên và SĐT chung một hàng, không nhãn riêng (12/12/2026): chữ gợi ý trong ô đã đủ nói.

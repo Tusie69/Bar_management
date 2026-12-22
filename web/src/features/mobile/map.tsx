@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { ConfirmAction } from "@/components/dialogs"
+import { guestCountText } from "@/domain/guest-mix"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
 import { BAR_GUEST_LIST_BOUNDS, MENU_IN_DOCK, RECEPTION_TOOLS_IN_DOCK, tableLabel, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
@@ -1066,7 +1067,7 @@ export function TableSheet({
 
   let actions: Action[] = []
   if (c?.kind === "visit") {
-    who = `${c.displayName}, ${c.partySize} khách`
+    who = `${c.displayName}, ${guestCountText(c)}`
     when = `Đang ngồi từ ${fmtTime(c.startsAt)}, ${duration(m.now.getTime() - c.startsAt.getTime())}`
     actions = [
       { label: "Đổi bàn", go: () => a.moveVisit(c, activeId) },
@@ -1075,7 +1076,7 @@ export function TableSheet({
     ]
   } else if (c?.kind === "waitlist_hold" || (c?.kind === "reservation" && linkedEntry)) {
     const entry = linkedEntry ?? (c?.waitlistEntryId ? m.waitlist?.find((x) => x.id === c.waitlistEntryId) : undefined)
-    who = `${c.displayName}, ${c.partySize} khách`
+    who = `${c.displayName}, ${guestCountText(c)}`
     when = c.deadlineAt ? `Giữ từ danh sách chờ đến ${fmtTime(c.deadlineAt)}` : "Đang giữ bàn từ danh sách chờ"
 
     const hold = a.heldPolicy(entry, r)
@@ -1127,7 +1128,7 @@ export function TableSheet({
           ]),
     ]
   } else if (c?.kind === "reservation") {
-    who = `${c.displayName}, ${c.partySize} khách`
+    who = `${c.displayName}, ${guestCountText(c)}`
     when = `Booking ${fmtTime(c.startsAt)}${st === "late" || st === "late_confirmed" || st === "noshow" ? `, trễ ${c.minutesLate} phút` : st === "upcoming" ? ", sắp đến" : ", đã đặt"}`
     // Một bàn chỉ một phiên "đang sử dụng" (a Hưng chốt 04/12/2026). Khi cửa sổ đang xem phiên khác
     // (bấm số phiên, 05/12/2026) mà bàn đã có khách của phiên kia thì khoá sẵn, kèm lý do, thay vì để
@@ -1501,7 +1502,7 @@ function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionVi
             <span className="tnum shrink-0 rounded-md border px-1.5 font-semibold">{session.sessionNo}</span>
             <span className="min-w-0 flex-1 truncate font-medium text-tx-strong">{session.displayName}</span>
             <span className="tnum shrink-0 text-[var(--text-muted)]">
-              {session.partySize} khách · {fmtTime(session.arrivalAt)}
+              {guestCountText(session)} · {fmtTime(session.arrivalAt)}
             </span>
             {sessionCheckInBlock(session, sessions) === null ? (
               <button

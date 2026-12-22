@@ -8,6 +8,7 @@
  * - This file documents the draft; it does NOT create or change any schema.
  */
 import type { BusinessDate } from "@/lib/time"
+import type { GuestMix } from "./guest-mix"
 import type { SessionNo } from "./models"
 import type {
   AllocationKind,
@@ -222,6 +223,8 @@ export interface ReservationRow extends Versioned {
   contactNameSearch: string | null
   sourceId: Id
   partySize: number
+  /** Khách theo tệp; null khi bản ghi chưa phân loại. */
+  guestMix?: GuestMix | null
   expectedAt: Date
   businessDate: BusinessDate
   /** Phiên 1..5 của bàn (migration 0052, 0063). Thiếu thì là phiên 1. */
@@ -258,6 +261,8 @@ export interface VisitRow extends Versioned {
   customerId: Id | null
   contactName: string | null
   guestCount: number
+  /** Khách theo tệp; null khi bản ghi chưa phân loại. */
+  guestMix?: GuestMix | null
   startedAt: Date
   businessDate: BusinessDate
   endedAt: Date | null
@@ -283,6 +288,8 @@ export interface WaitlistEntryRow extends Versioned {
   customerId: Id | null
   contactName: string | null
   partySize: number | null
+  /** Khách theo tệp; null khi bản ghi chưa phân loại. */
+  guestMix?: GuestMix | null
   preferenceMode: WaitlistPreferenceMode
   contactChannel: WaitlistChannel
   businessDate: BusinessDate

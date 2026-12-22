@@ -1,4 +1,3 @@
-import { guestCount, guestError, guestValueFrom, type GuestValue } from "@/domain/booking-rules"
 import { describe, expect, it } from "vitest"
 import { businessDateOf, fromVenueLocal } from "@/lib/time"
 
@@ -21,7 +20,6 @@ import {
   isBookingTime,
   usableQuickTimes,
   isWithinBookingReceptionWindow,
-  parseOtherGuests,
   slotLabel,
   toggleClassification,
   type BookingClassification,
@@ -35,38 +33,7 @@ const BD = "2026-10-27"
 const NOON = fromVenueLocal(BD, "12:00")
 
 describe("guest count", () => {
-  // 13/12/2026: nút nhanh 1–8, "9+" nhận từ 9 khách.
   it("TC-01 quick picks are exactly 1..8", () => expect([...GUEST_QUICK]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]))
-  it("TC-02/03 Số khác accepts 9, 11, 12 and 20; 8 goes to its quick button", () => {
-    expect(parseOtherGuests("8")).toMatchObject({ ok: false, error: "8 khách: chạm nút 8 ở trên." })
-    expect(parseOtherGuests("9")).toMatchObject({ ok: true, value: 9 })
-    expect(parseOtherGuests("11")).toMatchObject({ ok: true, value: 11 })
-    expect(parseOtherGuests("12")).toMatchObject({ ok: true, value: 12 })
-    expect(parseOtherGuests(" 20 ")).toMatchObject({ ok: true, value: 20 })
-  })
-  it("TC-04 Số khác rejects 6", () => expect(parseOtherGuests("6").ok).toBe(false))
-  it("TC-05 Số khác rejects 0, negatives, decimals, letters, empty", () => {
-    for (const v of ["0", "-3", "12.5", "12,5", "abc", "1e2", ""]) expect(parseOtherGuests(v).ok).toBe(false)
-  })
-  it("guestValueFrom and guestCount handle 1..6 and 12", () => {
-    const q = guestValueFrom(2)
-    expect(q).toEqual({ mode: "quick", party: 2, otherText: "" })
-    expect(guestCount(q)).toBe(2)
-    expect(guestError(q)).toBeNull()
-
-    const o12 = guestValueFrom(12)
-    expect(o12).toEqual({ mode: "other", party: 12, otherText: "12" })
-    expect(guestCount(o12)).toBe(12)
-    expect(guestError(o12)).toBeNull()
-
-    // Typing 12 into other mode
-    const typed12: GuestValue = { mode: "other", party: 12, otherText: "12" }
-    expect(guestCount(typed12)).toBe(12)
-
-    // Tapping 4 clears other text
-    const tapped4: GuestValue = { mode: "quick", party: 4, otherText: "" }
-    expect(guestCount(tapped4)).toBe(4)
-  })
 })
 
 describe("booking check-in business date", () => {

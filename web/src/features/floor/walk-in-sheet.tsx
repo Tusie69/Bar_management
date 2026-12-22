@@ -1,7 +1,9 @@
 import { ListPlus, MapPinned, UserPlus } from "lucide-react"
 import { useMemo, useState } from "react"
 import { useNavigate } from "react-router"
-import { GuardedButton, QuickCounts, SectionTitle, Stepper } from "@/components/common"
+import { GuardedButton, SectionTitle } from "@/components/common"
+import { GuestMixInput } from "@/components/guest-mix-input"
+import { emptyGuestMix, guestMixTotal } from "@/domain/guest-mix"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -42,7 +44,8 @@ function WalkInBody() {
   const model = useFloorModel()
   const navigate = useNavigate()
   const { run, pending } = useAction()
-  const [party, setParty] = useState(2)
+  const [guestMix, setGuestMix] = useState(() => emptyGuestMix(2))
+  const party = guestMixTotal(guestMix)
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
   // null = not touched yet: follow the best-fitting suggestion automatically (2-tap walk-in).
@@ -73,6 +76,7 @@ function WalkInBody() {
       api.seatWalkIn({
         tableIds: chosen,
         guestCount: party,
+        guestMix,
         contactName: name || undefined,
         phone: phone.trim() || undefined,
         overrideReason: o,
@@ -100,6 +104,7 @@ function WalkInBody() {
           api.seatWalkIn({
             tableIds: ids,
             guestCount: party,
+            guestMix,
             contactName: name || undefined,
             phone: phone.trim() || undefined,
             overrideReason: o,
@@ -117,6 +122,7 @@ function WalkInBody() {
         contactName: label,
         phone: phone.trim() || undefined,
         partySize: party,
+        guestMix,
         channel: "IN_PERSON",
         preferenceMode: "ANY",
         preferences: [],
@@ -138,10 +144,7 @@ function WalkInBody() {
       <div className="grid min-h-0 flex-1 scrollbar-thin content-start gap-5 overflow-y-auto px-5 py-5">
         <section className="grid gap-3">
           <SectionTitle>Số khách</SectionTitle>
-          <div className="flex flex-wrap items-center gap-3">
-            <Stepper value={party} onChange={setParty} label="số khách" />
-            <QuickCounts value={party} onChange={setParty} options={[1, 2, 3, 4, 6, 8]} />
-          </div>
+          <GuestMixInput value={guestMix} onChange={setGuestMix} max={60} />
         </section>
         <section className="grid gap-1.5">
           <Label htmlFor="wi-name" className="text-muted-foreground">

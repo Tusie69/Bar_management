@@ -874,17 +874,113 @@ describe("canonical contract writes", () => {
       },
     ])
   })
-  it.each([undefined, [2]])(
-    "rejects changed guest counts before any check-in or assignment write (%j)",
-    async (tableIds) => {
-      await expect(api.checkIn({ reservationId: 11, version: 3, guestCount: 7, tableIds })).rejects.toMatchObject({
-        status: 501,
-        code: "NOT_SUPPORTED_BY_BACKEND",
+  describe("đếm khách theo tệp", () => {
+    const mix = { local: 2, russian: 3, european: 0, asian: 0, foreignUnknown: 0 }
+    /** Máy chủ giả trả booking với số khách và tệp cho trước; lệnh sửa trả bản mới, version 4. */
+    const serveBooking = (stored: Record<string, unknown>) => {
+      const original = vi.mocked(fetch).getMockImplementation()!
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        if (new URL(String(input)).pathname !== "/api/v1/bookings/11") return original(input, init)
+        if (init?.method !== "PUT") return json({ booking: { ...booking, ...stored } })
+        const body = JSON.parse(String(init.body))
+        calls.push({ method: "PUT", path: "/bookings/11", body })
+        return json({ booking: { ...booking, ...stored, ...body, version: 4 } })
       })
-      expect(calls).toEqual([{ method: "GET", path: "/bookings/11", body: undefined }])
-      expect(writes()).toEqual([])
-    },
-  )
+    }
+
+    it("sửa số khách ở hộp check-in: lưu booking trước rồi check-in bằng version mới", async () => {
+      serveBooking({ guestMix: null })
+      await api.checkIn({ reservationId: 11, version: 3, guestCount: 5, guestMix: mix })
+      expect(writes()).toMatchObject([
+        { method: "PUT", path: "/bookings/11", body: { version: 3, partySize: 5, guestMix: mix } },
+        { method: "POST", path: "/bookings/11/check-in", body: { version: 4 } },
+      ])
+    })
+    it("tổng không đổi nhưng tệp đổi vẫn phải lưu booking", async () => {
+      serveBooking({ partySize: 5, guestMix: { ...mix, local: 5, russian: 0 } })
+      await api.checkIn({ reservationId: 11, version: 3, guestCount: 5, guestMix: mix, tableIds: [2] })
+      expect(writes()).toMatchObject([
+        { method: "POST", path: "/bookings/11/assign", body: { version: 3, tableIds: [2] } },
+        { method: "PUT", path: "/bookings/11", body: { version: 4, partySize: 5, guestMix: mix } },
+        { method: "POST", path: "/bookings/11/check-in" },
+      ])
+    })
+    it("vừa chọn bàn vừa sửa số khách: gán bàn trước, để hộp hỏi bàn sơ cua hiện khi chưa ghi gì", async () => {
+      await api.checkIn({ reservationId: 11, version: 3, guestCount: 5, guestMix: mix, tableIds: [2] })
+      expect(writes().map((call) => call.path)).toEqual([
+        "/bookings/11/assign",
+        "/bookings/11",
+        "/bookings/11/check-in",
+      ])
+    })
+    it("tệp không đổi, hoặc màn hình không gửi tệp, thì check-in thẳng", async () => {
+      serveBooking({ partySize: 5, guestMix: mix })
+      await api.checkIn({ reservationId: 11, version: 3, guestCount: 5, guestMix: { ...mix } })
+      await api.checkIn({ reservationId: 11, version: 3, guestCount: 5 })
+      expect(writes().map((call) => call.path)).toEqual(["/bookings/11/check-in", "/bookings/11/check-in"])
+    })
+    it("tạo booking, walk-in và khách chờ gửi tệp kèm số khách", async () => {
+      await api.createReservation({
+        contactName: "An",
+        partySize: 5,
+        guestMix: mix,
+        expectedAt: at,
+        sourceCode: "HOTLINE",
+        tableIds: [1],
+      })
+      await api.seatWalkIn({ tableIds: [1], guestCount: 5, guestMix: mix })
+      await api.addWaitlist({
+        kind: "WALK_IN",
+        contactName: "An",
+        partySize: 5,
+        guestMix: mix,
+        channel: "IN_PERSON",
+        preferenceMode: "ANY",
+        preferences: [],
+      })
+      expect(writes().map((call) => call.path)).toEqual(["/bookings/direct", "/bookings/walk-ins", "/waitlist"])
+      for (const call of writes()) expect(call.body).toMatchObject({ partySize: 5, guestMix: mix })
+    })
+    it("khách chờ từ booking không gửi tệp: tệp nằm ở booking", async () => {
+      await api.addWaitlist({
+        kind: "ADVANCE_RESERVATION",
+        reservationId: 11,
+        partySize: 5,
+        guestMix: mix,
+        channel: "IN_PERSON",
+        preferenceMode: "ANY",
+        preferences: [],
+      })
+      expect(writes()[0].body).not.toHaveProperty("guestMix")
+    })
+    it("sửa booking chỉ gửi tệp khi màn hình đưa vào; null là xóa phân loại", async () => {
+      await api.updateReservation({ id: 11, version: 3, partySize: 5, guestMix: mix })
+      await api.updateReservation({ id: 11, version: 3, note: "x" })
+      await api.updateReservation({ id: 11, version: 3, guestMix: null })
+      const bodies = writes().map((call) => call.body as Record<string, unknown>)
+      expect(bodies[0]).toMatchObject({ partySize: 5, guestMix: mix })
+      expect(bodies[1]).not.toHaveProperty("guestMix")
+      expect(bodies[2].guestMix).toBeNull()
+    })
+    it("đọc tệp ở booking, khách chờ và kết quả hủy check-in; máy chủ cũ thì là chưa phân loại", async () => {
+      const original = vi.mocked(fetch).getMockImplementation()!
+      expect((await api.listReservations({ businessDate: date }))[0].guestMix).toBeNull()
+      expect((await api.listWaitlist(date))[0].guestMix).toBeNull()
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        const { pathname } = new URL(String(input))
+        if (pathname === "/api/v1/bookings")
+          return json({ businessDate: date, bookings: [{ ...booking, partySize: 5, guestMix: mix }] })
+        if (pathname === "/api/v1/waitlist")
+          return json({ businessDate: date, entries: [{ ...entry, partySize: 5, guestMix: mix }] })
+        if (pathname === "/api/v1/visits/31/undo-check-in")
+          return json({ booking: { ...booking, partySize: 5, guestMix: mix } })
+        return original(input, init)
+      })
+      expect((await api.listReservations({ businessDate: date }))[0].guestMix).toEqual(mix)
+      expect((await api.listWaitlist(date))[0].guestMix).toEqual(mix)
+      expect(await api.undoCheckIn(31, 5)).toMatchObject({ partySize: 5, guestMix: mix })
+    })
+  })
   it("checks in an equal guest count without changing the observed version", async () => {
     await api.checkIn({ reservationId: 11, version: 1, guestCount: 4 })
     expect(writes()).toEqual([{ method: "POST", path: "/bookings/11/check-in", body: { version: 1 } }])

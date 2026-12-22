@@ -1,6 +1,7 @@
 import { ReferrerBadges } from "@/components/referrer-picker"
 import { formatHonorificName } from "@/domain/booking-identity"
 import { formatBookingSource } from "@/domain/enums"
+import { guestCountText } from "@/domain/guest-mix"
 import { ChevronLeft } from "lucide-react"
 import { type ReactNode } from "react"
 import { RevealPhone } from "@/components/reveal-phone"
@@ -115,6 +116,7 @@ export function DetailScreen({
     {
       title: "Khách",
       rows: [
+        { k: "Số khách", v: guestCountText(r) },
         { k: "Tên", v: formatHonorificName(r.displayName, r.honorific) },
         {
           k: "Số điện thoại",

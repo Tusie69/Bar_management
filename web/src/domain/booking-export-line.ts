@@ -7,12 +7,15 @@
  * Bỏ phần mã bàn đầu dòng và dấu ✅ (booking mới chưa tới).
  */
 import type { BookingClassification, BookingSourceCode } from "./enums"
+import { guestMixText, type GuestMix } from "./guest-mix"
 import type { SessionNo } from "./models"
 
 export interface BookingExportLineInput {
   name: string
   honorific: "MR" | "MS" | null
   party: number | null
+  /** Khách theo tệp, in trong ngoặc sau số khách khi có khách nước ngoài. */
+  guestMix?: GuestMix | null
   /** "HH:mm" */
   time: string
   source: BookingSourceCode | string
@@ -59,10 +62,11 @@ export function bookingExportLine(input: BookingExportLineInput): string {
     input.isBirthday ? "🎂" : "",
     input.iconKeys.includes("event") ? "📝" : "",
   ].filter(Boolean)
+  const mix = guestMixText(input.guestMix)
   return [
     input.honorific === "MR" ? "Mr" : input.honorific === "MS" ? "Ms" : "",
     safeText(input.name),
-    input.party === null ? "" : `${input.party}p`,
+    input.party === null ? "" : `${input.party}p${mix ? ` (${mix})` : ""}`,
     input.time.replace(":", "h"),
     `(${source})`,
     ...icons,
