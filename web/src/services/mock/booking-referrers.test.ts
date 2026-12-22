@@ -66,7 +66,11 @@ describe("mock: tag phụ cổ đông / nhân viên", () => {
   it("prints shareholder names in capitals in the Zalo text", async () => {
     const at = base().expectedAt
     const free = (await api.getAvailability(at, 3)).tables.find((t) => t.status === "available")!
-    await api.createReservation({ ...base(), tableIds: [free.tableId], referrerIds: [await shareholderId("Mr Lee Kung")] })
+    await api.createReservation({
+      ...base(),
+      tableIds: [free.tableId],
+      referrerIds: [await shareholderId("Mr Lee Kung")],
+    })
     const text = await api.exportDailyBookingText(businessDateOf(clock.now()))
     expect(text).toContain("(CĐ: MR LEE KUNG)")
   })
@@ -96,6 +100,21 @@ describe("mock: tag phụ cổ đông / nhân viên", () => {
     await expect(api.createReservation({ ...base(), referrerIds: [id] })).rejects.toMatchObject({
       code: "REFERRER_INACTIVE",
     })
+  })
+
+  it("22/12/2026: Lễ tân sửa được cả cổ đông và nhân viên", async () => {
+    const id = await shareholderId("Mr Việt")
+    await expect(api.createReferrer({ kind: "SHAREHOLDER", displayName: "Mr Tú" })).resolves.toMatchObject({
+      label: "Mr Tú",
+    })
+    const renamed = await api.updateReferrer({ id, version: 1, displayName: "Mr X" })
+    expect(renamed.label).toBe("Mr X")
+    expect((await api.updateReferrer({ id, version: renamed.version, isActive: false })).isActive).toBe(false)
+
+    const staff = await api.createReferrer({ kind: "STAFF", displayName: "Hà", staffRole: "PV" })
+    expect((await api.updateReferrer({ id: staff.id, version: staff.version, staffRole: "BAR" })).label).toBe(
+      "Hà - Bar",
+    )
   })
 })
 

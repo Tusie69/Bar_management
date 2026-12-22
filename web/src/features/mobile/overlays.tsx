@@ -13,6 +13,7 @@ import {
   Settings,
   Sun,
   UserPlus,
+  Users,
   X,
   type LucideIcon,
 } from "lucide-react"
@@ -30,7 +31,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { AutoCountSwitches } from "@/components/auto-count-switches"
-import { StaffListSettings } from "@/components/referrer-picker"
+import { ReferrerManager } from "@/components/referrer-picker"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -112,7 +113,6 @@ function SettingsView({
         </div>
       </div>
       {canToggleCounts ? <AutoCountSwitches canEdit /> : null}
-      <StaffListSettings />
       {onOpenVenueSettings ? (
         <div className="shrink-0 overflow-hidden rounded-2xl border border-border bg-background">
           <MenuRow icon={Settings} label="Cấu hình quán" onClick={onOpenVenueSettings} />
@@ -390,12 +390,24 @@ export function AccountSheet({
           { to: "/shareholders", label: "Cổ đông", icon: Gem },
         ]
       : []),
-    ...more.map((n) => ({ to: n.to, label: n.label, icon: n.icon })),
   ]
+  const morePages: typeof pages = more.map((n) => ({ to: n.to, label: n.label, icon: n.icon }))
+  const pageRow = (item: (typeof pages)[number]) => (
+    <MenuRow
+      key={item.to}
+      icon={item.icon}
+      label={item.label}
+      onClick={() => {
+        onClose()
+        navigate(item.to)
+      }}
+    />
+  )
   // Feedback 12/12/2026 (lần 2): Sáng/Tối và Đăng xuất chuyển vào "Cài đặt" — một màn con ngay trong
   // sheet này. Trang /settings đầy đủ là cấu hình quán của Chủ quán/Admin (Lễ tân không vào được),
   // nên chỉ hiện thành một dòng trong màn con với vai được mở nó.
-  const [view, setView] = useState<"main" | "settings">("main")
+  // 22/12/2026: "Danh sách nhân sự" ra khỏi Cài đặt, thành màn con riêng ngay dưới "Cổ đông".
+  const [view, setView] = useState<"main" | "settings" | "staff">("main")
   if (!open && view !== "main") setView("main")
   const settingsNav = NAV.find((n) => n.to === "/settings")
   const canOpenVenueSettings =
@@ -418,7 +430,7 @@ export function AccountSheet({
       >
         <SheetHeader className="px-4 pt-5 pb-2 text-left">
           <SheetTitle className="flex items-center gap-1 pr-10 text-[19px] font-bold tracking-[-0.015em] text-tx-strong">
-            {view === "settings" ? (
+            {view !== "main" ? (
               <button
                 type="button"
                 onClick={() => setView("main")}
@@ -428,7 +440,7 @@ export function AccountSheet({
                 <ChevronLeft className="size-5" aria-hidden />
               </button>
             ) : null}
-            {view === "settings" ? "Cài đặt" : "Tài khoản"}
+            {{ main: "Tài khoản", settings: "Cài đặt", staff: "Danh sách nhân sự" }[view]}
           </SheetTitle>
           <SheetDescription className="sr-only">
             {isReceptionist
@@ -465,6 +477,10 @@ export function AccountSheet({
                   : null
               }
             />
+          </SheetBody>
+        ) : view === "staff" ? (
+          <SheetBody className="gap-3 pb-4">
+            <ReferrerManager kind="STAFF" />
           </SheetBody>
         ) : (
           <SheetBody className="gap-3 pb-3">
@@ -529,17 +545,11 @@ export function AccountSheet({
             <div className="flex shrink-0 flex-col gap-1.5">
               <span className="eyebrow px-0.5 pt-1">Trang khác</span>
               <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
-                {pages.map((item) => (
-                  <MenuRow
-                    key={item.to}
-                    icon={item.icon}
-                    label={item.label}
-                    onClick={() => {
-                      onClose()
-                      navigate(item.to)
-                    }}
-                  />
-                ))}
+                {pages.map(pageRow)}
+                {allows("booking.referrer.manage") ? (
+                  <MenuRow icon={Users} label="Danh sách nhân sự" onClick={() => setView("staff")} />
+                ) : null}
+                {morePages.map(pageRow)}
                 <MenuRow icon={Settings} label="Cài đặt" onClick={() => setView("settings")} />
               </div>
             </div>
