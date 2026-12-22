@@ -118,8 +118,10 @@ function DialogContent({
         data-slot="dialog-content"
         data-motion-state={motion?.isOpen === false ? "closing" : "open"}
         style={awaitingMotion ? { opacity: 0, ...style } : style}
+        // Căn giữa bằng margin, không bằng translate -50%: GSAP làm tròn chiều cao lẻ pixel thì bỏ mất phần dịch lên,
+        // hộp thoại tụt xuống nửa dưới màn hình (22/12/2026).
         className={cn(
-          "fixed top-[50%] left-[50%] z-[var(--z-modal)] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border border-border bg-popover p-6 text-popover-foreground shadow-float outline-none sm:max-w-lg",
+          "fixed inset-0 z-[var(--z-modal)] m-auto grid h-fit w-full max-w-[calc(100%-2rem)] gap-4 rounded-xl border border-border bg-popover p-6 text-popover-foreground shadow-float outline-none sm:max-w-lg",
           motion && !motion.isOpen && "pointer-events-none",
           className,
         )}

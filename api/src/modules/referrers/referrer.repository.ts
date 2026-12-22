@@ -11,6 +11,7 @@ import {
   type ReferrerKind,
   type StaffRole,
 } from './referrer-model.js'
+import { logReferrerChange, syncFlagFromList } from './shareholder-list.js'
 
 export interface ReferrerView {
   id: number
@@ -29,6 +30,7 @@ interface ReferrerRow extends RowDataPacket {
   display_name: string
   staff_role: StaffRole | null
   is_active: number
+  customer_id: number | null
   version: number
 }
 
@@ -44,7 +46,7 @@ function toView(row: ReferrerRow): ReferrerView {
   }
 }
 
-const referrerColumns = 'id, kind, display_name, staff_role, is_active, version'
+const referrerColumns = 'id, kind, display_name, staff_role, is_active, customer_id, version'
 
 export async function listReferrers(
   actor: AuthenticatedActor,
@@ -72,37 +74,6 @@ async function findReferrerForUpdate(connection: PoolConnection, actor: Authenti
 
 function duplicate(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: string }).code === 'ER_DUP_ENTRY'
-}
-
-async function logReferrerChange(
-  connection: PoolConnection,
-  actor: AuthenticatedActor,
-  action: 'BOOKING_REFERRER_CREATED' | 'BOOKING_REFERRER_UPDATED',
-  id: number,
-  versionBefore: number | null,
-  versionAfter: number,
-  change: Record<string, unknown>,
-): Promise<void> {
-  // Danh mục, không phải trạng thái sơ đồ: không cấp change_seq (giống các thao tác quản trị khác).
-  await connection.execute(
-    `INSERT INTO operation_log
-      (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,
-       auth_session_id, action, entity_type, entity_id, entity_version_before, entity_version_after,
-       changes, reason_code, is_undoable)
-     VALUES (?, ?, NULL, 'USER', ?, ?, ?, ?, 'booking_referrer', ?, ?, ?, ?, 'MANUAL', 0)`,
-    [
-      actor.organizationId,
-      actor.venueId,
-      actor.userId,
-      actor.membershipId,
-      actor.authSessionId ?? null,
-      action,
-      id,
-      versionBefore,
-      versionAfter,
-      JSON.stringify([{ type: 'booking_referrer', id, ...change }]),
-    ],
-  )
 }
 
 function duplicateError(kind: ReferrerKind): AppError {
@@ -183,6 +154,12 @@ export async function updateReferrer(
   const connection = await databasePool.getConnection()
   try {
     await connection.beginTransaction()
+    // Khoá hồ sơ khách trước dòng danh sách, cùng thứ tự với lúc bật 💎 từ booking hay hồ sơ.
+    await connection.execute(
+      `SELECT c.id FROM booking_referrers AS b JOIN customers AS c ON c.id = b.customer_id
+       WHERE b.organization_id = ? AND b.venue_id = ? AND b.id = ? FOR UPDATE OF c`,
+      [actor.organizationId, actor.venueId, id],
+    )
     const current = await findReferrerForUpdate(connection, actor, id)
     if (current.kind === 'SHAREHOLDER' && !permissions.canManageShareholders) {
       throw new AppError(403, 'PERMISSION_DENIED', SHAREHOLDER_MANAGE_DENIED)
@@ -221,6 +198,9 @@ export async function updateReferrer(
       before,
       after: next,
     })
+    if (current.kind === 'SHAREHOLDER' && current.customer_id !== null && next.isActive !== before.isActive) {
+      await syncFlagFromList(connection, actor, Number(current.customer_id))
+    }
     const updated = await findReferrerForUpdate(connection, actor, id)
     await connection.commit()
     return toView(updated)

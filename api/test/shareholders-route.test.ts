@@ -12,7 +12,7 @@ describe('parseShareholderCreate', () => {
   })
 
   it('từ chối thiếu tên, trường lạ, kiểu sai', () => {
-    for (const body of [null, [], { name: '' }, { name: '  ' }, { name: 'A', isShareholder: true }, { name: 'A', phoneNumber: 1 }, { name: 'x'.repeat(121) }]) {
+    for (const body of [null, [], { name: '' }, { name: '  ' }, { name: 'A', isShareholder: true }, { name: 'A', phoneNumber: 1 }, { name: 'x'.repeat(61) }]) {
       expect(() => parseShareholderCreate(body)).toThrow()
     }
   })

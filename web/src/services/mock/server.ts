@@ -43,6 +43,7 @@ import type {
   CustomerProfileUpdateInput,
   ShareholderCreateInput,
   LookupCustomer,
+  ShareholderView,
   LookupHistoryResult,
   MutationResult,
   PhoneReveal,
@@ -168,12 +169,7 @@ import type {
 } from "../payment/contracts"
 import { MAX_SESSION_NO, SESSION_NUMBERS } from "@/domain/models"
 import type { BookingReferrer, ReferrerView, StaffRole } from "@/domain/models"
-import {
-  MAX_REFERRER_NAME_LENGTH,
-  referrerKindOf,
-  referrerLabel,
-  STAFF_ROLES,
-} from "@/domain/referrers"
+import { MAX_REFERRER_NAME_LENGTH, referrerKindOf, referrerLabel, STAFF_ROLES } from "@/domain/referrers"
 import {
   allAutoCounts,
   AUTO_COUNT_KEYS,
@@ -320,6 +316,8 @@ export class MockGamApi implements GamApi, DemoControls {
   private autoCounts: AutoCounts = allAutoCounts()
   /** 20/12/2026: danh mục tag phụ (như bảng `booking_referrers` của máy chủ). */
   private referrers: ReferrerView[] = defaultMockReferrers()
+  /** 22/12/2026: mã cổ đông -> hồ sơ khách đã nối (cột `customer_id` của máy chủ). */
+  private shareholderCustomers = new Map<number, number>()
   /** In-memory stand-in for booking_call_logs, so the history panel has data. */
   private callLog: {
     callId: number
@@ -1585,7 +1583,8 @@ export class MockGamApi implements GamApi, DemoControls {
     // Fix 13/12/2026: cụm CLAIM đang mở (kéo bàn trống thả lên bàn có khách) cũng là ghép trên sơ đồ.
     const claimGroupId = (tableId: number) =>
       [...this.db.allocations.values()].find((allocation) => {
-        if (allocation.tableId !== tableId || allocation.releasedAt !== null || allocation.groupId === null) return false
+        if (allocation.tableId !== tableId || allocation.releasedAt !== null || allocation.groupId === null)
+          return false
         const group = this.db.groups.get(allocation.groupId)
         if (!group || group.dissolvedAt !== null || group.layoutTableIds) return false
         return allocation.kind === "HOLD" ? allocation.businessDate === bd : allocation.businessDate <= bd
@@ -1766,7 +1765,8 @@ export class MockGamApi implements GamApi, DemoControls {
     if (phoneDigits && !isPhoneLookupReady(phoneDigits)) {
       throw new ApiError(422, "VALIDATION_FAILED", "Số điện thoại phải là 3 số cuối hoặc đủ 10 số bắt đầu bằng 0.")
     }
-    if (!q && !date && !phoneDigits) throw new ApiError(422, "VALIDATION_FAILED", "Cần nhập tên hoặc số điện thoại để tra cứu.")
+    if (!q && !date && !phoneDigits)
+      throw new ApiError(422, "VALIDATION_FAILED", "Cần nhập tên hoặc số điện thoại để tra cứu.")
     const digits = q.replace(/[\s().-]/g, "")
     const byLast3 = /^\d{3}$/.test(digits)
     const byFullPhone = /^0\d{9}$/.test(digits)
@@ -1849,6 +1849,14 @@ export class MockGamApi implements GamApi, DemoControls {
         row.isShareholder = input.isShareholder
         return { entityId: c.id, summary: `Sửa hồ sơ khách #${c.id}` }
       })
+      if (input.isShareholder) this.listCustomerAsShareholder(c.id)
+      else {
+        this.referrers = this.referrers.map((item) =>
+          item.isActive && this.shareholderCustomers.get(item.id) === c.id
+            ? { ...item, isActive: false, version: item.version + 1 }
+            : item,
+        )
+      }
       return lookupCustomer(this.db, c)
     })
   }
@@ -1857,18 +1865,18 @@ export class MockGamApi implements GamApi, DemoControls {
   async listReferrers(options?: { includeInactive?: boolean }): Promise<ReferrerView[]> {
     await this.latency("q")
     this.require("customer.view_masked")
-    return this.referrers
-      .filter((item) => options?.includeInactive || item.isActive)
-      .map((item) => ({ ...item }))
+    return this.referrers.filter((item) => options?.includeInactive || item.isActive).map((item) => ({ ...item }))
   }
 
-  private assertReferrerFree(kind: ReferrerView["kind"], displayName: string, staffRole: StaffRole | null, exceptId = 0) {
+  private assertReferrerFree(
+    kind: ReferrerView["kind"],
+    displayName: string,
+    staffRole: StaffRole | null,
+    exceptId = 0,
+  ) {
     const taken = this.referrers.some(
       (item) =>
-        item.id !== exceptId &&
-        item.kind === kind &&
-        item.displayName === displayName &&
-        item.staffRole === staffRole,
+        item.id !== exceptId && item.kind === kind && item.displayName === displayName && item.staffRole === staffRole,
     )
     if (!taken) return
     throw new ApiError(
@@ -1931,6 +1939,8 @@ export class MockGamApi implements GamApi, DemoControls {
         version: current.version + 1,
       }
       this.referrers = this.referrers.map((item) => (item.id === next.id ? next : item))
+      const customerId = this.shareholderCustomers.get(next.id)
+      if (customerId !== undefined && next.isActive !== current.isActive) this.setDiamond(customerId, next.isActive)
       return { ...next }
     })
   }
@@ -1953,92 +1963,164 @@ export class MockGamApi implements GamApi, DemoControls {
     if (kind === "SHAREHOLDER" && !wanted.length) {
       throw new ApiError(400, "SHAREHOLDER_REQUIRED", "Nguồn Cổ đông phải chọn ít nhất một cổ đông.")
     }
-    if (kind === "STAFF" && wanted.length > 1) throw new ApiError(400, "STAFF_REFERRER_SINGLE", "Nguồn Nhân sự chỉ chọn một nhân viên.")
+    if (kind === "STAFF" && wanted.length > 1)
+      throw new ApiError(400, "STAFF_REFERRER_SINGLE", "Nguồn Nhân sự chỉ chọn một nhân viên.")
     return wanted.map((id) => {
       const row = this.referrers.find((item) => item.id === id)
       if (!row || row.kind !== kind) {
-        throw new ApiError(400, "REFERRER_NOT_FOUND", kind === "SHAREHOLDER" ? "Cổ đông không hợp lệ." : "Nhân viên không hợp lệ.")
+        throw new ApiError(
+          400,
+          "REFERRER_NOT_FOUND",
+          kind === "SHAREHOLDER" ? "Cổ đông không hợp lệ." : "Nhân viên không hợp lệ.",
+        )
       }
       const kept = stored.find((item) => item.id === id)
-      if (!row.isActive && !kept) throw new ApiError(400, "REFERRER_INACTIVE", `${kind === "SHAREHOLDER" ? "Cổ đông" : "Nhân viên"} này đã ẩn khỏi danh sách.`)
+      if (!row.isActive && !kept)
+        throw new ApiError(
+          400,
+          "REFERRER_INACTIVE",
+          `${kind === "SHAREHOLDER" ? "Cổ đông" : "Nhân viên"} này đã ẩn khỏi danh sách.`,
+        )
       return { id, kind, label: kept?.label ?? row.label }
     })
   }
 
-  /** 12/12/2026: màn Cổ đông, cùng luật với backend. */
-  async listShareholders(): Promise<LookupCustomer[]> {
-    await this.latency("q")
-    this.require("customer.directory.lookup")
-    return [...this.db.customers.values()]
-      .filter((c) => c.status === "ACTIVE" && c.isShareholder)
-      .map((c) => lookupCustomer(this.db, c))
-      .sort((a, b) => foldVietnamese(a.name).localeCompare(foldVietnamese(b.name)) || a.id - b.id)
+  private setDiamond(customerId: number, on: boolean) {
+    const c = this.db.customers.get(customerId)
+    if (!c || (c.isShareholder ?? false) === on) return
+    this.commit({ action: "CUSTOMER_PROFILE_UPDATED", entityType: "customer", undoable: false }, (tx) => {
+      tx.edit("customers", customerId).isShareholder = on
+      return { entityId: customerId, summary: `${on ? "Thêm" : "Bỏ"} cổ đông #${customerId}` }
+    })
   }
 
-  async addShareholder(input: ShareholderCreateInput): Promise<LookupCustomer> {
+  private insertShareholder(name: string): ReferrerView {
+    const created: ReferrerView = {
+      id: Math.max(0, ...this.referrers.map((item) => item.id)) + 1,
+      kind: "SHAREHOLDER",
+      displayName: name,
+      staffRole: null,
+      label: name,
+      isActive: true,
+      version: 1,
+    }
+    this.referrers = [
+      ...this.referrers.filter((item) => item.kind === "SHAREHOLDER"),
+      created,
+      ...this.referrers.filter((item) => item.kind === "STAFF"),
+    ]
+    return created
+  }
+
+  private showShareholder(id: number) {
+    this.referrers = this.referrers.map((item) =>
+      item.id === id && !item.isActive ? { ...item, isActive: true, version: item.version + 1 } : item,
+    )
+  }
+
+  /** Như `ensureShareholderListed` của backend: đưa hồ sơ khách vào danh sách, trùng tên thì coi là cùng người. */
+  private listCustomerAsShareholder(customerId: number, preferredName?: string): number {
+    const c = this.db.customers.get(customerId)!
+    const linked = this.referrers.find((item) => this.shareholderCustomers.get(item.id) === customerId)
+    if (linked) {
+      this.showShareholder(linked.id)
+      return linked.id
+    }
+    const base = (preferredName ?? c.displayName ?? "").trim().slice(0, MAX_REFERRER_NAME_LENGTH)
+    let name = base || `Khách ·${c.phoneLast3 ?? customerId}`
+    const byName = () => this.referrers.find((item) => item.kind === "SHAREHOLDER" && item.displayName === name)
+    const phoneOf = (item: ReferrerView | undefined) => {
+      const id = item && this.shareholderCustomers.get(item.id)
+      return id === undefined ? null : (this.db.customers.get(id)?.phoneE164 ?? null)
+    }
+    let same = byName()
+    if (c.phoneE164 && phoneOf(same)) {
+      name = `${name.slice(0, MAX_REFERRER_NAME_LENGTH - 5).trim()} ·${c.phoneLast3}`
+      same = byName()
+    }
+    const id = (same ?? this.insertShareholder(name)).id
+    this.showShareholder(id)
+    if (!this.shareholderCustomers.has(id) || c.phoneE164) this.shareholderCustomers.set(id, customerId)
+    return id
+  }
+
+  private shareholderView(item: ReferrerView): ShareholderView {
+    const customerId = this.shareholderCustomers.get(item.id) ?? null
+    const c = customerId === null ? undefined : this.db.customers.get(customerId)
+    const base = c ? lookupCustomer(this.db, c) : null
+    return {
+      id: item.id,
+      customerId,
+      name: item.displayName,
+      phoneNumber: base?.phoneNumber ?? null,
+      visitCount: base?.visitCount ?? 0,
+      lastReservationAt: base?.lastReservationAt ?? null,
+      lastVisitAt: base?.lastVisitAt ?? null,
+      isShareholder: item.isActive,
+      version: item.version,
+    }
+  }
+
+  /** Màn Cổ đông: cùng danh sách với form đặt bàn (22/12/2026), cùng luật với backend. */
+  async listShareholders(): Promise<ShareholderView[]> {
+    await this.latency("q")
+    this.require("customer.directory.lookup")
+    return this.referrers
+      .filter((item) => item.kind === "SHAREHOLDER" && item.isActive)
+      .map((item) => this.shareholderView(item))
+  }
+
+  async addShareholder(input: ShareholderCreateInput): Promise<ShareholderView> {
     return this.runSerializedMutation("m", () => {
       this.require("customer.profile.update")
-      const name = input.name.trim().slice(0, 120)
-      if (!name) throw new ApiError(422, "VALIDATION_FAILED", "Cần nhập tên cổ đông.")
+      const name = mockReferrerName(input.name)
       const digits = input.phoneNumber?.replace(/[\s().-]/g, "") ?? ""
       if (digits && !/^0\d{9}$/.test(digits)) {
         throw new ApiError(422, "INVALID_PHONE_NUMBER", "Số điện thoại phải gồm 10 số và bắt đầu bằng 0.")
       }
-      const e164 = digits ? `+84${digits.slice(1)}` : null
-      const found = e164
-        ? [...this.db.customers.values()].find((c) => c.status === "ACTIVE" && c.phoneE164 === e164)
-        : undefined
-      if (found?.isShareholder && found.displayName) return lookupCustomer(this.db, found)
-      let id = found?.id ?? 0
-      this.commit({ action: "CUSTOMER_PROFILE_UPDATED", entityType: "customer", undoable: false }, (tx) => {
-        if (found) {
-          const row = tx.edit("customers", found.id)
-          row.isShareholder = true
-          if (!row.displayName) {
-            row.displayName = name
-            row.nameSearch = foldVietnamese(name)
-          }
-          return { entityId: found.id, summary: `Thêm cổ đông #${found.id}` }
-        }
-        const created = tx.insert("customers", {
-          organizationId: ORG_ID,
-          displayName: name,
-          nameSearch: foldVietnamese(name),
-          phoneLast3: e164 ? e164.slice(-3) : null,
-          status: "ACTIVE",
-          mergedIntoCustomerId: null,
-          anonymizedAt: null,
-          createdAt: this.now,
-          phoneE164: e164,
-          notes: null,
-          isShareholder: true,
+      const view = (id: number) => this.shareholderView(this.referrers.find((item) => item.id === id)!)
+      if (!digits) {
+        const same = this.referrers.find((item) => item.kind === "SHAREHOLDER" && item.displayName === name)
+        if (same?.isActive) this.assertReferrerFree("SHAREHOLDER", name, null)
+        const id = (same ?? this.insertShareholder(name)).id
+        this.showShareholder(id)
+        const customerId = this.shareholderCustomers.get(id)
+        if (customerId !== undefined) this.setDiamond(customerId, true)
+        return view(id)
+      }
+      const e164 = `+84${digits.slice(1)}`
+      let customerId = [...this.db.customers.values()].find((c) => c.status === "ACTIVE" && c.phoneE164 === e164)?.id
+      if (customerId === undefined) {
+        this.commit({ action: "CUSTOMER_PROFILE_UPDATED", entityType: "customer", undoable: false }, (tx) => {
+          const created = tx.insert("customers", {
+            organizationId: ORG_ID,
+            displayName: name,
+            nameSearch: foldVietnamese(name),
+            phoneLast3: e164.slice(-3),
+            status: "ACTIVE",
+            mergedIntoCustomerId: null,
+            anonymizedAt: null,
+            createdAt: this.now,
+            phoneE164: e164,
+            notes: null,
+            isShareholder: true,
+          })
+          customerId = created.id
+          return { entityId: created.id, summary: `Thêm cổ đông #${created.id}` }
         })
-        id = created.id
-        return { entityId: created.id, summary: `Thêm cổ đông #${created.id}` }
-      })
-      return lookupCustomer(this.db, this.db.customers.get(id)!)
+      }
+      this.setDiamond(customerId!, true)
+      return view(this.listCustomerAsShareholder(customerId!, name))
     })
   }
 
-  async removeShareholder(id: number, version: number): Promise<LookupCustomer> {
-    return this.runSerializedMutation("m", () => {
-      this.require("customer.profile.update")
-      const c = this.db.customers.get(id)
-      if (!c || c.status !== "ACTIVE") throw new ApiError(404, "CUSTOMER_NOT_FOUND", "Không tìm thấy khách.")
-      if (c.version !== version) {
-        throw new ApiError(
-          409,
-          "CUSTOMER_VERSION_CONFLICT",
-          "Hồ sơ khách vừa được sửa trên máy khác. Vui lòng tải lại.",
-        )
-      }
-      if (!c.isShareholder) return lookupCustomer(this.db, c)
-      this.commit({ action: "CUSTOMER_PROFILE_UPDATED", entityType: "customer", undoable: false }, (tx) => {
-        tx.edit("customers", c.id).isShareholder = false
-        return { entityId: c.id, summary: `Bỏ cổ đông #${c.id}` }
-      })
-      return lookupCustomer(this.db, c)
-    })
+  async removeShareholder(id: number, version: number): Promise<ShareholderView> {
+    this.require("customer.profile.update")
+    if (!this.referrers.some((item) => item.id === id && item.kind === "SHAREHOLDER")) {
+      throw new ApiError(404, "REFERRER_NOT_FOUND", "Không tìm thấy cổ đông này trong danh sách.")
+    }
+    await this.updateReferrer({ id, version, isActive: false })
+    return this.shareholderView(this.referrers.find((item) => item.id === id)!)
   }
 
   /**
@@ -2048,8 +2130,9 @@ export class MockGamApi implements GamApi, DemoControls {
   private markShareholder(tx: Tx, customerId: number | null | undefined, iconKeys: readonly string[] | undefined) {
     if (!customerId || !iconKeys?.includes("shareholder")) return
     const c = this.db.customers.get(customerId)
-    if (!c || c.status !== "ACTIVE" || c.isShareholder) return
-    tx.edit("customers", customerId).isShareholder = true
+    if (!c || c.status !== "ACTIVE") return
+    if (!c.isShareholder) tx.edit("customers", customerId).isShareholder = true
+    this.listCustomerAsShareholder(customerId)
   }
 
   async getCustomerLookupHistory(id: number): Promise<LookupHistoryResult> {
@@ -2116,11 +2199,7 @@ export class MockGamApi implements GamApi, DemoControls {
       if (input.note && noteHasPhoneNumber(input.note)) this.fail(NOTE_PHONE_ERROR)
       if (input.expectedAt.getTime() < this.now.getTime() - 5 * MS.MIN) this.fail("Giờ đến đã qua.")
       if (!isWithinBookingReceptionWindow(fmtTime(input.expectedAt))) {
-        throw new ApiError(
-          400,
-          "EXPECTED_AT_OUTSIDE_BOOKING_WINDOW",
-          BOOKING_WINDOW_MESSAGE,
-        )
+        throw new ApiError(400, "EXPECTED_AT_OUTSIDE_BOOKING_WINDOW", BOOKING_WINDOW_MESSAGE)
       }
       this.assertBookingSlot(input.expectedAt)
       const referrers = this.resolveReferrers(input.sourceCode, input.referrerIds)
@@ -2234,13 +2313,15 @@ export class MockGamApi implements GamApi, DemoControls {
         // Mock-only booking form metadata follows the effective source.
         if (this.db.sources.get(row.sourceId)?.code !== "SOCIAL") row.socialPlatform = null
         else if (input.socialPlatform !== undefined) row.socialPlatform = input.socialPlatform
+        const wasShareholder = (row.iconKeys ?? []).includes("shareholder")
         if (input.iconKeys !== undefined) row.iconKeys = [...input.iconKeys]
         const effectiveSource = (this.db.sources.get(row.sourceId)?.code ?? "OTHER") as BookingSourceCode
         row.referrers = this.resolveReferrers(effectiveSource, input.referrerIds, r.referrers ?? [])
         if (effectiveSource === "SHAREHOLDER" && !(row.iconKeys ?? []).includes("star")) {
           row.iconKeys = ["star", ...(row.iconKeys ?? [])]
         }
-        this.markShareholder(tx, row.customerId, row.iconKeys)
+        // Chỉ khi vừa chọn 💎: sửa booking cũ không đưa người đã bỏ trở lại danh sách.
+        if (!wasShareholder) this.markShareholder(tx, row.customerId, row.iconKeys)
         if (input.honorific !== undefined) row.honorific = input.honorific
         if (input.note !== undefined) row.note = input.note?.trim() || null
         if (input.classification !== undefined) row.customerClassification = input.classification
@@ -2252,11 +2333,7 @@ export class MockGamApi implements GamApi, DemoControls {
         if (input.expectedAt && input.expectedAt.getTime() !== row.expectedAt.getTime()) {
           this.assertBookingSlot(input.expectedAt)
           if (!isWithinBookingReceptionWindow(fmtTime(input.expectedAt))) {
-            throw new ApiError(
-              400,
-              "EXPECTED_AT_OUTSIDE_BOOKING_WINDOW",
-              BOOKING_WINDOW_MESSAGE,
-            )
+            throw new ApiError(400, "EXPECTED_AT_OUTSIDE_BOOKING_WINDOW", BOOKING_WINDOW_MESSAGE)
           }
           const newBd = businessDateOf(input.expectedAt)
           notes.push(`giờ ${fmtTime(row.expectedAt)} → ${fmtTime(input.expectedAt)}`)
@@ -2807,7 +2884,11 @@ export class MockGamApi implements GamApi, DemoControls {
               partySize: input.guestCount,
               overrideReason: input.overrideReason,
             })
-            throw new ApiError(409, "TABLE_CONFLICT", `Bàn đã có khách đặt cả ${MAX_SESSION_NO} phiên của ngày làm việc này.`)
+            throw new ApiError(
+              409,
+              "TABLE_CONFLICT",
+              `Bàn đã có khách đặt cả ${MAX_SESSION_NO} phiên của ngày làm việc này.`,
+            )
           }
           this.assertClaimable(input.tableIds, {
             bd,
@@ -2947,7 +3028,11 @@ export class MockGamApi implements GamApi, DemoControls {
       if (allocs.some((a) => a.tableId === input.toTableId)) this.fail("Bàn đích đã thuộc nhóm khách này.")
     }
     const targetIds = this.expandLayoutTables(
-      [...new Set(input.tableIds ?? allocs.map((a) => (a.tableId === input.fromTableId ? input.toTableId : a.tableId)))],
+      [
+        ...new Set(
+          input.tableIds ?? allocs.map((a) => (a.tableId === input.fromTableId ? input.toTableId : a.tableId)),
+        ),
+      ],
       allocs[0]?.businessDate,
     )
     const first = allocs[0]
@@ -3073,8 +3158,7 @@ export class MockGamApi implements GamApi, DemoControls {
   private layoutDayOf(businessDate: BusinessDate | undefined): BusinessDate {
     const today = businessDateOf(this.now)
     if (!businessDate) return today
-    if (businessDate < today)
-      throw new ApiError(409, "LAYOUT_DAY_PASSED", "Không sửa được sơ đồ cụm của ngày đã qua.")
+    if (businessDate < today) throw new ApiError(409, "LAYOUT_DAY_PASSED", "Không sửa được sơ đồ cụm của ngày đã qua.")
     return businessDate
   }
 
@@ -3208,7 +3292,11 @@ export class MockGamApi implements GamApi, DemoControls {
       claims.forEach((a) => {
         tx.edit("allocations", a.id).groupId = gid
       })
-      return { entityId: gid, summary: `Ghép mặt bằng ${this.codes(input.tableIds)}${this.dayLabel(day)}`, extra: { group: { groupId: gid, version: row.version, tableIds: [...row.layoutTableIds] } } }
+      return {
+        entityId: gid,
+        summary: `Ghép mặt bằng ${this.codes(input.tableIds)}${this.dayLabel(day)}`,
+        extra: { group: { groupId: gid, version: row.version, tableIds: [...row.layoutTableIds] } },
+      }
     })
   }
 
@@ -3265,7 +3353,11 @@ export class MockGamApi implements GamApi, DemoControls {
         const current = this.db.allocations.get(a.id)!
         if (current.groupId !== groupId) tx.edit("allocations", a.id).groupId = groupId
       })
-      return { entityId: groupId, summary: `Thêm ${this.codes(input.tableIds)} vào nhóm bàn${this.dayLabel(day)}`, extra: { group: { groupId, version: row.version, tableIds: [...remaining] } } }
+      return {
+        entityId: groupId,
+        summary: `Thêm ${this.codes(input.tableIds)} vào nhóm bàn${this.dayLabel(day)}`,
+        extra: { group: { groupId, version: row.version, tableIds: [...remaining] } },
+      }
     })
   }
 
@@ -3437,17 +3529,20 @@ export class MockGamApi implements GamApi, DemoControls {
       const g = this.db.groups.get(input.groupId)
       if (!g || g.dissolvedAt) throw new ApiError(404, "NOT_FOUND", "Nhóm ghép không còn tồn tại.")
       const allAllocations = activeAllocations(this.db).filter((a) => a.groupId === g.id)
-      const ownerKey = (a: (typeof allAllocations)[number]) => a.visitId ? `VISIT:${a.visitId}` : `HOLD:${a.holdId}`
+      const ownerKey = (a: (typeof allAllocations)[number]) => (a.visitId ? `VISIT:${a.visitId}` : `HOLD:${a.holdId}`)
       const owners = new Set(allAllocations.map(ownerKey))
       if (!input.owner && owners.size > 1)
         throw new ApiError(409, "GROUP_STATE_INCONSISTENT", "Nhóm ghép đang thuộc nhiều chủ sở hữu.")
-      const allocs = input.owner ? allAllocations.filter((a) => ownerKey(a) === `${input.owner!.kind}:${input.owner!.id}`) : allAllocations
+      const allocs = input.owner
+        ? allAllocations.filter((a) => ownerKey(a) === `${input.owner!.kind}:${input.owner!.id}`)
+        : allAllocations
       if (!allocs.length) throw new ApiError(404, "GROUP_NOT_FOUND", "Nhóm ghép không còn tồn tại.")
       if (!roleCan(this.session.role, "table.group.manage") && !allocs[0].visitId)
         throw new ApiError(403, "SPLIT_REQUIRES_SEATED_VISIT", "Chỉ tách được cụm bàn đang có khách.")
-      const shared = g.layoutTableIds && g.layoutDay === undefined
-        ? allAllocations.some((a) => a.businessDate === allocs[0].businessDate && ownerKey(a) !== ownerKey(allocs[0]))
-        : owners.size > 1
+      const shared =
+        g.layoutTableIds && g.layoutDay === undefined
+          ? allAllocations.some((a) => a.businessDate === allocs[0].businessDate && ownerKey(a) !== ownerKey(allocs[0]))
+          : owners.size > 1
       const tables = allocs.map((a) => a.tableId)
       if (input.expectedTableIds) {
         const expected = new Set(input.expectedTableIds)
@@ -3517,7 +3612,8 @@ export class MockGamApi implements GamApi, DemoControls {
       if (v.endedAt) reject("VISIT_ALREADY_CLOSED", "Lượt khách đã kết thúc trước đó.")
       this.checkVersion("visits", v, version, "Lượt ghé")
       const r = [...this.db.reservations.values()].find((row) => row.visitId === v.id && row.status === "CHECKED_IN")
-      if (v.origin !== "RESERVATION" || !r) return reject("CHECKIN_UNDO_NOT_BOOKING", "Lượt khách này không đến từ đặt bàn.")
+      if (v.origin !== "RESERVATION" || !r)
+        return reject("CHECKIN_UNDO_NOT_BOOKING", "Lượt khách này không đến từ đặt bàn.")
       if (v.paidMarkedAt) return reject("CHECKIN_UNDO_HAS_BILL", "Bàn đã có hoá đơn, không hủy check-in được.")
       if (!r.checkedInAt || this.now.getTime() - r.checkedInAt.getTime() > 15 * MS.MIN)
         return reject("CHECKIN_UNDO_EXPIRED", "Đã check-in quá 15 phút, không hủy được.")
@@ -4306,7 +4402,8 @@ export class MockGamApi implements GamApi, DemoControls {
       for (const other of this.db.ops) {
         if (other.id === result.operationId || other.compensatedBy) continue
         for (const entry of other.undo)
-          if (entry.col === col && entry.id === id && entry.afterVersion === restoredFrom) entry.afterVersion = current.version
+          if (entry.col === col && entry.id === id && entry.afterVersion === restoredFrom)
+            entry.afterVersion = current.version
       }
     }
     return result
@@ -4605,6 +4702,7 @@ export class MockGamApi implements GamApi, DemoControls {
       this.quickTimes = ["21:00", "21:30", "22:00", "22:30"]
       this.autoCounts = allAutoCounts()
       this.referrers = defaultMockReferrers()
+      this.shareholderCustomers.clear()
       this.initPaymentBills()
       this.paymentPaidLog = []
       this.paymentEventLog = []

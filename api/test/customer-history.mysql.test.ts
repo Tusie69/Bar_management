@@ -273,7 +273,13 @@ mysqlDescribe('NA-34 customer history (gam21_platform_it_test only)', () => {
       VALUES (?, ?, ?, ?, UTC_TIMESTAMP(3))`, [actor.organizationId, actor.venueId, visitId, actor.userId])
     const old = await customer('Old An')
     await databasePool.execute("UPDATE customers SET status = 'MERGED', merged_into_customer_id = ? WHERE id = ?", [input.sourceCustomerId, old])
+    // 22/12/2026: cổ đông nối với hồ sơ nguồn đi theo hồ sơ đích, nhãn 💎 cũng vậy.
+    await databasePool.execute('UPDATE customers SET is_shareholder = 1 WHERE id = ?', [input.sourceCustomerId])
+    await databasePool.execute(`INSERT INTO booking_referrers (organization_id, venue_id, kind, display_name, customer_id)
+      VALUES (?, ?, 'SHAREHOLDER', 'Nguyen An', ?)`, [actor.organizationId, actor.venueId, input.sourceCustomerId])
     const merged = await mergeDuplicateCustomers(owner, input)
+    expect(await query('SELECT customer_id FROM booking_referrers')).toMatchObject([{ customer_id: input.targetCustomerId }])
+    expect(await query('SELECT is_shareholder FROM customers WHERE id = ?', [input.targetCustomerId])).toMatchObject([{ is_shareholder: 1 }])
     expect(merged.moved).toEqual({ visits: 1, reservations: 1, waitlist_entries: 1, customers: 1 })
     for (const table of ['visits', 'reservations', 'waitlist_entries']) expect(await query(`SELECT id FROM ${table} WHERE customer_id = ?`, [input.sourceCustomerId])).toHaveLength(0)
     expect(await query('SELECT customer_id, version FROM reservations WHERE id = ?', [booking.insertId])).toMatchObject([{ customer_id: input.targetCustomerId, version: 2 }])
@@ -285,7 +291,7 @@ mysqlDescribe('NA-34 customer history (gam21_platform_it_test only)', () => {
     // Verify the explicit list against actual schema foreign keys, including immutable dismissal history.
     const references = await query(`SELECT TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA = DATABASE()
       AND REFERENCED_TABLE_NAME = 'customers' AND COLUMN_NAME <> 'organization_id'`)
-    expect([...new Set(references.map((row) => String(row.TABLE_NAME)))].sort()).toEqual(['customer_duplicate_dismissals', 'customers', 'reservations', 'visits', 'waitlist_entries'])
+    expect([...new Set(references.map((row) => String(row.TABLE_NAME)))].sort()).toEqual(['booking_referrers', 'customer_duplicate_dismissals', 'customers', 'reservations', 'visits', 'waitlist_entries'])
   })
   it('merge is atomic when a later write fails and stale/foreign pairs are rejected', async () => {
     const input = await pair(), visitId = await anonymous()

@@ -38,7 +38,7 @@ let passwordHash = ''
 async function clearOperationalData(): Promise<void> {
   for (const statement of [
     'DELETE FROM bill_lines', 'DELETE FROM bills', 'DELETE FROM sales_order_lines', 'DELETE FROM sales_orders',
-    'DELETE FROM booking_call_logs', 'DELETE FROM operation_log', 'DELETE FROM table_turns',
+    'DELETE FROM booking_call_logs', 'DELETE FROM operation_log', 'DELETE FROM reception_guest_counts', 'DELETE FROM table_turns',
     'DELETE FROM table_allocations', 'DELETE FROM table_group_members', 'DELETE FROM table_group_day_plans',
     'DELETE FROM table_groups', 'DELETE FROM table_holds', 'DELETE FROM waitlist_table_preferences',
     'DELETE FROM waitlist_contact_attempts', 'DELETE FROM waitlist_entries', 'DELETE FROM reservations',

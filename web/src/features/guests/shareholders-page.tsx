@@ -1,9 +1,9 @@
 /**
  * 12/12/2026 — màn Cổ đông (menu ☰ của Lễ tân).
  *
- * - Danh sách mọi khách cổ đông: khách được đánh dấu 💎 khi đặt bàn hoặc ở màn Tìm khách tự hiện
- *   ở đây; Lễ tân thêm tay (tên + SĐT) hoặc bỏ cờ ngay trên màn này.
- * - Bỏ cổ đông chỉ tắt cờ, hồ sơ khách và lịch sử đặt/đến giữ nguyên.
+ * - Cùng một danh sách với nút chọn cổ đông trong form đặt bàn, riêng từng quán (22/12/2026). Khách được đánh dấu
+ *   💎 khi đặt bàn hoặc ở màn Tìm khách tự vào đây; Lễ tân thêm tay (tên, SĐT không bắt buộc) hoặc bỏ.
+ * - Bỏ cổ đông chỉ ẩn khỏi danh sách; hồ sơ khách, lịch sử và booking cũ giữ nguyên.
  * - Xuất file CSV (mở bằng Excel).
  *
  * Như màn Tìm khách: danh sách có SĐT đầy đủ nên mỗi lần nạp là một dòng nhật ký ở server — không
@@ -29,8 +29,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PERMISSION_LABEL } from "@/domain/access"
-import type { LookupCustomer } from "@/domain/models"
+import type { ShareholderView } from "@/domain/models"
 import { formatNationalPhone } from "@/domain/phone-shape"
+import { MAX_REFERRER_NAME_LENGTH } from "@/domain/referrers"
 import { useAddShareholder, useRemoveShareholder, useShareholders } from "@/hooks/use-data"
 import { foldVietnamese } from "@/lib/text"
 import { cn } from "@/lib/utils"
@@ -41,8 +42,7 @@ import { shareholdersCsv, shareholdersFileName } from "./shareholders-export"
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 403) return "Tài khoản không có quyền sửa danh sách cổ đông."
-    if (error.code === "CUSTOMER_VERSION_CONFLICT")
-      return "Hồ sơ vừa được sửa trên máy khác. Tải lại trang rồi thử lại."
+    if (error.code === "VERSION_CONFLICT") return "Cổ đông này vừa được sửa trên máy khác. Tải lại trang rồi thử lại."
     return error.message
   }
   return "Không gọi được máy chủ. Kiểm tra kết nối rồi thử lại."
@@ -68,7 +68,7 @@ function ShareholdersContent() {
   const list = useShareholders()
   const [typed, setTyped] = useState("")
   const [adding, setAdding] = useState(false)
-  const [removing, setRemoving] = useState<LookupCustomer | null>(null)
+  const [removing, setRemoving] = useState<ShareholderView | null>(null)
   const data = list.data
   const items = useMemo(() => data ?? [], [data])
 
@@ -166,7 +166,7 @@ function ShareholdersContent() {
           </EmptyState>
         ) : !items.length ? (
           <EmptyState icon={<Users />} title="Chưa có cổ đông">
-            Chọn 💎 Cổ đông khi đặt bàn, đánh dấu ở màn Tra cứu khách, hoặc bấm Thêm.
+            Bấm Thêm, hoặc đánh dấu 💎 Cổ đông khi đặt bàn hay ở màn Tra cứu khách.
           </EmptyState>
         ) : !shown.length ? (
           <EmptyState icon={<Search />} title="Không có cổ đông khớp từ khoá" />
@@ -243,7 +243,7 @@ function AddShareholderForm({ onDone }: { onDone: () => void }) {
           <Input
             id="shareholder-name"
             value={name}
-            maxLength={120}
+            maxLength={MAX_REFERRER_NAME_LENGTH}
             onChange={(event) => setName(event.target.value)}
             className="h-10"
             autoComplete="off"
@@ -251,7 +251,9 @@ function AddShareholderForm({ onDone }: { onDone: () => void }) {
           />
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor="shareholder-phone">Số điện thoại</Label>
+          <Label htmlFor="shareholder-phone">
+            Số điện thoại <span className="font-normal text-tx-3">· không bắt buộc</span>
+          </Label>
           <Input
             id="shareholder-phone"
             value={phone}
@@ -274,7 +276,9 @@ function AddShareholderForm({ onDone }: { onDone: () => void }) {
           {error}
         </p>
       ) : null}
-      <p className="text-xs text-subtle">Số đã có hồ sơ khách thì đánh dấu cổ đông trên chính hồ sơ đó.</p>
+      <p className="text-xs text-subtle">
+        Tên hiện ngay trong form đặt bàn. Trùng tên một cổ đông chưa có số thì thêm số cho người đó.
+      </p>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" className="h-9" onClick={onDone} disabled={add.isPending}>
           Huỷ
@@ -287,7 +291,7 @@ function AddShareholderForm({ onDone }: { onDone: () => void }) {
   )
 }
 
-function RemoveDialog({ customer, onClose }: { customer: LookupCustomer | null; onClose: () => void }) {
+function RemoveDialog({ customer, onClose }: { customer: ShareholderView | null; onClose: () => void }) {
   const remove = useRemoveShareholder()
   // Giữ khách vừa chọn để tiêu đề không nháy trống trong lúc dialog đóng.
   const [shown, setShown] = useState(customer)
@@ -298,7 +302,7 @@ function RemoveDialog({ customer, onClose }: { customer: LookupCustomer | null; 
         <AlertDialogHeader>
           <AlertDialogTitle>Bỏ cổ đông {shown?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            Chỉ bỏ đánh dấu cổ đông. Hồ sơ khách và lịch sử đặt bàn vẫn giữ nguyên.
+            Tên cũng không còn trong form đặt bàn. Booking cũ, hồ sơ khách và lịch sử vẫn giữ nguyên.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

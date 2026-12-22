@@ -36,6 +36,7 @@ import type {
   CustomerProfileUpdateInput,
   ShareholderCreateInput,
   LookupCustomer,
+  ShareholderView,
   LookupCustomersResult,
   LookupHistoryResult,
   FloorState,
@@ -754,12 +755,12 @@ export interface GamApi {
   createReferrer(input: ReferrerInput): Promise<ReferrerView>
   /** Sửa tên (nhân viên: cả vai) hoặc ẩn/hiện. Booking cũ giữ nhãn lúc đặt. */
   updateReferrer(input: ReferrerUpdate): Promise<ReferrerView>
-  /** 12/12/2026: mọi khách cổ đông (SĐT đầy đủ; server ghi nhật ký mở số). */
-  listShareholders(): Promise<LookupCustomer[]>
-  /** 12/12/2026: thêm cổ đông. SĐT đã có hồ sơ thì bật cờ trên hồ sơ đó. */
-  addShareholder(input: ShareholderCreateInput): Promise<LookupCustomer>
-  /** 12/12/2026: bỏ cờ cổ đông, giữ hồ sơ khách. 409 khi máy khác vừa sửa hồ sơ. */
-  removeShareholder(id: number, version: number): Promise<LookupCustomer>
+  /** Cổ đông của quán, cùng danh sách với form đặt bàn (SĐT đầy đủ; server ghi nhật ký mở số). */
+  listShareholders(): Promise<ShareholderView[]>
+  /** Thêm cổ đông. Có SĐT thì nối với hồ sơ khách của số đó. 409 `REFERRER_DUPLICATE` khi trùng tên. */
+  addShareholder(input: ShareholderCreateInput): Promise<ShareholderView>
+  /** Ẩn khỏi danh sách của quán, giữ hồ sơ khách. 409 `VERSION_CONFLICT` khi máy khác vừa sửa. */
+  removeShareholder(id: number, version: number): Promise<ShareholderView>
   listOperations(limit: number): Promise<OperationView[]>
   listAccounts(): Promise<AccountsView>
   createAccount(input: CreateAccountInput): Promise<AccountCredentialResult>

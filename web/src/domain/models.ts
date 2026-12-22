@@ -757,6 +757,14 @@ export interface CustomerProfileUpdateInput {
   isShareholder: boolean
 }
 
+/**
+ * 22/12/2026: một cổ đông của quán. `id` và `version` là của dòng danh sách — cùng dòng với nút chọn trong form đặt
+ * bàn; `customerId` là hồ sơ khách đã nối, `null` khi cổ đông chỉ có tên.
+ */
+export interface ShareholderView extends LookupCustomer {
+  customerId: number | null
+}
+
 /** 12/12/2026: thêm cổ đông ở màn Cổ đông. SĐT 10 số bắt đầu bằng 0, hoặc `null`. */
 export interface ShareholderCreateInput {
   name: string
