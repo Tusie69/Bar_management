@@ -299,7 +299,8 @@ async function eraseStoredResponses(
 /**
  * Xóa hồ sơ khách chỉ khi chắc chắn nó sinh ra từ chính lượt này: nhật ký của lượt ghi là đã tạo nó, hoặc cùng người tạo
  * và cùng lúc tạo với lượt. Ngoài ra phải chưa ai khác sửa (phiên bản chỉ tăng đúng số lần lượt này đổi tên), không phải cổ
- * đông, không dính gộp hồ sơ, và không còn chỗ nào trong cả tổ chức trỏ tới. Hồ sơ có từ trước mà chỉ được gắn, thay hay
+ * đông, không dính gộp hồ sơ, và không còn chỗ nào trong cả tổ chức trỏ tới, kể cả dòng cổ đông đang ẩn (khoá ngoại 0079
+ * là SET NULL nên MySQL không tự chặn). Hồ sơ có từ trước mà chỉ được gắn, thay hay
  * điền tên thì luôn giữ. Còn nghi ngờ thì giữ. Gọi sau khi đã xóa lượt; dòng hồ sơ đang bị khoá nên không máy nào gắn thêm được.
  */
 async function deleteCustomerOfEntry(
@@ -321,11 +322,12 @@ async function deleteCustomerOfEntry(
      UNION ALL SELECT 1 FROM visits WHERE organization_id = ? AND customer_id = ?
      UNION ALL SELECT 1 FROM waitlist_entries WHERE organization_id = ? AND customer_id = ?
      UNION ALL SELECT 1 FROM customers WHERE organization_id = ? AND merged_into_customer_id = ?
+     UNION ALL SELECT 1 FROM booking_referrers WHERE organization_id = ? AND customer_id = ?
      UNION ALL SELECT 1 FROM customer_duplicate_dismissals WHERE organization_id = ? AND ? IN (source_customer_id, target_customer_id)
      UNION ALL SELECT 1 FROM operation_log WHERE organization_id = ? AND entity_type = 'customer' AND entity_id = ?
        AND action NOT LIKE 'CUSTOMER\\_PHONE\\_%'
      LIMIT 1`,
-    [...scope, ...scope, ...scope, ...scope, ...scope, ...scope],
+    [...scope, ...scope, ...scope, ...scope, ...scope, ...scope, ...scope],
   )
   if (references.length) return
   await connection.execute('DELETE FROM customers WHERE organization_id = ? AND id = ?', scope)

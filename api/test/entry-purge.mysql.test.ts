@@ -18,6 +18,7 @@ import { databasePool } from '../src/database/pool.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
 import { businessReport } from '../src/modules/reports/report.repository.js'
 import { purgeBooking as purgeBookingRow, purgeVisit as purgeVisitRow } from '../src/modules/visits/entry-purge.repository.js'
+import { removeShareholder } from '../src/modules/visits/receptionist-customer-lookup.repository.js'
 import {
   actor, businessDate, clearFixture, initializeFixture, login, otherVenueId, resetFixture, seedFixtureAccount, signInAtPortal,
   tableId,
@@ -281,6 +282,30 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
       const before = await profiles()
       bodyOf(await purgeVisit(visitId), 200)
       expect(await profiles()).toBe(before)
+    })
+
+    // 0079: khoá ngoại là ON DELETE SET NULL, xóa hồ sơ thì danh sách cổ đông lặng lẽ mất SĐT và lượt đến.
+    it.each([['đang dùng', 1], ['đã ẩn', 0]])('hồ sơ đã nối với một cổ đông (%s, quán khác): giữ cả hồ sơ lẫn liên kết', async (_label, active) => {
+      const visitId = await walkIn()
+      await databasePool.execute(
+        `INSERT INTO booking_referrers (organization_id, venue_id, kind, display_name, customer_id, is_active)
+         SELECT organization_id, ?, 'SHAREHOLDER', 'Zuxcodong', id, ? FROM customers`, [otherVenueId, active])
+      const before = await profiles()
+      const linked = await rows('SELECT customer_id FROM booking_referrers')
+      expect(linked[0]!.customer_id).not.toBeNull()
+      bodyOf(await purgeVisit(visitId), 200)
+      expect(await profiles()).toBe(before)
+      expect(await rows('SELECT customer_id FROM booking_referrers')).toEqual(linked)
+    })
+
+    it('Lễ tân thêm chính khách này vào trang Cổ đông, kể cả đã bỏ lại: xóa hẳn lượt vẫn giữ liên kết', async () => {
+      const visitId = await walkIn()
+      const added = bodyOf<{ customer: { id: number; version: number; customerId: number } }>(
+        await reception('/le-tan/co-dong', { name: 'Zuxcodong', phoneNumber }), 201).customer
+      await removeShareholder(actor, added.id, added.version)
+      bodyOf(await purgeVisit(visitId), 200)
+      expect(await rows('SELECT customer_id FROM booking_referrers')).toMatchObject([{ customer_id: String(added.customerId) }])
+      expect((await rows('SELECT id FROM customers')).map((row) => Number(row.id))).toEqual([added.customerId])
     })
 
     it('hồ sơ còn lượt ghé ở quán khác của tổ chức: vẫn giữ', async () => {
@@ -617,8 +642,8 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
       waitlist: ['booking_call_logs.waitlist_entry_id', 'table_holds.waitlist_entry_id',
         'waitlist_contact_attempts.entry_id', 'waitlist_table_preferences.entry_id'],
       holds: ['table_allocations.hold_id'],
-      customers: ['customer_duplicate_dismissals.source_customer_id', 'customer_duplicate_dismissals.target_customer_id',
-        'customers.merged_into_customer_id', 'reservations.customer_id', 'visits.customer_id', 'waitlist_entries.customer_id'],
+      customers: ['booking_referrers.customer_id', 'customer_duplicate_dismissals.source_customer_id',
+        'customer_duplicate_dismissals.target_customer_id', 'customers.merged_into_customer_id', 'reservations.customer_id', 'visits.customer_id', 'waitlist_entries.customer_id'],
     })
   })
 })
