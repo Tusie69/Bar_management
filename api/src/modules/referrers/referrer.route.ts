@@ -20,7 +20,7 @@ import {
  *   `?all=1` kèm người đã ẩn, cho màn quản lý.
  * - Ghi: cổ đông (`SHAREHOLDER`, chỉ có tên) và nhân viên (`STAFF`, tên + vai; mặc định khi không gửi `kind`)
  *   của quán đang đăng nhập. Nhân viên: quyền `booking.referrer.manage` (Chủ quán, Admin, Lễ tân).
- *   Cổ đông: thêm quyền `booking.shareholder.manage` (Chủ quán, Admin; migration 0072).
+ *   Cổ đông: thêm quyền `booking.shareholder.manage` (Chủ quán, Admin, Lễ tân; migration 0072, 0077).
  */
 export const referrerRouter: Router = Router()
 

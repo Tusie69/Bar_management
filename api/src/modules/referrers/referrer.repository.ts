@@ -165,7 +165,7 @@ export async function createReferrer(
   }
 }
 
-export const SHAREHOLDER_MANAGE_DENIED = 'Chỉ Chủ quán hoặc Admin mới sửa được danh sách cổ đông.'
+export const SHAREHOLDER_MANAGE_DENIED = 'Tài khoản không có quyền sửa danh sách cổ đông.'
 
 export interface UpdateReferrerInput {
   expectedVersion: number

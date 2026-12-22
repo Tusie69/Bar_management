@@ -66,7 +66,11 @@ describe("mock: tag phụ cổ đông / nhân viên", () => {
   it("prints shareholder names in capitals in the Zalo text", async () => {
     const at = base().expectedAt
     const free = (await api.getAvailability(at, 3)).tables.find((t) => t.status === "available")!
-    await api.createReservation({ ...base(), tableIds: [free.tableId], referrerIds: [await shareholderId("Mr Lee Kung")] })
+    await api.createReservation({
+      ...base(),
+      tableIds: [free.tableId],
+      referrerIds: [await shareholderId("Mr Lee Kung")],
+    })
     const text = await api.exportDailyBookingText(businessDateOf(clock.now()))
     expect(text).toContain("(CĐ: MR LEE KUNG)")
   })
@@ -99,25 +103,19 @@ describe("mock: tag phụ cổ đông / nhân viên", () => {
     })
   })
 
-  it("22/12/2026: Lễ tân không sửa được cổ đông, vẫn sửa nhân viên; Admin sửa cả hai", async () => {
+  it("22/12/2026: Lễ tân sửa được cả cổ đông và nhân viên", async () => {
     const id = await shareholderId("Mr Việt")
-    const before = await api.listReferrers()
-    await expect(api.createReferrer({ kind: "SHAREHOLDER", displayName: "Mr Lén" })).rejects.toMatchObject({
-      status: 403,
-      code: "PERMISSION_DENIED",
-    })
-    await expect(api.updateReferrer({ id, version: 1, displayName: "Mr Lén" })).rejects.toMatchObject({ status: 403 })
-    await expect(api.updateReferrer({ id, version: 1, isActive: false })).rejects.toMatchObject({ status: 403 })
-    expect(await api.listReferrers()).toEqual(before)
-
-    const staff = await api.createReferrer({ kind: "STAFF", displayName: "Hà", staffRole: "PV" })
-    expect((await api.updateReferrer({ id: staff.id, version: staff.version, staffRole: "BAR" })).label).toBe("Hà - Bar")
-
-    api.setSession(DEMO_USERS.find((user) => user.role === "ADMIN")!)
     await expect(api.createReferrer({ kind: "SHAREHOLDER", displayName: "Mr Tú" })).resolves.toMatchObject({
       label: "Mr Tú",
     })
-    expect((await api.updateReferrer({ id, version: 1, displayName: "Mr X" })).label).toBe("Mr X")
+    const renamed = await api.updateReferrer({ id, version: 1, displayName: "Mr X" })
+    expect(renamed.label).toBe("Mr X")
+    expect((await api.updateReferrer({ id, version: renamed.version, isActive: false })).isActive).toBe(false)
+
+    const staff = await api.createReferrer({ kind: "STAFF", displayName: "Hà", staffRole: "PV" })
+    expect((await api.updateReferrer({ id: staff.id, version: staff.version, staffRole: "BAR" })).label).toBe(
+      "Hà - Bar",
+    )
   })
 })
 

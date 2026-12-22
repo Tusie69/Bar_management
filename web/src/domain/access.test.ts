@@ -18,11 +18,11 @@ describe("BA-023 calling permission matrix", () => {
   })
 })
 
-describe("22/12/2026 shareholder list permission (migration 0072)", () => {
-  it("lets only the owner and admin edit shareholders while receptionists keep editing staff", () => {
+describe("22/12/2026 shareholder list permission (migration 0072, 0077)", () => {
+  it("lets the owner, admin and receptionist edit shareholders and staff", () => {
     expect(roleCan("OWNER", "booking.shareholder.manage")).toBe(true)
     expect(roleCan("ADMIN", "booking.shareholder.manage")).toBe(true)
-    expect(roleCan("RECEPTIONIST", "booking.shareholder.manage")).toBe(false)
+    expect(roleCan("RECEPTIONIST", "booking.shareholder.manage")).toBe(true)
     expect(roleCan("RECEPTIONIST", "booking.referrer.manage")).toBe(true)
     expect(roleCan("CUSTOMER_CARE", "booking.shareholder.manage")).toBe(false)
   })
@@ -41,7 +41,8 @@ describe("HU-44 v1.1 D1 Bartender payment/order permissions", () => {
 
   it("xóa hẳn lượt nhập nhầm: Chủ quán, Admin và Lễ tân (migration 0074)", () => {
     for (const role of ["OWNER", "ADMIN", "RECEPTIONIST"] as const) expect(roleCan(role, "booking.purge")).toBe(true)
-    for (const role of ["WAITER", "CASHIER", "CUSTOMER_CARE"] as const) expect(roleCan(role, "booking.purge")).toBe(false)
+    for (const role of ["WAITER", "CASHIER", "CUSTOMER_CARE"] as const)
+      expect(roleCan(role, "booking.purge")).toBe(false)
     expect(PERMISSION_GROUPS.some((group) => group.items.includes("booking.purge"))).toBe(true)
   })
 })

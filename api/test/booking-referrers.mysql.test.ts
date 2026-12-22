@@ -6,6 +6,8 @@
  * - Danh sách cổ đông và nhân viên riêng từng quán, do Lễ tân / Admin thêm, sửa, ẩn (21/12/2026).
  * - Tag phụ đi tới sơ đồ bàn (claim.referrers) và text Zalo (tên cổ đông IN HOA).
  */
+import { readFile } from 'node:fs/promises'
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { env } from '../src/config/env.js'
@@ -218,41 +220,51 @@ mysqlDescribe('0068 booking referrers (cổ đông / nhân viên)', () => {
     expect(await labels(otherVenueId)).toEqual(otherBefore)
   })
 
-  it('22/12/2026: cổ đông chỉ Chủ quán/Admin sửa; Lễ tân vẫn thêm, sửa nhân viên', async () => {
+  it('22/12/2026: Lễ tân thêm, sửa, ẩn được cả cổ đông và nhân viên (migration 0077)', async () => {
     const reception = await login()
-    const owner = await login('integration_owner')
-    const send = (who: typeof reception, method: 'post' | 'patch', url: string, body: Record<string, unknown>) =>
-      who.agent[method](url).set('Origin', env.webOrigin).set('X-CSRF-Token', who.csrfToken).send(body)
-    const names = async () => (await listReferrers(actor, { includeInactive: true })).map((item) => `${item.label}:${item.version}:${item.isActive}`)
-    const before = await names()
+    const send = (method: 'post' | 'patch', url: string, body: Record<string, unknown>) =>
+      reception.agent[method](url).set('Origin', env.webOrigin).set('X-CSRF-Token', reception.csrfToken).send(body)
 
-    // Lễ tân: thêm cổ đông bị chặn, danh sách không đổi.
-    const denied = await send(reception, 'post', '/api/v1/referrers', { kind: 'SHAREHOLDER', displayName: 'Mr Lén' })
-    expect(denied.status).toBe(403)
-    expect(errorCode(denied.body)).toBe('PERMISSION_DENIED')
-    expect(await names()).toEqual(before)
+    expect((await send('post', '/api/v1/referrers', { kind: 'SHAREHOLDER', displayName: 'Mr Tú' })).status).toBe(201)
+    const url = `/api/v1/referrers/${(await shareholderIds()).get('Mr Việt')!}`
+    expect((await send('patch', url, { version: 1, displayName: 'Mr X' })).status).toBe(200)
+    expect((await send('patch', url, { version: 2, isActive: false })).status).toBe(200)
 
-    // Lễ tân: sửa/ẩn cổ đông bị chặn, dữ liệu không đổi (kiểm theo kind đang lưu, body không đổi được điều đó).
-    const viet = (await shareholderIds()).get('Mr Việt')!
-    const url = `/api/v1/referrers/${viet}`
-    for (const body of [{ version: 1, displayName: 'Mr Lén' }, { version: 1, isActive: false }, { version: 1, displayName: 'Mr Lén', kind: 'STAFF', staffRole: 'PV' }]) {
-      const patched = await send(reception, 'patch', url, body)
-      expect(patched.status).toBe(403)
-      expect(errorCode(patched.body)).toBe('PERMISSION_DENIED')
-    }
-    expect(await names()).toEqual(before)
-
-    // Lễ tân: nhân viên vẫn thêm và sửa được.
-    const staff = await send(reception, 'post', '/api/v1/referrers', { kind: 'STAFF', displayName: 'Bằng', staffRole: 'PV' })
+    const staff = await send('post', '/api/v1/referrers', { kind: 'STAFF', displayName: 'Bằng', staffRole: 'PV' })
     expect(staff.status).toBe(201)
     const staffRow = (staff.body as { referrer: { id: number; version: number } }).referrer
-    expect((await send(reception, 'patch', `/api/v1/referrers/${staffRow.id}`, { version: staffRow.version, staffRole: 'BAR' })).status).toBe(200)
+    expect((await send('patch', `/api/v1/referrers/${staffRow.id}`, { version: staffRow.version, staffRole: 'BAR' })).status).toBe(200)
+  })
 
-    // Chủ quán: làm được cả hai.
-    const added = await send(owner, 'post', '/api/v1/referrers', { kind: 'SHAREHOLDER', displayName: 'Mr Tú' })
-    expect(added.status).toBe(201)
-    expect((await send(owner, 'patch', url, { version: 1, displayName: 'Mr X' })).status).toBe(200)
-    expect((await send(owner, 'post', '/api/v1/referrers', { kind: 'STAFF', displayName: 'Hà', staffRole: 'PV' })).status).toBe(201)
+  it('0078: sáu tên của 0068 chỉ còn ở MID9; quán khác giữ tên tự thêm và tên trên booking cũ', async () => {
+    const ids = await shareholderIds()
+    const booking = await createBooking(
+      actor, { ...base, sourceCode: 'SHAREHOLDER', referrerIds: [ids.get('Mr Việt')!] }, now,
+    )
+    // Lễ tân tự thêm: có người tạo, nên giữ nguyên dù trùng tên gốc.
+    await databasePool.execute('UPDATE booking_referrers SET created_by_user_id = ? WHERE id = ?', [actor.userId, ids.get('Mr Nam')!])
+    // Đã đổi tên: không còn là tên gốc.
+    await databasePool.execute("UPDATE booking_referrers SET display_name = 'Mr Tú' WHERE id = ?", [ids.get('Mr Quang')!])
+
+    const [[venue]] = await databasePool.execute<import('mysql2/promise').RowDataPacket[]>(
+      'SELECT code FROM venues WHERE id = ?', [otherVenueId],
+    )
+    const sql = await readFile(new URL('../database/migrations/0078_shareholders_per_venue.sql', import.meta.url), 'utf8')
+    const statements = sql.replace(/^--.*$/gm, '').split(';').map((part) => part.trim()).filter((part) => /^(UPDATE|DELETE)/.test(part))
+    expect(statements).toHaveLength(2)
+    await databasePool.execute("UPDATE venues SET code = 'MID9' WHERE id = ?", [otherVenueId])
+    try {
+      for (const statement of statements) await databasePool.query(statement)
+    } finally {
+      await databasePool.execute('UPDATE venues SET code = ? WHERE id = ?', [venue!.code, otherVenueId])
+    }
+
+    expect((await listReferrers({ ...actor, venueId: otherVenueId })).map((item) => item.label))
+      .toEqual(['Mr Việt', 'Mr Bình', 'Mr Luân', 'Mr Lee Kung', 'Mr Quang', 'Mr Nam'])
+    const own = await listReferrers(actor, { includeInactive: true })
+    expect(own.map((item) => `${item.label}:${item.isActive}`).sort())
+      .toEqual(['Mr Nam:true', 'Mr Tú:true', 'Mr Việt:false'])
+    expect((await getBookingById(actor, booking.id)).referrers[0]?.label).toBe('Mr Việt')
   })
 
   it('clears the tags when the source changes and requires a shareholder when switching to Cổ đông', async () => {

@@ -3,10 +3,10 @@
  *
  * - `ReferrerPicker`: hiện ngay dưới ô Nguồn. Nguồn Cổ đông → nút tên cổ đông của quán, chọn một hoặc nhiều
  *   (bắt buộc ít nhất một). Nguồn Nhân sự → nút tên nhân viên "Tên - Vai", chọn một (không bắt buộc).
- *   Cổ đông kèm nút "Sửa danh sách" cho ai có quyền `booking.shareholder.manage`; danh sách nhân sự sửa trong
- *   Cài đặt (`StaffListSettings`), không sửa trong form đặt bàn (21/12/2026).
- * - `ReferrerManager`: thêm / đổi tên / ẩn cổ đông hoặc nhân viên của quán. Dùng chung cho hộp thoại của Lễ tân
- *   và trang "Nhân viên & cổ đông" của Admin tổng.
+ *   Cả hai kèm nút "Sửa danh sách" (22/12/2026): nhân sự cần `booking.referrer.manage`, cổ đông cần
+ *   `booking.shareholder.manage`.
+ * - `ReferrerManager`: thêm / đổi tên / ẩn cổ đông hoặc nhân viên của quán. Dùng chung cho hộp thoại trong form đặt
+ *   bàn, mục "Danh sách nhân sự" ở menu ☰ (dưới "Cổ đông") và trang "Nhân viên & cổ đông" của Admin tổng.
  */
 import { Check, Crown, Pencil, Plus, Users } from "lucide-react"
 import { useId, useState } from "react"
@@ -64,8 +64,8 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
   const id = useId()
   const referrers = useReferrers({ enabled: kind !== null })
   const canManageStaff = useCan("booking.referrer.manage")
-  // Cổ đông chỉ Chủ quán/Admin sửa; Lễ tân vẫn chọn được tên.
-  const canEditHere = useCan("booking.shareholder.manage") && kind === "SHAREHOLDER"
+  const canManageShareholders = useCan("booking.shareholder.manage")
+  const canEditHere = kind === "SHAREHOLDER" ? canManageShareholders : canManageStaff
   const [managing, setManaging] = useState(false)
   if (!kind) return null
 
@@ -130,7 +130,7 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
         ) : null}
         {!referrers.isLoading && !referrers.isError && options.length === 0 ? (
           <span className="text-[12px] text-tx-3">
-            {`Chưa có ${KIND_TEXT[kind].noun} nào.${canEditHere ? " Bấm “Sửa danh sách” để thêm." : kind === "STAFF" && canManageStaff ? " Thêm trong Cài đặt → Danh sách nhân sự." : ""}`}
+            {`Chưa có ${KIND_TEXT[kind].noun} nào.${canEditHere ? " Bấm “Sửa danh sách” để thêm." : ""}`}
           </span>
         ) : null}
         {options.map((item) => {
@@ -390,7 +390,7 @@ export function ReferrerManager({ kind, className }: { kind: ReferrerKind; class
   )
 }
 
-/** Mục "Danh sách nhân sự" trong Cài đặt. Chỉ hiện với ai có quyền sửa danh sách. */
+/** Mục "Danh sách nhân sự" trong trang Cấu hình quán. Chỉ hiện với ai có quyền sửa danh sách. */
 export function StaffListSettings() {
   const canManage = useCan("booking.referrer.manage")
   const list = useReferrers({ includeInactive: true, enabled: canManage })

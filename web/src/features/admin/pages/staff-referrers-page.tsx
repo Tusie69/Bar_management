@@ -2,11 +2,11 @@
  * Admin · Cổ đông & nhân viên (`/admin/staff`).
  *
  * Danh sách của quán đang xem trên Admin tổng (đổi quán bằng ô chọn quán ở thanh trên): cổ đông cho nguồn Cổ đông,
- * nhân viên "Tên - Vai" cho nguồn Nhân sự. 21/12/2026: cổ đông mỗi quán một khác và sửa được. 22/12/2026: cổ đông chỉ
- * Chủ quán và Admin sửa ("Sửa danh sách" trong form đặt bàn cũng chỉ hiện với họ); Lễ tân chỉ sửa nhân sự trong Cài đặt.
+ * nhân viên "Tên - Vai" cho nguồn Nhân sự. 21/12/2026: cổ đông mỗi quán một khác và sửa được. 22/12/2026: Lễ tân
+ * sửa cả hai bằng "Sửa danh sách" trong form đặt bàn, và nhân sự còn có ở menu ☰ → Danh sách nhân sự.
  *
  * Quyền: xem cần `customer.view_masked`; thêm/sửa/ẩn nhân viên cần `booking.referrer.manage` (Chủ quán, Admin, Lễ tân),
- * cổ đông cần `booking.shareholder.manage` (Chủ quán, Admin).
+ * cổ đông cần `booking.shareholder.manage` (Chủ quán, Admin, Lễ tân; migration 0077).
  */
 import { ReferrerManager } from "@/components/referrer-picker"
 import { useCatalog } from "@/hooks/use-data"

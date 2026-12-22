@@ -123,8 +123,8 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "customer.directory.lookup": [...M, R],
   "customer.profile.update": [...M, R],
   "booking.referrer.manage": [...M, R],
-  // 22/12/2026 (migration 0072): danh sách cổ đông chỉ Chủ quán và Admin sửa; Lễ tân chỉ chọn tên.
-  "booking.shareholder.manage": [...M],
+  // 22/12/2026 (migration 0072, 0077): danh sách cổ đông — Chủ quán, Admin và Lễ tân sửa.
+  "booking.shareholder.manage": [...M, R],
   "booking.purge": [...M, R],
   "guest_count.auto.configure": [...M, R],
   // 22/12/2026 (migration 0076): khu Social cho khách đứng.
