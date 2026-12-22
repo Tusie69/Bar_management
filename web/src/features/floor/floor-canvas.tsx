@@ -2883,6 +2883,7 @@ const LiveGlyph = memo(function LiveGlyph({
     : resolveReceptionCellLayout({
         table: { code: tableLabel(t.code), w: t.w, h: t.h },
         strokeWidth,
+        highlight: highlighted,
         claim: hasActiveClaim && !cellTone ? claim : null,
         subText: cellSubText,
         phoneDigits,
@@ -3042,7 +3043,14 @@ const LiveGlyph = memo(function LiveGlyph({
         {...oosHaloProps}
         {...cellLayout.primaryLine.fit}
       >
-        {cellLayout.primaryLine.text}
+        {highlighted && cellLayout.primaryLine.text.startsWith(tableLabel(t.code)) ? (
+          <>
+            <tspan fontWeight={900}>{tableLabel(t.code)}</tspan>
+            {cellLayout.primaryLine.text.slice(tableLabel(t.code).length)}
+          </>
+        ) : (
+          cellLayout.primaryLine.text
+        )}
       </text>
       {cellLayout.subLine ? (
         <g>

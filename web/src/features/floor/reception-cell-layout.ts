@@ -44,6 +44,10 @@ const PHONE_SEP = 2.6
 const SIDE_PADDING = 1.9
 /** Ép chữ ngang tối đa 14% trước khi cắt tên (vẫn đọc rõ). */
 const MIN_SQUEEZE = 0.86
+/** Mã weight 900 rộng hơn weight 700 chừng này (Roboto Black). */
+const HIGHLIGHT_CODE_EXTRA = 0.06
+/** Ô trống không giờ: mã bàn nổi bật to thêm (tối đa 15%). */
+const HIGHLIGHT_EMPTY_CODE_SCALE = 1.12
 
 function scaleFor(w: number, h: number): number {
   return Math.max(1, Math.min(w / 46, h / 34))
@@ -54,9 +58,9 @@ function round(value: number): number {
 }
 
 /** Tên dài thì cắt dần (giữ đầu tên) và thêm "…", tới khi vừa bề rộng. */
-function fitTitle(code: string, names: string[], fontSize: number, maxWidth: number): string {
+function fitTitle(code: string, names: string[], fontSize: number, maxWidth: number, extra = 0): string {
   const fits = (text: string) =>
-    estimateSvgTextWidth(text, fontSize, TITLE_LETTER_SPACING, 700) * MIN_SQUEEZE <= maxWidth
+    (estimateSvgTextWidth(text, fontSize, TITLE_LETTER_SPACING, 700) + extra) * MIN_SQUEEZE <= maxWidth
   for (const name of names) {
     if (!name) continue
     const text = `${code} - ${name}`
@@ -90,6 +94,11 @@ export function resolveReceptionCellLayout(params: {
   obstacles?: readonly RectBox[]
   /** Ô lớn của MID9/Blank: chữ to hơn, né icon góc. */
   large?: boolean
+  /**
+   * Bàn nổi bật (MID9 B10): mã vẽ weight 900 nên rộng hơn ~6%; dòng tên chừa chỗ đó. Ô trống không giờ thì
+   * mã to thêm 12%. Bàn khác không truyền thì bố cục y như cũ.
+   */
+  highlight?: boolean
 }): RegularCellLabelLayout {
   if (params.large ?? LARGE_CELLS) return resolveLargeCellLayout(params)
   const { table, strokeWidth, claim, timeIcon, suppressGuestName } = params
@@ -268,6 +277,8 @@ function resolveLargeCellLayout(
   const titleMax = round(Math.min(LARGE_TITLE_FONT[size], (table.h - 7) * 0.56))
   const subMax = round(Math.min(LARGE_SUB_FONT[size], titleMax * 0.9))
   const half = table.w / 2 - strokeWidth / 2 - SIDE_PADDING
+  const extraAt = (font: number) =>
+    params.highlight ? estimateSvgTextWidth(table.code, font, TITLE_LETTER_SPACING, 700) * HIGHLIGHT_CODE_EXTRA : 0
 
   // Hai dòng cân đúng giữa ô theo chiều dọc, ô nào cũng vậy; icon góc lòi ra ngoài mép bàn để nhường chỗ.
   // Khe giữa hai dòng đủ cho chân chữ g, y của dòng tên.
@@ -363,19 +374,23 @@ function resolveLargeCellLayout(
     }
   }
 
-  const title = (text: string, font: number, y: number, span: { left: number; right: number; width: number }) => ({
-    text,
-    x: centerIn(span, Math.min(span.width, estimateSvgTextWidth(text, font, TITLE_LETTER_SPACING, 700))),
-    y,
-    fontSize: font,
-    letterSpacing: TITLE_LETTER_SPACING,
-    fontWeight: 700,
-    maxWidth: round(span.width),
-    fit: fitSvgTextToWidth(text, font, span.width, TITLE_LETTER_SPACING, 700, MIN_SQUEEZE),
-  })
+  const title = (text: string, font: number, y: number, span: { left: number; right: number; width: number }) => {
+    const extra = extraAt(font)
+    return {
+      text,
+      x: centerIn(span, Math.min(span.width, estimateSvgTextWidth(text, font, TITLE_LETTER_SPACING, 700) + extra)),
+      y,
+      fontSize: font,
+      letterSpacing: TITLE_LETTER_SPACING,
+      fontWeight: 700,
+      maxWidth: round(span.width),
+      fit: fitSvgTextToWidth(text, font, span.width - extra, TITLE_LETTER_SPACING, 700, MIN_SQUEEZE),
+    }
+  }
 
   if (!claim || suppressGuestName) {
-    const font = hasSub ? titleMax : round(Math.min(LARGE_CODE_FONT[size], table.h * 0.54))
+    const plainFont = hasSub ? titleMax : round(Math.min(LARGE_CODE_FONT[size], table.h * 0.54))
+    const font = params.highlight && !hasSub ? round(plainFont * HIGHLIGHT_EMPTY_CODE_SCALE) : plainFont
     const y = hasSub ? titleY : round(font * 0.36)
     const primaryLine = title(table.code, font, y, spanAt(y - font * CAP, y))
     return { mode: "code_only", primaryLine, subLine: subLine() }
@@ -391,12 +406,12 @@ function resolveLargeCellLayout(
   }
   const floor = Math.min(titleMax, LARGE_TITLE_FLOOR)
   const full = guest.full ? `${table.code} - ${guest.full}` : table.code
-  const fullWidth = (f: number) => estimateSvgTextWidth(full, f, TITLE_LETTER_SPACING, 700)
+  const fullWidth = (f: number) => estimateSvgTextWidth(full, f, TITLE_LETTER_SPACING, 700) + extraAt(f)
   const steps = fontSteps(titleMax, floor)
   const centeredFont = steps.find((f) => fullWidth(f) * MIN_SQUEEZE <= centered(titleSpan(f)).width)
   const font = centeredFont ?? steps.find((f) => fullWidth(f) <= titleSpan(f).width) ?? floor
   const span = centeredFont === undefined ? titleSpan(font) : centered(titleSpan(font))
-  const text = fitTitle(table.code, [guest.full, guest.rawName], font, span.width)
+  const text = fitTitle(table.code, [guest.full, guest.rawName], font, span.width, extraAt(font))
   const primaryLine = title(text, font, titleY, span)
   return { mode: "single", primaryLine, subLine: subLine() }
 }
