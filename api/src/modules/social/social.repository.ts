@@ -13,7 +13,9 @@ import { protectPhoneNumber } from '../bookings/phone-security.js'
 import {
   findActiveSocialTable, insertSocialAllocation, lockSocialTable, socialLabel, socialVisitSql, unpaidVisitSql,
 } from '../tables/social-table.js'
-import { enteredGuestName, resolveCustomerIdentity } from '../visits/customer-identity.js'
+import {
+  enteredGuestName, fillMissingName, lockCustomer, renameNameOnlyCustomer, resolveCustomerIdentity,
+} from '../visits/customer-identity.js'
 import {
   guestMixAssignments, guestMixColumns, guestMixFromRow, guestMixSelect, guestMixValues, sameGuestMix,
   type GuestMix, type GuestMixRow,
@@ -211,7 +213,7 @@ export async function updateSocialGroup(
   return inTransaction(undefined, async (connection) => {
     const notFound = () => new AppError(404, 'SOCIAL_GROUP_NOT_FOUND', 'Không tìm thấy nhóm Social này.')
     const [visits] = await connection.execute<(RowDataPacket & GuestMixRow & {
-      version: number; ended_at: Date | null; social_no: number | null; contact_name: string | null; guest_count: number
+      version: number; ended_at: Date | null; contact_name: string | null; customer_id: number | null; guest_count: number
     })[]>(
       'SELECT * FROM visits WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE',
       [actor.organizationId, actor.venueId, input.visitId],
@@ -228,41 +230,72 @@ export async function updateSocialGroup(
     if (Number(visit.version) !== input.expectedVersion) {
       throw new AppError(409, 'VERSION_CONFLICT', 'Nhóm vừa được thay đổi trên máy khác. Vui lòng tải lại.')
     }
-    const guestName = input.guestName === undefined ? visit.contact_name : enteredGuestName(input.guestName)
+    // So với tên đang hiện: nhóm chỉ nhập SĐT thì hiện tên trên hồ sơ của số đó.
+    const customer = visit.customer_id === null ? null : await lockCustomer(connection, actor, Number(visit.customer_id))
+    const shownName = visit.contact_name ?? customer?.display_name ?? null
+    const guestName = input.guestName === undefined ? shownName : enteredGuestName(input.guestName)
+    const nameChanged = guestName !== shownName
+    if (nameChanged && guestName === null && customer?.phone_hmac) {
+      throw new AppError(400, 'INVALID_GUEST_NAME', 'Khách này đã lưu số điện thoại nên không bỏ trống tên được. Hãy nhập tên khác.')
+    }
     const changedFields = [
-      ...(guestName === visit.contact_name ? [] : ['guestName']),
+      ...(nameChanged ? ['guestName'] : []),
       ...(input.partySize === Number(visit.guest_count) ? [] : ['partySize']),
       ...(sameGuestMix(input.guestMix, guestMixFromRow(visit)) ? [] : ['guestMix']),
     ]
     if (!changedFields.length) return { visitId: input.visitId, version: input.expectedVersion }
+    // Hồ sơ khách đi theo tên như khi sửa booking: hồ sơ chỉ có tên thì đổi theo, bỏ tên thì gỡ ra; hồ sơ có SĐT giữ tên của nó,
+    // chỉ được điền khi chưa có tên. Nhóm chưa có hồ sơ thì tên chỉ nằm trên lượt khách.
+    const detached = nameChanged && guestName === null && customer !== null
+    const renamed = nameChanged && guestName !== null && customer !== null && (customer.phone_hmac
+      ? await fillMissingName(connection, actor, customer, guestName)
+      : await renameNameOnlyCustomer(connection, actor, Number(customer.id), guestName))
+    const customerId = customer === null || detached ? null : Number(customer.id)
     const version = input.expectedVersion + 1
     await connection.execute(
-      `UPDATE visits SET contact_name = ?, guest_count = ?, ${guestMixAssignments}, version = ?, updated_at = UTC_TIMESTAMP(3)
+      `UPDATE visits SET customer_id = ?, contact_name = ?, guest_count = ?, ${guestMixAssignments}, version = ?,
+         updated_at = UTC_TIMESTAMP(3)
        WHERE organization_id = ? AND venue_id = ? AND id = ?`,
-      [guestName, input.partySize, ...guestMixValues(input.guestMix), version, actor.organizationId, actor.venueId, input.visitId],
+      [customerId, nameChanged ? guestName : visit.contact_name, input.partySize, ...guestMixValues(input.guestMix), version, actor.organizationId, actor.venueId, input.visitId],
     )
     const { changeSeq } = await lockVenue(connection, actor)
     await recordChange(connection, actor, changeSeq, {
       action: 'SOCIAL_GROUP_UPDATED', entityType: 'visit', entityId: input.visitId,
       versionBefore: input.expectedVersion, versionAfter: version,
-      changes: [{ type: 'social_group_updated', changedFields }],
+      changes: [
+        { type: 'social_group_updated', changedFields },
+        // Chỉ mã hồ sơ: xóa hẳn nhóm nhập nhầm đọc dòng này, như với booking (`traceCustomers`).
+        ...(renamed || detached
+          ? [{
+              type: 'booking_customer', customerId, created: false,
+              replacedCustomerId: detached ? Number(customer.id) : null, renamed,
+            }]
+          : []),
+      ],
     })
     return { visitId: input.visitId, version }
   })
 }
 
-/** Lần bật đầu tiên: khu và bàn SOCIAL. Sức chứa chỉ để thoả ràng buộc cột, không giới hạn số khách. */
+/**
+ * Lần bật đầu tiên: khu và bàn SOCIAL. Sức chứa chỉ để thoả ràng buộc cột, không giới hạn số khách. Quán đã có khu hoặc
+ * bàn thật mang mã này thì từ chối, không dùng nhờ.
+ */
 async function createSocialTable(connection: PoolConnection, actor: AuthenticatedActor): Promise<void> {
-  const [zone] = await connection.execute<ResultSetHeader>(
-    `INSERT INTO zones (organization_id, venue_id, code, name, is_bookable, sort_order) VALUES (?, ?, 'SOCIAL', 'Social', 0, 999)
-     ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
-    [actor.organizationId, actor.venueId],
-  )
-  await connection.execute(
-    `INSERT INTO dining_tables (organization_id, venue_id, zone_id, code, display_name, kind, capacity)
-     VALUES (?, ?, ?, 'SOCIAL', 'Social', 'SOCIAL', 50)`,
-    [actor.organizationId, actor.venueId, zone.insertId],
-  )
+  try {
+    const [zone] = await connection.execute<ResultSetHeader>(
+      "INSERT INTO zones (organization_id, venue_id, code, name, is_bookable, sort_order) VALUES (?, ?, 'SOCIAL', 'Social', 0, 999)",
+      [actor.organizationId, actor.venueId],
+    )
+    await connection.execute(
+      `INSERT INTO dining_tables (organization_id, venue_id, zone_id, code, display_name, kind, capacity)
+       VALUES (?, ?, ?, 'SOCIAL', 'Social', 'SOCIAL', 50)`,
+      [actor.organizationId, actor.venueId, zone.insertId],
+    )
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== 'ER_DUP_ENTRY') throw error
+    throw new AppError(409, 'SOCIAL_CODE_IN_USE', 'Quán đã có khu hoặc bàn mang mã SOCIAL. Đổi mã đó rồi mới bật được khu Social.')
+  }
 }
 
 export async function setSocialEnabled(actor: AuthenticatedActor, enabled: boolean): Promise<void> {

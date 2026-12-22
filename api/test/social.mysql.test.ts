@@ -15,11 +15,15 @@ vi.mock('../src/time/application-clock.js', async (importOriginal) => ({
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
 import { listOpenBills } from '../src/modules/bills/bill.repository.js'
+import { decideOrderLineCancellation, listCancellations } from '../src/modules/orders/order-adjustment.repository.js'
 import { createBooking, createWalkIn, swapSeatedTables } from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
 import { getLiveTableCounts, getShiftGuestMix, getShiftTotals } from '../src/modules/reception/guest-count.repository.js'
 import { businessReport } from '../src/modules/reports/report.repository.js'
 import type { SocialView } from '../src/modules/social/social.repository.js'
+import {
+  getPreparationHistory, getPreparationQueue, transitionPreparationTicket,
+} from '../src/modules/preparation/preparation.repository.js'
 import { createLayoutGroup } from '../src/modules/tables/table-layout-group.repository.js'
 import { getTableCatalog, listTables } from '../src/modules/tables/table.repository.js'
 import { WAITER_FORBIDDEN_KEYS } from '../src/modules/tables/waiter-floor-projection.js'
@@ -140,6 +144,7 @@ mysqlDescribe('khu Social (MySQL)', () => {
         method: 'CASH', tenderedAmountVnd: amount, idempotencyKey: key,
       }, key)
       expect(response.status, JSON.stringify(response.body)).toBe(201)
+      return response.body as { settlement: { visitId: number } | null }
     }
     return { waiter, cashier, sendOrder, order, bill, pay }
   }
@@ -177,6 +182,20 @@ mysqlDescribe('khu Social (MySQL)', () => {
       expect([refused.status, codeOf(refused)]).toEqual([409, 'SOCIAL_HAS_OPEN_GROUPS'])
       expect((await close(visitId)).status).toBe(200)
       expect((await toggle(false)).status).toBe(200)
+    })
+
+    it.each([
+      ['bàn', `INSERT INTO dining_tables (organization_id, venue_id, zone_id, code, display_name, kind, capacity)
+        VALUES (?, ?, ${tableId}, 'SOCIAL', 'Ban cu', 'TABLE', 4)`],
+      ['khu', "INSERT INTO zones (organization_id, venue_id, code, name) VALUES (?, ?, 'SOCIAL', 'Khu cu')"],
+    ])('quán đã có %s thật mang mã SOCIAL: từ chối rõ ràng, không dùng nhờ, không giấu khu đó', async (_kind, sql) => {
+      await databasePool.execute(sql, [actor.organizationId, actor.venueId])
+      const before = await getTableCatalog(actor)
+      const refused = await toggle(true)
+      expect([refused.status, codeOf(refused)]).toEqual([409, 'SOCIAL_CODE_IN_USE'])
+      expect(await rows("SELECT id FROM dining_tables WHERE kind = 'SOCIAL'")).toEqual([])
+      expect(await getTableCatalog(actor)).toEqual(before)
+      if (_kind === 'khu') expect(before.zones.map((zone) => zone.code)).toContain('SOCIAL')
     })
 
     it('chỉ người có quyền; sai dạng bị từ chối', async () => {
@@ -271,6 +290,97 @@ mysqlDescribe('khu Social (MySQL)', () => {
       const log = await rows<{ changes: unknown }>("SELECT changes FROM operation_log WHERE action = 'SOCIAL_GROUP_UPDATED' ORDER BY id")
       expect(log[0]!.changes).toEqual([{ type: 'social_group_updated', changedFields: ['guestName', 'partySize', 'guestMix'] }])
       expect(JSON.stringify(log)).not.toContain(guestName)
+    })
+
+    describe('đổi tên, bỏ tên', () => {
+      const newName = 'Chị Hoa Social'
+      const edit = async (visitId: number, body: object) =>
+        reception('patch', `/social/groups/${visitId}`, { version: (await visitRow(visitId)).version, partySize: 4, ...body })
+      const purge = async (visitId: number) => {
+        const response = await reception('post', `/visits/${visitId}/purge`, { version: (await visitRow(visitId)).version })
+        expect(response.status, JSON.stringify(response.body)).toBe(200)
+      }
+      const customers = () => rows<{ id: number; display_name: string | null }>('SELECT id, display_name FROM customers')
+      const exported = async () => formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
+
+      it('đổi tên: hồ sơ chỉ có tên đổi theo; sơ đồ, bill, text Zalo cùng tên mới', async () => {
+        await enable()
+        const { order, bill } = await sales()
+        const visitId = await addGroup({ guestName, partySize: 4 })
+        await order(visitId, 1)
+        expect((await edit(visitId, { guestName: newName })).status).toBe(200)
+        expect((await groups())[0]).toMatchObject({ label: newName, guestName: newName })
+        expect(await bill(visitId)).toMatchObject({ label: newName })
+        expect(await exported()).toContain(`-${newName} 4p`)
+        expect(await customers()).toMatchObject([{ display_name: newName }])
+        const log = JSON.stringify(await rows('SELECT changes FROM operation_log'))
+        expect(log).not.toContain(guestName)
+        expect(log).not.toContain(newName)
+      })
+
+      it('bỏ tên: gỡ hồ sơ chỉ có tên; sơ đồ, bill, text Zalo thành khách lẻ', async () => {
+        await enable()
+        const { order, bill } = await sales()
+        const visitId = await addGroup({ guestName, partySize: 4 })
+        await order(visitId, 1)
+        expect((await edit(visitId, { guestName: null })).status).toBe(200)
+        expect(await visitRow(visitId)).toMatchObject({ customer_id: null, contact_name: null })
+        expect((await groups())[0]).toMatchObject({ label: 'Khách lẻ #1', guestName: null })
+        expect(await bill(visitId)).toMatchObject({ label: 'Khách lẻ #1' })
+        expect(await exported()).toContain('-Khách lẻ: 4p (1 nhóm)')
+        expect(await exported()).not.toContain(guestName)
+      })
+
+      it('khách có SĐT: không bỏ trống tên được; đổi tên chỉ đổi trên nhóm này', async () => {
+        await enable()
+        const visitId = await addGroup({ guestName, phoneNumber, partySize: 4 })
+        const refused = await edit(visitId, { guestName: '' })
+        expect([refused.status, codeOf(refused)]).toEqual([400, 'INVALID_GUEST_NAME'])
+        expect(await visitRow(visitId)).toMatchObject({ version: 1, contact_name: guestName })
+        expect((await edit(visitId, { guestName: newName })).status).toBe(200)
+        expect((await groups())[0]).toMatchObject({ label: newName, phoneLast3: '321' })
+        expect(await customers()).toMatchObject([{ display_name: guestName }])
+      })
+
+      it('khách chỉ có SĐT: không tên thì sửa số khách bình thường; nhập tên thì điền vào hồ sơ', async () => {
+        await enable()
+        const visitId = await addGroup({ phoneNumber, partySize: 4 })
+        expect((await edit(visitId, { guestName: null, partySize: 5 })).body).toEqual({ visitId, version: 2 })
+        expect((await edit(visitId, { guestName: newName })).status).toBe(200)
+        expect(await customers()).toMatchObject([{ display_name: newName }])
+        await purge(visitId)
+        expect(await customers()).toEqual([])
+      })
+
+      it('đặt tên cho nhóm không tên: chỉ nằm trên lượt khách, không tạo hồ sơ', async () => {
+        await enable()
+        const visitId = await addGroup()
+        await edit(visitId, { guestName: newName })
+        expect((await groups())[0]).toMatchObject({ label: newName })
+        expect(await customers()).toEqual([])
+        await edit(visitId, { guestName: null })
+        expect((await groups())[0]).toMatchObject({ label: 'Khách lẻ #1' })
+      })
+
+      it.each([
+        ['đổi tên', [newName]], ['bỏ tên', [null]], ['đổi rồi bỏ tên', [newName, null]], ['bỏ rồi đặt lại tên', [null, newName]],
+      ])('xóa hẳn sau khi %s: hồ sơ do nhóm này tạo cũng bị xóa', async (_name, names) => {
+        await enable()
+        const visitId = await addGroup({ guestName, partySize: 4 })
+        for (const name of names) expect((await edit(visitId, { guestName: name })).status).toBe(200)
+        await purge(visitId)
+        expect(await customers()).toEqual([])
+      })
+
+      it('xóa hẳn sau khi đổi tên: hồ sơ SĐT có từ trước được giữ', async () => {
+        await enable()
+        await close(await addGroup({ guestName, phoneNumber, partySize: 2 }))
+        await databasePool.execute('UPDATE customers SET created_at = created_at - INTERVAL 1 DAY')
+        const visitId = await addGroup({ guestName, phoneNumber, partySize: 4 })
+        await edit(visitId, { guestName: newName })
+        await purge(visitId)
+        expect(await customers()).toMatchObject([{ display_name: guestName }])
+      })
     })
 
     it('chỉ sửa được nhóm đang mở của Social', async () => {
@@ -521,6 +631,123 @@ mysqlDescribe('khu Social (MySQL)', () => {
       expect(await groups()).toEqual([])
       expect(await rows('SELECT id FROM table_turns')).toEqual([])
       expect((await cashier('get', `/bills/${namBill.id}`)).body).toMatchObject({ bill: { code: 'SOCIAL', label: guestName } })
+    })
+
+    /** Khoá lượt khách như lệnh gửi đơn, để tiền vào giữa chừng, rồi mới lưu thêm món. */
+    async function payWhileOrdering(visitId: number, payment: () => Promise<{ settlement: unknown }>) {
+      const connection = await databasePool.getConnection()
+      try {
+        await connection.beginTransaction()
+        await connection.execute('SELECT id FROM visits WHERE id = ? FOR UPDATE', [visitId])
+        const paying = payment()
+        await new Promise((resolve) => { setTimeout(resolve, 500) })
+        await connection.execute(
+          'UPDATE sales_order_lines AS l JOIN sales_orders AS o ON o.id = l.order_id SET l.cancelled_quantity = 0 WHERE o.visit_id = ?', [visitId],
+        )
+        await connection.commit()
+        return await paying
+      } finally {
+        connection.release()
+      }
+    }
+
+    it.each(['nhóm Social', 'bàn thường'])('%s: món lưu đúng lúc thu tiền thì tiền vẫn vào nhưng lượt khách ở lại', async (kind) => {
+      await enable()
+      const { order, bill, pay } = await sales()
+      const visitId = kind === 'bàn thường'
+        ? (await createWalkIn(actor, { partySize: 2, businessDate, tableIds: [tableId] })).visitId
+        : await addGroup()
+      await order(visitId, 1)
+      const first = await bill(visitId)
+      await order(visitId, 3)
+      // Ba phần này đang bị hủy hết; máy khác khôi phục đúng lúc thu tiền.
+      await databasePool.execute(
+        `UPDATE sales_order_lines AS l JOIN sales_orders AS o ON o.id = l.order_id SET l.cancelled_quantity = l.quantity
+         WHERE o.visit_id = ? AND l.quantity = 3`, [visitId],
+      )
+      expect((await payWhileOrdering(visitId, () => pay(first.id, first.totalVnd))).settlement).toBeNull()
+      expect(await visitRow(visitId)).toMatchObject({ ended_at: null })
+      const rest = await bill(visitId)
+      expect(rest.lines).toMatchObject([{ quantity: 3 }])
+      expect((await pay(rest.id, rest.totalVnd)).settlement).toMatchObject({ visitId })
+      expect(await visitRow(visitId)).toMatchObject({ end_reason: 'GUEST_LEFT' })
+    })
+
+    it('thu tiền, gửi món, xuất hoá đơn cùng lúc trên một lượt: không khoá chéo, không đóng khi còn nợ', async () => {
+      const { cashier, sendOrder, order, bill, pay } = await sales()
+      for (let round = 0; round < 5; round += 1) {
+        const { visitId } = await createWalkIn(actor, { partySize: 2, businessDate, tableIds: [tableId] })
+        await order(visitId, 1)
+        const first = await bill(visitId)
+        await order(visitId, 1)
+        const key = randomUUID()
+        const [, ordered, billed] = await Promise.all([
+          pay(first.id, first.totalVnd), sendOrder(visitId, 1), cashier('post', '/bills', { visitId, idempotencyKey: key }, key),
+        ])
+        expect([ordered.status, billed.status]).toEqual([201, 201])
+        expect(await visitRow(visitId)).toMatchObject({ ended_at: null })
+        expect((await close(visitId)).status).toBe(200)
+      }
+    })
+
+    it('Bar, thông báo, duyệt hủy, Phục vụ có tên nhóm Social; bàn thường là null', async () => {
+      await enable()
+      const { waiter, order, bill } = await sales()
+      const { visitId: seated } = await createWalkIn(actor, { partySize: 2, businessDate, tableIds: [tableId], guestName: 'Khach A1' })
+      const expected = new Map<number, string | null>([
+        [await addGroup({ guestName, phoneNumber, partySize: 4 }), guestName], [await addGroup(), 'Khách lẻ #2'], [seated, null],
+      ])
+      const labels = (list: { visitId: number; socialLabel: string | null }[]) => {
+        expect(list).toHaveLength(3)
+        expect(new Map(list.map((row) => [row.visitId, row.socialLabel]))).toEqual(expected)
+        expect(JSON.stringify(list)).not.toMatch(/987654321|phone/i)
+      }
+      for (const visitId of expected.keys()) {
+        await order(visitId, 2)
+        const [line] = await rows<{ id: number; version: number }>(
+          'SELECT o.id, l.version FROM sales_orders AS o JOIN sales_order_lines AS l ON l.order_id = o.id WHERE o.visit_id = ?', [visitId],
+        )
+        const key = randomUUID()
+        const asked = await waiter('post', `/waiter/orders/${line!.id}/lines/1/cancellations`, {
+          expectedLineVersion: Number(line!.version), quantity: 1, reason: 'khach doi', idempotencyKey: key,
+        }, key)
+        expect(asked.status, JSON.stringify(asked.body)).toBe(201)
+      }
+      labels((await getPreparationQueue(actor, 'BAR')).tickets)
+      const pending = (await listCancellations(actor, { status: 'PENDING', limit: 50 })).entries
+      labels(pending)
+      for (const cancellation of pending) {
+        await decideOrderLineCancellation(actor, {
+          cancellationId: cancellation.cancellationId, decision: 'APPROVED', expectedVersion: cancellation.version, idempotencyKey: randomUUID(),
+        })
+      }
+      labels(((await waiter('get', '/waiter/notifications')).body as { notifications: Parameters<typeof labels>[0] }).notifications)
+
+      const advance = async (toStatus: 'ACCEPTED' | 'PREPARING' | 'READY' | 'COLLECTED') => {
+        for (const ticket of (await getPreparationQueue(actor, 'BAR')).tickets) {
+          const result = await transitionPreparationTicket(actor, {
+            ticketId: ticket.ticketId, station: 'BAR', toStatus, expectedVersion: ticket.version, idempotencyKey: randomUUID(),
+          })
+          expect(result.ticket.socialLabel).toBe(expected.get(ticket.visitId))
+        }
+      }
+      for (const status of ['ACCEPTED', 'PREPARING', 'READY'] as const) await advance(status)
+      labels(((await waiter('get', '/preparation/ready-notifications')).body as { notifications: Parameters<typeof labels>[0] }).notifications)
+      await advance('COLLECTED')
+      labels((await getPreparationHistory(actor, 'BAR', { limit: 50 })).tickets)
+
+      for (const [visitId, socialLabel] of expected) {
+        for (const path of ['orders', 'items']) {
+          expect((await waiter('get', `/waiter/visits/${visitId}/${path}`)).body, path).toMatchObject({ socialLabel })
+        }
+        expect((await waiter('get', `/waiter/visits/${visitId}/bill`)).body).toMatchObject({ bill: { socialLabel } })
+        expect((await waiter('get', `/waiter/menu?visitId=${visitId}`)).body).toMatchObject({ visit: { socialLabel } })
+        await bill(visitId)
+      }
+      // Tên chỉ được đọc ra, không nằm lại trong nhật ký, phiếu in hay thông báo.
+      for (const table of ['operation_log', 'staff_notifications', 'preparation_ticket_events', 'preparation_print_outbox']) {
+        expect(JSON.stringify(await rows(`SELECT * FROM ${table}`)), table).not.toContain(guestName)
+      }
     })
 
     it('bill của bàn thường có label null', async () => {

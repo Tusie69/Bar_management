@@ -237,8 +237,9 @@ export async function getTableCatalog(actor: AuthenticatedActor): Promise<TableC
 
   const [zoneRows] = await databasePool.execute<ZoneCatalogRow[]>(
     `SELECT id, version, code, name, is_bookable, is_waiting_area
-     FROM zones
-     WHERE organization_id = ? AND venue_id = ? AND is_active = 1 AND code <> 'SOCIAL'
+     FROM zones AS z
+     WHERE organization_id = ? AND venue_id = ? AND is_active = 1
+       AND NOT EXISTS (SELECT 1 FROM dining_tables AS st WHERE st.venue_id = z.venue_id AND st.zone_id = z.id AND st.kind = 'SOCIAL')
      ORDER BY sort_order, id`,
     [actor.organizationId, actor.venueId],
   )

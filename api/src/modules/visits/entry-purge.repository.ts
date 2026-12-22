@@ -127,7 +127,7 @@ async function lockVisits(connection: PoolConnection, actor: AuthenticatedActor,
 
 /** Dấu vết hồ sơ khách trong nhật ký của chính lượt này. */
 interface CustomerTrace {
-  /** Mọi hồ sơ từng gắn vào lượt qua sửa booking hoặc gán khách. */
+  /** Mọi hồ sơ từng gắn vào lượt qua sửa booking, sửa nhóm Social hoặc gán khách. */
   ids: number[]
   created: Set<number>
   /** Số lần chính lượt này đổi hoặc điền tên từng hồ sơ; mỗi lần tăng một phiên bản. */
@@ -141,7 +141,7 @@ async function traceCustomers(
   const [logs] = await committedReadPool.execute<(RowDataPacket & { action: string; changes: unknown })[]>(
     `SELECT action, changes FROM operation_log WHERE organization_id = ? AND venue_id = ?
        AND ((action = 'RESERVATION_UPDATED' AND entity_type = 'reservation' AND entity_id IN (${marks([0, ...reservationIds])}))
-         OR (action = 'VISIT_CUSTOMER_ASSIGNED' AND entity_type = 'visit' AND entity_id IN (${marks([0, ...visitIds])})))`,
+         OR (action IN ('VISIT_CUSTOMER_ASSIGNED', 'SOCIAL_GROUP_UPDATED') AND entity_type = 'visit' AND entity_id IN (${marks([0, ...visitIds])})))`,
     [actor.organizationId, actor.venueId, 0, ...reservationIds, 0, ...visitIds],
   )
   const trace: CustomerTrace = { ids: [], created: new Set(), renames: new Map() }

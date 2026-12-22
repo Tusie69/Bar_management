@@ -47,7 +47,7 @@ export function enteredGuestName(value: string | null | undefined): string | nul
   return trimmed.slice(0, 120)
 }
 
-async function lockCustomer(connection: PoolConnection, actor: AuthenticatedActor, id: number): Promise<CustomerRow | null> {
+export async function lockCustomer(connection: PoolConnection, actor: AuthenticatedActor, id: number): Promise<CustomerRow | null> {
   const [rows] = await connection.execute<CustomerRow[]>(
     `SELECT id, status, merged_into_customer_id, display_name, phone_hmac, phone_ciphertext FROM customers
      WHERE organization_id = ? AND id = ? FOR UPDATE`,
@@ -67,7 +67,8 @@ async function followMerges(connection: PoolConnection, actor: AuthenticatedActo
   throw new AppError(409, 'CUSTOMER_IDENTITY_UNAVAILABLE', 'Danh tính khách theo số điện thoại không còn hoạt động.')
 }
 
-async function fillMissingName(
+/** Hồ sơ chưa có tên thì điền tên vừa nhập. Trả `true` khi đã điền (tăng một phiên bản). */
+export async function fillMissingName(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   customer: CustomerRow,

@@ -287,6 +287,7 @@ export async function updateVenueSettings(
         ]),
       ],
     )
+    const socialEnabled = await findActiveSocialTable(actor, connection) !== null
     await connection.commit()
     // TU-38: the shift is written here, so the cache is dropped the moment the transaction
     // commits rather than waiting out its TTL.
@@ -299,7 +300,7 @@ export async function updateVenueSettings(
       business_day_cutoff_local: cutoffLocal,
       auto_out_cancel_count: autoCount,
       auto_counts: autoCounts,
-      social_enabled: await findActiveSocialTable(actor) !== null,
+      social_enabled: socialEnabled,
     }
   } catch (error) {
     await connection.rollback()
