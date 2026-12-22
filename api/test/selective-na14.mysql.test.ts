@@ -70,6 +70,7 @@ mysqlDescribe('selective NA-14 integration', () => {
           bookedTables: true, bookedGuests: true, returningGuests: true, newGuests: true,
           walkInTables: true, reservedTables: true, inUseTables: true, outTables: true, cancelledTables: true,
         },
+        social_enabled: false,
       },
     })
     expect((await agent.get(`/api/v1/venues/${otherVenueId}/settings`)).status).toBe(404)

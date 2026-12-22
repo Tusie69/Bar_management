@@ -123,7 +123,7 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
     const response = await agent.get('/api/v1/settings')
     expect(response.status).toBe(200)
     expect(response.headers['cache-control']).toBe('no-store')
-    expect(response.body).toEqual({ ...defaults, autoCounts: allAuto })
+    expect(response.body).toEqual({ ...defaults, autoCounts: allAuto, socialEnabled: false })
 
     const [afterVenue] = await databasePool.execute<RowDataPacket[]>(
       'SELECT version, change_seq, updated_at FROM venues WHERE id = ?',
@@ -154,7 +154,7 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
     expect(superAdmin.status).toBe(200)
     expect(superAdmin.body).toEqual({
       quickTimes: ['19:00', '23:45', '01:00'], upcomingMinutes: 20, noShowMinutes: 50,
-      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00', autoOutCancelCount: true, autoCounts: allAuto,
+      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00', autoOutCancelCount: true, autoCounts: allAuto, socialEnabled: false,
     })
 
     await resetFixture()
@@ -196,7 +196,7 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
     expect((await agent.get('/api/v1/settings')).body).toEqual({
       quickTimes: ['20:15', '21:45', '00:15'], upcomingMinutes: 18, noShowMinutes: 42,
       // TU-38: a save that omits the shift keeps the stored pair rather than blanking it.
-      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00', autoOutCancelCount: true, autoCounts: allAuto,
+      businessDayStartLocal: '17:00:00', businessDayCutoffLocal: '05:00:00', autoOutCancelCount: true, autoCounts: allAuto, socialEnabled: false,
     })
     const [home] = await databasePool.execute<RowDataPacket[]>(
       `SELECT version, change_seq, upcoming_warning_minutes, late_warning_minutes, no_show_warning_minutes
@@ -229,7 +229,7 @@ mysqlDescribe('venue settings API and dynamic configuration', () => {
       },
     )).rejects.toMatchObject({ code: 'ER_NO_REFERENCED_ROW_2' })
     const { agent } = await login()
-    expect((await agent.get('/api/v1/settings')).body).toEqual({ ...defaults, autoCounts: allAuto })
+    expect((await agent.get('/api/v1/settings')).body).toEqual({ ...defaults, autoCounts: allAuto, socialEnabled: false })
     const [audits] = await databasePool.execute<RowDataPacket[]>(
       "SELECT * FROM operation_log WHERE action = 'VENUE_SETTINGS_UPDATED'",
     )
