@@ -11,6 +11,10 @@ import { assertBusinessDateNotPast, assertCheckInBusinessDate } from '../booking
 import { getVenueShift } from '../venues/venue-shift.js'
 import { protectPhoneNumber, type PhoneKeyRing } from '../bookings/phone-security.js'
 import { resolveCustomerIdentity } from '../visits/customer-identity.js'
+import {
+  guestMixAssignments, guestMixColumns, guestMixFromRow, guestMixSelect, guestMixValues,
+  type GuestMix, type GuestMixRow,
+} from '../visits/guest-mix.js'
 import { createTableGroup, dissolveUnusedGroups, lockAndValidateAssignableTables } from '../tables/table-group.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 
@@ -44,6 +48,8 @@ export interface WaitlistEntryView {
   guestName: string
   phoneLast3: string | null
   partySize: number
+  /** Số khách theo tệp, cùng nguồn với `partySize`; `null` là chưa phân loại. */
+  guestMix: GuestMix | null
   businessDate: string
   queuedAt: string
   status: WaitlistStatus
@@ -55,7 +61,7 @@ export interface WaitlistEntryView {
   version: number
 }
 
-interface WaitlistRow extends RowDataPacket {
+interface WaitlistRow extends RowDataPacket, GuestMixRow {
   id: number
   kind: 'ADVANCE_RESERVATION' | 'WALK_IN'
   guest_name: string
@@ -72,7 +78,7 @@ interface WaitlistRow extends RowDataPacket {
   version: number
 }
 
-interface LockedWaitlistRow extends RowDataPacket {
+interface LockedWaitlistRow extends RowDataPacket, GuestMixRow {
   id: number
   kind: 'ADVANCE_RESERVATION' | 'WALK_IN'
   reservation_id: number | null
@@ -101,6 +107,7 @@ function toView(row: WaitlistRow): WaitlistEntryView {
     guestName: row.guest_name,
     phoneLast3: row.phone_last3,
     partySize: Number(row.resolved_party_size),
+    guestMix: guestMixFromRow(row),
     businessDate: dateOnly(row.business_date),
     queuedAt: isoDateTime(row.queued_at),
     status: row.status,
@@ -117,6 +124,7 @@ const waitlistSelect = `SELECT w.id, w.kind,
   COALESCE(r.contact_name, w.contact_name, c.display_name, 'Khách chờ') AS guest_name,
   COALESCE(c.phone_last3, r.phone_last3) AS phone_last3,
   COALESCE(r.party_size, w.party_size) AS resolved_party_size,
+  ${guestMixSelect((column) => `IF(r.id IS NULL, w.${column}, r.${column})`)},
   w.business_date, w.queued_at, w.status, w.contact_channel,
   w.reservation_id, r.expected_at AS reservation_expected_at, w.visit_id, w.note, w.version
 FROM waitlist_entries AS w
@@ -138,7 +146,7 @@ export type CreateWaitlistInput = {
   businessDate: string
   contactChannel: ContactChannel
   note?: string
-} & ({ kind?: 'WALK_IN'; guestName: string; partySize: number; phoneNumber?: string }
+} & ({ kind?: 'WALK_IN'; guestName: string; partySize: number; guestMix?: GuestMix | null; phoneNumber?: string }
   | { kind: 'ADVANCE_RESERVATION'; reservationId: number })
 
 function phoneKeyRing(): PhoneKeyRing {
@@ -217,13 +225,15 @@ export async function createWaitlistEntry(
     }
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO waitlist_entries
-        (organization_id, venue_id, kind, reservation_id, customer_id, contact_name, party_size, preference_mode,
+        (organization_id, venue_id, kind, reservation_id, customer_id, contact_name, party_size, ${guestMixColumns}, preference_mode,
          contact_channel, business_date, queued_at, note, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'ANY', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ANY', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
       [actor.organizationId, actor.venueId, input.kind ?? 'WALK_IN',
         input.kind === 'ADVANCE_RESERVATION' ? input.reservationId : null, customerId,
         input.kind === 'ADVANCE_RESERVATION' ? null : input.guestName,
-        input.kind === 'ADVANCE_RESERVATION' ? null : input.partySize, input.contactChannel, input.businessDate, input.note ?? null, actor.userId],
+        input.kind === 'ADVANCE_RESERVATION' ? null : input.partySize,
+        ...guestMixValues(input.kind === 'ADVANCE_RESERVATION' ? null : input.guestMix),
+        input.contactChannel, input.businessDate, input.note ?? null, actor.userId],
     )
     const changeSequence = await nextVenueChangeSequence(connection, actor)
     await connection.execute(
@@ -284,7 +294,7 @@ async function lockOpenEntry(
   expectedVersion: number,
 ): Promise<LockedWaitlistRow> {
   const [rows] = await connection.execute<LockedWaitlistRow[]>(
-    `SELECT id, kind, reservation_id, contact_name, party_size, business_date, status, version
+    `SELECT id, kind, reservation_id, contact_name, party_size, ${guestMixColumns}, business_date, status, version
      FROM waitlist_entries WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
     [actor.organizationId, actor.venueId, entryId],
   )
@@ -459,7 +469,7 @@ export async function seatWaitlistEntry(
       : [[]]
     const linkedReservation = reservations[0]
     const [entryRows] = await connection.execute<LockedWaitlistRow[]>(
-      `SELECT id, kind, reservation_id, customer_id, contact_name, party_size, note, business_date, status, version
+      `SELECT id, kind, reservation_id, customer_id, contact_name, party_size, ${guestMixColumns}, note, business_date, status, version
        FROM waitlist_entries WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
       [actor.organizationId, actor.venueId, input.entryId],
     )
@@ -514,11 +524,11 @@ export async function seatWaitlistEntry(
       const group = tableIds.length > 1 ? await createTableGroup(connection, actor, { businessDate }) : null
       const [visit] = await connection.execute<ResultSetHeader>(
         `INSERT INTO visits
-          (organization_id, venue_id, origin, customer_id, contact_name, guest_count,
+          (organization_id, venue_id, origin, customer_id, contact_name, guest_count, ${guestMixColumns},
            started_at, business_date, note, created_by_user_id)
-         VALUES (?, ?, 'WAITLIST', ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, 'WAITLIST', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [actor.organizationId, actor.venueId, entry.customer_id, entry.contact_name,
-          entry.party_size, startedAt, businessDate, entry.note, actor.userId],
+          entry.party_size, ...guestMixValues(guestMixFromRow(entry)), startedAt, businessDate, entry.note, actor.userId],
       )
       for (const tableId of tableIds) {
         await connection.execute(
@@ -566,12 +576,12 @@ export async function seatWaitlistEntry(
       const [createdReservation] = await connection.execute<ResultSetHeader>(
         `INSERT INTO reservations
           (organization_id, venue_id, customer_id, contact_name, contact_name_search, source_id,
-           party_size, expected_at, business_date, customer_classification, status, note, created_by_user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, 'UNCLASSIFIED', 'BOOKED', ?, ?)`,
+           party_size, ${guestMixColumns}, expected_at, business_date, customer_classification, status, note, created_by_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, 'UNCLASSIFIED', 'BOOKED', ?, ?)`,
         [actor.organizationId, actor.venueId, entry.customer_id,
           entry.contact_name,
           entry.contact_name ? normalizeSearchText(entry.contact_name) : null,
-          source.id, entry.party_size, businessDate, entry.note, actor.userId],
+          source.id, entry.party_size, ...guestMixValues(guestMixFromRow(entry)), businessDate, entry.note, actor.userId],
       )
       reservationId = createdReservation.insertId
     } else {
@@ -604,11 +614,11 @@ export async function seatWaitlistEntry(
     const [entryUpdate] = await connection.execute<ResultSetHeader>(
       `UPDATE waitlist_entries
        SET kind = 'ADVANCE_RESERVATION', reservation_id = ?, customer_id = NULL,
-           contact_name = NULL, party_size = NULL, status = 'HOLD_ACTIVE',
+           contact_name = NULL, party_size = NULL, ${guestMixAssignments}, status = 'HOLD_ACTIVE',
            claimed_by_user_id = NULL, claimed_at = NULL, claim_expires_at = NULL,
            updated_at = UTC_TIMESTAMP(3), version = version + 1
        WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ?`,
-      [reservationId, actor.organizationId, actor.venueId, input.entryId, input.expectedVersion],
+      [reservationId, ...guestMixValues(null), actor.organizationId, actor.venueId, input.entryId, input.expectedVersion],
     )
     if (entryUpdate.affectedRows !== 1) throw new AppError(409, 'VERSION_CONFLICT', 'Khách chờ vừa được thay đổi. Vui lòng tải lại.')
 

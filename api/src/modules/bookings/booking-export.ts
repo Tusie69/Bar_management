@@ -25,6 +25,7 @@ import { revealPhoneNumber, type PhoneKeyRing } from './phone-security.js'
 import type { BookingClassification, BookingStatus } from './booking.repository.js'
 import {
   getReceptionGuestCount,
+  getShiftGuestMix,
   getShiftTotals,
   type GuestCountValues,
 } from '../reception/guest-count.repository.js'
@@ -34,9 +35,13 @@ import { applicationNow } from '../../time/application-clock.js'
 import { businessDateAt } from './business-date.js'
 import { isSessionNo, type SessionNo } from '../tables/table-occupancy.js'
 import { referrersFromRaw, referrersRawSql } from '../referrers/referrer-model.js'
+import {
+  guestMixFromRow, guestMixSelect, guestMixText, guestMixTotal,
+  type GuestMix, type GuestMixRow, type GuestMixTotals,
+} from '../visits/guest-mix.js'
 
 
-interface ExportRow extends RowDataPacket {
+interface ExportRow extends RowDataPacket, GuestMixRow {
   id: number
   referrers_raw: string | null
   guest_name: string
@@ -74,7 +79,7 @@ interface ClaimGroupRow extends RowDataPacket {
   group_id: number
 }
 
-interface WalkInRow extends RowDataPacket {
+interface WalkInRow extends RowDataPacket, GuestMixRow {
   id: number
   guest_name: string
   guest_count: number
@@ -138,6 +143,8 @@ export interface DailyBookingTextItem {
   id: number
   guestName: string
   partySize: number
+  /** 22/12/2026: số khách theo tệp, in ngay sau số khách. Tuỳ chọn để input cũ (test, mock) vẫn hợp lệ. */
+  guestMix?: GuestMix | null
   expectedAt: Date
   checkedInAt: Date | null
   status: BookingStatus
@@ -169,6 +176,8 @@ export interface DailyWalkInItem {
   id: number
   guestName: string
   partySize: number
+  /** 22/12/2026: số khách theo tệp, in ngay sau số khách. Tuỳ chọn để input cũ (test, mock) vẫn hợp lệ. */
+  guestMix?: GuestMix | null
   startedAt: Date
   tableCodes: string[]
 }
@@ -193,6 +202,8 @@ export interface DailyBookingTextInput {
    * khách đặt, Bàn hủy / Bàn out = 0.
    */
   shiftTotals?: ExportShiftTotals
+  /** 22/12/2026: khách theo tệp của cả ca, cùng tập khách tự đếm với Tổng khách — xem `getShiftGuestMix`. */
+  guestMix?: GuestMixTotals
   /**
    * Kế hoạch 3 cơ sở, Task 7: thứ tự khu từ `venue_settings.export_zone_order`. Dòng
    * "-BC (Bàn Chờ +n):" nằm ở khu đầu tiên. Không có (cơ sở 1) thì giữ nguyên mẫu 21Gam: khu
@@ -475,15 +486,30 @@ function sourceLabel(item: DailyBookingTextItem): string {
   return `${base}: ${shown.join(', ')}`
 }
 
+/** "4p (2 Việt, 2 Nga)"; chưa phân loại hoặc toàn khách Việt thì chỉ "4p". */
+function partyText(item: { partySize: number; guestMix?: GuestMix | null }): string {
+  const mix = guestMixText(item.guestMix ?? null)
+  return `${item.partySize}p${mix ? ` (${mix})` : ''}`
+}
+
+/** Dòng khách theo tệp của phần thống kê; `null` khi cả ca chưa có lượt nào được phân loại. */
+function guestMixStatistic(totals: GuestMixTotals | undefined): string | null {
+  if (!totals || guestMixTotal(totals) === 0) return null
+  const groups = [`Nga ${totals.russian}`, `Âu ${totals.european}`, `Á ${totals.asian}`]
+  if (totals.foreignUnknown > 0) groups.push(`Chưa rõ ${totals.foreignUnknown}`)
+  const unclassified = totals.unclassified > 0 ? ` | Chưa phân loại: ${totals.unclassified}` : ''
+  return `Khách Việt: ${totals.local} | Nước ngoài: ${guestMixTotal(totals) - totals.local} (${groups.join(', ')})${unclassified}`
+}
+
 function bookingDetails(item: DailyBookingTextItem): string {
   const honorific = item.honorific === 'MR' ? 'Mr ' : item.honorific === 'MS' ? 'Ms ' : ''
   const phone = item.phoneNumber ? ` ${item.phoneNumber}` : ''
-  return `${honorific}${safeText(item.guestName)} ${item.partySize}p ${venueTime(item.expectedAt)}${phone} (${sourceLabel(item)})${icons(item)}`
+  return `${honorific}${safeText(item.guestName)} ${partyText(item)} ${venueTime(item.expectedAt)}${phone} (${sourceLabel(item)})${icons(item)}`
 }
 
 /** Walk-in: `(walk-in)` thay nguồn booking, và `✅` vì khách đang ngồi ở bàn. */
 function walkInDetails(item: DailyWalkInItem): string {
-  return `${safeText(item.guestName)} ${item.partySize}p ${venueTime(item.startedAt)} (walk-in) ✅`
+  return `${safeText(item.guestName)} ${partyText(item)} ${venueTime(item.startedAt)} (walk-in) ✅`
 }
 
 function occupantsOf(input: DailyBookingTextInput): Occupant[] {
@@ -604,6 +630,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     cancelledTables: 0,
     outTables: 0,
   }
+  const guestMixLine = guestMixStatistic(input.guestMix)
   const statistics = [
     `Khách vào trước ${input.guestCountSplit ?? '21:30'}: ${count.arrivedBefore}`,
     `Khách vào sau ${input.guestCountSplit ?? '21:30'}: ${count.arrivedAfter}`,
@@ -614,6 +641,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     `Bàn khách từng đặt bàn O: ${count.returningGuests}`,
     `Bàn khách chưa từng đặt bàn N: ${count.newGuests}`,
     `Tổng khách đã đến: ${count.arrivedTotal}`,
+    ...(guestMixLine ? [guestMixLine] : []),
   ].join('\n')
   const legend = ['⭐️Sếp đặt', '💎Khách cổ đông', 'O Khách từng đặt bàn', 'N Khách chưa từng đặt', '📌Chỉ định', '🎂Sinh nhật', '📝Khách sự kiện', '✅bàn đã tới'].join('\n')
   sections.push(`_____\nBàn Out: ${totals.outTables}\n\nBàn Huỷ: ${totals.cancelledTables}`, title, statistics, legend)
@@ -709,7 +737,8 @@ function normalizeLayout(rows: LayoutRow[], claimRows: ClaimGroupRow[] = []): Ex
 async function loadBookingRows(connection: PoolConnection, actor: AuthenticatedActor, businessDate: string) {
   const [rows] = await connection.execute<ExportRow[]>(
     `SELECT r.id, COALESCE(r.contact_name, c.display_name, 'Khách') AS guest_name,
-       r.party_size, r.expected_at, r.checked_in_at, r.status, r.customer_classification, r.is_birthday,
+       r.party_size, ${guestMixSelect((column) => `r.${column}`)},
+       r.expected_at, r.checked_in_at, r.status, r.customer_classification, r.is_birthday,
        r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific, bs.code AS source_code,
        r.session_no, ${referrersRawSql('r')} AS referrers_raw,
        COALESCE(r.phone_ciphertext, c.phone_ciphertext) AS phone_ciphertext,
@@ -742,7 +771,7 @@ async function loadBookingRows(connection: PoolConnection, actor: AuthenticatedA
 async function loadWalkInRows(connection: PoolConnection, actor: AuthenticatedActor, businessDate: string) {
   const [rows] = await connection.execute<WalkInRow[]>(
     `SELECT v.id, COALESCE(v.contact_name, c.display_name, 'Khách') AS guest_name,
-       v.guest_count, v.started_at, dt.code AS table_code
+       v.guest_count, ${guestMixSelect((column) => `v.${column}`)}, v.started_at, dt.code AS table_code
      FROM visits AS v
      LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
      LEFT JOIN table_allocations AS a ON a.organization_id = v.organization_id AND a.venue_id = v.venue_id
@@ -781,6 +810,7 @@ function normalizeBookings(rows: ExportRow[], keys: PhoneKeyRing | null): DailyB
     if (!item) {
       item = {
         id: Number(row.id), guestName: row.guest_name, partySize: Number(row.party_size),
+        guestMix: guestMixFromRow(row),
         expectedAt: row.expected_at, checkedInAt: row.checked_in_at, status: row.status,
         sourceCode: row.source_code, socialPlatform: row.social_platform,
         honorific: row.honorific === 'MR' || row.honorific === 'MS' ? row.honorific : null, tableCodes: [],
@@ -818,6 +848,7 @@ function normalizeWalkIns(rows: WalkInRow[]): DailyWalkInItem[] {
         id: Number(row.id),
         guestName: row.guest_name,
         partySize: Number(row.guest_count),
+        guestMix: guestMixFromRow(row),
         startedAt: row.started_at,
         tableCodes: [],
       }
@@ -909,6 +940,7 @@ export async function getDailyBookingTextInput(
     const guestCount = await getReceptionGuestCount(actor, businessDate, connection)
     // Yêu cầu 17/12/2026: Tổng bàn/Tổng khách toàn ca, Bàn hủy, Bàn out — cùng ảnh chụp dữ liệu.
     const shiftTotals = await getShiftTotals(actor, businessDate, connection)
+    const guestMix = await getShiftGuestMix(actor, businessDate, connection)
     const zoneSettings = await loadZoneSettings(connection, actor)
     const bookings = normalizeBookings(rows, keys)
     // REC-BUG-008 (15/12/2026): chỉ ghi dấu vết cho SĐT thật sự in ra text — `formatDailyBookingText` chỉ in
@@ -951,6 +983,7 @@ export async function getDailyBookingTextInput(
       waitlistCount: Number(waitlistRows[0]?.waiting_count ?? 0),
       guestCount: exportGuestCount(guestCount),
       liveCounts: guestCount.live,
+      guestMix,
       // Yêu cầu 21/12/2026: ô nào tắt tự đếm thì text in số Lễ tân điền ở cửa sổ Đếm khách; Tổng bàn/Tổng khách
       // cộng lại từ các ô đó. Số khách Walk-in không có ô riêng nên luôn tự đếm.
       shiftTotals: {

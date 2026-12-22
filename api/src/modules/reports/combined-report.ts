@@ -1,5 +1,6 @@
 import type { BusinessReport, ReportDayPoint, ReportSourceRow, ReportTotals } from './report.repository.js'
 import { AppError } from '../../errors/app-error.js'
+import { guestMixTotalsFromRow, type GuestMixTotals } from '../visits/guest-mix.js'
 
 function sum(a: number, b: number): number {
   const total = a + b
@@ -7,11 +8,20 @@ function sum(a: number, b: number): number {
   return total
 }
 
+function sumGuestMix(a: GuestMixTotals, b: GuestMixTotals): GuestMixTotals {
+  return {
+    local: sum(a.local, b.local), russian: sum(a.russian, b.russian), european: sum(a.european, b.european),
+    asian: sum(a.asian, b.asian), foreignUnknown: sum(a.foreignUnknown, b.foreignUnknown),
+    unclassified: sum(a.unclassified, b.unclassified),
+  }
+}
+
 export function combineReports(reports: { venueId: number; report: BusinessReport }[]) {
   const first = reports[0]
   if (!first) throw new Error('Thiếu báo cáo')
   const totals: ReportTotals = {
     revenueVnd: 0, subtotalVnd: 0, vatVnd: 0, paidBills: 0, visits: 0, guests: 0,
+    guestMix: guestMixTotalsFromRow(undefined),
     tableTurns: 0, outstandingVnd: 0, outstandingBills: 0, averageBillVnd: null, revenuePerGuestVnd: null,
   }
   const days = new Map<string, ReportDayPoint>()
@@ -21,11 +31,15 @@ export function combineReports(reports: { venueId: number; report: BusinessRepor
       'tableTurns', 'outstandingVnd', 'outstandingBills'] as const) {
       totals[key] = sum(totals[key], report.totals[key])
     }
+    totals.guestMix = sumGuestMix(totals.guestMix, report.totals.guestMix)
     for (const point of report.byDate) {
       const day = days.get(point.businessDate)
       if (!day) days.set(point.businessDate, { ...point })
-      else for (const key of ['revenueVnd', 'paidBills', 'visits', 'guests'] as const) {
-        day[key] = sum(day[key], point[key])
+      else {
+        for (const key of ['revenueVnd', 'paidBills', 'visits', 'guests'] as const) {
+          day[key] = sum(day[key], point[key])
+        }
+        day.guestMix = sumGuestMix(day.guestMix, point.guestMix)
       }
     }
     for (const row of report.bySource) {

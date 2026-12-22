@@ -3,6 +3,10 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import {
+  guestMixColumns, guestMixSelect, guestMixSumSelect, guestMixTotalsFromRow,
+  type GuestMixTotals, type GuestMixTotalsRow,
+} from '../visits/guest-mix.js'
 import { AUTO_COUNT_KEYS, getAutoCounts, type AutoCountKey, type AutoCounts } from '../venues/auto-counts.js'
 
 /**
@@ -504,4 +508,33 @@ export async function getShiftTotals(
     outTables: Number(row?.out_tables ?? 0),
     walkInGuests: Number(row?.walk_in_guests ?? 0),
   }
+}
+
+/**
+ * Yêu cầu 22/12/2026: khách theo tệp của cả ca, cùng tập khách với `guests` của `getShiftTotals`: booking Đã đặt /
+ * Đã tới theo `party_size`, cộng mọi lượt Walk-in của ngày trừ lượt nhập sai theo `guest_count`.
+ */
+export async function getShiftGuestMix(
+  actor: Pick<AuthenticatedActor, 'organizationId' | 'venueId'>,
+  businessDate: string,
+  executor: QueryExecutor = databasePool,
+): Promise<GuestMixTotals> {
+  const scope = [actor.organizationId, actor.venueId, businessDate]
+  const [rows] = await executor.execute<(RowDataPacket & GuestMixTotalsRow)[]>(
+    `SELECT ${guestMixSumSelect('g', 'guests')}
+     FROM (
+       SELECT party_size AS guests, ${guestMixColumns}
+         FROM reservations
+         WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND status IN ('BOOKED', 'CHECKED_IN')
+       UNION ALL
+       SELECT v.guest_count, ${guestMixSelect((column) => `v.${column}`)}
+         FROM visits AS v
+         WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ?
+           AND (v.end_reason IS NULL OR v.end_reason <> 'ENTRY_ERROR')
+           AND NOT EXISTS (SELECT 1 FROM reservations AS r
+             WHERE r.organization_id = v.organization_id AND r.venue_id = v.venue_id AND r.visit_id = v.id)
+     ) AS g`,
+    [...scope, ...scope],
+  )
+  return guestMixTotalsFromRow(rows[0])
 }

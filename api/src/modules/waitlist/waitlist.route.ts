@@ -9,6 +9,7 @@ import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { resolveRequestBusinessDate, validateCalendarDate } from '../bookings/business-date.js'
 import { mountContactCallRoutes } from '../contacts/contact-call.route.js'
+import { parseGuestMix } from '../visits/guest-mix.js'
 import {
   createWaitlistEntry,
   cancelWaitlistEntry,
@@ -37,10 +38,10 @@ function positiveInteger(value: unknown, code: string, message: string): number 
   return parsed
 }
 
-function partySize(value: unknown): number {
-  const parsed = positiveInteger(value, 'INVALID_PARTY_SIZE', 'Số khách không hợp lệ.')
-  if (parsed > 500) throw new AppError(400, 'INVALID_PARTY_SIZE', 'Số khách phải từ 1 đến 500.')
-  return parsed
+function guestCounts(body: Record<string, unknown>) {
+  const partySize = positiveInteger(body.partySize, 'INVALID_PARTY_SIZE', 'Số khách không hợp lệ.')
+  if (partySize > 500) throw new AppError(400, 'INVALID_PARTY_SIZE', 'Số khách phải từ 1 đến 500.')
+  return { partySize, guestMix: parseGuestMix(body.guestMix, partySize) }
 }
 
 waitlistRouter.get('/', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
@@ -56,7 +57,8 @@ waitlistRouter.post('/', requireAuthentication, requireCsrfProtection, requirePe
     throw new AppError(400, 'INVALID_WAITLIST_KIND', 'Unsupported waitlist kind.')
   }
   if (kind === 'ADVANCE_RESERVATION') {
-    if (body.guestName !== undefined || body.partySize !== undefined || body.phoneNumber !== undefined) {
+    if (body.guestName !== undefined || body.partySize !== undefined || body.guestMix !== undefined
+      || body.phoneNumber !== undefined) {
       throw new AppError(400, 'INVALID_WAITLIST_SHAPE', 'Advance guest details come from the reservation.')
     }
   } else if (typeof body.guestName !== 'string' || !body.guestName.trim() || body.guestName.trim().length > 120) {
@@ -79,7 +81,7 @@ waitlistRouter.post('/', requireAuthentication, requireCsrfProtection, requirePe
   response.status(201).json({ entry: await createWaitlistEntry(requireAuthenticatedActor(request), {
     ...(kind === 'ADVANCE_RESERVATION'
       ? { kind, reservationId: positiveInteger(body.reservationId, 'INVALID_RESERVATION_ID', 'Mã booking không hợp lệ.') }
-      : { kind, guestName: (body.guestName as string).trim(), partySize: partySize(body.partySize),
+      : { kind, guestName: (body.guestName as string).trim(), ...guestCounts(body),
           ...(typeof body.phoneNumber === 'string' && body.phoneNumber.trim() ? { phoneNumber: body.phoneNumber.trim() } : {}) }),
     businessDate: validateCalendarDate(body.businessDate),
     contactChannel: body.contactChannel as ContactChannel,

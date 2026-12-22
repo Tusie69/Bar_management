@@ -20,6 +20,9 @@ import type { RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import {
+  guestMixSumSelect, guestMixTotalsFromRow, type GuestMixTotals, type GuestMixTotalsRow,
+} from '../visits/guest-mix.js'
 
 /** Ngày kinh doanh "YYYY-MM-DD". */
 export type BusinessDate = string
@@ -70,6 +73,8 @@ export interface ReportTotals {
   averageBillVnd: number | null
   visits: number
   guests: number
+  /** Khách theo tệp; sáu số cộng lại bằng `guests`. */
+  guestMix: GuestMixTotals
   /** Số cặp (lượt ghé, bàn) khác nhau — một đoàn đổi bàn tính hai lượt bàn. */
   tableTurns: number
   /** Doanh thu / tổng khách. `null` khi chưa có khách nào. */
@@ -85,6 +90,7 @@ export interface ReportDayPoint {
   paidBills: number
   visits: number
   guests: number
+  guestMix: GuestMixTotals
 }
 
 export interface ReportSourceRow {
@@ -117,7 +123,7 @@ interface OutstandingRow extends RowDataPacket {
   total: string | number | null
 }
 
-interface VisitTotalsRow extends RowDataPacket {
+interface VisitTotalsRow extends RowDataPacket, GuestMixTotalsRow {
   visits: number | string
   guests: string | number | null
 }
@@ -132,7 +138,7 @@ interface BillDayRow extends RowDataPacket {
   paid_bills: number | string
 }
 
-interface VisitDayRow extends RowDataPacket {
+interface VisitDayRow extends RowDataPacket, GuestMixTotalsRow {
   business_date: Date | string
   visits: number | string
   guests: string | number | null
@@ -181,7 +187,8 @@ export async function businessReport(actor: AuthenticatedActor, range: ReportRan
   )
 
   const [visitRows] = await databasePool.execute<VisitTotalsRow[]>(
-    `SELECT COUNT(*) AS visits, SUM(v.guest_count) AS guests
+    `SELECT COUNT(*) AS visits, SUM(v.guest_count) AS guests,
+       ${guestMixSumSelect('v', 'guest_count')}
      FROM visits AS v
      WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date BETWEEN ? AND ?
        AND ${countableVisit}`,
@@ -207,7 +214,8 @@ export async function businessReport(actor: AuthenticatedActor, range: ReportRan
   )
 
   const [visitDays] = await databasePool.execute<VisitDayRow[]>(
-    `SELECT v.business_date, COUNT(*) AS visits, SUM(v.guest_count) AS guests
+    `SELECT v.business_date, COUNT(*) AS visits, SUM(v.guest_count) AS guests,
+       ${guestMixSumSelect('v', 'guest_count')}
      FROM visits AS v
      WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date BETWEEN ? AND ?
        AND ${countableVisit}
@@ -250,6 +258,7 @@ export async function businessReport(actor: AuthenticatedActor, range: ReportRan
       averageBillVnd: paidBills > 0 ? Math.round(revenueVnd / paidBills) : null,
       visits: visitCount,
       guests,
+      guestMix: guestMixTotalsFromRow(visits),
       tableTurns: readCount(turnRows[0]?.turns),
       revenuePerGuestVnd: guests > 0 ? Math.round(revenueVnd / guests) : null,
       outstandingVnd: readMoney(outstanding?.total, 'outstanding'),
@@ -266,6 +275,7 @@ export async function businessReport(actor: AuthenticatedActor, range: ReportRan
         paidBills: readCount(bill?.paid_bills),
         visits: readCount(visit?.visits),
         guests: readCount(visit?.guests),
+        guestMix: guestMixTotalsFromRow(visit),
       }
     }),
     bySource: sourceRows.map((row) => {

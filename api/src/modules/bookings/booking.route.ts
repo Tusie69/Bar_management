@@ -43,6 +43,7 @@ import { resolveBookingMetadata, type GuestType } from './booking-metadata.js'
 import { parseHonorific, parseIconKeys, parseSocialPlatform } from './booking-flags.js'
 import { searchReception } from './reception-search.repository.js'
 import { parseReferrerIds } from '../referrers/referrer-model.js'
+import { parseGuestMix } from '../visits/guest-mix.js'
 
 export const bookingRouter: Router = Router()
 function assertPhoneDisclosurePolicy(
@@ -143,9 +144,12 @@ function bookingBody(value: unknown, mode: 'create' | 'update') {
   if (mode === 'create' && !guestName && !phoneNumber) {
     throw new AppError(400, 'BOOKING_CONTACT_REQUIRED', 'Cần ít nhất tên khách hoặc số điện thoại.')
   }
+  const partySize = positiveInteger(body.partySize, 'INVALID_PARTY_SIZE', 'Số khách không hợp lệ.')
   return {
     ...(guestName ? { guestName } : {}),
-    partySize: positiveInteger(body.partySize, 'INVALID_PARTY_SIZE', 'Số khách không hợp lệ.'),
+    partySize,
+    // Vắng mặt khác với null: khi sửa, client cũ không gửi trường này thì tệp đang lưu được giữ lại.
+    ...(body.guestMix === undefined ? {} : { guestMix: parseGuestMix(body.guestMix, partySize) }),
     expectedAt: requiredText(body.expectedAt, 40, 'INVALID_EXPECTED_AT', 'Giờ khách đến không hợp lệ.'),
     businessDate: businessDate(body.businessDate),
     sourceCode: requiredText(body.sourceCode, 30, 'INVALID_SOURCE', 'Nguồn đặt bàn không hợp lệ.'),
@@ -376,8 +380,10 @@ bookingRouter.post('/walk-ins', requireAuthentication, requireCsrfProtection, re
   const walkInActor = requireAuthenticatedActor(request)
   // TU-38: ngày nghiệp vụ của walk-in theo mốc cắt ca của địa điểm.
   const walkInShift = await getVenueShift(walkInActor)
+  const partySize = positiveInteger(body.partySize, 'INVALID_PARTY_SIZE', 'Số khách không hợp lệ.')
   const result = await createWalkIn(walkInActor, {
-    partySize: positiveInteger(body.partySize, 'INVALID_PARTY_SIZE', 'Số khách không hợp lệ.'),
+    partySize,
+    guestMix: parseGuestMix(body.guestMix, partySize),
     businessDate: assertCurrentBusinessDate(body.businessDate, applicationNow(), walkInShift),
     tableIds: body.tableIds.map((id) => positiveInteger(id, 'INVALID_TABLE_ID', 'Mã bàn không hợp lệ.')),
     ...(guestName ? { guestName } : {}),

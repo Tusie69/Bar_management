@@ -14,6 +14,7 @@ import {
   type BookingIconKey,
   type Honorific,
 } from '../bookings/booking-flags.js'
+import { guestMixFromRow, guestMixSelect, type GuestMix, type GuestMixRow } from '../visits/guest-mix.js'
 import { completedTurnCounts } from '../visits/table-turn.repository.js'
 import { toSessionNo, type SessionNo } from './table-occupancy.js'
 import { layoutGroupOnDate } from './layout-day.js'
@@ -43,6 +44,8 @@ export interface FloorSessionProjection {
   arrivalPhase: ArrivalPhase
   guestName: string
   partySize: number
+  /** Số khách theo tệp; `null` là chưa phân loại. */
+  guestMix: GuestMix | null
   /** Giờ khách báo sẽ đến (booking) hoặc giờ vào bàn (đang sử dụng). */
   arrivalTime: string
   reservationId: number | null
@@ -80,6 +83,8 @@ export interface FloorClaimProjection {
   guestName: string
   phoneLast3: string | null
   partySize: number
+  /** Số khách theo tệp, cùng nguồn với `partySize`; `null` là chưa phân loại. */
+  guestMix: GuestMix | null
   turnNo: null
   flags: FloorCustomerFlag[]
   /** 0016's honorific, so the floor can show "Mr Nam" instead of a bare name. */
@@ -211,7 +216,7 @@ interface LayoutMemberRow extends RowDataPacket {
   day_source_group_id: number | null
 }
 
-interface ProjectionRow extends RowDataPacket {
+interface ProjectionRow extends RowDataPacket, GuestMixRow {
   table_id: number
   table_code: string
   table_display_name: string
@@ -407,6 +412,7 @@ function buildClaim(
       guestName: row.visit_contact_name ?? row.visit_customer_name ?? 'Khách',
       phoneLast3: row.visit_phone_last3 ?? row.visit_reservation_phone_last3,
       partySize: Number(row.visit_guest_count),
+      guestMix: guestMixFromRow(row),
       turnNo: null,
       flags: customerFlags(row.visit_reservation_classification, row.visit_reservation_is_birthday),
       honorific: honorificFrom(row.visit_reservation_honorific),
@@ -452,6 +458,7 @@ function buildClaim(
         : row.reservation_contact_name ?? 'Khách chờ',
       phoneLast3: directOffer ? row.offer_reservation_phone_last3 ?? row.offer_phone_last3 : row.reservation_phone_last3,
       partySize: Number(directOffer ? row.offer_reservation_party_size ?? row.offer_party_size : row.reservation_party_size),
+      guestMix: guestMixFromRow(row),
       turnNo: null,
       flags: customerFlags(
         directOffer ? row.offer_reservation_classification : row.reservation_classification,
@@ -496,6 +503,7 @@ function buildClaim(
     guestName: row.reservation_contact_name ?? 'Khách đặt',
     phoneLast3: row.reservation_phone_last3,
     partySize: Number(row.reservation_party_size),
+    guestMix: guestMixFromRow(row),
     turnNo: null,
     flags: customerFlags(row.reservation_classification, row.reservation_is_birthday),
     honorific: honorificFrom(row.reservation_honorific),
@@ -519,6 +527,10 @@ function buildClaim(
     referrers: [],
   }
 }
+
+/** Tệp khách của đúng dòng cho ra `partySize` trong `buildClaim`: lượt khách, booking của mục chờ, mục chờ, booking. */
+const claimGuestMixSelect = guestMixSelect((column) => `CASE WHEN v.id IS NOT NULL THEN v.${column}
+         WHEN orr.id IS NOT NULL THEN orr.${column} WHEN ow.id IS NOT NULL THEN ow.${column} ELSE r.${column} END`)
 
 async function readProjection(
   connection: PoolConnection,
@@ -577,6 +589,7 @@ async function readProjection(
        orr.is_designated AS offer_reservation_is_designated,
        v.id AS active_visit_id, v.version AS visit_version, v.contact_name AS visit_contact_name,
        vc.display_name AS visit_customer_name, vc.phone_last3 AS visit_phone_last3,
+       ${claimGuestMixSelect},
        v.guest_count AS visit_guest_count, v.started_at AS visit_started_at,
        v.business_date AS visit_business_date, v.origin AS visit_origin,
        (v.paid_marked_at IS NOT NULL) AS visit_paid,
@@ -775,6 +788,7 @@ async function readProjection(
         arrivalPhase: derived.arrivalPhase,
         guestName: claim.guestName,
         partySize: claim.partySize,
+        guestMix: claim.guestMix,
         arrivalTime: claim.startsAt,
         reservationId: claim.reservationId,
         visitId: claim.visitId,

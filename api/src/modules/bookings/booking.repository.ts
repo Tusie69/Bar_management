@@ -56,6 +56,16 @@ import {
   lockAndValidateSameKindTables,
   lockAndValidateMergeTables,
 } from '../tables/table-group.repository.js'
+import {
+  guestMixAssignments,
+  guestMixColumns,
+  guestMixFromRow,
+  guestMixSelect,
+  guestMixValues,
+  sameGuestMix,
+  type GuestMix,
+  type GuestMixRow,
+} from '../visits/guest-mix.js'
 
 export type BookingStatus = 'BOOKED' | 'CHECKED_IN' | 'CANCELLED' | 'NO_SHOW'
 export type { BookingClassification } from './booking-metadata.js'
@@ -66,6 +76,8 @@ export interface BookingView {
   hasGuestName: boolean
   phoneLast3: string | null
   partySize: number
+  /** 22/12/2026 (migration 0073): số khách theo tệp; `null` là chưa phân loại. */
+  guestMix: GuestMix | null
   expectedAt: string
   businessDate: string
   classification: BookingClassification
@@ -113,7 +125,7 @@ export async function listBookingSources(actor: AuthenticatedActor): Promise<Boo
   return rows.map((source) => ({ code: source.code, name: source.name }))
 }
 
-interface BookingRow extends RowDataPacket {
+interface BookingRow extends RowDataPacket, GuestMixRow {
   id: number
   guest_name: string
   has_guest_name: number
@@ -197,6 +209,7 @@ function toBooking(row: BookingRow, now = applicationNow()): BookingView {
     hasGuestName: Number(row.has_guest_name) !== 0,
     phoneLast3: row.phone_last3,
     partySize: row.party_size,
+    guestMix: guestMixFromRow(row),
     expectedAt: isoDateTime(row.expected_at),
     businessDate,
     classification: row.customer_classification ?? 'UNCLASSIFIED',
@@ -223,6 +236,7 @@ const bookingSelect = `SELECT
   r.id, COALESCE(r.contact_name, c.display_name, 'Khách') AS guest_name,
   (c.display_name IS NOT NULL OR r.contact_name IS NOT NULL) AS has_guest_name,
   COALESCE(r.phone_last3, c.phone_last3) AS phone_last3, r.party_size, r.expected_at, r.business_date,
+  ${guestMixSelect((column) => `r.${column}`)},
   r.customer_classification, r.guest_type, r.is_birthday, r.status,
   r.is_boss_table, r.is_designated, r.is_shareholder, r.is_event_guest, r.social_platform, r.honorific,
   bs.name AS source_name, bs.code AS source_code, r.note, r.version, r.late_confirmed_at, r.session_no,
@@ -328,6 +342,11 @@ export async function getBookingById(
 export interface CreateBookingInput {
   guestName?: string
   partySize: number
+  /**
+   * Số khách theo tệp, tổng bằng `partySize`. Vắng mặt = client chưa biết tệp: tạo thì chưa phân loại; sửa thì giữ
+   * tệp đang lưu nếu số khách không đổi, đổi số khách thì về chưa phân loại. `null` khi sửa = bỏ phân loại.
+   */
+  guestMix?: GuestMix | null
   expectedAt: string
   businessDate: string
   sourceCode: string
@@ -464,10 +483,10 @@ export async function createBooking(
       `INSERT INTO reservations
         (organization_id, venue_id, customer_id, contact_name, contact_name_search,
          phone_ciphertext, phone_key_id, phone_hmac, phone_hmac_key_id, phone_last3,
-         source_id, party_size, expected_at, business_date, customer_classification,
+         source_id, party_size, ${guestMixColumns}, expected_at, business_date, customer_classification,
          guest_type, is_birthday, is_boss_table, is_designated, is_shareholder, is_event_guest, social_platform, honorific,
          note, session_no, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
@@ -477,6 +496,7 @@ export async function createBooking(
         ...protectedPhoneValues(phone),
         source.id,
         input.partySize,
+        ...guestMixValues(input.guestMix),
         schedule.mysqlExpectedAt,
         schedule.businessDate,
         metadata.classification,
@@ -561,10 +581,10 @@ export async function createAndAssignBooking(
       `INSERT INTO reservations
         (organization_id, venue_id, customer_id, contact_name, contact_name_search,
          phone_ciphertext, phone_key_id, phone_hmac, phone_hmac_key_id, phone_last3,
-         source_id, party_size, expected_at, business_date, customer_classification,
+         source_id, party_size, ${guestMixColumns}, expected_at, business_date, customer_classification,
          guest_type, is_birthday, is_boss_table, is_designated, is_shareholder, is_event_guest, social_platform, honorific,
          note, session_no, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
@@ -574,6 +594,7 @@ export async function createAndAssignBooking(
         ...protectedPhoneValues(phone),
         source.id,
         input.partySize,
+        ...guestMixValues(input.guestMix),
         schedule.mysqlExpectedAt,
         schedule.businessDate,
         metadata.classification,
@@ -654,7 +675,7 @@ export async function createAndAssignBooking(
   }
 }
 
-interface LockedReservation extends RowDataPacket {
+interface LockedReservation extends RowDataPacket, GuestMixRow {
   id: number
   organization_id: number
   venue_id: number
@@ -689,7 +710,7 @@ async function lockReservation(
   const [rows] = await connection.execute<LockedReservation[]>(
     `SELECT id, organization_id, venue_id, status, version, expected_at, business_date,
        customer_classification, guest_type, is_birthday, is_boss_table, is_designated, is_shareholder, is_event_guest,
-       social_platform, honorific, customer_id, contact_name, party_size, source_id, note, phone_hmac,
+       social_platform, honorific, customer_id, contact_name, party_size, ${guestMixColumns}, source_id, note, phone_hmac,
        session_no
      FROM reservations
      WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
@@ -832,7 +853,12 @@ export async function updateBooking(
 
     const changedFields: string[] = []
     if (reservation.contact_name !== (guestName ?? null)) changedFields.push('guestName')
-    if (Number(reservation.party_size) !== input.partySize) changedFields.push('partySize')
+    const partySizeChanged = Number(reservation.party_size) !== input.partySize
+    if (partySizeChanged) changedFields.push('partySize')
+    // Client cũ sửa số khách mà không gửi tệp: tệp đang lưu không còn khớp tổng nên về chưa phân loại.
+    const storedGuestMix = guestMixFromRow(reservation)
+    const guestMix = input.guestMix !== undefined ? input.guestMix : partySizeChanged ? null : storedGuestMix
+    if (!sameGuestMix(storedGuestMix, guestMix)) changedFields.push('guestMix')
     if (Number(reservation.source_id) !== Number(source.id)) changedFields.push('sourceCode')
     if ((reservation.note ?? '') !== (resolvedNote ?? '')) changedFields.push('note')
     const metadata = resolveBookingMetadata(input, reservation.customer_classification ?? 'UNCLASSIFIED')
@@ -950,7 +976,7 @@ export async function updateBooking(
     }
     const [updateResult] = await connection.execute<ResultSetHeader>(
       `UPDATE reservations
-       SET customer_id = ?, contact_name = ?, contact_name_search = ?, party_size = ?, source_id = ?,
+       SET customer_id = ?, contact_name = ?, contact_name_search = ?, party_size = ?, ${guestMixAssignments}, source_id = ?,
            expected_at = ?, business_date = ?, customer_classification = ?, guest_type = ?, is_birthday = ?,
            is_boss_table = ?, is_designated = ?, is_shareholder = ?, is_event_guest = ?, social_platform = ?, honorific = ?, note = ?,
            updated_by_user_id = ?,
@@ -961,6 +987,7 @@ export async function updateBooking(
         guestName ?? null,
         guestName ? normalizeSearchText(guestName) : null,
         input.partySize,
+        ...guestMixValues(guestMix),
         source.id,
         schedule.mysqlExpectedAt,
         schedule.businessDate,
@@ -2122,15 +2149,16 @@ export async function checkInBooking(
     }
     const [visitResult] = await connection.execute<ResultSetHeader>(
       `INSERT INTO visits
-        (organization_id, venue_id, origin, customer_id, contact_name, guest_count, started_at,
+        (organization_id, venue_id, origin, customer_id, contact_name, guest_count, ${guestMixColumns}, started_at,
          business_date, created_by_user_id)
-       VALUES (?, ?, 'RESERVATION', ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+       VALUES (?, ?, 'RESERVATION', ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
         reservation.customer_id,
         reservation.contact_name,
         reservation.party_size,
+        ...guestMixValues(guestMixFromRow(reservation)),
         dateOnly(reservation.business_date),
         actor.userId,
       ],
@@ -2601,6 +2629,8 @@ export interface CreateWalkInInput {
   guestName?: string
   phoneNumber?: string
   partySize: number
+  /** Số khách theo tệp, tổng bằng `partySize`; vắng mặt là chưa phân loại. */
+  guestMix?: GuestMix | null
   businessDate: string
   tableIds: number[]
   /** §3.1: the receptionist's explicit go-ahead to seat more guests than capacity. */
@@ -2653,12 +2683,12 @@ export async function createWalkIn(
         : null
     const [visitResult] = await connection.execute<ResultSetHeader>(
       `INSERT INTO visits
-        (organization_id, venue_id, origin, customer_id, contact_name, guest_count,
+        (organization_id, venue_id, origin, customer_id, contact_name, guest_count, ${guestMixColumns},
          started_at, business_date, created_by_user_id)
-       VALUES (?, ?, 'WALK_IN', ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+       VALUES (?, ?, 'WALK_IN', ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
       // Tên mặc định "Khách Walk-in" không đè tên trên hồ sơ của SĐT.
       [actor.organizationId, actor.venueId, customerId, enteredGuestName(input.guestName) ?? (customerId === null ? guestName : null),
-        input.partySize, input.businessDate, actor.userId],
+        input.partySize, ...guestMixValues(input.guestMix), input.businessDate, actor.userId],
     )
     const allocationIds: number[] = []
     for (const tableId of uniqueTableIds) {

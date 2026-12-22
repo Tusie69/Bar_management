@@ -36,6 +36,15 @@ gọi Clipboard API và chỉ báo thành công sau khi trình duyệt hoàn t�
   đặt bàn (`RETURNING`), `N` cho khách chưa từng (`NEW`). `UNCLASSIFIED` vẫn không in gì. Chú giải thành
   `O Khách từng đặt bàn` và `N Khách chưa từng đặt`; emoji 🔥 bỏ hẳn.
 
+- 22/12/2026: khách theo tệp. Dòng booking và Walk-in in tệp ngay sau số khách khi có khách nước ngoài:
+  `-C4: Anh Tùng 5p (2 Việt, 2 Nga, 1 Á) 20h00 (hotline)`; khách nước ngoài chưa rõ in `2 nước ngoài`. Toàn khách Việt
+  hoặc chưa phân loại thì dòng giữ như cũ.
+- 22/12/2026: ngay sau `Tổng khách đã đến` thêm
+  `Khách Việt: 5 | Nước ngoài: 7 (Nga 2, Âu 1, Á 0, Chưa rõ 4) | Chưa phân loại: 3`. `Chưa rõ` và `Chưa phân loại` chỉ in
+  khi lớn hơn 0; cả ca chưa phân loại lượt nào thì không có dòng này. Dòng luôn tự đếm, trên cùng tập khách với
+  `Tổng khách`: booking `BOOKED`/`CHECKED_IN` của ngày cộng mọi lượt Walk-in của ngày (kể cả đã trả bàn) trừ `ENTRY_ERROR`.
+  Khi Lễ tân tự điền `Tổng khách đặt`, hai dòng có thể khác nhau vì số điền tay không chia theo tệp.
+
 ## Text đi từ sơ đồ bàn (feedback 04/12/2026)
 
 Yêu cầu của a Hưng: "Lễ tân tách bàn, ghép bàn, đặt bàn hay mở walk-in rồi bấm Xuất text thì
