@@ -83,6 +83,7 @@ import {
   type SplitInput,
   type UpdateReservationInput,
   type VenueConfigPatch,
+  type VenueSectionUpdates,
   type VenueSettingsUpdate,
   type WaiterVisitTablesInput,
   type UndoCheckInResult,
@@ -338,6 +339,8 @@ export class MockGamApi implements GamApi, DemoControls {
   private referrers: ReferrerView[] = defaultMockReferrers()
   /** 22/12/2026: khu Social cho khách đứng, mặc định tắt như máy chủ. */
   private socialEnabled = false
+  /** Đợt 2: cấu hình theo quán. Bill của bản mô phỏng vẫn tính theo `MOCK_VAT_RATE_BASIS_POINTS`. */
+  private venueSections = { vatRateBasisPoints: MOCK_VAT_RATE_BASIS_POINTS }
   /** 22/12/2026: mã cổ đông -> hồ sơ khách đã nối (cột `customer_id` của máy chủ). */
   private shareholderCustomers = new Map<number, number>()
   /** In-memory stand-in for booking_call_logs, so the history panel has data. */
@@ -1482,6 +1485,7 @@ export class MockGamApi implements GamApi, DemoControls {
       businessDayCutoffLocal: this.venue.businessDayCutoffLocal,
       autoCounts: { ...this.autoCounts },
       socialEnabled: this.socialEnabled,
+      ...structuredClone(this.venueSections),
     }
   }
 
@@ -4786,6 +4790,18 @@ export class MockGamApi implements GamApi, DemoControls {
       this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, () => ({
         entityId: this.venue.id,
         summary: enabled ? "Bật khu Social" : "Tắt khu Social",
+      }))
+      return this.readVenueSettings()
+    })
+  }
+
+  async updateVenueSection<K extends keyof VenueSectionUpdates>(_section: K, input: VenueSectionUpdates[K]) {
+    return this.runSerializedMutation("m", () => {
+      this.require("venue.configure")
+      this.venueSections = { ...this.venueSections, ...structuredClone(input) }
+      this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, () => ({
+        entityId: this.venue.id,
+        summary: "Cập nhật cấu hình quán",
       }))
       return this.readVenueSettings()
     })

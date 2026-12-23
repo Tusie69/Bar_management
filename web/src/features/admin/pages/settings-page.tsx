@@ -29,6 +29,8 @@ import { reportError } from "@/hooks/use-action"
 import { qk, useCatalog, useVenueSettings } from "@/hooks/use-data"
 import { api } from "@/services"
 import { useAdminSession } from "../use-admin-session"
+import { FieldIssue, Group } from "./settings-group"
+import { VatSection } from "./venue-sections"
 import {
   buildUpdate,
   formValuesOf,
@@ -69,8 +71,8 @@ export default function AdminSettingsPage() {
   // `key` buộc biểu mẫu dựng lại khi máy chủ trả giá trị khác: hook này tự làm
   // mới mỗi 15 giây, và một bản nháp dựng trên số liệu cũ là một bản nháp sẽ
   // ghi đè thay đổi của người khác.
-  // Công tắc tự đếm lưu riêng, nên gạt nó không được làm mất ô đang gõ dở.
-  return <SettingsForm key={JSON.stringify({ ...settings.data, autoCounts: undefined })} view={settings.data} />
+  // Chỉ tính các ô của chính biểu mẫu này: mục lưu riêng (tự đếm, VAT…) đổi thì không được làm mất ô đang gõ dở.
+  return <SettingsForm key={JSON.stringify(formValuesOf(settings.data))} view={settings.data} />
 }
 
 function SettingsForm({ view }: { view: VenueSettingsView }) {
@@ -231,6 +233,8 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
         <AutoCountSwitches canEdit={can("guest_count.auto.configure") && !readOnly} />
       </Group>
 
+      <VatSection view={view} canEdit={canWrite} />
+
       {standingGuests ? (
         <Group title="Khách đứng" description="Mỗi nhóm có một lượt riêng và có thể thanh toán sau. Gạt là lưu ngay.">
           <SocialSwitch canEdit={can("venue.social.configure") && !readOnly} />
@@ -282,45 +286,6 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
 }
 
 /* ------------------------------------------------------------------ */
-
-function Group({
-  title,
-  description,
-  icon: Icon,
-  muted,
-  children,
-}: {
-  title: string
-  description: string | null
-  icon?: typeof Clock
-  muted?: boolean
-  children: React.ReactNode
-}) {
-  return (
-    <section
-      data-adm-reveal
-      className={`adm-card grid min-w-0 gap-3.5 p-4 sm:p-5 ${muted ? "bg-[var(--adm-surface-sunken)]" : ""}`}
-    >
-      <div className="grid min-w-0 gap-1">
-        <h2 className="adm-h3 flex items-center gap-2">
-          {Icon ? <Icon className="size-4 shrink-0 text-[var(--adm-text-muted)]" aria-hidden /> : null}
-          {title}
-        </h2>
-        {description ? <p className="adm-supporting break-words">{description}</p> : null}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-function FieldIssue({ id, message }: { id: string; message: string | undefined }) {
-  if (!message) return null
-  return (
-    <p id={`${id}-issue`} role="alert" className="adm-error">
-      {message}
-    </p>
-  )
-}
 
 function NumberField({
   id,

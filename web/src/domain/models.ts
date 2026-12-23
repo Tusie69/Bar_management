@@ -156,6 +156,8 @@ export interface VenueSettingsView {
   autoCounts?: AutoCounts
   /** 22/12/2026: khu Social đang bật. Máy chủ cũ không trả = chưa có khu Social. */
   socialEnabled?: boolean
+  /** Đợt 2 (404): mức VAT áp cho bill xuất từ lúc này, 800 = 8%. Máy chủ cũ không trả. */
+  vatRateBasisPoints?: number
 }
 
 export interface ZoneView {

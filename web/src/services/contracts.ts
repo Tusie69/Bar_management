@@ -697,6 +697,11 @@ export interface VenueSettingsUpdate {
   businessDayCutoffLocal?: string
 }
 
+/** Đợt 2: các mục cấu hình theo quán, mỗi mục lưu riêng qua `PUT /settings/<mục>` (quyền `venue.configure`). */
+export interface VenueSectionUpdates {
+  vat: { vatRateBasisPoints: number }
+}
+
 export interface ReservationQuery {
   businessDate: BusinessDate
   search?: string
@@ -991,6 +996,10 @@ export interface GamApi {
   updateAutoCounts(input: Partial<AutoCounts>): Promise<VenueSettingsView>
   /** 22/12/2026: bật/tắt khu Social (quyền `venue.social.configure`). 409 `SOCIAL_HAS_OPEN_GROUPS` khi còn nhóm mở. */
   setSocialEnabled(enabled: boolean): Promise<VenueSettingsView>
+  updateVenueSection<K extends keyof VenueSectionUpdates>(
+    section: K,
+    input: VenueSectionUpdates[K],
+  ): Promise<VenueSettingsView>
   setZoneFlags(
     zoneId: number,
     version: number,
@@ -1007,6 +1016,7 @@ export const REST_ENDPOINTS = {
   mergeDuplicateCustomers: "POST /customers/duplicates/merge",
   dismissDuplicateCustomers: "POST /customers/duplicates/dismiss",
   settings: "GET, PUT /settings; PUT /settings/auto-counts",
+  venueSection: "PUT /settings/vat",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",
   removeAccount: "POST /accounts/:id/remove",

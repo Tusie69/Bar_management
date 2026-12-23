@@ -851,6 +851,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     },
     updateAutoCounts: (input) => put<VenueSettingsView>("/settings/auto-counts", input),
     setSocialEnabled: (enabled) => put<VenueSettingsView>("/settings/social", { enabled }),
+    updateVenueSection: (section, input) => put<VenueSettingsView>(`/settings/${section}`, input),
     setZoneFlags: rejectUnsupported("cấu hình khu"),
   }
 }

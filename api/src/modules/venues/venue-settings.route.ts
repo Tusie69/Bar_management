@@ -17,11 +17,14 @@ import {
   type VenueSettingsUpdate,
 } from './venue-settings.repository.js'
 import { getVenueShift } from './venue-shift.js'
+import { parseVatUpdate, readVatRate, updateVatRate } from './venue-vat.js'
 
 export const venueSettingsRouter: Router = Router()
 export const settingsRouter: Router = Router()
 
-function publicSettings(settings: VenueSettings) {
+type Actor = ReturnType<typeof requireAuthenticatedActor>
+
+async function publicSettings(actor: Actor, settings: VenueSettings) {
   return {
     quickTimes: settings.quick_times,
     upcomingMinutes: settings.upcoming_minutes,
@@ -35,6 +38,8 @@ function publicSettings(settings: VenueSettings) {
     autoCounts: settings.auto_counts,
     // Khu Social; đổi bằng `PUT /settings/social`.
     socialEnabled: settings.social_enabled,
+    // 404: mức VAT áp cho bill xuất từ lúc này; đổi bằng `PUT /settings/vat`.
+    vatRateBasisPoints: await readVatRate(actor),
   }
 }
 
@@ -119,7 +124,8 @@ function parseSettingsUpdate(value: unknown, window: BookingWindow = DEFAULT_BOO
 }
 
 settingsRouter.get('/', requireAuthentication, async (request, response) => {
-  response.set('Cache-Control', 'no-store').json(publicSettings(await getVenueSettings(requireAuthenticatedActor(request))))
+  const actor = requireAuthenticatedActor(request)
+  response.set('Cache-Control', 'no-store').json(await publicSettings(actor, await getVenueSettings(actor)))
 })
 
 settingsRouter.put(
@@ -132,7 +138,7 @@ settingsRouter.put(
     // Khung giờ nhận đặt bàn là của từng quán (MID9 cả ca 19:30–04:55, Blank 17:00–23:30).
     const { bookingWindow } = await getVenueShift(actor)
     const settings = await updateVenueSettings(actor, parseSettingsUpdate(request.body as unknown, bookingWindow))
-    response.set('Cache-Control', 'no-store').json(publicSettings(settings))
+    response.set('Cache-Control', 'no-store').json(await publicSettings(actor, settings))
   },
 )
 
@@ -145,7 +151,7 @@ settingsRouter.put(
   async (request, response) => {
     const actor = requireAuthenticatedActor(request)
     await updateAutoCounts(actor, parseAutoCountsUpdate(request.body as unknown))
-    response.set('Cache-Control', 'no-store').json(publicSettings(await getVenueSettings(actor)))
+    response.set('Cache-Control', 'no-store').json(await publicSettings(actor, await getVenueSettings(actor)))
   },
 )
 
@@ -160,9 +166,26 @@ settingsRouter.put(
     const enabled = (request.body as { enabled?: unknown } | null)?.enabled
     if (typeof enabled !== 'boolean') throw new AppError(400, 'INVALID_SOCIAL_ENABLED', 'enabled phải là true hoặc false.')
     await setSocialEnabled(actor, enabled)
-    response.set('Cache-Control', 'no-store').json(publicSettings(await getVenueSettings(actor)))
+    response.set('Cache-Control', 'no-store').json(await publicSettings(actor, await getVenueSettings(actor)))
   },
 )
+
+/** Đợt 2 — các mục chỉ người có `venue.configure` đổi được. Mỗi mục một đường dẫn, lưu riêng và ghi nhật ký riêng. */
+function configRoute<T>(path: string, parse: (body: unknown) => T, update: (actor: Actor, input: T) => Promise<void>) {
+  settingsRouter.put(
+    path,
+    requireAuthentication,
+    requireCsrfProtection,
+    requirePermission('venue.configure'),
+    async (request, response) => {
+      const actor = requireAuthenticatedActor(request)
+      await update(actor, parse(request.body as unknown))
+      response.set('Cache-Control', 'no-store').json(await publicSettings(actor, await getVenueSettings(actor)))
+    },
+  )
+}
+
+configRoute('/vat', parseVatUpdate, updateVatRate)
 
 venueSettingsRouter.get('/:id/settings', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
   const actor = requireAuthenticatedActor(request)

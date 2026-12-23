@@ -18,7 +18,7 @@ import type {
   TableTurnsParams,
 } from "@/domain/models"
 import type { AutoCounts } from "@/domain/auto-counts"
-import type { ReferrerInput, ReferrerUpdate } from "@/services/contracts"
+import type { ReferrerInput, ReferrerUpdate, VenueSectionUpdates } from "@/services/contracts"
 import { businessDateOf, FALLBACK_BUSINESS_SHIFT, shiftHour, type BusinessDate, type BusinessShift } from "@/lib/time"
 import { api, clock } from "@/services"
 import { useSession } from "@/state/session"
@@ -127,6 +127,15 @@ export function useSetSocialEnabled() {
       void client.invalidateQueries({ queryKey: ["floor"] })
       void client.invalidateQueries({ queryKey: ["waiter-floor"] })
     },
+  })
+}
+
+/** Đợt 2: lưu một mục cấu hình của quán (VAT, tính năng, tài khoản nhận tiền, mẫu bill, gọi món). */
+export function useUpdateVenueSection<K extends keyof VenueSectionUpdates>(section: K) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: VenueSectionUpdates[K]) => api.updateVenueSection(section, input),
+    onSuccess: (settings) => client.setQueryData(qk.settings, settings),
   })
 }
 

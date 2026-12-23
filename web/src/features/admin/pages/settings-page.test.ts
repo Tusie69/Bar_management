@@ -38,6 +38,7 @@ vi.mock("@/hooks/use-data", () => ({
   useVenueSettings: () => mockState.settingsResult,
   useCatalog: () => mockState.catalogResult,
   useUpdateAutoCounts: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
+  useUpdateVenueSection: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
   useSetSocialEnabled: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
 }))
 vi.mock("@/hooks/use-action", () => ({ reportError: vi.fn() }))
@@ -147,6 +148,23 @@ describe("biểu mẫu", () => {
     const output = html()
     expect(output).toContain("Danh mục nguồn đặt bàn")
     expect(output).toContain("Mẫu text Zalo")
+  })
+})
+
+describe("404 — VAT", () => {
+  it("hiện mức đang lưu kèm ví dụ trên món 100.000đ", () => {
+    mockState.settingsResult.data = { ...VIEW, vatRateBasisPoints: 800 }
+    const output = html()
+    expect(output).toMatch(/id="adm-vat"[^>]*value="8"/)
+    expect(output).toContain("Món 100.000đ: VAT 8% là 8.000đ, khách trả 108.000đ.")
+  })
+  it("máy chủ chưa trả mức VAT thì không hiện ô nhập với một con số đoán", () => {
+    expect(html()).not.toContain('id="adm-vat"')
+  })
+  it("chỉ xem thì không có nút lưu VAT", () => {
+    mockState.settingsResult.data = { ...VIEW, vatRateBasisPoints: 1000 }
+    mockState.canConfigure = false
+    expect(html()).not.toContain("Lưu VAT")
   })
 })
 

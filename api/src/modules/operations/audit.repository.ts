@@ -112,6 +112,8 @@ const DETAIL_KEYS = new Set([
   // `sales_order_cancellations` / `sales_order_line_changes` — truy được mà
   // không đổ vào cột chi tiết của màn nhật ký.
   'quantityBefore', 'quantityAfter', 'quantity', 'amountDeltaVnd', 'policy', 'ticketStatus', 'lineNo',
+  // Đợt 2: một câu dựng sẵn cho mỗi mục cấu hình quán (`venues/venue-config.ts`); số tài khoản trong đó đã che.
+  'setting',
 ])
 
 function summarizeChanges(changes: unknown): string {
