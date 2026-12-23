@@ -5,6 +5,7 @@
  */
 import type { AutoCounts, ManualCounts } from "./auto-counts"
 import type { GuestMix } from "./guest-mix"
+import type { SocialView } from "./social"
 import type { BusinessDate } from "@/lib/time"
 import type {
   BookingSourceCode,
@@ -153,6 +154,8 @@ export interface VenueSettingsView {
   businessDayCutoffLocal: string
   /** 21/12/2026: từng số của cửa sổ Đếm khách tự đếm hay Lễ tân tự điền. Máy chủ cũ không trả = tự đếm hết. */
   autoCounts?: AutoCounts
+  /** 22/12/2026: khu Social đang bật. Máy chủ cũ không trả = chưa có khu Social. */
+  socialEnabled?: boolean
 }
 
 export interface ZoneView {
@@ -429,6 +432,8 @@ export interface FloorState {
   tables: FloorTableState[]
   groups: FloorGroup[]
   changeSeq: number
+  /** 22/12/2026: khu Social; vắng hoặc `null` khi đang tắt. */
+  social?: SocialView | null
 }
 
 export type AvailabilityStatus =

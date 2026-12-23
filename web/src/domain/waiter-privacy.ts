@@ -122,12 +122,22 @@ export function redactFloorForWaiter(floor: FloorState): FloorState {
     ...floor,
     tables: floor.tables.map(redactTableState),
     groups: floor.groups.map(redactGroup),
+    // Tên nhóm Social giữ lại: Phục vụ cần nó để gọi món đúng nhóm.
+    ...(floor.social
+      ? {
+          social: {
+            ...floor.social,
+            groups: floor.social.groups.map(({ guestMix: _mix, phoneLast3: _phone, ...group }) => group),
+          },
+        }
+      : {}),
   }
 }
 
 /** True khi không còn trường nhận dạng khách nào mang giá trị. Dùng cho test. */
 export function isRedactedForWaiter(floor: FloorState): boolean {
   const claims = [...floor.tables.map((table) => table.claim), ...floor.groups.map((group) => group.claim ?? null)]
+  if (floor.social?.groups.some((group) => group.guestMix != null || group.phoneLast3 != null)) return false
   return claims.every((claim) => {
     if (!claim) return true
     return (

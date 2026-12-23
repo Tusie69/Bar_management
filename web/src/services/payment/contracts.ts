@@ -43,6 +43,8 @@ export interface PayBillSummary {
   sessionCode: string
   code: string
   tables: string[]
+  /** Nhóm khu Social: `tables` rỗng, `code` là tên nhóm. */
+  social?: true
   clusterCode?: string
   status: VisitPayStatus
   openedAt: string
@@ -65,6 +67,8 @@ export interface PaidBillSummary {
   visitId: string
   code: string
   tables: string[]
+  /** Nhóm khu Social: `tables` rỗng, `code` là tên nhóm. */
+  social?: true
   clusterCode?: string
   dueVnd: number
   method: PaymentMethod
@@ -94,6 +98,8 @@ export interface PayBill {
   sessionCode: string
   code: string
   tables: string[]
+  /** Nhóm khu Social: `tables` rỗng, `code` là tên nhóm. */
+  social?: true
   clusterCode?: string
   status: VisitPayStatus
   billStatus?: BillPayStatus
@@ -128,6 +134,8 @@ export interface PreviewBill {
   sessionCode: string
   code: string
   tables: string[]
+  /** Nhóm khu Social: `tables` rỗng, `code` là tên nhóm. */
+  social?: true
   clusterCode?: string
   lines: PayLine[]
   subtotalVnd: number
@@ -143,6 +151,8 @@ export interface SessionBills {
   sessionCode: string
   code: string
   tables: string[]
+  /** Nhóm khu Social: `tables` rỗng, `code` là tên nhóm. */
+  social?: true
   clusterCode?: string
   status: VisitPayStatus
   unbilledLineCount: number
@@ -207,6 +217,8 @@ export interface Receipt {
   sessionCode: string
   code: string
   tables: string[]
+  /** Nhóm khu Social: `tables` rỗng, `code` là tên nhóm. */
+  social?: true
   clusterCode?: string
   method: PaymentMethod
   manual: boolean

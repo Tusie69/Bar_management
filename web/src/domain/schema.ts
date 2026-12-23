@@ -263,6 +263,8 @@ export interface VisitRow extends Versioned {
   guestCount: number
   /** Khách theo tệp; null khi bản ghi chưa phân loại. */
   guestMix?: GuestMix | null
+  /** Số thứ tự nhóm Social trong ngày; vắng với khách ngồi bàn. */
+  socialNo?: number | null
   startedAt: Date
   businessDate: BusinessDate
   endedAt: Date | null

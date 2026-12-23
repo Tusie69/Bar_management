@@ -415,6 +415,18 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       await visits.purge(input)
       return result(PURGE_ENTRY_TEXT.done)
     },
+    createSocialGroup: async (input) => {
+      const { visitId } = await visits.createSocialGroup(input)
+      return { ...result("Đã thêm nhóm Social."), visitId }
+    },
+    updateSocialGroup: async (input) => {
+      await visits.updateSocialGroup(input)
+      return result("Đã sửa nhóm Social.")
+    },
+    seatSocialGroup: async ({ visitId, version, tableIds, ...confirmations }) => {
+      await visits.move(visitId, version, tableIds, capacityConfirmation(confirmations))
+      return result("Đã xếp nhóm Social vào bàn.")
+    },
     markNoShow: async (id, version) => {
       await bookings.markNoShow(id, version)
       return result("Đã xác nhận khách không tới.")
@@ -838,6 +850,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       return settings
     },
     updateAutoCounts: (input) => put<VenueSettingsView>("/settings/auto-counts", input),
+    setSocialEnabled: (enabled) => put<VenueSettingsView>("/settings/social", { enabled }),
     setZoneFlags: rejectUnsupported("cấu hình khu"),
   }
 }

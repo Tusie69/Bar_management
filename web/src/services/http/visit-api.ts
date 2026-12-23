@@ -1,5 +1,6 @@
 import type { PurgeEntryInput } from "@/domain/entry-purge"
 import type { GuestMix } from "@/domain/guest-mix"
+import type { CreateSocialGroupInput, UpdateSocialGroupInput } from "../contracts"
 import type { HttpClient } from "./http-client"
 
 /**
@@ -75,6 +76,24 @@ export class HttpVisitApi {
       ...confirmations,
     })
     return response.visit
+  }
+
+  /** 22/12/2026: thêm nhóm khách đứng vào khu Social. */
+  async createSocialGroup(input: CreateSocialGroupInput): Promise<{ visitId: number }> {
+    return this.client.post<{ visitId: number }>(
+      "/social/groups",
+      {
+        partySize: input.partySize,
+        guestMix: input.guestMix,
+        ...(input.guestName ? { guestName: input.guestName } : {}),
+        ...(input.phone ? { phoneNumber: input.phone } : {}),
+      },
+      { idempotencyKey: input.idempotencyKey },
+    )
+  }
+
+  async updateSocialGroup({ visitId, ...input }: UpdateSocialGroupInput): Promise<void> {
+    await this.client.patch(`/social/groups/${visitId}`, input)
   }
 
   async merge(

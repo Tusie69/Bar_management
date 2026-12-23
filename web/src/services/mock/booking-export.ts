@@ -80,12 +80,22 @@ export interface DailyWalkInItem {
   tableCodes: string[]
 }
 
+export interface DailySocialGroupItem {
+  /** `null` là khách lẻ. */
+  guestName: string | null
+  partySize: number
+  guestMix?: GuestMix | null
+  startedAt: Date
+}
+
 export interface DailyBookingTextInput {
   businessDate: string
   /** Sơ đồ bàn hiện tại. Dòng trong text sinh từ đây, kể cả ngày không có khách nào. */
   layout: ExportLayoutTable[]
   bookings: DailyBookingTextItem[]
   walkIns: DailyWalkInItem[]
+  /** 22/12/2026: các nhóm khu Social trong ngày, kể cả đã về. */
+  socialGroups?: DailySocialGroupItem[]
   waitlistCount: number
   /**
    * Feedback 08/12/2026 (a Hưng): các dòng thống kê lấy NGUYÊN số Lễ tân nhập trong cửa sổ
@@ -418,6 +428,22 @@ function renderOccupants(occupants: Occupant[]): string {
     .join(" / ")
 }
 
+/** Mục SOCIAL: nhóm có tên mỗi nhóm một dòng, khách lẻ gộp một dòng cuối. */
+function socialSection(groups: readonly DailySocialGroupItem[]): string | null {
+  if (!groups.length) return null
+  const guests = (items: readonly DailySocialGroupItem[]) => items.reduce((sum, group) => sum + group.partySize, 0)
+  const anonymous = groups.filter((group) => group.guestName === null)
+  return [
+    `SOCIAL (${groups.length} nhóm, ${guests(groups)} khách)`,
+    ...groups.flatMap((group) =>
+      group.guestName === null
+        ? []
+        : [`-${safeText(group.guestName)} ${partyText(group)} ${venueTime(group.startedAt)}`],
+    ),
+    ...(anonymous.length ? [`-Khách lẻ: ${guests(anonymous)}p (${anonymous.length} nhóm)`] : []),
+  ].join("\n\n")
+}
+
 function lineLabel(line: TableLine): string {
   return line.sofa ? `${line.display} (sofa)` : line.display
 }
@@ -494,6 +520,9 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   if (multiZone.length) {
     sections.push(["LIÊN KHU", ...multiZone.map(renderLine)].join("\n\n"))
   }
+
+  const social = socialSection(input.socialGroups ?? [])
+  if (social) sections.push(social)
 
   // Feedback 08/12/2026 (a Hưng): số trong các dòng dưới lấy từ cửa sổ "Đếm khách" (Lễ tân nhập
   // tay) và ba dòng bàn tự đếm; không còn tự tính từ danh sách booking.

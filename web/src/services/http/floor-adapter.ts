@@ -13,6 +13,7 @@ import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { ApiError } from "../contracts"
 import type { GuestMix } from "@/domain/guest-mix"
 import type { SessionNo } from "@/domain/models"
+import type { SocialView } from "@/domain/social"
 
 const sourceCodes = ["HOTLINE", "FANPAGE", "ZALO", "SHAREHOLDER", "STAFF", "SOCIAL", "OTHER"] as const
 const visitOrigins = ["RESERVATION", "WALK_IN", "WAITLIST"] as const
@@ -173,6 +174,7 @@ export interface BackendFloorProjection {
   changeSeq: string
   tables: BackendFloorTableProjection[]
   groups: BackendFloorGroup[]
+  social?: SocialView | null
 }
 
 export interface BackendSource {
@@ -622,6 +624,7 @@ export function mapFloorProjection(payload: BackendFloorProjection, catalog: Cat
     at: serverNow,
     businessDate: payload.businessDate as BusinessDate,
     tables,
+    ...(payload.social === undefined ? {} : { social: payload.social }),
     groups: payload.groups.map((group) => {
       const { claim, displayState } = group
       return {

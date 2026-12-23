@@ -40,6 +40,7 @@ import type {
   ChangeEvent,
   CustomerSummary,
   LookupCustomersResult,
+  FloorState,
   CustomerProfileUpdateInput,
   ShareholderCreateInput,
   LookupCustomer,
@@ -59,6 +60,7 @@ import type {
 import type { ReservationRow, TableHoldRow, VisitRow, WaitlistEntryRow } from "@/domain/schema"
 import { GROUP_SYMBOL_COUNT_MAX, symbolByNo } from "@/domain/symbols"
 import { groupCodeFromSymbol } from "@/domain/group-code"
+import { socialLabel, type SocialPayment } from "@/domain/social"
 import { emptyGuestMix, GUEST_MIX_KEYS, guestMixError, type GuestMix, type GuestMixTotals } from "@/domain/guest-mix"
 import { HIGHLIGHT_TABLES } from "@/domain/venue-layout"
 import { clock } from "../clock"
@@ -85,6 +87,9 @@ import {
   type WaiterVisitTablesInput,
   type UndoCheckInResult,
   type WalkInInput,
+  type CreateSocialGroupInput,
+  type UpdateSocialGroupInput,
+  type SeatSocialGroupInput,
 } from "../contracts"
 import {
   ORG_ID,
@@ -246,6 +251,7 @@ interface MockSyncedState {
   guestCounts: Map<BusinessDate, ReceptionGuestCount>
   quickTimes: string[]
   autoCounts: AutoCounts
+  socialEnabled: boolean
   callLog: {
     callId: number
     targetKey: string
@@ -265,6 +271,14 @@ interface MockSyncedState {
   paymentAuditLog: PaymentAuditEntry[]
   paymentAuditSeq: number
   paymentAttemptKeys: string[]
+}
+
+/** Chỗ của một phiên thu tiền. Nhóm Social không có bàn, `code` là tên nhóm. */
+interface PaymentPlace {
+  code: string
+  tables: string[]
+  clusterCode?: string
+  social?: true
 }
 
 export interface DemoControls {
@@ -316,6 +330,8 @@ export class MockGamApi implements GamApi, DemoControls {
   private autoCounts: AutoCounts = allAutoCounts()
   /** 20/12/2026: danh mục tag phụ (như bảng `booking_referrers` của máy chủ). */
   private referrers: ReferrerView[] = defaultMockReferrers()
+  /** 22/12/2026: khu Social cho khách đứng, mặc định tắt như máy chủ. */
+  private socialEnabled = false
   /** 22/12/2026: mã cổ đông -> hồ sơ khách đã nối (cột `customer_id` của máy chủ). */
   private shareholderCustomers = new Map<number, number>()
   /** In-memory stand-in for booking_call_logs, so the history panel has data. */
@@ -516,7 +532,9 @@ export class MockGamApi implements GamApi, DemoControls {
     )
     const visits = [...this.db.visits.values()].filter((visit) => visit.businessDate === bd)
     return {
-      walkInTables: visits.filter((visit) => !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR").length,
+      walkInTables: visits.filter(
+        (visit) => !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR" && !this.isSocialVisit(visit),
+      ).length,
       bookedTables: [...this.db.reservations.values()].filter((row) => {
         if (row.businessDate !== bd || row.status !== "BOOKED") return false
         const hold = activeReservationHold(this.db, row.id)
@@ -639,6 +657,7 @@ export class MockGamApi implements GamApi, DemoControls {
       guestCounts: this.guestCounts,
       quickTimes: this.quickTimes,
       autoCounts: this.autoCounts,
+      socialEnabled: this.socialEnabled,
       callLog: this.callLog,
       paymentMeta: this.paymentMeta,
       paymentPaidLog: this.paymentPaidLog,
@@ -662,6 +681,7 @@ export class MockGamApi implements GamApi, DemoControls {
     this.guestCounts = state.guestCounts
     this.quickTimes = state.quickTimes
     this.autoCounts = { ...allAutoCounts(), ...state.autoCounts }
+    this.socialEnabled = state.socialEnabled ?? false
     this.callLog = state.callLog
     this.paymentMeta = state.paymentMeta
     this.paymentPaidLog = state.paymentPaidLog
@@ -1455,6 +1475,7 @@ export class MockGamApi implements GamApi, DemoControls {
       businessDayStartLocal: this.venue.businessDayStartLocal,
       businessDayCutoffLocal: this.venue.businessDayCutoffLocal,
       autoCounts: { ...this.autoCounts },
+      socialEnabled: this.socialEnabled,
     }
   }
 
@@ -1465,7 +1486,7 @@ export class MockGamApi implements GamApi, DemoControls {
 
   async getFloorState(at: Date, businessDate?: BusinessDate) {
     await this.latency("q")
-    return floorState(this.db, at, businessDate, businessDateOf(this.now))
+    return this.floorWithSocial(at, businessDate)
   }
 
   /**
@@ -1479,7 +1500,7 @@ export class MockGamApi implements GamApi, DemoControls {
     await this.latency("q")
     return {
       catalog: catalog(this.db),
-      floor: redactFloorForWaiter(floorState(this.db, this.now, businessDate, businessDateOf(this.now))),
+      floor: redactFloorForWaiter(this.floorWithSocial(this.now, businessDate)),
     }
   }
 
@@ -1631,6 +1652,14 @@ export class MockGamApi implements GamApi, DemoControls {
       layout,
       highlightTables: [...HIGHLIGHT_TABLES],
       walkIns,
+      socialGroups: this.socialVisits()
+        .filter((visit) => visit.businessDate === bd && visit.endReason !== "ENTRY_ERROR")
+        .map((visit) => ({
+          guestName: this.socialGuestName(visit),
+          partySize: visit.guestCount,
+          guestMix: visit.guestMix,
+          startedAt: visit.startedAt,
+        })),
       bookings: reservations.map((row) => ({
         id: row.id,
         guestName: row.displayName,
@@ -1700,7 +1729,11 @@ export class MockGamApi implements GamApi, DemoControls {
         (row) => row.businessDate === bd && row.status === "CANCELLED",
       ).length,
       outTables: visits.filter(
-        (visit) => visit.endedAt !== null && visit.endReason === "GUEST_LEFT" && !visit.paidMarkedAt,
+        (visit) =>
+          visit.endedAt !== null &&
+          visit.endReason === "GUEST_LEFT" &&
+          !visit.paidMarkedAt &&
+          !this.isSocialVisit(visit),
       ).length,
     }
   }
@@ -3672,12 +3705,185 @@ export class MockGamApi implements GamApi, DemoControls {
     })
   }
 
+  /* ----- 22/12/2026: khu Social. Nhóm là một lượt khách có `socialNo` và chưa từng ngồi bàn nào. ----- */
+
+  private isSocialVisit(visit: VisitRow): boolean {
+    return visit.socialNo != null && ![...this.db.allocations.values()].some((a) => a.visitId === visit.id)
+  }
+
+  private socialVisits(): VisitRow[] {
+    return [...this.db.visits.values()]
+      .filter((visit) => this.isSocialVisit(visit))
+      .sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a.socialNo! - b.socialNo!)
+  }
+
+  private openSocialVisits(): VisitRow[] {
+    return this.socialVisits().filter((visit) => visit.endedAt === null)
+  }
+
+  private socialGuestName(visit: VisitRow): string | null {
+    return visit.contactName ?? this.db.customers.get(visit.customerId ?? 0)?.displayName ?? null
+  }
+
+  private socialGroupLabel(visit: VisitRow): string {
+    return socialLabel(this.socialGuestName(visit), visit.socialNo!)
+  }
+
+  private socialPayment(visit: VisitRow): SocialPayment {
+    const meta = this.paymentMeta.get(visit.id)
+    if (!meta) return "NONE"
+    if (this.hasActiveUnbilledLines(meta) || meta.bills.some((bill) => bill.billStatus === "UNPAID")) return "OPEN"
+    return meta.bills.some((bill) => bill.billStatus === "PAID") ? "PAID" : "NONE"
+  }
+
+  private floorWithSocial(at: Date, businessDate?: BusinessDate): FloorState {
+    const today = businessDateOf(this.now)
+    const floor = floorState(this.db, at, businessDate, today)
+    if (!this.socialEnabled) return { ...floor, social: null }
+    const groups = this.openSocialVisits()
+      .filter((visit) => visit.businessDate === floor.businessDate || (floor.businessDate <= today && visit.businessDate < floor.businessDate))
+      .map((visit) => ({
+        visitId: visit.id,
+        version: visit.version,
+        socialNo: visit.socialNo!,
+        label: this.socialGroupLabel(visit),
+        guestName: this.socialGuestName(visit),
+        partySize: visit.guestCount,
+        guestMix: visit.guestMix ?? null,
+        startedAt: visit.startedAt,
+        phoneLast3: this.db.customers.get(visit.customerId ?? 0)?.phoneLast3 ?? null,
+        payment: this.socialPayment(visit),
+      }))
+    return {
+      ...floor,
+      social: {
+        tableId: 0,
+        groupCount: groups.length,
+        guestCount: groups.reduce((sum, group) => sum + group.partySize, 0),
+        groups,
+      },
+    }
+  }
+
+  private assertSocialInput(input: { guestName?: string | null; partySize: number; guestMix: GuestMix | null }) {
+    if (!Number.isInteger(input.partySize) || input.partySize < 1 || input.partySize > 500)
+      throw new ApiError(400, "INVALID_PARTY_SIZE", "Số khách phải từ 1 đến 500.")
+    this.assertGuestMix(input.guestMix, input.partySize)
+    if (input.guestName && noteHasPhoneNumber(input.guestName))
+      throw new ApiError(400, "INVALID_GUEST_NAME", "Không nhập số điện thoại vào ô tên.")
+  }
+
+  private openSocialVisit(id: number, version: number): VisitRow {
+    const visit = this.db.visits.get(id)
+    if (!visit || !this.isSocialVisit(visit))
+      throw new ApiError(404, "SOCIAL_GROUP_NOT_FOUND", "Không tìm thấy nhóm Social này.")
+    if (visit.endedAt) throw new ApiError(409, "VISIT_ALREADY_CLOSED", "Nhóm này đã đóng.")
+    this.checkVersion("visits", visit, version, "Nhóm Social")
+    return visit
+  }
+
+  async createSocialGroup(input: CreateSocialGroupInput) {
+    return this.runSerializedMutation("m", () => {
+      this.require("visit.walkin")
+      this.assertSocialInput(input)
+      if (!this.socialEnabled) throw new ApiError(409, "SOCIAL_DISABLED", "Khu Social đang tắt.")
+      const bd = businessDateOf(this.now)
+      const socialNo =
+        [...this.db.visits.values()].reduce(
+          (max, visit) => (visit.businessDate === bd ? Math.max(max, visit.socialNo ?? 0) : max),
+          0,
+        ) + 1
+      const name = input.guestName?.trim() || null
+      return this.commit<{ visitId: number }>(
+        { action: "SOCIAL_GROUP_CREATED", entityType: "visit", undoable: false },
+        (tx) => {
+          const visit = tx.insert("visits", {
+            organizationId: ORG_ID,
+            venueId: VENUE_ID,
+            origin: "WALK_IN",
+            customerId: this.upsertCustomer(tx, name ?? undefined, input.phone),
+            contactName: name,
+            guestCount: input.partySize,
+            guestMix: input.guestMix,
+            socialNo,
+            startedAt: this.now,
+            businessDate: bd,
+            endedAt: null,
+            endedByUserId: null,
+            endReason: null,
+            mergedIntoVisitId: null,
+            paidMarkedAt: null,
+            paidMarkedByUserId: null,
+            note: null,
+            createdByUserId: this.session.id,
+            createdAt: this.now,
+          })
+          return {
+            entityId: visit.id,
+            summary: `Social · ${this.socialGroupLabel(visit)} · ${input.partySize} khách`,
+            extra: { visitId: visit.id },
+          }
+        },
+      )
+    })
+  }
+
+  async updateSocialGroup(input: UpdateSocialGroupInput) {
+    return this.runSerializedMutation("m", () => {
+      this.require("visit.walkin")
+      this.assertSocialInput(input)
+      const visit = this.openSocialVisit(input.visitId, input.version)
+      const name = input.guestName === undefined ? visit.contactName : input.guestName?.trim() || null
+      if (name === null && input.guestName !== undefined && visit.customerId !== null)
+        throw new ApiError(
+          400,
+          "INVALID_GUEST_NAME",
+          "Khách này đã lưu số điện thoại nên không bỏ trống tên được. Hãy nhập tên khác.",
+        )
+      return this.commit({ action: "SOCIAL_GROUP_UPDATED", entityType: "visit", undoable: false }, (tx) => {
+        const row = tx.edit("visits", visit.id)
+        row.contactName = name
+        row.guestCount = input.partySize
+        row.guestMix = input.guestMix
+        return { entityId: visit.id, summary: `Sửa Social · ${this.socialGroupLabel(visit)} · ${input.partySize} khách` }
+      })
+    })
+  }
+
+  async seatSocialGroup(input: SeatSocialGroupInput) {
+    return this.runSerializedMutation("m", () => {
+      this.require("visit.move")
+      const visit = this.openSocialVisit(input.visitId, input.version)
+      const label = this.socialGroupLabel(visit)
+      const bd = visit.businessDate
+      const tableIds = this.expandLayoutTables([...new Set(input.tableIds)], bd)
+      if (!tableIds.length) this.fail("Chọn bàn cho nhóm này.")
+      return this.commit({ action: "TABLE_MOVED", entityType: "visit", undoable: false }, (tx) => {
+        this.assertBookingTables(tableIds, visit.guestCount, false, true, bd)
+        const sessionNo = this.pickWalkInSession(tableIds, bd) ?? 1
+        this.assertClaimable(tableIds, { bd, at: this.now, partySize: visit.guestCount, sessionNo })
+        const groupId = tableIds.length > 1 ? (this.layoutGroupFor(tableIds, bd) ?? this.newGroup(tx, bd)) : null
+        for (const tableId of tableIds)
+          this.newAllocation(tx, { tableId, kind: "USAGE", visitId: visit.id, groupId, startsAt: this.now, bd, sessionNo })
+        tx.edit("visits", visit.id)
+        return { entityId: visit.id, summary: `Social · ${label} vào bàn ${this.codes(tableIds)}` }
+      })
+    })
+  }
+
   async endVisit(visitId: number, version: number) {
     return this.runSerializedMutation("m", () => {
       this.require("visit.end")
       const v = this.visit(visitId)
       this.checkVersion("visits", v, version, "Lượt ghé")
       if (v.endedAt) this.fail("Lượt ghé đã kết thúc.", "INVALID_STATE")
+      const social = this.isSocialVisit(v)
+      if (social && this.socialPayment(v) === "OPEN")
+        throw new ApiError(
+          409,
+          "SOCIAL_GROUP_UNPAID",
+          "Nhóm Social còn món hoặc hóa đơn chưa thanh toán nên chưa đóng được.",
+        )
       return this.commit({ action: "VISIT_ENDED", entityType: "visit", undoable: true }, (tx) => {
         const allocs = activeAllocations(this.db).filter((a) => a.visitId === v.id)
         allocs.forEach((a) => this.release(tx, a, "GUEST_LEFT"))
@@ -3691,7 +3897,7 @@ export class MockGamApi implements GamApi, DemoControls {
         row.endReason = "GUEST_LEFT"
         return {
           entityId: v.id,
-          summary: `Nhả bàn ${this.codes(allocs.map((a) => a.tableId))} · ${v.guestCount} khách rời`,
+          summary: `${social ? `Social · ${this.socialGroupLabel(v)}` : `Nhả bàn ${this.codes(allocs.map((a) => a.tableId))}`} · ${v.guestCount} khách rời`,
         }
       })
     })
@@ -4561,6 +4767,24 @@ export class MockGamApi implements GamApi, DemoControls {
     })
   }
 
+  async setSocialEnabled(enabled: boolean) {
+    return this.runSerializedMutation("m", () => {
+      this.require("venue.social.configure")
+      if (!enabled && this.openSocialVisits().length)
+        throw new ApiError(
+          409,
+          "SOCIAL_HAS_OPEN_GROUPS",
+          "Khu Social còn nhóm đang mở. Đóng hoặc chuyển hết nhóm rồi mới tắt được.",
+        )
+      this.socialEnabled = enabled
+      this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, () => ({
+        entityId: this.venue.id,
+        summary: enabled ? "Bật khu Social" : "Tắt khu Social",
+      }))
+      return this.readVenueSettings()
+    })
+  }
+
   async setZoneFlags(zoneId: number, version: number, flags: { isBookable: boolean; isWaitingArea: boolean }) {
     return this.runSerializedMutation("m", () => {
       this.require("venue.configure")
@@ -4704,6 +4928,7 @@ export class MockGamApi implements GamApi, DemoControls {
       this.guestCounts.clear()
       this.quickTimes = ["21:00", "21:30", "22:00", "22:30"]
       this.autoCounts = allAutoCounts()
+      this.socialEnabled = false
       this.referrers = defaultMockReferrers()
       this.shareholderCustomers.clear()
       this.initPaymentBills()
@@ -4870,7 +5095,8 @@ export class MockGamApi implements GamApi, DemoControls {
     return structuredClone(rest)
   }
 
-  private resolveVisitTableInfo(visit: VisitRow, meta: PaymentVisitMeta): { tables: string[]; clusterCode?: string } {
+  private resolveVisitTableInfo(visit: VisitRow, meta: PaymentVisitMeta): PaymentPlace {
+    if (this.isSocialVisit(visit)) return { code: `Social · ${this.socialGroupLabel(visit)}`, tables: [], social: true }
     const activeTableIds = visitTableIds(this.db, visit.id)
     const liveTableCodes = activeTableIds.map((id) => this.db.tables.get(id)?.code ?? `#${id}`)
     const viewTableCodes =
@@ -4885,7 +5111,7 @@ export class MockGamApi implements GamApi, DemoControls {
       ? (groupCodeFromSymbol(groupSymbolNo(this.db, alloc.groupId)) ?? undefined)
       : undefined
     const clusterCode = tables.length > 1 ? (liveGroupCode ?? meta.closedClusterCode) : undefined
-    return { tables, ...(clusterCode ? { clusterCode } : {}) }
+    return { code: clusterCode ?? tables[0], tables, ...(clusterCode ? { clusterCode } : {}) }
   }
 
   private buildIssuedPayBill(
@@ -4903,9 +5129,10 @@ export class MockGamApi implements GamApi, DemoControls {
       billCode: record.billCode,
       visitId: String(visit.id),
       sessionCode: `S-${String(visit.id).padStart(4, "0")}`,
-      code: tableInfo.clusterCode ?? tableInfo.tables[0],
+      code: tableInfo.code,
       tables: [...tableInfo.tables],
       ...(tableInfo.clusterCode ? { clusterCode: tableInfo.clusterCode } : {}),
+      ...(tableInfo.social ? { social: true as const } : {}),
       status,
       billStatus: record.billStatus,
       lines: structuredClone(record.lines),
@@ -4944,9 +5171,10 @@ export class MockGamApi implements GamApi, DemoControls {
       billCode: `B${String(visit.id).padStart(4, "0")}`,
       visitId: String(visit.id),
       sessionCode: `S-${String(visit.id).padStart(4, "0")}`,
-      code: tableInfo.clusterCode ?? tableInfo.tables[0],
+      code: tableInfo.code,
       tables: [...tableInfo.tables],
       ...(tableInfo.clusterCode ? { clusterCode: tableInfo.clusterCode } : {}),
+      ...(tableInfo.social ? { social: true as const } : {}),
       status,
       lines: structuredClone(meta.unbilledLines),
       subtotalVnd: totals.subtotalVnd,
@@ -5149,14 +5377,15 @@ export class MockGamApi implements GamApi, DemoControls {
       entityType: "visit",
       actorKind: "USER",
       actorUserId: this.session.id,
-      summary: `${tableInfo.clusterCode ?? tableInfo.tables[0]} · gọi thêm món`,
+      summary: `${tableInfo.code} · gọi thêm món`,
     })
     return {
       visitId: String(visit.id),
       sessionCode: `S-${String(visit.id).padStart(4, "0")}`,
-      code: tableInfo.clusterCode ?? tableInfo.tables[0],
+      code: tableInfo.code,
       tables: [...tableInfo.tables],
       ...(tableInfo.clusterCode ? { clusterCode: tableInfo.clusterCode } : {}),
+      ...(tableInfo.social ? { social: true as const } : {}),
       status: this.deriveSessionStatus(visit, meta),
       unbilledLineCount: this.countActiveUnbilledLines(meta),
       bills: meta.bills.map((r) => this.buildIssuedPayBill(visit, meta, r, tableInfo)),
@@ -5187,9 +5416,10 @@ export class MockGamApi implements GamApi, DemoControls {
         visitId: String(visit.id),
         billCode: primaryUnpaid?.billCode ?? `B${String(visit.id).padStart(4, "0")}`,
         sessionCode: `S-${String(visit.id).padStart(4, "0")}`,
-        code: tableInfo.clusterCode ?? tableInfo.tables[0],
+        code: tableInfo.code,
         tables: [...tableInfo.tables],
         ...(tableInfo.clusterCode ? { clusterCode: tableInfo.clusterCode } : {}),
+        ...(tableInfo.social ? { social: true as const } : {}),
         status: sessionStatus,
         openedAt: fmtTime(visit.startedAt),
         ...(primaryUnpaid?.pendingAt ? { pendingAt: primaryUnpaid.pendingAt } : {}),
@@ -5230,9 +5460,10 @@ export class MockGamApi implements GamApi, DemoControls {
     return {
       visitId: String(visit.id),
       sessionCode: `S-${String(visit.id).padStart(4, "0")}`,
-      code: tableInfo.clusterCode ?? tableInfo.tables[0],
+      code: tableInfo.code,
       tables: [...tableInfo.tables],
       ...(tableInfo.clusterCode ? { clusterCode: tableInfo.clusterCode } : {}),
+      ...(tableInfo.social ? { social: true as const } : {}),
       lines: structuredClone(meta.unbilledLines),
       subtotalVnd: totals.subtotalVnd,
       vatVnd: totals.vatVnd,
@@ -5307,9 +5538,10 @@ export class MockGamApi implements GamApi, DemoControls {
     return {
       visitId: String(visit.id),
       sessionCode: `S-${String(visit.id).padStart(4, "0")}`,
-      code: tableInfo.clusterCode ?? tableInfo.tables[0],
+      code: tableInfo.code,
       tables: [...tableInfo.tables],
       ...(tableInfo.clusterCode ? { clusterCode: tableInfo.clusterCode } : {}),
+      ...(tableInfo.social ? { social: true as const } : {}),
       status: this.deriveSessionStatus(visit, meta),
       unbilledLineCount: this.countActiveUnbilledLines(meta),
       bills: meta.bills.map((r) => this.buildIssuedPayBill(visit, meta, r, tableInfo)),
@@ -5915,9 +6147,10 @@ export class MockGamApi implements GamApi, DemoControls {
           summary: {
             billCode: record.billCode,
             visitId: String(visit.id),
-            code: tableInfo.clusterCode ?? tableInfo.tables[0],
+            code: tableInfo.code,
             tables: [...tableInfo.tables],
             ...(tableInfo.clusterCode ? { clusterCode: tableInfo.clusterCode } : {}),
+            ...(tableInfo.social ? { social: true as const } : {}),
             dueVnd: calcBillTotals(record.lines).dueVnd,
             method: record.paidMethod ?? "CASH",
             paidAt: record.paidAt ?? "",
@@ -5947,7 +6180,7 @@ export class MockGamApi implements GamApi, DemoControls {
       const visit = this.db.visits.get(visitIdNum)
       if (!visit) continue
       const tableInfo = this.resolveVisitTableInfo(visit, meta)
-      const displayCode = tableInfo.clusterCode ?? tableInfo.tables[0]
+      const displayCode = tableInfo.code
       const sessionStatus = this.deriveSessionStatus(visit, meta)
 
       const allLines: { scope: string; line: PayLine; index: number }[] = [

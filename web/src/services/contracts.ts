@@ -191,6 +191,32 @@ export interface ReferrerUpdate {
   isActive?: boolean
 }
 
+export interface CreateSocialGroupInput {
+  guestName?: string
+  phone?: string
+  partySize: number
+  guestMix: GuestMix
+  /** Mã chống trùng của lần mở form; gửi lại cùng mã thì máy chủ trả lại kết quả cũ. */
+  idempotencyKey: string
+}
+
+export interface UpdateSocialGroupInput {
+  visitId: number
+  version: number
+  /** Vắng = giữ tên cũ, `null` = bỏ tên. */
+  guestName?: string | null
+  partySize: number
+  /** Luôn gửi: máy chủ hiểu vắng mặt là bỏ phân loại. `null` khi nhóm chưa phân loại. */
+  guestMix: GuestMix | null
+}
+
+export interface SeatSocialGroupInput {
+  visitId: number
+  version: number
+  tableIds: number[]
+  capacityOverrideConfirmed?: boolean
+}
+
 export interface WalkInInput {
   tableIds: number[]
   guestCount: number
@@ -864,6 +890,11 @@ export interface GamApi {
    */
   purgeBooking(input: PurgeEntryInput): Promise<MutationResult>
   purgeVisit(input: PurgeEntryInput): Promise<MutationResult>
+  /** 22/12/2026: khu Social. Nhóm mới có bill riêng; 409 `SOCIAL_DISABLED` khi khu đang tắt. */
+  createSocialGroup(input: CreateSocialGroupInput): Promise<MutationResult & { visitId: number }>
+  updateSocialGroup(input: UpdateSocialGroupInput): Promise<MutationResult>
+  /** Xếp nhóm Social vào bàn thật; bill và món đi theo. Không hoàn tác được. */
+  seatSocialGroup(input: SeatSocialGroupInput): Promise<MutationResult>
   markPaid(visitId: number, version: number): Promise<MutationResult>
   setTableStatus(
     tableId: number,
@@ -902,6 +933,8 @@ export interface GamApi {
   updateVenueSettings(input: VenueSettingsUpdate): Promise<VenueSettingsView>
   /** 21/12/2026: bật/tắt tự đếm từng số (quyền `guest_count.auto.configure`). Số không gửi giữ nguyên. */
   updateAutoCounts(input: Partial<AutoCounts>): Promise<VenueSettingsView>
+  /** 22/12/2026: bật/tắt khu Social (quyền `venue.social.configure`). 409 `SOCIAL_HAS_OPEN_GROUPS` khi còn nhóm mở. */
+  setSocialEnabled(enabled: boolean): Promise<VenueSettingsView>
   setZoneFlags(
     zoneId: number,
     version: number,
@@ -967,6 +1000,9 @@ export const REST_ENDPOINTS = {
   floorStream: "GET /tables/stream (SSE)",
   endVisit: "POST /visits/:id/close",
   purgeVisit: "POST /visits/:id/purge",
+  createSocialGroup: "POST /social/groups",
+  updateSocialGroup: "PATCH /social/groups/:visitId",
+  setSocialEnabled: "PUT /settings/social",
   waitlist: "GET /waitlist?date=YYYY-MM-DD",
   addWaitlist: "POST /waitlist",
   contact: "POST /waitlist/:id/contact-attempts",
