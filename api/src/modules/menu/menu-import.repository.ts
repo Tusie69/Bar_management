@@ -30,6 +30,27 @@ export interface MenuImportScope {
   venueId: number
 }
 
+export interface MenuImportVenue extends MenuImportScope {
+  code: string
+  name: string
+}
+
+/** Quán đích theo mã (`MID9`) hoặc theo cặp id. Chỉ đọc. Mã phải khớp đúng một quán, không thì dừng thay vì chọn đại. */
+export async function findImportVenue(target: { code: string } | MenuImportScope): Promise<MenuImportVenue> {
+  const [rows] = await databasePool.query<(RowDataPacket & { organization_id: number; id: number; code: string; name: string })[]>(
+    'SELECT organization_id, id, code, name FROM venues ORDER BY id',
+  )
+  const matches = rows.filter((row) => 'code' in target
+    ? row.code.toUpperCase() === target.code.trim().toUpperCase()
+    : Number(row.organization_id) === target.organizationId && Number(row.id) === target.venueId)
+  const venue = matches[0]
+  if (!venue || matches.length > 1) {
+    const wanted = 'code' in target ? `mã “${target.code}”` : `organization ${target.organizationId}, venue ${target.venueId}`
+    throw new Error(`Cần đúng một quán có ${wanted}, tìm thấy ${matches.length}. Các mã đang có: ${rows.map((row) => row.code).join(', ')}.`)
+  }
+  return { organizationId: Number(venue.organization_id), venueId: Number(venue.id), code: venue.code, name: venue.name }
+}
+
 /**
  * Số lần ghi thật sự, tách khỏi số dòng đã xử lý.
  *
