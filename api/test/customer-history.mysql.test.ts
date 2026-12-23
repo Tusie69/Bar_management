@@ -23,9 +23,9 @@ async function customer(name: string, phone?: string, organizationId = actor.org
   const protectedPhone = phone ? protectPhoneNumber(phone, { activeEncryptionKeyId: env.phone.activeEncryptionKeyId!,
     activeHmacKeyId: env.phone.activeHmacKeyId!, encryptionKeys: env.phone.encryptionKeys, hmacKeys: env.phone.hmacKeys }) : null
   const [result] = await databasePool.execute<ResultSetHeader>(
-    `INSERT INTO customers (organization_id, display_name, name_search, phone_ciphertext, phone_key_id, phone_hmac,
-      phone_hmac_key_id, phone_last3) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [organizationId, name, normalizeSearchText(name), protectedPhone?.ciphertext ?? null, protectedPhone?.encryptionKeyId ?? null,
+    `INSERT INTO customers (organization_id, venue_id, display_name, name_search, phone_ciphertext, phone_key_id, phone_hmac,
+      phone_hmac_key_id, phone_last3) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [organizationId, organizationId === actor.organizationId ? actor.venueId : organizationId, name, normalizeSearchText(name), protectedPhone?.ciphertext ?? null, protectedPhone?.encryptionKeyId ?? null,
       protectedPhone?.hmac ?? null, protectedPhone?.hmacKeyId ?? null, protectedPhone?.last3 ?? null])
   return result.insertId
 }
@@ -97,27 +97,27 @@ mysqlDescribe('NA-34 customer history (gam21_platform_it_test only)', () => {
       const send = () => session.agent.post(`/api/v1/visits/${visitId}/customer-assignment`).set('Origin', env.webOrigin)
         .set('X-CSRF-Token', session.csrfToken).set('Idempotency-Key', 'na34-stream-assignment').send({ version: 1, phone: phoneNumber })
       const assigned = await send().expect(200)
-      await vi.waitFor(() => { expect(first()).toBe(1); expect(second()).toBe(1) }, { timeout: 5000 })
+      await vi.waitFor(() => { expect(first()).toBe(1); expect(second()).toBe(0) }, { timeout: 5000 })
       expect((await listAnonymousVisits(owner, range)).visits).toHaveLength(0)
       const committed = await cursors()
-      expect(committed.filter((row) => row.id === actor.venueId || row.id === otherVenueId))
-        .toEqual(before.filter((row) => row.id === actor.venueId || row.id === otherVenueId).map((row) => ({ ...row, seq: String(BigInt(String(row.seq)) + 1n) })))
-      expect(committed.filter((row) => row.id === otherOrganizationId)).toEqual(before.filter((row) => row.id === otherOrganizationId))
+      expect(committed.filter((row) => row.id === actor.venueId))
+        .toEqual(before.filter((row) => row.id === actor.venueId).map((row) => ({ ...row, seq: String(BigInt(String(row.seq)) + 1n) })))
+      expect(committed.filter((row) => row.id !== actor.venueId)).toEqual(before.filter((row) => row.id !== actor.venueId))
       expect((await send().expect(200)).body).toEqual(assigned.body)
       expect(await cursors()).toEqual(committed)
       await new Promise((resolve) => setTimeout(resolve, env.realtime.pollIntervalMs * 2 + 50))
-      expect([first(), second()]).toEqual([1, 1])
+      expect([first(), second()]).toEqual([1, 0])
       const assignment = assigned.body as Awaited<ReturnType<typeof assignAnonymousVisit>>
       const undo = () => session.agent.post(`/api/v1/visits/${visitId}/customer-assignment/undo`).set('Origin', env.webOrigin)
         .set('X-CSRF-Token', session.csrfToken).set('Idempotency-Key', 'na34-stream-undo').send({ operationId: assignment.undo.operationId, version: 2 })
       const undone = await undo().expect(200)
-      await vi.waitFor(() => { expect(first()).toBe(2); expect(second()).toBe(2) }, { timeout: 5000 })
+      await vi.waitFor(() => { expect(first()).toBe(2); expect(second()).toBe(0) }, { timeout: 5000 })
       expect((await listAnonymousVisits(owner, range)).visits).toMatchObject([{ visitId, version: 3 }])
       const afterUndo = await cursors()
       expect((await undo().expect(200)).body).toEqual(undone.body)
       expect(await cursors()).toEqual(afterUndo)
       await new Promise((resolve) => setTimeout(resolve, env.realtime.pollIntervalMs * 2 + 50))
-      expect([first(), second()]).toEqual([2, 2])
+      expect([first(), second()]).toEqual([2, 0])
       const audits = await query("SELECT change_seq FROM operation_log WHERE action LIKE '%VISIT_CUSTOMER_ASSIGNED' ORDER BY id")
       const assignedSeq = String(committed.find((row) => row.id === actor.venueId)!.seq)
       expect(audits.map((row) => String(row.change_seq))).toEqual([assignedSeq, String(BigInt(assignedSeq) + 1n)])
@@ -141,7 +141,7 @@ mysqlDescribe('NA-34 customer history (gam21_platform_it_test only)', () => {
     expect(await query('SELECT id FROM customers')).toHaveLength(1)
     await expect(undoAnonymousAssignment(owner, { ...result.undo, version: 3 })).rejects.toMatchObject({ status: 409 })
   })
-  it.each(['merge', 'dismiss'] as const)('HTTP %s refreshes both venue clients and org-wide suggestions exactly once', async (action) => {
+  it.each(['merge', 'dismiss'] as const)('HTTP %s only refreshes the current venue and leaves foreign references unchanged', async (action) => {
     const input = await pair()
     const [remoteVisit] = await databasePool.execute<ResultSetHeader>(
       `INSERT INTO visits (organization_id, venue_id, origin, customer_id, guest_count, started_at, business_date, created_by_user_id)
@@ -160,22 +160,22 @@ mysqlDescribe('NA-34 customer history (gam21_platform_it_test only)', () => {
       const send = (body = input, path = action) => session.agent.post(`/api/v1/customers/duplicates/${path}`)
         .set('Origin', env.webOrigin).set('X-CSRF-Token', session.csrfToken).set('Idempotency-Key', `na34-stream-${action}`).send(body)
       const result = await send().expect(200)
-      await vi.waitFor(() => { expect(first()).toBe(1); expect(second()).toBe(1) }, { timeout: 5000 })
+      await vi.waitFor(() => { expect(first()).toBe(1); expect(second()).toBe(0) }, { timeout: 5000 })
       expect((await listDuplicateCustomers(owner)).total).toBe(0)
       const committed = await cursors()
-      expect(committed).toEqual(before.map((row) => row.id === actor.venueId || row.id === otherVenueId ? { ...row, seq: String(BigInt(String(row.seq)) + 1n) } : row))
+      expect(committed).toEqual(before.map((row) => row.id === actor.venueId ? { ...row, seq: String(BigInt(String(row.seq)) + 1n) } : row))
       if (action === 'merge') {
         expect(await query('SELECT customer_id, version FROM visits WHERE id = ?', [remoteVisit.insertId]))
-          .toMatchObject([{ customer_id: input.targetCustomerId, version: 2 }])
+          .toMatchObject([{ customer_id: input.sourceCustomerId, version: 1 }])
         expect(await query('SELECT customer_id, version FROM reservations WHERE id = ?', [remoteBooking.insertId]))
-          .toMatchObject([{ customer_id: input.targetCustomerId, version: 2 }])
+          .toMatchObject([{ customer_id: input.sourceCustomerId, version: 1 }])
       }
       expect((await send().expect(200)).body).toEqual(result.body)
       expect((await send({ ...input, targetVersion: 2 }).expect(422)).body).toMatchObject({ error: { code: 'IDEMPOTENCY_KEY_REUSED' } })
       expect((await send(input, action === 'merge' ? 'dismiss' : 'merge').expect(422)).body).toMatchObject({ error: { code: 'IDEMPOTENCY_KEY_REUSED' } })
       expect(await cursors()).toEqual(committed)
       await new Promise((resolve) => setTimeout(resolve, env.realtime.pollIntervalMs * 2 + 50))
-      expect([first(), second()]).toEqual([1, 1])
+      expect([first(), second()]).toEqual([1, 0])
     } finally { resetFloorChangeStream() }
   })
   it('rejects changed visits on undo and cross-venue/org assignment and reads', async () => {
@@ -250,20 +250,20 @@ mysqlDescribe('NA-34 customer history (gam21_platform_it_test only)', () => {
     await databasePool.execute(`INSERT INTO visits (organization_id, venue_id, origin, customer_id, guest_count, started_at, business_date, created_by_user_id)
       VALUES (?, ?, 'WALK_IN', ?, 2, UTC_TIMESTAMP(3), ?, ?)`, [actor.organizationId, otherVenueId, input.targetCustomerId, businessDate, actor.userId])
     expect((await listDuplicateCustomers(scoped)).pairs[0]).toMatchObject({ source: { visitCount: 1 }, target: { visitCount: 0 } })
-    expect((await listDuplicateCustomers(owner)).pairs[0]).toMatchObject({ source: { visitCount: 1 }, target: { visitCount: 1 } })
+    expect((await listDuplicateCustomers(owner)).pairs[0]).toMatchObject({ source: { visitCount: 1 }, target: { visitCount: 0 } })
     for (const action of [mergeDuplicateCustomers, dismissDuplicateCustomers]) await expect(action(scoped, input)).rejects.toMatchObject({ status: 403, code: 'CUSTOMER_ORG_WRITE_REQUIRED' })
     const scopedReadOnly = await admin('VENUE', 'READ_ONLY')
     expect((await listDuplicateCustomers(scopedReadOnly)).total).toBe(1)
     const global = await admin('ORG', 'WRITE')
     await expect(mergeDuplicateCustomers(global, input)).resolves.toMatchObject({ targetCustomerId: input.targetCustomerId })
   })
-  it('merge repoints every business FK, including other venues and previous merge links, preserves call/contact history and target identity', async () => {
+  it('merge repoints every business FK, within the venue including previous merge links, preserves call/contact history and target identity', async () => {
     const input = await pair(), visitId = await anonymous()
     await databasePool.execute('UPDATE visits SET customer_id = ? WHERE id = ?', [input.sourceCustomerId, visitId])
     const [source] = await query('SELECT id FROM booking_sources LIMIT 1')
     const [booking] = await databasePool.execute<ResultSetHeader>(`INSERT INTO reservations (organization_id, venue_id, customer_id, source_id,
       party_size, expected_at, business_date, created_by_user_id) VALUES (?, ?, ?, ?, 2, UTC_TIMESTAMP(3), ?, ?)`,
-    [actor.organizationId, otherVenueId, input.sourceCustomerId, Number(source!.id), businessDate, actor.userId])
+    [actor.organizationId, actor.venueId, input.sourceCustomerId, Number(source!.id), businessDate, actor.userId])
     const [wait] = await databasePool.execute<ResultSetHeader>(`INSERT INTO waitlist_entries (organization_id, venue_id, kind, customer_id, contact_name,
       party_size, contact_channel, business_date, queued_at, created_by_user_id) VALUES (?, ?, 'WALK_IN', ?, 'An', 2, 'PHONE_CALLBACK', ?, UTC_TIMESTAMP(3), ?)`,
     [actor.organizationId, actor.venueId, input.sourceCustomerId, businessDate, actor.userId])

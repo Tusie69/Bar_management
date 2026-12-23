@@ -22,6 +22,7 @@ import type { BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
 import { useCan } from "@/state/session"
+import { useStandingGuestsSupported } from "./social-venue"
 import { SocialGroupLine } from "./social-group-line"
 import { SocialTableButton } from "./social-table-button"
 
@@ -51,6 +52,7 @@ export function ReceptionSocial({
   className?: string
 }) {
   const [open, setOpen] = useState(false)
+  if (!useStandingGuestsSupported()) return null
   return (
     <>
       <SocialTableButton social={props.social} onOpen={() => setOpen(true)} className={className} />
@@ -66,7 +68,7 @@ export function ReceptionSocial({
           )}
         >
           <SheetHeader className="border-b px-4 pt-5 pb-3 text-left">
-            <SheetTitle className="text-[19px] font-bold">Khu Social</SheetTitle>
+            <SheetTitle className="text-[19px] font-bold">Khách đứng</SheetTitle>
             <SheetDescription className="tnum">{socialSummary(props.social)}</SheetDescription>
           </SheetHeader>
           <SocialGroups {...props} onClose={() => setOpen(false)} />
@@ -137,7 +139,7 @@ export function SocialGroups({ social, businessDate, startPick, onClose }: Socia
       ) : null}
       <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-4 pb-[max(12px,env(safe-area-inset-bottom))]">
         {social.groups.length === 0 ? (
-          <li className="py-8 text-center text-sm text-tx-2">Chưa có nhóm nào ở khu Social.</li>
+          <li className="py-8 text-center text-sm text-tx-2">Chưa có nhóm khách đứng.</li>
         ) : null}
         {social.groups.map((group) => (
           <li key={group.visitId} className="grid gap-2 py-3">
@@ -187,7 +189,7 @@ export function SocialGroups({ social, businessDate, startPick, onClose }: Socia
         open={leaving !== null}
         onOpenChange={(open) => !open && setLeaving(null)}
         title={`${leaving?.label ?? "Nhóm"} đã về?`}
-        description="Nhóm rời khu Social, vẫn được tính trong Tổng khách và text Zalo."
+        description="Nhóm khách đứng đã rời quán, vẫn được tính trong Tổng khách và text Zalo."
         confirmLabel="Khách về"
         onConfirm={async () => {
           if (leaving) await run(() => api.endVisit(leaving.visitId, leaving.version))

@@ -70,9 +70,9 @@ async function customer(name: string, phone?: string): Promise<number> {
     })
     : null
   const [result] = await databasePool.execute<ResultSetHeader>(
-    `INSERT INTO customers (organization_id, display_name, name_search, phone_ciphertext, phone_key_id,
-      phone_hmac, phone_hmac_key_id, phone_last3) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [actor.organizationId, name, normalizeSearchText(name), guarded?.ciphertext ?? null, guarded?.encryptionKeyId ?? null,
+    `INSERT INTO customers (organization_id, venue_id, display_name, name_search, phone_ciphertext, phone_key_id,
+      phone_hmac, phone_hmac_key_id, phone_last3) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [actor.organizationId, actor.venueId, name, normalizeSearchText(name), guarded?.ciphertext ?? null, guarded?.encryptionKeyId ?? null,
       guarded?.hmac ?? null, guarded?.hmacKeyId ?? null, guarded?.last3 ?? null],
   )
   return result.insertId

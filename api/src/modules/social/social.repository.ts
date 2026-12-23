@@ -1,5 +1,5 @@
 /**
- * Yêu cầu 22/12/2026 — khu Social cho khách đứng sau 23h. Bàn ảo và luật khoá: `tables/social-table.ts`.
+ * Yêu cầu 22/12/2026 — khu Social cho khách đứng tại MID9. Bàn ảo và luật khoá: `tables/social-table.ts`.
  *
  * Trạng thái bật là trạng thái của chính bàn SOCIAL: ACTIVE là bật, RETIRED là tắt, chưa có dòng là chưa bật lần nào.
  */
@@ -11,7 +11,7 @@ import { AppError } from '../../errors/app-error.js'
 import { phoneKeyRing } from '../bookings/booking.repository.js'
 import { protectPhoneNumber } from '../bookings/phone-security.js'
 import {
-  findActiveSocialTable, insertSocialAllocation, lockSocialTable, socialLabel, socialVisitSql, unpaidVisitSql,
+  assertSocialSupported, findActiveSocialTable, insertSocialAllocation, lockSocialTable, socialLabel, socialVisitSql, unpaidVisitSql,
 } from '../tables/social-table.js'
 import {
   enteredGuestName, fillMissingName, lockCustomer, renameNameOnlyCustomer, resolveCustomerIdentity,
@@ -75,7 +75,7 @@ export async function readSocialView(
          WHERE pb.venue_id = v.venue_id AND pb.visit_id = v.id AND pb.status = 'PAID') AS has_paid_bill
      FROM table_allocations AS a
      JOIN visits AS v ON v.organization_id = a.organization_id AND v.venue_id = a.venue_id AND v.id = a.visit_id
-     LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
+     LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.venue_id = v.venue_id AND c.id = v.customer_id
      WHERE a.organization_id = ? AND a.venue_id = ? AND a.table_id = ? AND a.kind = 'USAGE' AND a.released_at IS NULL
        AND v.ended_at IS NULL AND a.business_date <= ? AND (? <= ? OR a.business_date = ?)
      ORDER BY v.business_date, v.social_no`,
@@ -165,7 +165,7 @@ export async function createSocialGroup(
   return inTransaction(transaction, async (connection) => {
     // Giữ bàn SOCIAL tới khi commit nên các máy thêm nhóm nối đuôi nhau; số thứ tự đọc từ dữ liệu đã commit là đúng.
     const table = await lockSocialTable(connection, actor)
-    if (table?.status !== 'ACTIVE') throw new AppError(409, 'SOCIAL_DISABLED', 'Khu Social đang tắt.')
+    if (table?.status !== 'ACTIVE') throw new AppError(409, 'SOCIAL_DISABLED', 'Tính năng Khách đứng đang tắt.')
     // Như walk-in: có tên hoặc SĐT đều thành hồ sơ khách; không có gì thì không tạo hồ sơ.
     const customerId = await resolveCustomerIdentity(connection, actor, {
       name: input.guestName,
@@ -211,7 +211,8 @@ export async function updateSocialGroup(
   actor: AuthenticatedActor, input: UpdateSocialGroupInput,
 ): Promise<{ visitId: number; version: number }> {
   return inTransaction(undefined, async (connection) => {
-    const notFound = () => new AppError(404, 'SOCIAL_GROUP_NOT_FOUND', 'Không tìm thấy nhóm Social này.')
+    await assertSocialSupported(connection, actor)
+    const notFound = () => new AppError(404, 'SOCIAL_GROUP_NOT_FOUND', 'Không tìm thấy nhóm khách đứng này.')
     const [visits] = await connection.execute<(RowDataPacket & GuestMixRow & {
       version: number; ended_at: Date | null; contact_name: string | null; customer_id: number | null; guest_count: number
     })[]>(
@@ -225,7 +226,7 @@ export async function updateSocialGroup(
       `SELECT 1 FROM visits AS v WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ? AND ${socialVisitSql('v')}`,
       [actor.organizationId, actor.venueId, input.visitId],
     )
-    if (!social.length) throw notFound()
+    if (!social.length || await findActiveSocialTable(actor, connection) === null) throw notFound()
     if (visit.ended_at !== null) throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Nhóm này đã đóng.')
     if (Number(visit.version) !== input.expectedVersion) {
       throw new AppError(409, 'VERSION_CONFLICT', 'Nhóm vừa được thay đổi trên máy khác. Vui lòng tải lại.')
@@ -294,12 +295,13 @@ async function createSocialTable(connection: PoolConnection, actor: Authenticate
     )
   } catch (error) {
     if ((error as { code?: unknown }).code !== 'ER_DUP_ENTRY') throw error
-    throw new AppError(409, 'SOCIAL_CODE_IN_USE', 'Quán đã có khu hoặc bàn mang mã SOCIAL. Đổi mã đó rồi mới bật được khu Social.')
+    throw new AppError(409, 'SOCIAL_CODE_IN_USE', 'Quán đã có khu hoặc bàn mang mã SOCIAL. Đổi mã đó rồi mới bật được Khách đứng.')
   }
 }
 
 export async function setSocialEnabled(actor: AuthenticatedActor, enabled: boolean): Promise<void> {
   await inTransaction(undefined, async (connection) => {
+    await assertSocialSupported(connection, actor)
     // Chưa có bàn thì khoá quán trước rồi tìm lại: hai máy cùng bật lần đầu chỉ tạo một bàn.
     const [known] = await committedReadPool.execute<RowDataPacket[]>(
       "SELECT id FROM dining_tables WHERE organization_id = ? AND venue_id = ? AND code = 'SOCIAL' AND kind = 'SOCIAL'",
@@ -318,7 +320,7 @@ export async function setSocialEnabled(actor: AuthenticatedActor, enabled: boole
           [actor.venueId, table.id],
         )
         if (open.length) {
-          throw new AppError(409, 'SOCIAL_HAS_OPEN_GROUPS', 'Khu Social còn nhóm đang mở. Đóng hoặc chuyển hết nhóm rồi mới tắt được.')
+          throw new AppError(409, 'SOCIAL_HAS_OPEN_GROUPS', 'Khu Khách đứng còn nhóm đang mở. Đóng hoặc chuyển hết nhóm rồi mới tắt được.')
         }
       }
       await connection.execute(

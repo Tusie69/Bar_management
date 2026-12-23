@@ -10,7 +10,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { databasePool } from '../src/database/pool.js'
 import { provisionVenue, type VenueData } from '../src/database/provision-venue.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
-import { createBooking } from '../src/modules/bookings/booking.repository.js'
+import { createBooking, createWalkIn } from '../src/modules/bookings/booking.repository.js'
+import { setSocialEnabled } from '../src/modules/social/social.repository.js'
+import { findActiveSocialTable } from '../src/modules/tables/social-table.js'
 import { lookupCustomers } from '../src/modules/visits/receptionist-customer-lookup.repository.js'
 import { actor, businessDate, clearFixture, initializeFixture, resetFixture } from './support/integration-fixture.js'
 
@@ -63,7 +65,24 @@ mysqlDescribe('3 cơ sở — khách tách theo tổ chức (DB _test)', () => {
   })
   afterAll(async () => { await clearFixture(); await databasePool.end() })
 
-  it('cùng SĐT ở MID9 và Blank thành 2 hồ sơ, tra cứu không lẫn tên', async () => {
+  it('MID9 có bàn ảo, Blank dùng ba bàn Đứng vật lý', async () => {
+    const mid9 = await receptionistAt(11)
+    const blank = await receptionistAt(12)
+    await setSocialEnabled(mid9, true)
+    expect(await findActiveSocialTable(mid9)).not.toBeNull()
+    await expect(setSocialEnabled(blank, true)).rejects.toMatchObject({ code: 'SOCIAL_UNSUPPORTED' })
+    expect(await findActiveSocialTable(blank)).toBeNull()
+    const [tables] = await databasePool.execute<RowDataPacket[]>(
+      "SELECT id FROM dining_tables WHERE organization_id = 12 AND venue_id = 12 AND kind = 'TABLE' AND code IN ('DUNG1','DUNG2','DUNG3')",
+    )
+    expect(tables).toHaveLength(3)
+    const input = { businessDate, partySize: 2, tableIds: [Number(tables[0]!.id)] }
+    await createWalkIn(blank, input)
+    await expect(createWalkIn(blank, input)).rejects.toMatchObject({ code: 'TABLE_ALREADY_OCCUPIED' })
+  })
+
+  it('cùng SĐT ở ba quán thành ba hồ sơ, tra cứu không lẫn tên', async () => {
+    await createBooking(actor, booking('Khách 21GAM'), now)
     const mid9 = await receptionistAt(11)
     const blank = await receptionistAt(12)
     await createBooking(mid9, booking('Anh Minh MID9'), now)
@@ -74,20 +93,22 @@ mysqlDescribe('3 cơ sở — khách tách theo tổ chức (DB _test)', () => {
       ['567'],
     )
     expect(rows.map((row) => [Number(row.organization_id), String(row.display_name)])).toEqual([
+      [actor.organizationId, 'Khách 21GAM'],
       [11, 'Anh Minh MID9'],
       [12, 'Chị Lan Blank'],
     ])
     // Cùng khoá HMAC dùng chung giữa 3 instance: cùng SĐT ra cùng phone_hmac,
-    // nên chỉ khoá (organization_id, phone_hmac) giữ hai hồ sơ tách nhau.
+    // khóa duy nhất theo tổ chức và quán giữ ba hồ sơ tách nhau.
     const [same] = await databasePool.execute<RowDataPacket[]>(
       'SELECT COUNT(*) AS n FROM customers WHERE phone_hmac = ?',
       [rows[0]!.phone_hmac],
     )
-    expect(Number(same[0]!.n)).toBe(2)
+    expect(Number(same[0]!.n)).toBe(3)
 
     const atMid9 = JSON.stringify(await lookupCustomers(mid9, '567'))
     expect(atMid9).toContain('Anh Minh MID9')
     expect(atMid9).not.toContain('Chị Lan Blank')
+    expect(atMid9).not.toContain('Khách 21GAM')
     const atBlank = JSON.stringify(await lookupCustomers(blank, '567'))
     expect(atBlank).toContain('Chị Lan Blank')
     expect(atBlank).not.toContain('Anh Minh MID9')

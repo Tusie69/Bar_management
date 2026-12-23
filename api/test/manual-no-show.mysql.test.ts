@@ -99,10 +99,10 @@ async function resetFixture(): Promise<void> {
   )
   await databasePool.execute(
     `INSERT INTO customers
-      (id, organization_id, display_name, phone_ciphertext, phone_key_id, phone_hmac,
+      (id, organization_id, venue_id, display_name, phone_ciphertext, phone_key_id, phone_hmac,
        phone_hmac_key_id, phone_last3, created_by_user_id)
-     VALUES (?, ?, 'Verified guest', X'01', 1, UNHEX(REPEAT('11', 32)), 1, '123', ?)`,
-    [customerId, organizationId, receptionistId],
+     VALUES (?, ?, ?, 'Verified guest', X'01', 1, UNHEX(REPEAT('11', 32)), 1, '123', ?)`,
+    [customerId, organizationId, venueId, receptionistId],
   )
   await databasePool.execute(
     `INSERT INTO zones (id, organization_id, venue_id, code, name)
@@ -338,7 +338,7 @@ mysqlDescribe('manual no-show policy on gam21_platform_test', () => {
     expect(projection.tables[0]?.claim).toMatchObject({
       kind: 'RESERVATION',
       reservationId,
-      guestName: 'Verified guest',
+      guestName: 'Manual no-show guest',
       phoneLast3: '123',
       flags: ['RETURNING'],
       turnNo: null,
@@ -372,6 +372,8 @@ mysqlDescribe('manual no-show policy on gam21_platform_test', () => {
       id: organizationId,
       symbolNo: 27,
       displayCode: 'G27',
+      origin: 'CLAIM',
+      seatedTurnCount: 0,
       tableIds,
     }])
     expect(projection.tables.every((table) => table.groupId === organizationId

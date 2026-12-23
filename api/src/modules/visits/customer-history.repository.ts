@@ -67,15 +67,14 @@ async function transaction<T>(run: (connection: PoolConnection) => Promise<T>, e
 async function audit(connection: PoolConnection, actor: AuthenticatedActor, action: string, entityType: string,
   entityId: number, beforeVersion: number, afterVersion: number, before: Record<string, unknown>,
   after: Record<string, unknown>, compensates: number | null = null) {
-  // Streams are venue-scoped; org-wide suggestion readers may be watching any venue.
   const [venues] = await connection.execute<(RowDataPacket & { id: number; change_seq: string })[]>(
-    'SELECT id, change_seq FROM venues WHERE organization_id = ? ORDER BY id FOR UPDATE', [actor.organizationId])
+    'SELECT id, change_seq FROM venues WHERE organization_id = ? AND id = ? FOR UPDATE', [actor.organizationId, actor.venueId])
   const venue = venues.find((row) => Number(row.id) === actor.venueId)
   if (!venue) throw new AppError(404, 'VENUE_NOT_FOUND', 'Không tìm thấy địa điểm vận hành.')
   const changeSequence = (BigInt(venue.change_seq) + 1n).toString()
   await connection.execute(
     `UPDATE venues SET change_seq = change_seq + 1, version = version + 1, updated_at = UTC_TIMESTAMP(3)
-     WHERE organization_id = ?`, [actor.organizationId])
+     WHERE organization_id = ? AND id = ?`, [actor.organizationId, actor.venueId])
   const [result] = await connection.execute<ResultSetHeader>(
     `INSERT INTO operation_log (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id,
        auth_session_id, action, entity_type, entity_id, entity_version_before, entity_version_after, changes,
@@ -145,8 +144,8 @@ export async function assignAnonymousVisit(actor: AuthenticatedActor, input: Ass
     const phone = protectPhoneNumber(input.phone, { activeEncryptionKeyId: encryptionId, activeHmacKeyId: hmacId,
       encryptionKeys: env.phone.encryptionKeys, hmacKeys: env.phone.hmacKeys })
     const [customers] = await connection.execute<CustomerRow[]>(
-      'SELECT id, display_name, phone_last3, status, version FROM customers WHERE organization_id = ? AND phone_hmac = ? FOR UPDATE',
-      [actor.organizationId, phone.hmac])
+      'SELECT id, display_name, phone_last3, status, version FROM customers WHERE organization_id = ? AND venue_id = ? AND phone_hmac = ? FOR UPDATE',
+      [actor.organizationId, actor.venueId, phone.hmac])
     let customer = customers[0]
     let customerCreated = false
     if (customer && customer.status !== 'ACTIVE') throw new AppError(409, 'CUSTOMER_INACTIVE', 'Hồ sơ khách không còn hoạt động.')
@@ -155,9 +154,9 @@ export async function assignAnonymousVisit(actor: AuthenticatedActor, input: Ass
       if (!name || name.length > 120) throw new AppError(422, 'CUSTOMER_NAME_REQUIRED', 'Nhập tên khách (1-120 ký tự) để tạo hồ sơ mới.')
       assertNoteHasNoPhoneNumber(name)
       const [created] = await connection.execute<ResultSetHeader>(
-        `INSERT INTO customers (organization_id, display_name, name_search, phone_ciphertext, phone_key_id,
-          phone_hmac, phone_hmac_key_id, phone_last3, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [actor.organizationId, name, normalizeSearchText(name), phone.ciphertext, phone.encryptionKeyId,
+        `INSERT INTO customers (organization_id, venue_id, display_name, name_search, phone_ciphertext, phone_key_id,
+          phone_hmac, phone_hmac_key_id, phone_last3, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [actor.organizationId, actor.venueId, name, normalizeSearchText(name), phone.ciphertext, phone.encryptionKeyId,
           phone.hmac, phone.hmacKeyId, phone.last3, actor.userId])
       customer = { id: created.insertId, display_name: name, phone_last3: phone.last3, status: 'ACTIVE', version: 1 } as CustomerRow
       customerCreated = true
@@ -206,23 +205,23 @@ export async function listDuplicateCustomers(actor: AuthenticatedActor, page = 1
       EXISTS (SELECT 1 FROM visits WHERE organization_id = s.organization_id AND venue_id = ? AND customer_id IN (s.id, t.id))
       OR EXISTS (SELECT 1 FROM reservations WHERE organization_id = s.organization_id AND venue_id = ? AND customer_id IN (s.id, t.id))
       OR EXISTS (SELECT 1 FROM waitlist_entries WHERE organization_id = s.organization_id AND venue_id = ? AND customer_id IN (s.id, t.id)))`
-    const pairSql = `FROM customers s JOIN customers t ON t.organization_id = s.organization_id
+    const pairSql = `FROM customers s JOIN customers t ON t.organization_id = s.organization_id AND t.venue_id = s.venue_id
       AND BINARY t.name_search = BINARY s.name_search AND t.status = 'ACTIVE' AND t.phone_hmac IS NOT NULL
       LEFT JOIN customer_duplicate_dismissals d ON d.organization_id = s.organization_id
         AND d.source_customer_id = s.id AND d.target_customer_id = t.id
-      WHERE s.organization_id = ? AND s.status = 'ACTIVE' AND s.phone_hmac IS NULL
+      WHERE s.organization_id = ? AND s.venue_id = ? AND s.status = 'ACTIVE' AND s.phone_hmac IS NULL
         AND s.name_search IS NOT NULL AND s.name_search <> '' AND d.source_customer_id IS NULL ${activity}`
-    const values = [actor.organizationId, ...(scope.orgWide ? [] : [actor.venueId, actor.venueId, actor.venueId])]
+    const values = [actor.organizationId, actor.venueId, ...(scope.orgWide ? [] : [actor.venueId, actor.venueId, actor.venueId])]
     const [totals] = await connection.execute<(RowDataPacket & { total: number })[]>(`SELECT COUNT(*) AS total ${pairSql}`, values)
     const countSql = (table: string, side: string) => `(SELECT COUNT(*) FROM ${table} c
-      WHERE c.organization_id = ${side}.organization_id AND c.customer_id = ${side}.id ${scope.orgWide ? '' : 'AND c.venue_id = ?'})`
+      WHERE c.organization_id = ${side}.organization_id AND c.venue_id = ${side}.venue_id AND c.customer_id = ${side}.id)`
     const [rows] = await connection.query<PairRow[]>(
       `SELECT s.id AS source_id, s.display_name AS source_name, s.version AS source_version,
         t.id AS target_id, t.display_name AS target_name, t.version AS target_version, t.phone_last3,
         ${countSql('visits', 's')} AS source_visits, ${countSql('reservations', 's')} AS source_bookings,
         ${countSql('visits', 't')} AS target_visits, ${countSql('reservations', 't')} AS target_bookings
        ${pairSql} ORDER BY s.id, t.id LIMIT ? OFFSET ?`,
-      [...(scope.orgWide ? [] : [actor.venueId, actor.venueId, actor.venueId, actor.venueId]), ...values, pageSize, (page - 1) * pageSize])
+      [...values, pageSize, (page - 1) * pageSize])
     return { pairs: rows.map((row) => ({
       source: customerView({ id: row.source_id, display_name: row.source_name, version: row.source_version,
         phone_last3: null, visit_count: row.source_visits, booking_count: row.source_bookings }),
@@ -235,7 +234,7 @@ export async function listDuplicateCustomers(actor: AuthenticatedActor, page = 1
 async function lockPair(connection: PoolConnection, actor: AuthenticatedActor, input: DuplicateInput) {
   const [rows] = await connection.execute<CustomerRow[]>(
     `SELECT id, display_name, name_search, phone_hmac, phone_last3, status, version FROM customers
-     WHERE organization_id = ? AND id IN (?, ?) ORDER BY id FOR UPDATE`, [actor.organizationId, input.sourceCustomerId, input.targetCustomerId])
+     WHERE organization_id = ? AND venue_id = ? AND id IN (?, ?) ORDER BY id FOR UPDATE`, [actor.organizationId, actor.venueId, input.sourceCustomerId, input.targetCustomerId])
   const source = rows.find((row) => Number(row.id) === input.sourceCustomerId)
   const target = rows.find((row) => Number(row.id) === input.targetCustomerId)
   if (!source || !target) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy hồ sơ khách.')
@@ -261,12 +260,12 @@ export async function mergeDuplicateCustomers(actor: AuthenticatedActor, input: 
       const column = table === 'customers' ? 'merged_into_customer_id' : 'customer_id'
       const [result] = await connection.execute<ResultSetHeader>(
         `UPDATE ${table} SET ${column} = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
-         WHERE organization_id = ? AND ${column} = ?`, [target.id, actor.organizationId, source.id])
+         WHERE organization_id = ? AND venue_id = ? AND ${column} = ?`, [target.id, actor.organizationId, actor.venueId, source.id])
       moved[table] = result.affectedRows
     }
     // Cổ đông nối với hồ sơ nguồn chuyển sang hồ sơ đích, nhãn 💎 đi theo.
-    await connection.execute('UPDATE booking_referrers SET customer_id = ? WHERE organization_id = ? AND customer_id = ?',
-      [target.id, actor.organizationId, source.id])
+    await connection.execute('UPDATE booking_referrers SET customer_id = ? WHERE organization_id = ? AND venue_id = ? AND customer_id = ?',
+      [target.id, actor.organizationId, actor.venueId, source.id])
     await connection.execute(`UPDATE customers AS t JOIN customers AS s ON s.id = ?
       SET t.is_shareholder = GREATEST(t.is_shareholder, s.is_shareholder) WHERE t.id = ?`, [source.id, target.id])
     await connection.execute("UPDATE customers SET status = 'MERGED', merged_into_customer_id = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?", [target.id, source.id])

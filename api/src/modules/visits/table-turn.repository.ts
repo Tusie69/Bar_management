@@ -438,7 +438,7 @@ export const turnProjection = `WITH target_visits AS (
     1 AS counted, v.id AS visit_id, r.id AS reservation_id, v.created_by_user_id AS checked_in_by_user_id,
     NULL AS closed_by_user_id, v.organization_id, v.venue_id
   FROM target_visits v JOIN open_allocations a ON a.visit_id = v.id
-  LEFT JOIN customers c ON c.id = v.customer_id AND c.organization_id = v.organization_id
+  LEFT JOIN customers c ON c.id = v.customer_id AND c.organization_id = v.organization_id AND c.venue_id = v.venue_id
   LEFT JOIN visit_bookings vb ON vb.visit_id = v.id
   LEFT JOIN reservations r ON r.id = vb.id AND r.organization_id = v.organization_id AND r.venue_id = v.venue_id
   LEFT JOIN booking_sources bs ON bs.id = r.source_id AND bs.organization_id = v.organization_id

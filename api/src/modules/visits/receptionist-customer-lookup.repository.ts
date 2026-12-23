@@ -154,18 +154,15 @@ interface LookupRow extends RowDataPacket {
  * Cột của một dòng kết quả. Hai câu truy vấn (tìm kiếm và chi tiết) dùng chung
  * để danh sách và hồ sơ không bao giờ lệch nhau về cách đếm.
  *
- * Số lượt đếm theo TỔ CHỨC chứ không theo venue: hồ sơ khách là org-scope, và
- * câu hỏi của Lễ tân là "khách này đã tới bao nhiêu lần", không phải "ở chi
- * nhánh nào". Lịch sử chi tiết lại gắn với bàn của một venue, nên phần đó lọc
- * theo venue của phiên đang đăng nhập.
+ * Số lượt, lịch sử và hồ sơ cùng thuộc quán của phiên đăng nhập.
  */
 const lookupSelect = `SELECT c.id, c.display_name, c.phone_ciphertext, c.phone_key_id, c.is_shareholder, c.version,
     (SELECT COUNT(*) FROM visits AS v
-      WHERE v.organization_id = c.organization_id AND v.customer_id = c.id AND ${countableVisit}) AS visit_count,
+      WHERE v.organization_id = c.organization_id AND v.venue_id = c.venue_id AND v.customer_id = c.id AND ${countableVisit}) AS visit_count,
     (SELECT MAX(r.expected_at) FROM reservations AS r
-      WHERE r.organization_id = c.organization_id AND r.customer_id = c.id) AS last_reservation_at,
+      WHERE r.organization_id = c.organization_id AND r.venue_id = c.venue_id AND r.customer_id = c.id) AS last_reservation_at,
     (SELECT MAX(v.started_at) FROM visits AS v
-      WHERE v.organization_id = c.organization_id AND v.customer_id = c.id AND ${countableVisit}) AS last_visit_at
+      WHERE v.organization_id = c.organization_id AND v.venue_id = c.venue_id AND v.customer_id = c.id AND ${countableVisit}) AS last_visit_at
   FROM customers AS c`
 
 /**
@@ -173,7 +170,7 @@ const lookupSelect = `SELECT c.id, c.display_name, c.phone_ciphertext, c.phone_k
  * cứu: một hồ sơ gộp trỏ sang hồ sơ khác, một hồ sơ ẩn danh đã bị xoá số theo
  * yêu cầu của khách.
  */
-const activeCustomer = `c.organization_id = ? AND c.status = 'ACTIVE'`
+const activeCustomer = `c.organization_id = ? AND c.venue_id = ? AND c.status = 'ACTIVE'`
 
 /** Ba đường tra cứu, loại trừ nhau, suy ra từ chính từ khoá. */
 type LookupCriteria =
@@ -347,14 +344,14 @@ export async function lookupCustomers(
          WHERE ${activeCustomer} AND ${filter.sql}
          LIMIT ${MAX_COUNTED}
        ) AS counted`,
-      [actor.organizationId, ...filter.parameters],
+      [actor.organizationId, actor.venueId, ...filter.parameters],
     )
     const [rows] = await connection.execute<LookupRow[]>(
       `${lookupSelect}
        WHERE ${activeCustomer} AND ${filter.sql}
        ORDER BY last_visit_at IS NULL, last_visit_at DESC, c.id DESC
        LIMIT ${LOOKUP_PAGE_SIZE} OFFSET ${offset}`,
-      [actor.organizationId, ...filter.parameters],
+      [actor.organizationId, actor.venueId, ...filter.parameters],
     )
     // Audit TRƯỚC khi giải mã và trước commit: nếu INSERT lỗi thì cả request
     // rollback và không một số nào ra khỏi hàm này.
@@ -440,7 +437,7 @@ export async function getCustomerLookupHistory(
     await connection.beginTransaction()
     const [rows] = await connection.execute<LookupRow[]>(
       `${lookupSelect} WHERE ${activeCustomer} AND c.id = ?`,
-      [actor.organizationId, customerId],
+      [actor.organizationId, actor.venueId, customerId],
     )
     const row = rows[0]
     if (!row) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách.')
@@ -529,7 +526,7 @@ interface ProfileRow extends RowDataPacket {
  *
  * - Chỉ sửa HỒ SƠ khách. Tên/SĐT đã chép vào từng booking/lượt cũ (`contact_name`, SĐT mã hoá của
  *   booking) giữ nguyên: đó là lịch sử Lễ tân đã nhập lúc ấy.
- * - SĐT là khoá nhận dạng (unique theo tổ chức). Số mới đã thuộc hồ sơ khác thì từ chối — gộp hai
+ * - SĐT là khoá nhận dạng (unique theo quán). Số mới đã thuộc hồ sơ khác thì từ chối — gộp hai
  *   hồ sơ là việc của màn Khách hàng ở Quản trị, không phải một lần sửa tên.
  * - Phải còn ít nhất tên hoặc SĐT (`ck_customers_identifiable`).
  * - Chặn ghi đè bằng `version`; nhật ký `CUSTOMER_PROFILE_UPDATED` chỉ ghi TÊN các trường đã đổi,
@@ -551,8 +548,8 @@ export async function updateCustomerProfile(
     await connection.beginTransaction()
     const [rows] = await connection.execute<ProfileRow[]>(
       `SELECT id, display_name, phone_hmac, is_shareholder, version FROM customers
-       WHERE organization_id = ? AND id = ? AND status = 'ACTIVE' FOR UPDATE`,
-      [actor.organizationId, customerId],
+       WHERE organization_id = ? AND venue_id = ? AND id = ? AND status = 'ACTIVE' FOR UPDATE`,
+      [actor.organizationId, actor.venueId, customerId],
     )
     const current = rows[0]
     if (!current) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách.')
@@ -567,8 +564,8 @@ export async function updateCustomerProfile(
     }
     if (phone) {
       const [taken] = await connection.execute<RowDataPacket[]>(
-        `SELECT id FROM customers WHERE organization_id = ? AND phone_hmac = ? AND id <> ? LIMIT 1`,
-        [actor.organizationId, phone.hmac, customerId],
+        `SELECT id FROM customers WHERE organization_id = ? AND venue_id = ? AND phone_hmac = ? AND id <> ? LIMIT 1`,
+        [actor.organizationId, actor.venueId, phone.hmac, customerId],
       )
       if (taken[0]) {
         throw new AppError(409, 'CUSTOMER_PHONE_TAKEN', 'Số điện thoại này đã thuộc hồ sơ khách khác.')
@@ -598,18 +595,18 @@ export async function updateCustomerProfile(
         `UPDATE customers
          SET display_name = ?, name_search = ?, is_shareholder = ?${phoneSql},
            updated_at = UTC_TIMESTAMP(3), version = version + 1
-         WHERE organization_id = ? AND id = ? AND version = ?`,
+         WHERE organization_id = ? AND venue_id = ? AND id = ? AND version = ?`,
         [
           name,
           name ? normalizeSearchText(name) : null,
           input.isShareholder ? 1 : 0,
           ...phoneValues,
-          actor.organizationId,
+          actor.organizationId, actor.venueId,
           customerId,
           input.version,
         ],
       ).catch((error: unknown) => {
-        // Máy khác vừa tạo hồ sơ với đúng số này giữa lúc kiểm tra và lúc ghi: `uq_customers_org_phone`.
+        // Máy khác vừa tạo hồ sơ với đúng số này giữa lúc kiểm tra và lúc ghi: `uq_customers_venue_phone`.
         if ((error as { code?: unknown } | null)?.code === 'ER_DUP_ENTRY') {
           throw new AppError(409, 'CUSTOMER_PHONE_TAKEN', 'Số điện thoại này đã thuộc hồ sơ khách khác.')
         }
@@ -645,7 +642,7 @@ export async function updateCustomerProfile(
 
     const [savedRows] = await connection.execute<LookupRow[]>(
       `${lookupSelect} WHERE ${activeCustomer} AND c.id = ?`,
-      [actor.organizationId, customerId],
+      [actor.organizationId, actor.venueId, customerId],
     )
     const saved = savedRows[0]
     if (!saved) throw new AppError(500, 'CUSTOMER_SAVE_FAILED', 'Không đọc lại được hồ sơ khách vừa lưu.')
@@ -706,7 +703,7 @@ async function readShareholders(
   const [customers] = customerIds.length
     ? await connection.execute<LookupRow[]>(
       `${lookupSelect} WHERE ${activeCustomer} AND c.id IN (${customerIds.map(() => '?').join(',')})`,
-      [actor.organizationId, ...customerIds],
+      [actor.organizationId, actor.venueId, ...customerIds],
     )
     : [[] as LookupRow[]]
   await recordPhoneDisclosure(connection, actor, disclosedCustomerIds(customers))
@@ -791,18 +788,18 @@ export async function addShareholder(actor: AuthenticatedActor, input: Sharehold
     }
     const [existing] = await connection.execute<ProfileRow[]>(
       `SELECT id, display_name, phone_hmac, is_shareholder, version FROM customers
-       WHERE organization_id = ? AND phone_hmac = ? AND status = 'ACTIVE' FOR UPDATE`,
-      [actor.organizationId, phone.hmac],
+       WHERE organization_id = ? AND venue_id = ? AND phone_hmac = ? AND status = 'ACTIVE' FOR UPDATE`,
+      [actor.organizationId, actor.venueId, phone.hmac],
     )
     let customerId = existing[0] ? Number(existing[0].id) : null
     if (customerId === null) {
       const [created] = await connection.execute<ResultSetHeader>(
         `INSERT INTO customers
-          (organization_id, display_name, name_search, phone_ciphertext, phone_key_id,
+          (organization_id, venue_id, display_name, name_search, phone_ciphertext, phone_key_id,
            phone_hmac, phone_hmac_key_id, phone_last3, created_by_user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          actor.organizationId,
+          actor.organizationId, actor.venueId,
           name,
           normalizeSearchText(name),
           phone.ciphertext,
@@ -823,8 +820,8 @@ export async function addShareholder(actor: AuthenticatedActor, input: Sharehold
     } else if (!existing[0]!.display_name) {
       await connection.execute(
         `UPDATE customers SET display_name = ?, name_search = ?, updated_at = UTC_TIMESTAMP(3), version = version + 1
-         WHERE organization_id = ? AND id = ?`,
-        [name, normalizeSearchText(name), actor.organizationId, customerId],
+         WHERE organization_id = ? AND venue_id = ? AND id = ?`,
+        [name, normalizeSearchText(name), actor.organizationId, actor.venueId, customerId],
       )
     }
     await setCustomerShareholderFlag(connection, actor, customerId, true)

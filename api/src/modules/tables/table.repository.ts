@@ -389,7 +389,7 @@ export async function listTables(actor: AuthenticatedActor, businessDate: string
        GROUP BY table_id
      ) AS a ON a.table_id = dt.id
      LEFT JOIN visits AS v ON v.venue_id = dt.venue_id AND v.id = a.active_visit_id AND v.ended_at IS NULL
-     LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
+     LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.venue_id = v.venue_id AND c.id = v.customer_id
      WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED' AND dt.kind <> 'SOCIAL'
      ORDER BY z.sort_order, dt.id`,
     [businessDate, actor.organizationId, actor.venueId, businessDate, actor.organizationId, actor.venueId],

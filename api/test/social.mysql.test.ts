@@ -14,7 +14,8 @@ vi.mock('../src/time/application-clock.js', async (importOriginal) => ({
 
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
-import { listOpenBills } from '../src/modules/bills/bill.repository.js'
+import { listVisitOrders } from '../src/modules/orders/order.repository.js'
+import { getBill, listOpenBills } from '../src/modules/bills/bill.repository.js'
 import { decideOrderLineCancellation, listCancellations } from '../src/modules/orders/order-adjustment.repository.js'
 import { createBooking, createWalkIn, swapSeatedTables } from '../src/modules/bookings/booking.repository.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
@@ -32,7 +33,7 @@ import { getCustomerProfile } from '../src/modules/visits/customer-directory.rep
 import { getCustomerLookupHistory } from '../src/modules/visits/receptionist-customer-lookup.repository.js'
 import { listTableTurns, summarizeTableTurns } from '../src/modules/visits/table-turn.repository.js'
 import {
-  actor, businessDate, clearFixture, initializeFixture, login, resetFixture, seedFixtureAccount, signInAtPortal, tableId,
+  actor, businessDate, clearFixture, initializeFixture, login, otherVenueId, resetFixture, seedFixtureAccount, signInAtPortal, tableId,
 } from './support/integration-fixture.js'
 import { insertMenuCategory, insertMenuItem, insertMenuPrice, insertMenuVariant } from './support/menu-fixture.js'
 
@@ -74,6 +75,7 @@ mysqlDescribe('khu Social (MySQL)', () => {
   beforeAll(initializeFixture)
   beforeEach(async () => {
     await resetFixture()
+    await databasePool.execute("UPDATE venues SET code = 'MID9' WHERE id = ?", [actor.venueId])
     await databasePool.execute(
       `INSERT INTO dining_tables (id, organization_id, venue_id, zone_id, code, display_name, kind, capacity, pos_x, pos_y)
        VALUES (?, ?, ?, ?, 'A2', 'A2', 'TABLE', 4, 50, 60)`,
@@ -149,7 +151,35 @@ mysqlDescribe('khu Social (MySQL)', () => {
     return { waiter, cashier, sendOrder, order, bill, pay }
   }
 
+  it('30 lượt liên tiếp vượt sức chứa, đóng và chuyển độc lập', async () => {
+    await enable()
+    const ids: number[] = []
+    for (let i = 1; i <= 30; i++) ids.push(await addGroup({ guestName: 'Nhóm ' + i, partySize: 2 }))
+    expect((await floor()).social).toMatchObject({
+      groupCount: 30, guestCount: 60,
+      groups: ids.map((visitId, i) => ({ visitId, socialNo: i + 1, guestName: 'Nhóm ' + (i + 1), partySize: 2 })),
+    })
+    expect((await close(ids[0]!)).status).toBe(200)
+    expect((await move(ids[1]!, [tableId])).status).toBe(200)
+    expect((await groups()).map(group => group.visitId)).toEqual(ids.slice(2))
+    expect((await floor()).social).toMatchObject({ groupCount: 28, guestCount: 56 })
+    expect(await getShiftTotals(actor, businessDate)).toMatchObject({ guests: 60, tables: 1 })
+  }, 60_000)
+
   describe('bật, tắt', () => {
+    it.each(['BLANK', '21GAM'])('%s từ chối cả khi còn bàn ảo cũ', async (code) => {
+      await enable()
+      const id = await addGroup()
+      await databasePool.execute('UPDATE venues SET code = ? WHERE id = ?', [code, actor.venueId])
+      expect((await floor()).social).toBeNull()
+      expect((await reception('get', '/settings')).body).toMatchObject({ socialEnabled: false })
+      expect((await toggle(true)).status).toBe(403)
+      expect((await reception('post', '/social/groups', { partySize: 1 })).status).toBe(409)
+      expect((await reception('patch', '/social/groups/' + id, { version: 1, partySize: 1 })).status).toBe(403)
+      expect((await move(id, [tableId])).status).toBe(403)
+      expect((await close(id)).status).toBe(403)
+    })
+
     it('mặc định tắt; bật tạo một bàn ảo, bật lại dùng đúng bàn cũ', async () => {
       expect((await floor()).social).toBeNull()
       expect((await reception('get', '/settings')).body).toMatchObject({ socialEnabled: false })
@@ -507,7 +537,7 @@ mysqlDescribe('khu Social (MySQL)', () => {
 
     it('chuyển nhóm sang bàn thật: cùng lượt khách, đơn giữ nguyên, rời danh sách, không hoàn tác', async () => {
       await enable()
-      const { order, waiter } = await sales()
+      const { order, waiter, bill, pay } = await sales()
       const visitId = await addGroup({ guestName, partySize: 8 })
       await addGroup()
       await order(visitId, 2)
@@ -525,26 +555,52 @@ mysqlDescribe('khu Social (MySQL)', () => {
       // Đã là khách của bàn thường: theo luật bàn thường, và được tính là bàn Walk-in.
       expect(await getLiveTableCounts(actor, businessDate)).toMatchObject({ walkInTables: 1, inUseTables: 1 })
       expect(codeOf(await reception('patch', `/social/groups/${visitId}`, { version: 2, partySize: 2 }))).toBe('SOCIAL_GROUP_NOT_FOUND')
-      expect((await close(visitId)).status).toBe(200)
+      expect(codeOf(await close(visitId))).toBe('SOCIAL_GROUP_UNPAID')
+      const pending = await bill(visitId)
+      expect((await pay(pending.id, pending.totalVnd)).settlement).toMatchObject({ visitId })
       expect(await rows('SELECT id FROM table_turns WHERE visit_id = ?', [visitId])).toHaveLength(1)
     })
 
-    it('đóng ngày lúc 05:00 đóng luôn nhóm Social, kể cả chưa trả tiền', async () => {
+    it('05:00 giữ hai đơn chưa lên bill và bill mở sau chuyển bàn, chỉ đóng nhóm trống', async () => {
       await enable()
-      const { order } = await sales()
-      const visitId = await addGroup()
-      await order(visitId, 1)
-      expect(await runBusinessDayEndSweep({
+      const { order, bill } = await sales()
+      const first = await addGroup()
+      const second = await addGroup()
+      const empty = await addGroup()
+      await order(first, 1)
+      await order(first, 2)
+      await order(second, 1)
+      expect((await move(second, [tableId])).status).toBe(200)
+      const pending = await bill(second)
+      const sweep = () => runBusinessDayEndSweep({
         organizationId: actor.organizationId, venueId: actor.venueId, now: new Date('2030-10-25T05:01:00+07:00'),
-      })).toEqual({ closed: 1, skipped: 0 })
-      expect(await visitRow(visitId)).toMatchObject({ end_reason: 'BUSINESS_DAY_END' })
+      })
+      expect(await sweep()).toEqual({ closed: 1, skipped: 2 })
+      expect(await sweep()).toEqual({ closed: 0, skipped: 2 })
+      expect(await visitRow(empty)).toMatchObject({ end_reason: 'BUSINESS_DAY_END' })
+      expect(await groups()).toMatchObject([{ visitId: first, payment: 'OPEN' }])
+      expect(await rows('SELECT id FROM sales_orders WHERE visit_id = ?', [first])).toHaveLength(2)
+      expect(await visitRow(second)).toMatchObject({ ended_at: null })
+      expect(await rows('SELECT id FROM table_allocations WHERE visit_id = ? AND table_id = ? AND released_at IS NULL', [second, tableId]))
+        .toHaveLength(1)
+      expect(await rows('SELECT status FROM bills WHERE id = ? AND visit_id = ?', [pending.id, second]))
+        .toMatchObject([{ status: 'AWAITING_PAYMENT' }])
+      const foreign = { ...actor, venueId: otherVenueId }
+      await expect(getBill(foreign, pending.id)).rejects.toMatchObject({ code: 'BILL_NOT_FOUND' })
+      await expect(listVisitOrders(foreign, first)).rejects.toMatchObject({ code: 'VISIT_NOT_FOUND' })
+      expect((await listOpenBills(foreign, businessDate)).items).toEqual([])
+      const outstanding = await listOpenBills(actor, businessDate)
+      expect(outstanding.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ visitId: first, orderCount: 2, status: 'SERVING' }),
+        expect.objectContaining({ visitId: second, billId: pending.id, status: 'AWAITING_PAYMENT' }),
+      ]))
+      expect(await rows('SELECT id FROM bill_payments')).toEqual([])
       expect(await rows('SELECT id FROM table_turns')).toEqual([])
-      expect(await groups()).toEqual([])
     })
   })
 
   describe('gọi món và thanh toán', () => {
-    it('còn món chưa lên bill hoặc bill chưa thu thì không đóng được; bàn thường không đổi luật', async () => {
+    it('còn món chưa lên bill hoặc bill chưa thu thì không đóng được; bàn thường cũng giữ khoản mở', async () => {
       await enable()
       const { order, bill } = await sales()
       const visitId = await addGroup()
@@ -559,7 +615,7 @@ mysqlDescribe('khu Social (MySQL)', () => {
 
       const { visitId: seated } = await createWalkIn(actor, { partySize: 2, businessDate, tableIds: [tableId] })
       await order(seated, 1)
-      expect((await close(seated)).status).toBe(200)
+      expect(codeOf(await close(seated))).toBe('VISIT_UNPAID')
     })
 
     it('món đã hủy hết thì đóng được', async () => {
@@ -686,9 +742,14 @@ mysqlDescribe('khu Social (MySQL)', () => {
         ])
         expect([ordered.status, billed.status]).toEqual([201, 201])
         expect(await visitRow(visitId)).toMatchObject({ ended_at: null })
-        expect((await close(visitId)).status).toBe(200)
+        expect(codeOf(await close(visitId))).toBe('VISIT_UNPAID')
+        const pending = (billed.body as { bill: { id: number; totalVnd: number } }).bill
+        if (!(await pay(pending.id, pending.totalVnd)).settlement) {
+          const rest = await bill(visitId)
+          expect((await pay(rest.id, rest.totalVnd)).settlement).toMatchObject({ visitId })
+        }
       }
-    })
+    }, 60_000)
 
     it('Bar, thông báo, duyệt hủy, Phục vụ có tên nhóm Social; bàn thường là null', async () => {
       await enable()

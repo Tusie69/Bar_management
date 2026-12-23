@@ -616,25 +616,25 @@ async function readProjection(
        AND g.id = a.group_id AND g.dissolved_at IS NULL
      LEFT JOIN visits AS v ON a.kind = 'USAGE' AND v.organization_id = a.organization_id
        AND v.venue_id = a.venue_id AND v.id = a.visit_id AND v.ended_at IS NULL
-     LEFT JOIN customers AS vc ON vc.organization_id = v.organization_id AND vc.id = v.customer_id
+     LEFT JOIN customers AS vc ON vc.organization_id = v.organization_id AND vc.venue_id = v.venue_id AND vc.id = v.customer_id
      LEFT JOIN reservations AS vr ON vr.organization_id = v.organization_id AND vr.venue_id = v.venue_id
        AND vr.visit_id = v.id
-     LEFT JOIN customers AS vrc ON vrc.organization_id = vr.organization_id AND vrc.id = vr.customer_id
+     LEFT JOIN customers AS vrc ON vrc.organization_id = vr.organization_id AND vrc.venue_id = vr.venue_id AND vrc.id = vr.customer_id
      LEFT JOIN booking_sources AS vbs ON vbs.organization_id = vr.organization_id AND vbs.id = vr.source_id
      LEFT JOIN table_holds AS h ON a.kind = 'HOLD' AND h.organization_id = a.organization_id
        AND h.venue_id = a.venue_id AND h.id = a.hold_id
      LEFT JOIN reservations AS r ON r.organization_id = h.organization_id AND r.venue_id = h.venue_id
        AND r.id = h.reservation_id AND r.business_date = ?
-     LEFT JOIN customers AS rc ON rc.organization_id = r.organization_id AND rc.id = r.customer_id
+     LEFT JOIN customers AS rc ON rc.organization_id = r.organization_id AND rc.venue_id = r.venue_id AND rc.id = r.customer_id
      LEFT JOIN booking_sources AS bs ON bs.organization_id = r.organization_id AND bs.id = r.source_id
      LEFT JOIN waitlist_entries AS lw ON lw.organization_id = r.organization_id AND lw.venue_id = r.venue_id
        AND lw.reservation_id = r.id AND lw.status = 'HOLD_ACTIVE'
      LEFT JOIN waitlist_entries AS ow ON ow.organization_id = h.organization_id AND ow.venue_id = h.venue_id
        AND ow.id = h.waitlist_entry_id AND ow.business_date = ?
-     LEFT JOIN customers AS owc ON owc.organization_id = ow.organization_id AND owc.id = ow.customer_id
+     LEFT JOIN customers AS owc ON owc.organization_id = ow.organization_id AND owc.venue_id = ow.venue_id AND owc.id = ow.customer_id
      LEFT JOIN reservations AS orr ON orr.organization_id = ow.organization_id AND orr.venue_id = ow.venue_id
        AND orr.id = ow.reservation_id AND orr.business_date = ?
-     LEFT JOIN customers AS orc ON orc.organization_id = orr.organization_id AND orc.id = orr.customer_id
+     LEFT JOIN customers AS orc ON orc.organization_id = orr.organization_id AND orc.venue_id = orr.venue_id AND orc.id = orr.customer_id
      WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED' AND dt.kind <> 'SOCIAL'
      ORDER BY dt.id, CASE WHEN a.kind = 'USAGE' THEN 0 ELSE 1 END,
        a.business_date DESC, a.id DESC`,

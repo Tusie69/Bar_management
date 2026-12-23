@@ -15,7 +15,7 @@ import {
   lockOccupancyConflicts, pickSeatedSession, seatedSessionBusyMessage, toSessionNo, type SessionNo,
 } from '../tables/table-occupancy.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
-import { assertNotSocialTable, assertSocialGroupPaid, lockSocialTable } from '../tables/social-table.js'
+import { assertNotSocialTable, assertSocialSupported, hasUnpaidItems, lockSocialTable } from '../tables/social-table.js'
 import { recordTableTurn } from './table-turn.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 
@@ -250,7 +250,7 @@ async function runVisitClose(
       `SELECT v.id, v.business_date, v.ended_at, v.version, v.paid_marked_at, v.guest_count,
          v.social_no, v.started_at, v.contact_name, c.display_name AS customer_name
        FROM visits AS v
-       LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
+       LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.venue_id = v.venue_id AND c.id = v.customer_id
        WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ?
        FOR UPDATE`,
       [actor.organizationId, actor.venueId, input.visitId],
@@ -281,10 +281,14 @@ async function runVisitClose(
     if (allocations.some((allocation) => dateOnly(allocation.business_date) !== visitBusinessDate)) {
       throw new AppError(409, 'VISIT_ALLOCATION_DATE_MISMATCH', 'Ngày nghiệp vụ của lượt khách và bàn không nhất quán.')
     }
-    // Khách đứng dễ đi mất: nhóm Social chỉ đóng tay được khi đã trả hết. Đóng sau thu tiền thì `finalizeBill` đã
+    // Chỉ trả bàn thủ công khi đã thu hết, kể cả sau chuyển bàn. Sau thu tiền, `finalizeBill` đã
     // kiểm cho mọi lượt khách, dưới chính khoá lượt khách này; ở đây kiểm lại sẽ vướng bill đang thu chưa commit.
     const isSocial = isSocialSeat(allocations)
-    if (isSocial && input.auditAction === 'VISIT_CLOSED') await assertSocialGroupPaid(actor, input.visitId)
+    if (isSocial) await assertSocialSupported(connection, actor)
+    if (input.auditAction === 'VISIT_CLOSED' && await hasUnpaidItems(actor, input.visitId)) {
+      const code = visit.social_no !== null ? 'SOCIAL_GROUP_UNPAID' : 'VISIT_UNPAID'
+      throw new AppError(409, code, 'Lượt khách còn món hoặc hóa đơn chưa thanh toán nên chưa đóng được.')
+    }
 
     const [visitUpdate] = await connection.execute<ResultSetHeader>(
       `UPDATE visits
@@ -446,6 +450,7 @@ export async function moveVisit(actor: AuthenticatedActor, input: MoveVisitInput
        ORDER BY a.table_id, a.id FOR UPDATE`,
       [actor.organizationId, actor.venueId, input.visitId],
     )
+    if (isSocialSeat(currentAllocations)) await assertSocialSupported(connection, actor)
     if (!currentAllocations.length) {
       throw new AppError(409, 'VISIT_HAS_NO_ACTIVE_TABLES', 'Lượt khách không còn bàn đang sử dụng để chuyển.')
     }
