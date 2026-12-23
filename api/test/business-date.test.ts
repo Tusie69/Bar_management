@@ -377,21 +377,24 @@ describe('booking minute step parity with the web wheel', () => {
 })
 
 describe('khung giờ nhận đặt bàn riêng từng quán (biên bản họp anh Bằng 14/12/2026)', () => {
-  const mid9: VenueShift = { ...DEFAULT_VENUE_SHIFT, startLocal: '19:30:00', startHour: 19, bookingWindow: { start: '19:30', end: '23:30' } }
+  const mid9: VenueShift = { ...DEFAULT_VENUE_SHIFT, startLocal: '19:30:00', startHour: 19, bookingWindow: { start: '19:30', end: '04:55' } }
   const blank: VenueShift = { ...DEFAULT_VENUE_SHIFT, bookingWindow: { start: '17:00', end: '23:30' } }
 
-  it.each([['19:30'], ['22:00'], ['23:30']])('MID9 nhận %s', (time) => {
-    expect(validateBookingSchedule(`2026-10-24T${time}:00+07:00`, '2026-10-24', beforeBooking, mid9).businessDate)
+  // 24/12/2026 (Hưng chốt): MID9 nhận đặt cả ca, để đặt được cho khách báo đến ngay sau 23:30.
+  it.each([
+    ['19:30', '2026-10-24'], ['23:30', '2026-10-24'], ['23:35', '2026-10-24'], ['01:00', '2026-10-25'], ['04:55', '2026-10-25'],
+  ])('MID9 nhận %s', (time, calendarDate) => {
+    expect(validateBookingSchedule(`${calendarDate}T${time}:00+07:00`, '2026-10-24', beforeBooking, mid9).businessDate)
       .toBe('2026-10-24')
   })
 
-  it.each([['19:00', '2026-10-24'], ['23:35', '2026-10-24'], ['01:00', '2026-10-25']])(
+  it.each([['19:00', '2026-10-24'], ['05:00', '2026-10-25']])(
     'MID9 từ chối %s và ghi rõ khung giờ',
     (time, calendarDate) => {
       expect(() => validateBookingSchedule(`${calendarDate}T${time}:00+07:00`, '2026-10-24', beforeBooking, mid9))
         .toThrowError(expect.objectContaining({
           code: 'EXPECTED_AT_OUTSIDE_BOOKING_WINDOW',
-          message: 'Quán chỉ nhận đặt bàn từ 19:30 đến 23:30.',
+          message: 'Quán chỉ nhận đặt bàn từ 19:30 đến 04:55.',
         }))
     },
   )

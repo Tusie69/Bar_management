@@ -50,7 +50,8 @@ export const BOOKING_MINUTE_STEP = 5
 export const BOOKING_SLOT_STEP_MIN = BOOKING_MINUTE_STEP
 /**
  * Khung giờ khách đến được nhận đặt trước, theo quán của bản build (biên bản họp anh Bằng
- * 14/12/2026): MID9 19:30–23:30, Blank 17:00–23:30, "không giữ bàn sau 23:30". Cơ sở 1 giữ
+ * 14/12/2026): Blank 17:00–23:30, "không giữ bàn sau 23:30"; MID9 nhận cả ca 19:30–04:55 từ
+ * 24/12/2026 (Hưng chốt, khách báo đến ngay). Cơ sở 1 giữ
  * 19:00–01:00. Cùng nguồn `VENUE_META` mà `venue:provision` ghi vào `venue_settings.booking_window`
  * cho máy chủ, nên form và máy chủ không lệch nhau.
  */
@@ -226,7 +227,7 @@ export function validateBookingTime(
 ) {
   if (!hhmm) return "Chọn giờ đến."
   if (!isBookingSlot(hhmm) && !isConfiguredQuickTime(hhmm, quickTimes))
-    return "Giờ đặt bàn chỉ từ 19:00 đến 01:00, theo mốc 5 phút."
+    return `Giờ đặt bàn chỉ từ ${BOOKING_FIRST_SLOT} đến ${BOOKING_LAST_SLOT}, theo mốc ${BOOKING_MINUTE_STEP} phút.`
   if (bookingInstant(bd, hhmm).getTime() < now.getTime() - graceMin * MS.MIN)
     return `${slotLabel(hhmm)} đã qua ở ngày này. Chọn lại giờ đến.`
   return null
