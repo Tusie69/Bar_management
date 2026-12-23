@@ -118,15 +118,15 @@ async function login(page, loginUsername = username) {
   await expect(page.getByRole("button", { name: /Đăng nhập/ })).toHaveCount(0, { timeout: 20_000 })
   // The login form disappearing is not proof of a session: assert the API agrees,
   // otherwise a later fetch from the page fails with 401 far from the cause.
+  // Navigation after login can destroy the page's JS context. Read the same
+  // session cookies through Playwright's request context while the page settles.
   await expect
     .poll(
-      async () =>
-        page.evaluate(async (base) => {
-          const response = await fetch(`${base}/api/v1/auth/me`, { credentials: "include" })
-          if (!response.ok) return null
-          const body = await response.json()
-          return body.user?.username ?? null
-        }, apiUrl),
+      async () => {
+        const response = await page.request.get(`${apiUrl}/api/v1/auth/me`)
+        if (!response.ok()) return null
+        return (await response.json()).user?.username ?? null
+      },
       { timeout: 15_000 },
     )
     .toBe(loginUsername)
@@ -138,8 +138,11 @@ async function clearOverlays(page) {
     const banner = page
       .getByRole("button", { name: /Đã xem.*xử lý sau|Đã xem, nhắc sau|Để sau|Đóng thông báo/ })
       .first()
-    if (await banner.isVisible().catch(() => false)) await banner.click()
-    else break
+    if (!(await banner.isVisible())) break
+    // A toast can expire between the visibility check and Playwright's click.
+    await banner.click({ timeout: 2000 }).catch(async (error) => {
+      if (await banner.isVisible()) throw error
+    })
     await page.waitForTimeout(80)
   }
   for (const close of await page.locator("[data-sonner-toast] [data-close-button]").all()) {
@@ -147,25 +150,11 @@ async function clearOverlays(page) {
   }
 }
 
-/**
- * Opens a table's detail and waits for its layout actions. On the desktop layout a
- * second tap on an already-selected table deselects it, so this retries once
- * instead of assuming which state the previous step left behind.
- */
+// Wait for the sheet to open before the next tap. A second tap can deselect the table.
 async function openTableDetail(page, code) {
   const actions = layoutActions(page).getByRole("button", { name: /^(Ghép bàn|Tách bàn)$/ })
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (
-      await actions
-        .first()
-        .isVisible()
-        .catch(() => false)
-    )
-      return actions
-    await tableGlyph(page, code).click()
-    await page.waitForTimeout(150)
-  }
-  await expect(actions.first()).toBeVisible()
+  if (!(await actions.first().isVisible())) await tableGlyph(page, code).click()
+  await expect(actions.first()).toBeVisible({ timeout: 15000 })
   return actions
 }
 
@@ -174,6 +163,8 @@ async function closeDetail(page, width) {
   const close = page.getByRole("button", { name: "Đóng", exact: true })
   if (await close.isVisible().catch(() => false)) {
     await close.click()
+    await expect(page.locator('[data-mobile-table-sheet]')).toBeHidden()
+    await expect(layoutActions(page)).toBeHidden()
     return
   }
   if (width >= 768) await page.keyboard.press("Escape")
@@ -594,16 +585,15 @@ try {
           refusedCode: firstBody.error?.code,
           spareTableCodes: firstBody.error?.details?.spareTableCodes,
           confirmedStatus: second.status,
-          confirmedCode: secondBody.error?.code ?? null,
+          confirmedTables: secondBody.group?.tableCodes,
         }
       }, apiUrl)
       assert.equal(attempt.refusedStatus, 409)
       assert.equal(attempt.refusedCode, "SPARE_TABLE_OVERRIDE_REQUIRED")
       assert.deepEqual(attempt.spareTableCodes, ["B6"])
-      // Confirming clears the spare gate. A1 and B6 sit in different zones, so the
-      // cross-zone flag refuses next -- which is the point: one gate, not all of them.
-      assert.equal(attempt.confirmedStatus, 409)
-      assert.equal(attempt.confirmedCode, "CROSS_ZONE_MERGE_DISABLED")
+      // AC07 allows cross-zone groups after the spare table warning is confirmed.
+      assert.equal(attempt.confirmedStatus, 201)
+      assert.deepEqual(attempt.confirmedTables, ["A1", "B6"])
       return attempt
     } finally {
       fixture("set-spare", "B6", "0")

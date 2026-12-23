@@ -7,9 +7,8 @@
 //   · Web không gửi `date` lên cho ca đang chạy, và server tự quyết ngày kinh doanh (TU-50).
 //   · Nội dung thật sự nằm trong clipboard của trình duyệt sau khi bấm nút — đọc lại bằng
 //     `navigator.clipboard.readText()`, không phải chỉ kiểm hàm clipboard có được gọi.
-//   · Hai bàn cùng một booking nhưng chưa ghép ra hai dòng; sau khi Lễ tân bấm Ghép bàn trên
-//     sơ đồ thì ra một dòng `A5+A6` (TU-51 §4.3).
-//   · Thứ tự Khu A, các mục để trống và nhãn khách mới, đúng trên text đã dán được.
+//   · Cụm CLAIM của một booking và cụm LAYOUT ghép trên sơ đồ đều ra một dòng `A5+A6`.
+//   · Thứ tự Khu A, các mục tự đếm và nhãn khách mới, đúng trên text đã dán được.
 //
 // Env: DB_NAME phải kết thúc bằng _test. Chạy: pnpm -C web e2e:tu50
 import { randomBytes } from "node:crypto"
@@ -126,11 +125,11 @@ async function login(page) {
   await expect(page.getByRole("button", { name: /Đăng nhập/ })).toHaveCount(0, { timeout: 20_000 })
   await expect
     .poll(
-      async () =>
-        page.evaluate(async (base) => {
-          const response = await fetch(`${base}/api/v1/auth/me`, { credentials: "include" })
-          return response.ok ? ((await response.json()).user?.username ?? null) : null
-        }, apiUrl),
+      async () => {
+        const response = await page.request.get(`${apiUrl}/api/v1/auth/me`)
+        if (!response.ok()) return null
+        return (await response.json()).user?.username ?? null
+      },
       { timeout: 15_000 },
     )
     .toBe(username)
@@ -141,8 +140,11 @@ async function clearOverlays(page) {
     const banner = page
       .getByRole("button", { name: /Đã xem.*xử lý sau|Đã xem, nhắc sau|Để sau|Đóng thông báo/ })
       .first()
-    if (await banner.isVisible().catch(() => false)) await banner.click()
-    else break
+    if (!(await banner.isVisible())) break
+    // A toast can expire between the visibility check and Playwright's click.
+    await banner.click({ timeout: 2000 }).catch(async (error) => {
+      if (await banner.isVisible()) throw error
+    })
     await page.waitForTimeout(80)
   }
   for (const close of await page.locator("[data-sonner-toast] [data-close-button]").all()) {
@@ -268,7 +270,7 @@ try {
   )
   await Promise.all([waitFor(`${apiUrl}/api/v1/health`), waitFor(webUrl)])
 
-  browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] })
+  browser = await chromium.launch({ args: ["--disable-dev-shm-usage"], executablePath: process.env.PW_CHROMIUM_PATH })
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     deviceScaleFactor: 3,
@@ -297,7 +299,7 @@ try {
     return { ids: created.map((row) => row.booking.id) }
   })
 
-  const unmerged = await step("TU-50 + TU-51: text trong clipboard sau nửa đêm", async () => {
+  await step("TU-50 + TU-51: text trong clipboard sau nửa đêm", async () => {
     await page.reload({ waitUntil: "domcontentloaded" })
     await clearOverlays(page)
     const copied = await copyExportText(page)
@@ -315,14 +317,13 @@ try {
     assert.equal(copied.text.match(/Danh sách bàn đặt 21Gam [^\n]+/g).length, 2)
     assert.ok(!copied.text.includes("29/11"), "text không được chứa ngày lịch 29/11")
 
-    // TU-51 §4.1 thứ tự Khu A, §4.3 hai bàn chưa ghép thành hai dòng.
-    assert.deepEqual(tableLabels(copied.text), ["A10", "A1", "A5", "A6"])
-    assert.ok(!copied.text.includes("A5+A6"), "hai bàn chưa ghép không được nối bằng dấu +")
+    // Cùng booking tạo cụm CLAIM, như ca B3+B4 trong tu51-export-merge.mysql.test.ts.
+    assert.deepEqual(tableLabels(copied.text), ["A10", "A1", "A5+A6"])
 
-    // TU-51 §4.2 §4.4 các mục để trống, §4.5 nhãn khách, §4.6 số tự tính.
+    // TU-51 §4.2 §4.4 các mục tự đếm, §4.5 nhãn khách, §4.6 số tự tính.
     assert.ok(/_____\nBàn Out: \d+\n\nBàn Huỷ: \d+/.test(copied.text), "Bàn Out / Bàn Huỷ phải có số tự đếm (17/12/2026)")
-    assert.ok(copied.text.includes("Khách vào trước 21:30:\nKhách vào sau 21:30:"), "hai mốc 21:30 phải để trống")
-    assert.ok(!/21:30: ?\d/.test(copied.text), "hai mốc 21:30 không được kèm số")
+    // Chưa check-in khách nào nên cả hai mốc đều bằng 0.
+    assert.ok(copied.text.includes("Khách vào trước 21:30: 0\nKhách vào sau 21:30: 0\n"))
     assert.ok(copied.text.includes("Bàn khách từng đặt bàn O: 0"))
     assert.ok(copied.text.includes("Bàn khách chưa từng đặt bàn N: 0"))
     assert.ok(copied.text.includes("O Khách từng đặt bàn"))

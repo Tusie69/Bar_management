@@ -813,7 +813,7 @@ function BookingEditBody({
 
             <div className="flex min-h-12 items-center gap-3 px-4 py-3">
               <span className="w-[108px] shrink-0 text-[13px] font-medium text-[var(--text-muted)]">Số điện thoại</span>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 [&_button]:min-h-11 [&_button]:min-w-11">
                 {source.phoneLast3 ? (
                   <RevealPhone
                     key={source.customerId ?? source.id}
