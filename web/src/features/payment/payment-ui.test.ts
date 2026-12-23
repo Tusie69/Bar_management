@@ -12,6 +12,7 @@ import { submitPaymentConfirm, toPaymentError, type IdempotencySlot } from "./pa
 function sampleBill(overrides: Partial<PayBill> = {}): PayBill {
   return {
     billCode: "B0412",
+    venueName: "21GAM",
     visitId: "1283",
     sessionCode: "S-1283",
     code: "A3",
@@ -346,8 +347,8 @@ describe("Cash, QR, Method, PAID locks, and Error states", () => {
         onToList: () => undefined,
       }),
     )
-    expect(netHtml).toContain("Không gửi được tới máy chủ")
-    expect(netHtml).toContain("CHƯA được ghi nhận")
+    expect(netHtml).toContain("Không nhận được phản hồi từ máy chủ")
+    expect(netHtml).toContain("không thu lại")
 
     const conflictHtml = renderToStaticMarkup(
       createElement(CashActionPane, {

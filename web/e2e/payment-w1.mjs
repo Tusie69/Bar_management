@@ -128,7 +128,7 @@ try {
     if (afterRound2.status !== "SERVING")
       throw new Error(`Expected A3 back to SERVING after order round 2, got ${afterRound2.status}`)
     const a3Preview2 = await paymentApi.previewBill(a3VisitId)
-    if (a3Preview2.dueVnd !== 110_000) throw new Error(`Expected round 2 preview 110000, got ${a3Preview2.dueVnd}`)
+    if (a3Preview2.dueVnd !== 108_000) throw new Error(`Expected round 2 preview 108000, got ${a3Preview2.dueVnd}`)
     const a3Bill2 = await paymentApi.issueInvoice(a3VisitId, a3Preview2.version, "e2e-w1-a3-inv2")
 
     api.setSession(cashier)

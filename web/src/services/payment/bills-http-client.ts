@@ -80,6 +80,7 @@ export interface BillActor {
 
 /** Bối cảnh Phiên mà tờ bill nào cũng mang. Không có gì về khách. */
 export interface BillVisitContext {
+  venueName: string
   sessionCode: string
   code: string
   /** Tên nhóm khu Social; vắng hoặc `null` với khách ngồi bàn. */
@@ -159,6 +160,8 @@ export interface Bill extends BillAmounts, BillVisitContext {
    * khách cầm ra quầy. `null` khi quán chưa khai tài khoản nhận tiền.
    */
   qr: BillQr | null
+  /** Món trên bill vừa bị huỷ: thu tiền sẽ bị từ chối tới khi tính lại. */
+  needsRecalculation: boolean
   paymentMethods: PaymentMethodOption[]
   notAvailable: BillFeatureFlag[]
   version: number
@@ -208,6 +211,25 @@ export async function fetchBill(billId: number): Promise<Bill> {
 
 export async function fetchOpenBills(businessDate: string): Promise<BillList> {
   return requireHttp().get<BillList>(`/bills?businessDate=${businessDate}`)
+}
+
+export interface OutstandingBills {
+  totalCount: number
+  items: (BillListItem & { businessDate: string; endedAt: string })[]
+}
+
+/** Khoản chưa thu của những lượt khách đã đóng, mọi ngày. */
+export async function fetchOutstandingBills(): Promise<OutstandingBills> {
+  return requireHttp().get<OutstandingBills>("/bills/outstanding")
+}
+
+/** Thay bill chưa thu bằng bill mới theo món còn hiệu lực; `bill` là `null` khi món đã huỷ hết. */
+export async function recalculateBill(billId: number, idempotencyKey: string): Promise<{ bill: Bill | null }> {
+  return requireHttp().post<{ bill: Bill | null }>(
+    `/bills/${billId}/recalculate`,
+    { idempotencyKey },
+    { idempotencyKey },
+  )
 }
 
 export interface CloseBillPayload {

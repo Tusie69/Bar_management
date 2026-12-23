@@ -1,25 +1,18 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  AlertTriangle,
-  Check,
-  ChevronLeft,
-  Copy,
-  FileCheck2,
-  Info,
-  Printer,
-  QrCode,
-  ReceiptText,
-} from "lucide-react"
+import { AlertTriangle, Check, ChevronLeft, Copy, FileCheck2, Info, Printer, QrCode, ReceiptText } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
+import { api as gamApi } from "@/services"
+import { useCan } from "@/state/session"
 import {
   buildDemoQrGrid,
   countActiveLines,
   formatVnd,
   groupActiveRounds,
   paymentApi,
+  transferNoteOf,
   type PayBill,
   type PayBillQr,
   type PayLine,
@@ -30,7 +23,6 @@ import {
 import "@/features/payment/css/waiter.css"
 import { useWaiterCatalogQuery } from "./use-waiter-floor"
 import {
-  BANK_RECEIVING_NAME,
   PREVIEW_HAS_QR,
   PROVISIONAL_LABEL,
   canIssueNewInvoice,
@@ -106,6 +98,8 @@ export function WaiterBillLinesCard({
   isCluster,
   tableCount,
   lines,
+  goodsOnly = false,
+  vatLabel = "VAT",
   subtotalVnd,
   vatVnd,
   preRoundVnd,
@@ -120,6 +114,9 @@ export function WaiterBillLinesCard({
   isCluster: boolean
   tableCount: number
   lines: readonly PayLine[]
+  /** Món chưa xuất hóa đơn: chỉ hiện tiền món, thuế và làm tròn thuộc về bill của Thu ngân. */
+  goodsOnly?: boolean
+  vatLabel?: string
   subtotalVnd: number
   vatVnd: number
   preRoundVnd: number
@@ -181,28 +178,32 @@ export function WaiterBillLinesCard({
           <dt>{`Tổng tiền món (${lineCounts.itemCount} món)`}</dt>
           <dd>{formatVnd(subtotalVnd)}</dd>
         </div>
-        <div>
-          <dt>VAT 10%</dt>
-          <dd>{formatVnd(vatVnd)}</dd>
-        </div>
-        <div className="pay-na">
-          <dt>
-            Phí phục vụ · phụ thu <span className="pay-tag">Đang phát triển</span>
-          </dt>
-          <dd>0đ</dd>
-        </div>
-        <div>
-          <dt>Tổng trước làm tròn</dt>
-          <dd>{formatVnd(preRoundVnd)}</dd>
-        </div>
-        <div>
-          <dt>Làm tròn lên nghìn (bước cuối)</dt>
-          <dd>{`${roundingVnd > 0 ? "+" : ""}${formatVnd(roundingVnd)}`}</dd>
-        </div>
-        <div className="pay-tot">
-          <dt>Số tiền phải trả</dt>
-          <dd>{formatVnd(dueVnd)}</dd>
-        </div>
+        {goodsOnly ? null : (
+          <>
+            <div>
+              <dt>{vatLabel}</dt>
+              <dd>{formatVnd(vatVnd)}</dd>
+            </div>
+            <div className="pay-na">
+              <dt>
+                Phí phục vụ · phụ thu <span className="pay-tag">Đang phát triển</span>
+              </dt>
+              <dd>0đ</dd>
+            </div>
+            <div>
+              <dt>Tổng trước làm tròn</dt>
+              <dd>{formatVnd(preRoundVnd)}</dd>
+            </div>
+            <div>
+              <dt>Làm tròn lên nghìn (bước cuối)</dt>
+              <dd>{`${roundingVnd > 0 ? "+" : ""}${formatVnd(roundingVnd)}`}</dd>
+            </div>
+            <div className="pay-tot">
+              <dt>Số tiền phải trả</dt>
+              <dd>{formatVnd(dueVnd)}</dd>
+            </div>
+          </>
+        )}
       </dl>
     </section>
   )
@@ -217,12 +218,13 @@ function InvoiceQrSection({
   compact?: boolean
   onCopyRef: (refText: string) => void
 }) {
-  const qrRef = bill.qr?.transferNote ?? `21GAM ${bill.billCode}`
+  const qrRef = transferNoteOf(bill)
+  // Quán chưa khai tài khoản nhận tiền: để trống, không vẽ mã nào.
+  if (bill.qr === null) return null
   if (compact) {
     return (
       <>
         <W2DemoQrBox qr={bill.qr} size={72} label="Mã QR thanh toán hóa đơn, bản in 80mm" />
-        <div className="c">{`Ngân hàng: ${BANK_RECEIVING_NAME}`}</div>
         <div className="c">{`ND: ${qrRef}`}</div>
       </>
     )
@@ -234,10 +236,6 @@ function InvoiceQrSection({
       <div className="grid gap-2">
         <b>{`Quét để chuyển khoản đúng ${formatVnd(bill.dueVnd)}`}</b>
         <dl className="pay-w2-inv-bank" aria-label="Thông tin chuyển khoản">
-          <div>
-            <dt>Ngân hàng</dt>
-            <dd>{BANK_RECEIVING_NAME}</dd>
-          </div>
           <div>
             <dt>Mã bill</dt>
             <dd className="tnum">{bill.billCode}</dd>
@@ -278,6 +276,7 @@ export function WaiterPreviewView({
   preview,
   sessionStatus,
   canIssue,
+  issueAllowed = true,
   busy,
   viewMode,
   onIssueInvoice,
@@ -287,6 +286,8 @@ export function WaiterPreviewView({
   preview: PreviewBill
   sessionStatus: SessionBills["status"]
   canIssue: boolean
+  /** Vai này có quyền xuất hóa đơn không. */
+  issueAllowed?: boolean
   busy: boolean
   viewMode: "screen" | "print"
   onIssueInvoice: () => void
@@ -319,8 +320,7 @@ export function WaiterPreviewView({
           <article aria-label={PROVISIONAL_LABEL} className="pay-rcpt">
             <div className="pay-r-top">
               <div>
-                <div className="pay-r-logo">21GAM</div>
-                <span className="pay-val-ph text-xs">[Địa chỉ, số điện thoại quán · chờ cung cấp]</span>
+                <div className="pay-r-logo">{preview.venueName}</div>
               </div>
               <span className="pay-w2-badge-prov">{PROVISIONAL_LABEL}</span>
             </div>
@@ -357,25 +357,11 @@ export function WaiterPreviewView({
                 <dt>Tổng tiền món</dt>
                 <dd>{formatVnd(preview.subtotalVnd)}</dd>
               </div>
-              <div>
-                <dt>VAT 10%</dt>
-                <dd>{formatVnd(preview.vatVnd)}</dd>
-              </div>
-              <div className="pay-na">
-                <dt>
-                  Phí phục vụ · phụ thu <span className="pay-tag">Đang phát triển</span>
-                </dt>
-                <dd>0đ</dd>
-              </div>
-              <div>
-                <dt>Làm tròn</dt>
-                <dd>{`${preview.roundingVnd > 0 ? "+" : ""}${formatVnd(preview.roundingVnd)}`}</dd>
-              </div>
             </dl>
 
             <div className="pay-r-due">
               <span>TẠM TÍNH</span>
-              <b>{formatVnd(preview.dueVnd)}</b>
+              <b>{formatVnd(preview.subtotalVnd)}</b>
             </div>
 
             {PREVIEW_HAS_QR ? (
@@ -388,7 +374,7 @@ export function WaiterPreviewView({
           </article>
         ) : (
           <article aria-label="Bản in tạm tính khổ 80mm" className="pay-r80">
-            <div className="c big">21GAM</div>
+            <div className="c big">{preview.venueName}</div>
             <div className="c">{PROVISIONAL_LABEL.toUpperCase()}</div>
             <div className="hr" />
             <div className="row">
@@ -410,21 +396,9 @@ export function WaiterPreviewView({
               <span>Tổng tiền món</span>
               <span>{formatVnd(preview.subtotalVnd)}</span>
             </div>
-            <div className="row">
-              <span>VAT 10%</span>
-              <span>{formatVnd(preview.vatVnd)}</span>
-            </div>
-            <div className="row">
-              <span>Phí PV · phụ thu</span>
-              <span>0đ</span>
-            </div>
-            <div className="row">
-              <span>Làm tròn</span>
-              <span>{`${preview.roundingVnd > 0 ? "+" : ""}${formatVnd(preview.roundingVnd)}`}</span>
-            </div>
             <div className="row big">
               <span>TẠM TÍNH</span>
-              <span>{formatVnd(preview.dueVnd)}</span>
+              <span>{formatVnd(preview.subtotalVnd)}</span>
             </div>
             {PREVIEW_HAS_QR ? (
               <>
@@ -442,7 +416,7 @@ export function WaiterPreviewView({
             <div className="pay-act">
               <div className="pay-due-b">
                 <span className="pay-due-l">Tạm tính hiện tại</span>
-                <b className="pay-due">{formatVnd(preview.dueVnd)}</b>
+                <b className="pay-due">{formatVnd(preview.subtotalVnd)}</b>
                 <span className="pay-due-s">
                   {prints ? `Đã in tạm ${prints} lần (mô phỏng)` : "Chưa xuất hóa đơn · bàn vẫn gọi thêm được"}
                 </span>
@@ -454,19 +428,25 @@ export function WaiterPreviewView({
                 <span className="pay-tag">mô phỏng</span>
               </button>
 
-              <button
-                type="button"
-                disabled={!canIssue || busy || activeLines.length === 0}
-                onClick={onIssueInvoice}
-                className="pay-btn pay-btn-p pay-btn-xl pay-btn-w"
-              >
-                <FileCheck2 className="pay-i" aria-hidden />
-                {busy ? "Đang xuất hóa đơn…" : "Xuất hóa đơn"}
-              </button>
+              {issueAllowed ? (
+                <button
+                  type="button"
+                  disabled={!canIssue || busy || activeLines.length === 0}
+                  onClick={onIssueInvoice}
+                  className="pay-btn pay-btn-p pay-btn-xl pay-btn-w"
+                >
+                  <FileCheck2 className="pay-i" aria-hidden />
+                  {busy ? "Đang xuất hóa đơn…" : "Xuất hóa đơn"}
+                </button>
+              ) : null}
 
               <p className="pay-hint">
                 <Info className="pay-i sm" aria-hidden />
-                <span>Xuất hóa đơn sẽ chốt danh sách món hiện tại và tạo mã QR chuyển khoản đưa khách.</span>
+                <span>
+                  {issueAllowed
+                    ? "Đây là tiền món, chưa gồm thuế. Xuất hóa đơn sẽ chốt danh sách món hiện tại."
+                    : "Đây là tiền món, chưa gồm thuế. Báo Thu ngân xuất hóa đơn khi khách muốn trả."}
+                </span>
               </p>
             </div>
           </div>
@@ -510,8 +490,7 @@ export function WaiterInvoiceView({
           <article aria-label={`Hóa đơn ${bill.billCode}`} className="pay-rcpt">
             <div className="pay-r-top">
               <div>
-                <div className="pay-r-logo">21GAM</div>
-                <span className="pay-val-ph text-xs">[Địa chỉ, số điện thoại quán · chờ cung cấp]</span>
+                <div className="pay-r-logo">{bill.venueName}</div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="pay-w2-badge-inv">HÓA ĐƠN</span>
@@ -564,7 +543,7 @@ export function WaiterInvoiceView({
                 <dd>{formatVnd(bill.subtotalVnd)}</dd>
               </div>
               <div>
-                <dt>{bill.vatLabel ?? "VAT 10%"}</dt>
+                <dt>{bill.vatLabel ?? "VAT"}</dt>
                 <dd>{formatVnd(bill.vatVnd)}</dd>
               </div>
               <div className="pay-na">
@@ -604,7 +583,7 @@ export function WaiterInvoiceView({
           </article>
         ) : (
           <article aria-label="Bản in hóa đơn khổ 80mm" className="pay-r80">
-            <div className="c big">21GAM</div>
+            <div className="c big">{bill.venueName}</div>
             <div className="c">HÓA ĐƠN THANH TOÁN</div>
             <div className="hr" />
             <div className="row">
@@ -635,7 +614,7 @@ export function WaiterInvoiceView({
               <span>{formatVnd(bill.subtotalVnd)}</span>
             </div>
             <div className="row">
-              <span>{bill.vatLabel ?? "VAT 10%"}</span>
+              <span>{bill.vatLabel ?? "VAT"}</span>
               <span>{formatVnd(bill.vatVnd)}</span>
             </div>
             <div className="row">
@@ -668,9 +647,7 @@ export function WaiterInvoiceView({
                 <span className="pay-due-l">{bStatus.isPaid ? "Đã thu hóa đơn" : "Số tiền hóa đơn"}</span>
                 <b className="pay-due">{formatVnd(bill.dueVnd)}</b>
                 <span className="pay-due-s">
-                  {prints
-                    ? `Đã in hóa đơn ${prints} lần (mô phỏng)`
-                    : `Hóa đơn ${bill.billCode} · ${bStatus.label}`}
+                  {prints ? `Đã in hóa đơn ${prints} lần (mô phỏng)` : `Hóa đơn ${bill.billCode} · ${bStatus.label}`}
                 </span>
               </div>
 
@@ -687,7 +664,9 @@ export function WaiterInvoiceView({
 
               <p className="pay-hint">
                 <Info className="pay-i sm" aria-hidden />
-                <span>Thu ngân là người xác nhận thu tiền. Phục vụ và Bartender không ghi nhận tiền mặt/chuyển khoản.</span>
+                <span>
+                  Thu ngân là người xác nhận thu tiền. Phục vụ và Bartender không ghi nhận tiền mặt/chuyển khoản.
+                </span>
               </p>
             </div>
           </div>
@@ -700,6 +679,7 @@ export function WaiterInvoiceView({
 export function WaiterSessionDetailView({
   sessionBills,
   preview,
+  issueAllowed = true,
   busy,
   onPreview,
   onIssueInvoice,
@@ -707,6 +687,7 @@ export function WaiterSessionDetailView({
 }: {
   sessionBills: SessionBills
   preview: PreviewBill | undefined
+  issueAllowed?: boolean
   busy: boolean
   onPreview: () => void
   onIssueInvoice: () => void
@@ -718,7 +699,7 @@ export function WaiterSessionDetailView({
   const hasUnbilled = sessionBills.unbilledLineCount > 0 && Boolean(preview && preview.lines.length > 0)
   const latestBill = sessionBills.bills[sessionBills.bills.length - 1]
   const displaySource = hasUnbilled && preview ? preview : latestBill
-  const dueVnd = displaySource?.dueVnd ?? 0
+  const dueVnd = (hasUnbilled ? displaySource?.subtotalVnd : displaySource?.dueVnd) ?? 0
   const preRoundVnd = displaySource?.preRoundVnd ?? 0
   const roundingVnd = displaySource?.roundingVnd ?? 0
   const statusMeta = sessionStatusMeta(sessionBills.status)
@@ -731,8 +712,9 @@ export function WaiterSessionDetailView({
       ? `Hóa đơn gần nhất · ${latestBill.billCode}`
       : "Khách cần trả"
 
-  const dueSub =
-    displaySource && roundingVnd > 0
+  const dueSub = hasUnbilled
+    ? "Tiền món, chưa gồm thuế"
+    : displaySource && roundingVnd > 0
       ? `Đã làm tròn lên từ ${formatVnd(preRoundVnd)}`
       : displaySource
         ? "Không cần làm tròn"
@@ -762,6 +744,8 @@ export function WaiterSessionDetailView({
           isCluster={isCluster}
           tableCount={sessionBills.tables.length}
           lines={displaySource?.lines ?? []}
+          goodsOnly={hasUnbilled}
+          vatLabel={displaySource?.vatLabel}
           subtotalVnd={displaySource?.subtotalVnd ?? 0}
           vatVnd={displaySource?.vatVnd ?? 0}
           preRoundVnd={preRoundVnd}
@@ -833,20 +817,25 @@ export function WaiterSessionDetailView({
                 Xem tạm tính
               </button>
 
-              <button
-                type="button"
-                disabled={busy || !canIssue || !hasUnbilled}
-                onClick={onIssueInvoice}
-                className="pay-btn pay-btn-p pay-btn-xl"
-              >
-                <FileCheck2 className="pay-i" aria-hidden />
-                {busy
-                  ? "Đang xuất hóa đơn…"
-                  : hasBills
-                    ? "Xuất hóa đơn cho món mới"
-                    : "Xuất hóa đơn"}
-              </button>
+              {issueAllowed ? (
+                <button
+                  type="button"
+                  disabled={busy || !canIssue || !hasUnbilled}
+                  onClick={onIssueInvoice}
+                  className="pay-btn pay-btn-p pay-btn-xl"
+                >
+                  <FileCheck2 className="pay-i" aria-hidden />
+                  {busy ? "Đang xuất hóa đơn…" : hasBills ? "Xuất hóa đơn cho món mới" : "Xuất hóa đơn"}
+                </button>
+              ) : null}
             </div>
+
+            {!issueAllowed && hasUnbilled ? (
+              <p className="pay-hint">
+                <Info className="pay-i sm" aria-hidden />
+                <span>Báo Thu ngân xuất hóa đơn khi khách muốn trả.</span>
+              </p>
+            ) : null}
 
             {hasBills && !hasUnbilled ? (
               <p className="pay-hint">
@@ -887,6 +876,9 @@ export function WaiterInvoiceWorkspace({
   onNotify = notifyViaSonner,
 }: WaiterInvoiceWorkspaceProps) {
   const queryClient = useQueryClient()
+  // Máy chủ chỉ cho người có quyền thu tiền xuất hóa đơn; bản mô phỏng còn cho cả Phục vụ và Bar.
+  const canCollect = useCan("payment.collect")
+  const issueAllowed = gamApi.mode === "mock" || canCollect
   const [busy, setBusy] = useState(false)
   const [viewMode, setViewMode] = useState<"screen" | "print">("screen")
   const [issuedOverride, setIssuedOverride] = useState<PayBill | null>(null)
@@ -985,8 +977,7 @@ export function WaiterInvoiceWorkspace({
   }
 
   const headerBackLabel = view === "detail" ? backLabel : "Chi tiết Phiên"
-  const pageHeading =
-    view === "detail" ? "Chi tiết Phiên" : view === "preview" ? "Xem tạm tính" : "Hóa đơn"
+  const pageHeading = view === "detail" ? "Chi tiết Phiên" : view === "preview" ? "Xem tạm tính" : "Hóa đơn"
 
   const body = (
     <>
@@ -1079,6 +1070,7 @@ export function WaiterInvoiceWorkspace({
             preview={previewQuery.data}
             sessionStatus={sessionBills?.status ?? "SERVING"}
             canIssue={canIssueNewInvoice(sessionBills)}
+            issueAllowed={issueAllowed}
             busy={busy}
             viewMode={viewMode}
             onIssueInvoice={() => void handleIssueInvoice()}
@@ -1113,6 +1105,7 @@ export function WaiterInvoiceWorkspace({
         <WaiterSessionDetailView
           sessionBills={sessionBills}
           preview={previewQuery.data}
+          issueAllowed={issueAllowed}
           busy={busy}
           onPreview={handleOpenPreview}
           onIssueInvoice={() => void handleIssueInvoice()}

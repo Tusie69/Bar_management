@@ -371,7 +371,7 @@ try {
       if (vp.name === "390") {
         await page.evaluate(() => window.__21gamPaymentMock.setFault({ nextConfirm: "net" }))
         await page.getByRole("button", { name: /Xác nhận đã nhận/ }).click()
-        await page.getByText("Không gửi được tới máy chủ").waitFor()
+        await page.getByText("Không nhận được phản hồi từ máy chủ").waitFor()
         await page.waitForTimeout(150)
         await page.screenshot({ path: path.join(OUT_DIR, `app-390-s5-error.png`) })
         capturedCount++

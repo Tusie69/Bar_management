@@ -51,10 +51,10 @@ describe("cancelled-item exclusion & round grouping", () => {
     ])
 
     expect(totals.subtotalVnd).toBe(209_600)
-    expect(totals.vatVnd).toBe(20_960)
-    expect(totals.preRoundVnd).toBe(230_560)
-    expect(totals.roundingVnd).toBe(440)
-    expect(totals.dueVnd).toBe(231_000)
+    expect(totals.vatVnd).toBe(16_768)
+    expect(totals.preRoundVnd).toBe(226_368)
+    expect(totals.roundingVnd).toBe(632)
+    expect(totals.dueVnd).toBe(227_000)
     expect(totals.itemCount).toBe(4)
     expect(totals.makingCount).toBe(1)
     expect(totals.cancelledCount).toBe(1)
@@ -71,6 +71,13 @@ describe("cancelled-item exclusion & round grouping", () => {
     expect(rounds.map((r) => r.orderRound)).toEqual([1, 3])
     expect(rounds[0].items.map((i) => i.name)).toEqual(["Tiger"])
     expect(rounds[1].items.map((i) => i.name)).toEqual(["Mojito"])
+  })
+})
+
+describe("VAT bản mô phỏng", () => {
+  it("100.000đ ở mức 8% ra 108.000đ", () => {
+    const totals = calcBillTotals([line({ unitPriceVnd: 100_000, lineTotalVnd: 100_000 })])
+    expect(totals).toMatchObject({ vatVnd: 8_000, roundingVnd: 0, dueVnd: 108_000 })
   })
 })
 

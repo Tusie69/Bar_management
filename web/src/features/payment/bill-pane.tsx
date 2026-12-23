@@ -1,13 +1,25 @@
-import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Info, Lock, Printer, ReceiptText, Send, XCircle } from "lucide-react"
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Info,
+  Lock,
+  Printer,
+  ReceiptText,
+  Send,
+  XCircle,
+} from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { useMemo, useState } from "react"
 import { cn } from "@/lib/utils"
 import {
-  PAYMENT_VAT_CONFIG,
   buildDemoQrGrid,
   countActiveLines,
   formatVnd,
   groupActiveRounds,
+  isCollectionLocked,
+  transferNoteOf,
   type CancelRequest,
   type PayBill,
   type PayBillQr,
@@ -65,7 +77,15 @@ function statusPillMeta(bill: Pick<PayBill, "status" | "billStatus">): { label: 
  * Nhãn DEMO vẫn phủ lên mã THẬT khi `isDemo`: quán đang dùng số tài khoản mẫu,
  * và một mã quét ra được mà tiền đi nhầm chỗ nguy hiểm hơn một mã không quét được.
  */
-export function BillQrBox({ qr, label, size = 180 }: { qr: PayBillQr | null | undefined; label: string; size?: number }) {
+export function BillQrBox({
+  qr,
+  label,
+  size = 180,
+}: {
+  qr: PayBillQr | null | undefined
+  label: string
+  size?: number
+}) {
   if (!qr) return <DemoQrBox label={label} />
   return (
     <div role="img" aria-label={label} className="pay-qr-box">
@@ -111,8 +131,8 @@ export function BillRoundsCard({
   const rounds = useMemo(() => groupActiveRounds(bill.lines), [bill.lines])
   const pill = statusPillMeta(bill)
   const isCluster = Boolean(bill.clusterCode && bill.tables.length > 1)
-  const vatLabel = bill.vatLabel ?? PAYMENT_VAT_CONFIG.label
-  const vatNote = bill.vatNote && bill.vatNote !== PAYMENT_VAT_CONFIG.pendingNote ? bill.vatNote : null
+  const vatLabel = bill.vatLabel ?? "VAT"
+  const vatNote = bill.vatNote
 
   return (
     <section aria-label="Chi tiết bill" className="pay-pane-bill pay-card">
@@ -267,13 +287,15 @@ export function DetailActionPane({
 
   const { makingCount } = useMemo(() => countActiveLines(bill.lines), [bill.lines])
   const isBillPaid = bill.billStatus ? bill.billStatus === "PAID" : bill.status === "PAID"
-  const isClosedUnpaid = bill.status === "CLOSED_UNPAID"
+  const isClosedUnpaid = bill.status === "CLOSED_UNPAID" && !bill.lateCollection
   const isClosed = isBillPaid || isClosedUnpaid
   const isUnpaidBill = Boolean(bill.billCode) && (bill.billStatus === "UNPAID" || bill.status === "AWAITING_PAYMENT")
   const hasLines = bill.lines.length > 0
   const unbilledCount = unbilledLineCount ?? (bills && bills.length > 0 ? 0 : !bill.billCode && hasLines ? 1 : 0)
   const canIssue = Boolean(canCollect && onIssueInvoice && !isClosedUnpaid && unbilledCount > 0 && hasLines)
-  const canCollectSelected = Boolean(canCollect && !isClosed && hasLines && (isUnpaidBill || !onIssueInvoice))
+  const canCollectSelected = Boolean(
+    canCollect && !bill.needsRecalculation && !isClosed && hasLines && (isUnpaidBill || !onIssueInvoice),
+  )
 
   const billCancelRequests = useMemo(() => {
     if (!cancelRequests?.length || !bill.billCode) return []
@@ -372,35 +394,33 @@ export function DetailActionPane({
 
   const latestCancelRequest = billCancelRequests[0] ?? null
   const hasPendingCancel = latestCancelRequest?.status === "PENDING" || Boolean(bill.cancelPending)
-  const hasCancelHistory =
-    billCancelHistory.length > 0 || billCancelRequests.some((r) => r.status === "APPROVED")
+  const hasCancelHistory = billCancelHistory.length > 0 || billCancelRequests.some((r) => r.status === "APPROVED")
   const latestRecollectedAt = bill.paidAt || billCancelHistory[0]?.recollectedAt
   const canSubmitCancelRequest = Boolean(
     isBillPaid && canRequestCancel && onRequestCancel && bill.billCode && !hasPendingCancel,
   )
   const showCancelBox = Boolean(
     canCollect &&
-      ((isBillPaid && (cancelDisplayItems.length > 0 || bill.cancelPending || canSubmitCancelRequest)) ||
-        (isUnpaidBill && hasCancelHistory)),
+    ((isBillPaid && (cancelDisplayItems.length > 0 || bill.cancelPending || canSubmitCancelRequest)) ||
+      (isUnpaidBill && hasCancelHistory)),
   )
 
-  const dueSub =
-    !bill.billCode
-      ? "Chưa xuất hóa đơn"
-      : bill.roundingVnd > 0
-        ? `Đã làm tròn lên từ ${formatVnd(bill.preRoundVnd)} · Bill ${bill.billCode}`
-        : `Không cần làm tròn · Bill ${bill.billCode}`
+  const dueSub = !bill.billCode
+    ? "Chưa xuất hóa đơn"
+    : bill.roundingVnd > 0
+      ? `Đã làm tròn lên từ ${formatVnd(bill.preRoundVnd)} · Bill ${bill.billCode}`
+      : `Không cần làm tròn · Bill ${bill.billCode}`
 
   const statusNote = isBillPaid
     ? `Bill ${bill.billCode} đã thu${bill.paidAt ? ` lúc ${bill.paidAt}` : ""}${bill.paidBy ? ` · ${bill.paidBy}` : ""}`
-    : isClosedUnpaid
+    : bill.status === "CLOSED_UNPAID"
       ? "Phiên đã trả bàn nhưng chưa ghi nhận thu tiền"
       : !hasLines
         ? "Chưa có dữ liệu món (mô phỏng)"
         : isUnpaidBill
           ? bill.issuedBy || bill.issuedAt
             ? `Đã đưa hóa đơn · ${bill.issuedBy ?? bill.waiterName}${bill.issuedAt ? ` · ${bill.issuedAt}` : ""}`
-            : `Tạm tính lúc ${bill.pendingAt ?? "21:42"} · chưa nhận tiền`
+            : `Tạm tính lúc ${bill.pendingAt ?? "—"} · chưa nhận tiền`
           : "Chưa xuất hóa đơn"
   const requested = Boolean(bill.requestedAt)
 
@@ -477,12 +497,7 @@ export function DetailActionPane({
               <b>{`Còn ${unbilledCount} dòng món chưa xuất hóa đơn`}</b>
             </span>
             {canIssue && isUnpaidBill ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onIssueInvoice}
-                className="pay-btn pay-btn-p"
-              >
+              <button type="button" disabled={busy} onClick={onIssueInvoice} className="pay-btn pay-btn-p">
                 Xuất hóa đơn
               </button>
             ) : null}
@@ -534,12 +549,7 @@ export function DetailActionPane({
               <ChevronRight className="pay-i" aria-hidden />
             </button>
           ) : canCollect && canIssue ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onIssueInvoice}
-              className="pay-btn pay-btn-p pay-btn-xl"
-            >
+            <button type="button" disabled={busy} onClick={onIssueInvoice} className="pay-btn pay-btn-p pay-btn-xl">
               Xuất hóa đơn
               <ChevronRight className="pay-i" aria-hidden />
             </button>
@@ -582,13 +592,13 @@ export function DetailActionPane({
             {cancelDisplayItems.length > 0 ? (
               <div className="grid gap-2">
                 {cancelDisplayItems.map((item, idx) => (
-                  <div
-                    key={item.key}
-                    className={cn("grid gap-1 text-sm", idx > 0 && "border-t border-border pt-2")}
-                  >
+                  <div key={item.key} className={cn("grid gap-1 text-sm", idx > 0 && "border-t border-border pt-2")}>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold">
-                        {idx === 0 && (item.kind === "PENDING" || item.kind === "REJECTED" || (!isBillPaid && item.kind === "APPROVED"))
+                        {idx === 0 &&
+                        (item.kind === "PENDING" ||
+                          item.kind === "REJECTED" ||
+                          (!isBillPaid && item.kind === "APPROVED"))
                           ? "Trạng thái yêu cầu huỷ"
                           : "Lịch sử huỷ thanh toán"}
                       </span>
@@ -646,9 +656,7 @@ export function DetailActionPane({
                             `Người huỷ: ${item.actor}`,
                             item.at,
                             item.decisionNote ? `Ghi chú: ${item.decisionNote}` : "",
-                            billCancelHistory.length > 1 && item.recollectedAt
-                              ? `Thu lại: ${item.recollectedAt}`
-                              : "",
+                            billCancelHistory.length > 1 && item.recollectedAt ? `Thu lại: ${item.recollectedAt}` : "",
                           ]
                             .filter(Boolean)
                             .join(" · ")}
@@ -783,13 +791,15 @@ export function ProvisionalPreviewView({
 
   const rounds = useMemo(() => groupActiveRounds(bill.lines), [bill.lines])
   const activeLines = useMemo(() => rounds.flatMap((r) => r.items), [rounds])
-  const qrRef = bill.qr?.transferNote ?? `21GAM ${bill.billCode}`
+  const qrRef = transferNoteOf(bill)
+  // Máy chủ trả `null` khi quán chưa khai tài khoản: để trống, không vẽ mã nào.
+  const showQr = !isProvisional && bill.qr !== null
   const place = bill.clusterCode ? `${bill.code} (${bill.tables.join(", ")})` : bill.code
-  const pendingAt = bill.issuedAt ?? bill.pendingAt ?? "21:42"
+  const pendingAt = bill.issuedAt ?? bill.pendingAt ?? ""
   const hasLines = bill.lines.length > 0
-  const isClosed = bill.status === "PAID" || bill.status === "CLOSED_UNPAID"
+  const isClosed = isCollectionLocked(bill)
   const requested = Boolean(bill.requestedAt)
-  const vatLabel = bill.vatLabel ?? PAYMENT_VAT_CONFIG.label
+  const vatLabel = bill.vatLabel ?? "VAT"
   const docTitle = isProvisional ? "TẠM TÍNH" : "HÓA ĐƠN"
   const docNotice = isProvisional
     ? "Tạm tính – chưa phải hóa đơn. Món đã hủy không tính."
@@ -822,8 +832,7 @@ export function ProvisionalPreviewView({
           <article aria-label={isProvisional ? "Tạm tính – chưa phải hóa đơn" : "Hóa đơn"} className="pay-rcpt">
             <div className="pay-r-top">
               <div>
-                <div className="pay-r-logo">21GAM</div>
-                <span className="pay-val-ph text-xs">[Địa chỉ, số điện thoại quán · chờ cung cấp]</span>
+                <div className="pay-r-logo">{bill.venueName}</div>
               </div>
               <span className="pay-r-kind">{docTitle}</span>
             </div>
@@ -897,7 +906,7 @@ export function ProvisionalPreviewView({
               <b>{formatVnd(bill.dueVnd)}</b>
             </div>
 
-            {!isProvisional ? (
+            {showQr ? (
               <div className="pay-r-qr">
                 <BillQrBox qr={bill.qr} size={96} label="Mã QR chuyển khoản trên hóa đơn" />
                 <div style={{ display: "grid", gap: 4 }}>
@@ -912,8 +921,11 @@ export function ProvisionalPreviewView({
             <p className="pay-r-foot">{docNotice}</p>
           </article>
         ) : (
-          <article aria-label={isProvisional ? "Bản in tạm tính khổ 80mm" : "Bản in hóa đơn khổ 80mm"} className="pay-r80">
-            <div className="c big">21GAM</div>
+          <article
+            aria-label={isProvisional ? "Bản in tạm tính khổ 80mm" : "Bản in hóa đơn khổ 80mm"}
+            className="pay-r80"
+          >
+            <div className="c big">{bill.venueName}</div>
             <div className="c">{docTitle}</div>
             <div className="hr" />
             <div className="row">
@@ -951,7 +963,7 @@ export function ProvisionalPreviewView({
               <span>CẦN TRẢ</span>
               <span>{formatVnd(bill.dueVnd)}</span>
             </div>
-            {!isProvisional ? (
+            {showQr ? (
               <>
                 <div className="hr" />
                 <BillQrBox qr={bill.qr} size={72} label="Mã QR chuyển khoản, bản in 80mm" />
@@ -996,7 +1008,7 @@ export function ProvisionalPreviewView({
               ) : canCollect ? (
                 <button
                   type="button"
-                  disabled={isClosed || busy || !hasLines}
+                  disabled={isClosed || busy || !hasLines || bill.needsRecalculation}
                   onClick={onCollect}
                   className="pay-btn pay-btn-p pay-btn-xl pay-btn-w"
                 >

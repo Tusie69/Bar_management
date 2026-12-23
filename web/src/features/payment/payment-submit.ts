@@ -1,5 +1,6 @@
 import { isApiError, newIdempotencyKey } from "@/services"
-import type { PayBill, PaymentApi, PaymentMethod, Receipt } from "@/services/payment"
+import { fmtTime } from "@/lib/time"
+import { isCollectionLocked, type PayBill, type PaymentApi, type PaymentMethod, type Receipt } from "@/services/payment"
 import type { PaymentErrorState } from "./pay-actions"
 
 export interface IdempotencySlot {
@@ -7,10 +8,22 @@ export interface IdempotencySlot {
   signature: string
 }
 
+/** Không biết máy chủ đã ghi hay chưa: giữ nguyên khoá để lần bấm sau không ghi thành khoản thứ hai. */
+export function isOutcomeUnknown(err: unknown): boolean {
+  return isApiError(err) && (err.code === "NETWORK_ERROR" || [0, 500, 502, 503, 504].includes(err.status))
+}
+
 export function toPaymentError(err: unknown): PaymentErrorState {
   if (isApiError(err)) {
-    if (err.code === "NETWORK_ERROR" || err.status === 0) {
-      return { kind: "net", message: err.message }
+    if (isOutcomeUnknown(err)) return { kind: "net", message: err.message }
+    if (err.code === "BILL_ALREADY_PAID") {
+      const { paidBy, paidAt } = err.details
+      return {
+        kind: "dup",
+        message: err.message,
+        confirmedBy: typeof paidBy === "string" ? paidBy : undefined,
+        confirmedAt: typeof paidAt === "string" ? fmtTime(new Date(paidAt)) : undefined,
+      }
     }
     if (err.code === "DUPLICATE_PAYMENT") {
       return {
@@ -20,7 +33,8 @@ export function toPaymentError(err: unknown): PaymentErrorState {
         confirmedAt: typeof err.details.confirmedAt === "string" ? err.details.confirmedAt : undefined,
       }
     }
-    if (err.code === "VERSION_CONFLICT") {
+    // BILL_NOT_PAYABLE: máy khác vừa tính lại, bill này đã được thay bằng bill mới.
+    if (["VERSION_CONFLICT", "BILL_LINES_CHANGED", "BILL_NOT_PAYABLE"].includes(err.code)) {
       return { kind: "conflict", message: err.message }
     }
     return { kind: "other", message: err.message }
@@ -64,15 +78,14 @@ export async function submitPaymentConfirm(params: {
   } = params
   // Synchronous in-flight guard prevents duplicate submissions on fast double clicks.
   if (inFlightRef.current || busy) return null
-  if (!bill || bill.status === "PAID" || bill.status === "CLOSED_UNPAID" || !canCollect) return null
+  if (!bill || isCollectionLocked(bill) || bill.needsRecalculation || !canCollect) return null
 
   inFlightRef.current = true
   setBusy(true)
   setPayError(null)
   const normalizedGiven = method === "CASH" ? givenVnd : 0
   const signature = `${bill.visitId}:${bill.billCode}:${method}:${normalizedGiven}:${bill.version}`
-  const key =
-    idempotencyKeyRef.current?.signature === signature ? idempotencyKeyRef.current.key : newIdempotencyKey()
+  const key = idempotencyKeyRef.current?.signature === signature ? idempotencyKeyRef.current.key : newIdempotencyKey()
   idempotencyKeyRef.current = { key, signature }
 
   try {

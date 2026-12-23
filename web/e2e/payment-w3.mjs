@@ -207,7 +207,7 @@ try {
       await page.getByRole("button", { name: "Xem tạm tính" }).click()
       await expect(page.getByText("review preview unavailable")).toBeVisible({ timeout: 8000 })
       await expect(page.getByText("Tạm tính – chưa phải hóa đơn")).toHaveCount(0)
-      await expect(page.getByText("231.000đ")).toHaveCount(0)
+      await expect(page.getByText("227.000đ")).toHaveCount(0)
       await page.evaluate(() => {
         window.__21gamPaymentMock.paymentApi.previewBill = window.__origPreviewBill
       })
@@ -232,7 +232,7 @@ try {
 
       // Collect B1283 via QR while Coca-Cola remains unbilled
       await page.getByRole("button", { name: /Chuyển khoản QR/ }).click()
-      await expect(page.getByText("Techcombank")).toBeVisible()
+      await expect(page.getByText("Techcombank")).toHaveCount(0)
       await expect(page.getByText("Số tài khoản")).toHaveCount(0)
       await expect(page.getByRole("button", { name: /Kiểm tra giao dịch/ })).toBeDisabled()
       await page.getByRole("button", { name: "Xác nhận đã nhận tiền" }).click()

@@ -1,14 +1,23 @@
-import type { PayBillSummary, PayLine } from "./contracts"
+import type { PayBill, PayBillSummary, PayLine } from "./contracts"
 
-/**
- * VAT 10% is still "theo cấu hình · chờ chốt TN-03" per Module 6 decision table.
- * Kept in one config constant so changing it does not touch screens.
- */
-export const PAYMENT_VAT_CONFIG = {
-  ratePercent: 10,
-  label: "VAT 10%",
-  pendingNote: "theo cấu hình · chờ chốt TN-03",
-} as const
+/** Mức VAT của bản mô phỏng (8%). Bản thật luôn lấy mức máy chủ trả theo cấu hình từng quán. */
+export const MOCK_VAT_RATE_BASIS_POINTS = 800
+
+/** 800 → "VAT 8%", 850 → "VAT 8,5%". */
+export function vatLabelOf(rateBasisPoints: number): string {
+  return `VAT ${String(rateBasisPoints / 100).replace(".", ",")}%`
+}
+
+/** Nội dung chuyển khoản: chuỗi máy chủ đặt trong mã QR; bản mô phỏng ghép tên quán với mã bill. */
+export function transferNoteOf(bill: Pick<PayBill, "qr" | "venueName" | "billCode">): string {
+  return bill.qr?.transferNote ?? [bill.venueName, bill.billCode].filter(Boolean).join(" ")
+}
+
+/** Bill đã thu, hoặc lượt đã đóng mà nguồn dữ liệu không hỗ trợ thu bù. */
+export function isCollectionLocked(bill: Pick<PayBill, "status" | "billStatus" | "lateCollection">): boolean {
+  if ((bill.billStatus ?? bill.status) === "PAID" || bill.status === "PAID") return true
+  return bill.status === "CLOSED_UNPAID" && !bill.lateCollection
+}
 
 export interface BillTotals {
   subtotalVnd: number
@@ -51,10 +60,10 @@ export function roundDueVnd(preRoundVnd: number): number {
   return rem === 0 ? preRoundVnd : preRoundVnd + (1000 - rem)
 }
 
-/** Integer half-up VAT calculation without floating point. */
+/** Thuế của bản mô phỏng, làm tròn nửa lên bằng số nguyên. */
 export function calcVatVnd(subtotalVnd: number): number {
   assertIntVnd(subtotalVnd, "subtotalVnd")
-  return Math.floor((subtotalVnd * PAYMENT_VAT_CONFIG.ratePercent + 50) / 100)
+  return Math.floor((subtotalVnd * MOCK_VAT_RATE_BASIS_POINTS + 5_000) / 10_000)
 }
 
 /**
@@ -150,9 +159,7 @@ export function groupActiveRounds(lines: readonly PayLine[]): ActiveBillRound[] 
  * 2. Sessions where waiter requested payment (requestedAt set)
  * 3. Remaining open sessions
  */
-export function sortOpenBills<
-  T extends Pick<PayBillSummary, "status" | "requestedAt">,
->(bills: readonly T[]): T[] {
+export function sortOpenBills<T extends Pick<PayBillSummary, "status" | "requestedAt">>(bills: readonly T[]): T[] {
   const rank = (b: T) => (b.status === "AWAITING_PAYMENT" ? 0 : b.requestedAt ? 1 : 2)
   return bills
     .map((item, idx) => ({ item, idx }))
@@ -214,7 +221,10 @@ export function evaluateCashInput(dueVnd: number, givenVnd: number | null): Cash
 }
 
 export function parseCashInputDigits(raw: string): number | null {
-  const digits = raw.replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 9)
+  const digits = raw
+    .replace(/\D/g, "")
+    .replace(/^0+(?=\d)/, "")
+    .slice(0, 9)
   if (!digits) return null
   const n = Number(digits)
   return Number.isSafeInteger(n) ? n : null

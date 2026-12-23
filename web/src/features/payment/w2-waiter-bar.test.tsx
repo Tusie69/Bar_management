@@ -39,7 +39,6 @@ import { PreparationTicketCard } from "@/features/preparation/preparation-ticket
 import type { PreparationQueueSnapshot } from "@/features/preparation/preparation-queue-data"
 import { waiterCatalogQueryKey } from "@/features/waiter/use-waiter-floor"
 import {
-  BANK_RECEIVING_NAME,
   PREVIEW_HAS_QR,
   PROVISIONAL_LABEL,
   canIssueNewInvoice,
@@ -92,6 +91,7 @@ function makeBill(overrides: Partial<PayBill> = {}): PayBill {
     roundingVnd: 840,
     dueVnd: 95_000,
     vatLabel: "VAT 10%",
+    venueName: "21GAM",
     version: 2,
     openedAt: "19:05",
     pendingAt: "21:30",
@@ -278,9 +278,7 @@ describe("W2 VM-01 / VM-03 / VM-05 / VM-06 / VM-07 / VM-11: Waiter preview & inv
     expect(screenHtml).not.toContain("Quét để chuyển khoản")
     expect(screenHtml).not.toContain("Margarita")
     expect(screenHtml).not.toContain("theo cấu hình · chờ chốt TN-03")
-    expect(screenHtml).toContain("Phí phục vụ · phụ thu")
-    expect(screenHtml).toContain("Đang phát triển")
-    expect(screenHtml).toContain("0đ")
+    expect(screenHtml).not.toContain("Phí phục vụ · phụ thu")
     expect(screenHtml).toContain("Xuất hóa đơn")
     expect(screenHtml).not.toContain("Gửi yêu cầu thanh toán")
 
@@ -299,7 +297,7 @@ describe("W2 VM-01 / VM-03 / VM-05 / VM-06 / VM-07 / VM-11: Waiter preview & inv
     expect(printHtml).not.toContain("DEMO – KHÔNG CHUYỂN TIỀN")
   })
 
-  it("VM-01 / VM-05 / VM-11 / TN-07-K7: issued invoice shows HÓA ĐƠN, QR, Techcombank, bill code, and zero money-collection controls", () => {
+  it("VM-01 / VM-05 / VM-11 / TN-07-K7: issued invoice shows HÓA ĐƠN, QR, bill code, and zero money-collection controls", () => {
     const html = renderToStaticMarkup(
       createElement(WaiterInvoiceView, {
         bill: makeBill({ billCode: "B0412", dueVnd: 155_000 }),
@@ -313,7 +311,6 @@ describe("W2 VM-01 / VM-03 / VM-05 / VM-06 / VM-07 / VM-11: Waiter preview & inv
     expect(html).toContain("B0412")
     expect(html).toContain("155.000đ")
     expect(html).toContain("DEMO – KHÔNG CHUYỂN TIỀN")
-    expect(html).toContain(BANK_RECEIVING_NAME)
     expect(html).toContain("21GAM B0412")
     expect(html).toContain("In hóa đơn")
     expect(html).not.toContain("Bill tạm tính")
@@ -333,7 +330,6 @@ describe("W2 VM-01 / VM-03 / VM-05 / VM-06 / VM-07 / VM-11: Waiter preview & inv
       }),
     )
     expect(printHtml).toContain("HÓA ĐƠN THANH TOÁN")
-    expect(printHtml).toContain("Ngân hàng: Techcombank")
     expect(printHtml).toContain("ND: 21GAM B0412")
     expect(printHtml).toContain("DEMO – KHÔNG CHUYỂN TIỀN")
   })

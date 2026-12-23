@@ -152,7 +152,13 @@ import {
 import { Tx } from "./tx"
 import { formatDailyBookingText } from "./booking-export"
 import { apiErrorMessage } from "../error-messages"
-import { calcBillTotals, formatVnd, sortOpenBills } from "../payment/calc"
+import {
+  calcBillTotals,
+  formatVnd,
+  MOCK_VAT_RATE_BASIS_POINTS,
+  sortOpenBills,
+  vatLabelOf,
+} from "../payment/calc"
 import type {
   BillPayStatus,
   CancelEffect,
@@ -5114,6 +5120,10 @@ export class MockGamApi implements GamApi, DemoControls {
     return { code: clusterCode ?? tables[0], tables, ...(clusterCode ? { clusterCode } : {}) }
   }
 
+  private billHeading() {
+    return { venueName: venueConfig(this.db).name, vatLabel: vatLabelOf(MOCK_VAT_RATE_BASIS_POINTS) }
+  }
+
   private buildIssuedPayBill(
     visit: VisitRow,
     meta: PaymentVisitMeta,
@@ -5126,6 +5136,7 @@ export class MockGamApi implements GamApi, DemoControls {
       record.billStatus === "PAID" ? "PAID" : visit.endedAt ? "CLOSED_UNPAID" : "AWAITING_PAYMENT"
 
     return {
+      ...this.billHeading(),
       billCode: record.billCode,
       visitId: String(visit.id),
       sessionCode: `S-${String(visit.id).padStart(4, "0")}`,
@@ -5168,6 +5179,7 @@ export class MockGamApi implements GamApi, DemoControls {
     const roundCount = new Set(meta.unbilledLines.map((l) => l.orderRound)).size
     const status = this.deriveSessionStatus(visit, meta)
     return {
+      ...this.billHeading(),
       billCode: `B${String(visit.id).padStart(4, "0")}`,
       visitId: String(visit.id),
       sessionCode: `S-${String(visit.id).padStart(4, "0")}`,
@@ -5458,6 +5470,7 @@ export class MockGamApi implements GamApi, DemoControls {
     const tableInfo = this.resolveVisitTableInfo(visit, meta)
     const totals = calcBillTotals(meta.unbilledLines)
     return {
+      ...this.billHeading(),
       visitId: String(visit.id),
       sessionCode: `S-${String(visit.id).padStart(4, "0")}`,
       code: tableInfo.code,
@@ -5776,6 +5789,7 @@ export class MockGamApi implements GamApi, DemoControls {
     const confirmedAt = fmtTime(this.now)
     const staff = `${this.session.displayName} · ${ROLE_LABEL[this.session.role]}`
     const receipt: Receipt = {
+      venueName: billView.venueName,
       billCode: billView.billCode,
       visitId: billView.visitId,
       sessionCode: billView.sessionCode,
