@@ -29,7 +29,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
-import { readBillView } from './bill.repository.js'
+import { billNeedsRecalculation, readBillView, reissueBill } from './bill.repository.js'
 import {
   missingQrSettings,
   readQrConfiguration,
@@ -42,6 +42,7 @@ import type {
   ConfirmPaymentInput,
   PaymentMethod,
   PaymentView,
+  RecalculatedBillView,
   SettlementView,
 } from './bill.model.js'
 
@@ -205,6 +206,20 @@ async function assertPayable(
   }
 }
 
+/** Món vừa bị huỷ sau khi xuất bill thì số tiền trên bill đã sai: không thu, bắt tính lại trước. */
+async function assertBillIsCurrent(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  bill: LockedBillRow,
+): Promise<void> {
+  if (await billNeedsRecalculation(connection, actor, Number(bill.id))) {
+    throw new AppError(409, 'BILL_LINES_CHANGED', 'Món trên bill vừa thay đổi. Tính lại bill rồi thu tiền.', {
+      billId: Number(bill.id),
+      billCode: bill.bill_code,
+    })
+  }
+}
+
 /* -------------------------- đóng Phiên sau khi thu ------------------------ */
 
 interface LockedVisitVersionRow extends RowDataPacket {
@@ -239,7 +254,15 @@ async function settleVisit(
   const visit = rows[0]
   if (!visit) throw new AppError(404, 'VISIT_NOT_FOUND', 'Không tìm thấy Phiên bàn.')
   if (visit.ended_at !== null) {
-    throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Phiên bàn đã kết thúc.')
+    // Thu bù cho lượt đã đóng: chỉ ghi là đã trả đủ. Bàn đã nhả từ trước và có thể đang có khách khác.
+    // Tăng `version` để nút Hoàn tác trả bàn không mở lại một lượt đã thu.
+    await connection.execute(
+      `UPDATE visits SET paid_marked_at = UTC_TIMESTAMP(3), paid_marked_by_user_id = ?,
+              updated_at = UTC_TIMESTAMP(3), version = version + 1
+        WHERE organization_id = ? AND venue_id = ? AND id = ?`,
+      [actor.userId, actor.organizationId, actor.venueId, visitId],
+    )
+    return { visitId, endedAt: isoDateTime(visit.ended_at), releasedTables: [], turn: null }
   }
 
   await connection.execute(
@@ -417,6 +440,7 @@ export async function capturePayment(
 
     const bill = await lockBill(connection, actor, input.billId)
     await assertPayable(connection, actor, bill)
+    await assertBillIsCurrent(connection, actor, bill)
 
     const amountVnd = readMoney(bill.total_vnd, 'total_vnd')
     const businessDate = typeof bill.business_date === 'string'
@@ -674,6 +698,8 @@ export async function confirmPayment(
       })
     }
 
+    await assertBillIsCurrent(connection, actor, bill)
+
     try {
       await connection.execute(
         `UPDATE bill_payments
@@ -711,6 +737,76 @@ export async function confirmPayment(
     const billView = await readBillView(connection, actor, input.billId)
     if (ownsTransaction) await connection.commit()
     return { payment: view, bill: billView, settlement }
+  } catch (error) {
+    if (ownsTransaction) await connection.rollback().catch(() => undefined)
+    throw error
+  } finally {
+    if (ownsTransaction) connection.release()
+  }
+}
+
+/**
+ * Tính lại một bill chưa thu sau khi có món bị huỷ: huỷ bill cũ rồi xuất bill mới cho phần món còn hiệu lực, trong một
+ * transaction. Bill cũ giữ nguyên dòng và số tiền để tra lại; bill đã thu không bao giờ bị đụng tới.
+ */
+export async function recalculateBill(
+  actor: AuthenticatedActor,
+  input: { billId: number; idempotencyKey: string },
+  transaction?: PoolConnection,
+): Promise<RecalculatedBillView> {
+  const connection = transaction ?? await databasePool.getConnection()
+  const ownsTransaction = transaction === undefined
+  try {
+    if (ownsTransaction) await connection.beginTransaction()
+
+    const old = await lockBill(connection, actor, input.billId)
+    await assertPayable(connection, actor, old)
+    if (!await billNeedsRecalculation(connection, actor, input.billId)) {
+      throw new AppError(409, 'BILL_UP_TO_DATE', 'Bill không có thay đổi nào cần tính lại.')
+    }
+
+    await connection.execute(
+      `UPDATE bill_payments
+          SET status = 'CANCELLED', failure_code = 'BILL_RECALCULATED',
+              updated_at = UTC_TIMESTAMP(3), version = version + 1
+        WHERE venue_id = ? AND bill_id = ? AND status = 'PENDING'`,
+      [actor.venueId, input.billId],
+    )
+    await connection.execute(
+      `UPDATE bills SET status = 'VOIDED', updated_at = UTC_TIMESTAMP(3), version = version + 1
+        WHERE organization_id = ? AND venue_id = ? AND id = ? AND status = 'AWAITING_PAYMENT'`,
+      [actor.organizationId, actor.venueId, input.billId],
+    )
+    const bill = await reissueBill(connection, actor, {
+      visitId: Number(old.visit_id), idempotencyKey: input.idempotencyKey,
+    })
+
+    const replacedBill = {
+      id: input.billId, billCode: old.bill_code, totalVnd: readMoney(old.total_vnd, 'total_vnd'),
+    }
+    await connection.execute(
+      `INSERT INTO operation_log
+         (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
+          idempotency_key, action, entity_type, entity_id, entity_version_before, entity_version_after,
+          changes, reason_code, is_undoable)
+       VALUES (?, ?, 'USER', ?, ?, ?, ?, 'BILL_RECALCULATED', 'bill', ?, ?, ?, CAST(? AS JSON), 'MANUAL', 0)`,
+      [
+        actor.organizationId, actor.venueId, actor.userId, actor.membershipId, actor.authSessionId ?? null,
+        input.idempotencyKey, input.billId, Number(old.version), Number(old.version) + 1,
+        JSON.stringify([{
+          type: 'bill_recalculated',
+          visitId: Number(old.visit_id),
+          billCode: old.bill_code,
+          totalBeforeVnd: replacedBill.totalVnd,
+          newBillCode: bill?.billCode ?? null,
+          totalAfterVnd: bill?.totalVnd ?? 0,
+        }]),
+      ],
+    )
+    await bumpVenue(connection, actor)
+
+    if (ownsTransaction) await connection.commit()
+    return { bill, replacedBill }
   } catch (error) {
     if (ownsTransaction) await connection.rollback().catch(() => undefined)
     throw error
