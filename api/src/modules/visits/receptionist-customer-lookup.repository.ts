@@ -265,6 +265,7 @@ async function recordPhoneDisclosure(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   customerIds: readonly number[],
+  surface: 'RECEPTIONIST_CUSTOMER_LOOKUP' | 'BOOKING_FORM_FILL' = 'RECEPTIONIST_CUSTOMER_LOOKUP',
 ): Promise<void> {
   if (!customerIds.length) return
   const values = customerIds.map(() => `(?, ?, 'USER', ?, ?, ?, 'CUSTOMER_PHONE_REVEAL', 'customer', ?, ?, 'CUSTOMER_LOOKUP', 0)`)
@@ -275,7 +276,7 @@ async function recordPhoneDisclosure(
     actor.membershipId,
     actor.authSessionId ?? null,
     customerId,
-    JSON.stringify([{ type: 'phone_access', surface: 'RECEPTIONIST_CUSTOMER_LOOKUP', customerId }]),
+    JSON.stringify([{ type: 'phone_access', surface, customerId }]),
   ])
   await connection.execute(
     `INSERT INTO operation_log
@@ -364,6 +365,108 @@ export async function lookupCustomers(
       total,
       hasMore: offset + rows.length < total,
       items: rows.map((row) => toCustomerView(row, keys)),
+    }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+/** Số gợi ý tối đa dưới ô tên/SĐT của form đặt bàn. */
+export const SUGGESTION_LIMIT = 6
+
+/** Một gợi ý khách cũ. Cố ý KHÔNG có số đầy đủ: chỉ 3 số cuối, như mọi màn khác. */
+export interface CustomerSuggestionView {
+  id: number
+  /** `null` khi hồ sơ chỉ có số điện thoại. */
+  name: string | null
+  phoneLast3: string | null
+  visitCount: number
+  lastVisitAt: string | null
+  isShareholder: boolean
+}
+
+interface SuggestionRow extends RowDataPacket {
+  id: number
+  display_name: string | null
+  phone_last3: string | null
+  visit_count: number
+  last_visit_at: Date | string | null
+  is_shareholder: number
+}
+
+/**
+ * Đầu việc 108 (chốt 21/12/2026): gợi ý khách cũ khi gõ tên hoặc SĐT trong form đặt bàn.
+ *
+ * Cùng luật từ khoá với tra cứu (tên từ 2 ký tự, 3 số cuối, đủ 10 số) và chỉ trong quán đang đăng nhập. Form gọi
+ * hàm này sau mỗi lần ngừng gõ, nên kết quả không có số thật và không ghi nhật ký; số thật chỉ ra ở
+ * `getCustomerForBookingForm`, khi Lễ tân đã chạm chọn một khách.
+ *
+ * Câu trong chọn trước vài hồ sơ (tên có từ bắt đầu bằng từ khoá đứng trước), câu ngoài mới đếm lượt: gõ hai chữ
+ * khớp nghìn khách thì vẫn chỉ đếm cho `SUGGESTION_LIMIT` người.
+ */
+export async function suggestCustomers(actor: AuthenticatedActor, query: string): Promise<CustomerSuggestionView[]> {
+  const criteria = parseLookupQuery(query)
+  const filter = criteriaSql(criteria)
+  const wordStart = criteria.kind === 'name' ? criteria.pattern.slice(1) : null
+  const [rows] = await databasePool.execute<SuggestionRow[]>(
+    `SELECT c.id, c.display_name, c.phone_last3, c.is_shareholder,
+       (SELECT COUNT(*) FROM visits AS v
+         WHERE v.organization_id = c.organization_id AND v.venue_id = c.venue_id AND v.customer_id = c.id
+           AND ${countableVisit}) AS visit_count,
+       (SELECT MAX(v.started_at) FROM visits AS v
+         WHERE v.organization_id = c.organization_id AND v.venue_id = c.venue_id AND v.customer_id = c.id
+           AND ${countableVisit}) AS last_visit_at
+     FROM (
+       SELECT c.id FROM customers AS c
+       WHERE ${activeCustomer} AND ${filter.sql}
+       ORDER BY ${wordStart === null ? '' : '(c.name_search LIKE ? OR c.name_search LIKE ?) DESC, '}c.updated_at DESC, c.id DESC
+       LIMIT ${SUGGESTION_LIMIT}
+     ) AS picked
+     JOIN customers AS c ON c.id = picked.id
+     ORDER BY last_visit_at IS NULL, last_visit_at DESC, c.id DESC`,
+    [actor.organizationId, actor.venueId, ...filter.parameters,
+      ...(wordStart === null ? [] : [wordStart, `% ${wordStart}`])],
+  )
+  return rows.map((row) => ({
+    id: Number(row.id),
+    name: row.display_name === null ? null : customerName(row.display_name),
+    phoneLast3: row.phone_last3,
+    visitCount: Number(row.visit_count),
+    lastVisitAt: row.last_visit_at === null ? null : isoDateTime(row.last_visit_at),
+    isShareholder: Number(row.is_shareholder) !== 0,
+  }))
+}
+
+/**
+ * Số đầy đủ của một khách vừa được chọn từ gợi ý, để điền vào form đặt bàn. Ghi nhật ký mở số trước khi trả,
+ * cùng luật "không ghi được thì không trả" với tra cứu.
+ */
+export async function getCustomerForBookingForm(
+  actor: AuthenticatedActor,
+  customerId: number,
+): Promise<{ id: number; name: string | null; phoneNumber: string | null }> {
+  const keys = phoneKeyRing()
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [rows] = await connection.execute<LookupRow[]>(
+      `SELECT c.id, c.display_name, c.phone_ciphertext, c.phone_key_id FROM customers AS c
+       WHERE ${activeCustomer} AND c.id = ?`,
+      [actor.organizationId, actor.venueId, customerId],
+    )
+    const row = rows[0]
+    if (!row) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách.')
+    await recordPhoneDisclosure(connection, actor, disclosedCustomerIds(rows), 'BOOKING_FORM_FILL')
+    await connection.commit()
+    return {
+      id: Number(row.id),
+      name: row.display_name === null ? null : customerName(row.display_name),
+      phoneNumber: row.phone_ciphertext && row.phone_key_id !== null
+        ? revealPhoneNumber(row.phone_ciphertext, Number(row.phone_key_id), keys)
+        : null,
     }
   } catch (error) {
     await connection.rollback()

@@ -1,3 +1,4 @@
+import { CustomerSuggestions } from "@/components/customer-suggestions"
 import { ReferrerPicker } from "@/components/referrer-picker"
 import {
   iconKeysForSourceChange,
@@ -53,7 +54,7 @@ import { cn } from "@/lib/utils"
 import { api } from "@/services"
 import { bookingTableCanSelect } from "./booking-table-selection"
 import { FloorCanvas } from "../floor/floor-canvas"
-import { capacityWarningText, selectedTablesCapacity } from "../floor/reception-rules"
+import { CapacityWarning } from "../floor/capacity-warning"
 import { useM, type FormRequest } from "./context"
 import { codesOf } from "./model"
 import { useRestoreTriggerFocus } from "./overlay-focus"
@@ -289,8 +290,6 @@ export function FormScreen({
   const walkInIssues = walkInSelectionIssues(selectedWalkInIds, m.model.byId, m.model.states, bookableZoneIds)
   const walkInReady = selectedWalkInIds.length > 0 && walkInIssues.length === 0
   const activeIds = isBooking ? bookingIds : selectedWalkInIds
-  const activeCapacity = selectedTablesCapacity(activeIds, m.model.byId)
-  const activeCapacityWarning = capacityWarningText(activeIds.length, activeCapacity, guests)
 
   const reset = () => {
     setChecked(!!choice)
@@ -514,6 +513,17 @@ export function FormScreen({
                 className={field}
               />
             </label>
+            {isBooking ? (
+              <CustomerSuggestions
+                name={name}
+                phone={phone}
+                onPick={(guest) => {
+                  if (guest.name !== undefined) setName(guest.name)
+                  if (guest.phone !== undefined) setPhone(guest.phone)
+                  touch()
+                }}
+              />
+            ) : null}
             {errGuest ? (
               <span role="alert" className="text-[13px] font-medium text-st-noshow-ink">
                 {!phoneOk ? "SĐT chưa đúng định dạng (10 số, bắt đầu bằng 0)." : "Nhập ít nhất tên hoặc số điện thoại."}
@@ -922,16 +932,7 @@ export function FormScreen({
             {selectionMessage}
           </span>
         ) : null}
-        {activeCapacityWarning ? (
-          <p
-            role="status"
-            data-testid="capacity-warning"
-            className="tnum m-0 flex items-start gap-2 rounded-xl border border-st-late/30 bg-st-late-tint px-3 py-2 text-[13px] font-medium text-st-late-ink"
-          >
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <span>{activeCapacityWarning}</span>
-          </p>
-        ) : null}
+        <CapacityWarning tableIds={activeIds} byId={m.model.byId} party={guests} />
         <Button
           type="button"
           size="lg"

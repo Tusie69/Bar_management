@@ -276,6 +276,40 @@ describe("MockGamApi", () => {
     expect(await read()).toMatchObject({ socialPlatform: null, iconKeys: [] })
   })
 
+  it("đầu việc 107: đổi SĐT booking thì ô bàn theo 3 số cuối mới, nhật ký không lộ số", async () => {
+    const tableId = (await api.getCatalog()).tables.find((t) => t.code === "C1")!.id
+    const created = await api.createReservation({
+      contactName: "Khách Đổi Số",
+      phone: "0901234567",
+      partySize: 2,
+      expectedAt: atBusinessTime(bd, "23:00"),
+      sourceCode: "HOTLINE",
+      tableIds: [tableId],
+    })
+    const read = async () =>
+      (await api.listReservations({ businessDate: bd })).find((r) => r.id === created.reservationId)!
+    const row = await read()
+    expect(row.phoneLast3).toBe("567")
+    await api.updateReservation({ id: row.id, version: row.version, phone: "0912345678" })
+    expect((await read()).phoneLast3).toBe("678")
+    const table = (await api.getFloorState(clock.now())).tables.find((t) => t.tableId === tableId)!
+    expect(table.claim?.phoneLast3).toBe("678")
+  })
+
+  it("đầu việc 108: gợi ý khách chỉ có 3 số cuối, chạm mới lấy số đầy đủ", async () => {
+    await api.createReservation({
+      contactName: "Trần Gợi Ý",
+      phone: "0901234567",
+      partySize: 2,
+      expectedAt: atBusinessTime(bd, "23:00"),
+      sourceCode: "HOTLINE",
+    })
+    const items = await api.suggestCustomers("goi y")
+    expect(items).toMatchObject([{ name: "Trần Gợi Ý", phoneLast3: "567" }])
+    expect(JSON.stringify(items)).not.toContain("901234567")
+    expect(await api.getCustomerForBooking(items[0].id)).toMatchObject({ phoneNumber: "+84901234567" })
+  })
+
   it("mock stores, updates, and clears honorific (round trip)", async () => {
     const tableId = (await api.getCatalog()).tables.find((t) => t.code === "C1")!.id
     const created = await api.createReservation({

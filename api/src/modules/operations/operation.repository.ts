@@ -215,14 +215,10 @@ async function validateTables(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   tableIds: number[],
-  guestCount: number,
 ): Promise<void> {
-  const tables = tableIds.length > 1
-    ? await lockAndValidateSameKindTables(connection, actor, tableIds)
-    : await lockAndValidateAssignableTables(connection, actor, tableIds)
-  if (tables.reduce((sum, table) => sum + Number(table.capacity), 0) < guestCount) {
-    throw new AppError(409, 'INSUFFICIENT_TABLE_CAPACITY', 'Các bàn cần khôi phục không còn đủ sức chứa.')
-  }
+  // Sức chứa không chặn hoàn tác (chốt 22/12/2026, xem table-capacity.ts).
+  if (tableIds.length > 1) await lockAndValidateSameKindTables(connection, actor, tableIds)
+  else await lockAndValidateAssignableTables(connection, actor, tableIds)
 }
 
 async function assertNoConflicts(
@@ -279,7 +275,7 @@ async function compensateReservation(
   // không ghi `session_no` nên database đặt mặc định phiên 1, và mọi chỗ giữ phiên khác trên bàn cũ đều
   // chặn hoàn tác. Nay chỉ chỗ giữ CÙNG phiên mới chặn, như lúc gán bàn.
   const sessionNo = toSessionNo(entity.session_no)
-  await validateTables(connection, actor, desiredTableIds, Number(entity.party_size))
+  await validateTables(connection, actor, desiredTableIds)
   await assertNoConflicts(
     connection, actor, 'HOLD', businessDate, desiredTableIds, allocations.map((row) => Number(row.id)), sessionNo,
   )
@@ -353,7 +349,7 @@ async function compensateVisit(
     throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Bàn của lượt khách đã được thay đổi sau thao tác cần hoàn tác.')
   }
   const businessDate = dateOnly(entity.business_date)
-  await validateTables(connection, actor, desiredTableIds, Number(entity.guest_count))
+  await validateTables(connection, actor, desiredTableIds)
   // 14/12/2026: cùng luật phiên với chuyển / ghép bàn (visit.repository) — booking phiên khác trên bàn không
   // chặn hoàn tác; khách giữ phiên đang mang nếu còn trống, không thì lấy số còn trống.
   // 19/12/2026: thao tác đã đổi số phiên (bàn mới có booking cùng phiên) thì hoàn tác trả lại đúng số cũ.

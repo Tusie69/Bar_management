@@ -90,6 +90,7 @@ import { useUi } from "@/state/ui"
 import { LayoutActions } from "./layout-merge-controls"
 import { clusterMembersForDisplay, groupForClaim, layoutMembers } from "./layout-merge"
 import { SpareButton } from "./spare-button"
+import { CapacityWarning } from "./capacity-warning"
 import { GuestCountDialog } from "./floor-dialogs"
 import { claimCallTarget } from "@/domain/call-target"
 import { CallCustomerControl } from "../bookings/call-customer"
@@ -1081,7 +1082,7 @@ function FreeSection({
         <h3 id="walkin-title" className="flex items-center gap-2 text-[15px] font-semibold">
           <UserPlus className="size-4 text-muted-foreground" aria-hidden /> Walk-in
         </h3>
-        <GuestMixInput value={mix} onChange={setMix} max={t.kind === "BAR_SEAT" ? 2 : 6} countLayout="quick" />
+        <GuestMixInput value={mix} onChange={setMix} max={t.kind === "BAR_SEAT" ? 2 : Math.max(8, t.capacity)} countLayout="quick" />
         <Input
           id="walkin-name"
           className="h-11"
@@ -1103,6 +1104,7 @@ function FreeSection({
           onChange={(e) => setPhone(e.target.value)}
         />
         {phoneInvalid ? <p className="text-xs text-destructive">SĐT phải có 10 số và bắt đầu bằng 0.</p> : null}
+        <CapacityWarning tableIds={[tableId]} byId={model.byId} party={count} />
         <GuardedButton
           permission="visit.walkin"
           size="lg"

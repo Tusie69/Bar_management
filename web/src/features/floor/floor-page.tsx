@@ -43,6 +43,7 @@ import { ShiftPanel } from "./shift-panel"
 import { startClaimMovePick } from "./claim-move-pick"
 import { useFloorQuickActions } from "./use-floor-quick-actions"
 import { DropCancelDialog } from "./drop-cancel-dialog"
+import { CapacityWarning } from "./capacity-warning"
 import { TableDetail } from "./table-detail"
 import { useFloorModel } from "./use-floor-model"
 import { ReceptionControls } from "./reception-controls"
@@ -703,6 +704,7 @@ function PickBanner({ model }: { model: ReturnType<typeof useFloorModel> }) {
               <span className="text-subtle">Chưa chọn bàn</span>
             )}
           </p>
+          <CapacityWarning tableIds={selection} byId={model.byId} party={pick.targetParty} className="mt-2" />
         </div>
         <div className="flex shrink-0 gap-2">
           <Button variant="ghost" size="icon" aria-label="Hủy chọn bàn" onClick={cancel}>

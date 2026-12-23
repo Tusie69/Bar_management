@@ -751,6 +751,24 @@ export interface LookupCustomer {
   version: number
 }
 
+/** Đầu việc 108: gợi ý khách cũ của quán trong form đặt bàn. Chỉ 3 số cuối, không bao giờ có số đầy đủ. */
+export interface CustomerSuggestion {
+  id: number
+  /** `null` khi hồ sơ chỉ có số điện thoại. */
+  name: string | null
+  phoneLast3: string | null
+  visitCount: number
+  lastVisitAt: Date | null
+  isShareholder: boolean
+}
+
+/** Khách vừa được chọn từ gợi ý, kèm số đầy đủ (E.164) để điền form; máy chủ đã ghi nhật ký mở số. */
+export interface CustomerForBooking {
+  id: number
+  name: string | null
+  phoneNumber: string | null
+}
+
 /**
  * 12/12/2026: Lễ tân sửa hồ sơ khách ở màn Tìm khách. `phoneNumber` vắng = giữ số cũ, `null` = xoá
  * số, chuỗi = số mới 10 chữ số bắt đầu bằng 0.

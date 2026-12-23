@@ -368,13 +368,6 @@ function ReservationList({
                   toast.error("Không thể ghép bàn thường với ghế Bar.")
                   return false
                 }
-                const totalCapacity = ids.reduce((sum, id) => sum + (tables.find((t) => t.id === id)?.capacity ?? 0), 0)
-                if (totalCapacity < r.partySize) {
-                  toast.error(
-                    `Tổng sức chứa (${totalCapacity}) thấp hơn số khách (${r.partySize}). Chọn thêm bàn (cùng loại bàn/ghế Bar) trước khi xác nhận.`,
-                  )
-                  return false
-                }
                 return !!(await run((o) => api.assignTables(r.id, r.version, ids, o)))
               },
             })

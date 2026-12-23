@@ -293,6 +293,18 @@ export function useCustomerLookup(
   })
 }
 
+/** Đầu việc 108: gợi ý khách cũ trong form đặt bàn; `null` = chưa đủ để tra. Lỗi thì form cứ như không có gợi ý. */
+export function useCustomerSuggestions(query: string | null) {
+  return useQuery({
+    queryKey: ["customer-suggestions", query],
+    queryFn: () => api.suggestCustomers(query!),
+    enabled: query !== null,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
+  })
+}
+
 /**
  * 12/12/2026: Lễ tân sửa hồ sơ khách. Lưu xong thì đặt thẳng hồ sơ mới vào lịch sử đang mở (không
  * gọi lại — mỗi lần gọi là một dòng nhật ký xem số) và đánh dấu danh sách kết quả cũ để lần tra

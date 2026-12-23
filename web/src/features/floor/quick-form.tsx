@@ -60,6 +60,8 @@ import { useSession } from "@/state/session"
 import { useUi, type QuickDraft } from "@/state/ui"
 import type { TableView } from "@/domain/models"
 import { sessionChoices } from "./floor-visual-rules"
+import { CustomerSuggestions } from "@/components/customer-suggestions"
+import { CapacityWarning } from "./capacity-warning"
 import { isOpenForWalkIn, selectedTablesCapacity } from "./reception-rules"
 import { findVisibleFloorCreateControl, resolveLeaveConfirmFocusTarget } from "./quick-form-focus"
 import type { FloorModel } from "./use-floor-model"
@@ -502,8 +504,7 @@ export function QuickForm({
           Đang kiểm tra {codes} ngày {fmtDayMonth(draft.date)}…
         </p>
       ) : tables.length ? (
-        // 13/12/2026: đọc lại booking đúng như dòng của nó trong Xuất Text; không ghi tên bàn, chữ
-        // "trống" hay cảnh báo sức chứa.
+        // 13/12/2026: đọc lại booking đúng như dòng của nó trong Xuất Text; không ghi tên bàn hay chữ "trống".
         <p role="status" className="m-0 flex items-start gap-2 text-sm text-st-seated-ink">
           <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
           {isB
@@ -533,6 +534,8 @@ export function QuickForm({
           Lưu vào Bàn chờ ngày {fmtDayMonth(draft.date)}. Chưa giữ bàn cho đến khi chuyển bàn.
         </p>
       ) : null}
+      {/* Đầu việc 113 (22/12/2026): vượt chỗ thì báo, nút lưu vẫn mở. */}
+      <CapacityWarning tableIds={tables} byId={model.byId} party={party} />
       {needsTable ? (
         <button
           type="button"
@@ -671,6 +674,16 @@ export function QuickForm({
           </div>
           <FieldError>{shown.name}</FieldError>
           <FieldError>{shown.phone}</FieldError>
+          {isB ? (
+            <CustomerSuggestions
+              name={name}
+              phone={phone}
+              onPick={(guest) => {
+                if (guest.name !== undefined) setName(guest.name)
+                if (guest.phone !== undefined) setPhone(guest.phone)
+              }}
+            />
+          ) : null}
         </section>
 
         {isB ? (

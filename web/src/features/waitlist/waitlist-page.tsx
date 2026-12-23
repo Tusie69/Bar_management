@@ -87,6 +87,7 @@ import { useCan, useSession } from "@/state/session"
 import { useUi } from "@/state/ui"
 import { assignWaitlistTables, defaultSeatMode, type WaitlistSeatMode } from "./assign-waitlist"
 import { useHeldOrderActions } from "../mobile/actions"
+import { CapacityWarning } from "../floor/capacity-warning"
 import { ExtendHoldDialog, GuestCountDialog } from "../floor/floor-dialogs"
 import { useFloorModel, type FloorModel } from "../floor/use-floor-model"
 import { WaitlistPreferencePicker } from "../reservations/reservation-detail"
@@ -727,13 +728,13 @@ function EntryCard({
                         title: `${choice.pickTitle} ${e.displayName}`,
                         hint: `Chạm bàn trống cho ${e.partySize || 1} khách rồi xác nhận.`,
                         multi: true,
+                        targetParty: e.partySize || 1,
                         confirmLabel: choice.confirmLabel,
                         ...(expected
                           ? {
                               targetDate: e.businessDate,
                               targetTime: fmtTime(expected),
                               targetExpectedAt: expected,
-                              targetParty: e.partySize || 1,
                             }
                           : {}),
                         onConfirm: async (ids) => !!(await run((o) => assignWaitlistTables(e, ids, o, choice.mode))),
@@ -1017,7 +1018,8 @@ function TablePicker({
       (t.kind === "TABLE" || party <= 2),
   )
   return (
-    <div className="grid max-h-52 scrollbar-thin grid-cols-4 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-6">
+    <div className="grid gap-2">
+      <div className="grid max-h-52 scrollbar-thin grid-cols-4 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-6">
       {free.map((t) => {
         const on = value.includes(t.id)
         return (
@@ -1040,7 +1042,9 @@ function TablePicker({
           </button>
         )
       })}
-      {free.length === 0 ? <p className="col-span-full text-sm text-muted-foreground">Chưa có bàn trống.</p> : null}
+        {free.length === 0 ? <p className="col-span-full text-sm text-muted-foreground">Chưa có bàn trống.</p> : null}
+      </div>
+      <CapacityWarning tableIds={value} byId={model.byId} party={party} />
     </div>
   )
 }
