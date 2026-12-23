@@ -14,6 +14,8 @@ const databaseName = process.env.DB_NAME ?? "gam21_platform_e2e_test"
 if (!/_test$/.test(databaseName)) throw new Error("Refusing browser E2E: DB_NAME must end in _test")
 if (!["gam21_platform_e2e_test", "gam21_platform_it_test"].includes(databaseName))
   throw new Error("HTTP E2E requires an approved local test database")
+// 3306 là cổng mặc định của MySQL đang dùng thật trên máy người phát triển.
+if (Number(process.env.DB_PORT ?? "33306") === 3306) throw new Error("Refusing browser E2E on the default port 3306")
 const pnpmCli = process.env.npm_execpath
 if (!pnpmCli) throw new Error("pnpm CLI path is unavailable")
 const output = process.env.SPRINT2_OUTPUT ?? "e2e/.artifacts/sprint2-booking"
@@ -60,6 +62,8 @@ const cleanupCase = (ids) => fixture("cleanup-entities", JSON.stringify(ids))
 const watchWrites = (page) => {
   const requests = []
   const listen = (request) => {
+    // Nhật ký thao tác trên máy (chạm nút nào, lỗi mạng nào) không ghi vào booking, bàn hay lượt khách.
+    if (new URL(request.url()).pathname === "/api/v1/operations/incidents") return
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method()) && request.url().includes("/api/v1/"))
       requests.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() })
   }
@@ -114,6 +118,8 @@ const bookingsOf = async (context, date) => (await api(context, "GET", `/booking
 const waitlistOf = async (context, date) => (await api(context, "GET", `/waitlist?date=${date}`)).body.entries
 
 async function step(name, fn) {
+  // SPRINT2_ONLY=<regex>: chạy riêng vài bước. Các bước AT1–AT12 đầu nối tiếp nhau, từ F11 trở đi độc lập.
+  if (process.env.SPRINT2_ONLY && !new RegExp(process.env.SPRINT2_ONLY).test(name)) return
   try {
     const data = await fn()
     results.push({ name, result: "PASS", ...data })
@@ -121,7 +127,12 @@ async function step(name, fn) {
   } catch (error) {
     results.push({ name, result: "FAIL", error: String(error.stack ?? error) })
     console.error(`FAIL ${name}: ${error.stack ?? error}`)
-    throw error
+    const open = browser?.contexts().flatMap((context) => context.pages()) ?? []
+    for (const [index, page] of open.entries())
+      await page.screenshot({ path: `${output}/failure-${results.length}-${index}.png` }).catch(() => {})
+    // SPRINT2_KEEP_GOING=1: xem hết các bước lỗi trong một lượt; vẫn thoát mã 1.
+    if (process.env.SPRINT2_KEEP_GOING !== "1") throw error
+    process.exitCode = 1
   }
 }
 
@@ -137,6 +148,13 @@ const counter = () => {
       return n
     },
   }
+}
+
+/** Ô tìm nằm sau nút kính lúp nổi trên sơ đồ (05/12/2026). */
+async function openSearch(page) {
+  const search = page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT", exact: true })
+  if (!(await search.isVisible())) await page.getByRole("button", { name: /^Tìm khách theo 3 số cuối/ }).click()
+  return search
 }
 
 async function chooseDate(page, date) {
@@ -159,12 +177,15 @@ async function chooseDate(page, date) {
   await expect(page.locator("[data-radix-popper-content-wrapper]")).toBeHidden()
 }
 
+/** 13/12 (aa5d6f0): form trên sơ đồ chọn giờ bằng dải 15 phút 19:00 → 01:00, thay cho giờ nhanh và con lăn. */
 async function pickTime(form, hour, minute, tap = (locator) => locator.click()) {
-  await tap(form.getByRole("button", { name: /Chọn giờ bằng con lăn/ }))
-  await tap(form.locator(`[data-wheel="Giờ"] [data-value="${hour}"]`))
-  await tap(form.locator(`[data-wheel="Phút"] [data-value="${minute}"]`))
-  await expect(form.getByRole("button", { name: new RegExp(`đang chọn ${hour}:${minute}`) })).toBeVisible()
+  await tap(form.getByRole("button", { name: `Chọn ${hour}:${minute}`, exact: true }))
+  await expect(form.getByRole("slider")).toHaveAttribute("aria-valuetext", `${hour}:${minute}`)
 }
+const stripSlots = (form) =>
+  form
+    .getByRole("button", { name: /^Chọn \d{2}:\d{2}$/ })
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label").slice(5)))
 
 const createdBy = (page, path) =>
   page.waitForResponse(
@@ -221,6 +242,7 @@ try {
     hasTouch: true,
     reducedMotion: "reduce",
   })
+  context.setDefaultTimeout(15_000)
   const page = await context.newPage()
   const telNavigations = []
   const cdp = await context.newCDPSession(page)
@@ -319,7 +341,7 @@ try {
       await page.getByRole("button", { name: /^(Đặt bàn|Tạo đặt trước)$/, exact: true }).click()
       const bookingForm = sheet(page)
       await bookingForm.getByLabel("Số điện thoại").fill("0901111222")
-      await bookingForm.getByRole("group", { name: "Giờ nhanh" }).getByRole("button", { name: "21:30" }).click()
+      await pickTime(bookingForm, "21", "30")
       const created = createdBy(page, "/bookings/direct")
       await bookingForm.getByRole("button", { name: "Đặt bàn B6", exact: true }).click()
       const response = await created
@@ -355,7 +377,7 @@ try {
       await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 })
       await page.goto(`${webUrl}/floor`, { waitUntil: "domcontentloaded" })
       if (width === 1280) {
-        await page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT", exact: true }).fill(phoneNumber.slice(-3))
+        await (await openSearch(page)).fill(phoneNumber.slice(-3))
         await page.getByRole("button", { name: /Khách · \*\*\*909/ }).click()
         await page.getByRole("button", { name: "Sửa", exact: true }).click()
       } else {
@@ -368,6 +390,15 @@ try {
       const note = `Ghi chú WF-01 ${width}`
       await editor.getByRole("button", { name: /^Ghi chú/ }).click()
       await editor.getByLabel("Ghi chú", { exact: true }).fill(note)
+      // Giờ nhanh do quán cấu hình nay chỉ còn ở form Sửa booking.
+      await editor.getByRole("button", { name: /^Giờ hẹn/ }).click()
+      assert.deepEqual(
+        await editor
+          .getByRole("group", { name: "Giờ nhanh" })
+          .getByRole("button", { name: /^\d{2}:\d{2}$/ })
+          .allTextContents(),
+        quickTimes,
+      )
       await page.screenshot({ path: `${output}/wf-01-editor-${width}.png` })
       const updated = page.waitForResponse(
         (response) =>
@@ -429,7 +460,7 @@ try {
     assert.equal(booking.hasGuestName, true)
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(`${webUrl}/floor`, { waitUntil: "domcontentloaded" })
-    await page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT", exact: true }).fill("907")
+    await (await openSearch(page)).fill("907")
     await page.getByRole("button", { name: /Khách · \*\*\*907/ }).click()
     await page.getByRole("button", { name: "Sửa", exact: true }).click()
     const editor = page.getByRole("dialog", { name: "Sửa booking", exact: true })
@@ -467,31 +498,12 @@ try {
       await page.getByRole("button", { name: /^(Đặt bàn|Tạo đặt trước)$/, exact: true }).click()
       const form = sheet(page)
       await expect(form).toHaveAccessibleName("Tạo đặt bàn A1")
-      assert.deepEqual(
-        await form
-          .getByRole("group", { name: "Giờ nhanh" })
-          .getByRole("button", { name: /^\d{2}:\d{2}$/ })
-          .allTextContents(),
-        quickTimes,
-      )
+      // 18:55: cả ca còn ở phía trước nên dải có đủ 25 mốc 15 phút.
+      const slots = await stripSlots(form)
+      assert.equal(slots.length, 25)
+      assert.deepEqual([slots[0], slots[1], slots.at(-1)], ["19:00", "19:15", "01:00"])
       const taps = counter()
       await pickTime(form, "22", "30", taps.click)
-      await expect(form.locator('[data-wheel="Phút"] [data-value]')).toHaveText([
-        "00",
-        "05",
-        "10",
-        "15",
-        "20",
-        "25",
-        "30",
-        "35",
-        "40",
-        "45",
-        "50",
-        "55",
-      ])
-      await expect(form.locator('[data-wheel="Phút"] [data-value="35"]')).toHaveCount(1)
-      await expect(form.getByRole("group", { name: "Giờ nhanh" }).getByRole("button", { name: "20:10" })).toHaveCount(1)
       assert(taps.n <= 3, `22:30 took ${taps.n} taps`)
       await form.getByLabel("Tên khách").fill("Khách 2230")
       const created = createdBy(page, "/bookings/direct")
@@ -513,7 +525,7 @@ try {
     await page.getByRole("button", { name: /^(Đặt bàn|Tạo đặt trước)$/, exact: true }).click()
     const form = sheet(page)
     await form.getByLabel("Số điện thoại").fill("0903333444")
-    await form.getByRole("group", { name: "Giờ nhanh" }).getByRole("button", { name: "21:30" }).click()
+    await pickTime(form, "21", "30")
     const created = createdBy(page, "/bookings/direct")
     await form.getByRole("button", { name: "Đặt bàn B5", exact: true }).click()
     const response = await created
@@ -537,15 +549,17 @@ try {
     await page.getByRole("button", { name: /^(Đặt bàn|Tạo đặt trước)$/, exact: true }).click()
     const form = sheet(page)
     await expect(form.getByRole("button", { name: "Đặt bàn B3", exact: true })).toBeEnabled()
-    const collapsedDate = form.getByRole("button", { name: /Hôm nay.*03\/11/ })
-    if (await collapsedDate.isVisible()) await collapsedDate.click()
-    await form.getByRole("radio", { name: /04\/11/ }).click()
-    await expect(form.getByRole("alert")).toContainText("B3 đã có khách đặt trong ngày 04/11")
-    await expect(form.getByRole("button", { name: /^Đặt bàn/ })).toHaveCount(0)
+    // 13/12: form không còn ô ngày, ngày đặt là ngày đang xem trên sơ đồ. Đổi ngày là đóng form rồi mở lại.
+    await form.getByRole("button", { name: "Đóng form" }).click()
+    await expect(form).toBeHidden()
+    await chooseDate(page, tomorrow)
+    await expect(table(page, "B3")).toHaveAttribute("aria-label", /Giữ B3 ngày mai/)
     await page.screenshot({ path: `${output}/b3-unavailable-http.png` })
-    const collapsedTomorrow = form.getByRole("button", { name: /Ngày mai.*04\/11/ })
-    if (await collapsedTomorrow.isVisible()) await collapsedTomorrow.click()
-    await form.getByRole("radio", { name: /03\/11/ }).click()
+    const refused = await directBooking("B3", tomorrow, "22:00", "Trùng B3 ngày mai")
+    assert.equal(refused.status, 409, "the server refuses a second booking of B3 that day")
+    await chooseDate(page, today)
+    await table(page, "B3").click()
+    await page.getByRole("button", { name: /^(Đặt bàn|Tạo đặt trước)$/, exact: true }).click()
     await expect(form.getByRole("button", { name: "Đặt bàn B3", exact: true })).toBeEnabled()
     await form.getByRole("button", { name: "Đóng form" }).click()
     await expect(form).toBeHidden()
@@ -582,7 +596,7 @@ try {
       await expect(form).toHaveAccessibleName("Tạo đặt bàn A4")
       await expect(form.getByLabel("Tên khách")).toHaveValue("Khách tranh bàn")
       await expect(form.getByLabel("Số điện thoại")).toHaveValue("0987654111")
-      await expect(form.getByRole("button", { name: /đang chọn 21:15/ })).toBeVisible()
+      await expect(form.getByRole("slider")).toHaveAttribute("aria-valuetext", "21:15")
       const saved = createdBy(page, "/bookings/direct")
       await form.getByRole("button", { name: "Đặt bàn A4", exact: true }).click()
       const { booking } = await (await saved).json()
@@ -597,7 +611,6 @@ try {
     let form = sheet(page)
     await form.getByLabel("Tên khách").fill("Khách 0030")
     await pickTime(form, "00", "30")
-    await expect(form.getByText("00:30 là sáng 04/11, vẫn thuộc ngày kinh doanh 03/11.")).toBeVisible()
     let created = createdBy(page, "/bookings/direct")
     await form.getByRole("button", { name: "Đặt bàn B3", exact: true }).click()
     const early = (await (await created).json()).booking
@@ -635,7 +648,7 @@ try {
       const guest = form.getByLabel("Tên khách", { exact: true })
       await guest.fill("Khách Bàn chờ")
       await form.getByLabel("Số điện thoại").fill("0987654222")
-      await form.getByRole("group", { name: "Giờ nhanh" }).getByRole("button", { name: "22:00" }).click()
+      await pickTime(form, "22", "00")
       await expect(guest).toHaveValue("Khách Bàn chờ")
       const added = createdBy(page, "/waitlist")
       await form.getByRole("button", { name: "Lưu vào Bàn chờ", exact: true }).click()
@@ -756,6 +769,7 @@ try {
     return detail
   }
   const openBookingDetailByName = async (p, booking) => {
+    await openSearch(p)
     await p.getByRole("button", { name: "Chuyển sang tìm theo tên" }).click()
     await p.getByRole("textbox", { name: "Tìm theo tên khách" }).fill(booking.guestName)
     await p
@@ -833,7 +847,9 @@ try {
         await closeDetail(p)
         detail = await openHeld(p)
         await detail.getByRole("button", { name: "Đổi / Ghép bàn", exact: true }).click()
-        await expect(table(p, "A5")).toHaveAttribute("aria-pressed", "true")
+        // 10/12 (7aa4df2): màn đổi bàn mở ra chưa chọn sẵn bàn nào; bàn đang giữ của chính đơn vẫn chọn lại được.
+        await expect(table(p, "A5")).toHaveAttribute("aria-pressed", "false")
+        assert.notEqual(await table(p, "A5").getAttribute("aria-disabled"), "true")
         assert.equal(writes.requests.length, 0)
         await p.getByRole("button", { name: "Hủy chọn bàn" }).click()
         detail = await openHeld(p)
@@ -880,8 +896,9 @@ try {
       const writes = watchWrites(p)
       try {
         await detail.getByRole("button", { name: "Đổi / Ghép bàn", exact: true }).click()
-        await expect(table(p, "A5")).toHaveAttribute("aria-pressed", "true")
         assert.notEqual(await table(p, "A5").getAttribute("aria-disabled"), "true")
+        await table(p, "A5").click()
+        await expect(table(p, "A5")).toHaveAttribute("aria-pressed", "true")
         await table(p, "A6").click()
         const moved = createdBy(p, `/bookings/${booking.id}/assign`)
         await p.getByRole("button", { name: "Đổi bàn", exact: true }).click()
@@ -1100,7 +1117,8 @@ try {
         assert.equal(writes.requests.length, 1)
         assert.deepEqual(writes.requests[0], {
           path: `/api/v1/bookings/${booking.id}/check-in`,
-          body: { version: booking.version },
+          // Số khách ở hộp xác nhận đi cùng lượt nhận khách, để người thật tới lệch số đặt vẫn đúng.
+          body: { version: booking.version, partySize: booking.partySize },
         })
         const after = snapshot(ids)
         assert.equal(after.visits.length - before.visits.length, 1)
@@ -1252,7 +1270,8 @@ try {
         for (const label of labels)
           await expect(refreshed.getByRole("button", { name: label, exact: true })).toBeVisible()
         await refreshed.getByRole("button", { name: "Đổi / Ghép bàn", exact: true }).click()
-        await expect(table(p, "A6")).toHaveAttribute("aria-pressed", "true")
+        await expect(table(p, "A6")).toHaveAttribute("aria-pressed", "false")
+        assert.notEqual(await table(p, "A6").getAttribute("aria-disabled"), "true")
         const after = snapshot(ids)
         assert(after.bookings[0].version > before.bookings[0].version)
         assert.equal(after.entries[0].status, "HOLD_ACTIVE")
@@ -1281,6 +1300,8 @@ try {
         const [, month, day] = today.split("-")
         await expect(p.getByText(`Đổi bàn cho ${booking.guestName}`, { exact: true })).toBeVisible()
         await expect(p.getByText(/^Lịch đặt:/)).toContainText(`${day}/${month}`)
+        await expect(p.getByRole("button", { name: "Đổi bàn", exact: true })).toBeDisabled()
+        await table(p, "A5").click()
         await expect(p.getByText(/^Đã chọn A5 ·/)).toBeVisible()
         await expect(p.getByRole("button", { name: "Đổi bàn", exact: true })).toBeEnabled()
       },
@@ -1423,7 +1444,14 @@ try {
       await p.goto(`${webUrl}/floor`, { waitUntil: "domcontentloaded" })
       const button = p.getByRole("button", { name: "Chọn ngày kinh doanh" }).first()
       await button.click()
-      await p.locator('[data-selected="true"][data-day]').click()
+      // Lịch mở ở tháng theo đồng hồ máy, còn kịch bản đứng ở 03/11/2026: lật tới tháng của ngày đang chọn.
+      const selectedDay = p.locator('[data-selected="true"][data-day]')
+      await p.locator("[data-day]").first().waitFor()
+      for (let n = 0; n < 15 && !(await selectedDay.count()); n++) {
+        const shown = new Date(await p.locator("[data-day]").first().getAttribute("data-day"))
+        await p.locator(new Date(2026, 10, 3) > shown ? ".rdp-button_next" : ".rdp-button_previous").click()
+      }
+      await selectedDay.click()
       await expect(p.locator('[data-slot="popover-content"]')).toBeVisible()
       console.log(
         "OPEN CALENDAR-SELECTED-DAY: selecting the current day keeps the popup open; separate task, unchanged",
@@ -1443,7 +1471,7 @@ try {
   await step("AT10: Walk-in on a free table creates Visit and allocation", async () => {
     await chooseDate(page, today)
     await table(page, "B4").click()
-    await page.getByRole("button", { name: "Mở bàn Walk-in", exact: true }).click()
+    await page.getByRole("button", { name: "Walk-in", exact: true }).click()
     const form = sheet(page)
     await form.getByLabel(/Tên hoặc đặc điểm/).fill("Khách vãng lai")
     await page.screenshot({ path: `${output}/walkin-http.png` })

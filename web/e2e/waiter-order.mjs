@@ -309,6 +309,9 @@ for (const viewport of viewports) {
   // 4. Gửi đơn: xác nhận, rồi giá đổi → hỏi lại bằng số cụ thể.
   await page.getByRole("button", { name: "Gửi đơn" }).last().click()
   await expect(page.getByRole("heading", { name: /Gửi đơn tới Quầy bar\?/ })).toBeVisible()
+  // Chốt 23/12: hủy món trực tiếp, không còn chờ duyệt, nên câu hướng dẫn phải nói đúng như vậy.
+  await expect(page.getByRole("alertdialog")).toContainText("Gửi nhầm thì hủy món trong Đơn của bàn")
+  await expect(page.getByRole("alertdialog")).not.toContainText(/duyệt/i)
   await page.getByRole("button", { name: "Gửi đơn" }).last().click()
   await expect(page.getByRole("heading", { name: "Giá vừa thay đổi" })).toBeVisible()
   const priceRow = page.getByRole("alertdialog").getByRole("listitem").first()
