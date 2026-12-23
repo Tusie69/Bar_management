@@ -387,6 +387,50 @@ export interface ReconciliationOpenBill {
   visitId: number
   totalVnd: number
   closedAt: Date
+  tableCodes: string[]
+  /** Tên nhóm khu Social; `null` với bàn thường. */
+  socialLabel: string | null
+  visitClosed: boolean
+}
+
+export type ReconciliationMismatchReason = "MISSING_PAYMENT" | "BILL_NOT_PAID" | "DATE_MISMATCH" | "AMOUNT_MISMATCH"
+
+export interface ReconciliationMismatch {
+  billId: number
+  billCode: string
+  visitId: number
+  billBusinessDate: string
+  billStatus: string
+  reason: ReconciliationMismatchReason
+  expectedVnd: number
+  collectedVnd: number
+  /** Cộng mọi dòng ra đúng `differenceVnd` của ngày. */
+  differenceVnd: number
+}
+
+export interface ReconciliationUnbilledVisit {
+  visitId: number
+  tableCodes: string[]
+  socialLabel: string | null
+  itemCount: number
+  subtotalVnd: number
+  /** Ước tính theo VAT hiện tại. */
+  estimatedTotalVnd: number
+  visitClosed: boolean
+}
+
+export interface ReconciliationEarlierOpen {
+  businessDate: string
+  billCount: number
+  billVnd: number
+  unbilledVisitCount: number
+  unbilledVnd: number
+}
+
+export interface ReconciliationCrossShift {
+  count: number
+  amountVnd: number
+  cashVnd: number
 }
 
 export interface ReconciliationView {
@@ -405,7 +449,19 @@ export interface ReconciliationView {
   voidedBills: number
   voidedVnd: number
   openBills: ReconciliationOpenBill[]
+  /** Số bill chưa thu thật; `openBills` chỉ liệt kê tối đa 50. */
+  openBillCount: number
   outstandingVnd: number
+  mismatches: ReconciliationMismatch[]
+  mismatchCount: number
+  unbilledVisits: ReconciliationUnbilledVisit[]
+  unbilledVnd: number
+  /** Đã thu + bill chưa thu + món chưa lên bill (ước tính). */
+  receivableVnd: number
+  /** Khoản chưa thu của các ca trước, không cộng vào ca này. */
+  earlierOpen: ReconciliationEarlierOpen[]
+  lateCaptured: ReconciliationCrossShift
+  collectedForEarlierShifts: ReconciliationCrossShift
 }
 
 export interface AuditPageView {

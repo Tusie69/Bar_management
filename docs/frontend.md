@@ -297,6 +297,9 @@ tự quyết:
   đặt chưa có booking nào mà hiện "0% khách tới" là một lời buộc tội sai.
 - **Số lệch của đối soát mang dấu**, kể cả dấu cộng: "0" và "+0" đọc khác nhau
   khi người ta đang dò xem thừa hay thiếu.
+- **Đối soát chỉ "Khớp" khi không còn bill lệch nào**, không phải khi tổng bằng 0:
+  hai bill lệch ngược chiều bù nhau vẫn phải báo và nêu mã từng bill. Bill chưa
+  thu, món chưa lên bill và khoản của ca trước là ba khoản tách riêng.
 - **"7 ngày" là bảy ca ĐÃ XONG**, không gồm ca hôm nay. Trộn một ca vừa mở vào
   trung bình tuần làm mọi con số tụt xuống mỗi đầu buổi tối, và người đọc sẽ
   tưởng quán đang ế.

@@ -69,7 +69,16 @@ const RECONCILIATION: ReconciliationView = {
   voidedBills: 0,
   voidedVnd: 0,
   openBills: [],
+  openBillCount: 0,
   outstandingVnd: 0,
+  mismatches: [],
+  mismatchCount: 0,
+  unbilledVisits: [],
+  unbilledVnd: 0,
+  receivableVnd: 800_000,
+  earlierOpen: [],
+  lateCaptured: { count: 0, amountVnd: 0, cashVnd: 0 },
+  collectedForEarlierShifts: { count: 0, amountVnd: 0, cashVnd: 0 },
 }
 
 const mockState = vi.hoisted(() => ({
@@ -229,8 +238,12 @@ describe("Đối soát cuối ngày", () => {
             visitId: 31,
             totalVnd: 200_000,
             closedAt: new Date("2026-11-27T15:30:00Z"),
+            tableCodes: ["A3"],
+            socialLabel: null,
+            visitClosed: true,
           },
         ],
+        openBillCount: 63,
         outstandingVnd: 200_000,
       } satisfies ReconciliationView,
     }
@@ -238,12 +251,92 @@ describe("Đối soát cuối ngày", () => {
     expect(output).toContain("Thu thiếu so với bill")
     expect(output).toContain("−450.000đ")
     expect(output).toContain("B261127-0009")
+    expect(output).toContain("A3 (đã đóng bàn)")
+    // Danh sách chỉ có một dòng nhưng số bill thật là 63.
+    expect(output).toContain("63")
+  })
+
+  it("hai bill lệch bù nhau: không nói khớp, nêu mã và lý do từng bill", () => {
+    const bill = { visitId: 1, billBusinessDate: "2026-11-27", billStatus: "PAID" }
+    mockState.result = {
+      ...mockState.result,
+      data: {
+        ...RECONCILIATION,
+        mismatchCount: 2,
+        mismatches: [
+          {
+            ...bill,
+            billId: 1,
+            billCode: "LECH-1",
+            reason: "MISSING_PAYMENT",
+            expectedVnd: 100_000,
+            collectedVnd: 0,
+            differenceVnd: -100_000,
+          },
+          {
+            ...bill,
+            billId: 2,
+            billCode: "LECH-2",
+            reason: "BILL_NOT_PAID",
+            expectedVnd: 0,
+            collectedVnd: 100_000,
+            differenceVnd: 100_000,
+          },
+        ],
+      } satisfies ReconciliationView,
+    }
+    const output = reconciliation()
+    expect(output).toContain("Có bill lệch nhưng tổng bù nhau")
+    expect(output).not.toContain("Mọi bill đã thu đều có giao dịch")
+    for (const text of ["LECH-1", "LECH-2", "không có giao dịch", "bill chưa ghi đã thu", "−100.000đ", "+100.000đ"]) {
+      expect(output).toContain(text)
+    }
+  })
+
+  it("món chưa lên bill, ca trước chưa thu và tiền thu sau giờ cắt ca đều hiện riêng", () => {
+    mockState.result = {
+      ...mockState.result,
+      data: {
+        ...RECONCILIATION,
+        unbilledVisits: [
+          {
+            visitId: 8,
+            tableCodes: ["SOCIAL"],
+            socialLabel: "Nhóm Minh",
+            itemCount: 2,
+            subtotalVnd: 100_000,
+            estimatedTotalVnd: 108_000,
+            visitClosed: false,
+          },
+        ],
+        unbilledVnd: 108_000,
+        receivableVnd: 908_000,
+        earlierOpen: [
+          { businessDate: "2026-11-26", billCount: 1, billVnd: 77_000, unbilledVisitCount: 1, unbilledVnd: 54_000 },
+        ],
+        lateCaptured: { count: 1, amountVnd: 33_000, cashVnd: 33_000 },
+        collectedForEarlierShifts: { count: 1, amountVnd: 22_000, cashVnd: 0 },
+      } satisfies ReconciliationView,
+    }
+    const output = reconciliation()
+    for (const text of [
+      "Nhóm Minh",
+      "108.000đ",
+      "908.000đ",
+      "Ca trước còn chưa thu",
+      "77.000đ",
+      "54.000đ",
+      "33.000đ",
+      "22.000đ",
+    ]) {
+      expect(output).toContain(text)
+    }
   })
 
   it("thu thừa cũng là bất thường, không được hiện là ổn", () => {
     mockState.result = {
       ...mockState.result,
-      data: { ...RECONCILIATION, collectedVnd: 900_000, differenceVnd: 100_000 },
+      data: { ...RECONCILIATION, collectedVnd: 900_000, differenceVnd: 100_000, mismatchCount: 1 },
     }
     const output = reconciliation()
     expect(output).toContain("Thu thừa so với bill")

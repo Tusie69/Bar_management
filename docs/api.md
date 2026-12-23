@@ -1574,7 +1574,24 @@ của giao dịch `CAPTURED`. `differenceVnd = collected - expected` và phải 
 Nếu tính "đã thu" bằng cách cộng lại chính những bill đã đánh dấu thu thì con số
 lệch luôn bằng 0 và endpoint này vô dụng — nó sẽ không bao giờ phát hiện được
 một bill bị đánh dấu thu mà không có đồng nào vào quầy. `openBills` liệt kê tối
-đa 50 bill còn treo, cũ nhất trước.
+đa 50 bill còn treo, cũ nhất trước; số bill thật ở `openBillCount`.
+
+Các trường bổ sung cho việc 503 (chỉ thêm, không đổi trường cũ):
+
+- `mismatches[]`, `mismatchCount`: từng bill lệch, `reason` là `MISSING_PAYMENT`,
+  `BILL_NOT_PAID`, `DATE_MISMATCH` hoặc `AMOUNT_MISMATCH`. Tổng `differenceVnd`
+  của các dòng bằng `differenceVnd` của ngày. Ca chỉ khớp khi `mismatchCount = 0`:
+  tổng bằng 0 vẫn có thể là hai bill lệch ngược chiều.
+- `unbilledVisits[]`, `unbilledVnd`: món đã gọi chưa nằm trên bill nào (trừ món
+  huỷ), gồm cả lượt khách đã đóng. Số tiền là ước tính theo VAT hiện tại.
+- `receivableVnd = expectedVnd + outstandingVnd + unbilledVnd`.
+- `earlierOpen[]`: khoản chưa thu của từng ca trước, không cộng vào ngày đang xem.
+- `lateCaptured`: tiền của ca này thu sau giờ cắt ca.
+  `collectedForEarlierShifts`: tiền thu trong giờ ca này cho ca trước. Doanh thu
+  luôn ở ngày của bill; hai trường này chỉ để đếm két.
+
+Mọi số đọc trong một transaction `REPEATABLE READ`, nên thu tiền đúng lúc đang
+đối soát không tạo ra lệch giả.
 
 ## Danh bạ khách hàng (Admin · `/admin/customers`)
 

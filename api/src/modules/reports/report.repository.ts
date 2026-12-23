@@ -16,10 +16,14 @@
  *    chuỗi; đọc qua `readMoney` để một con số quá lớn thành lỗi 500 thay vì
  *    một tổng đã bị làm tròn âm thầm.
  */
-import type { RowDataPacket } from 'mysql2/promise'
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { buildBillTotals } from '../bills/bill-total.js'
+import { socialLabelSql } from '../tables/social-table.js'
+import { getVenueShift } from '../venues/venue-shift.js'
+import { businessDayEndInstant } from '../visits/business-day.worker.js'
 import {
   guestMixSumSelect, guestMixTotalsFromRow, type GuestMixTotals, type GuestMixTotalsRow,
 } from '../visits/guest-mix.js'
@@ -327,6 +331,62 @@ export interface ReconciliationOpenBill {
   visitId: number
   totalVnd: number
   closedAt: string
+  tableCodes: string[]
+  /** Tên nhóm khu Social; `null` với bàn thường. */
+  socialLabel: string | null
+  /** Lượt khách đã đóng: không còn thấy trên sơ đồ bàn, chỉ còn tìm được ở đây. */
+  visitClosed: boolean
+}
+
+/**
+ * Vì sao một bill lệch:
+ * - `MISSING_PAYMENT`: ghi đã thu nhưng không có giao dịch nào.
+ * - `BILL_NOT_PAID`: có giao dịch đã thu nhưng bill không ở trạng thái đã thu.
+ * - `DATE_MISMATCH`: đủ tiền nhưng giao dịch ghi ở ngày kinh doanh khác ngày của bill.
+ * - `AMOUNT_MISMATCH`: số tiền giao dịch khác số tiền trên bill.
+ */
+export type ReconciliationMismatchReason = 'MISSING_PAYMENT' | 'BILL_NOT_PAID' | 'DATE_MISMATCH' | 'AMOUNT_MISMATCH'
+
+export interface ReconciliationMismatch {
+  billId: number
+  billCode: string
+  visitId: number
+  billBusinessDate: BusinessDate
+  billStatus: string
+  reason: ReconciliationMismatchReason
+  /** Phần bill này góp vào `expectedVnd` / `collectedVnd` của NGÀY ĐANG XEM. */
+  expectedVnd: number
+  collectedVnd: number
+  /** Cộng cột này của mọi dòng ra đúng `differenceVnd` của ngày. */
+  differenceVnd: number
+}
+
+/** Lượt khách còn món chưa lên bill nào. */
+export interface ReconciliationUnbilledVisit {
+  visitId: number
+  tableCodes: string[]
+  socialLabel: string | null
+  itemCount: number
+  subtotalVnd: number
+  /** Ước tính theo VAT hiện tại; số thật chỉ có khi xuất bill. */
+  estimatedTotalVnd: number
+  visitClosed: boolean
+}
+
+/** Khoản chưa thu của một ca trước. Chỉ để đi đòi, KHÔNG cộng vào tổng của ngày đang xem. */
+export interface ReconciliationEarlierOpen {
+  businessDate: BusinessDate
+  billCount: number
+  billVnd: number
+  unbilledVisitCount: number
+  unbilledVnd: number
+}
+
+/** Giao dịch vào két ở ca khác với ca ghi doanh thu. */
+export interface ReconciliationCrossShift {
+  count: number
+  amountVnd: number
+  cashVnd: number
 }
 
 export interface DailyReconciliation {
@@ -353,7 +413,21 @@ export interface DailyReconciliation {
   voidedVnd: number
   /** Bill đã chốt nhưng chưa thu, liệt kê ra để có người đi đòi. */
   openBills: ReconciliationOpenBill[]
+  /** Số bill chưa thu thật; `openBills` chỉ liệt kê tối đa 50. */
+  openBillCount: number
   outstandingVnd: number
+  /** Từng bill lệch. Tổng có thể bằng 0 trong khi hai bill lệch ngược chiều bù nhau. */
+  mismatches: ReconciliationMismatch[]
+  mismatchCount: number
+  unbilledVisits: ReconciliationUnbilledVisit[]
+  unbilledVnd: number
+  /** Toàn bộ tiền ca này phải thu: đã thu + bill chưa thu + món chưa lên bill (ước tính). */
+  receivableVnd: number
+  earlierOpen: ReconciliationEarlierOpen[]
+  /** Tiền của ca này nhưng thu sau giờ cắt ca. */
+  lateCaptured: ReconciliationCrossShift
+  /** Tiền thu trong giờ của ca này nhưng thuộc doanh thu ca trước. */
+  collectedForEarlierShifts: ReconciliationCrossShift
 }
 
 interface MethodRow extends RowDataPacket {
@@ -390,6 +464,42 @@ interface OpenBillRow extends RowDataPacket {
   visit_id: number | string
   total_vnd: string | number
   closed_at: Date | string
+  table_codes: string | null
+  social_label: string | null
+  ended_at: Date | string | null
+}
+
+interface MismatchRow extends RowDataPacket {
+  id: number | string
+  bill_code: string
+  visit_id: number | string
+  business_date: Date | string
+  status: string
+  total_vnd: string | number
+  day_captured: string | number | null
+  all_captured: string | number | null
+}
+
+interface UnbilledRow extends RowDataPacket {
+  visit_id: number | string
+  business_date: Date | string
+  items: string | number
+  subtotal: string | number
+  table_codes: string | null
+  social_label: string | null
+  ended_at: Date | string | null
+}
+
+interface EarlierBillRow extends RowDataPacket {
+  business_date: Date | string
+  bills: number | string
+  total: string | number
+}
+
+interface CrossShiftRow extends RowDataPacket {
+  payments: number | string
+  amount: string | number | null
+  cash: string | number | null
 }
 
 const PAYMENT_METHODS: readonly PaymentMethod[] = ['CASH', 'BANK_TRANSFER']
@@ -397,13 +507,71 @@ const PAYMENT_METHODS: readonly PaymentMethod[] = ['CASH', 'BANK_TRANSFER']
 /** Số bill còn treo liệt kê tối đa; nhiều hơn thế thì vấn đề không phải danh sách. */
 const OPEN_BILL_LIMIT = 50
 
+/** Bàn đang ngồi; lượt đã đóng thì là các bàn từng ngồi. Cùng luật với `readSeating` của bill. */
+function tableCodesSql(visit: string): string {
+  return `(SELECT GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.code SEPARATOR ',')
+     FROM table_allocations AS ta
+     JOIN dining_tables AS dt ON dt.venue_id = ta.venue_id AND dt.id = ta.table_id
+     WHERE ta.venue_id = ${visit}.venue_id AND ta.visit_id = ${visit}.id AND ta.kind = 'USAGE'
+       AND (ta.released_at IS NULL OR NOT EXISTS (SELECT 1 FROM table_allocations AS open_ta
+         WHERE open_ta.venue_id = ta.venue_id AND open_ta.visit_id = ta.visit_id
+           AND open_ta.kind = 'USAGE' AND open_ta.released_at IS NULL)))`
+}
+
+/** Phần của dòng món `l` chưa nằm trên bill nào còn hiệu lực. Cùng luật với `readBillableOrderLines` của bill. */
+const unbilledQuantity = `(CAST(l.net_quantity AS SIGNED) - (SELECT IFNULL(SUM(s.quantity), 0) FROM bill_line_sources AS s
+  JOIN bills AS sb ON sb.venue_id = s.venue_id AND sb.id = s.bill_id AND sb.status <> 'VOIDED'
+  WHERE s.venue_id = l.venue_id AND s.order_line_id = l.id))`
+
+/**
+ * Mọi câu đọc chung một ảnh chụp dữ liệu. Đọc rời từng câu thì một bill được thu giữa hai câu sẽ hiện thành tiền lệch
+ * hoặc biến mất khỏi cả hai phía, và người đối soát đi tìm một lỗi không có thật.
+ */
 export async function dailyReconciliation(
+  actor: AuthenticatedActor,
+  businessDate: BusinessDate,
+): Promise<DailyReconciliation> {
+  const connection = await databasePool.getConnection()
+  try {
+    await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+    await connection.query('START TRANSACTION READ ONLY')
+    const result = await readReconciliation(connection, actor, businessDate)
+    await connection.commit()
+    return result
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+function mismatchReason(status: string, totalVnd: number, allCapturedVnd: number): ReconciliationMismatchReason {
+  if (allCapturedVnd === 0) return 'MISSING_PAYMENT'
+  if (status !== 'PAID') return 'BILL_NOT_PAID'
+  return allCapturedVnd === totalVnd ? 'DATE_MISMATCH' : 'AMOUNT_MISMATCH'
+}
+
+function crossShift(row: CrossShiftRow | undefined, field: string): ReconciliationCrossShift {
+  return {
+    count: readCount(row?.payments),
+    amountVnd: readMoney(row?.amount, field),
+    cashVnd: readMoney(row?.cash, `${field}.cash`),
+  }
+}
+
+function splitCodes(value: string | null): string[] {
+  return value ? value.split(',') : []
+}
+
+async function readReconciliation(
+  connection: PoolConnection,
   actor: AuthenticatedActor,
   businessDate: BusinessDate,
 ): Promise<DailyReconciliation> {
   const scope = [actor.organizationId, actor.venueId, businessDate]
 
-  const [methodRows] = await databasePool.execute<MethodRow[]>(
+  const [methodRows] = await connection.execute<MethodRow[]>(
     `SELECT p.method, COUNT(*) AS captured_count, SUM(p.amount_vnd) AS captured,
        SUM(IFNULL(p.tendered_amount_vnd, 0)) AS tendered, SUM(p.change_amount_vnd) AS change_given
      FROM bill_payments AS p
@@ -412,7 +580,7 @@ export async function dailyReconciliation(
     scope,
   )
 
-  const [paymentStates] = await databasePool.execute<PaymentStateRow[]>(
+  const [paymentStates] = await connection.execute<PaymentStateRow[]>(
     `SELECT p.status, COUNT(*) AS payments, SUM(p.amount_vnd) AS amount
      FROM bill_payments AS p
      WHERE p.organization_id = ? AND p.venue_id = ? AND p.business_date = ?
@@ -420,7 +588,7 @@ export async function dailyReconciliation(
     scope,
   )
 
-  const [billStates] = await databasePool.execute<BillStateRow[]>(
+  const [billStates] = await connection.execute<BillStateRow[]>(
     `SELECT b.status, COUNT(*) AS bills, SUM(b.total_vnd) AS total
      FROM bills AS b
      WHERE b.organization_id = ? AND b.venue_id = ? AND b.business_date = ?
@@ -428,7 +596,7 @@ export async function dailyReconciliation(
     scope,
   )
 
-  const [cashierRows] = await databasePool.execute<CashierRow[]>(
+  const [cashierRows] = await connection.execute<CashierRow[]>(
     `SELECT p.collected_by_user_id AS user_id, u.display_name, p.method,
        COUNT(*) AS captured_count, SUM(p.amount_vnd) AS captured
      FROM bill_payments AS p
@@ -439,14 +607,83 @@ export async function dailyReconciliation(
     scope,
   )
 
-  const [openBillRows] = await databasePool.execute<OpenBillRow[]>(
-    `SELECT b.id, b.bill_code, b.visit_id, b.total_vnd, b.closed_at
+  const [openBillRows] = await connection.execute<OpenBillRow[]>(
+    `SELECT b.id, b.bill_code, b.visit_id, b.total_vnd, b.closed_at, ${socialLabelSql('v.venue_id', 'v.id')} AS social_label, v.ended_at,
+       ${tableCodesSql('v')} AS table_codes
      FROM bills AS b
+     JOIN visits AS v ON v.venue_id = b.venue_id AND v.id = b.visit_id
      WHERE b.organization_id = ? AND b.venue_id = ? AND b.business_date = ?
        AND b.status = 'AWAITING_PAYMENT'
      ORDER BY b.closed_at, b.id
      LIMIT ${OPEN_BILL_LIMIT}`,
     scope,
+  )
+
+  // Ứng viên lệch: bill của ngày này, và bill ngày khác có giao dịch ghi vào ngày này.
+  const [mismatchRows] = await connection.execute<MismatchRow[]>(
+    `SELECT b.id, b.bill_code, b.visit_id, b.business_date, b.status, b.total_vnd,
+       SUM(IF(p.business_date = ?, p.amount_vnd, 0)) AS day_captured, SUM(p.amount_vnd) AS all_captured
+     FROM bills AS b
+     JOIN (SELECT id FROM bills WHERE organization_id = ? AND venue_id = ? AND business_date = ?
+           UNION SELECT bill_id FROM bill_payments
+           WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND status = 'CAPTURED') AS c ON c.id = b.id
+     LEFT JOIN bill_payments AS p ON p.venue_id = b.venue_id AND p.bill_id = b.id AND p.status = 'CAPTURED'
+     WHERE b.organization_id = ? AND b.venue_id = ?
+     GROUP BY b.id
+     HAVING IFNULL(day_captured, 0) <> IF(b.status = 'PAID' AND b.business_date = ?, b.total_vnd, 0)
+     ORDER BY b.id`,
+    [businessDate, ...scope, ...scope, actor.organizationId, actor.venueId, businessDate],
+  )
+
+  const [unbilledRows] = await connection.execute<UnbilledRow[]>(
+    `SELECT u.visit_id, u.business_date, u.items, u.subtotal, ${socialLabelSql('v.venue_id', 'v.id')} AS social_label, v.ended_at,
+       IF(u.business_date = ?, ${tableCodesSql('v')}, NULL) AS table_codes
+     FROM (
+       SELECT x.venue_id, x.visit_id, x.business_date, SUM(x.quantity) AS items, SUM(x.quantity * x.unit_price_vnd) AS subtotal
+       FROM (
+         SELECT o.venue_id, o.visit_id, o.business_date, l.unit_price_vnd, ${unbilledQuantity} AS quantity
+         FROM sales_orders AS o
+         JOIN sales_order_lines AS l ON l.venue_id = o.venue_id AND l.order_id = o.id AND l.net_quantity > 0
+         WHERE o.organization_id = ? AND o.venue_id = ? AND o.business_date <= ?
+       ) AS x
+       WHERE x.quantity > 0
+       GROUP BY x.venue_id, x.visit_id, x.business_date
+     ) AS u
+     JOIN visits AS v ON v.venue_id = u.venue_id AND v.id = u.visit_id
+     ORDER BY u.visit_id`,
+    [businessDate, ...scope],
+  )
+
+  const [earlierBillRows] = await connection.execute<EarlierBillRow[]>(
+    `SELECT b.business_date, COUNT(*) AS bills, SUM(b.total_vnd) AS total
+     FROM bills AS b
+     WHERE b.organization_id = ? AND b.venue_id = ? AND b.business_date < ? AND b.status = 'AWAITING_PAYMENT'
+     GROUP BY b.business_date`,
+    scope,
+  )
+
+  const [venueRows] = await connection.execute<(RowDataPacket & { vat_rate_basis_points: number | string })[]>(
+    'SELECT vat_rate_basis_points FROM venues WHERE organization_id = ? AND id = ?',
+    [actor.organizationId, actor.venueId],
+  )
+  const vatRate = Number(venueRows[0]?.vat_rate_basis_points ?? 0)
+
+  // Ca của ngày D chạy từ giờ cắt ca sáng D tới giờ cắt ca sáng D+1.
+  const shift = await getVenueShift(actor, connection)
+  const previousDate = new Date(Date.parse(`${businessDate}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+  const shiftStart = businessDayEndInstant(previousDate, shift.timeZone, shift.cutoffLocal)
+  const shiftEnd = businessDayEndInstant(businessDate, shift.timeZone, shift.cutoffLocal)
+  const crossShiftSelect = `SELECT COUNT(*) AS payments, SUM(p.amount_vnd) AS amount,
+      SUM(IF(p.method = 'CASH', p.amount_vnd, 0)) AS cash
+    FROM bill_payments AS p
+    WHERE p.organization_id = ? AND p.venue_id = ? AND p.status = 'CAPTURED'`
+  const [lateRows] = await connection.execute<CrossShiftRow[]>(
+    `${crossShiftSelect} AND p.business_date = ? AND p.confirmed_at >= ?`,
+    [...scope, shiftEnd],
+  )
+  const [forEarlierRows] = await connection.execute<CrossShiftRow[]>(
+    `${crossShiftSelect} AND p.business_date < ? AND p.confirmed_at >= ? AND p.confirmed_at < ?`,
+    [...scope, shiftStart, shiftEnd],
   )
 
   const billState = (status: string) => billStates.find((row) => row.status === status)
@@ -464,6 +701,62 @@ export async function dailyReconciliation(
     }
   })
   const collectedVnd = byMethod.reduce((sum, row) => sum + row.capturedVnd, 0)
+
+  const outstandingVnd = readMoney(billState('AWAITING_PAYMENT')?.total, 'outstanding')
+
+  const mismatches = mismatchRows.map((row) => {
+    const totalVnd = readMoney(row.total_vnd, 'mismatch.total')
+    const billBusinessDate = dateOnly(row.business_date)
+    const billExpectedVnd = row.status === 'PAID' && billBusinessDate === businessDate ? totalVnd : 0
+    const billCollectedVnd = readMoney(row.day_captured, 'mismatch.captured')
+    return {
+      billId: Number(row.id),
+      billCode: row.bill_code,
+      visitId: Number(row.visit_id),
+      billBusinessDate,
+      billStatus: row.status,
+      reason: mismatchReason(row.status, totalVnd, readMoney(row.all_captured, 'mismatch.all')),
+      expectedVnd: billExpectedVnd,
+      collectedVnd: billCollectedVnd,
+      differenceVnd: billCollectedVnd - billExpectedVnd,
+    }
+  })
+
+  const unbilledVisits: ReconciliationUnbilledVisit[] = []
+  const earlier = new Map<BusinessDate, ReconciliationEarlierOpen>()
+  const earlierOf = (date: BusinessDate): ReconciliationEarlierOpen => {
+    const entry = earlier.get(date) ?? { businessDate: date, billCount: 0, billVnd: 0, unbilledVisitCount: 0, unbilledVnd: 0 }
+    earlier.set(date, entry)
+    return entry
+  }
+  for (const row of earlierBillRows) {
+    const entry = earlierOf(dateOnly(row.business_date))
+    entry.billCount = readCount(row.bills)
+    entry.billVnd = readMoney(row.total, 'earlier.bills')
+  }
+  for (const row of unbilledRows) {
+    const subtotalVnd = readMoney(row.subtotal, 'unbilled')
+    const itemCount = readCount(row.items)
+    // Đi qua đúng công thức của bill thật để số ước tính không lệch với bill sẽ xuất.
+    const estimatedTotalVnd = buildBillTotals([{ quantity: 1, unitPriceVnd: subtotalVnd, amountVnd: subtotalVnd }], vatRate).totalVnd
+    const date = dateOnly(row.business_date)
+    if (date === businessDate) {
+      unbilledVisits.push({
+        visitId: Number(row.visit_id),
+        tableCodes: splitCodes(row.table_codes),
+        socialLabel: row.social_label,
+        itemCount,
+        subtotalVnd,
+        estimatedTotalVnd,
+        visitClosed: row.ended_at !== null,
+      })
+    } else {
+      const entry = earlierOf(date)
+      entry.unbilledVisitCount += 1
+      entry.unbilledVnd += estimatedTotalVnd
+    }
+  }
+  const unbilledVnd = unbilledVisits.reduce((sum, visit) => sum + visit.estimatedTotalVnd, 0)
 
   return {
     businessDate,
@@ -494,7 +787,19 @@ export async function dailyReconciliation(
       visitId: Number(row.visit_id),
       totalVnd: readMoney(row.total_vnd, 'openBill'),
       closedAt: isoDateTime(row.closed_at),
+      tableCodes: splitCodes(row.table_codes),
+      socialLabel: row.social_label,
+      visitClosed: row.ended_at !== null,
     })),
-    outstandingVnd: readMoney(billState('AWAITING_PAYMENT')?.total, 'outstanding'),
+    openBillCount: readCount(billState('AWAITING_PAYMENT')?.bills),
+    outstandingVnd,
+    mismatches,
+    mismatchCount: mismatches.length,
+    unbilledVisits,
+    unbilledVnd,
+    receivableVnd: expectedVnd + outstandingVnd + unbilledVnd,
+    earlierOpen: [...earlier.values()].sort((a, b) => b.businessDate.localeCompare(a.businessDate)),
+    lateCaptured: crossShift(lateRows[0], 'late'),
+    collectedForEarlierShifts: crossShift(forEarlierRows[0], 'forEarlier'),
   }
 }

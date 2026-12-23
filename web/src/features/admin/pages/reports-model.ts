@@ -5,6 +5,7 @@
  * một tỷ lệ chưa tính được phải hiện thành gạch ngang, không phải `0%`, và một
  * khoản lệch phải mang dấu. Gom vào đây để hai màn không trôi khỏi nhau.
  */
+import type { ReconciliationMismatchReason } from "@/services/contracts"
 import { addDays, fmtBusinessDate, fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { formatCompactVnd, formatVnd } from "@/services/payment"
 
@@ -108,7 +109,7 @@ export function moneyOrDash(amountVnd: number | null): string {
   return amountVnd === null ? "—" : money(amountVnd)
 }
 
-export type ReconciliationHealth = "balanced" | "short" | "over"
+export type ReconciliationHealth = "balanced" | "short" | "over" | "offset"
 
 /**
  * Trạng thái của một ca theo con số lệch.
@@ -117,8 +118,9 @@ export type ReconciliationHealth = "balanced" | "short" | "over"
  * dịch nào. `over` thường là giao dịch gắn nhầm ngày kinh doanh. Cả hai đều
  * phải tìm ra, nên không cái nào được hiện màu "ổn".
  */
-export function reconciliationHealth(differenceVnd: number): ReconciliationHealth {
-  if (differenceVnd === 0) return "balanced"
+export function reconciliationHealth(differenceVnd: number, mismatchCount: number): ReconciliationHealth {
+  // Hai bill lệch ngược chiều bù nhau: tổng bằng 0 nhưng ca chưa khớp.
+  if (differenceVnd === 0) return mismatchCount > 0 ? "offset" : "balanced"
   return differenceVnd < 0 ? "short" : "over"
 }
 
@@ -126,9 +128,28 @@ export const RECONCILIATION_HEALTH_TEXT: Record<ReconciliationHealth, string> = 
   balanced: "Khớp",
   short: "Thu thiếu so với bill",
   over: "Thu thừa so với bill",
+  offset: "Có bill lệch nhưng tổng bù nhau",
 }
 
 export const PAYMENT_METHOD_LABEL: Record<"CASH" | "BANK_TRANSFER", string> = {
   CASH: "Tiền mặt",
   BANK_TRANSFER: "Chuyển khoản",
+}
+
+export const MISMATCH_REASON_TEXT: Record<ReconciliationMismatchReason, string> = {
+  MISSING_PAYMENT: "Ghi đã thu nhưng không có giao dịch",
+  BILL_NOT_PAID: "Có giao dịch nhưng bill chưa ghi đã thu",
+  DATE_MISMATCH: "Giao dịch ghi khác ngày với bill",
+  AMOUNT_MISMATCH: "Số tiền giao dịch khác số tiền bill",
+}
+
+/** Tên bàn để đi đòi: nhóm Social đọc theo tên nhóm, lượt không còn bàn thì đọc theo mã lượt. */
+export function placeLabel(place: {
+  visitId: number
+  tableCodes: string[]
+  socialLabel: string | null
+  visitClosed: boolean
+}): string {
+  const name = place.socialLabel ?? (place.tableCodes.length ? place.tableCodes.join(", ") : `Lượt #${place.visitId}`)
+  return place.visitClosed ? `${name} (đã đóng bàn)` : name
 }
