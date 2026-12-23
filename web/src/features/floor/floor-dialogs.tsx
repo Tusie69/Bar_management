@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { guestMixEnabled } from "@/domain/guest-mix-venue"
 import { editedGuests, guestCountText, type EditedGuests, type GuestMix, type StoredGuests } from "@/domain/guest-mix"
 import { NOTE_PHONE_ERROR, noteHasPhoneNumber } from "@/lib/text"
 import { fmtTime, MS } from "@/lib/time"
@@ -93,12 +94,14 @@ function GuestCountBody({
           <div className="text-[15px] text-muted-foreground">{description}</div>
         </DialogDescription>
       </DialogHeader>
-      {readOnly ? (
+      {readOnly || !guestMixEnabled ? (
         <div className="grid gap-1.5 py-1">
           <Label>Số khách</Label>
           <div className="flex items-center justify-between rounded-xl border bg-surface-2 px-3.5 py-2.5 text-sm">
             <span className="font-semibold text-foreground">{guestCountText(guests)}</span>
-            <span className="text-xs text-muted-foreground">Lấy theo mục chờ</span>
+            <span className="text-xs text-muted-foreground">
+              {readOnly ? "Lấy theo mục chờ" : "Đổi số khách cần sửa booking trước"}
+            </span>
           </div>
         </div>
       ) : (

@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { emptyGuestMix, setGuestGroup, type GuestMix } from "@/domain/guest-mix"
 
+// Quán có chia khách theo tệp (MID9, Blank); mặc định của bộ test là 21GAM, không chia.
+vi.mock("@/domain/guest-mix-venue", () => ({ guestMixEnabled: true }))
+
 // Môi trường test không có DOM: nút giả ghi lại props để gọi thẳng onClick như một lần chạm.
 const buttons = vi.hoisted(() => new Map<string, ComponentProps<"button">>())
 vi.mock("@/components/ui/button", () => ({

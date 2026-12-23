@@ -40,6 +40,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { roleCan, type Permission } from "@/domain/access"
 import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { ROLE_LABEL } from "@/domain/enums"
+import { guestMixEnabled } from "@/domain/guest-mix-venue"
 import { editedGuests, guestCountText, type GuestMix } from "@/domain/guest-mix"
 import type { ReservationView } from "@/domain/models"
 import { usePresenceController } from "@/lib/motion"
@@ -708,7 +709,10 @@ export function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () =
             {active?.body}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {active?.guests ? (
+        {active?.guests && !guestMixEnabled ? (
+          // 21GAM: đổi số khách thì sửa booking trước khi nhận khách.
+          <p className="tnum m-0 text-[14px] font-medium text-tx-strong">{`Số khách: ${active.guests.partySize} khách`}</p>
+        ) : active?.guests ? (
           <GuestMixField
             stored={active.guests}
             edited={editedMix}

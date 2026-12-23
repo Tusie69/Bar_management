@@ -43,7 +43,7 @@ Agent 1 ghi `phase2b`, `sprint2`, `booking-edit`, `reception-ui-refinement`, `na
 
 Chưa thử migration 0081 trên bản sao dữ liệu thật. Đã thử trên dữ liệu giả của ba quán, gồm lệnh tạo khách kiểu cũ không gửi quán.
 
-Hai điểm chưa khớp yêu cầu: mức VAT của quán vẫn mặc định 10%, chưa có chỗ đổi sang 8% (bộ test tự đặt 8%). Form nhóm khách hiện ở cả 21GAM, trong khi 21GAM phải giữ form cũ.
+Còn một điểm chưa khớp yêu cầu: mức VAT của quán vẫn mặc định 10%, chưa có chỗ đổi sang 8% (bộ test tự đặt 8%). Form nhóm khách đã tắt ở 21GAM ngày 24/12: `web/src/domain/guest-mix-venue.ts` chọn quán, `web/e2e/guest-form-by-venue.mjs` kiểm ba quán.
 
 Các mục bên dưới là kết quả của lần ghép đầu, trước khi sửa.
 

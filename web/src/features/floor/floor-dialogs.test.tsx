@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { GuestMix } from "@/domain/guest-mix"
 
+// Quán có chia khách theo tệp (MID9, Blank); mặc định của bộ test là 21GAM, không chia.
+vi.mock("@/domain/guest-mix-venue", () => ({ guestMixEnabled: true }))
+
 const buttons = vi.hoisted(() => new Map<string, ComponentProps<"button">>())
 vi.mock("@/components/ui/button", () => ({
   Button: ({ variant: _v, size: _s, ...props }: ComponentProps<"button"> & { variant?: string; size?: string }) => {

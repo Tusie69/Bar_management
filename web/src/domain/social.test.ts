@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { emptyGuestMix } from "./guest-mix"
 import { socialTooltipLines, visitPlaceName, visitPlaceText, type SocialGroupView } from "./social"
+
+// Quán có chia khách theo tệp (MID9, Blank); mặc định của bộ test là 21GAM, không chia.
+vi.mock("@/domain/guest-mix-venue", () => ({ guestMixEnabled: true }))
 
 const group = (no: number): SocialGroupView => ({
   visitId: no,

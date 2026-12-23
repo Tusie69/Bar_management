@@ -1081,7 +1081,7 @@ function FreeSection({
         <h3 id="walkin-title" className="flex items-center gap-2 text-[15px] font-semibold">
           <UserPlus className="size-4 text-muted-foreground" aria-hidden /> Walk-in
         </h3>
-        <GuestMixInput value={mix} onChange={setMix} max={t.kind === "BAR_SEAT" ? 2 : 6} />
+        <GuestMixInput value={mix} onChange={setMix} max={t.kind === "BAR_SEAT" ? 2 : 6} countLayout="quick" />
         <Input
           id="walkin-name"
           className="h-11"

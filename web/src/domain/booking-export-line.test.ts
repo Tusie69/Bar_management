@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { bookingExportLine } from "./booking-export-line"
+
+// Quán có chia khách theo tệp (MID9, Blank); mặc định của bộ test là 21GAM, không chia.
+vi.mock("@/domain/guest-mix-venue", () => ({ guestMixEnabled: true }))
 
 const base = {
   name: "Nam",

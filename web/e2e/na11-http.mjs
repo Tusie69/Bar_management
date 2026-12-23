@@ -554,7 +554,7 @@ try {
   await page.getByRole("button", { name: "Mở bàn Walk-in", exact: true }).click()
   const walkInSheet = page.getByRole("form", { name: "Mở bàn Walk-in B3", exact: true })
   await walkInSheet.getByLabel(/Tên hoặc đặc điểm/).fill("NA11 walk-in")
-  await walkInSheet.getByRole("radio", { name: "4 khách Việt", exact: true }).click()
+  await walkInSheet.getByRole("radio", { name: "4 khách", exact: true }).click()
   await walkInSheet.getByRole("button", { name: "Mở bàn ngay", exact: true }).click()
   await expect(table(page, "B3")).toHaveAttribute("aria-label", /(?:Đã tới|Có khách), NA11 walk-in, 4 khách(?:,|$)/)
   await expect(table(page, "B3").locator("text").first()).toHaveText(/^B3 - NA11/)

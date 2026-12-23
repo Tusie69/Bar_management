@@ -144,7 +144,7 @@ function WalkInBody() {
       <div className="grid min-h-0 flex-1 scrollbar-thin content-start gap-5 overflow-y-auto px-5 py-5">
         <section className="grid gap-3">
           <SectionTitle>Số khách</SectionTitle>
-          <GuestMixInput value={guestMix} onChange={setGuestMix} max={60} />
+          <GuestMixInput value={guestMix} onChange={setGuestMix} max={60} countLayout="stepper-quick" />
         </section>
         <section className="grid gap-1.5">
           <Label htmlFor="wi-name" className="text-muted-foreground">

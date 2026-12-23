@@ -779,20 +779,13 @@ try {
   await newRadio.click()
   await expect(newRadio).toHaveAttribute("aria-checked", "true")
 
-  // Số khách: booking cũ chưa phân loại phải bấm "Phân loại" rồi mới đếm theo tệp
+  // Số khách: 21GAM dùng hàng nút 1–8 và "9+", không chia tệp khách
   await editPage.getByRole("button", { name: /^Số khách/ }).click()
-  await editPage.getByRole("button", { name: "Phân loại", exact: true }).click()
-  await expect(editPage.getByRole("radio", { name: "4 khách Việt", exact: true })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  )
+  await expect(editPage.getByRole("radio", { name: "4 khách", exact: true })).toHaveAttribute("aria-checked", "true")
   await settle(page)
   await page.screenshot({ path: path.join(evidenceDir, "phone-390-light-choice-guests.png") })
-  await editPage.getByRole("radio", { name: "6 khách Việt", exact: true }).click()
-  await expect(editPage.getByRole("radio", { name: "6 khách Việt", exact: true })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  )
+  await editPage.getByRole("radio", { name: "6 khách", exact: true }).click()
+  await expect(editPage.getByRole("radio", { name: "6 khách", exact: true })).toHaveAttribute("aria-checked", "true")
 
   // Ngày đặt: current day pressed
   await editPage.getByRole("button", { name: /^Ngày đặt/ }).click()
@@ -849,9 +842,9 @@ try {
   await expect(saveBtn).toBeDisabled()
 
   await editPage.getByRole("button", { name: /^Số khách/ }).click()
-  await editPage.getByRole("radio", { name: "2 khách Việt", exact: true }).click()
+  await editPage.getByRole("radio", { name: "2 khách", exact: true }).click()
   await expect(saveBtn).toBeEnabled()
-  await editPage.getByRole("radio", { name: "6 khách Việt", exact: true }).click()
+  await editPage.getByRole("radio", { name: "6 khách", exact: true }).click()
   await expect(saveBtn).toBeDisabled()
 
   await editPage.getByRole("button", { name: /^Loại khách/ }).click()
@@ -870,12 +863,12 @@ try {
   await expect(page.getByRole("alertdialog")).toHaveCount(0)
   await expect(editPage).toBeHidden()
 
-  // B21 có 8 khách đã phân loại: mở ra thấy ngay tổng và phần khách nước ngoài
+  // B21 có 8 khách, dữ liệu mẫu đã phân loại: 21GAM vẫn chỉ hiện số khách
   await (await openTableSheet(page, "B21")).getByRole("button", { name: "Sửa booking", exact: true }).click()
   await expect(editPage).toBeVisible()
   await editPage.getByRole("button", { name: /^Số khách/ }).click()
-  await expect(editPage.getByText("Tổng: 8 khách", { exact: true })).toBeVisible()
-  await expect(editPage.getByRole("button", { name: "Tăng khách Nga", exact: true })).toBeVisible()
+  await expect(editPage.getByRole("radio", { name: "8 khách", exact: true })).toHaveAttribute("aria-checked", "true")
+  await expect(editPage.getByRole("button", { name: "Tăng khách Nga", exact: true })).toHaveCount(0)
   await settle(page)
   await page.screenshot({ path: path.join(evidenceDir, "phone-390-light-choice-guests-other.png") })
 

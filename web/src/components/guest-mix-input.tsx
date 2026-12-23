@@ -2,6 +2,8 @@ import { ChevronDown, Minus, Plus } from "lucide-react"
 import { useId, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { GUEST_QUICK } from "@/domain/booking-rules"
+import { guestMixEnabled } from "@/domain/guest-mix-venue"
+import { GuestCountInput, type GuestCountLayout } from "./guest-count-input"
 import { shownCount, typeCount, type CountDraft } from "./guest-count-draft"
 import {
   emptyGuestMix,
@@ -25,20 +27,40 @@ const MAX_PARTY = 500
  * Bàn toàn khách Việt là đa số nên phần nước ngoài thu gọn; có khách nước ngoài thì mở sẵn.
  * `value` luôn là số hợp lệ (tổng từ 1 đến `max`), nên form không phải kiểm lại.
  * `compact` bỏ hàng nút nhanh 1–8 cho hộp thoại và form ngắn.
+ *
+ * 21GAM không chia tệp: hiện ô số khách cũ theo `countLayout`, cả tổng nằm ở `local` và không gửi đi.
  */
-export function GuestMixInput({
+export function GuestMixInput({ countLayout, ...props }: GuestMixInputProps) {
+  if (guestMixEnabled) return <GuestMixGroups {...props} />
+  const { value, onChange, max = MAX_PARTY, compact, disabled } = props
+  return (
+    <GuestCountInput
+      value={guestMixTotal(value)}
+      onChange={(count) => onChange(emptyGuestMix(count))}
+      max={max}
+      layout={countLayout ?? (compact ? "stepper" : "picker")}
+      disabled={disabled}
+    />
+  )
+}
+
+interface GuestMixInputProps {
+  value: GuestMix
+  onChange: (value: GuestMix) => void
+  max?: number
+  compact?: boolean
+  /** Kiểu ô nhập ở quán không chia tệp; mặc định theo `compact`. */
+  countLayout?: GuestCountLayout
+  disabled?: boolean
+}
+
+function GuestMixGroups({
   value,
   onChange,
   max = MAX_PARTY,
   compact = false,
   disabled = false,
-}: {
-  value: GuestMix
-  onChange: (value: GuestMix) => void
-  max?: number
-  compact?: boolean
-  disabled?: boolean
-}) {
+}: Omit<GuestMixInputProps, "countLayout">) {
   const id = useId()
   const foreign = foreignGuests(value)
   // Người dùng tự thu gọn được, nhưng số nước ngoài đến từ bên ngoài (đổi booking) thì phải thấy ngay.
@@ -243,6 +265,15 @@ export function GuestMixField({
   edited: GuestMix | null
   onChange: (edited: GuestMix | null) => void
 }) {
+  if (!guestMixEnabled)
+    return (
+      <GuestMixInput
+        value={edited ?? emptyGuestMix(stored.partySize)}
+        // Quay về đúng số đang lưu thì coi như chưa sửa.
+        onChange={(mix) => onChange(guestMixTotal(mix) === stored.partySize ? null : mix)}
+        {...props}
+      />
+    )
   const value = edited ?? stored.guestMix
   if (value)
     return (

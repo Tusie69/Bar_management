@@ -142,7 +142,7 @@ async function runViewportSwitchCase(browser, baseUrl, viewport, results) {
       `${viewport.width}x${viewport.height}: new booking should default to 4 guests`,
     )
 
-    await form.getByRole("radio", { name: "6 khách Việt", exact: true }).click()
+    await form.getByRole("radio", { name: "6 khách", exact: true }).click()
     await form.locator("#qf-name").fill("Guest switching type")
     await form.locator("#qf-phone").fill("0901234567")
     await form.locator("#qf-note").fill("Gần cửa sổ")
@@ -158,7 +158,7 @@ async function runViewportSwitchCase(browser, baseUrl, viewport, results) {
     const walkInName = await form.locator("#qf-name").inputValue()
     const walkInPhone = await form.locator("#qf-phone").inputValue()
     const walkInPartyChecked = await form
-      .getByRole("radio", { name: "6 khách Việt", exact: true })
+      .getByRole("radio", { name: "6 khách", exact: true })
       .getAttribute("aria-checked")
     assert.equal(
       walkInName,
@@ -187,7 +187,7 @@ async function runViewportSwitchCase(browser, baseUrl, viewport, results) {
     const backPhone = await form.locator("#qf-phone").inputValue()
     const backNote = await form.locator("#qf-note").inputValue()
     const backPartyChecked = await form
-      .getByRole("radio", { name: "6 khách Việt", exact: true })
+      .getByRole("radio", { name: "6 khách", exact: true })
       .getAttribute("aria-checked")
     assert.equal(
       backName,
@@ -268,7 +268,7 @@ async function runViewportSwitchCase(browser, baseUrl, viewport, results) {
     assert.equal(await form.locator("#qf-phone").inputValue(), "")
     assert.equal(await form.locator("#qf-note").inputValue(), "")
     assert.equal(
-      await form.getByRole("radio", { name: "4 khách Việt", exact: true }).getAttribute("aria-checked"),
+      await form.getByRole("radio", { name: "4 khách", exact: true }).getAttribute("aria-checked"),
       "true",
       `${viewport.width}x${viewport.height}: reopened fresh booking should default to 4 guests`,
     )
@@ -279,12 +279,12 @@ async function runViewportSwitchCase(browser, baseUrl, viewport, results) {
     )
 
     // Choose 5 guests in Đặt bàn, switch to Walk-in, and save Walk-in; persisted waitlist entry must have partySize 5.
-    await form.getByRole("radio", { name: "5 khách Việt", exact: true }).click()
+    await form.getByRole("radio", { name: "5 khách", exact: true }).click()
     await form.locator("#qf-name").fill("Walkin switched guest")
     await toolbarCreate.getByRole("button", { name: "Walk-in", exact: true }).click()
     await form.locator("h2", { hasText: /Walk-in/ }).waitFor({ state: "visible" })
     assert.equal(
-      await form.getByRole("radio", { name: "5 khách Việt", exact: true }).getAttribute("aria-checked"),
+      await form.getByRole("radio", { name: "5 khách", exact: true }).getAttribute("aria-checked"),
       "true",
       `${viewport.width}x${viewport.height}: 5 guests lost on booking -> walk-in`,
     )
@@ -335,7 +335,7 @@ async function runViewportSwitchCase(browser, baseUrl, viewport, results) {
       const reopenedName = await form.locator("#qf-name").inputValue()
       assert.equal(reopenedName, "", "Mid-exit reopen must start a fresh form without stale name")
       assert.equal(
-        await form.getByRole("radio", { name: "4 khách Việt", exact: true }).getAttribute("aria-checked"),
+        await form.getByRole("radio", { name: "4 khách", exact: true }).getAttribute("aria-checked"),
         "true",
         "Mid-exit reopen must start with default 4 guests",
       )

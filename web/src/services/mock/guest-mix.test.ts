@@ -5,6 +5,9 @@ import { clock } from "../clock"
 import { DEMO_USERS } from "./seed"
 import { MockGamApi } from "./server"
 
+// Quán có chia khách theo tệp (MID9, Blank); mặc định của bộ test là 21GAM, không chia.
+vi.mock("@/domain/guest-mix-venue", () => ({ guestMixEnabled: true }))
+
 const MIX: GuestMix = { local: 2, russian: 3, european: 0, asian: 0, foreignUnknown: 0 }
 
 /** Mock phải cư xử như máy chủ (docs/api.md, mục guestMix), nên test đi theo từng luật ở đó. */

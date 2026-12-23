@@ -5,7 +5,9 @@
  * at build time and at runtime to use the HTTP backend only.
  */
 import { runtimeConfig } from "@/config/runtime"
+import { guestMixEnabled } from "@/domain/guest-mix-venue"
 import type { GamApi } from "./contracts"
+import { withoutGuestMix } from "./without-guest-mix"
 import { AuthApi } from "./http/auth-api"
 import { HttpClient } from "./http/http-client"
 import { createHttpApi } from "./http/http-api"
@@ -29,7 +31,7 @@ if (runtimeConfig.apiMode === "mock") {
   selectedApi = createHttpApi(httpClient, runtimeConfig.venueId)
 }
 
-export const api = selectedApi
+export const api = guestMixEnabled ? selectedApi : withoutGuestMix(selectedApi)
 export const demo = selectedDemo
 
 export { clock } from "./clock"

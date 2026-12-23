@@ -3,6 +3,9 @@ import { renderToString } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError, type BusinessReportView, type ReconciliationView } from "@/services/contracts"
 
+// Quán có chia khách theo tệp (MID9, Blank); mặc định của bộ test là 21GAM, không chia.
+vi.mock("@/domain/guest-mix-venue", () => ({ guestMixEnabled: true }))
+
 const REPORT: BusinessReportView = {
   range: { from: "2026-11-21", to: "2026-11-27" },
   totals: {

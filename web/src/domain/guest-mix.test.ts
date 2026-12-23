@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   editedGuests,
   emptyGuestMix,
@@ -12,6 +12,9 @@ import {
   setGuestGroup,
   type GuestMix,
 } from "./guest-mix"
+
+// Quán có chia khách theo tệp (MID9, Blank); mặc định của bộ test là 21GAM, không chia.
+vi.mock("@/domain/guest-mix-venue", () => ({ guestMixEnabled: true }))
 
 const mix = (patch: Partial<GuestMix> = {}): GuestMix => ({ ...emptyGuestMix(0), ...patch })
 

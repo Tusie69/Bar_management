@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { hub, venues } from "@/config/admin-hub"
+import { guestMixEnabled } from "@/domain/guest-mix-venue"
 import { GUEST_MIX_KEYS, GUEST_MIX_LABEL, type GuestMixTotals } from "@/domain/guest-mix"
 import { useSession } from "@/state/session"
 import { useBusinessDate } from "@/hooks/use-data"
@@ -232,7 +233,7 @@ function ReportBody({ report }: { report: BusinessReportView }) {
         <Kpi label="Thuế VAT" value={money(totals.vatVnd)} sub={`chưa thuế ${money(totals.subtotalVnd)}`} />
       </dl>
 
-      <GuestMixSection totals={totals.guestMix} byDate={byDate} />
+      {report.byVenue || guestMixEnabled ? <GuestMixSection totals={totals.guestMix} byDate={byDate} /> : null}
 
       <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-report-chart">
         <div className="grid gap-1">

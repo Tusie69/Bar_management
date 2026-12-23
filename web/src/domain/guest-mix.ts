@@ -1,3 +1,5 @@
+import { guestMixEnabled } from "./guest-mix-venue"
+
 /**
  * Đếm khách theo tệp (22/12/2026): Việt, Nga, Âu, Á và nước ngoài chưa rõ.
  *
@@ -48,7 +50,7 @@ export function sameGuestMix(left: GuestMix | null | undefined, right: GuestMix 
 
 /** "2 Việt, 3 Nga"; chưa phân loại hoặc toàn khách Việt thì không có gì để ghi thêm. */
 export function guestMixText(mix: GuestMix | null | undefined): string {
-  if (!mix || foreignGuests(mix) === 0) return ""
+  if (!guestMixEnabled || !mix || foreignGuests(mix) === 0) return ""
   return GUEST_MIX_KEYS.filter((key) => mix[key] > 0)
     .map((key) => `${mix[key]} ${TEXT_LABEL[key]}`)
     .join(", ")
@@ -56,7 +58,7 @@ export function guestMixText(mix: GuestMix | null | undefined): string {
 
 /** Dòng tệp khách của phần Thống kê trong bản Zalo; ca chưa đếm ai theo tệp thì không có dòng này. */
 export function guestMixStatistic(totals: GuestMixTotals | undefined): string | null {
-  if (!totals || guestMixTotal(totals) === 0) return null
+  if (!guestMixEnabled || !totals || guestMixTotal(totals) === 0) return null
   const groups = [`Nga ${totals.russian}`, `Âu ${totals.european}`, `Á ${totals.asian}`]
   if (totals.foreignUnknown > 0) groups.push(`Chưa rõ ${totals.foreignUnknown}`)
   const line = `Khách Việt: ${totals.local} | Nước ngoài: ${foreignGuests(totals)} (${groups.join(", ")})`
