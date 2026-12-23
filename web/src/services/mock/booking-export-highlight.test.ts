@@ -30,22 +30,22 @@ function input(layout: ExportLayoutTable[], options: Partial<DailyBookingTextInp
 }
 
 describe("text Zalo của mock: bàn to nổi bật (giống API)", () => {
-  test("bàn trống: nhãn B10 thành 🍾 B10 (BÀN TO)", () => {
+  test("bàn trống: nhãn B10 thành 🪑 B10", () => {
     const text = formatDailyBookingText(input([bar("B10"), seat(1)], { highlightTables: ["B10"] }))
-    expect(text).toContain("-🍾 B10 (BÀN TO):")
+    expect(text).toContain("-🪑 B10:")
     expect(text).toContain("-1:")
   })
 
   test("ghép với ghế 9: chỉ đơn vị B10 mang nhãn nổi bật, thứ tự ghép như cũ", () => {
     const text = formatDailyBookingText(input([bar("B10", 5), seat(9, 5)], { highlightTables: ["B10"] }))
-    expect(text).toContain("-9+🍾 B10 (BÀN TO):")
+    expect(text).toContain("-9+🪑 B10:")
   })
 
   test("không có danh sách: text không đổi", () => {
     const layout = [bar("B10"), seat(9)]
     const plain = formatDailyBookingText(input(layout))
     expect(plain).toContain("-B10:")
-    expect(plain).not.toContain("🍾")
+    expect(plain).not.toContain("🪑")
     expect(formatDailyBookingText(input(layout, { highlightTables: [] }))).toBe(plain)
   })
 })

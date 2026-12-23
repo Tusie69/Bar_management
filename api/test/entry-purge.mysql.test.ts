@@ -1,8 +1,12 @@
 /**
- * Yêu cầu 22/12/2026 — xóa hẳn lượt nhập nhầm: khách vào xem rồi về, chưa gọi món. Mọi dòng của lượt đó biến mất,
- * báo cáo và text như chưa từng nhập, nhật ký chỉ còn một dòng không có tên và số điện thoại.
+ * Yêu cầu 22/12/2026 — xóa hẳn lượt nhập nhầm: khách vào xem rồi về, chưa gọi món. Mọi dòng của lượt đó rời các bảng vận
+ * hành, báo cáo và text như chưa từng nhập, `operation_log` chỉ còn một dòng không có tên và số điện thoại.
+ * Việc 106 (24/12/2026): nguyên các dòng đó, người xóa và giờ xóa nằm ở `purged_entries` / `purged_entry_rows`; không màn nào
+ * đọc được.
  */
 import { randomUUID } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import request from 'supertest'
@@ -16,6 +20,7 @@ vi.mock('../src/time/application-clock.js', async (importOriginal) => ({
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
 import { formatDailyBookingText, getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
+import { revealPhoneNumber } from '../src/modules/bookings/phone-security.js'
 import { businessReport } from '../src/modules/reports/report.repository.js'
 import { purgeBooking as purgeBookingRow, purgeVisit as purgeVisitRow } from '../src/modules/visits/entry-purge.repository.js'
 import { removeShareholder } from '../src/modules/visits/receptionist-customer-lookup.repository.js'
@@ -56,11 +61,11 @@ function clientOf(session: Awaited<ReturnType<typeof login>>, method: 'post' | '
     .set('Origin', env.webOrigin).set('X-CSRF-Token', session.csrfToken).set('Idempotency-Key', key).send(body)
 }
 
-/** Số dòng của mọi bảng nghiệp vụ. Nhật ký, khoá chống lặp và phiên đăng nhập kiểm riêng. */
+/** Số dòng của mọi bảng nghiệp vụ. Nhật ký, khoá chống lặp, phiên đăng nhập và bảng lưu trữ kiểm riêng. */
 async function tableCounts(): Promise<Record<string, number>> {
   const tables = await rows(`SELECT table_name AS name FROM information_schema.tables
     WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'
-      AND table_name NOT IN ('operation_log', 'idempotency_keys', 'auth_sessions') ORDER BY table_name`)
+      AND table_name NOT IN ('operation_log', 'idempotency_keys', 'auth_sessions', 'purged_entries', 'purged_entry_rows') ORDER BY table_name`)
   const counts: Record<string, number> = {}
   for (const { name } of tables) {
     counts[String(name)] = Number((await rows(`SELECT COUNT(*) AS total FROM \`${String(name)}\``))[0]!.total)
@@ -68,10 +73,10 @@ async function tableCounts(): Promise<Record<string, number>> {
   return counts
 }
 
-/** Cột chữ hoặc JSON nào, ở bất kỳ bảng nào, còn chứa một trong các chuỗi này. */
+/** Cột chữ hoặc JSON nào, ở bất kỳ bảng nào ngoài bảng lưu trữ, còn chứa một trong các chuỗi này. */
 async function leaks(...needles: string[]): Promise<string[]> {
   const columns = await rows(`SELECT table_name AS t, column_name AS c FROM information_schema.columns
-    WHERE table_schema = DATABASE() AND data_type IN ('char', 'varchar', 'text', 'mediumtext', 'longtext', 'json')`)
+    WHERE table_schema = DATABASE() AND table_name NOT IN ('purged_entries', 'purged_entry_rows') AND data_type IN ('char', 'varchar', 'text', 'mediumtext', 'longtext', 'json')`)
   const byTable = new Map<string, string[]>()
   for (const { t, c } of columns) byTable.set(String(t), [...byTable.get(String(t)) ?? [], String(c)])
   const found: string[] = []
@@ -123,6 +128,12 @@ const purgeBooking = async (id: number) => reception(`/bookings/${id}/purge`, { 
 const errorCode = (response: request.Response) => (response.body as { error?: { code?: string } }).error?.code
 const entryLog = () => rows(`SELECT id, action, entity_type, entity_id, changes, is_undoable, change_seq FROM operation_log
   WHERE entity_type IN ('visit', 'reservation', 'waitlist_entry') ORDER BY id`)
+
+type Archived = Record<string, unknown>
+const archivedRows = async (table: string): Promise<Archived[]> =>
+  (await rows('SELECT row_data FROM purged_entry_rows WHERE source_table = ? ORDER BY id', [table])).map((row) => row.row_data as Archived)
+const archivedIds = async (table: string): Promise<number[]> =>
+  (await rows('SELECT source_id FROM purged_entry_rows WHERE source_table = ? ORDER BY id', [table])).map((row) => Number(row.source_id))
 
 async function insertOrder(visitId: number): Promise<void> {
   await databasePool.execute(
@@ -201,6 +212,8 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
       `INSERT INTO operation_log (organization_id, venue_id, actor_kind, actor_user_id, action, entity_type, entity_id, changes, is_undoable)
        VALUES (?, ?, 'USER', ?, 'CUSTOMER_PHONE_REVEAL', 'reservation', ?, '[]', 0)`,
       [actor.organizationId, actor.venueId, actor.userId, booking.id])
+    const phoneLogged = Number((await rows(`SELECT COUNT(*) AS total FROM operation_log
+      WHERE entity_type IN ('visit', 'reservation', 'waitlist_entry')`))[0]!.total)
 
     expect(bodyOf(await purgeBooking(booking.id), 200)).toEqual({ purged: true })
 
@@ -211,8 +224,13 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
     expect(await readings()).toEqual(before.readings)
     expect(await leaks(guestName, phoneNumber, 'Zuxghichu')).toEqual([])
     const log = await entryLog()
-    expect(log.map((entry) => String(entry.action))).toEqual(['CUSTOMER_PHONE_REVEAL', 'ENTRY_PURGED'])
-    expect(log[1]!.changes).toEqual([{ type: 'entry_purged', kind: 'BOOKING', tableCodes: ['A1', 'A2'] }])
+    // Việc đã mở SĐT của booking này cũng rời Nhật ký, chỉ còn trong bảng lưu trữ.
+    expect(log.map((entry) => String(entry.action))).toEqual(['ENTRY_PURGED'])
+    expect(await archivedIds('operation_log')).toHaveLength(phoneLogged)
+    expect((await archivedRows('operation_log')).map((row) => row.action)).toContain('CUSTOMER_PHONE_REVEAL')
+    expect((await archivedRows('reservation_referrers'))).toMatchObject([{ reservation_id: booking.id, label: 'Nhan su' }])
+    for (const table of ['waitlist_entries', 'booking_call_logs']) expect(await archivedIds(table), table).toHaveLength(1)
+    expect(log[0]!.changes).toEqual([{ type: 'entry_purged', kind: 'BOOKING', tableCodes: ['A1', 'A2'] }])
     const replay = await reception('/bookings', body, key)
     expect([replay.status, errorCode(replay)]).toEqual([410, 'ENTRY_PURGED'])
   })
@@ -257,6 +275,136 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
     bodyOf(arrived ? await purgeVisit(seated.entry.visitId) : await purgeBooking(seated.reservationId), 200)
     expect(await tableCounts()).toEqual(before)
     expect(await leaks(guestName, phoneNumber)).toEqual([])
+  })
+
+  describe('việc 106: còn trong database, không hiện ở màn nào', () => {
+    it('booking đã check-in: lưu nguyên booking, lượt khách, hồ sơ khách, người xóa và giờ xóa; SĐT vẫn mã hóa', async () => {
+      const booking = await book()
+      const visitId = await checkIn(booking.id)
+      const hex = (value: unknown) => (value as Buffer).toString('hex').toUpperCase()
+      const [stored] = await rows('SELECT * FROM reservations WHERE id = ?', [booking.id])
+      const [visit] = await rows('SELECT * FROM visits WHERE id = ?', [visitId])
+      const [customer] = await rows('SELECT * FROM customers')
+      const started = Date.now()
+      bodyOf(await purgeVisit(visitId), 200)
+
+      const [entry] = await rows('SELECT * FROM purged_entries')
+      expect(entry).toMatchObject({
+        reservation_id: String(booking.id), visit_id: String(visitId), table_codes: ['A1'], purged_by_user_id: String(actor.userId),
+        organization_id: String(actor.organizationId), venue_id: String(actor.venueId),
+      })
+      expect(Math.abs((entry!.purged_at as Date).getTime() - started)).toBeLessThan(60_000)
+
+      const [savedBooking] = await archivedRows('reservations')
+      // Đủ mọi cột của bảng gốc, không thiếu cột nào.
+      expect(Object.keys(savedBooking!).sort()).toEqual(Object.keys(stored!).sort())
+      expect(savedBooking).toMatchObject({
+        id: booking.id, contact_name: guestName, note: 'Zuxghichu', party_size: 2, status: 'CHECKED_IN', visit_id: visitId,
+        business_date: businessDate, version: Number(stored!.version),
+      })
+      const [savedVisit] = await archivedRows('visits')
+      expect(Object.keys(savedVisit!).sort()).toEqual(Object.keys(visit!).sort())
+      const [savedCustomer] = await archivedRows('customers')
+      expect(savedCustomer).toMatchObject({
+        id: Number(customer!.id), display_name: guestName, phone_ciphertext: hex(customer!.phone_ciphertext), phone_hmac: hex(customer!.phone_hmac),
+      })
+      expect(await archivedIds('customers')).toEqual([Number(customer!.id)])
+      expect(await archivedIds('table_allocations')).not.toEqual([])
+      expect((await archivedRows('operation_log')).length).toBeGreaterThan(0)
+      // Bảng lưu trữ không có SĐT dạng đọc được, nhưng người giữ khoá vẫn giải mã được.
+      const everything = JSON.stringify(await rows('SELECT row_data FROM purged_entry_rows'))
+      expect(everything).not.toMatch(/0?987654321/)
+      expect(revealPhoneNumber(Buffer.from(String(savedCustomer!.phone_ciphertext), 'hex'), Number(savedCustomer!.phone_key_id), {
+        activeEncryptionKeyId: env.phone.activeEncryptionKeyId!, encryptionKeys: env.phone.encryptionKeys,
+        activeHmacKeyId: env.phone.activeHmacKeyId!, hmacKeys: env.phone.hmacKeys,
+      })).toMatch(/987654321$/)
+    })
+
+    it('mỗi lần xóa một bản ghi riêng, đúng quán; bị từ chối thì không lưu gì', async () => {
+      const first = await walkIn()
+      bodyOf(await purgeVisit(first), 200)
+      const second = await walkIn()
+      bodyOf(await purgeVisit(second), 200)
+      const third = await walkIn()
+      await insertOrder(third)
+      bodyOf(await purgeVisit(third), 409)
+      const entries = await rows('SELECT id, venue_id, reservation_id, visit_id FROM purged_entries ORDER BY id')
+      expect(entries.map((row) => [Number(row.venue_id), row.reservation_id as string | null, Number(row.visit_id)]))
+        .toEqual([[actor.venueId, null, first], [actor.venueId, null, second]])
+      expect(await archivedIds('visits')).toEqual([first, second])
+      expect((await rows("SELECT purge_id FROM purged_entry_rows WHERE source_table = 'visits' ORDER BY id")).map((row) => Number(row.purge_id)))
+        .toEqual(entries.map((row) => Number(row.id)))
+    })
+
+    it('tìm tên, SĐT ở mọi màn đều không thấy; Nhật ký của Admin không có dòng nào về lượt này', async () => {
+      // Mỗi tài khoản chỉ giữ một phiên, nên thao tác và đọc phải dùng chung phiên này.
+      const receptionist = await login()
+      reception = clientOf(receptionist)
+      const owner = await login('integration_owner')
+      const pages: [Awaited<ReturnType<typeof login>>, string][] = [
+        [receptionist, `/bookings?date=${businessDate}`],
+        [receptionist, `/bookings/search?date=${businessDate}&name=${guestName}`],
+        [receptionist, `/bookings/search?date=${businessDate}&last3=321`],
+        [receptionist, `/bookings/export?date=${businessDate}`],
+        [receptionist, `/waitlist?date=${businessDate}`],
+        [receptionist, `/tables?date=${businessDate}`],
+        [receptionist, `/le-tan/khach-hang?q=${guestName}`],
+        [receptionist, `/le-tan/khach-hang?sdt=${phoneNumber}`],
+        [owner, `/customers?q=${guestName}`],
+        [owner, `/customers?q=${phoneNumber}`],
+        [owner, '/customers/duplicates'],
+        [owner, '/operations/audit'],
+      ]
+      const read = async () => {
+        const found: string[] = []
+        for (const [session, url] of pages) {
+          const response = await session.agent.get(`/api/v1${url}`).set('Origin', env.webOrigin)
+          expect(response.status, `${url} ${response.text}`).toBe(200)
+          if (new RegExp(`${guestName}|987654321`, 'i').test(response.text.replace(/"query":("[^"]*"|\{[^}]*\})/g, ''))) found.push(url)
+        }
+        return found
+      }
+      const audit = async () => ((await owner.agent.get('/api/v1/operations/audit').set('Origin', env.webOrigin)).body as {
+        entries: { action: string; target: string }[]
+      }).entries
+      const booking = await book()
+      bodyOf(await reception(`/bookings/${booking.id}/call`, {}), 201)
+      // Trước khi xóa phải thấy, nếu không test này không chứng minh được gì.
+      expect(await read()).toEqual(expect.arrayContaining([
+        `/bookings/search?date=${businessDate}&name=${guestName}`, `/bookings/export?date=${businessDate}`,
+        `/le-tan/khach-hang?q=${guestName}`, `/le-tan/khach-hang?sdt=${phoneNumber}`, `/customers?q=${guestName}`, '/operations/audit',
+      ]))
+      expect((await audit()).some((entry) => entry.target.startsWith(`Booking #${booking.id}`))).toBe(true)
+
+      bodyOf(await purgeBooking(booking.id), 200)
+
+      expect(await read()).toEqual([])
+      const left = await audit()
+      expect(left.map((entry) => entry.action)).not.toContain('ENTRY_PURGED')
+      expect(left.filter((entry) => /^(Booking|Lượt)/.test(entry.target))).toEqual([])
+      expect(left.length).toBeGreaterThan(0)
+      expect((await receptionist.agent.get(`/api/v1/bookings/${booking.id}`).set('Origin', env.webOrigin)).status).toBe(404)
+    })
+
+    it('cùng số điện thoại đặt lại sau khi xóa: hồ sơ mới, không dính bản đã xóa', async () => {
+      const booking = await book()
+      bodyOf(await purgeBooking(booking.id), 200)
+      const [old] = await archivedIds('customers')
+      await book({ guestName: 'Khach Moi' })
+      const [customer] = await rows('SELECT id, display_name FROM customers')
+      expect(Number(customer!.id)).not.toBe(old)
+      expect(customer!.display_name).toBe('Khach Moi')
+    })
+
+    it('không chỗ nào trong API đọc bảng lưu trữ', () => {
+      const root = path.resolve('src')
+      const users = readdirSync(root, { recursive: true, encoding: 'utf8' })
+        .filter((file) => file.endsWith('.ts') && readFileSync(path.join(root, file), 'utf8').includes('purged_entr'))
+        .map((file) => path.basename(file)).sort()
+      // `dev-data` chỉ xóa bảng khi reset dữ liệu Dev; `audit-actions` chỉ nhắc tên trong chú thích.
+      expect(users).toEqual(['audit-actions.ts', 'dev-data.repository.ts', 'entry-purge.repository.ts'])
+      expect(readFileSync(path.join(root, 'modules/visits/entry-purge.repository.ts'), 'utf8')).not.toMatch(/(FROM|JOIN) purged_/)
+    })
   })
 
   describe('hồ sơ khách', () => {

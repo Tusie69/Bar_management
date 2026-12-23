@@ -355,6 +355,15 @@ mysqlDescribe('số khách theo tệp (MySQL)', () => {
     // 4 khách đặt + 3 + 2 khách walk-in.
     expect(result).toContain('Tổng bàn/ Tổng khách: 3/9')
     expect(result).toContain('Khách Việt: 1 | Nước ngoài: 5 (Nga 2, Âu 0, Á 1, Chưa rõ 2) | Chưa phân loại: 3')
+
+    // Cùng dữ liệu ở quán có chia tệp: hai dòng riêng, 1 + 5 + 3 = 9 đúng bằng Tổng khách.
+    for (const code of ['MID9', 'BLANK']) {
+      await databasePool.execute('UPDATE venues SET code = ? WHERE id = ?', [code, actor.venueId])
+      expect(await text()).toContain([
+        'Tổng bàn/ Tổng khách: 3/9', 'Tổng khách Việt: 1', 'Tổng khách nước ngoài: 5 (Nga 2, Châu Âu 0, Châu Á 1, Chưa rõ 2)',
+        'Khách chưa phân loại: 3', 'Tổng bàn Walk-in:',
+      ].join('\n'))
+    }
   })
 
   it('báo cáo: sáu số cộng lại bằng số khách, ở tổng và từng ngày', async () => {

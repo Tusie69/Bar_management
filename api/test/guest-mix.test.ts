@@ -116,6 +116,75 @@ describe('text Zalo theo tệp khách', () => {
       .toEqual(['Khách Việt: 5 | Nước ngoài: 0 (Nga 0, Âu 0, Á 0) | Chưa phân loại: 7'])
   })
 
+  describe('việc 103: MID9 và Blank tách hai dòng ngay dưới Tổng khách', () => {
+    const split = (guestMix: GuestMixTotals, guests = guestMixTotal(guestMix) + guestMix.unclassified) => {
+      const lines = text({ guestMix, splitGuestMix: true, shiftTotals: { tables: 3, guests, outTables: 0, cancelledTables: 0 } }).split('\n')
+      const from = lines.indexOf(`Tổng bàn/ Tổng khách: 3/${guests}`)
+      return { block: lines.slice(from + 1, lines.indexOf('Tổng bàn Walk-in: 0')), all: lines.join('\n') }
+    }
+
+    it('đúng mẫu, cộng lại bằng Tổng khách, không còn dòng gộp cũ', () => {
+      const { block, all } = split({ ...mix({ local: 5, russian: 2, european: 1, asian: 4 }), unclassified: 0 })
+      expect(block).toEqual(['Tổng khách Việt: 5', 'Tổng khách nước ngoài: 7 (Nga 2, Châu Âu 1, Châu Á 4)'])
+      expect(all).not.toContain('Khách Việt:')
+      expect(all).toContain('Tổng khách đã đến: 0\n\n')
+    })
+
+    it('ca trống vẫn đủ hai dòng', () => {
+      expect(split({ ...mix(), unclassified: 0 }).block)
+        .toEqual(['Tổng khách Việt: 0', 'Tổng khách nước ngoài: 0 (Nga 0, Châu Âu 0, Châu Á 0)'])
+    })
+
+    it('nước ngoài chưa rõ nằm trong ngoặc; khách cũ chưa phân loại in riêng, không gộp vào khách Việt', () => {
+      expect(split({ ...mix({ local: 1, asian: 1, foreignUnknown: 4 }), unclassified: 7 }, 13).block).toEqual([
+        'Tổng khách Việt: 1', 'Tổng khách nước ngoài: 5 (Nga 0, Châu Âu 0, Châu Á 1, Chưa rõ 4)', 'Khách chưa phân loại: 7',
+      ])
+      expect(split({ ...mix(), unclassified: 7 }).block).toContain('Khách chưa phân loại: 7')
+    })
+
+    it('Tổng khách có số Lễ tân tự điền mà lệch thì báo ra', () => {
+      expect(split({ ...mix({ local: 5 }), unclassified: 0 }, 9).block.at(-1))
+        .toBe('Lưu ý: hệ thống đếm 5 khách, Tổng khách ghi 9 vì có số Lễ tân tự điền')
+    })
+  })
+
+  it('21GAM: phần thống kê giữ nguyên từng ký tự', () => {
+    const block = (options: Partial<DailyBookingTextInput>) => {
+      const whole = text({ shiftTotals: { tables: 3, guests: 12, outTables: 1, cancelledTables: 2 }, ...options })
+      return whole.slice(whole.indexOf('_____'))
+    }
+    const expected = (mixLine: string) => `_____
+Bàn Out: 1
+
+Bàn Huỷ: 2
+
+Danh sách bàn đặt 21Gam T3, 22/12
+
+Khách vào trước 21:30: 0
+Khách vào sau 21:30: 0
+Tổng bàn/ Tổng khách: 3/12
+Tổng bàn Walk-in: 0
+Tổng bàn Đã đặt: 0
+Tổng bàn Đang sử dụng: 0
+Bàn khách từng đặt bàn O: 0
+Bàn khách chưa từng đặt bàn N: 0
+Tổng khách đã đến: 0${mixLine}
+
+⭐️Sếp đặt
+💎Khách cổ đông
+O Khách từng đặt bàn
+N Khách chưa từng đặt
+📌Chỉ định
+🎂Sinh nhật
+📝Khách sự kiện
+✅bàn đã tới
+`
+    expect(block({})).toBe(expected(''))
+    expect(block({ guestMix: { ...mix(), unclassified: 12 } })).toBe(expected(''))
+    expect(block({ guestMix: { ...mix({ local: 5, russian: 3 }), unclassified: 4 } }))
+      .toBe(expected('\nKhách Việt: 5 | Nước ngoài: 3 (Nga 3, Âu 0, Á 0) | Chưa phân loại: 4'))
+  })
+
   it('cả ca chưa phân loại lượt nào thì text không đổi một ký tự', () => {
     expect(text({ guestMix: { ...mix(), unclassified: 12 } })).toBe(text({}))
   })

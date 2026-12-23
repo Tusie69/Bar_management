@@ -55,6 +55,9 @@ async function truncateFixtureTables(): Promise<void> {
   // Migration 0044: notifications reference orders, visits and users. Clear the
   // inbox first so later fixture cleanup can delete every referenced parent.
   await databasePool.execute('DELETE FROM staff_notifications')
+  // Migration 0084: bảng lưu trữ của "Xóa hẳn" trỏ về venues và users.
+  await databasePool.execute('DELETE FROM purged_entry_rows')
+  await databasePool.execute('DELETE FROM purged_entries')
   // Module Phục vụ 3: đơn tham chiếu giá, biến thể, món và Phiên, nên phải xoá
   // trước toàn bộ danh mục món và trước visits — nếu không FK chặn fixture và
   // mọi file integration sau đó đỏ vì một lý do không liên quan tới nó.

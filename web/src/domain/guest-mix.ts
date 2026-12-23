@@ -56,13 +56,24 @@ export function guestMixText(mix: GuestMix | null | undefined): string {
     .join(", ")
 }
 
-/** Dòng tệp khách của phần Thống kê trong bản Zalo; ca chưa đếm ai theo tệp thì không có dòng này. */
-export function guestMixStatistic(totals: GuestMixTotals | undefined): string | null {
-  if (!guestMixEnabled || !totals || guestMixTotal(totals) === 0) return null
-  const groups = [`Nga ${totals.russian}`, `Âu ${totals.european}`, `Á ${totals.asian}`]
+/**
+ * Việc 103: hai dòng khách Việt / nước ngoài ngay dưới Tổng khách của bản Zalo, bản port của `guestMixLines` phía máy chủ. Phần
+ * không vào được hai dòng (chưa phân loại, hoặc Tổng khách có số Lễ tân tự điền) thì ghi ra. 21GAM không có dòng nào.
+ */
+export function guestMixStatistics(totals: GuestMixTotals | undefined, guests: number): string[] {
+  if (!guestMixEnabled || !totals) return []
+  const foreign = foreignGuests(totals)
+  const groups = [`Nga ${totals.russian}`, `Châu Âu ${totals.european}`, `Châu Á ${totals.asian}`]
   if (totals.foreignUnknown > 0) groups.push(`Chưa rõ ${totals.foreignUnknown}`)
-  const line = `Khách Việt: ${totals.local} | Nước ngoài: ${foreignGuests(totals)} (${groups.join(", ")})`
-  return totals.unclassified > 0 ? `${line} | Chưa phân loại: ${totals.unclassified}` : line
+  const counted = totals.local + foreign + totals.unclassified
+  return [
+    `Tổng khách Việt: ${totals.local}`,
+    `Tổng khách nước ngoài: ${foreign} (${groups.join(", ")})`,
+    ...(totals.unclassified > 0 ? [`Khách chưa phân loại: ${totals.unclassified}`] : []),
+    ...(counted === guests
+      ? []
+      : [`Lưu ý: hệ thống đếm ${counted} khách, Tổng khách ghi ${guests} vì có số Lễ tân tự điền`]),
+  ]
 }
 
 /** Câu lỗi của máy chủ (`INVALID_GUEST_MIX`), hoặc null khi tệp hợp lệ. */

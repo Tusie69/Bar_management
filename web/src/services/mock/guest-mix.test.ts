@@ -158,19 +158,21 @@ describe("đếm khách theo tệp (mock)", () => {
 
   it("text Zalo ghi tệp trên dòng bàn và dòng tổng của ca", async () => {
     const day = addDays(bd, 3)
-    expect(await api.exportDailyBookingText(day)).not.toContain("Khách Việt:")
+    expect(await api.exportDailyBookingText(day)).toContain("Tổng khách Việt: 0\n")
     await create({ guestMix: MIX, tableIds: [tableId], date: day })
     await create({ guestMix: emptyGuestMix(5), date: day })
     const text = await api.exportDailyBookingText(day)
     expect(text).toContain("Khách tệp 5p (2 Việt, 3 Nga) 23h00")
-    expect(text).toMatch(/Tổng khách đã đến: \d+\nKhách Việt: 7 \| Nước ngoài: 3 \(Nga 3, Âu 0, Á 0\)\n/)
+    expect(text).toMatch(
+      /Tổng bàn\/ Tổng khách: 2\/10\nTổng khách Việt: 7\nTổng khách nước ngoài: 3 \(Nga 3, Châu Âu 0, Châu Á 0\)\nTổng bàn Walk-in/,
+    )
     await create({ date: day })
-    expect(await api.exportDailyBookingText(day)).toContain("(Nga 3, Âu 0, Á 0) | Chưa phân loại: 5")
+    expect(await api.exportDailyBookingText(day)).toContain("Châu Á 0)\nKhách chưa phân loại: 5\n")
   })
 
   it("dòng tổng của ca tính cả walk-in, không tính lượt nhập sai", async () => {
     const totals = async () =>
-      /Khách Việt: (\d+) \| Nước ngoài: (\d+)/
+      /Tổng khách Việt: (\d+)\nTổng khách nước ngoài: (\d+)/
         .exec(await api.exportDailyBookingText(bd))
         ?.slice(1)
         .map(Number) ?? [0, 0]

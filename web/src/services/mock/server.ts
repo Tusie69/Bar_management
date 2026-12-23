@@ -2187,6 +2187,7 @@ export class MockGamApi implements GamApi, DemoControls {
   async listOperations(limit: number) {
     await this.latency("q")
     return this.db.ops
+      .filter((op) => op.action !== "ENTRY_PURGED")
       .slice(-limit)
       .reverse()
       .map((op) => operationView(this.db, op, this.session.id))

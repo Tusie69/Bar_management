@@ -5,7 +5,7 @@ import {
   foreignGuests,
   guestCountText,
   guestMixError,
-  guestMixStatistic,
+  guestMixStatistics,
   guestMixText,
   guestMixTotal,
   sameGuestMix,
@@ -40,14 +40,17 @@ describe("guest-mix", () => {
   })
 
   it("dòng thống kê Zalo giống máy chủ", () => {
-    expect(guestMixStatistic(undefined)).toBeNull()
-    expect(guestMixStatistic({ ...mix(), unclassified: 8 })).toBeNull()
-    expect(guestMixStatistic({ ...mix({ local: 10, russian: 3, european: 2 }), unclassified: 0 })).toBe(
-      "Khách Việt: 10 | Nước ngoài: 5 (Nga 3, Âu 2, Á 0)",
-    )
-    expect(guestMixStatistic({ ...mix({ local: 1, foreignUnknown: 2 }), unclassified: 4 })).toBe(
-      "Khách Việt: 1 | Nước ngoài: 2 (Nga 0, Âu 0, Á 0, Chưa rõ 2) | Chưa phân loại: 4",
-    )
+    expect(guestMixStatistics(undefined, 0)).toEqual([])
+    expect(guestMixStatistics({ ...mix({ local: 10, russian: 3, european: 2 }), unclassified: 0 }, 15)).toEqual([
+      "Tổng khách Việt: 10",
+      "Tổng khách nước ngoài: 5 (Nga 3, Châu Âu 2, Châu Á 0)",
+    ])
+    expect(guestMixStatistics({ ...mix({ local: 1, foreignUnknown: 2 }), unclassified: 4 }, 9)).toEqual([
+      "Tổng khách Việt: 1",
+      "Tổng khách nước ngoài: 2 (Nga 0, Châu Âu 0, Châu Á 0, Chưa rõ 2)",
+      "Khách chưa phân loại: 4",
+      "Lưu ý: hệ thống đếm 7 khách, Tổng khách ghi 9 vì có số Lễ tân tự điền",
+    ])
   })
 
   it("so sánh hai tệp, null khác với toàn khách Việt", () => {

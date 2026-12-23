@@ -9,8 +9,8 @@
  * Nhật ký này là append-only: không có endpoint nào sửa hay xoá một dòng, và
  * mọi nơi ghi đều dùng INSERT. Đó là lý do tồn tại của nó — một bản ghi sửa
  * được thì không truy trách nhiệm được.
- * Ngoại lệ duy nhất (yêu cầu 22/12/2026): xóa hẳn lượt nhập nhầm xóa luôn nhật ký của đúng lượt đó và thay bằng một
- * dòng `ENTRY_PURGED` (`entry-purge.repository.ts`).
+ * Ngoại lệ duy nhất (yêu cầu 22/12/2026): xóa hẳn lượt nhập nhầm chuyển nhật ký của đúng lượt đó sang bảng lưu trữ và thay
+ * bằng một dòng `ENTRY_PURGED` (`entry-purge.repository.ts`), dòng này không hiện trên màn hình: xem `HIDDEN_AUDIT_ACTIONS`.
  */
 
 /** Nhóm lọc, đúng hàng nút trong prototype màn 03. */
@@ -46,8 +46,6 @@ export interface AuditActionInfo {
  */
 export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   RESERVATION_CANCELLED: { type: 'booking_cancel', label: 'Hủy booking' },
-  // 22/12/2026: xóa hẳn lượt nhập nhầm, không phải hủy booking nên không vào nhóm lọc "Hủy booking".
-  ENTRY_PURGED: { type: null, label: 'Xóa hẳn lượt nhập nhầm' },
   // 22/12/2026: khu Social cho khách đứng. Đóng, xóa, chuyển bàn dùng chung mã với lượt khách thường.
   SOCIAL_GROUP_CREATED: { type: null, label: 'Thêm nhóm Social' },
   SOCIAL_GROUP_UPDATED: { type: null, label: 'Sửa nhóm Social' },
@@ -117,6 +115,12 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   DEV_DATA_SEEDED: { type: null, label: 'Tạo dữ liệu mẫu (Dev)' },
   DEV_DATA_RESET: { type: null, label: 'Xoá sạch dữ liệu (Dev)' },
 }
+
+/**
+ * Việc 106 (chốt 24/12/2026): lượt đã xóa hẳn không hiện ở bất kỳ màn nào, kể cả Nhật ký của Admin. Ai xóa và lúc nào nằm ở
+ * `purged_entries`, chỉ đọc được trong database.
+ */
+export const HIDDEN_AUDIT_ACTIONS: readonly string[] = ['ENTRY_PURGED']
 
 export interface AuditFilterDefinition {
   type: AuditFilterType
