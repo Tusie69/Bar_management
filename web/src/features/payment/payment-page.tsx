@@ -3,13 +3,16 @@ import { AlertTriangle, Check, ChevronLeft, Clock, Info, Link2, Lock, Send, X } 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router"
 import type { RoleCode } from "@/domain/enums"
+import { fmtDayMonth } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { ApiError, isApiError, newIdempotencyKey } from "@/services"
 import {
   formatVnd,
+  isCollectionLocked,
   isPaymentAvailable,
   paymentApi,
   type CancelRequest,
+  type ClosedUnpaidList,
   type PayBill,
   type PayBillSummary,
   type PaymentApi,
@@ -21,9 +24,16 @@ import {
 import { useCan, useSession } from "@/state/session"
 import { usePaymentShell } from "@/features/cashier/payment-shell-context"
 import { BillRoundsCard, DetailActionPane, ProvisionalPreviewView } from "./bill-pane"
-import { CashActionPane, MethodActionPane, QrActionPane, SuccessView, type PaymentErrorState } from "./pay-actions"
+import {
+  CashActionPane,
+  MethodActionPane,
+  QrActionPane,
+  SuccessView,
+  lateCollectionText,
+  type PaymentErrorState,
+} from "./pay-actions"
 import { PaymentFloorMap } from "./payment-floor-map"
-import { submitPaymentConfirm, type IdempotencySlot } from "./payment-submit"
+import { isOutcomeUnknown, submitPaymentConfirm, type IdempotencySlot } from "./payment-submit"
 
 export type PaymentStep = "list" | "detail" | "preview" | "method" | "cash" | "qr" | "success"
 
@@ -72,6 +82,7 @@ export function isSessionConfirmedClosed(sessionBills: SessionBills | undefined)
 }
 
 export function buildSuccessFeedbackText(rc: Receipt, sessionBills: SessionBills | undefined): string {
+  if (rc.lateCollection) return lateCollectionText(rc, !isSessionConfirmedClosed(sessionBills))
   if (isSessionConfirmedClosed(sessionBills)) {
     return `Đã ghi nhận thanh toán. ${rc.social ? `${rc.code} đã trả xong.` : `${rc.tables.join(", ")} về Trống.`}`
   }
@@ -105,10 +116,14 @@ export function previewToPayBill(
   preview: PreviewBill,
   status: PayBill["status"],
   meta?: Partial<Pick<PayBill, "openedAt" | "waiterName" | "guests" | "requestedAt">>,
+  lateCollection?: true,
 ): PayBill {
   const roundCount = new Set(preview.lines.filter((l) => l.state !== "CANCELLED").map((l) => l.orderRound)).size
   return {
     billCode: "",
+    venueName: preview.venueName,
+    vatLabel: preview.vatLabel,
+    ...(lateCollection ? { lateCollection } : {}),
     visitId: preview.visitId,
     sessionCode: preview.sessionCode,
     code: preview.code,
@@ -129,6 +144,65 @@ export function previewToPayBill(
     ...(meta?.requestedAt ? { requestedAt: meta.requestedAt } : {}),
     roundCount,
   }
+}
+
+/** Món trên bill vừa bị huỷ: số tiền cũ sai, phải xuất lại bill rồi mới thu. */
+export function RecalculateBanner({
+  billCode,
+  busy,
+  onRecalculate,
+}: {
+  billCode: string
+  busy: boolean
+  onRecalculate: () => void
+}) {
+  return (
+    <div role="alert" className="pay-bn pay-bn-warn mb-4">
+      <AlertTriangle className="pay-i" aria-hidden />
+      <span>
+        <b>{`Món trên bill ${billCode} vừa thay đổi`}</b>
+        Có món đã huỷ sau khi xuất hóa đơn nên số tiền này không còn đúng. Tính lại rồi hãy thu.
+        <span className="pay-bn-act">
+          <button type="button" disabled={busy} onClick={onRecalculate} className="pay-btn pay-btn-p">
+            {busy ? "Đang tính lại…" : "Tính lại bill"}
+          </button>
+        </span>
+      </span>
+    </div>
+  )
+}
+
+/** Khoản chưa thu của lượt đã đóng (cắt ca hoặc trả bàn). Bàn đã nhả nên không có trên sơ đồ. */
+export function ClosedUnpaidSection({ list, onOpen }: { list: ClosedUnpaidList; onOpen: (visitId: string) => void }) {
+  if (list.totalCount === 0) return null
+  return (
+    <>
+      <h2 className="pay-grp-title hot">
+        Đã đóng, chưa thu <span className="pay-grp-n">{list.totalCount}</span>
+      </h2>
+      <section aria-label="Đã đóng, chưa thu" className="pay-sess-list">
+        {list.items.map((s) => (
+          <button key={s.visitId} type="button" onClick={() => onOpen(s.visitId)} className="pay-sess">
+            <span className="pay-sess-main">
+              <span className="pay-sess-code">
+                <b>{s.code}</b>
+              </span>
+              <span className="pay-sess-meta">
+                {`${s.sessionCode} · ca ${fmtDayMonth(s.businessDate)} · mở ${s.openedAt} · đóng ${s.closedAt}`}
+              </span>
+            </span>
+            <span className="pay-sess-amt">
+              <small>Còn nợ</small>
+              <b>{formatVnd(s.dueVnd)}</b>
+            </span>
+          </button>
+        ))}
+      </section>
+      {list.totalCount > list.items.length ? (
+        <p className="pay-grp-empty">{`Đang hiện ${list.items.length} khoản mới nhất.`}</p>
+      ) : null}
+    </>
+  )
 }
 
 export function partitionOpenSessions<T extends Pick<PayBillSummary, "status" | "unpaidBillCount">>(
@@ -210,8 +284,7 @@ export function PaymentFlowWorkspace({
     kind: "success" | "info" | "error"
     text: string
   } | null>(null)
-  const prebillNotice =
-    (location.state as { prebillNotice?: string } | null)?.prebillNotice ?? null
+  const prebillNotice = (location.state as { prebillNotice?: string } | null)?.prebillNotice ?? null
 
   const requestedBillCode = searchParams.get("bill")
   const previewKind = searchParams.get("kind") === "invoice" ? "invoice" : "provisional"
@@ -220,6 +293,8 @@ export function PaymentFlowWorkspace({
   // or fast taps within the same frame must be blocked synchronously here.
   const inFlightRef = useRef(false)
   const idempotencyKeyRef = useRef<IdempotencySlot | null>(null)
+  /** Khoá của lần xuất hoặc tính lại bill gần nhất; giữ lại khi chưa rõ máy chủ đã ghi chưa. */
+  const billKeyRef = useRef<IdempotencySlot | null>(null)
   const pendingMapScrollRef = useRef<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const setShellPendingPayment = payShell?.setPendingPayment
@@ -253,6 +328,12 @@ export function PaymentFlowWorkspace({
     enabled: isPaymentAvailable && canViewAny && step === "list",
   })
 
+  const closedUnpaidQuery = useQuery({
+    queryKey: ["payment-closed-unpaid"],
+    queryFn: () => activeApi.listClosedUnpaid!(),
+    enabled: isPaymentAvailable && canCollect && Boolean(activeApi.listClosedUnpaid) && step === "list",
+  })
+
   const sessionBillsQuery = useQuery({
     queryKey: ["payment-session-bills", visitIdParam],
     queryFn: () => fetchSessionBills(activeApi, visitIdParam!),
@@ -261,8 +342,7 @@ export function PaymentFlowWorkspace({
 
   const sessionBills = sessionBillsQuery.data
   const isProvisionalPreviewStep = step === "preview" && previewKind !== "invoice"
-  const needsPreviewFetch =
-    isProvisionalPreviewStep || Boolean(sessionBills && sessionBills.bills.length === 0)
+  const needsPreviewFetch = isProvisionalPreviewStep || Boolean(sessionBills && sessionBills.bills.length === 0)
 
   const previewQuery = useQuery({
     queryKey: ["payment-preview", visitIdParam],
@@ -273,6 +353,8 @@ export function PaymentFlowWorkspace({
         if (isUnimplemented501(err)) {
           const b = await activeApi.getBill(visitIdParam!)
           return {
+            venueName: b.venueName,
+            vatLabel: b.vatLabel,
             visitId: b.visitId,
             sessionCode: b.sessionCode,
             code: b.code,
@@ -347,9 +429,7 @@ export function PaymentFlowWorkspace({
           if (!mapEl) return
           const r = mapEl.getBoundingClientRect()
           const scrollParent = mapEl.closest(".pay-root") as HTMLElement | null
-          const viewRect = scrollParent
-            ? scrollParent.getBoundingClientRect()
-            : { top: 0, bottom: window.innerHeight }
+          const viewRect = scrollParent ? scrollParent.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
           const headerH = scrollParent?.querySelector(".pay-hdr")?.getBoundingClientRect().height ?? 0
           const visibleTop = Math.max(0, viewRect.top) + headerH
           const visibleBottom = Math.min(window.innerHeight, viewRect.bottom)
@@ -381,8 +461,13 @@ export function PaymentFlowWorkspace({
   const previewBillModel: PayBill | undefined = useMemo(() => {
     if (!previewQuery.data) return undefined
     if (visitIdParam && previewQuery.data.visitId !== visitIdParam) return undefined
-    return previewToPayBill(previewQuery.data, sessionBills?.status ?? "SERVING", sessionMeta)
-  }, [previewQuery.data, sessionBills?.status, sessionMeta, visitIdParam])
+    return previewToPayBill(
+      previewQuery.data,
+      sessionBills?.status ?? "SERVING",
+      sessionMeta,
+      sessionBills?.lateCollection,
+    )
+  }, [previewQuery.data, sessionBills?.status, sessionBills?.lateCollection, sessionMeta, visitIdParam])
 
   const selectedBill: PayBill | undefined = useMemo(() => {
     if (!sessionBills) return undefined
@@ -413,15 +498,13 @@ export function PaymentFlowWorkspace({
         throw err
       }
     },
-    enabled:
-      isPaymentAvailable &&
-      step === "detail" &&
-      (isCashier ? Boolean(selectedBill?.billCode) : canAuditRead),
+    enabled: isPaymentAvailable && step === "detail" && (isCashier ? Boolean(selectedBill?.billCode) : canAuditRead),
   })
 
   const invalidatePaymentQueries = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["payment-open"] }),
+      queryClient.invalidateQueries({ queryKey: ["payment-closed-unpaid"] }),
       queryClient.invalidateQueries({ queryKey: ["payment-notifications"] }),
       ...(visitIdParam
         ? [
@@ -439,7 +522,12 @@ export function PaymentFlowWorkspace({
     (
       nextVisitId: string,
       nextStep: PaymentStep,
-      options?: { prebillNotice?: string; replace?: boolean; billCode?: string | null; kind?: "invoice" | "provisional" },
+      options?: {
+        prebillNotice?: string
+        replace?: boolean
+        billCode?: string | null
+        kind?: "invoice" | "provisional"
+      },
     ) => {
       idempotencyKeyRef.current = null
       const navOpts =
@@ -491,14 +579,26 @@ export function PaymentFlowWorkspace({
     goToStep(visitIdParam, "preview")
   }
 
+  const billKey = (signature: string): string => {
+    if (billKeyRef.current?.signature !== signature) billKeyRef.current = { key: newIdempotencyKey(), signature }
+    return billKeyRef.current.key
+  }
+
   const handleIssueInvoice = async (): Promise<PayBill | null> => {
     if (!sessionBills || inFlightRef.current || !canCollect) return null
+    // Chỉ gửi tổng khi người bấm đã thật sự thấy nó trên màn hình này.
+    const expectedTotalVnd = needsPreviewFetch ? previewBillModel?.dueVnd : undefined
     inFlightRef.current = true
     setBusy(true)
     try {
       let issued: PayBill
       try {
-        issued = await activeApi.issueInvoice(sessionBills.visitId, sessionBills.version, newIdempotencyKey())
+        issued = await activeApi.issueInvoice(
+          sessionBills.visitId,
+          sessionBills.version,
+          billKey(`issue:${sessionBills.visitId}:${sessionBills.version}:${expectedTotalVnd ?? ""}`),
+          expectedTotalVnd,
+        )
       } catch (err) {
         if (isUnimplemented501(err)) {
           issued = await activeApi.createPrebill(sessionBills.visitId, sessionBills.version)
@@ -506,13 +606,53 @@ export function PaymentFlowWorkspace({
           throw err
         }
       }
+      billKeyRef.current = null
       await invalidatePaymentQueries()
       handleSelectBill(issued.billCode)
       showFeedback("success", `Đã xuất hóa đơn ${issued.billCode}. Phiên chuyển sang Chờ thanh toán.`)
       return issued
     } catch (err) {
       showFeedback("error", err instanceof Error ? err.message : "Không xuất được hóa đơn.")
+      if (!isOutcomeUnknown(err)) {
+        // Món vừa đổi hoặc máy khác vừa xuất: tải lại để người bấm thấy số mới.
+        billKeyRef.current = null
+        await invalidatePaymentQueries()
+      }
       return null
+    } finally {
+      inFlightRef.current = false
+      setBusy(false)
+    }
+  }
+
+  const handleRecalculate = async () => {
+    const billId = selectedBill?.billId
+    if (!sessionBills || !selectedBill || billId === undefined || !activeApi.recalculateBill) return
+    if (inFlightRef.current || !canCollect) return
+    inFlightRef.current = true
+    setBusy(true)
+    try {
+      const next = await activeApi.recalculateBill(billId, billKey(`recalculate:${billId}`))
+      billKeyRef.current = null
+      await invalidatePaymentQueries()
+      if (!next && sessionBills.lateCollection) {
+        navigate(homePath)
+        return
+      }
+      showFeedback(
+        "success",
+        next
+          ? `Đã thay bill ${selectedBill.billCode} bằng ${next.billCode}: ${formatVnd(next.dueVnd)}.`
+          : `Mọi món trên bill ${selectedBill.billCode} đã huỷ, không còn gì để thu.`,
+        `${sessionBills.visitId}:detail`,
+      )
+      goToStep(sessionBills.visitId, "detail", { billCode: next?.billCode ?? null, replace: true })
+    } catch (err) {
+      showFeedback("error", err instanceof Error ? err.message : "Không tính lại được bill.")
+      if (!isOutcomeUnknown(err)) {
+        billKeyRef.current = null
+        await invalidatePaymentQueries()
+      }
     } finally {
       inFlightRef.current = false
       setBusy(false)
@@ -521,7 +661,7 @@ export function PaymentFlowWorkspace({
 
   const handleCollect = async () => {
     if (!sessionBills || !selectedBill || !canCollect || inFlightRef.current) return
-    if (selectedBill.status === "CLOSED_UNPAID" || isBillPaid(selectedBill)) return
+    if (isCollectionLocked(selectedBill) || selectedBill.needsRecalculation) return
     if (selectedBill.billCode) {
       goToStep(sessionBills.visitId, "method", { billCode: selectedBill.billCode })
       return
@@ -598,8 +738,8 @@ export function PaymentFlowWorkspace({
   const requiresIssuedBillStep = step === "method" || step === "cash" || step === "qr"
   const needsPrebillRedirect = Boolean(
     sessionBills &&
-      requiresIssuedBillStep &&
-      (!selectedBill || !selectedBill.billCode || (sessionBills.status === "SERVING" && sessionBills.bills.length === 0)),
+    requiresIssuedBillStep &&
+    (!selectedBill || !selectedBill.billCode || (sessionBills.status === "SERVING" && sessionBills.bills.length === 0)),
   )
 
   useEffect(() => {
@@ -776,6 +916,24 @@ export function PaymentFlowWorkspace({
                   ) : null}
                 </>
               )}
+              {closedUnpaidQuery.isError ? (
+                <div role="alert" className="pay-bn pay-bn-err">
+                  <span>
+                    <b>Không tải được khoản chưa thu của phiên đã đóng</b>
+                    <span className="pay-bn-act">
+                      <button
+                        type="button"
+                        onClick={() => void closedUnpaidQuery.refetch()}
+                        className="pay-btn pay-btn-s"
+                      >
+                        Thử lại
+                      </button>
+                    </span>
+                  </span>
+                </div>
+              ) : closedUnpaidQuery.data ? (
+                <ClosedUnpaidSection list={closedUnpaidQuery.data} onOpen={(id) => goToStep(id, "detail")} />
+              ) : null}
             </div>
 
             <PaymentFloorMap
@@ -885,9 +1043,7 @@ export function PaymentFlowWorkspace({
               <AlertTriangle className="pay-i" aria-hidden />
               <span className="pay-rb-t">
                 <b>PHƯƠNG ÁN A · QUYỀN PHỤC VỤ</b>
-                <span>
-                  Phục vụ xem tạm tính và xuất hóa đơn. Thu ngân là người thu tiền.
-                </span>
+                <span>Phục vụ xem tạm tính và xuất hóa đơn. Thu ngân là người thu tiền.</span>
               </span>
             </div>
           ) : null}
@@ -994,7 +1150,9 @@ export function PaymentFlowWorkspace({
                   onChangeViewMode={setPreviewViewMode}
                   onCollect={() => void handleCollect()}
                   onRequestPayment={() => void handleRequestPayment()}
-                  onSimulatedPrint={(n) => showFeedback("info", `Mô phỏng: chưa nối máy in thật. Ghi nhận lần in #${n}.`)}
+                  onSimulatedPrint={(n) =>
+                    showFeedback("info", `Mô phỏng: chưa nối máy in thật. Ghi nhận lần in #${n}.`)
+                  }
                 />
               ) : (
                 <div role="alert" className="pay-bn pay-bn-err">
@@ -1027,84 +1185,91 @@ export function PaymentFlowWorkspace({
               />
             ) : null
           ) : selectedBill ? (
-            <div
-              className={cn(
-                "pay-split",
-                step === "detail" && "detail",
-                step !== "detail" && "pay-first",
-                step !== "detail" && !billExpanded && "pay-collapsed",
-              )}
-            >
-              <BillRoundsCard
-                bill={selectedBill}
-                collapsible={step !== "detail"}
-                expanded={billExpanded}
-                onToggleExpanded={() => setBillExpanded((v) => !v)}
-              />
-
-              {step === "detail" ? (
-                <DetailActionPane
-                  key={selectedBill.billCode || selectedBill.visitId}
-                  bill={selectedBill}
-                  bills={sessionBills?.bills}
-                  selectedBillCode={selectedBill.billCode}
-                  onSelectBill={handleSelectBill}
-                  unbilledLineCount={sessionBills?.unbilledLineCount}
-                  cancelRequests={cancelRequestsQuery.data}
-                  canCollect={canCollect}
-                  canRequestCancel={isCashier && canCollect}
-                  isWaiter={isWaiter}
+            <>
+              {canCollect && selectedBill.needsRecalculation ? (
+                <RecalculateBanner
+                  billCode={selectedBill.billCode}
                   busy={busy}
-                  onPreview={handlePreview}
-                  onViewInvoice={
-                    selectedBill.billCode
-                      ? () =>
-                          goToStep(selectedBill.visitId, "preview", {
-                            billCode: selectedBill.billCode,
-                            kind: "invoice",
-                          })
-                      : undefined
-                  }
-                  onIssueInvoice={() => void handleIssueInvoice()}
-                  onCollect={() => void handleCollect()}
-                  onRequestPayment={() => void handleRequestPayment()}
-                  onRequestCancel={handleRequestCancel}
-                />
-              ) : step === "method" ? (
-                <MethodActionPane
-                  bill={selectedBill}
-                  lastMethod={lastMethod}
-                  isOffline={isOffline}
-                  onSelectMethod={(m) => {
-                    setLastMethod(m)
-                    goToStep(selectedBill.visitId, m === "CASH" ? "cash" : "qr", { billCode: selectedBill.billCode })
-                  }}
-                  onToList={() => navigate(homePath)}
-                />
-              ) : step === "cash" ? (
-                <CashActionPane
-                  bill={selectedBill}
-                  busy={busy}
-                  error={payError}
-                  onClearError={() => setPayError(null)}
-                  onConfirm={(givenVnd) => void handleConfirm("CASH", givenVnd)}
-                  onToList={() => navigate(homePath)}
-                />
-              ) : step === "qr" ? (
-                <QrActionPane
-                  bill={selectedBill}
-                  busy={busy}
-                  error={payError}
-                  isOffline={isOffline}
-                  onCheckTransfer={() => activeApi.checkTransfer(selectedBill.visitId)}
-                  onConfirmManual={() => void handleConfirm("TRANSFER")}
-                  onSwitchToCash={() =>
-                    goToStep(selectedBill.visitId, "cash", { billCode: selectedBill.billCode })
-                  }
-                  onToList={() => navigate(homePath)}
+                  onRecalculate={() => void handleRecalculate()}
                 />
               ) : null}
-            </div>
+              <div
+                className={cn(
+                  "pay-split",
+                  step === "detail" && "detail",
+                  step !== "detail" && "pay-first",
+                  step !== "detail" && !billExpanded && "pay-collapsed",
+                )}
+              >
+                <BillRoundsCard
+                  bill={selectedBill}
+                  collapsible={step !== "detail"}
+                  expanded={billExpanded}
+                  onToggleExpanded={() => setBillExpanded((v) => !v)}
+                />
+
+                {step === "detail" ? (
+                  <DetailActionPane
+                    key={selectedBill.billCode || selectedBill.visitId}
+                    bill={selectedBill}
+                    bills={sessionBills?.bills}
+                    selectedBillCode={selectedBill.billCode}
+                    onSelectBill={handleSelectBill}
+                    unbilledLineCount={sessionBills?.unbilledLineCount}
+                    cancelRequests={cancelRequestsQuery.data}
+                    canCollect={canCollect}
+                    canRequestCancel={isCashier && canCollect}
+                    isWaiter={isWaiter}
+                    busy={busy}
+                    onPreview={handlePreview}
+                    onViewInvoice={
+                      selectedBill.billCode
+                        ? () =>
+                            goToStep(selectedBill.visitId, "preview", {
+                              billCode: selectedBill.billCode,
+                              kind: "invoice",
+                            })
+                        : undefined
+                    }
+                    onIssueInvoice={() => void handleIssueInvoice()}
+                    onCollect={() => void handleCollect()}
+                    onRequestPayment={() => void handleRequestPayment()}
+                    onRequestCancel={handleRequestCancel}
+                  />
+                ) : selectedBill.needsRecalculation ? null : step === "method" ? (
+                  <MethodActionPane
+                    bill={selectedBill}
+                    lastMethod={lastMethod}
+                    isOffline={isOffline}
+                    onSelectMethod={(m) => {
+                      setLastMethod(m)
+                      goToStep(selectedBill.visitId, m === "CASH" ? "cash" : "qr", { billCode: selectedBill.billCode })
+                    }}
+                    onToList={() => navigate(homePath)}
+                  />
+                ) : step === "cash" ? (
+                  <CashActionPane
+                    bill={selectedBill}
+                    busy={busy}
+                    error={payError}
+                    onClearError={() => setPayError(null)}
+                    onConfirm={(givenVnd) => void handleConfirm("CASH", givenVnd)}
+                    onToList={() => navigate(homePath)}
+                  />
+                ) : step === "qr" ? (
+                  <QrActionPane
+                    bill={selectedBill}
+                    busy={busy}
+                    error={payError}
+                    isOffline={isOffline}
+                    onCheckTransfer={() => activeApi.checkTransfer(selectedBill.visitId)}
+                    onConfirmManual={() => void handleConfirm("TRANSFER")}
+                    onSwitchToCash={() => goToStep(selectedBill.visitId, "cash", { billCode: selectedBill.billCode })}
+                    onToList={() => navigate(homePath)}
+                  />
+                ) : null}
+              </div>
+            </>
           ) : null}
         </>
       ) : null}
@@ -1122,5 +1287,7 @@ export function PaymentFlowWorkspace({
 
 export default function PaymentPage() {
   const { visitId, step } = useParams<{ visitId?: string; step?: string }>()
-  return <PaymentFlowWorkspace visitIdParam={visitId} stepParam={step} homePath="/payment" backHomeLabel="Phiên đang mở" />
+  return (
+    <PaymentFlowWorkspace visitIdParam={visitId} stepParam={step} homePath="/payment" backHomeLabel="Phiên đang mở" />
+  )
 }

@@ -8,9 +8,6 @@ import type { PayBill, PayBillSummary, PaymentApi, PreviewBill, SessionBills } f
  */
 export const PREVIEW_HAS_QR = false
 
-/** VM-11: receiving bank label without account number in Sprint 5. */
-export const BANK_RECEIVING_NAME = "Techcombank"
-
 export const PROVISIONAL_LABEL = "Tạm tính – chưa phải hóa đơn"
 
 export type WaiterBillView = "detail" | "preview" | "invoice"
@@ -52,9 +49,7 @@ export function selectInvoiceBill(sessionBills: SessionBills | undefined, billCo
   return latestUnpaid ?? sessionBills.bills[sessionBills.bills.length - 1] ?? null
 }
 
-export type BarTableInput =
-  | string
-  | { code: string; zoneCode?: string | null; zone?: string | null }
+export type BarTableInput = string | { code: string; zoneCode?: string | null; zone?: string | null }
 
 export type BarTableCatalogItem = {
   code: string
@@ -141,7 +136,8 @@ export function previewToBillDisplay(preview: PreviewBill, status: SessionBills[
     preRoundVnd: preview.preRoundVnd,
     roundingVnd: preview.roundingVnd,
     dueVnd: preview.dueVnd,
-    vatLabel: "VAT 10%",
+    vatLabel: preview.vatLabel,
+    venueName: preview.venueName,
     version: preview.version,
     openedAt: "—",
     waiterName: "—",
@@ -169,8 +165,7 @@ export async function submitIssueInvoice(params: {
   setBusy(true)
 
   const signature = `${visitId}:${version}`
-  const key =
-    idempotencyKeyRef.current?.signature === signature ? idempotencyKeyRef.current.key : newIdempotencyKey()
+  const key = idempotencyKeyRef.current?.signature === signature ? idempotencyKeyRef.current.key : newIdempotencyKey()
   idempotencyKeyRef.current = { key, signature }
 
   try {

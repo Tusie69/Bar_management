@@ -37,6 +37,7 @@ import { submitPaymentConfirm, type IdempotencySlot } from "./payment-submit"
 function makeBill(overrides: Partial<PayBill> = {}): PayBill {
   return {
     billCode: "B0412",
+    venueName: "21GAM",
     visitId: "1283",
     sessionCode: "S-1283",
     code: "A3",
@@ -476,7 +477,7 @@ describe("W3 VM-09 / VM-10 / VM-11 / VM-12 / TN-09-K4: Method, QR, Offline & NA4
     expect(qrOfflineHtml).toContain("Chuyển sang Tiền mặt")
   })
 
-  it("shows Techcombank without account number, locks Kiểm tra giao dịch as Đang phát triển, and includes inline copy slot", () => {
+  it("shows no bank name or account number, locks Kiểm tra giao dịch as Đang phát triển, and includes inline copy slot", () => {
     expect(ENABLE_BANK_TRANSFER_CHECK).toBe(false)
     const html = renderToStaticMarkup(
       createElement(QrActionPane, {
@@ -488,7 +489,7 @@ describe("W3 VM-09 / VM-10 / VM-11 / VM-12 / TN-09-K4: Method, QR, Offline & NA4
         onToList: () => undefined,
       }),
     )
-    expect(html).toContain("Techcombank")
+    expect(html).not.toContain("Techcombank")
     expect(html).not.toContain("Số tài khoản")
     expect(html).not.toContain("[Chờ quán cung cấp]")
     expect(html).toContain('data-testid="pay-qr-copy-status"')

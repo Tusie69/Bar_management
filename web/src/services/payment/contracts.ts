@@ -62,6 +62,18 @@ export interface PayBillSummary {
   version: number
 }
 
+/** Lượt khách đã đóng (cắt ca hoặc trả bàn) mà còn tiền chưa thu. */
+export interface ClosedUnpaidSummary extends PayBillSummary {
+  businessDate: string
+  closedAt: string
+}
+
+export interface ClosedUnpaidList {
+  /** Lớn hơn `items.length` khi máy chủ cắt bớt danh sách. */
+  totalCount: number
+  items: ClosedUnpaidSummary[]
+}
+
 export interface PaidBillSummary {
   billCode: string
   visitId: string
@@ -93,6 +105,14 @@ export interface PayBillQr {
 }
 
 export interface PayBill {
+  /** Số bill trên máy chủ; vắng ở bản mô phỏng và ở tờ chưa xuất. */
+  billId?: number
+  /** Tên quán in trên màn hình, mẫu in và biên nhận. */
+  venueName?: string
+  /** Lượt đã đóng nhưng máy chủ vẫn cho thu bù khoản còn nợ. */
+  lateCollection?: true
+  /** Món trên bill vừa bị huỷ: phải tính lại mới thu được. */
+  needsRecalculation?: boolean
   billCode: string
   visitId: string
   sessionCode: string
@@ -130,6 +150,8 @@ export interface PayBill {
 }
 
 export interface PreviewBill {
+  /** Tên quán in trên màn hình, mẫu in và biên nhận. */
+  venueName?: string
   visitId: string
   sessionCode: string
   code: string
@@ -143,10 +165,13 @@ export interface PreviewBill {
   preRoundVnd: number
   roundingVnd: number
   dueVnd: number
+  vatLabel?: string
   version: number
 }
 
 export interface SessionBills {
+  /** Lượt đã đóng nhưng máy chủ vẫn cho thu bù khoản còn nợ. */
+  lateCollection?: true
   visitId: string
   sessionCode: string
   code: string
@@ -212,6 +237,10 @@ export interface PaymentAuditEntry {
 }
 
 export interface Receipt {
+  /** Tên quán in trên màn hình, mẫu in và biên nhận. */
+  venueName?: string
+  /** Lượt đã đóng nhưng máy chủ vẫn cho thu bù khoản còn nợ. */
+  lateCollection?: true
   billCode: string
   visitId: string
   sessionCode: string
@@ -269,7 +298,12 @@ export interface PaymentApi {
   listNotifications(): Promise<PaymentNotification[]>
   checkTransfer(visitId: string): Promise<{ found: boolean }>
   previewBill(visitId: string): Promise<PreviewBill>
-  issueInvoice(visitId: string, version: number, idempotencyKey: string): Promise<PayBill>
+  /** `expectedTotalVnd` là tổng người bấm vừa thấy; khác tổng thật thì máy chủ từ chối. */
+  issueInvoice(visitId: string, version: number, idempotencyKey: string, expectedTotalVnd?: number): Promise<PayBill>
+  /** Thay bill chưa thu có món vừa huỷ bằng bill mới; `null` khi không còn món nào. Vắng ở bản mô phỏng. */
+  recalculateBill?(billId: number, idempotencyKey: string): Promise<PayBill | null>
+  /** Khoản chưa thu của lượt đã đóng, mọi ngày. Vắng ở bản mô phỏng. */
+  listClosedUnpaid?(): Promise<ClosedUnpaidList>
   getSessionBills(visitId: string): Promise<SessionBills>
   requestCancel(billCode: string, reason: string): Promise<CancelRequest>
   listMyCancelRequests(billCode?: string): Promise<CancelRequest[]>

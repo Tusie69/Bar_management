@@ -46,7 +46,7 @@ describe("mockPaymentApi", () => {
     expect(list.map((x) => x.code)).toEqual(["G02", "G04", "A3", "G05", "A2", "G06", "BAR01"])
     expect(list[0].clusterCode).toBe("G02")
     expect(list[0].tables).toEqual(["B11", "B12"])
-    expect(list[0].dueVnd).toBe(3_044_000)
+    expect(list[0].dueVnd).toBe(2_989_000)
 
     // Verify A3 uses the exact same numeric visitId as floorState / Waiter
     const catalog = await api.getCatalog()
@@ -147,7 +147,7 @@ describe("mockPaymentApi", () => {
     const rc1 = await paymentApi.confirmCash(g04Id, 400_000, bill.version, "cash-key-1")
     expect(rc1.method).toBe("CASH")
     expect(rc1.givenVnd).toBe(400_000)
-    expect(rc1.changeVnd).toBe(400_000 - 351_000)
+    expect(rc1.changeVnd).toBe(400_000 - 345_000)
 
     // Exact same parameters replay same receipt
     const replay = await paymentApi.confirmCash(g04Id, 400_000, bill.version, "cash-key-1")
@@ -466,19 +466,19 @@ describe("mockPaymentApi", () => {
     const round2Preview = await paymentApi.previewBill(a3Id)
     expect(round2Preview.lines).toHaveLength(1)
     expect(round2Preview.lines[0].name).toBe("Gin Tonic")
-    expect(round2Preview.dueVnd).toBe(330_000) // 300k + 10% VAT
+    expect(round2Preview.dueVnd).toBe(324_000) // 300k + 8% VAT
 
     // Issue Bill 2 for the new round
     const bill2 = await paymentApi.issueInvoice(a3Id, round2Preview.version, "v12-inv-2")
     expect(bill2.billCode).toBe(`${bill1.billCode}-2`)
-    expect(bill2.dueVnd).toBe(330_000)
+    expect(bill2.dueVnd).toBe(324_000)
 
     const sessionTwoBills = await paymentApi.getSessionBills(a3Id)
     expect(sessionTwoBills.status).toBe("AWAITING_PAYMENT")
     expect(sessionTwoBills.unbilledLineCount).toBe(0)
     expect(sessionTwoBills.bills).toHaveLength(2)
     expect(sessionTwoBills.bills[0].dueVnd).toBe(bill1.dueVnd)
-    expect(sessionTwoBills.bills[1].dueVnd).toBe(330_000)
+    expect(sessionTwoBills.bills[1].dueVnd).toBe(324_000)
 
     const openSummaryTwo = (await paymentApi.listOpen()).find((s) => s.visitId === a3Id)!
     expect(openSummaryTwo.unpaidBillCount).toBe(2)
@@ -509,7 +509,7 @@ describe("mockPaymentApi", () => {
 
     // Issue & pay Bill 3 -> now all bills PAID AND 0 unbilled lines -> visit closes & floor returns to free
     const bill3Preview = await paymentApi.previewBill(a3Id)
-    expect(bill3Preview.dueVnd).toBe(198_000)
+    expect(bill3Preview.dueVnd).toBe(195_000)
     const bill3 = await paymentApi.issueInvoice(a3Id, bill3Preview.version, "v12-inv-3")
     expect(bill3.billCode).toBe(`${bill1.billCode}-3`)
     const rc3 = await paymentApi.confirmCash(a3Id, bill3.dueVnd, bill3.version, "v12-pay-3", bill3.billCode)
@@ -840,7 +840,7 @@ describe("mockPaymentApi", () => {
 
     // Pure bar cluster preview & invoice succeed
     const pairPreview = await paymentApi.previewBill(String(barPair.visitId))
-    expect(pairPreview.dueVnd).toBe(176_000)
+    expect(pairPreview.dueVnd).toBe(173_000)
     const pairIssued = await paymentApi.issueInvoice(String(barPair.visitId), pairPreview.version, "na45h06-bar-pair")
     expect(pairIssued.issuedByRole).toBe("BAR")
 
@@ -912,9 +912,9 @@ describe("mockPaymentApi", () => {
     expect(barOpen2.some((s) => s.visitId === String(mixed2.visitId))).toBe(false)
 
     const bar99Preview = await paymentApi.previewBill(String(bar99Visit.visitId))
-    expect(bar99Preview.dueVnd).toBe(121_000)
+    expect(bar99Preview.dueVnd).toBe(119_000)
     const quay99Preview = await paymentApi.previewBill(String(quay99Visit.visitId))
-    expect(quay99Preview.dueVnd).toBe(132_000)
+    expect(quay99Preview.dueVnd).toBe(130_000)
     const quay99Bill = await paymentApi.issueInvoice(
       String(quay99Visit.visitId),
       quay99Preview.version,

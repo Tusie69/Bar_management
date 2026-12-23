@@ -401,8 +401,8 @@ try {
         const confirmCashBtn = page.getByRole("button", { name: /Xác nhận đã nhận/ })
         await expect(confirmCashBtn).toBeDisabled()
 
-        // Exact chip (231.000) has no "vừa đủ" sub-label
-        const exactChip = page.getByRole("button", { name: "231.000", exact: true })
+        // Exact chip (227.000) has no "vừa đủ" sub-label
+        const exactChip = page.getByRole("button", { name: "227.000", exact: true })
         await exactChip.click()
         await expect(page.locator("#pay-cash-res").getByText("Vừa đủ")).toBeVisible()
         await expect(page.locator("#pay-cash-res").getByText("0đ", { exact: true })).toBeVisible()
@@ -468,7 +468,7 @@ try {
         await page.evaluate(() => window.__21gamPaymentMock.setFault({ nextConfirm: "net" }))
         const confirmBtn = page.getByRole("button", { name: /Xác nhận đã nhận/ })
         await confirmBtn.click()
-        await expect(page.getByText("Không gửi được tới máy chủ")).toBeVisible()
+        await expect(page.getByText("Không nhận được phản hồi từ máy chủ")).toBeVisible()
         await page.screenshot({ path: path.join(ARTIFACTS_DIR, `payment-${vp.name}-err-net.png`) })
         // Retry with the exact same button and amount (same idempotency key path)
         await confirmBtn.click()
@@ -503,7 +503,7 @@ try {
         await page.locator(".pay-sess", { hasText: "G02" }).click()
         await page.getByRole("button", { name: "Thu tiền" }).click()
         await page.getByRole("button", { name: /Chuyển khoản QR/ }).click()
-        await expect(page.getByText("Techcombank")).toBeVisible()
+        await expect(page.getByText("Techcombank")).toHaveCount(0)
         await expect(page.getByRole("button", { name: /Kiểm tra giao dịch/ })).toBeDisabled()
         await page.screenshot({ path: path.join(ARTIFACTS_DIR, `payment-${vp.name}-s6-qr.png`) })
 
@@ -593,7 +593,7 @@ try {
       await a3Row.click()
       await a3Row.click()
       await expect(page.getByText("Tiger Crystal")).toBeVisible()
-      await expect(page.getByText("231.000đ").first()).toBeVisible()
+      await expect(page.getByText("227.000đ").first()).toBeVisible()
       const cashierA3Id = new URL(page.url()).pathname.split("/")[2]
       assert(/^\d+$/.test(cashierA3Id), `Cashier A3 visitId must be numeric, got ${cashierA3Id}`)
 
@@ -607,7 +607,7 @@ try {
       const waiterA3Id = new URL(page.url()).pathname.split("/")[3]
       assert.equal(waiterA3Id, cashierA3Id, `Waiter and Cashier A3 visitId mismatch: ${waiterA3Id} vs ${cashierA3Id}`)
       await expect(page.getByText("Tiger Crystal")).toBeVisible()
-      await expect(page.getByText("231.000đ").first()).toBeVisible()
+      await expect(page.getByText("209.600đ").first()).toBeVisible()
 
       await page.getByRole("button", { name: "Xuất hóa đơn" }).click()
       await expect(page.getByText("HÓA ĐƠN", { exact: true })).toBeVisible()
@@ -819,7 +819,7 @@ try {
         await page.evaluate(() => window.__21gamPaymentMock.setFault({ nextConfirm: "net" }))
         const cashConfirmBtn = page.getByRole("button", { name: /Xác nhận đã nhận/ })
         await cashConfirmBtn.click()
-        await expect(page.getByText("Không gửi được tới máy chủ")).toBeVisible()
+        await expect(page.getByText("Không nhận được phản hồi từ máy chủ")).toBeVisible()
         await assertNoOverflow(page, `${narrowVp.width} S5 err`)
         // Retry cash submission to completion at 320/390
         await cashConfirmBtn.click()
@@ -1061,7 +1061,7 @@ try {
       await expect(page.getByRole("button", { name: "Đang ghi nhận…" })).toBeDisabled()
       await bell.click()
       await expect(page.getByRole("dialog", { name: "Thông báo thanh toán" }).locator("button", { hasText: "G02" }).first()).toBeDisabled()
-      await expect(page.getByText("Không gửi được tới máy chủ")).toBeVisible()
+      await expect(page.getByText("Không nhận được phản hồi từ máy chủ")).toBeVisible()
       assert.equal(new URL(page.url()).pathname, g04CashPath, `${lockVp.name}: delayed error left original bill`)
 
       assert.deepEqual(errors, [], `NA45C-02 (${lockVp.name}) console errors: ${errors.join(" | ")}`)

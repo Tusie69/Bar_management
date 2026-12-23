@@ -18,8 +18,10 @@ import {
   evaluateCashInput,
   formatNumberVnd,
   formatVnd,
+  isCollectionLocked,
   parseCashInputDigits,
   quickCashAmounts,
+  transferNoteOf,
   type PayBill,
   type PaymentMethod,
   type Receipt,
@@ -74,10 +76,8 @@ function PaymentErrorBanner({
       <div role="alert" className="pay-bn pay-bn-err">
         <WifiOff className="pay-i" aria-hidden />
         <span>
-          <b>{context === "cash" ? "Không gửi được tới máy chủ" : "Không gửi được xác nhận"}</b>
-          {context === "cash"
-            ? "Thanh toán CHƯA được ghi nhận. Giữ tiền khách, không thu lại, bấm Thử lại khi có mạng."
-            : "Thanh toán CHƯA được ghi nhận, bill chưa đóng. Thử lại khi có mạng."}
+          <b>Không nhận được phản hồi từ máy chủ</b>
+          {`Chưa rõ khoản này đã được ghi nhận hay chưa. ${context === "cash" ? "Giữ tiền khách, không thu lại." : "Đừng để khách chuyển lần nữa."} Có mạng thì bấm xác nhận lại, hệ thống không ghi hai lần.`}
         </span>
       </div>
     )
@@ -136,8 +136,9 @@ export function MethodActionPane({
   onSelectMethod: (method: PaymentMethod) => void
   onToList?: () => void
 }) {
-  const isClosed = (bill.billStatus ? bill.billStatus === "PAID" : bill.status === "PAID") || bill.status === "CLOSED_UNPAID"
-  const qrDisabled = isClosed || isOffline
+  const isClosed = isCollectionLocked(bill)
+  const noAccount = bill.qr === null
+  const qrDisabled = isClosed || isOffline || noAccount
   const dueSub =
     bill.roundingVnd > 0
       ? `Đã làm tròn lên từ ${formatVnd(bill.preRoundVnd)} · Bill ${bill.billCode}`
@@ -182,7 +183,9 @@ export function MethodActionPane({
               <span className="pay-d">
                 {isOffline
                   ? "Mất kết nối mạng, không tạo được QR. Hãy thu Tiền mặt."
-                  : "Khách quét mã, nhân viên xác nhận khi thấy tiền về."}
+                  : noAccount
+                    ? "Quán chưa khai tài khoản nhận tiền. Hãy thu Tiền mặt."
+                    : "Khách quét mã, nhân viên xác nhận khi thấy tiền về."}
               </span>
             </span>
             {lastMethod === "TRANSFER" ? <span className="pay-mrow-sel">Đang chọn</span> : <span />}
@@ -227,7 +230,7 @@ export function CashActionPane({
   const [givenVnd, setGivenVnd] = useState<number | null>(null)
   const chips = useMemo(() => quickCashAmounts(bill.dueVnd), [bill.dueVnd])
   const res = useMemo(() => evaluateCashInput(bill.dueVnd, givenVnd), [givenVnd, bill.dueVnd])
-  const isClosed = (bill.billStatus ? bill.billStatus === "PAID" : bill.status === "PAID") || bill.status === "CLOSED_UNPAID"
+  const isClosed = isCollectionLocked(bill)
 
   const isShort = res.state === "short"
   const canSubmit = givenVnd !== null && !isShort && !busy && !isClosed
@@ -395,8 +398,10 @@ export function QrActionPane({
   // Nội dung chuyển khoản do MÁY CHỦ đặt và nằm sẵn trong mã QR. Dựng lại một
   // chuỗi ở trình duyệt là cách để hai chỗ lệch nhau, và lúc đó tiền về với
   // một nội dung mà Kế toán không tra được.
-  const qrRef = bill.qr?.transferNote ?? `21GAM ${bill.billCode}`
-  const isClosed = (bill.billStatus ? bill.billStatus === "PAID" : bill.status === "PAID") || bill.status === "CLOSED_UNPAID"
+  const qrRef = transferNoteOf(bill)
+  // `null`: máy chủ nói quán chưa khai tài khoản. Vắng: bản mô phỏng, vẽ ô minh hoạ.
+  const noAccount = bill.qr === null
+  const isClosed = isCollectionLocked(bill)
 
   useEffect(() => {
     if (qrStatus === "found" || isClosed) return
@@ -466,12 +471,14 @@ export function QrActionPane({
 
         <div className="pay-qr-wrap">
           <div className="pay-qr-area">
-            {isOffline ? (
+            {isOffline || noAccount ? (
               <div role="alert" className="pay-bn pay-bn-err w-full">
                 <WifiOff className="pay-i" aria-hidden />
                 <span>
-                  <b>Mất kết nối mạng</b>
-                  Không tạo được QR khi ngoại tuyến. Thu bằng Tiền mặt hoặc thử lại khi có mạng.
+                  <b>{noAccount ? "Quán chưa khai tài khoản nhận tiền" : "Mất kết nối mạng"}</b>
+                  {noAccount
+                    ? "Chưa có mã QR cho bill này. Hãy thu bằng Tiền mặt."
+                    : "Không tạo được QR khi ngoại tuyến. Thu bằng Tiền mặt hoặc thử lại khi có mạng."}
                   {onSwitchToCash ? (
                     <span className="pay-bn-act">
                       <button type="button" onClick={onSwitchToCash} className="pay-btn pay-btn-p">
@@ -503,10 +510,6 @@ export function QrActionPane({
           </div>
 
           <dl aria-label="Thông tin nhận tiền" className="pay-bank">
-            <div>
-              <dt>Ngân hàng</dt>
-              <dd>Techcombank</dd>
-            </div>
             <div className="pay-key">
               <dt>Số tiền</dt>
               <dd className="tnum">{formatVnd(bill.dueVnd)}</dd>
@@ -576,9 +579,7 @@ export function QrActionPane({
                 disabled={!ENABLE_BANK_TRANSFER_CHECK || qrStatus === "checking" || busy || isClosed || isOffline}
                 onClick={() => void handleCheck()}
                 aria-label={
-                  ENABLE_BANK_TRANSFER_CHECK
-                    ? "Kiểm tra giao dịch (mô phỏng)"
-                    : "Kiểm tra giao dịch · Đang phát triển"
+                  ENABLE_BANK_TRANSFER_CHECK ? "Kiểm tra giao dịch (mô phỏng)" : "Kiểm tra giao dịch · Đang phát triển"
                 }
                 title={ENABLE_BANK_TRANSFER_CHECK ? undefined : "Đang phát triển"}
                 className="pay-btn pay-btn-s"
@@ -595,7 +596,7 @@ export function QrActionPane({
 
           <button
             type="button"
-            disabled={busy || isClosed || isOffline}
+            disabled={busy || isClosed || isOffline || noAccount}
             onClick={() => {
               setAck(false)
               setConfirmOpen(true)
@@ -628,7 +629,12 @@ export function QrActionPane({
               <span>Giao dịch được gắn cờ "xác nhận tay" kèm tên người xác nhận để Kế toán đối soát (TN-09).</span>
             </p>
             <div className="pay-sheet-act">
-              <button type="button" disabled={busy} onClick={() => setConfirmOpen(false)} className="pay-btn pay-btn-s pay-btn-lg">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmOpen(false)}
+                className="pay-btn pay-btn-s pay-btn-lg"
+              >
                 Hủy
               </button>
               <button
@@ -651,6 +657,11 @@ export function QrActionPane({
   )
 }
 
+/** Thu bù cho lượt đã đóng: bàn đã trả từ trước nên không nói gì về bàn. */
+export function lateCollectionText(receipt: Receipt, stillOwes: boolean): string {
+  return `Đã thu bù bill ${receipt.billCode}. Phiên ${receipt.sessionCode} ${stillOwes ? "vẫn còn khoản chưa thu." : "không còn nợ."}`
+}
+
 export function SuccessView({
   receipt,
   sessionRemainingOpen = false,
@@ -667,9 +678,7 @@ export function SuccessView({
   const [printMessage, setPrintMessage] = useState<string | null>(null)
   const isCluster = Boolean(receipt.clusterCode && receipt.tables.length > 1)
   const methodText =
-    receipt.method === "CASH"
-      ? "Tiền mặt"
-      : `Chuyển khoản QR${receipt.manual ? " · xác nhận tay" : ""}`
+    receipt.method === "CASH" ? "Tiền mặt" : `Chuyển khoản QR${receipt.manual ? " · xác nhận tay" : ""}`
   const placeText = receipt.clusterCode ? `${receipt.code} (${receipt.tables.join(", ")})` : receipt.code
 
   useEffect(() => {
@@ -679,6 +688,7 @@ export function SuccessView({
   }, [printMessage])
 
   const rows: { k: string; v: string }[] = [
+    ...(receipt.venueName ? [{ k: "Quán", v: receipt.venueName }] : []),
     { k: "Mã bill", v: receipt.billCode },
     { k: "Phiên", v: receipt.sessionCode },
     { k: "Bàn", v: placeText },
@@ -723,7 +733,11 @@ export function SuccessView({
           ))}
         </dl>
 
-        {sessionRemainingOpen ? (
+        {receipt.lateCollection ? (
+          <div className="pay-ok-close">
+            <p>{lateCollectionText(receipt, sessionRemainingOpen)}</p>
+          </div>
+        ) : sessionRemainingOpen ? (
           <div className="pay-ok-close">
             <p>
               {`Đã thu bill ${receipt.billCode}. Phiên ${receipt.sessionCode} vẫn đang mở vì còn bill chưa thu hoặc món chưa xuất hóa đơn.`}
@@ -732,15 +746,15 @@ export function SuccessView({
         ) : (
           <div className="pay-ok-close">
             {receipt.social ? null : (
-            <div className={cn("pay-grp", isCluster && "cl")}>
-              {isCluster ? <span className="pay-grp-tag">{receipt.clusterCode}</span> : null}
-              {receipt.tables.map((t) => (
-                <span key={t} className="pay-tile pay-t-free">
-                  <b>{t}</b>
-                  <small>Trống</small>
-                </span>
-              ))}
-            </div>
+              <div className={cn("pay-grp", isCluster && "cl")}>
+                {isCluster ? <span className="pay-grp-tag">{receipt.clusterCode}</span> : null}
+                {receipt.tables.map((t) => (
+                  <span key={t} className="pay-tile pay-t-free">
+                    <b>{t}</b>
+                    <small>Trống</small>
+                  </span>
+                ))}
+              </div>
             )}
             <p>
               {`Phiên ${receipt.sessionCode} đã đóng. ${receipt.social ? `${receipt.code} đã trả xong.` : `${receipt.tables.join(" và ")} về Trống.`}`}
@@ -797,7 +811,10 @@ export function SuccessView({
 
         <p className="pay-hint">
           <Info className="pay-i sm" aria-hidden />
-          <span>Bấm nhầm? Thu ngân chỉ gửi yêu cầu huỷ từ chi tiết bill đã thu; Lễ tân, Admin Edit, SuperAdmin mới huỷ trực tiếp (TN-14).</span>
+          <span>
+            Bấm nhầm? Thu ngân chỉ gửi yêu cầu huỷ từ chi tiết bill đã thu; Lễ tân, Admin Edit, SuperAdmin mới huỷ trực
+            tiếp (TN-14).
+          </span>
         </p>
       </div>
     </section>

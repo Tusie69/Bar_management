@@ -119,6 +119,8 @@ export interface BillActor {
  * khách; `guests` là số người, không phải danh tính ai.
  */
 export interface BillVisitContext {
+  /** Tên quán in trên tạm tính, bill và biên nhận. */
+  venueName: string
   /** `S-0042` — mã Phiên đọc được, dựng từ `visits.id`. */
   sessionCode: string
   /** Mã cụm ghép nếu có, không thì mã bàn đầu tiên. Dùng làm nhãn ngắn. */

@@ -26,9 +26,11 @@
  */
 import { ApiError, clock } from "@/services"
 import { businessDateOf, fmtTime } from "@/lib/time"
+import { vatLabelOf } from "./calc"
 import type {
   CancelEffect,
   CancelRequest,
+  ClosedUnpaidList,
   PayBill,
   PayBillSummary,
   PaidBillSummary,
@@ -52,7 +54,9 @@ import {
   confirmPayment,
   fetchBillPreview,
   fetchOpenBills,
+  fetchOutstandingBills,
   fetchSessionBills,
+  recalculateBill,
 } from "./bills-http-client"
 import { visitPlaceText } from "@/domain/social"
 
@@ -87,11 +91,16 @@ function placeOf(context: Pick<BillVisitContext, "code" | "label" | "tableCodes"
   }
 }
 
+/** Lượt đã đóng mà còn nợ: máy chủ cho xuất bill và thu bù. */
+function lateFlag(sessionStatus: SessionBills["status"]): { lateCollection?: true } {
+  return sessionStatus === "CLOSED_UNPAID" ? { lateCollection: true } : {}
+}
+
 function toPayLine(line: BillLine): PayLine {
   return {
     orderRound: line.orderRound,
-    name: line.variantDisplayName || line.itemName,
-    unit: line.unitCode,
+    name: line.itemName || line.variantDisplayName,
+    unit: line.variantDisplayName || line.unitCode,
     qty: line.quantity,
     unitPriceVnd: line.unitPriceVnd,
     lineTotalVnd: line.amountVnd,
@@ -103,7 +112,11 @@ function toPayLine(line: BillLine): PayLine {
 /** Một tờ hoá đơn đã xuất. `sessionStatus` là trạng thái của cả Phiên. */
 function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
   return {
+    billId: bill.id,
     billCode: bill.billCode,
+    venueName: bill.venueName,
+    ...lateFlag(sessionStatus),
+    needsRecalculation: bill.needsRecalculation,
     visitId: String(bill.visitId),
     sessionCode: bill.sessionCode,
     ...placeOf(bill),
@@ -115,6 +128,7 @@ function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
     preRoundVnd: bill.preRoundTotalVnd,
     roundingVnd: bill.roundingAdjustmentVnd,
     dueVnd: bill.totalVnd,
+    vatLabel: vatLabelOf(bill.vatRateBasisPoints),
     version: bill.version,
     openedAt: hhmm(bill.openedAt),
     issuedAt: hhmm(bill.closedAt),
@@ -138,6 +152,8 @@ function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
 function previewToPayBill(preview: BillPreview, sessionStatus: SessionBills["status"]): PayBill {
   return {
     billCode: placeholderBillCode(preview.visitId),
+    venueName: preview.venueName,
+    ...lateFlag(sessionStatus),
     visitId: String(preview.visitId),
     sessionCode: preview.sessionCode,
     ...placeOf(preview),
@@ -148,6 +164,7 @@ function previewToPayBill(preview: BillPreview, sessionStatus: SessionBills["sta
     preRoundVnd: preview.preRoundTotalVnd,
     roundingVnd: preview.roundingAdjustmentVnd,
     dueVnd: preview.totalVnd,
+    vatLabel: vatLabelOf(preview.vatRateBasisPoints),
     version: preview.version,
     openedAt: hhmm(preview.openedAt),
     waiterName: preview.waiterName,
@@ -158,6 +175,7 @@ function previewToPayBill(preview: BillPreview, sessionStatus: SessionBills["sta
 
 function toPreviewBill(preview: BillPreview): PreviewBill {
   return {
+    venueName: preview.venueName,
     visitId: String(preview.visitId),
     sessionCode: preview.sessionCode,
     ...placeOf(preview),
@@ -167,6 +185,7 @@ function toPreviewBill(preview: BillPreview): PreviewBill {
     preRoundVnd: preview.preRoundTotalVnd,
     roundingVnd: preview.roundingAdjustmentVnd,
     dueVnd: preview.totalVnd,
+    vatLabel: vatLabelOf(preview.vatRateBasisPoints),
     version: preview.version,
   }
 }
@@ -176,6 +195,7 @@ function toSessionBills(session: HttpSessionBills): SessionBills {
     visitId: String(session.visitId),
     sessionCode: session.sessionCode,
     ...placeOf(session),
+    ...lateFlag(session.status),
     status: session.status,
     unbilledLineCount: session.unbilledLineCount,
     bills: session.bills.map((bill) => toPayBill(bill, session.status)),
@@ -272,9 +292,36 @@ export const httpPaymentApi: PaymentApi = {
    * idempotency, khoá hàng trong giao dịch và một UNIQUE ở DB, nên một con số
    * version gửi kèm chỉ thêm một đường thất bại chứ không thêm một lớp bảo vệ.
    */
-  async issueInvoice(visitId: string, _version: number, idempotencyKey: string): Promise<PayBill> {
-    const bill = await closeBill({ visitId: Number(visitId), idempotencyKey })
+  async issueInvoice(
+    visitId: string,
+    _version: number,
+    idempotencyKey: string,
+    expectedTotalVnd?: number,
+  ): Promise<PayBill> {
+    const bill = await closeBill({
+      visitId: Number(visitId),
+      idempotencyKey,
+      ...(expectedTotalVnd === undefined ? {} : { expectedTotalVnd }),
+    })
     return toPayBill(bill, "AWAITING_PAYMENT")
+  },
+
+  async recalculateBill(billId: number, idempotencyKey: string): Promise<PayBill | null> {
+    const { bill } = await recalculateBill(billId, idempotencyKey)
+    return bill && toPayBill(bill, "AWAITING_PAYMENT")
+  },
+
+  async listClosedUnpaid(): Promise<ClosedUnpaidList> {
+    const { totalCount, items } = await fetchOutstandingBills()
+    return {
+      totalCount,
+      items: items.map((item) => ({
+        ...toSummary(item),
+        status: "CLOSED_UNPAID",
+        businessDate: item.businessDate,
+        closedAt: hhmm(item.endedAt),
+      })),
+    }
   },
 
   async getSessionBills(visitId: string): Promise<SessionBills> {
@@ -298,6 +345,8 @@ export const httpPaymentApi: PaymentApi = {
     })
     return {
       billCode: result.bill.billCode,
+      venueName: result.bill.venueName,
+      ...lateFlag(session.status),
       visitId: String(result.bill.visitId),
       sessionCode: result.bill.sessionCode,
       ...placeOf(result.bill),
@@ -346,6 +395,8 @@ export const httpPaymentApi: PaymentApi = {
         : captured
     return {
       billCode: result.bill.billCode,
+      venueName: result.bill.venueName,
+      ...lateFlag(session.status),
       visitId: String(result.bill.visitId),
       sessionCode: result.bill.sessionCode,
       ...placeOf(result.bill),
@@ -382,15 +433,13 @@ export const httpPaymentApi: PaymentApi = {
     return []
   },
 
-  createPrebill: () =>
-    notBuiltYet("Tạm tính đã được thay bằng Xuất hoá đơn (HU-44 v1.1), không còn endpoint riêng."),
+  createPrebill: () => notBuiltYet("Tạm tính đã được thay bằng Xuất hoá đơn (HU-44 v1.1), không còn endpoint riêng."),
   requestPayment: () =>
     notBuiltYet("Gọi thanh toán đã được thay bằng Xuất hoá đơn (HU-44 v1.1), không còn endpoint riêng."),
 
   // TN-14: luồng huỷ hoá đơn đã thu chưa có backend (còn chờ chốt nghiệp vụ).
   requestCancel: (): Promise<CancelRequest> => notBuiltYet("Luồng xin huỷ hoá đơn chưa được kết nối máy chủ."),
-  listMyCancelRequests: (): Promise<CancelRequest[]> =>
-    notBuiltYet("Luồng xin huỷ hoá đơn chưa được kết nối máy chủ."),
+  listMyCancelRequests: (): Promise<CancelRequest[]> => notBuiltYet("Luồng xin huỷ hoá đơn chưa được kết nối máy chủ."),
   listCancelRequests: (): Promise<CancelRequest[]> =>
     notBuiltYet("Hàng chờ duyệt huỷ hoá đơn chưa được kết nối máy chủ."),
   decideCancel: (): Promise<CancelRequest> => notBuiltYet("Duyệt huỷ hoá đơn chưa được kết nối máy chủ."),

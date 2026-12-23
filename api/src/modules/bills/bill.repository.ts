@@ -349,6 +349,7 @@ async function readVisitContext(
   visitId: number,
 ): Promise<BillVisitContext> {
   const [rows] = await connection.execute<(RowDataPacket & {
+    venue_name: string
     guest_count: number | string
     started_at: Date | string
     waiter_name: string | null
@@ -356,7 +357,7 @@ async function readVisitContext(
     social_no: number | null
     guest_name: string | null
   })[]>(
-    `SELECT v.guest_count, v.started_at, IF(${socialVisitSql('v')}, v.social_no, NULL) AS social_no,
+    `SELECT ve.name AS venue_name, v.guest_count, v.started_at, IF(${socialVisitSql('v')}, v.social_no, NULL) AS social_no,
             COALESCE(v.contact_name, c.display_name) AS guest_name,
             (SELECT u.display_name
                FROM sales_orders o JOIN users u ON u.id = o.ordered_by_user_id
@@ -365,6 +366,7 @@ async function readVisitContext(
             (SELECT COUNT(*) FROM sales_orders o
               WHERE o.venue_id = v.venue_id AND o.visit_id = v.id) AS round_count
        FROM visits v
+       JOIN venues ve ON ve.organization_id = v.organization_id AND ve.id = v.venue_id
        LEFT JOIN customers c ON c.organization_id = v.organization_id AND c.id = v.customer_id
       WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ?`,
     [actor.organizationId, actor.venueId, visitId],
@@ -373,6 +375,7 @@ async function readVisitContext(
   if (!row) throw new AppError(404, 'VISIT_NOT_FOUND', 'Không tìm thấy Phiên bàn trong địa điểm này.')
   const seating = await readSeating(connection, actor, visitId)
   return {
+    venueName: row.venue_name,
     sessionCode: `S-${String(visitId).padStart(4, '0')}`,
     code: seating.groupSymbol ?? seating.tableCodes[0] ?? '—',
     label: row.social_no === null ? null : socialLabel(row.guest_name, Number(row.social_no)),
