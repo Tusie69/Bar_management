@@ -92,7 +92,7 @@ async function ticketLinesBatch(
   // 0040. Đọc cả ba con số thay vì chỉ `quantity`: quầy hành động theo số còn
   // lại, còn hai số kia là phần đối chiếu để phiếu nói được "đã hủy n trên m".
   const [rows] = await connection.execute<LineRow[]>(
-    `SELECT t.id AS ticket_id, l.id AS line_id, l.order_id, l.preparation_station, l.line_no, l.item_name, l.variant_display_name,
+    `SELECT t.id AS ticket_id, l.id AS line_id, l.order_id, l.preparation_station, l.line_no, l.version AS line_version, l.item_name, l.variant_display_name,
             l.menu_item_variant_id, l.unit_code,
             l.quantity, l.cancelled_quantity, l.net_quantity, l.note,
             c.id AS cancellation_id, c.quantity AS cancellation_quantity,
@@ -128,6 +128,7 @@ async function ticketLinesBatch(
     const cancelledQuantity = Number(row.cancelled_quantity)
     lines.push({
       lineNo: Number(row.line_no),
+      lineVersion: Number(row.line_version),
       itemName: row.item_name,
       variantDisplayName: row.variant_display_name,
       menuItemVariantId: Number(row.menu_item_variant_id),

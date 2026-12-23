@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, ArrowLeft, Clock3, RefreshCw, Search, Users } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router"
@@ -23,13 +23,7 @@ import { MenuFilterSheet, MenuFilterSummary } from "./menu-filter-sheet"
 import { defaultVariant } from "./menu-card-model"
 import { MenuItemList } from "./menu-item-list"
 import { MenuItemSheet } from "./menu-item-sheet"
-import {
-  EMPTY_MENU_QUERY,
-  defaultCategoryId,
-  queryMenuItems,
-  type MenuQuery,
-  type WaiterMenuItem,
-} from "./menu-model"
+import { EMPTY_MENU_QUERY, defaultCategoryId, queryMenuItems, type MenuQuery, type WaiterMenuItem } from "./menu-model"
 import { PriceChangeDialog } from "./price-change-dialog"
 import { useWaiterCart } from "./use-waiter-cart"
 import { fetchWaiterMenu } from "./waiter-menu-api"
@@ -105,6 +99,7 @@ export default function WaiterMenuPage() {
   const venueId = useSession((state) => state.principal?.venueId ?? null)
   const userId = useSession((state) => state.principal?.id ?? null)
   const canOrder = useCan("order.create")
+  const queryClient = useQueryClient()
   const canRequestCancel = useCan("order.cancel.request")
   const now = useNow(1_000)
   const [catalogVersion, setCatalogVersion] = useState<string | null>(null)
@@ -428,7 +423,7 @@ export default function WaiterMenuPage() {
         open={justSentOpen}
         onClose={() => setJustSentOpen(false)}
         canRequestCancel={canRequestCancel}
-        pendingCancelRequest={cancelRequestedOrderId !== null && cancelRequestedOrderId === sentOrder?.orderId}
+        orderCancelled={cancelRequestedOrderId !== null && cancelRequestedOrderId === sentOrder?.orderId}
         onRequestCancel={(order) => {
           setCancelError(null)
           setCancelWasteLines([])
@@ -457,6 +452,10 @@ export default function WaiterMenuPage() {
           })
             .then(() => {
               setCancelRequestedOrderId(cancelTarget.orderId)
+              void queryClient.invalidateQueries({ queryKey: ["waiter-order", venueId, cancelTarget.orderId] })
+              void queryClient.invalidateQueries({ queryKey: ["waiter-orders", venueId, visitId] })
+              void queryClient.invalidateQueries({ queryKey: ["waiter-visit-items", venueId, visitId] })
+              void queryClient.invalidateQueries({ queryKey: ["waiter-visit-bill", venueId, visitId] })
               setCancelTarget(null)
               setCancelWasteLines([])
             })
@@ -470,7 +469,7 @@ export default function WaiterMenuPage() {
                 setCancelError(error.message)
                 return
               }
-              setCancelError("Không gửi được yêu cầu hủy. Thử lại sau.")
+              setCancelError("Không hủy được đơn. Thử lại sau.")
             })
             .finally(() => setCancelSubmitting(false))
         }}

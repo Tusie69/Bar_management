@@ -267,6 +267,198 @@ mysqlDescribe('Module Phục vụ 5 — theo dõi và điều chỉnh đơn', ()
     await databasePool.end()
   })
 
+  describe('Q19 — hủy trực tiếp', () => {
+    const cancel = (session: Session, orderId: number, lineNo = 1, key = idem(), acknowledgeWaste = false) =>
+      send(session, 'post', `/api/v1/waiter/orders/${orderId}/lines/${lineNo}/cancellations`, {
+        direct: true, expectedLineVersion: 1, quantity: 1, reason: 'Khách đổi ý', acknowledgeWaste, idempotencyKey: key,
+      })
+
+    it('ba lượt gọi, hai trạm, hủy lặp chỉ trừ một lần trên phiếu và tạm tính', async () => {
+      const seeded = await seedCatalog()
+      const waiter = await signIn('module5_phucvu', 'waiter')
+      const kitchen = await signIn('module5_bep', 'preparation')
+      const bar = await signIn('module5_bar', 'preparation')
+      const order = await createOrder(waiter, seeded)
+      const second = await createOrder(waiter, seeded)
+      const third = await createOrder(waiter, seeded)
+      expect((await cancel(kitchen, order.orderId)).status).toBe(403)
+      const key = idem()
+      const first = await cancel(waiter, order.orderId, 1, key)
+      expect(first.body).toMatchObject({ cancellation: { status: 'APPROVED', version: 2 } })
+      expect((await cancel(waiter, order.orderId, 1, key)).body).toEqual(first.body)
+      expect((await cancel(bar, second.orderId)).status).toBe(201)
+      expect((await cancel(kitchen, third.orderId, 2)).status).toBe(201)
+      const { ticket } = await queueTicket(bar, 'BAR', barTicket(order).ticketId)
+      expect(ticket?.lines).toMatchObject([{ quantity: 2, lineVersion: 2, pendingCancellation: null }])
+      const preview = await read(waiter, `/api/v1/waiter/visits/${seeded.visitId}/bill`)
+      expect(preview.body).toMatchObject({ bill: {
+        orderCount: 3, subtotalVnd: 7 * 380_000 + 2 * 180_000, lines: [{ quantity: 7 }, { quantity: 2 }],
+      } })
+    })
+
+    it('hủy cả đơn đã làm cần xác nhận ghi hao và không chờ duyệt', async () => {
+      const seeded = await seedCatalog()
+      const waiter = await signIn('module5_phucvu', 'waiter')
+      const bar = await signIn('module5_bar', 'preparation')
+      const order = await createOrder(waiter, seeded)
+      const ticket = barTicket(order)
+      let version = 1
+      for (const status of ['ACCEPTED', 'PREPARING', 'READY'] as const) {
+        version = await advanceBarTicket(bar, ticket.ticketId, status, version)
+      }
+      expect((await cancel(waiter, order.orderId)).status).toBe(409)
+      const result = await send(waiter, 'post', `/api/v1/waiter/orders/${order.orderId}/cancellations`, {
+        direct: true, acknowledgeWaste: true, reason: 'Đổi món', idempotencyKey: idem(),
+      })
+      expect(result.status, JSON.stringify(result.body)).toBe(201)
+      expect(result.body).toMatchObject({ cancellation: { lineCount: 2, wasteQuantity: 3 } })
+      expect((await orderRow(order.orderId)).cancelled_item_count).toBe(4)
+    })
+
+    it('chủ quán và Admin Edit hủy trực tiếp, Admin chỉ đọc bị chặn', async () => {
+      await seedFixtureAccount(9941, 'module5_edit', 'ADMIN')
+      await seedFixtureAccount(9942, 'module5_view', 'ADMIN')
+      await databasePool.execute("UPDATE membership_roles SET access_level = 'WRITE' WHERE membership_id = 9941")
+      await databasePool.execute("UPDATE membership_roles SET access_level = 'READ_ONLY' WHERE membership_id = 9942")
+      const waiter = await signIn('module5_phucvu', 'waiter')
+      const order = await createOrder(waiter, await seedCatalog())
+      const viewer = await signIn('module5_view', 'admin')
+      const editor = await signIn('module5_edit', 'admin')
+      const owner = await signIn('integration_owner', 'admin')
+      expect((await cancel(viewer, order.orderId)).status).toBe(403)
+      expect((await cancel(editor, order.orderId)).status).toBe(201)
+      expect((await cancel(owner, order.orderId, 2)).status).toBe(201)
+      expect((await orderRow(order.orderId)).cancelled_item_count).toBe(2)
+    })
+
+    it('Q23 — hai nhóm Social, gọi thêm khi chưa thu, mỗi nhóm giữ phiếu và tiền riêng', async () => {
+      const catalog = await seedCatalog()
+      const reception = await signIn('integration_reception', 'receptionist')
+      const waiter = await signIn('module5_phucvu', 'waiter')
+      const create = async (guestName: string) => {
+        const result = await request(app).post('/api/v1/social/groups').set('Origin', env.webOrigin)
+          .set('Cookie', reception.cookie).set('X-CSRF-Token', reception.csrfToken)
+          .set('Idempotency-Key', idem()).send({ guestName, partySize: 2 })
+        expect(result.status, JSON.stringify(result.body)).toBe(201)
+        return (result.body as { visitId: number }).visitId
+      }
+      const enabled = await request(app).put('/api/v1/settings/social').set('Origin', env.webOrigin)
+        .set('Cookie', reception.cookie).set('X-CSRF-Token', reception.csrfToken)
+        .set('Idempotency-Key', idem()).send({ enabled: true })
+      expect(enabled.status, JSON.stringify(enabled.body)).toBe(200)
+      const one = await create('Nhóm Một')
+      const two = await create('Nhóm Hai')
+      for (const visitId of [one, two, one]) {
+        const order = await createOrder(waiter, { ...catalog, visitId })
+        expect(order.tickets.map((ticket) => ticket.station).sort()).toEqual(['BAR', 'KITCHEN'])
+      }
+      const bar = await signIn('module5_bar', 'preparation')
+      const kitchen = await signIn('module5_bep', 'preparation')
+      for (const station of ['BAR', 'KITCHEN'] as const) {
+        const { snapshot } = await queueTicket(station === 'BAR' ? bar : kitchen, station, 0)
+        expect(snapshot.tickets.filter((ticket) => ticket.visitId === one)).toHaveLength(2)
+        expect(snapshot.tickets.filter((ticket) => ticket.visitId === two)).toHaveLength(1)
+      }
+      for (const [visitId, count] of [[one, 2], [two, 1]] as const) {
+        const bill = await read(waiter, `/api/v1/waiter/visits/${visitId}/bill`)
+        expect(bill.body).toMatchObject({ bill: { orderCount: count, subtotalVnd: count * 1_320_000 } })
+      }
+    })
+
+    it('203 — Phục vụ và Lễ tân cùng đổi, ghép, tách vẫn giữ một lượt và một đơn', async () => {
+      const { visitId, ...menu } = await seedCatalog()
+      const waiter = await signIn('module5_phucvu', 'waiter')
+      const reception = await signIn('integration_reception', 'receptionist')
+      const order = await createOrder(waiter, { visitId, ...menu })
+      expect((await cancel(reception, order.orderId)).status).toBe(403)
+      const clients = [waiter, reception]
+      for (const [action, version, tableIds] of [
+        ['move', 1, [secondTableId]],
+        ['merge', 2, [secondTableId, tableId]],
+      ] as const) {
+        const results = await Promise.all(clients.map((client) =>
+          send(client, 'post', `/api/v1/visits/${visitId}/${action}`, { version, tableIds })))
+        expect(results.map((r) => r.status).sort(), JSON.stringify(results.map((r) => r.body as unknown))).toEqual([200, 409])
+        if (action === 'merge') {
+          const { group } = results.find((r) => r.status === 200)!.body as { group: { id: number } }
+          const splits = await Promise.all(clients.map((client) =>
+            request(app).post(`/api/v1/tables/groups/${group.id}/split`)
+              .set('Origin', env.webOrigin).set('Cookie', client.cookie).set('X-CSRF-Token', client.csrfToken)
+              .set('Idempotency-Key', idem()).send({ keepTableIds: [tableId], expectedTableIds: tableIds })))
+          expect(splits.map((r) => r.status).sort(), JSON.stringify(splits.map((r) => r.body as unknown))).toEqual([200, 409])
+        }
+      }
+      const view = await read(waiter, `/api/v1/waiter/visits/${visitId}/orders`)
+      expect(view.body).toMatchObject({ orders: [{ orderId: order.orderId, itemCount: 4 }] })
+      const [rows] = await databasePool.execute<RowDataPacket[]>(
+        'SELECT guest_count FROM visits WHERE venue_id = ? AND ended_at IS NULL', [actor.venueId])
+      expect(rows).toMatchObject([{ guest_count: 4 }])
+    })
+
+    it('304 — hoàn thành sáu phiếu, chốt ba đơn, bảo vệ dòng đã thu', async () => {
+      const seeded = await seedCatalog()
+      const waiter = await signIn('module5_phucvu', 'waiter')
+      const bar = await signIn('module5_bar', 'preparation')
+      const kitchen = await signIn('module5_bep', 'preparation')
+      const cashier = await signIn('module5_thungan', 'cashier')
+      const orders = []
+      for (let round = 1; round <= 3; round++) {
+        const order = await createOrder(waiter, seeded)
+        orders.push(order)
+        expect(order.tickets.map((t) => t.station).sort()).toEqual(['BAR', 'KITCHEN'])
+        for (const ticket of order.tickets) {
+          const client = ticket.station === 'BAR' ? bar : kitchen
+          const current = await queueTicket(client, ticket.station, ticket.ticketId)
+          expect(current.ticket?.lines).toHaveLength(1)
+          let version = current.ticket!.version
+          for (const toStatus of ['ACCEPTED', 'PREPARING', 'READY']) {
+            const result = await send(client, 'post',
+              `/api/v1/preparation/${ticket.station}/tickets/${ticket.ticketId}/transition`,
+              { expectedVersion: version, toStatus, idempotencyKey: idem() })
+            expect(result.status, JSON.stringify(result.body)).toBe(200)
+            version++
+          }
+        }
+      }
+      const first = orders[0]!
+      const cancellation = await cancel(cashier, first.orderId, 1, idem(), true)
+      expect(cancellation.body).toMatchObject({ cancellation: { status: 'APPROVED', policy: 'READY_WASTE' } })
+      const preview = await read(cashier, `/api/v1/bills/preview?visitId=${seeded.visitId}`)
+      expect(preview.body).toMatchObject({ preview: { subtotalVnd: 3_580_000, totalVnd: 3_938_000 } })
+      const closed = await send(cashier, 'post', '/api/v1/bills', {
+        visitId: seeded.visitId, expectedTotalVnd: 3_938_000, idempotencyKey: idem(),
+      })
+      expect(closed.status, JSON.stringify(closed.body)).toBe(201)
+      const billId = (closed.body as { bill: { id: number } }).bill.id
+      expect((await cancel(waiter, first.orderId, 2, idem(), true)).status).toBe(409)
+      const paid = await send(cashier, 'post', `/api/v1/bills/${billId}/payments`, {
+        method: 'CASH', tenderedAmountVnd: 4_000_000, idempotencyKey: idem(),
+      })
+      expect(paid.status, JSON.stringify(paid.body)).toBe(201)
+      expect((await cancel(waiter, first.orderId, 2, idem(), true)).status).toBe(409)
+      expect((await lineRow(first.orderId, 2)).cancelled_quantity).toBe(0)
+    })
+
+    it('chốt bill đồng thời không thể thu cả món vừa hủy', async () => {
+      const seeded = await seedCatalog()
+      const waiter = await signIn('module5_phucvu', 'waiter')
+      const cashier = await signIn('module5_thungan', 'cashier')
+      const order = await createOrder(waiter, seeded)
+      const close = () => send(cashier, 'post', '/api/v1/bills', {
+        visitId: seeded.visitId, idempotencyKey: idem(), expectedTotalVnd: 1_452_000,
+      })
+      const [closed, cancelled] = await Promise.all([close(), cancel(waiter, order.orderId)])
+      expect([closed.status, cancelled.status].sort(), JSON.stringify([closed.body, cancelled.body])).toEqual([201, 409])
+      if (closed.status === 201) {
+        expect((await cancel(cashier, order.orderId)).status).toBe(409)
+        expect((await lineRow(order.orderId, 1)).net_quantity).toBe(3)
+      } else {
+        expect((await lineRow(order.orderId, 1)).net_quantity).toBe(2)
+        expect((await close()).status).toBe(409)
+      }
+    })
+  })
+
   describe('1. Đơn của Phiên, không của bàn', () => {
     it('trả về dòng món kèm version, phần còn lại và trạng thái chế biến', async () => {
       const seeded = await seedCatalog()
@@ -707,6 +899,10 @@ mysqlDescribe('Module Phục vụ 5 — theo dõi và điều chỉnh đơn', ()
       expect(view.pendingCount).toBe(0)
       expect(JSON.stringify(queue.body)).not.toContain('Foreign secret')
       expect(JSON.stringify(queue.body)).not.toContain('Foreign reason')
+      const direct = await send(waiter, 'post', `/api/v1/waiter/orders/${foreignOrderId}/lines/1/cancellations`, {
+        direct: true, expectedLineVersion: 1, quantity: 1, reason: 'Test', idempotencyKey: idem(),
+      })
+      expect(direct.status).toBe(404)
 
       const decided = await send(
         cashier,

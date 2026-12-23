@@ -77,7 +77,7 @@ function ItemRow({
   return (
     <li className="flex items-start gap-3 border-t border-border-subtle py-2.5 first:border-t-0">
       {/*
-        Chạm giữ mở màn Đơn của bàn, nơi có Xin hủy món và Xin ghi hao (V6).
+        Chạm giữ mở màn Đơn của bàn, nơi có thao tác hủy món và ghi hao (V6).
         Nút "Xem chi tiết đơn" ở cuối danh sách là đường vào nhìn thấy được;
         chạm giữ chỉ là lối tắt, vì không ai tự đoán ra một cử chỉ.
       */}
@@ -129,7 +129,7 @@ export interface WaiterOrderedItemsProps {
   visitId: number
   /** Quyền `order.create`: không có thì danh sách chỉ để đọc. */
   canOrder: boolean
-  /** Mở màn "Đơn của bàn" — nơi có Xin hủy món và Xin ghi hao. */
+  /** Mở màn "Đơn của bàn" — nơi có thao tác hủy món và ghi hao. */
   onOpenOrders: () => void
 }
 
@@ -139,6 +139,7 @@ export function WaiterOrderedItems({ visitId, canOrder, onOpenOrders }: WaiterOr
   const [draft, setDraft] = useState<ReorderDraft>({})
   const [error, setError] = useState<string | null>(null)
   const submittingRef = useRef(false)
+  const retry = useRef<{ payload: string; key: string } | null>(null)
 
   const items = useVisitItems(visitId)
 
@@ -146,9 +147,16 @@ export function WaiterOrderedItems({ visitId, canOrder, onOpenOrders }: WaiterOr
   const count = reorderItemCount(lines)
 
   const submit = useMutation({
-    mutationFn: () => submitWaiterOrder(reorderPayload({ visitId, idempotencyKey: newIdempotencyKey(), lines })),
+    mutationFn: () => {
+      // Mất phản hồi sau khi đã lưu đơn: gửi lại cùng giỏ phải dùng lại khóa.
+      const request = reorderPayload({ visitId, idempotencyKey: "", lines })
+      const payload = JSON.stringify([venueId, visitId, request.lines])
+      if (retry.current?.payload !== payload) retry.current = { payload, key: newIdempotencyKey() }
+      return submitWaiterOrder({ ...request, idempotencyKey: retry.current.key })
+    },
     onSuccess: () => {
       // Thứ tự quan trọng: xoá giỏ CHỈ sau khi có đơn thật trong tay.
+      retry.current = null
       setDraft({})
       setError(null)
       void queryClient.invalidateQueries({ queryKey: waiterVisitItemsKey(venueId, visitId) })
@@ -238,7 +246,7 @@ export function WaiterOrderedItems({ visitId, canOrder, onOpenOrders }: WaiterOr
         className="inline-flex min-h-11 items-center justify-self-start py-2 text-xs text-muted-foreground underline focus-visible:ring-[3px] focus-visible:ring-primary/25 focus-visible:outline-none"
       >
         <ReceiptText className="mr-1 inline size-3.5" aria-hidden />
-        Xem chi tiết đơn · xin hủy món
+        Xem chi tiết đơn · hủy món
       </button>
 
       {count > 0 ? (
@@ -260,6 +268,7 @@ export function WaiterOrderedItems({ visitId, canOrder, onOpenOrders }: WaiterOr
               className="h-11"
               disabled={submit.isPending}
               onClick={() => {
+                retry.current = null
                 setDraft({})
                 setError(null)
               }}

@@ -1,3 +1,8 @@
+import { useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { isApiError, newIdempotencyKey } from "@/services"
+import { CancelRequestDialog, type CancelLine, type CancelRequestDraft } from "../waiter-menu/order-board"
+import { requestLineCancellation } from "../waiter-menu/waiter-order-api"
 import { Clock3, GripVertical, Minus, Plus, Printer, ReceiptText, TriangleAlert, Undo2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -246,6 +251,9 @@ export function PreparationTicketCard({
               {line.variantDisplayName ? (
                 <p className="pl-8 text-xs break-words text-muted-foreground">{line.variantDisplayName}</p>
               ) : null}
+              {canTransition && line.lineVersion && line.quantity > 0 && !line.pendingCancellation ? (
+                <StationCancel ticket={ticket} line={line} version={line.lineVersion} disabled={pending} />
+              ) : null}
               {display.cancelledLabel ? (
                 <p
                   className="mt-1 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1 text-xs font-semibold text-destructive"
@@ -316,5 +324,55 @@ export function PreparationTicketCard({
         })}
       </ul>
     </article>
+  )
+}
+
+function StationCancel({
+  ticket,
+  line,
+  version,
+  disabled,
+}: {
+  ticket: PreparationTicket
+  line: PreparationTicket["lines"][number]
+  version: number
+  disabled: boolean
+}) {
+  const [target, setTarget] = useState<CancelLine | null>(null)
+  const client = useQueryClient()
+  const cancel = useMutation({
+    mutationFn: (draft: CancelRequestDraft) =>
+      requestLineCancellation(ticket.orderId, draft.line.lineNo, {
+        expectedLineVersion: draft.line.lineVersion,
+        quantity: draft.quantity,
+        reason: draft.reason,
+        acknowledgeWaste: draft.acknowledgeWaste,
+        idempotencyKey: newIdempotencyKey(),
+      }),
+    onSuccess: () => setTarget(null),
+    onSettled: () => client.invalidateQueries({ queryKey: ["preparation-queue"] }),
+  })
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-destructive"
+        disabled={disabled || cancel.isPending}
+        onClick={() => {
+          cancel.reset()
+          setTarget({ ...line, netQuantity: line.quantity, lineVersion: version, preparationStatus: ticket.status })
+        }}
+      >
+        Hủy món
+      </Button>
+      <CancelRequestDialog
+        line={target}
+        submitting={cancel.isPending}
+        errorMessage={cancel.isError ? (isApiError(cancel.error) ? cancel.error.message : "Không hủy được món.") : null}
+        onCancel={() => setTarget(null)}
+        onSubmit={(draft) => cancel.mutate(draft)}
+      />
+    </>
   )
 }

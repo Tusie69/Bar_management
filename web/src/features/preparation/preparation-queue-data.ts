@@ -30,6 +30,7 @@ export interface PreparationTicket {
     designated: boolean
   }
   lines: Array<{
+    lineVersion?: number
     lineNo: number
     itemName: string
     variantDisplayName: string

@@ -70,10 +70,10 @@ export function lineCapability(line: WaiterOrderLine): LineCapability {
     notice: line.canAdjustQuantity
       ? null
       : madeAlready
-        ? "Món đã làm xong. Hủy món là ghi hao và cần người có quyền phê duyệt."
+        ? "Món đã làm xong. Phần hủy sẽ được ghi hao."
         : status === "SUBMITTED"
           ? "Dòng đang chờ quầy nhận. Hiện không thể sửa trực tiếp số lượng."
-          : "Quầy đã nhận phiếu. Sửa số lượng phải đi qua yêu cầu hủy có phê duyệt.",
+          : "Quầy đã nhận phiếu. Chọn hủy món để giảm số lượng.",
   }
 }
 

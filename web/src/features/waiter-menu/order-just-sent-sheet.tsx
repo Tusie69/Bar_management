@@ -5,9 +5,7 @@
  * vụ cần khi quay lại bàn đọc lại cho khách: đơn này gồm những gì, gửi lúc
  * nào, ai gọi, quầy nào nhận, và mỗi món đang ở đâu.
  *
- * Nút "Hủy đơn?" KHÔNG hủy gì. Nó gửi một yêu cầu tới Thu ngân / Admin Edit
- * (chốt Q2 ngày 21/11) và nói thẳng điều đó trên nút lẫn trong hộp xác nhận —
- * một nút tên "Hủy đơn" mà không hủy là một nút nói dối.
+ * Q19: xác nhận hủy ngay và ghi hao phần đã làm.
  */
 import { useQuery } from "@tanstack/react-query"
 import { AlertCircle, Clock3, MapPin, UserRound } from "lucide-react"
@@ -136,10 +134,10 @@ export function CancelOrderDialog({
     <AlertDialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Xin hủy cả đơn</AlertDialogTitle>
+          <AlertDialogTitle>Hủy cả đơn</AlertDialogTitle>
           <AlertDialogDescription>
             {order
-              ? `Đơn ${order.visitSequence} · ${order.itemCount - order.cancelledItemCount} món · ${formatVnd(order.netAmountVnd)}. Yêu cầu được gửi tới Thu ngân / Admin Edit; đơn chưa bị hủy ngay.`
+              ? `Đơn ${order.visitSequence} · ${order.itemCount - order.cancelledItemCount} món · ${formatVnd(order.netAmountVnd)}. Xác nhận sẽ hủy ngay các món còn hiệu lực.`
               : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -219,7 +217,7 @@ export function CancelOrderDialog({
               onSubmit({ reason: fullReason, acknowledgeWaste })
             }}
           >
-            {submitting ? "Đang gửi…" : "Gửi yêu cầu hủy"}
+            {submitting ? "Đang gửi…" : "Xác nhận hủy"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -234,7 +232,7 @@ export function OrderJustSentSheet({
   onClose,
   onRequestCancel,
   canRequestCancel,
-  pendingCancelRequest,
+  orderCancelled,
 }: {
   orderId: number | null
   /** "A3" hoặc "B11 + B12"; đơn không mang mã bàn, Phiên mới mang. */
@@ -243,8 +241,8 @@ export function OrderJustSentSheet({
   onClose: () => void
   onRequestCancel: (order: WaiterOrderDetail) => void
   canRequestCancel: boolean
-  /** Đã gửi yêu cầu hủy cho đơn này rồi: nút đổi thành một dòng trạng thái. */
-  pendingCancelRequest: boolean
+  /** Đã hủy cho đơn này rồi: nút đổi thành một dòng trạng thái. */
+  orderCancelled: boolean
 }) {
   const venueId = useSession((state) => state.principal?.venueId ?? null)
   const detail = useQuery({
@@ -272,9 +270,9 @@ export function OrderJustSentSheet({
           ) : detail.data ? (
             <>
               <OrderJustSentBody order={detail.data} />
-              {pendingCancelRequest ? (
+              {orderCancelled ? (
                 <p className="rounded-xl border border-amber-400/60 bg-amber-50 px-3 py-2.5 text-center text-sm text-amber-900">
-                  Đang chờ Thu ngân / Admin Edit duyệt hủy đơn này.
+                  Đã hủy đơn này.
                 </p>
               ) : canRequestCancel ? (
                 <Button
@@ -286,9 +284,9 @@ export function OrderJustSentSheet({
                   Hủy đơn?
                 </Button>
               ) : null}
-              {canRequestCancel && !pendingCancelRequest ? (
+              {canRequestCancel && !orderCancelled ? (
                 <p className="text-center text-xs text-muted-foreground">
-                  Gửi yêu cầu hủy cả đơn tới Thu ngân / Admin Edit duyệt
+                  Hủy ngay toàn bộ món còn hiệu lực trong đơn này
                 </p>
               ) : null}
               {detail.data.cancelledItemCount > 0 ? (

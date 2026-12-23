@@ -24,6 +24,8 @@ import {
   type CancellationQueueEntry,
   type CancellationStatus,
 } from "@/features/waiter-menu/waiter-order-api"
+import { paymentApi } from "@/services/payment"
+import { VisitOrders } from "@/features/waiter-menu/waiter-orders-page"
 import { CancellationCard } from "./cancellation-card"
 import { CancellationGroupCard } from "./cancellation-group-card"
 import { groupCancellationEntries, type CancellationGroupItem } from "./cancellation-grouping"
@@ -36,6 +38,14 @@ const TABS: { status: CancellationStatus; label: string }[] = [
 
 export default function CancellationQueuePage() {
   const navigate = useNavigate()
+  const canCancel = useCan("order.cancel.request")
+  const [selectedVisit, setSelectedVisit] = useState("")
+  const visits = useQuery({
+    queryKey: ["payment-open"],
+    queryFn: () => paymentApi.listOpen(),
+    enabled: canCancel,
+    refetchInterval: 10_000,
+  })
   const canApprove = useCan("order.cancel.approve")
   const venueId = useSession((state) => state.principal?.venueId ?? null)
   const queryClient = useQueryClient()
@@ -119,7 +129,7 @@ export default function CancellationQueuePage() {
           <ArrowLeft />
         </Button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold">Phê duyệt hủy món</h1>
+          <h1 className="truncate text-lg font-semibold">Hủy món</h1>
           <p className="text-xs text-muted-foreground">
             {queue.data ? `${queue.data.pendingCount} yêu cầu đang chờ` : "Đang tải"}
           </p>
@@ -135,6 +145,30 @@ export default function CancellationQueuePage() {
         </Button>
       </header>
 
+      {canCancel ? (
+        <section className="grid gap-2 rounded-xl border p-3">
+          <label htmlFor="cancel-visit" className="font-medium">
+            Hủy trực tiếp theo bàn hoặc nhóm
+          </label>
+          <select
+            id="cancel-visit"
+            value={selectedVisit}
+            className="min-h-11 rounded-lg border bg-background px-3"
+            onChange={(event) => setSelectedVisit(event.target.value)}
+          >
+            <option value="">Chọn lượt đang mở</option>
+            {visits.data?.map((visit) => (
+              <option key={visit.visitId} value={visit.visitId}>
+                {visit.code} · #{visit.visitId}
+              </option>
+            ))}
+          </select>
+          {visits.isError ? <p role="alert">Không tải được danh sách lượt đang mở.</p> : null}
+          {visits.data?.some((visit) => visit.visitId === selectedVisit) ? (
+            <VisitOrders key={selectedVisit} visitId={Number(selectedVisit)} />
+          ) : null}
+        </section>
+      ) : null}
       <div className="flex gap-2" role="tablist" aria-label="Trạng thái yêu cầu">
         {TABS.map((tab) => (
           <button

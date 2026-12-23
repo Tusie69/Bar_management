@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement } from "react"
 import { renderToString } from "react-dom/server"
 import { describe, expect, it } from "vitest"
@@ -63,23 +64,35 @@ function renderTicket(
   } = {},
 ): string {
   return renderToString(
-    createElement(PreparationTicketCard, {
-      ticket: value,
-      station: options.station ?? "BAR",
-      now,
-      canTransition: options.canTransition ?? false,
-      canRetry: options.canRetry ?? false,
-      pending: false,
-      onTransition: () => undefined,
-      onRetry: () => undefined,
-      onProgress: () => undefined,
-      ...(options.revertable ? { onRevert: () => undefined } : {}),
-      ...(options.draggable ? { onDragHandlePointerDown: () => undefined } : {}),
-    }),
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(PreparationTicketCard, {
+        ticket: value,
+        station: options.station ?? "BAR",
+        now,
+        canTransition: options.canTransition ?? false,
+        canRetry: options.canRetry ?? false,
+        pending: false,
+        onTransition: () => undefined,
+        onRetry: () => undefined,
+        onProgress: () => undefined,
+        ...(options.revertable ? { onRevert: () => undefined } : {}),
+        ...(options.draggable ? { onDragHandlePointerDown: () => undefined } : {}),
+      }),
+    ),
   )
 }
 
 const NOW = new Date("2026-11-22T10:03:00.000Z")
+
+it("chỉ trạm được xử lý mới có thể hủy dòng còn hiệu lực", () => {
+  const active = ticket({ lines: [line({ lineVersion: 2 })] })
+  expect(renderTicket(active, NOW)).not.toContain("Hủy món")
+  expect(renderTicket(active, NOW, { canTransition: true })).toContain("Hủy món")
+  const cancelled = ticket({ lines: [line({ lineVersion: 3, quantity: 0, cancelledQuantity: 1 })] })
+  expect(renderTicket(cancelled, NOW, { canTransition: true })).not.toContain("Hủy món")
+})
 
 describe("tiến độ theo số lượng", () => {
   it("hiện done/total và stepper chỉ khi phiếu đang được xử lý", () => {
