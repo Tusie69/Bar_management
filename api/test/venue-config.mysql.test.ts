@@ -1,4 +1,4 @@
-/** Đợt 2 — cấu hình theo quán trên trang Admin: VAT (404), tính năng (001), tài khoản nhận tiền (402), địa chỉ trên bill (403). Số tài khoản trong file là số giả. */
+/** Đợt 2 — cấu hình theo quán trên trang Admin: VAT (404), tính năng (001), tài khoản nhận tiền (402), địa chỉ trên bill (403), gọi món (207). Số tài khoản trong file là số giả. */
 import { randomUUID } from 'node:crypto'
 
 import type { RowDataPacket } from 'mysql2/promise'
@@ -278,6 +278,63 @@ mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
       for (const body of [{}, { address: null }, { address: 'x'.repeat(121) }, { address: 'Số 1', logo: 'x' }]) {
         expect(codeOf(await put('/invoice', body)), JSON.stringify(body)).toBe('INVALID_INVOICE')
       }
+    })
+  })
+
+  describe('207 — nhóm mở sẵn và ghi chú nhanh', () => {
+    const unset = { defaultCategoryCode: null, quickNotes: null }
+    const category = async (venueId: number, code: string, isActive = 1) =>
+      rows('INSERT INTO menu_categories (venue_id, code, name, display_order, is_active) VALUES (?, ?, ?, 9, ?)',
+        [venueId, code, `Nhom ${code}`, isActive])
+    const options = async (username = 'integration_owner') =>
+      (await login(username)).agent.get('/api/v1/settings/ordering-categories')
+
+    it('chưa cấu hình thì trả null để web giữ cách cũ; đặt rồi thì mọi vai đọc được; bỏ được', async () => {
+      expect(await settings()).toMatchObject({ ordering: unset })
+      await category(actor.venueId, 'CFG_BEER')
+      const ordering = { defaultCategoryCode: 'CFG_BEER', quickNotes: { BAR: ['Ít đá', 'Ly lạnh'], KITCHEN: [] } }
+      const saved = await put('/ordering', ordering)
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+      expect(saved.body).toMatchObject({ ordering })
+      expect((await (await login('integration_reception')).agent.get('/api/v1/settings')).body).toMatchObject({ ordering })
+      expect(await rows('SELECT 1 FROM venue_settings WHERE venue_id <> ?', [actor.venueId])).toEqual([])
+      expect((await put('/ordering', unset)).body).toMatchObject({ ordering: unset })
+    })
+
+    it('danh sách nhóm để chọn chỉ có nhóm đang bật của quán mình, chỉ người cấu hình đọc được', async () => {
+      await category(actor.venueId, 'CFG_ON')
+      await category(actor.venueId, 'CFG_OFF', 0)
+      await category(otherVenueId, 'CFG_OTHER')
+      const codes = ((await options()).body as { code: string }[]).map((row) => row.code)
+      expect(codes).toContain('CFG_ON')
+      expect(codes).not.toContain('CFG_OFF')
+      expect(codes).not.toContain('CFG_OTHER')
+      expect((await options('integration_reception')).status).toBe(403)
+    })
+
+    it('từ chối nhóm của quán khác, nhóm đã tắt, người không có quyền và ghi chú sai', async () => {
+      await category(actor.venueId, 'CFG_OFF', 0)
+      await category(otherVenueId, 'CFG_OTHER')
+      for (const defaultCategoryCode of ['CFG_OFF', 'CFG_OTHER', 'KHONG_CO']) {
+        expect(codeOf(await put('/ordering', { ...unset, defaultCategoryCode }))).toBe('MENU_CATEGORY_NOT_FOUND')
+      }
+      expect((await put('/ordering', unset, 'integration_reception')).status).toBe(403)
+      for (const BAR of [[''], ['a · b'], ['Ít đá', 'ít đá'], ['x'.repeat(31)], Array.from({ length: 13 }, (_, i) => `n${i}`), 'Ít đá']) {
+        const response = await put('/ordering', { ...unset, quickNotes: { BAR, KITCHEN: [] } })
+        expect(codeOf(response), JSON.stringify(BAR)).toBe('INVALID_ORDERING')
+      }
+    })
+
+    it('nhật ký ghi nhóm và ghi chú trước, sau; lưu lại y cũ thì không ghi', async () => {
+      await category(actor.venueId, 'CFG_BEER')
+      const ordering = { defaultCategoryCode: 'CFG_BEER', quickNotes: { BAR: ['Ly lạnh'], KITCHEN: [] } }
+      await put('/ordering', ordering)
+      await put('/ordering', ordering)
+      const logs = await configLogs()
+      expect(logs).toHaveLength(1)
+      const text = JSON.stringify(logs[0]!.changes)
+      expect(text).toContain('Nhóm mở sẵn: Mặc định → CFG_BEER')
+      expect(text).toContain('Ghi chú nhanh: Mặc định → Bar: Ly lạnh; Bếp: không có')
     })
   })
 })

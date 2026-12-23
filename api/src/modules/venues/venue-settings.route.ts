@@ -10,6 +10,9 @@ import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
 import { parseFeaturesUpdate, readVenueFeatures, updateVenueFeatures } from './venue-features.js'
 import { parseInvoiceUpdate, readVenueInvoice, updateVenueInvoice } from './venue-invoice.js'
 import {
+  listOrderingCategories, parseOrderingUpdate, readVenueOrdering, updateVenueOrdering,
+} from './venue-ordering.js'
+import {
   getVenueSettings,
   shiftServesBookingWindow,
   updateVenueSettings,
@@ -47,6 +50,8 @@ async function publicSettings(actor: Actor, settings: VenueSettings) {
     features: await readVenueFeatures(actor),
     // 403: địa chỉ in trên bill; đổi bằng `PUT /settings/invoice`.
     invoice: await readVenueInvoice(actor),
+    // 207: nhóm mở sẵn và ghi chú nhanh ở màn gọi món; đổi bằng `PUT /settings/ordering`.
+    ordering: await readVenueOrdering(actor),
   }
 }
 
@@ -195,7 +200,17 @@ function configRoute<T>(path: string, parse: (body: unknown) => T, update: (acto
 configRoute('/vat', parseVatUpdate, updateVatRate)
 configRoute('/features', parseFeaturesUpdate, updateVenueFeatures)
 configRoute('/invoice', parseInvoiceUpdate, updateVenueInvoice)
+configRoute('/ordering', parseOrderingUpdate, updateVenueOrdering)
 configRoute('/payment-account', parsePaymentAccount, updatePaymentAccount)
+
+settingsRouter.get(
+  '/ordering-categories',
+  requireAuthentication,
+  requirePermission('venue.configure'),
+  async (request, response) => {
+    response.set('Cache-Control', 'no-store').json(await listOrderingCategories(requireAuthenticatedActor(request)))
+  },
+)
 
 /** 402: không nằm trong `GET /settings` vì mọi vai đều đọc được cái đó. */
 settingsRouter.get(

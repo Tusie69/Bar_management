@@ -6,6 +6,7 @@
 import type { VenueFeatures } from "./venue-features"
 import type { AutoCounts, ManualCounts } from "./auto-counts"
 import type { GuestMix } from "./guest-mix"
+import type { QuickNotes } from "./quick-notes"
 import type { SocialView } from "./social"
 import type { BusinessDate } from "@/lib/time"
 import type {
@@ -163,6 +164,19 @@ export interface VenueSettingsView {
   features?: VenueFeatures
   /** Đợt 2 (403): phần đầu bill. Địa chỉ trống = không in dòng địa chỉ. */
   invoice?: { address: string }
+  /** Đợt 2 (207): màn gọi món. `null` ở mục nào thì mục đó theo mặc định. */
+  ordering?: VenueOrdering
+}
+
+export interface VenueOrdering {
+  defaultCategoryCode: string | null
+  quickNotes: QuickNotes | null
+}
+
+/** Nhóm món để chọn trên trang Cấu hình. */
+export interface OrderingCategory {
+  code: string
+  name: string
 }
 
 /** Đợt 2 (402): tài khoản nhận tiền của quán. Số tài khoản đầy đủ không bao giờ được trả về. */

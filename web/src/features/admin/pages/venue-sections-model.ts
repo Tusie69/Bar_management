@@ -1,5 +1,6 @@
 /** Đợt 2 — luật của các mục cấu hình lưu riêng. Khớp `api/src/modules/venues/venue-*.ts`; máy chủ vẫn kiểm lại. */
-import type { PaymentAccountView } from "@/domain/models"
+import type { PaymentAccountView, VenueOrdering } from "@/domain/models"
+import { DEFAULT_QUICK_NOTES } from "@/domain/quick-notes"
 import type { VenueSectionUpdates } from "@/services/contracts"
 import { formatVnd, roundDueVnd, vatLabelOf } from "@/services/payment/calc"
 
@@ -7,6 +8,50 @@ const MAX_VAT_BASIS_POINTS = 2_000
 
 /** Khớp giới hạn của máy chủ. */
 export const INVOICE_ADDRESS_MAX = 120
+
+/** Hai giới hạn này khớp `api/src/modules/venues/venue-ordering.ts`. */
+const QUICK_NOTES_MAX = 12
+const QUICK_NOTE_LENGTH_MAX = 30
+
+export interface OrderingForm {
+  categoryCode: string | null
+  /** Mỗi dòng một ghi chú. */
+  bar: string
+  kitchen: string
+}
+
+const noteLines = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+
+export function orderingForm(view: VenueOrdering): OrderingForm {
+  const notes = view.quickNotes ?? DEFAULT_QUICK_NOTES
+  return { categoryCode: view.defaultCategoryCode, bar: notes.BAR.join("\n"), kitchen: notes.KITCHEN.join("\n") }
+}
+
+function noteIssue(text: string): string | undefined {
+  const notes = noteLines(text)
+  if (notes.length > QUICK_NOTES_MAX) return `Tối đa ${QUICK_NOTES_MAX} ghi chú.`
+  if (notes.some((note) => note.length > QUICK_NOTE_LENGTH_MAX))
+    return `Mỗi ghi chú tối đa ${QUICK_NOTE_LENGTH_MAX} ký tự.`
+  if (notes.some((note) => note.includes("·"))) return "Ghi chú không được có dấu ·."
+  if (new Set(notes.map((note) => note.toLowerCase())).size !== notes.length) return "Có ghi chú bị trùng."
+  return undefined
+}
+
+export function orderingIssues(form: OrderingForm): { bar?: string; kitchen?: string } {
+  const [bar, kitchen] = [noteIssue(form.bar), noteIssue(form.kitchen)]
+  return { ...(bar ? { bar } : {}), ...(kitchen ? { kitchen } : {}) }
+}
+
+/** Bộ ghi chú trùng bộ mặc định thì gửi `null`, để quán vẫn theo mặc định. */
+export function orderingUpdate(form: OrderingForm): VenueOrdering {
+  const quickNotes = { BAR: noteLines(form.bar), KITCHEN: noteLines(form.kitchen) }
+  const isDefault = JSON.stringify(quickNotes) === JSON.stringify(DEFAULT_QUICK_NOTES)
+  return { defaultCategoryCode: form.categoryCode, quickNotes: isDefault ? null : quickNotes }
+}
 
 export interface PaymentAccountForm {
   bankBin: string

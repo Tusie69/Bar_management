@@ -39,6 +39,7 @@ vi.mock("@/hooks/use-data", () => ({
   useVenueSettings: () => mockState.settingsResult,
   useCatalog: () => mockState.catalogResult,
   useUpdateAutoCounts: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
+  useOrderingCategories: () => ({ data: [{ code: "BEER", name: "Bia" }] }),
   usePaymentAccount: (enabled: boolean) => ({ data: enabled ? mockState.account : undefined, isError: false }),
   useUpdateVenueSection: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
   useSetSocialEnabled: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
@@ -177,6 +178,17 @@ describe("001 — form nhóm khách", () => {
     expect(html()).toMatch(/aria-checked="true"[^>]*id="adm-guest-mix"|id="adm-guest-mix"[^>]*aria-checked="true"/)
     mockState.settingsResult.data = VIEW
     expect(html()).not.toContain("adm-guest-mix")
+  })
+})
+
+describe("207 — màn gọi món", () => {
+  it("hiện ghi chú đang dùng của từng quầy", () => {
+    mockState.settingsResult.data = {
+      ...VIEW,
+      ordering: { defaultCategoryCode: "BEER", quickNotes: { BAR: ["Ly lạnh"], KITCHEN: [] } },
+    }
+    expect(html()).toMatch(/id="adm-notes-bar"[^>]*>Ly lạnh</)
+    expect(html()).toMatch(/id="adm-notes-kitchen"[^>]*><\/textarea>/)
   })
 })
 

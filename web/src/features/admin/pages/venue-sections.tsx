@@ -8,19 +8,25 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import type { PaymentAccountView, VenueSettingsView } from "@/domain/models"
+import { Textarea } from "@/components/ui/textarea"
+import type { PaymentAccountView, VenueOrdering, VenueSettingsView } from "@/domain/models"
 import { reportError } from "@/hooks/use-action"
-import { usePaymentAccount, useUpdateVenueSection } from "@/hooks/use-data"
+import { useOrderingCategories, usePaymentAccount, useUpdateVenueSection } from "@/hooks/use-data"
 import { FieldIssue, Group } from "./settings-group"
 import {
   INVOICE_ADDRESS_MAX,
+  orderingForm,
+  orderingIssues,
+  orderingUpdate,
   parseVatPercent,
   paymentAccountForm,
   paymentAccountIssues,
   paymentAccountUpdate,
   vatExample,
   vatPercentText,
+  type OrderingForm,
   type PaymentAccountForm,
 } from "./venue-sections-model"
 
@@ -170,6 +176,88 @@ function InvoiceForm({ stored, canEdit }: { stored: string; canEdit: boolean }) 
           pending={update.isPending}
           disabled={address.trim() === stored}
           onSave={() => update.mutate({ address: address.trim() }, savedToast("Đã lưu địa chỉ trên bill."))}
+        />
+      ) : null}
+    </Group>
+  )
+}
+
+const DEFAULT_CATEGORY = "__default__"
+
+/** 207 — nhóm mở sẵn và ghi chú nhanh ở màn gọi món. */
+export function OrderingSection({ view, canEdit }: SectionProps) {
+  if (!view.ordering) return null
+  return <OrderingFields key={JSON.stringify(view.ordering)} stored={view.ordering} canEdit={canEdit} />
+}
+
+function OrderingFields({ stored, canEdit }: { stored: VenueOrdering; canEdit: boolean }) {
+  const update = useUpdateVenueSection("ordering")
+  const categories = useOrderingCategories(canEdit).data ?? []
+  const [form, setForm] = useState<OrderingForm>(() => orderingForm(stored))
+  const issues = orderingIssues(form)
+  const next = orderingUpdate(form)
+  const disabled = !canEdit || update.isPending
+  const missing = form.categoryCode && !categories.some((category) => category.code === form.categoryCode)
+  const notes = (key: "bar" | "kitchen", label: string) => (
+    <div className="grid content-start gap-1.5">
+      <Label htmlFor={`adm-notes-${key}`} className="adm-label">
+        {label}
+      </Label>
+      <Textarea
+        id={`adm-notes-${key}`}
+        value={form[key]}
+        disabled={disabled}
+        onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))}
+        className="min-h-28 bg-[var(--adm-surface)]"
+        aria-describedby={issues[key] ? `adm-notes-${key}-issue` : undefined}
+      />
+      {issues[key] ? <FieldIssue id={`adm-notes-${key}`} message={issues[key]} /> : null}
+    </div>
+  )
+
+  return (
+    <Group
+      title="Màn gọi món"
+      description="Nhóm hiện sẵn khi Phục vụ mở menu, và các nút ghi chú bấm nhanh. Ghi chú: mỗi dòng một nút; để trống thì không có nút nào."
+    >
+      <div className="grid gap-1.5">
+        <Label htmlFor="adm-default-category" className="adm-label">
+          Nhóm mở sẵn
+        </Label>
+        <Select
+          value={form.categoryCode ?? DEFAULT_CATEGORY}
+          disabled={disabled}
+          onValueChange={(value) =>
+            setForm((current) => ({ ...current, categoryCode: value === DEFAULT_CATEGORY ? null : value }))
+          }
+        >
+          <SelectTrigger id="adm-default-category" className="h-11 w-full bg-[var(--adm-surface)] sm:w-72">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={DEFAULT_CATEGORY}>Mặc định (Signature nếu có)</SelectItem>
+            {categories.map((category) => (
+              <SelectItem key={category.code} value={category.code}>
+                {category.name}
+              </SelectItem>
+            ))}
+            {missing ? <SelectItem value={form.categoryCode!}>{form.categoryCode}</SelectItem> : null}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {notes("bar", "Ghi chú nhanh cho Bar")}
+        {notes("kitchen", "Ghi chú nhanh cho Bếp")}
+      </div>
+      {canEdit ? (
+        <SaveButton
+          label="Lưu màn gọi món"
+          pending={update.isPending}
+          disabled={
+            Object.keys(issues).length > 0 ||
+            JSON.stringify(next) === JSON.stringify(orderingUpdate(orderingForm(stored)))
+          }
+          onSave={() => update.mutate(next, savedToast("Đã lưu cấu hình màn gọi món."))}
         />
       ) : null}
     </Group>

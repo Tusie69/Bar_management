@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
+  orderingForm,
+  orderingIssues,
+  orderingUpdate,
   parseVatPercent,
   paymentAccountForm,
   paymentAccountIssues,
@@ -56,5 +59,32 @@ describe("402 — tài khoản nhận tiền", () => {
     const form = { ...paymentAccountForm(saved), accountNumber: " 1111000022223 ", venueShortName: "mid9" }
     expect(paymentAccountUpdate(form)).toMatchObject({ accountNumber: "1111000022223", venueShortName: "MID9" })
     expect(paymentAccountIssues({ ...form, venueShortName: "Mid 9" }, saved)).toHaveProperty("venueShortName")
+  })
+})
+
+describe("207 — gọi món", () => {
+  const unset = { defaultCategoryCode: null, quickNotes: null }
+  it("chưa cấu hình thì hiện bộ mặc định, và lưu lại y nguyên vẫn là chưa cấu hình", () => {
+    const form = orderingForm(unset)
+    expect(form.bar).toBe("Ít đá\nKhông đá\nÍt ngọt\nThêm chanh")
+    expect(orderingUpdate(form)).toEqual(unset)
+  })
+  it("mỗi dòng một ghi chú, bỏ dòng trống; để trống hết là không có nút nào", () => {
+    const form = { categoryCode: "BEER", bar: " Ly lạnh \n\nÍt đá", kitchen: "" }
+    expect(orderingIssues(form)).toEqual({})
+    expect(orderingUpdate(form)).toEqual({
+      defaultCategoryCode: "BEER",
+      quickNotes: { BAR: ["Ly lạnh", "Ít đá"], KITCHEN: [] },
+    })
+  })
+  it("báo lỗi khi trùng, quá dài, quá nhiều hoặc có dấu ·", () => {
+    const base = orderingForm(unset)
+    for (const bar of [
+      "Ít đá\nít đá",
+      "x".repeat(31),
+      "a · b",
+      Array.from({ length: 13 }, (_, i) => `n${i}`).join("\n"),
+    ])
+      expect(orderingIssues({ ...base, bar }), bar).toHaveProperty("bar")
   })
 })

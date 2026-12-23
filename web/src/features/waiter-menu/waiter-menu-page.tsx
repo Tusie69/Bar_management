@@ -5,7 +5,7 @@ import { useNavigate, useParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useNow } from "@/hooks/use-data"
+import { useNow, useVenueSettings } from "@/hooks/use-data"
 import { fmtElapsed, fmtTime } from "@/lib/time"
 import { isApiError, newIdempotencyKey } from "@/services"
 import { useCan, useSession } from "@/state/session"
@@ -136,6 +136,7 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
     enabled: validVisitId && venueId !== null,
     staleTime: 5 * 60_000,
   })
+  const ordering = useVenueSettings().data?.ordering
   const cart = useWaiterCart({ visitId, userId, venueId, items: menu.data?.items })
   const notice = cart.dropped.length
     ? describeDropped(cart.dropped.map((line) => `${line.itemName} (${line.variantDisplayName})`))
@@ -143,9 +144,9 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
   const query = useMemo(
     () => ({
       ...filters,
-      categoryId: resolveMenuCategory(menu.data?.categories ?? [], category),
+      categoryId: resolveMenuCategory(menu.data?.categories ?? [], category, ordering?.defaultCategoryCode),
     }),
-    [filters, category, menu.data?.categories],
+    [filters, category, menu.data?.categories, ordering?.defaultCategoryCode],
   )
   const items = useMemo(
     () => queryMenuItems(menu.data?.items ?? [], menu.data?.categories ?? [], query),
@@ -364,6 +365,7 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
 
       <MenuItemSheet
         item={selectedItem}
+        quickNotes={ordering?.quickNotes ?? undefined}
         addDisabledReason={cart.isFull ? `Giỏ đã đủ ${MAX_CART_LINES} dòng món. Gửi đơn này trước rồi gọi tiếp.` : null}
         onClose={() => setSelectedItem(null)}
         onAdd={(input) => {

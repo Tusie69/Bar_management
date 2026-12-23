@@ -53,6 +53,7 @@ import type {
   ReceptionGuestCountManualValues,
   ReportQuery,
   ReservationView,
+  OrderingCategory,
   PaymentAccountView,
   VenueSettingsView,
   SessionNo,
@@ -351,10 +352,11 @@ export class MockGamApi implements GamApi, DemoControls {
     defaultShortName: "21GAM",
     isDemo: true,
   }
-  private venueSections: Pick<VenueSettingsView, "vatRateBasisPoints" | "features" | "invoice"> = {
+  private venueSections: Pick<VenueSettingsView, "vatRateBasisPoints" | "features" | "invoice" | "ordering"> = {
     vatRateBasisPoints: MOCK_VAT_RATE_BASIS_POINTS,
     features: { guestMix: guestMixEnabled },
     invoice: { address: "" },
+    ordering: { defaultCategoryCode: null, quickNotes: null },
   }
   /** 22/12/2026: mã cổ đông -> hồ sơ khách đã nối (cột `customer_id` của máy chủ). */
   private shareholderCustomers = new Map<number, number>()
@@ -4814,6 +4816,12 @@ export class MockGamApi implements GamApi, DemoControls {
     await this.latency("q")
     this.require("venue.configure")
     return structuredClone(this.paymentAccount)
+  }
+
+  /** Bản mô phỏng không có menu (xem `waiter-menu-api.ts`), nên không có nhóm nào để chọn. */
+  async listOrderingCategories(): Promise<OrderingCategory[]> {
+    this.require("venue.configure")
+    return []
   }
 
   async updateVenueSection<K extends keyof VenueSectionUpdates>(section: K, input: VenueSectionUpdates[K]) {

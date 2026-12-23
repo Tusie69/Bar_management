@@ -158,6 +158,16 @@ export function useUpdateVenueSection<K extends keyof VenueSectionUpdates>(secti
   })
 }
 
+/** 207: nhóm món đang bật của quán, cho ô chọn trên trang Cấu hình. */
+export function useOrderingCategories(enabled: boolean) {
+  return useQuery({
+    queryKey: ["ordering-categories"],
+    retry: api.mode === "mock" ? 1 : false,
+    queryFn: () => api.listOrderingCategories(),
+    enabled,
+  })
+}
+
 /** 402: tài khoản nhận tiền; máy chủ chỉ trả cho người có `venue.configure`. */
 export function usePaymentAccount(enabled: boolean) {
   return useQuery({

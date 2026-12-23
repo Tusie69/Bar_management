@@ -61,6 +61,8 @@ import type {
   VenueConfig,
   VenueSettingsView,
   PaymentAccountView,
+  OrderingCategory,
+  VenueOrdering,
   VisitView,
   TableTurnQuery,
   TableTurnsParams,
@@ -704,6 +706,7 @@ export interface VenueSectionUpdates {
   vat: { vatRateBasisPoints: number }
   features: VenueFeatures
   invoice: { address: string }
+  ordering: VenueOrdering
   /** Vắng `accountNumber` = giữ số đang lưu; máy chủ bắt nhập lại khi đổi ngân hàng. */
   "payment-account": {
     bankBin: string
@@ -1010,6 +1013,8 @@ export interface GamApi {
   setSocialEnabled(enabled: boolean): Promise<VenueSettingsView>
   /** 402: quyền `venue.configure`. */
   getPaymentAccount(): Promise<PaymentAccountView>
+  /** 207: quyền `venue.configure`. */
+  listOrderingCategories(): Promise<OrderingCategory[]>
   updateVenueSection<K extends keyof VenueSectionUpdates>(
     section: K,
     input: VenueSectionUpdates[K],
@@ -1030,7 +1035,7 @@ export const REST_ENDPOINTS = {
   mergeDuplicateCustomers: "POST /customers/duplicates/merge",
   dismissDuplicateCustomers: "POST /customers/duplicates/dismiss",
   settings: "GET, PUT /settings; PUT /settings/auto-counts",
-  venueSection: "PUT /settings/vat|features|payment-account|invoice; GET /settings/payment-account",
+  venueSection: "PUT /settings/vat|features|payment-account|invoice|ordering; GET /settings/ordering-categories; GET /settings/payment-account",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",
   removeAccount: "POST /accounts/:id/remove",
