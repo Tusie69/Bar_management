@@ -168,6 +168,15 @@ describe("404 — VAT", () => {
   })
 })
 
+describe("001 — form nhóm khách", () => {
+  it("công tắc theo giá trị máy chủ, không theo mã quán; máy chủ cũ thì không hiện", () => {
+    mockState.settingsResult.data = { ...VIEW, features: { guestMix: true } }
+    expect(html()).toMatch(/aria-checked="true"[^>]*id="adm-guest-mix"|id="adm-guest-mix"[^>]*aria-checked="true"/)
+    mockState.settingsResult.data = VIEW
+    expect(html()).not.toContain("adm-guest-mix")
+  })
+})
+
 describe("quyền", () => {
   it("thiếu venue.configure thì chỉ xem, không có nút lưu", () => {
     mockState.canConfigure = false

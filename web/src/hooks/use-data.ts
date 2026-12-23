@@ -18,6 +18,7 @@ import type {
   TableTurnsParams,
 } from "@/domain/models"
 import type { AutoCounts } from "@/domain/auto-counts"
+import { applyVenueFeatures } from "@/domain/venue-features"
 import type { ReferrerInput, ReferrerUpdate, VenueSectionUpdates } from "@/services/contracts"
 import { businessDateOf, FALLBACK_BUSINESS_SHIFT, shiftHour, type BusinessDate, type BusinessShift } from "@/lib/time"
 import { api, clock } from "@/services"
@@ -128,6 +129,20 @@ export function useSetSocialEnabled() {
       void client.invalidateQueries({ queryKey: ["waiter-floor"] })
     },
   })
+}
+
+/**
+ * 001: đưa tính năng của quán từ máy chủ vào `domain/venue-features`. Gắn một lần sau đăng nhập. Admin đổi cờ thì kênh
+ * realtime làm mới truy vấn này; 60 giây là lưới đỡ khi kênh đó bị chặn. Chưa có hoặc mất cấu hình thì về mặc định.
+ */
+export function useVenueFeatureSync() {
+  const features = useQuery({
+    queryKey: qk.settings,
+    retry: api.mode === "mock" ? 1 : false,
+    queryFn: () => api.getVenueSettings(),
+    refetchInterval: 60_000,
+  }).data?.features
+  useEffect(() => applyVenueFeatures(features), [features])
 }
 
 /** Đợt 2: lưu một mục cấu hình của quán (VAT, tính năng, tài khoản nhận tiền, mẫu bill, gọi món). */

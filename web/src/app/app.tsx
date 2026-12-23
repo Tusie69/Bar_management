@@ -10,7 +10,7 @@ import { FloorPage } from "@/features/floor/floor-page"
 import { AuthBoundary } from "@/features/auth/auth-boundary"
 import { adminRoute } from "@/features/admin/admin-routes"
 import { waiterLegacyRoute, waiterRoute } from "@/features/waiter/waiter-routes"
-import { useRealtimeSync } from "@/hooks/use-data"
+import { useRealtimeSync, useVenueFeatureSync } from "@/hooks/use-data"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { DevClock } from "@/components/dev-clock"
 import { NoticeCapture, startIncidentCapture } from "./incident-capture"
@@ -160,6 +160,7 @@ const router = createBrowserRouter(
 
 function GlobalLayer() {
   useRealtimeSync()
+  useVenueFeatureSync()
   return (
     <>
       <ConflictDialog />

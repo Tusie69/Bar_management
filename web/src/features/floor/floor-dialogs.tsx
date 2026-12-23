@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { guestMixEnabled } from "@/domain/guest-mix-venue"
+import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
 import { editedGuests, guestCountText, type EditedGuests, type GuestMix, type StoredGuests } from "@/domain/guest-mix"
 import { NOTE_PHONE_ERROR, noteHasPhoneNumber } from "@/lib/text"
 import { fmtTime, MS } from "@/lib/time"
@@ -83,6 +83,7 @@ function GuestCountBody({
   onConfirm,
   onCancel,
 }: GuestCountProps & { onCancel: () => void }) {
+  const guestMixEnabled = useGuestMixEnabled()
   // null = chưa chạm: hiện và gửi theo số đang lưu, kể cả khi máy khác vừa sửa lúc hộp đang mở.
   const [edited, setEdited] = useState<GuestMix | null>(null)
   const [busy, run] = useBusy()

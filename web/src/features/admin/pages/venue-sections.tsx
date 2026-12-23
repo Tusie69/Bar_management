@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import type { VenueSettingsView } from "@/domain/models"
 import { reportError } from "@/hooks/use-action"
 import { useUpdateVenueSection } from "@/hooks/use-data"
@@ -43,6 +44,36 @@ function SaveButton({
         {label}
       </Button>
     </div>
+  )
+}
+
+/** 001 — tính năng bật/tắt theo quán. Gạt là lưu ngay. */
+export function FeaturesSection({ view, canEdit }: SectionProps) {
+  const update = useUpdateVenueSection("features")
+  if (!view.features) return null
+  const guestMix = update.isPending ? update.variables.guestMix : view.features.guestMix
+  return (
+    <Group
+      title="Đếm khách theo nhóm"
+      description="Bật thì form đặt bàn và nhận khách chia Việt, Nga, Âu, Á. Tắt thì về ô số khách chung; nhóm khách đã lưu vẫn giữ nguyên."
+    >
+      <div className="flex min-h-12 items-center gap-3">
+        <Label htmlFor="adm-guest-mix" className="adm-label min-w-0 flex-1">
+          Form nhóm khách
+        </Label>
+        <span className="adm-caption" aria-hidden>
+          {guestMix ? "Bật" : "Tắt"}
+        </span>
+        <Switch
+          id="adm-guest-mix"
+          checked={guestMix}
+          disabled={!canEdit || update.isPending}
+          onCheckedChange={(next) =>
+            update.mutate({ guestMix: next }, savedToast(next ? "Đã bật form nhóm khách." : "Đã tắt form nhóm khách."))
+          }
+        />
+      </div>
+    </Group>
   )
 }
 

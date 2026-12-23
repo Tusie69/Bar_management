@@ -30,7 +30,7 @@ import { qk, useCatalog, useVenueSettings } from "@/hooks/use-data"
 import { api } from "@/services"
 import { useAdminSession } from "../use-admin-session"
 import { FieldIssue, Group } from "./settings-group"
-import { VatSection } from "./venue-sections"
+import { FeaturesSection, VatSection } from "./venue-sections"
 import {
   buildUpdate,
   formValuesOf,
@@ -234,6 +234,8 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
       </Group>
 
       <VatSection view={view} canEdit={canWrite} />
+
+      <FeaturesSection view={view} canEdit={canWrite} />
 
       {standingGuests ? (
         <Group title="Khách đứng" description="Mỗi nhóm có một lượt riêng và có thể thanh toán sau. Gạt là lưu ngay.">

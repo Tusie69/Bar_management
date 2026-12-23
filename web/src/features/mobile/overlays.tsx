@@ -40,7 +40,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { roleCan, type Permission } from "@/domain/access"
 import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { ROLE_LABEL } from "@/domain/enums"
-import { guestMixEnabled } from "@/domain/guest-mix-venue"
+import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
 import { editedGuests, guestCountText, type GuestMix } from "@/domain/guest-mix"
 import type { ReservationView } from "@/domain/models"
 import { usePresenceController } from "@/lib/motion"
@@ -666,6 +666,7 @@ export function StatusDialog({ r, onClose }: { r: ReservationView | null; onClos
 }
 
 export function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () => void }) {
+  const guestMixEnabled = useGuestMixEnabled()
   const m = useM()
   const isReceptionist = m.role === "RECEPTIONIST"
   const focus = useRestoreTriggerFocus(Boolean(c))

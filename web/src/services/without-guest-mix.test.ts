@@ -8,6 +8,18 @@ it("chỉ MID9 và Blank chia khách theo tệp", () => {
   expect([1, 11, 12].map(supportsGuestMix)).toEqual([false, true, true])
 })
 
+it("quán đang bật form nhóm khách thì gửi nguyên; đổi cờ có hiệu lực ngay ở lệnh sau", async () => {
+  const createReservation = vi.fn()
+  const others = { updateReservation: vi.fn(), checkIn: vi.fn(), seatWalkIn: vi.fn(), addWaitlist: vi.fn() }
+  let on = true
+  const api = withoutGuestMix({ createReservation, ...others } as unknown as GamApi, () => on)
+  const input = { partySize: 5, guestMix: emptyGuestMix(5) } as never
+  await api.createReservation(input)
+  on = false
+  await api.createReservation(input)
+  expect(createReservation.mock.calls).toEqual([[input], [{ partySize: 5 }]])
+})
+
 it("21GAM: mọi lệnh có số khách đều bỏ guestMix, giữ nguyên phần còn lại", async () => {
   const methods = ["createReservation", "updateReservation", "checkIn", "seatWalkIn", "addWaitlist"] as const
   const sent = Object.fromEntries(methods.map((name) => [name, vi.fn()])) as Record<

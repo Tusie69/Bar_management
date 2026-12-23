@@ -17,6 +17,7 @@ export interface QueryExecutor {
 /** Một dòng nhật ký. `setting` là câu hiện ở cột chi tiết của màn Nhật ký, nên không được mang số tài khoản đầy đủ. */
 export interface ConfigChange {
   type: string
+  key?: string
   before: unknown
   value: unknown
   setting: string
@@ -68,6 +69,32 @@ export async function changeVenueConfig(
   } finally {
     connection.release()
   }
+}
+
+/**
+ * Giá trị luôn lưu dạng object JSON: tuỳ driver cột JSON về đã parse hoặc còn là chuỗi, và chỉ object mới phân biệt
+ * được hai trường hợp đó. Chưa cấu hình thì trả object rỗng.
+ */
+export async function readConfigObject(
+  scope: VenueScope, key: string, executor: QueryExecutor = databasePool,
+): Promise<Record<string, unknown>> {
+  const [rows] = await executor.execute<(RowDataPacket & { value: unknown })[]>(
+    'SELECT `value` FROM venue_settings WHERE organization_id = ? AND venue_id = ? AND `key` = ?',
+    [scope.organizationId, scope.venueId, key],
+  )
+  const raw = rows[0]?.value
+  const value: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+export async function saveConfigObject(
+  scope: VenueScope, key: string, value: object, connection: PoolConnection,
+): Promise<void> {
+  await connection.execute<ResultSetHeader>(
+    `INSERT INTO venue_settings (organization_id, venue_id, \`key\`, \`value\`) VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)`,
+    [scope.organizationId, scope.venueId, key, JSON.stringify(value)],
+  )
 }
 
 /** Thân yêu cầu phải là object chỉ có đúng các khoá đã khai; khoá lạ (vd. `venueId`) bị từ chối. */

@@ -1,4 +1,4 @@
-/** Đợt 2 — cấu hình theo quán trên trang Admin: VAT (404). */
+/** Đợt 2 — cấu hình theo quán trên trang Admin: VAT (404), tính năng (001). */
 import { randomUUID } from 'node:crypto'
 
 import type { RowDataPacket } from 'mysql2/promise'
@@ -8,7 +8,7 @@ import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
 import type { BillView } from '../src/modules/bills/bill.model.js'
 import { closeBill, previewBill, readBillView } from '../src/modules/bills/bill.repository.js'
-import { createWalkIn } from '../src/modules/bookings/booking.repository.js'
+import { createAndAssignBooking, createWalkIn, getBookingById } from '../src/modules/bookings/booking.repository.js'
 import { listAuditEntries } from '../src/modules/operations/audit.repository.js'
 import { createWaiterOrder } from '../src/modules/orders/order.repository.js'
 import {
@@ -55,6 +55,8 @@ async function visitWithOneDrink(): Promise<number> {
   return visitId
 }
 const issue = (visitId: number): Promise<BillView> => closeBill(actor, { visitId, idempotencyKey: randomUUID() })
+
+const nameVenue = (code: string) => databasePool.execute('UPDATE venues SET code = ? WHERE id = ?', [code, actor.venueId])
 
 mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
   beforeAll(initializeFixture)
@@ -114,6 +116,50 @@ mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
       ]) {
         const response = await put('/vat', body)
         expect([response.status, codeOf(response)], JSON.stringify(body)).toEqual([400, 'INVALID_VAT_RATE'])
+      }
+    })
+  })
+
+  describe('001 — bật/tắt tính năng', () => {
+    it.each([['21GAM', false], ['MID9', true], ['BLANK', true]])('%s chưa cấu hình: form nhóm khách %s', async (code, on) => {
+      await nameVenue(code)
+      expect(await settings()).toMatchObject({ features: { guestMix: on } })
+    })
+
+    it('bật ở một quán không đổi quán khác; có nhật ký; lưu lại giá trị cũ thì không ghi', async () => {
+      await nameVenue('21GAM')
+      expect((await put('/features', { guestMix: true })).body).toMatchObject({ features: { guestMix: true } })
+      await put('/features', { guestMix: true })
+      expect(await rows('SELECT 1 FROM venue_settings WHERE venue_id <> ?', [actor.venueId])).toEqual([])
+      expect((await configLogs()).map((log) => log.changes)).toEqual([[
+        { type: 'feature', key: 'guestMix', before: false, value: true, setting: 'Đếm khách theo nhóm: Tắt → Bật' },
+      ]])
+    })
+
+    it('tắt cờ không làm mất nhóm khách đã lưu, kể cả khi booking được sửa bằng form cũ', async () => {
+      await nameVenue('MID9')
+      const guestMix = { local: 1, russian: 2, european: 0, asian: 1, foreignUnknown: 0 }
+      const booking = await createAndAssignBooking(actor, {
+        guestName: 'Khach nhom', partySize: 4, guestMix, tableIds: [tableId], businessDate, sourceCode: 'HOTLINE',
+        expectedAt: `${businessDate}T21:00:00+07:00`,
+      }, new Date(`${businessDate}T19:00:00+07:00`))
+      expect((await put('/features', { guestMix: false })).body).toMatchObject({ features: { guestMix: false } })
+      const session = await login()
+      const edited = await session.agent.put(`/api/v1/bookings/${booking.id}`)
+        .set('Origin', env.webOrigin).set('X-CSRF-Token', session.csrfToken).set('Idempotency-Key', randomUUID())
+        .send({
+          version: booking.version, guestName: 'Khach nhom doi ten', partySize: 4, sourceCode: 'HOTLINE', businessDate,
+          expectedAt: `${businessDate}T21:00:00+07:00`,
+        })
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200)
+      expect(await getBookingById(actor, booking.id)).toMatchObject({ guestName: 'Khach nhom doi ten', guestMix })
+      expect((await put('/features', { guestMix: true })).body).toMatchObject({ features: { guestMix: true } })
+    })
+
+    it('từ chối người không có quyền và giá trị sai', async () => {
+      expect((await put('/features', { guestMix: true }, 'integration_reception')).status).toBe(403)
+      for (const body of [{}, { guestMix: 'true' }, { guestMix: true, social: true }]) {
+        expect(codeOf(await put('/features', body)), JSON.stringify(body)).toBe('INVALID_FEATURES')
       }
     })
   })

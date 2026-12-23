@@ -67,6 +67,7 @@ import type {
   TableTurnSummary,
   WaitlistEntryView,
 } from "@/domain/models"
+import type { VenueFeatures } from "@/domain/venue-features"
 import type { ZoneCode } from "@/domain/venue-layout"
 import type { SessionEndCode } from "@/domain/session-end"
 import type {
@@ -700,6 +701,7 @@ export interface VenueSettingsUpdate {
 /** Đợt 2: các mục cấu hình theo quán, mỗi mục lưu riêng qua `PUT /settings/<mục>` (quyền `venue.configure`). */
 export interface VenueSectionUpdates {
   vat: { vatRateBasisPoints: number }
+  features: VenueFeatures
 }
 
 export interface ReservationQuery {
@@ -1016,7 +1018,7 @@ export const REST_ENDPOINTS = {
   mergeDuplicateCustomers: "POST /customers/duplicates/merge",
   dismissDuplicateCustomers: "POST /customers/duplicates/dismiss",
   settings: "GET, PUT /settings; PUT /settings/auto-counts",
-  venueSection: "PUT /settings/vat",
+  venueSection: "PUT /settings/vat|features",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",
   removeAccount: "POST /accounts/:id/remove",

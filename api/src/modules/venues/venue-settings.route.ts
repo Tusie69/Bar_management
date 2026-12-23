@@ -6,6 +6,7 @@ import { AppError } from '../../errors/app-error.js'
 import { setSocialEnabled } from '../social/social.repository.js'
 import { parseAutoCountsUpdate, updateAutoCounts } from './auto-counts.js'
 import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
+import { parseFeaturesUpdate, readVenueFeatures, updateVenueFeatures } from './venue-features.js'
 import {
   getVenueSettings,
   shiftServesBookingWindow,
@@ -40,6 +41,8 @@ async function publicSettings(actor: Actor, settings: VenueSettings) {
     socialEnabled: settings.social_enabled,
     // 404: mức VAT áp cho bill xuất từ lúc này; đổi bằng `PUT /settings/vat`.
     vatRateBasisPoints: await readVatRate(actor),
+    // 001: tính năng riêng của quán; đổi bằng `PUT /settings/features`.
+    features: await readVenueFeatures(actor),
   }
 }
 
@@ -186,6 +189,7 @@ function configRoute<T>(path: string, parse: (body: unknown) => T, update: (acto
 }
 
 configRoute('/vat', parseVatUpdate, updateVatRate)
+configRoute('/features', parseFeaturesUpdate, updateVenueFeatures)
 
 venueSettingsRouter.get('/:id/settings', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
   const actor = requireAuthenticatedActor(request)

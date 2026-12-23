@@ -7,6 +7,7 @@
  * - latency, the change feed / realtime push, a second device ("iPad cửa"),
  *   the 30-second system job that raises late / no-show / hold warnings.
  */
+import { guestMixEnabled } from "@/domain/guest-mix-venue"
 import { foldVietnamese, NOTE_PHONE_ERROR, noteHasPhoneNumber, normalizePhone } from "@/lib/text"
 import { MockCustomerHistory } from "./customer-history"
 import { addDays, atBusinessTime, businessDateOf, fmtTime, fromVenueLocal, MS, type BusinessDate } from "@/lib/time"
@@ -52,6 +53,7 @@ import type {
   ReceptionGuestCountManualValues,
   ReportQuery,
   ReservationView,
+  VenueSettingsView,
   SessionNo,
   SessionUser,
   TableTurnQuery,
@@ -340,7 +342,10 @@ export class MockGamApi implements GamApi, DemoControls {
   /** 22/12/2026: khu Social cho khách đứng, mặc định tắt như máy chủ. */
   private socialEnabled = false
   /** Đợt 2: cấu hình theo quán. Bill của bản mô phỏng vẫn tính theo `MOCK_VAT_RATE_BASIS_POINTS`. */
-  private venueSections = { vatRateBasisPoints: MOCK_VAT_RATE_BASIS_POINTS }
+  private venueSections: Pick<VenueSettingsView, "vatRateBasisPoints" | "features"> = {
+    vatRateBasisPoints: MOCK_VAT_RATE_BASIS_POINTS,
+    features: { guestMix: guestMixEnabled },
+  }
   /** 22/12/2026: mã cổ đông -> hồ sơ khách đã nối (cột `customer_id` của máy chủ). */
   private shareholderCustomers = new Map<number, number>()
   /** In-memory stand-in for booking_call_logs, so the history panel has data. */
@@ -4795,10 +4800,11 @@ export class MockGamApi implements GamApi, DemoControls {
     })
   }
 
-  async updateVenueSection<K extends keyof VenueSectionUpdates>(_section: K, input: VenueSectionUpdates[K]) {
+  async updateVenueSection<K extends keyof VenueSectionUpdates>(section: K, input: VenueSectionUpdates[K]) {
     return this.runSerializedMutation("m", () => {
       this.require("venue.configure")
-      this.venueSections = { ...this.venueSections, ...structuredClone(input) }
+      const change = (section === "features" ? { features: input } : input) as Partial<VenueSettingsView>
+      this.venueSections = { ...this.venueSections, ...structuredClone(change) }
       this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, () => ({
         entityId: this.venue.id,
         summary: "Cập nhật cấu hình quán",

@@ -3,6 +3,7 @@
  * They are derived from the DDL rows, never contain raw phone numbers, and
  * map 1:1 to the REST payloads proposed in src/services/contracts.ts.
  */
+import type { VenueFeatures } from "./venue-features"
 import type { AutoCounts, ManualCounts } from "./auto-counts"
 import type { GuestMix } from "./guest-mix"
 import type { SocialView } from "./social"
@@ -158,6 +159,8 @@ export interface VenueSettingsView {
   socialEnabled?: boolean
   /** Đợt 2 (404): mức VAT áp cho bill xuất từ lúc này, 800 = 8%. Máy chủ cũ không trả. */
   vatRateBasisPoints?: number
+  /** Đợt 2 (001): tính năng riêng của quán. Máy chủ cũ không trả = theo mặc định của quán. */
+  features?: VenueFeatures
 }
 
 export interface ZoneView {

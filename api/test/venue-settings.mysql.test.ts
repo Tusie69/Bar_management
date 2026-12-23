@@ -33,7 +33,7 @@ const defaults = {
 }
 
 /** Đợt 2: cấu hình có đường dẫn PUT riêng, `PUT /settings` chỉ trả lại chứ không nhận. */
-const config = { vatRateBasisPoints: 1000 }
+const config = { vatRateBasisPoints: 1000, features: { guestMix: false } }
 
 const allAuto = Object.fromEntries(AUTO_COUNT_KEYS.map((key) => [key, true]))
 
