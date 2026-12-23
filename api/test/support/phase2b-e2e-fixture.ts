@@ -305,18 +305,20 @@ async function verifyClean() {
   console.log("phase2b-e2e-clean=0");
 }
 
-async function verifyPhoneAudit() {
+/** Migration 0061: Lễ tân xem được số đầy đủ, mỗi lần xem đúng một dòng nhật ký và nhật ký không chép số. */
+async function verifyPhoneAudit(phoneNumber: string | undefined) {
+  if (!phoneNumber) throw new Error("Expected phone number");
   const [rows] = await databasePool.execute<
-    (RowDataPacket & { total: number; unsafe: number })[]
+    (RowDataPacket & { reveals: number; unsafe: number })[]
   >(
-    `SELECT COUNT(*) AS total,
-       SUM(CASE WHEN JSON_SEARCH(changes, 'one', '+84987654321') IS NOT NULL THEN 1 ELSE 0 END) AS unsafe
-     FROM operation_log WHERE organization_id = ? AND action = 'CUSTOMER_PHONE_REVEAL'`,
-    [organizationId],
+    `SELECT COALESCE(SUM(action = 'CUSTOMER_PHONE_REVEAL'), 0) AS reveals,
+       COALESCE(SUM(LOCATE(?, CAST(changes AS CHAR)) > 0), 0) AS unsafe
+     FROM operation_log WHERE organization_id = ?`,
+    [phoneNumber.replace(/^0/, ""), organizationId],
   );
-  if (Number(rows[0]?.total) !== 0 || Number(rows[0]?.unsafe) !== 0)
-    throw new Error("Denied phone reveal unexpectedly created an audit record");
-  console.log(`phone-reveal-audit=${Number(rows[0]?.total)};plaintext=0`);
+  if (Number(rows[0]?.reveals) !== 1 || Number(rows[0]?.unsafe) !== 0)
+    throw new Error(`Unexpected phone audit: ${JSON.stringify(rows[0])}`);
+  console.log("phone-reveal-audit=1;plaintext=0");
 }
 
 async function setup() {
@@ -466,7 +468,7 @@ try {
   } else if (mode === "setup") await setup();
   else if (mode === "cleanup") await cleanup();
   else if (mode === "verify-clean") await verifyClean();
-  else if (mode === "verify-phone-audit") await verifyPhoneAudit();
+  else if (mode === "verify-phone-audit") await verifyPhoneAudit(process.argv[3]);
   else if (mode === "set-quick-times") {
     const quickTimes = process.argv[3];
     if (!quickTimes) throw new Error("Missing quick-times JSON");

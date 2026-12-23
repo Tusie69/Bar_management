@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto"
 import { spawn, spawnSync } from "node:child_process"
+import fs from "node:fs"
 import { fileURLToPath } from "node:url"
 import { chromium, expect } from "@playwright/test"
 
@@ -8,11 +9,12 @@ const apiUrl = process.env.API_BASE_URL ?? "http://127.0.0.1:3101"
 const webUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5174"
 const databaseName = process.env.DB_NAME ?? "gam21_platform_e2e_test"
 if (!/_test$/.test(databaseName)) throw new Error("Refusing browser E2E: DB_NAME must end in _test")
+// Cổng nào cũng được trừ 3306: đó là cổng mặc định của MySQL đang dùng thật trên máy người phát triển.
 if (
   !["gam21_platform_e2e_test", "gam21_platform_it_test"].includes(databaseName) ||
-  (process.env.DB_PORT ?? "33306") !== "33306"
+  Number(process.env.DB_PORT ?? "33306") === 3306
 )
-  throw new Error("HTTP E2E requires the approved test databases on port 33306")
+  throw new Error("HTTP E2E requires an approved test database, never on the default port 3306")
 const pnpmCli = process.env.npm_execpath
 if (!pnpmCli) throw new Error("pnpm CLI path is unavailable")
 const fixedNow = "2026-11-03T12:00:00.000Z"
@@ -91,6 +93,15 @@ const bookingForm = (page) =>
     .getByRole("dialog", { name: /Tạo đặt bàn|Tạo đơn đặt bàn/ })
     .or(page.getByRole("form", { name: /Tạo đặt bàn|Tạo đơn đặt bàn/ }))
     .last()
+/** 13/12 (aa5d6f0): form trên sơ đồ chọn giờ bằng dải 15 phút 19:00 → 01:00, thay cho con lăn 5 phút. */
+const stripSlots = (form) =>
+  form
+    .getByRole("button", { name: /^Chọn \d{2}:\d{2}$/ })
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label").slice(5)))
+const expectedSlots = Array.from({ length: 25 }, (_, i) => {
+  const minute = 19 * 60 + i * 15
+  return `${String(Math.floor(minute / 60) % 24).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`
+})
 const calendar = (page) => page.getByRole("button", { name: /Chọn ngày/ }).first()
 
 async function chooseDate(page, date) {
@@ -102,9 +113,22 @@ async function chooseDate(page, date) {
       new URL(response.url()).pathname === "/api/v1/tables" &&
       new URL(response.url()).searchParams.get("date") === date,
   )
-  await calendar(page).click()
-  await page.locator(`[data-day="${month}/${day}/${year}"]`).click()
-  await loaded
+  await Promise.all([
+    loaded,
+    (async () => {
+      await calendar(page).click()
+      // Lịch mở ở tháng theo đồng hồ máy, còn kịch bản đứng ở ngày cố định: lật tới đúng tháng.
+      const target = page.locator(`[data-day="${month}/${day}/${year}"]`)
+      await page.locator("[data-day]").first().waitFor()
+      for (let n = 0; n < 15 && !(await target.count()); n++) {
+        const shown = new Date(await page.locator("[data-day]").first().getAttribute("data-day"))
+        await page
+          .locator(new Date(year, month - 1, day) > shown ? ".rdp-button_next" : ".rdp-button_previous")
+          .click()
+      }
+      await target.click()
+    })(),
+  ])
 }
 
 async function jsonRequest(context, method, path, body) {
@@ -119,9 +143,15 @@ async function jsonRequest(context, method, path, body) {
   return response.json()
 }
 
+/** Ô tìm nằm sau nút kính lúp nổi trên sơ đồ (05/12/2026). */
+async function openSearch(page) {
+  const search = page.getByRole("textbox", { name: "Tìm 3 số cuối SĐT", exact: true })
+  if (!(await search.isVisible())) await page.getByRole("button", { name: /^Tìm khách theo 3 số cuối/ }).click()
+  return search
+}
+
 async function openBookingFromSearch(page, suffix, guestName) {
-  const search = page.getByRole("textbox", { name: /3 số cuối/ })
-  await search.fill(suffix)
+  await (await openSearch(page)).fill(suffix)
   await page.getByTestId("reception-search-summary").waitFor()
   const detail = page
     .getByRole("dialog")
@@ -139,9 +169,18 @@ async function openBookingFromSearch(page, suffix, guestName) {
       ),
     guestName,
   )
-  await result.click()
+  // Bảng kết quả nổi có thể che ô ở hàng trên cùng: mở ô được đánh dấu bằng bàn phím.
+  await activateTable(result)
   await detail.waitFor()
   return detail
+}
+
+/** 13/12 (a6d8db8): bản xuất in số điện thoại đầy đủ, đúng một lần, ở đúng dòng của khách; không lộ trường mã hoá. */
+function assertExportPhone(text, guestName, phoneNumber) {
+  const lines = text.split("\n").filter((line) => line.includes(phoneNumber))
+  if (lines.length !== 1 || !lines[0].includes(guestName) || text.split(phoneNumber).length !== 2)
+    throw new Error(`Guest phone must appear once, on its own booking line: ${JSON.stringify(lines)}`)
+  if (/phone|ciphertext|hmac/i.test(text)) throw new Error("Internal phone fields leaked in export")
 }
 
 async function activateTable(tableButton) {
@@ -201,6 +240,7 @@ try {
     ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}),
   })
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  page.setDefaultTimeout(15_000)
   let floorReads = 0
   let validWaitlistReads = 0
   let invalidWaitlistReads = 0
@@ -231,37 +271,27 @@ try {
   // Single-floor receptionist navigation: the floor is the only workspace.
   await chooseDate(page, tomorrow)
   const floorReadsBeforeMutations = floorReads
-  const guestName = `Khách E2E ${Date.now()}`
+  // Không dùng dãy số dài trong tên: bản xuất che mọi chuỗi trông như số điện thoại.
+  const guestName = `Khách E2E ${randomBytes(3).toString("hex").replace(/\d/g, "x")}`
   const phoneNumber = "0987654789"
   const phoneLast3 = "789"
 
-  // The wheel keeps all 73 five-minute choices, keyboard access and overflow guards.
+  // The time strip offers every quarter hour of the business day, with keyboard access and overflow guards.
   await table(page, "A1").click()
   await page.getByRole("button", { name: "Đặt bàn", exact: true }).click()
   let form = bookingForm(page)
   await form.waitFor()
   if ((await form.locator('input[type="time"]').count()) !== 0) throw new Error("Native time picker is still present")
-  await form.getByRole("button", { name: /Chọn giờ bằng con lăn/ }).click()
-  const hourWheel = form.getByRole("spinbutton", { name: "Giờ", exact: true })
-  const minuteWheel = form.getByRole("spinbutton", { name: "Phút", exact: true })
-  if ((await hourWheel.locator("[data-value]").count()) !== 7) throw new Error("Missing canonical hours")
-  if (
-    JSON.stringify(await minuteWheel.locator("[data-value]").allTextContents()) !==
-    JSON.stringify(["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"])
-  )
-    throw new Error("Minutes must offer exactly the twelve five-minute values")
-  if ((await minuteWheel.locator('[data-value="35"]').count()) !== 1) throw new Error("Five-minute slot is missing")
-  await hourWheel.press("Home")
-  await minuteWheel.press("Home")
-  await minuteWheel.press("ArrowDown")
-  if ((await minuteWheel.getAttribute("aria-valuetext")) !== "05")
-    throw new Error("Arrow-key selection did not advance 5 minutes")
-  await hourWheel.press("End")
-  if (
-    (await minuteWheel.locator("[data-value]:not(:disabled)").count()) !== 1 ||
-    !(await form.getByRole("button", { name: /Chọn giờ bằng con lăn/ }).getAttribute("aria-label")).includes("01:00")
-  )
-    throw new Error("01:00 boundary must leave exactly one valid minute at the final hour")
+  expect(await stripSlots(form)).toEqual(expectedSlots)
+  const timeStrip = form.getByRole("slider")
+  await timeStrip.press("Home")
+  await expect(timeStrip).toHaveAttribute("aria-valuetext", "19:00")
+  await expect(form.getByRole("button", { name: "Lùi 15 phút", exact: true })).toBeDisabled()
+  await timeStrip.press("ArrowRight")
+  await expect(timeStrip).toHaveAttribute("aria-valuetext", "19:15")
+  await timeStrip.press("End")
+  await expect(timeStrip).toHaveAttribute("aria-valuetext", "01:00")
+  await expect(form.getByRole("button", { name: "Tiến 15 phút", exact: true })).toBeDisabled()
   if (await form.evaluate((node) => node.scrollWidth > node.clientWidth + 1)) {
     throw new Error("Time picker caused form overflow")
   }
@@ -315,12 +345,9 @@ try {
 
   // Guest-total/Zalo overlay preserves classification statistics without phone data.
   const returningExport = await copyBookingExport(page)
-  if (!returningExport.includes("Bàn khách quen O: 1")) {
-    throw new Error("Returning classification was not reflected in Zalo export")
-  }
-  if (/0987|ciphertext|hmac/i.test(returningExport)) {
-    throw new Error("Sensitive phone data leaked in export")
-  }
+  expect(returningExport).toContain("Bàn khách từng đặt bàn O: 1")
+  expect(returningExport).toContain("Bàn khách chưa từng đặt bàn N: 0")
+  assertExportPhone(returningExport, guestName, phoneNumber)
 
   // The direct hold is projected on the same canonical map used by search.
   await table(page, "A1").waitFor()
@@ -390,16 +417,19 @@ try {
     credentialEnv,
   )
 
-  // Receptionist cannot reveal a full phone; denial must not create a reveal audit.
+  // Migration 0061 (13/12): Lễ tân xem được số đầy đủ của booking, mỗi lần xem ghi đúng một dòng nhật ký.
   const me = await page.context().request.get(`${apiUrl}/api/v1/auth/me`)
   const auth = await me.json()
   const reveal = await page.context().request.post(`${apiUrl}/api/v1/bookings/${booking.id}/phone:reveal`, {
     headers: { Origin: webUrl, "X-CSRF-Token": auth.csrfToken },
     data: {},
   })
-  if (reveal.status() !== 403) throw new Error(`Receptionist phone reveal returned ${reveal.status()}`)
+  if (reveal.status() !== 200) throw new Error(`Receptionist phone reveal returned ${reveal.status()}`)
+  const revealed = (await reveal.json()).phoneNumber.replace(/\D/g, "")
+  if (revealed.slice(-9) !== phoneNumber.slice(1)) throw new Error("Phone reveal returned another number")
+  if (!/no-store/.test(reveal.headers()["cache-control"] ?? "")) throw new Error("Revealed phone must not be cached")
   runPnpm(
-    ["--filter", "@21gam/api", "exec", "tsx", "test/support/phase2b-e2e-fixture.ts", "verify-phone-audit"],
+    ["--filter", "@21gam/api", "exec", "tsx", "test/support/phase2b-e2e-fixture.ts", "verify-phone-audit", phoneNumber],
     credentialEnv,
   )
 
@@ -423,20 +453,9 @@ try {
   if (await mobileForm.evaluate((node) => node.scrollWidth > node.clientWidth + 1)) {
     throw new Error("Mobile booking form has horizontal overflow")
   }
-  await mobileForm.getByRole("button", { name: /Chọn giờ bằng con lăn/ }).click()
-  if (
-    (await mobileForm.locator('[data-wheel="Giờ"] [data-value]').count()) !== 7 ||
-    JSON.stringify(await mobileForm.locator('[data-wheel="Phút"] [data-value]').allTextContents()) !==
-      JSON.stringify(["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"])
-  )
-    throw new Error("Mobile wheel is missing canonical five-minute choices")
-  await mobileForm.locator('[data-wheel="Giờ"] [data-value="01"]').click()
-  if (
-    !(await mobileForm.getByRole("button", { name: /Chọn giờ bằng con lăn/ }).getAttribute("aria-label")).includes(
-      "01:00",
-    )
-  )
-    throw new Error("01:00 is not selectable on mobile")
+  expect(await stripSlots(mobileForm)).toEqual(expectedSlots)
+  await mobileForm.getByRole("button", { name: "Chọn 01:00", exact: true }).evaluate((node) => node.click())
+  await expect(mobileForm.getByRole("slider")).toHaveAttribute("aria-valuetext", "01:00")
   await mobileForm
     .getByRole("button", { name: /^(Hủy|Quay lại|Đóng form)$/ })
     .first()
@@ -446,13 +465,10 @@ try {
     await mobileLeave.getByRole("button", { name: "Bỏ đơn" }).click()
   await mobileForm.waitFor({ state: "hidden" })
   const secondText = await copyBookingExport(secondPage)
-  if (!secondText.includes("Bàn khách quen O: 0") || !secondText.includes("Bàn khách mới N: 1")) {
-    throw new Error("Second browser did not observe updated O/N statistics")
-  }
-  if (!/^Lượng khách vào trước\/sau 9h30: 5\/0\s*$/m.test(secondText)) {
-    throw new Error("Second browser did not observe expected_at statistics")
-  }
-  if (/0987|phone|ciphertext|hmac/i.test(secondText)) throw new Error("Sensitive phone data leaked in export")
+  expect(secondText).toContain("Bàn khách từng đặt bàn O: 0")
+  expect(secondText).toContain("Bàn khách chưa từng đặt bàn N: 1")
+  expect(secondText).toMatch(/^Tổng bàn\/ Tổng khách: 1\/5$/m)
+  assertExportPhone(secondText, guestName, phoneNumber)
   await secondContext.close()
   secondContext = null
 
@@ -543,10 +559,12 @@ try {
   const session = cookies.find((cookie) => cookie.name === "21gam_session")
   if (!session?.httpOnly) throw new Error("Session cookie is missing or not HttpOnly")
   await page.getByRole("button", { name: /^Menu/ }).click()
+  // 12/12: Đăng xuất nằm trong màn con "Cài đặt" của sheet Tài khoản.
   await page
     .getByRole("dialog", { name: "Tài khoản", exact: true })
-    .getByRole("button", { name: "Đăng xuất", exact: true })
+    .getByRole("button", { name: "Cài đặt", exact: true })
     .click()
+  await page.getByRole("button", { name: "Đăng xuất", exact: true }).click()
   await page.getByText("Đăng nhập Lễ tân", { exact: true }).waitFor()
 
   console.log(
@@ -570,6 +588,13 @@ try {
       logout: "PASS",
     }),
   )
+} catch (error) {
+  // Ảnh lúc lỗi của mọi trang còn mở, để biết kịch bản dừng ở màn nào.
+  const open = browser?.contexts().flatMap((context) => context.pages()) ?? []
+  fs.mkdirSync("e2e/.artifacts/phase2b", { recursive: true })
+  for (const [index, page] of open.entries())
+    await page.screenshot({ path: `e2e/.artifacts/phase2b/failure-${index}.png` }).catch(() => {})
+  throw error
 } finally {
   if (secondContext) await secondContext.close()
   if (browser) await browser.close()
@@ -595,4 +620,7 @@ async function closeTopDialog(page) {
     if (await back.count()) await back.click()
     else await page.keyboard.press("Escape")
   }
+  // Đóng luôn ô tìm nổi để sơ đồ và thanh nút lại bấm được.
+  const closeSearch = page.getByRole("button", { name: "Đóng ô tìm", exact: true })
+  if (await closeSearch.isVisible()) await closeSearch.click()
 }
