@@ -4814,19 +4814,19 @@ export class MockGamApi implements GamApi, DemoControls {
 
   async getPaymentAccount() {
     await this.latency("q")
-    this.require("venue.configure")
+    this.require("venue.settings.manage")
     return structuredClone(this.paymentAccount)
   }
 
   /** Bản mô phỏng không có menu (xem `waiter-menu-api.ts`), nên không có nhóm nào để chọn. */
   async listOrderingCategories(): Promise<OrderingCategory[]> {
-    this.require("venue.configure")
+    this.require("venue.settings.manage")
     return []
   }
 
   async updateVenueSection<K extends keyof VenueSectionUpdates>(section: K, input: VenueSectionUpdates[K]) {
     return this.runSerializedMutation("m", () => {
-      this.require("venue.configure")
+      this.require("venue.settings.manage")
       if (section === "payment-account") {
         const { accountNumber, ...account } = input as VenueSectionUpdates["payment-account"]
         const accountNumberMasked = accountNumber

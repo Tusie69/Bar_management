@@ -168,7 +168,7 @@ export function useOrderingCategories(enabled: boolean) {
   })
 }
 
-/** 402: tài khoản nhận tiền; máy chủ chỉ trả cho người có `venue.configure`. */
+/** 402: tài khoản nhận tiền; máy chủ chỉ trả cho người có `venue.settings.manage`. */
 export function usePaymentAccount(enabled: boolean) {
   return useQuery({
     queryKey: qk.paymentAccount,

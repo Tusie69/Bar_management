@@ -9,9 +9,8 @@
  * cùng mục này (danh mục nguồn đặt, mẫu text Zalo) chưa có endpoint, nên chúng
  * được nói rõ là chưa có thay vì dựng một biểu mẫu không lưu được.
  *
- * Quyền: đọc và ghi đều là `venue.configure`, tức hiện chỉ OWNER. Đó là RBAC
- * thật của backend chứ không phải lựa chọn của màn này. Một ADMIN được cấp
- * override quyền đó mà đang ở cấp READ_ONLY thì xem được nhưng không lưu được.
+ * Quyền: ca vận hành, giờ nhanh và mốc cảnh báo cần `venue.configure` (chỉ OWNER); các mục đợt 2 cần
+ * `venue.settings.manage` (OWNER và Admin Edit). Admin chỉ xem không có quyền nào trong hai quyền này.
  */
 import { Clock, Info, LoaderCircle, Lock, RotateCcw, Save, TriangleAlert } from "lucide-react"
 import { useState } from "react"
@@ -84,6 +83,7 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
   const [pending, setPending] = useState(false)
 
   const canWrite = can("venue.configure") && !readOnly
+  const canManage = can("venue.settings.manage") && !readOnly
   const lateWarningMinutes = catalog.data?.venue.lateWarningMinutes ?? null
   const issues = validateSettings(values, { lateWarningMinutes })
   const dirty = isDirty(values, view)
@@ -122,7 +122,9 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
           <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
           {readOnly
             ? "Tài khoản của bạn ở cấp chỉ xem, nên các ô dưới đây không lưu được."
-            : "Chỉ tài khoản có quyền venue.configure (hiện là Chủ sở hữu) thay đổi được cấu hình này."}
+            : canManage
+              ? "Ca vận hành, giờ nhanh và mốc cảnh báo chỉ Chủ sở hữu đổi được. Các mục còn lại bạn sửa được, mỗi mục lưu riêng."
+              : "Tài khoản của bạn không có quyền đổi cấu hình quán."}
         </p>
       ) : null}
 
@@ -233,15 +235,15 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
         <AutoCountSwitches canEdit={can("guest_count.auto.configure") && !readOnly} />
       </Group>
 
-      <VatSection view={view} canEdit={canWrite} />
+      <VatSection view={view} canEdit={canManage} />
 
-      <InvoiceSection view={view} canEdit={canWrite} />
+      <InvoiceSection view={view} canEdit={canManage} />
 
-      <PaymentAccountSection allowed={can("venue.configure")} canEdit={canWrite} />
+      <PaymentAccountSection allowed={can("venue.settings.manage")} canEdit={canManage} />
 
-      <OrderingSection view={view} canEdit={canWrite} />
+      <OrderingSection view={view} canEdit={canManage} />
 
-      <FeaturesSection view={view} canEdit={canWrite} />
+      <FeaturesSection view={view} canEdit={canManage} />
 
       {standingGuests ? (
         <Group title="Khách đứng" description="Mỗi nhóm có một lượt riêng và có thể thanh toán sau. Gạt là lưu ngay.">

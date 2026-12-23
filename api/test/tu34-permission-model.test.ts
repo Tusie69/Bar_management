@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { AppError } from '../src/errors/app-error.js'
+import { READ_ONLY_ADMIN_PERMISSIONS } from '../src/auth/read-only-permissions.js'
 import {
   assertCanEditPermissions,
   assertCanViewPermissions,
@@ -24,7 +25,7 @@ const adminBase = ['audit.read', 'report.read', 'reservation.cancel', 'reservati
 const ALL_PERMISSIONS = [
   'audit.read', 'customer.anonymize', 'customer.phone.reveal', 'customer.view_masked',
   'payment.collect', 'report.read', 'reservation.cancel', 'reservation.update',
-  'user.manage', 'user.read', 'venue.configure', 'visit.checkin',
+  'user.manage', 'user.read', 'venue.configure', 'venue.settings.manage', 'visit.checkin',
 ]
 const READ_ONLY_PERMISSIONS = ['audit.read', 'customer.phone.reveal', 'customer.view_masked', 'report.read', 'user.read']
 
@@ -49,6 +50,13 @@ describe('trần quyền của một tài khoản', () => {
     const ceiling = ceilingFor('ADMIN', 'WRITE')
     for (const code of OWNER_ONLY_PERMISSIONS) expect(ceiling.has(code)).toBe(false)
     expect(ceilingFor('STAFF').has('venue.configure')).toBe(false)
+  })
+
+  it('venue.settings.manage là quyền ghi thường: Admin Edit có, Admin Read-Only không cấp thêm được', () => {
+    expect(OWNER_ONLY_PERMISSIONS.has('venue.settings.manage')).toBe(false)
+    expect(ceilingFor('ADMIN', 'WRITE').has('venue.settings.manage')).toBe(true)
+    expect(ceilingFor('ADMIN', 'READ_ONLY').has('venue.settings.manage')).toBe(false)
+    expect(READ_ONLY_ADMIN_PERMISSIONS).not.toContain('venue.settings.manage')
   })
 
   it('Admin Read-Only chỉ được cấp thêm quyền đọc', () => {

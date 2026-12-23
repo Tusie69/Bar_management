@@ -178,6 +178,7 @@ describe("nhóm quyền của tài khoản", () => {
       "Duyệt giảm giá, hủy món",
       "Quản lý tài khoản nhân viên",
       "Cấu hình vận hành",
+      "Sửa VAT, tài khoản nhận tiền, bill, gọi món",
       "Xem nhật ký thao tác",
     ])
   })

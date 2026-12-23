@@ -44,6 +44,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   },
   { key: "accounts", label: "Quản lý tài khoản nhân viên", codes: ["user.manage"] },
   { key: "venue", label: "Cấu hình vận hành", codes: ["venue.configure"] },
+  { key: "venue-settings", label: "Sửa VAT, tài khoản nhận tiền, bill, gọi món", codes: ["venue.settings.manage"] },
   { key: "audit", label: "Xem nhật ký thao tác", codes: ["audit.read"] },
 ]
 

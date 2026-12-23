@@ -182,13 +182,13 @@ settingsRouter.put(
   },
 )
 
-/** Đợt 2 — các mục chỉ người có `venue.configure` đổi được. Mỗi mục một đường dẫn, lưu riêng và ghi nhật ký riêng. */
+/** Đợt 2 — các mục người có `venue.settings.manage` (Chủ quán, Admin) đổi được. Mỗi mục một đường dẫn, lưu riêng và ghi nhật ký riêng. */
 function configRoute<T>(path: string, parse: (body: unknown) => T, update: (actor: Actor, input: T) => Promise<void>) {
   settingsRouter.put(
     path,
     requireAuthentication,
     requireCsrfProtection,
-    requirePermission('venue.configure'),
+    requirePermission('venue.settings.manage'),
     async (request, response) => {
       const actor = requireAuthenticatedActor(request)
       await update(actor, parse(request.body as unknown))
@@ -206,7 +206,7 @@ configRoute('/payment-account', parsePaymentAccount, updatePaymentAccount)
 settingsRouter.get(
   '/ordering-categories',
   requireAuthentication,
-  requirePermission('venue.configure'),
+  requirePermission('venue.settings.manage'),
   async (request, response) => {
     response.set('Cache-Control', 'no-store').json(await listOrderingCategories(requireAuthenticatedActor(request)))
   },
@@ -216,7 +216,7 @@ settingsRouter.get(
 settingsRouter.get(
   '/payment-account',
   requireAuthentication,
-  requirePermission('venue.configure'),
+  requirePermission('venue.settings.manage'),
   async (request, response) => {
     response.set('Cache-Control', 'no-store').json(await readPaymentAccount(requireAuthenticatedActor(request)))
   },

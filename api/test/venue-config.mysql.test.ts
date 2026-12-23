@@ -12,7 +12,8 @@ import { createAndAssignBooking, createWalkIn, getBookingById } from '../src/mod
 import { listAuditEntries } from '../src/modules/operations/audit.repository.js'
 import { createWaiterOrder } from '../src/modules/orders/order.repository.js'
 import {
-  actor, businessDate, clearFixture, initializeFixture, login, otherVenueId, resetFixture, tableId,
+  actor, businessDate, clearFixture, initializeFixture, login, loginAtPortal, otherVenueId, resetFixture, seedFixtureAccount,
+  signInAtPortal, tableId,
 } from './support/integration-fixture.js'
 import { insertMenuCategory, insertMenuItem, insertMenuPrice, insertMenuVariant } from './support/menu-fixture.js'
 
@@ -88,7 +89,7 @@ mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
         .toMatchObject({ vatRateBasisPoints: 1000, vatVnd: 10_000, totalVnd: 110_000 })
     })
 
-    it('chỉ người có venue.configure đổi được, và chỉ đổi quán của mình', async () => {
+    it('chỉ người có quyền đổi được, và chỉ đổi quán của mình', async () => {
       expect((await put('/vat', { vatRateBasisPoints: 800 }, 'integration_reception')).status).toBe(403)
       expect((await put('/vat', { vatRateBasisPoints: 800 })).status).toBe(200)
       expect((await rows<{ vat_rate_basis_points: number }>(
@@ -223,7 +224,7 @@ mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
       })
     })
 
-    it('chỉ người có venue.configure đọc và sửa được; quán khác không bị đụng', async () => {
+    it('chỉ người có quyền đọc và sửa được; quán khác không bị đụng', async () => {
       expect((await account('integration_reception')).status).toBe(403)
       expect((await put('/payment-account', fake, 'integration_reception')).status).toBe(403)
       expect(JSON.stringify(await settings())).not.toContain('bank')
@@ -264,7 +265,7 @@ mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
       expect((await readBillView(databasePool, actor, bill.id)).venueAddress).toBeNull()
     })
 
-    it('chỉ người có venue.configure sửa, quán khác không đổi, có nhật ký', async () => {
+    it('chỉ người có quyền sửa, quán khác không đổi, có nhật ký', async () => {
       expect((await put('/invoice', { address: 'Số 1' }, 'integration_reception')).status).toBe(403)
       await put('/invoice', { address: 'Số 1' })
       await put('/invoice', { address: 'Số 1' })
@@ -335,6 +336,109 @@ mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
       const text = JSON.stringify(logs[0]!.changes)
       expect(text).toContain('Nhóm mở sẵn: Mặc định → CFG_BEER')
       expect(text).toContain('Ghi chú nhanh: Mặc định → Bar: Ly lạnh; Bếp: không có')
+    })
+  })
+
+  describe('quyền venue.settings.manage — Chủ quán và Admin (chốt 24/12/2026)', () => {
+    const sections: [string, object, string][] = [
+      ['/vat', { vatRateBasisPoints: 800 }, 'VAT'],
+      ['/features', { guestMix: true }, 'Đếm khách theo nhóm'],
+      ['/invoice', { address: 'Số 1' }, 'Địa chỉ trên bill'],
+      ['/ordering', { defaultCategoryCode: null, quickNotes: { BAR: ['Ly lạnh'], KITCHEN: [] } }, 'Ghi chú nhanh'],
+      ['/payment-account', {
+        bankBin: '970407', accountNumber: '1111000022223', accountName: 'CONG TY THU', venueShortName: 'THU', isDemo: true,
+      }, 'Số tài khoản'],
+    ]
+    const reads = ['/payment-account', '/ordering-categories']
+    type Portal = Parameters<typeof signInAtPortal>[1]
+    type Session = Awaited<ReturnType<typeof signInAtPortal>>
+    const send = (session: Session, path: string, body: object) => session.agent.put(`/api/v1/settings${path}`)
+      .set('Origin', env.webOrigin).set('X-CSRF-Token', session.csrfToken).send(body)
+
+    async function admin(id: number, accessLevel: 'WRITE' | 'READ_ONLY', venueId = actor.venueId): Promise<string> {
+      const username = `cfg_admin_${id}`
+      await seedFixtureAccount(id, username, 'ADMIN', venueId)
+      await databasePool.execute('UPDATE membership_roles SET access_level = ? WHERE membership_id = ?', [accessLevel, id])
+      return username
+    }
+
+    it('chỉ vai Chủ quán và Admin được cấp; venue.configure vẫn của riêng Chủ quán', async () => {
+      const grants = await rows<{ permission: string; role: string }>(
+        `SELECT p.code AS permission, r.code AS role FROM role_permissions rp
+         JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id
+         WHERE p.code IN ('venue.configure', 'venue.settings.manage') ORDER BY p.code, r.code`)
+      expect(grants).toEqual([
+        { permission: 'venue.configure', role: 'OWNER' },
+        { permission: 'venue.settings.manage', role: 'ADMIN' },
+        { permission: 'venue.settings.manage', role: 'OWNER' },
+      ])
+    })
+
+    it('Admin sửa được cả năm mục ở quán mình; nhật ký ghi đúng Admin đó', async () => {
+      const session = await signInAtPortal(await admin(9811, 'WRITE'), 'admin')
+      for (const [path, body, label] of sections) {
+        const response = await send(session, path, body)
+        expect(response.status, `${path} ${JSON.stringify(response.body)}`).toBe(200)
+        const last = (await configLogs()).at(-1)!
+        expect(last).toMatchObject({ actor_user_id: '9811', venue_id: String(actor.venueId) })
+        expect(JSON.stringify(last.changes)).toContain(label)
+      }
+      expect(await configLogs()).toHaveLength(sections.length)
+      for (const path of reads) expect((await session.agent.get(`/api/v1/settings${path}`)).status, path).toBe(200)
+      expect(JSON.stringify((await session.agent.get('/api/v1/settings/payment-account')).body)).not.toContain('1111000022223')
+    })
+
+    it('Admin không sửa được cấu hình cũ', async () => {
+      const session = await signInAtPortal(await admin(9811, 'WRITE'), 'admin')
+      const before = await settings()
+      const response = await send(session, '', {
+        quickTimes: ['21:00'], upcomingMinutes: 99, noShowMinutes: 99,
+        businessDayStartLocal: '18:00', businessDayCutoffLocal: '05:00',
+      })
+      expect([response.status, codeOf(response)]).toEqual([403, 'PERMISSION_DENIED'])
+      expect(await settings()).toEqual(before)
+    })
+
+    it('Admin của quán khác không vào được quán này; phiên đang mở mất quyền ngay khi bị gỡ khỏi quán', async () => {
+      const stranger = await loginAtPortal(await admin(9812, 'WRITE', otherVenueId), 'admin')
+      expect(stranger.status).toBe(403)
+
+      const session = await signInAtPortal(await admin(9811, 'WRITE'), 'admin')
+      await databasePool.execute('UPDATE membership_roles SET venue_id = ? WHERE membership_id = 9811', [otherVenueId])
+      for (const [path, body] of sections) {
+        expect([401, 403], path).toContain((await send(session, path, body)).status)
+      }
+      expect(await rows('SELECT 1 FROM venue_settings')).toEqual([])
+      expect(await configLogs()).toEqual([])
+    })
+
+    it('Admin sửa quán mình thì quán khác không đổi', async () => {
+      const session = await signInAtPortal(await admin(9811, 'WRITE'), 'admin')
+      for (const [path, body] of sections) {
+        await send(session, path, body)
+        expect((await send(session, path, { ...body, venueId: otherVenueId })).status, path).toBe(400)
+      }
+      expect(await rows('SELECT 1 FROM venue_settings WHERE venue_id <> ?', [actor.venueId])).toEqual([])
+      expect(await rows('SELECT vat_rate_basis_points AS vat FROM venues WHERE id <> ?', [actor.venueId]))
+        .toEqual([{ vat: 1000 }, { vat: 1000 }])
+    })
+
+    it.each<[string, string, Portal]>([
+      ['Admin chỉ xem', 'READ_ONLY', 'admin'],
+      ['Lễ tân', 'RECEPTIONIST', 'receptionist'],
+      ['Chăm sóc khách', 'CUSTOMER_CARE', 'customer-care'],
+      ['Thu ngân', 'CASHIER', 'cashier'],
+      ['Phục vụ', 'WAITER', 'waiter'],
+      ['Bartender', 'BAR', 'preparation'],
+      ['Đầu bếp', 'KITCHEN', 'preparation'],
+    ])('%s không sửa được, cũng không đọc được tài khoản nhận tiền kể cả dạng che', async (_name, role, portal) => {
+      let username = 'cfg_staff'
+      if (role === 'READ_ONLY') username = await admin(9813, 'READ_ONLY')
+      else await seedFixtureAccount(9813, username, role)
+      const session = await signInAtPortal(username, portal)
+      for (const [path, body] of sections) expect((await send(session, path, body)).status, path).toBe(403)
+      for (const path of reads) expect((await session.agent.get(`/api/v1/settings${path}`)).status, path).toBe(403)
+      expect(await configLogs()).toEqual([])
     })
   })
 })

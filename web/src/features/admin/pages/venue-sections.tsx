@@ -1,6 +1,6 @@
 /**
  * Đợt 2 — các mục cấu hình theo quán, mỗi mục lưu riêng qua `PUT /settings/<mục>` và có dòng nhật ký riêng.
- * Quyền: `venue.configure`, như phần còn lại của trang.
+ * Quyền: `venue.settings.manage` (Chủ quán, Admin), khác phần còn lại của trang.
  */
 import { LoaderCircle, Save } from "lucide-react"
 import { useState } from "react"

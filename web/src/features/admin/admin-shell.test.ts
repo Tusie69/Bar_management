@@ -142,9 +142,10 @@ describe("menu theo quyền thật của phiên", () => {
     expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(10)
   })
 
-  it("ADMIN không thấy Cấu hình vì venue.configure chỉ cấp cho OWNER", () => {
+  it("ADMIN thấy Cấu hình nhờ venue.settings.manage, dù venue.configure vẫn chỉ của OWNER", () => {
+    expect(permissionsOf("ADMIN")).not.toContain("venue.configure")
     const labels = visibleAdminPages(can(permissionsOf("ADMIN"))).map((page) => page.label)
-    expect(labels).not.toContain("Cấu hình")
+    expect(labels).toContain("Cấu hình")
     expect(labels).toContain("Tài khoản")
     expect(labels).toContain("Nhật ký")
   })
@@ -169,7 +170,8 @@ describe("menu theo quyền thật của phiên", () => {
     const settings = ADMIN_PAGES.find((page) => page.path === "settings")!
     const noPermissions = can([])
     expect(canReadAdminPage(audit, noPermissions)).toBe(false)
-    expect(canReadAdminPage(settings, can(permissionsOf("ADMIN")))).toBe(false)
+    expect(canReadAdminPage(settings, can(READ_PERMISSIONS))).toBe(false)
+    expect(canReadAdminPage(settings, can(permissionsOf("RECEPTIONIST")))).toBe(false)
     // Trang không khai permission chỉ cần qua được cửa /admin.
     expect(canReadAdminPage(ADMIN_PAGES[0], noPermissions)).toBe(true)
   })
