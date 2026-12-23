@@ -151,6 +151,11 @@ export interface VenueLayout {
    */
   receptionToolsInDock?: boolean
   /**
+   * 20/12/2026: nút tải lại (chỉ hiện khi mở từ "Thêm vào Màn hình chính") nằm cuối dọc nút bên phải
+   * thay vì góc dưới bên phải sơ đồ. MID9: góc đó là bàn G3.
+   */
+  reloadInDock?: boolean
+  /**
    * Khung "Khách quầy bar" giữ nguyên chiều cao `barGuestListBounds` trên điện thoại thay vì co theo
    * số khách. MID9 (15/12/2026): khung co lại để trống cả mảng bên phải quầy. Cơ sở 1 giữ cách co.
    */

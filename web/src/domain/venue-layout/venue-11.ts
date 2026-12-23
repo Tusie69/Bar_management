@@ -141,4 +141,5 @@ export const venue11: typeof venue11Base = {
   menuInDock: true,
   highlightTables: ["B10"],
   receptionToolsInDock: true,
+  reloadInDock: true,
 }

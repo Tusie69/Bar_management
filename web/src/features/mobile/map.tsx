@@ -19,7 +19,7 @@ import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { guestCountText } from "@/domain/guest-mix"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
-import { BAR_GUEST_LIST_BOUNDS, MENU_IN_DOCK, RECEPTION_TOOLS_IN_DOCK, tableLabel, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
+import { BAR_GUEST_LIST_BOUNDS, MENU_IN_DOCK, RECEPTION_TOOLS_IN_DOCK, RELOAD_IN_DOCK, tableLabel, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import { PLAN_UI_MIN_FIT_SCALE, planRectScale, planUiScale, rightColumnRoomPx } from "@/features/floor/phone-plan-fit"
 import { useAvailability } from "@/hooks/use-data"
 import {
@@ -67,6 +67,7 @@ import { claimHasShareholder } from "@/domain/referrers"
 import { capacityWarningText, isFreedBySplit, isWaitingForTable, selectedTablesCapacity } from "../floor/reception-rules"
 import { useBookingDraft } from "../floor/use-booking-draft"
 import { useMobileActions } from "./actions"
+import { StandaloneReloadButton } from "./reload-button"
 import { useM, type TablePick } from "./context"
 import { menuButtonLabel } from "./menu-alerts"
 import { codesOf, duration, type Tone, toneStyle } from "./model"
@@ -682,6 +683,7 @@ export function MapScreen({
                                       </GuestCountDockGroup>
                                       {/* 20/12/2026 (Hưng chốt): nút ⭐ Cổ đông ngay dưới cụm cộng/trừ khách. */}
                                       <ShareholderStarButton spotlight={starSpotlight} />
+                                      {RELOAD_IN_DOCK ? <StandaloneReloadButton dock /> : null}
                                     </div>
                                   </div>
                                 </RightPlanColumn>
@@ -691,6 +693,12 @@ export function MapScreen({
                           <div className="pointer-events-auto absolute bottom-1.5 left-1.5 z-10 flex origin-bottom-left scale-[var(--plan-ui-scale)] gap-1.5">
                             <UndoRedoButtons square compact />
                           </div>
+                          {/* 20/12/2026: tải lại trang, chỉ hiện khi mở từ "Thêm vào Màn hình chính". */}
+                          {RELOAD_IN_DOCK ? null : (
+                            <div className="pointer-events-auto absolute right-1.5 bottom-1.5 z-10 flex origin-bottom-right scale-[var(--plan-ui-scale)]">
+                              <StandaloneReloadButton />
+                            </div>
+                          )}
                         </div>
                       )
                     : !receptionist && !pick && !draft

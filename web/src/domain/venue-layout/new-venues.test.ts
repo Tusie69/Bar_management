@@ -82,6 +82,8 @@ const phoneChrome = (l: ReturnType<typeof getVenueLayout>) => [
   ...(l.menuInDock ? [] : [{ id: "menu", left: 2, top: 2, right: 50, bottom: 50 }]),
   { id: "dọc nút phải", left: 336, top: 2, right: 372, bottom: l.menuInDock ? 420 : 340 },
   { id: "hoàn tác", left: 2, top: 672, right: 70, bottom: 704 },
+  // 20/12/2026: nút tải lại ở góc dưới phải; MID9 dời vào dọc nút (đã tính trong "dọc nút phải").
+  ...(l.reloadInDock ? [] : [{ id: "tải lại", left: 336, top: 672, right: 372, bottom: 704 }]),
 ]
 
 const uniq = (xs: number[]) => [...new Set(xs)]

@@ -44,6 +44,7 @@ export const CANCEL_ZONE_RECT = venueLayout.cancelZoneRect ?? null
 export const MENU_IN_DOCK = venueLayout.menuInDock === true
 export const RECEPTION_TOOLS_IN_DOCK = venueLayout.receptionToolsInDock === true
 export const HIGHLIGHT_TABLES: readonly string[] = venueLayout.highlightTables ?? []
+export const RELOAD_IN_DOCK = venueLayout.reloadInDock === true
 export const BAR_GUEST_LIST_FILL = venueLayout.barGuestListFill === true
 /** Kích thước dải ghế bar khi cơ sở vẽ ghế thành dải có tên; null = ghế tròn. */
 export const BAR_SEAT_STRIP = venueLayout.barSeatStrip ?? null
