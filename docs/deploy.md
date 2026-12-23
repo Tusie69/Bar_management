@@ -930,6 +930,12 @@ cập nhật dòng có trong file, **không xoá** khu/bàn nào (bàn cũ có t
 booking). Bàn bỏ khỏi sơ đồ vẫn nằm trong DB; muốn ẩn thì chuyển `status` sang
 `RETIRED`, không `DELETE`.
 
+**Nạp lại cho quán đang chạy sẽ ghi đè** `quick_times`, `booking_window`, `export_zone_order`, `guest_count_split`,
+`highlight_tables`, giờ bắt đầu ngày kinh doanh, tên khu và tên bàn, kể cả giá trị quán đã tự chỉnh. Chỉ đổi vài cột
+của bàn thì viết migration nhắm theo mã quán và mã bàn. Sức chứa mới của MID9 và Blank (22/12/2026) đi theo migration
+`0086_mid9_blank_table_capacity.sql`, không cần nạp lại sơ đồ. Vị trí bàn của hai quán vẽ theo file sơ đồ trong web,
+nên đổi chỗ B1/B2 của Blank có ngay khi triển khai web; toạ độ trong DB chỉ khớp lại ở lần nạp sau.
+
 Lệnh từ chối và không ghi gì khi: file trỏ vào tổ chức/venue 1; tổ chức id đó
 đã có với mã khác; venue id đó đã thuộc tổ chức khác.
 
