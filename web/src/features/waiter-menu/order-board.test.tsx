@@ -56,7 +56,7 @@ describe("dòng món trên màn Đơn của bàn", () => {
     expect(html).toContain("Chờ quầy nhận")
     expect(html).toContain("Quầy bar")
     expect(html).toContain("Tăng số lượng MACALLAN 12 Ly")
-    expect(html).toContain("Xin hủy món")
+    expect(html).toContain("Hủy món")
     expect(html).toContain("1.140.000đ")
   })
 
@@ -64,21 +64,21 @@ describe("dòng món trên màn Đơn của bàn", () => {
     const html = row(line({ preparationStatus: "ACCEPTED", canAdjustQuantity: false }))
     expect(html).toContain("Quầy đã nhận")
     expect(html).not.toContain("Tăng số lượng")
-    expect(html).toContain("Xin hủy món")
+    expect(html).toContain("Hủy món")
     expect(html).toContain("Quầy đã nhận phiếu")
   })
 
   it("món đã xong: nút đổi thành xin ghi hao và nói rõ lý do", () => {
     const html = row(line({ preparationStatus: "READY", canAdjustQuantity: false }))
     expect(html).toContain("Món đã xong")
-    expect(html).toContain("Xin ghi hao")
+    expect(html).toContain("Hủy và ghi hao")
     expect(html).toContain("ghi hao")
     expect(html).not.toContain("Tăng số lượng")
   })
 
-  it("Phục vụ không có order.cancel.ready không thấy và không mở được ghi hao", () => {
+  it("Ẩn ghi hao khi màn hình không cho phép xác nhận", () => {
     const html = row(line({ preparationStatus: "READY", canAdjustQuantity: false }), { canRequestWaste: false })
-    expect(html).not.toContain("Xin ghi hao")
+    expect(html).not.toContain("Hủy và ghi hao")
     expect(html).toContain("không có quyền ghi hao")
     expect(html).toContain("Thu ngân hoặc quản lý")
   })
@@ -99,7 +99,7 @@ describe("dòng món trên màn Đơn của bàn", () => {
       }),
     )
     expect(html).toContain("Đang chờ phê duyệt hủy 2 phần")
-    expect(html).not.toContain("Xin hủy món")
+    expect(html).not.toContain("Hủy món")
     expect(html).not.toContain("Tăng số lượng")
   })
 
@@ -118,7 +118,7 @@ describe("dòng món trên màn Đơn của bàn", () => {
     expect(html).toContain("line-through")
     expect(html).toContain("đã bị hủy toàn bộ")
     expect(html).toContain("Đã hủy toàn bộ")
-    expect(html).not.toContain("Xin hủy món")
+    expect(html).not.toContain("Hủy món")
   })
 
   it("hiện rejection hiện hành đủ người, thời gian, ghi chú và hướng dẫn khách", () => {
@@ -171,7 +171,7 @@ describe("dòng món trên màn Đơn của bàn", () => {
 
   it("thiếu quyền thì không hiện thao tác tương ứng", () => {
     expect(row(line(), { canAdjust: false })).not.toContain("Tăng số lượng")
-    expect(row(line(), { canRequestCancel: false })).not.toContain("Xin hủy món")
+    expect(row(line(), { canRequestCancel: false })).not.toContain("Hủy món")
   })
 
   it("badge trạng thái không vẽ gì khi chưa có phiếu", () => {

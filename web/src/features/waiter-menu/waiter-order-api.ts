@@ -227,12 +227,7 @@ export async function adjustOrderLineQuantity(
   return response.order
 }
 
-/**
- * GỬI yêu cầu hủy món. Nó không hủy gì: quyết định thuộc người có quyền duyệt.
- *
- * `acknowledgeWaste` chỉ gửi khi món đã làm xong, và chỉ người có quyền ghi hao
- * mới đi được đường đó — máy chủ kiểm lại cả hai.
- */
+/** Q19: xác nhận hủy có hiệu lực ngay trong giao dịch. */
 export async function requestLineCancellation(
   orderId: number,
   lineNo: number,
@@ -246,7 +241,11 @@ export async function requestLineCancellation(
 ): Promise<{ cancellationId: number; status: CancellationStatus; policy: CancellationPolicy; version: number }> {
   const response = await requireHttp().post<{
     cancellation: { cancellationId: number; status: CancellationStatus; policy: CancellationPolicy; version: number }
-  }>(`/waiter/orders/${orderId}/lines/${lineNo}/cancellations`, input, { idempotencyKey: input.idempotencyKey })
+  }>(
+    `/waiter/orders/${orderId}/lines/${lineNo}/cancellations`,
+    { ...input, direct: true },
+    { idempotencyKey: input.idempotencyKey },
+  )
   return response.cancellation
 }
 
@@ -341,17 +340,12 @@ export async function fetchVisitItems(visitId: number): Promise<WaiterVisitItems
   return requireHttp().get<WaiterVisitItemsView>(`/waiter/visits/${visitId}/items`)
 }
 
-/**
- * Module Phục vụ (v1.1) — "Hủy đơn?": xin hủy CẢ ĐƠN.
- *
- * Không hủy gì cả: nó gửi một yêu cầu tới Thu ngân / Admin Edit (chốt Q2 ngày
- * 21/11) và trả về số món, số tiền sẽ bị hủy để màn hình nói lại cho đúng.
- */
+/** Kết quả hủy trực tiếp toàn bộ đơn. */
 export interface OrderCancellationRequestResult {
   groupId: number
   orderId: number
   lineCount: number
-  /** Số phần sẽ phải ghi hao nếu được duyệt. 0 nghĩa là chưa món nào làm xong. */
+  /** Số phần ghi hao. 0 nghĩa là chưa món nào làm xong. */
   wasteQuantity: number
   totalQuantity: number
   amountVnd: number
@@ -380,7 +374,7 @@ export async function requestOrderCancellation(
 ): Promise<OrderCancellationRequestResult> {
   const response = await requireHttp().post<{ cancellation: OrderCancellationRequestResult }>(
     `/waiter/orders/${orderId}/cancellations`,
-    input,
+    { ...input, direct: true },
     { idempotencyKey: input.idempotencyKey },
   )
   return response.cancellation

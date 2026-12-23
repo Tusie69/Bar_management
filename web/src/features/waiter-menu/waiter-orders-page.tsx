@@ -9,8 +9,7 @@
  * đã nghe. Phần bị hủy nằm riêng khỏi tổng lúc gửi đơn, vì cả hai con số đều
  * cần đọc được: khách đã gọi bao nhiêu, và còn phải trả bao nhiêu.
  *
- * Phục vụ KHÔNG tự hủy món ở đây. Nút "Xin hủy món" tạo một yêu cầu có lý do;
- * quyết định nằm ở màn hàng chờ phê duyệt của người có quyền.
+ * Hủy có hiệu lực ngay. Món đã làm xong cần xác nhận ghi hao.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, ArrowLeft, ChevronDown, ReceiptText, RefreshCw } from "lucide-react"
@@ -45,11 +44,16 @@ function submittedAtLabel(value: string): string {
 export default function WaiterOrdersPage() {
   const navigate = useNavigate()
   const params = useParams<{ visitId: string }>()
-  const visitId = Number(params.visitId)
+  return <VisitOrders key={params.visitId} visitId={Number(params.visitId)} onBack={() => navigate("/phucvu")} />
+}
+
+/** Dùng chung trên màn Phục vụ và trong khu vực xử lý đơn của quản lý, Thu ngân. */
+export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () => void }) {
+  const navigate = useNavigate()
   const venueId = useSession((state) => state.principal?.venueId ?? null)
-  const canAdjust = useCan("order.line.adjust")
+  const canAdjust = useCan("order.line.adjust") && !!onBack
   const canRequestCancel = useCan("order.cancel.request")
-  const canRequestWaste = useCan("order.cancel.ready")
+  const canRequestWaste = canRequestCancel
   const canApprove = useCan("order.cancel.approve")
   const validVisitId = Number.isSafeInteger(visitId) && visitId > 0
   const queryClient = useQueryClient()
@@ -66,7 +70,7 @@ export default function WaiterOrdersPage() {
   const ready = useQuery({
     queryKey: ["ready-notifications", venueId],
     queryFn: fetchReadyNotifications,
-    enabled: venueId !== null,
+    enabled: venueId !== null && !!onBack,
     staleTime: 10_000,
     // Món xong là tin cần tới trong vài giây, không phải sau khi nhân viên tự
     // bấm tải lại. Khoảng 20s đủ nhanh cho một quán và không làm nóng máy chủ.
@@ -75,12 +79,16 @@ export default function WaiterOrdersPage() {
   const pendingApprovals = useQuery({
     queryKey: ["cancellation-queue", venueId, "PENDING"],
     queryFn: () => fetchCancellationQueue("PENDING"),
-    enabled: canApprove && venueId !== null,
+    enabled: !!onBack && canApprove && venueId !== null,
     staleTime: 10_000,
   })
 
   function refresh(): void {
     void queryClient.invalidateQueries({ queryKey: ["waiter-orders", venueId, visitId] })
+    void queryClient.invalidateQueries({ queryKey: ["waiter-visit-items", venueId, visitId] })
+    void queryClient.invalidateQueries({ queryKey: ["waiter-visit-bill", venueId, visitId] })
+    void queryClient.invalidateQueries({ queryKey: ["payment-preview", String(visitId)] })
+    void queryClient.invalidateQueries({ queryKey: ["payment-open"] })
     void queryClient.invalidateQueries({ queryKey: ["waiter-order", venueId] })
     void queryClient.invalidateQueries({ queryKey: ["cancellation-queue", venueId, "PENDING"] })
   }
@@ -117,7 +125,7 @@ export default function WaiterOrdersPage() {
       refresh()
     },
     onError: (error: unknown) => {
-      setActionError(isApiError(error) ? error.message : "Không gửi được yêu cầu hủy.")
+      setActionError(isApiError(error) ? error.message : "Không hủy được món.")
       refresh()
     },
   })
@@ -136,9 +144,11 @@ export default function WaiterOrdersPage() {
           <p className="text-sm leading-relaxed text-muted-foreground">{message}</p>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          <Button variant="outline" onClick={() => navigate("/phucvu")}>
-            <ArrowLeft /> Về sơ đồ bàn
-          </Button>
+          {onBack ? (
+            <Button variant="outline" onClick={onBack}>
+              <ArrowLeft /> Về sơ đồ bàn
+            </Button>
+          ) : null}
           {validVisitId ? (
             <Button onClick={() => void orders.refetch()}>
               <RefreshCw /> Thử lại
@@ -155,24 +165,27 @@ export default function WaiterOrdersPage() {
   return (
     <section className="mx-auto grid w-full max-w-3xl content-start gap-4 px-4 py-4 sm:px-5">
       <header className="flex items-center gap-3">
-        <Button
-          variant="outline"
-          size="icon"
-          className="size-11 shrink-0"
-          onClick={() => navigate("/phucvu")}
-          aria-label="Quay lại sơ đồ bàn"
-        >
-          <ArrowLeft />
-        </Button>
+        {onBack ? (
+          <Button
+            variant="outline"
+            size="icon"
+            className="size-11 shrink-0"
+            onClick={onBack}
+            aria-label="Quay lại sơ đồ bàn"
+          >
+            <ArrowLeft />
+          </Button>
+        ) : null}
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold">
-            {view?.socialLabel ? "Đơn của nhóm" : "Đơn của bàn"} · {(view && visitPlaceText(view)) || `Phiên #${visitId}`}
+            {view?.socialLabel ? "Đơn của nhóm" : "Đơn của bàn"} ·{" "}
+            {(view && visitPlaceText(view)) || `Phiên #${visitId}`}
           </h1>
           <p className="text-xs text-muted-foreground">
             {view ? `${totals.orderCount} đơn · còn phải trả ${formatVnd(totals.netAmountVnd)}` : "Đang tải"}
           </p>
         </div>
-        {canApprove && (pendingApprovals.data?.pendingCount ?? 0) > 0 ? (
+        {onBack && canApprove && (pendingApprovals.data?.pendingCount ?? 0) > 0 ? (
           <Button variant="outline" className="shrink-0" onClick={() => navigate("/duyet-huy-mon")}>
             Chờ duyệt
             <Badge variant="secondary" className="tnum ml-1">
@@ -220,7 +233,10 @@ export default function WaiterOrdersPage() {
               onAdjust={(line, quantity) => adjust.mutate({ line, orderId: order.orderId, quantity })}
               onRequestCancel={(line) => {
                 setActionError(null)
-                if ((line.preparationStatus === "READY" || line.preparationStatus === "COLLECTED") && !canRequestWaste) {
+                if (
+                  (line.preparationStatus === "READY" || line.preparationStatus === "COLLECTED") &&
+                  !canRequestWaste
+                ) {
                   setActionError("Bạn không có quyền ghi hao món đã làm xong. Hãy báo Thu ngân hoặc quản lý.")
                   return
                 }

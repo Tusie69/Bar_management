@@ -4,6 +4,7 @@ export type PreparationStation = 'BAR' | 'KITCHEN'
 export type PreparationStatus = 'SUBMITTED' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'COLLECTED'
 
 export interface PreparationLineView {
+  lineVersion: number
   lineNo: number
   itemName: string
   variantDisplayName: string

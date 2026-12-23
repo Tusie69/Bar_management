@@ -55,7 +55,7 @@ export function OrderLineRow({
   canAdjust: boolean
   /** Quyền `order.cancel.request`. */
   canRequestCancel: boolean
-  /** Quyền `order.cancel.ready`; tách riêng, không suy từ role hay quyền xin hủy thường. */
+  /** Cho phép xác nhận ghi hao khi hủy trực tiếp. */
   canRequestWaste: boolean
   onAdjust: (line: WaiterOrderLine, quantity: number) => void
   onRequestCancel: (line: WaiterOrderLine) => void
@@ -98,7 +98,7 @@ export function OrderLineRow({
 
       {partiallyCancelled ? (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Dòng này đã hủy một phần. Muốn thêm thì gọi đơn mới; muốn bớt thì gửi yêu cầu hủy.
+          Dòng này đã hủy một phần. Muốn thêm thì gọi đơn mới; muốn bớt thì hủy món.
         </p>
       ) : null}
 
@@ -130,7 +130,7 @@ export function OrderLineRow({
             onClick={() => onRequestCancel(line)}
           >
             <Trash2 className="size-4" aria-hidden />
-            {capability.needsWasteAcknowledgement ? "Xin ghi hao" : "Xin hủy món"}
+            {capability.needsWasteAcknowledgement ? "Hủy và ghi hao" : "Hủy món"}
           </Button>
         ) : null}
       </div>
@@ -165,21 +165,18 @@ function RejectionAlert({ rejection }: { rejection: NonNullable<WaiterOrderLine[
   )
 }
 
+export type CancelLine = Pick<
+  WaiterOrderLine,
+  "lineNo" | "lineVersion" | "netQuantity" | "itemName" | "variantDisplayName" | "preparationStatus"
+>
+
 export interface CancelRequestDraft {
-  line: WaiterOrderLine
+  line: CancelLine
   quantity: number
   reason: string
   acknowledgeWaste: boolean
 }
 
-/**
- * Hộp xin hủy món.
- *
- * Lý do là BẮT BUỘC: người duyệt chỉ có câu này để quyết định, và nhật ký sau
- * một tháng cũng chỉ còn nó. Với món đã làm xong, hộp nói thẳng rằng duyệt
- * nghĩa là ghi hao, và buộc một lần tick riêng — không phải cùng một cú bấm với
- * "khách đổi ý".
- */
 export function CancelRequestDialog({
   line,
   submitting,
@@ -187,7 +184,7 @@ export function CancelRequestDialog({
   onCancel,
   onSubmit,
 }: {
-  line: WaiterOrderLine | null
+  line: CancelLine | null
   submitting: boolean
   errorMessage: string | null
   onCancel: () => void
@@ -203,22 +200,21 @@ export function CancelRequestDialog({
     setAcknowledgeWaste(false)
   }, [line])
 
-  const capability = line ? lineCapability(line) : null
-  const needsWaste = capability?.needsWasteAcknowledgement ?? false
+  const needsWaste = line?.preparationStatus === "READY" || line?.preparationStatus === "COLLECTED"
   const ready = reason.trim().length > 0 && (!needsWaste || acknowledgeWaste)
 
   return (
     <AlertDialog open={line !== null} onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{needsWaste ? "Xin ghi hao món đã làm" : "Xin hủy món"}</AlertDialogTitle>
+          <AlertDialogTitle>{needsWaste ? "Hủy và ghi hao món đã làm" : "Hủy món"}</AlertDialogTitle>
           <AlertDialogDescription>
             {line ? (
               <>
                 {line.itemName} ({line.variantDisplayName}) · còn {line.netQuantity} phần.{" "}
                 {needsWaste
-                  ? "Món đã làm xong: duyệt yêu cầu này nghĩa là bỏ phần đã pha."
-                  : "Yêu cầu được gửi tới người có quyền phê duyệt; món chưa bị hủy ngay."}
+                  ? "Món đã làm xong. Phần hủy sẽ được ghi hao."
+                  : "Xác nhận sẽ trừ ngay số phần hủy khỏi phiếu và tạm tính."}
               </>
             ) : null}
           </AlertDialogDescription>
@@ -227,7 +223,7 @@ export function CancelRequestDialog({
         {line ? (
           <div className="grid gap-3">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-medium">Số phần xin hủy</span>
+              <span className="text-sm font-medium">Số phần hủy</span>
               <QuantityStepper
                 value={quantity}
                 label={`hủy ${line.itemName}`}
@@ -278,7 +274,7 @@ export function CancelRequestDialog({
               onSubmit({ line, quantity, reason: reason.trim(), acknowledgeWaste })
             }}
           >
-            {submitting ? "Đang gửi…" : "Gửi yêu cầu"}
+            {submitting ? "Đang gửi…" : "Xác nhận hủy"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

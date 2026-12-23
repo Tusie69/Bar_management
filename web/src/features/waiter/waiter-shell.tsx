@@ -23,6 +23,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useWaiterCatalogQuery } from "./use-waiter-floor"
 import { api } from "@/services"
 import { useSession } from "@/state/session"
 import { useWaiterSession } from "./use-waiter-session"
@@ -30,6 +31,7 @@ import { WAITER_HOME_PATH, waiterRoleLabel } from "./waiter-access"
 import { WaiterNotificationsButton } from "./waiter-notifications"
 
 export function WaiterShell() {
+  const venueName = useWaiterCatalogQuery().data?.venue.name.trim()
   const session = useWaiterSession()
   const role = useSession((state) => state.user.role)
   const logout = useSession((state) => state.logout)
@@ -44,7 +46,7 @@ export function WaiterShell() {
           onClick={() => navigate(WAITER_HOME_PATH)}
           className="min-h-11 max-w-[7.5rem] min-w-0 shrink justify-start gap-2 px-1.5 py-0.5 text-left min-[360px]:max-w-[9.5rem] sm:max-w-none sm:px-2"
         >
-          <span className="text-base font-semibold tracking-tight">21GAM</span>
+          <span className="truncate text-base font-semibold tracking-tight">{venueName || "—"}</span>
           <span className="truncate text-sm font-normal text-muted-foreground">{waiterRoleLabel(role)}</span>
         </Button>
         <div className="ml-auto flex min-w-0 items-center gap-1">

@@ -1,7 +1,7 @@
 import { Router } from 'express'
 
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
-import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
+import { requireAnyPermission, requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { AppError } from '../../errors/app-error.js'
 import { normalizeSearchText } from '../../lib/search-text.js'
 import {
@@ -312,13 +312,7 @@ waiterOrderRouter.patch(
   },
 )
 
-/**
- * Module Phục vụ (v1.1) — "Hủy đơn?": gửi yêu cầu hủy CẢ ĐƠN.
- *
- * Cùng quyền, cùng luật và cùng bảng với yêu cầu từng dòng; khác ở chỗ nó sinh
- * một nhóm để người duyệt quyết định một lần. Nó vẫn KHÔNG hủy gì — quyết định
- * nằm ở `/api/v1/orders/cancellations/groups/:groupId/approve|reject`.
- */
+/** Q19: direct=true hủy ngay. Máy cũ vẫn có thể gửi yêu cầu chờ duyệt. */
 waiterOrderRouter.post(
   '/orders/:orderId/cancellations',
   requireAuthentication,
@@ -341,28 +335,30 @@ waiterOrderRouter.post(
       {
         orderId,
         reason,
+        direct: raw.direct === true,
         ...(raw.acknowledgeWaste === true ? { acknowledgeWaste: true as const } : {}),
         idempotencyKey: String(raw.idempotencyKey),
       },
       idempotencyTransaction(response),
     )
+    if (raw.direct === true) {
+      const actor = requireAuthenticatedActor(request)
+      afterIdempotencyCommit(response, async () => {
+        await publishCommittedFloorChange(actor.organizationId, actor.venueId)
+      })
+    }
     response.status(201).json({ cancellation: result })
   },
 )
 
-/**
- * Module Phục vụ 5 — GỬI yêu cầu hủy món.
- *
- * Endpoint này không hủy gì. Nó ghi lại ai muốn hủy, bao nhiêu và vì sao; quyết
- * định nằm ở `/api/v1/orders/cancellations/:id/approve|reject` với một quyền
- * khác. Lý do là BẮT BUỘC: một yêu cầu hủy không lý do thì người duyệt chỉ có
- * thể đoán, và nhật ký sau một tháng không dựng lại được chuyện gì đã xảy ra.
- */
+/** Q19: direct=true hủy ngay. Máy cũ vẫn có thể gửi yêu cầu chờ duyệt. */
 waiterOrderRouter.post(
   '/orders/:orderId/lines/:lineNo/cancellations',
   requireAuthentication,
   requireCsrfProtection,
-  requirePermission('order.cancel.request'),
+  (request, response, next) => (objectBody(request.body).direct === true
+    ? requireAnyPermission('order.cancel.request', 'preparation.bar.transition', 'preparation.kitchen.transition')
+    : requirePermission('order.cancel.request'))(request, response, next),
   requireBodyIdempotencyKey('idempotencyKey'),
   idempotent('waiter.order.line.cancel-request'),
   async (request, response) => {
@@ -390,11 +386,18 @@ waiterOrderRouter.post(
         ),
         quantity,
         reason,
+        direct: raw.direct === true,
         ...(raw.acknowledgeWaste === undefined ? {} : { acknowledgeWaste: raw.acknowledgeWaste }),
         idempotencyKey: String(raw.idempotencyKey),
       },
       idempotencyTransaction(response),
     )
+    if (raw.direct === true) {
+      const actor = requireAuthenticatedActor(request)
+      afterIdempotencyCommit(response, async () => {
+        await publishCommittedFloorChange(actor.organizationId, actor.venueId)
+      })
+    }
     response.status(201).json({ cancellation: result })
   },
 )
