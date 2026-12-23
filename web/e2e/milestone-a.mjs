@@ -20,7 +20,8 @@ async function dismiss(page) {
   for (let i = 0; i < 10; i++) {
     const button = page.getByRole("button", { name: /Đã xem.*xử lý sau|Đóng thông báo/ }).first()
     if (!(await button.isVisible())) break
-    await button.click()
+    // Bấm thẳng vào nút: toast tự đóng ngay trước cú bấm thì vòng sau xem lại còn cái nào không.
+    await button.evaluate((el) => el.click(), null, { timeout: 1_000 }).catch(() => {})
   }
 }
 
@@ -141,20 +142,18 @@ async function assertCreated(page, tableId, expectedDate) {
   return { createCalls: calls.length, reservationId: reservation.id, businessDate: reservation.businessDate }
 }
 
-async function tomorrow(form, page) {
-  const combo = form.getByRole("combobox", { name: "Ngày", exact: true })
-  if (await combo.isVisible()) {
-    await combo.click()
-    await page.getByRole("option", { name: /05\/11/ }).click()
-  } else {
-    const collapsed = form.getByRole("button", { name: /Hôm nay.*04\/11/ })
-    if (await collapsed.isVisible()) await collapsed.click()
-    await form
-      .getByRole("button", { name: /05\/11/ })
-      .or(form.getByRole("radio", { name: /05\/11/ }))
-      .first()
-      .click()
+/** 13/12 (aa5d6f0): form đặt bàn không còn ô ngày. Ngày lấy từ lịch của sơ đồ, nên đổi ngày là đóng form rồi mở lại. */
+async function pickDay(page, day) {
+  const form = bookingForm(page)
+  if (await form.isVisible()) {
+    await form.getByRole("button", { name: "Đóng form", exact: true }).click()
+    const leave = page.getByRole("alertdialog", { name: /Bỏ đơn đang nhập/ })
+    if (await leave.isVisible()) await leave.getByRole("button", { name: "Bỏ đơn" }).click()
+    await expect(form).toBeHidden()
   }
+  await page.getByRole("button", { name: "Chọn ngày kinh doanh" }).click()
+  await page.locator(`[data-day="11/${day}/2026"]`).click()
+  await expect(page.getByRole("button", { name: "Chọn ngày kinh doanh" })).toContainText(`0${day}/11`)
 }
 
 async function contrast(locator) {
@@ -214,7 +213,8 @@ try {
         const form = await openBooking(page)
         const id = await remoteClaim(page, 0, true)
         await expect(blockedReason(form)).toContainText("đang có khách")
-        await tomorrow(form, page)
+        await pickDay(page, 5)
+        await openBooking(page)
         await expect(blockedReason(form)).toHaveCount(0)
         await observeCreates(page)
         await form.getByRole("button", { name: "Đặt bàn B5", exact: true }).click()
@@ -222,9 +222,9 @@ try {
         return assertCreated(page, id, "2026-11-05")
       })
       await run(`tomorrow-held-${width}-${theme}`, width, theme, async (page) => {
+        await pickDay(page, 5)
         const form = await openBooking(page)
         await remoteClaim(page, 1)
-        await tomorrow(form, page)
         await observeCreates(page)
         await assertBlocked(form, page)
       })
@@ -293,39 +293,32 @@ try {
       })
     }
   await run("business-date-switching", 390, "light", async (page) => {
+    await pickDay(page, 5)
     const form = await openBooking(page)
-    await tomorrow(form, page)
-    await form.getByRole("button", { name: /Chọn giờ bằng con lăn/ }).click()
-    await form.locator('[data-wheel="Giờ"] [data-value="19"]').click()
-    await expect(form.locator('[data-wheel="Phút"] [data-value]')).toHaveText([
-      "00",
-      "05",
-      "10",
-      "15",
-      "20",
-      "25",
-      "30",
-      "35",
-      "40",
-      "45",
-      "50",
-      "55",
-    ])
-    await expect(form.locator('[data-wheel="Phút"] [data-value="35"]')).toHaveCount(1)
-    await form.locator('[data-wheel="Phút"] [data-value="15"]').click()
+    // 13/12: form trên sơ đồ dùng dải giờ 15 phút 19:00 → 01:00, giờ đã qua bị ẩn, thay cho con lăn.
+    const slots = () =>
+      form
+        .getByRole("button", { name: /^Chọn \d{2}:\d{2}$/ })
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label").slice(5)))
+    const strip = (from) => {
+      const out = []
+      for (let minute = from; minute <= 25 * 60; minute += 15)
+        out.push(`${String(Math.floor(minute / 60) % 24).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`)
+      return out
+    }
+    const slider = form.getByRole("slider")
+    assert.deepEqual(await slots(), strip(19 * 60), "tomorrow offers every quarter hour of the business day")
+    await form.getByRole("button", { name: "Chọn 19:15", exact: true }).click()
+    await expect(slider).toHaveAttribute("aria-valuetext", "19:15")
     await expect(form.getByRole("button", { name: "Đặt bàn B5", exact: true })).toBeEnabled()
-    // Back to today: 19:15 has passed at 21:30. The time is flagged, never silently replaced, and B5 stays.
-    const collapsedTomorrow = form.getByRole("button", { name: /Ngày mai.*05\/11/ })
-    if (await collapsedTomorrow.isVisible()) await collapsedTomorrow.click()
-    await form.getByRole("radio", { name: /04\/11/ }).click()
-    await expect(form.getByRole("alert")).toContainText("19:15 đã qua")
-    await expect(form.getByRole("button", { name: "Chọn lại giờ", exact: true })).toBeDisabled()
-    await expect(form).toHaveAccessibleName("Tạo đặt bàn B5")
-    await form.locator('[data-wheel="Giờ"] [data-value="00"]').click()
-    await form.locator('[data-wheel="Phút"] [data-value="30"]').click()
-    await expect(form.getByText("00:30 là sáng 05/11, vẫn thuộc ngày kinh doanh 04/11.")).toBeVisible()
+    // Back to today at 21:30: 19:15 has passed, so the form cannot offer it any more.
+    await pickDay(page, 4)
+    await openBooking(page)
+    assert.deepEqual(await slots(), strip(21 * 60 + 45), "expired hours are not offered today")
+    // 00:30 là sáng 05/11 nhưng vẫn thuộc ngày kinh doanh 04/11 (kiểm bằng booking lưu ra ở dưới).
+    await form.getByRole("button", { name: "Chọn 00:30", exact: true }).click()
+    await expect(slider).toHaveAttribute("aria-valuetext", "00:30")
     await expect(form.getByRole("button", { name: "Đặt bàn B5", exact: true })).toBeEnabled()
-    await expect(form.locator('[data-wheel="Giờ"] [data-value="20"]'), "expired hours are disabled").toBeDisabled()
     await observeCreates(page)
     await form.getByRole("button", { name: "Đặt bàn B5", exact: true }).click()
     await expect(form).toBeHidden()
@@ -333,7 +326,10 @@ try {
       const { api } = await import("/src/services/index.ts")
       return (await api.getCatalog()).tables.find((item) => item.code === "B5").id
     })
-    return assertCreated(page, id, "2026-11-04")
+    const created = await assertCreated(page, id, "2026-11-04")
+    const calls = await page.evaluate(() => window.bookingCreates)
+    assert.equal(calls[0].expectedAt, "2026-11-04T17:30:00.000Z", "00:30 sáng 05/11 giờ Việt Nam")
+    return created
   })
   await run("pinch-lock-and-keep-booking-draft", 390, "light", async (page) => {
     const camera = () => page.locator('svg[role="group"] > g').first().getAttribute("transform")
@@ -361,7 +357,7 @@ try {
     const beforeSheetPinch = await camera()
     await pinch()
     await expect.poll(camera, "zone focus enables pinch while the sheet is collapsed").not.toBe(beforeSheetPinch)
-    await expect(page.getByRole("button", { name: /^[+−-]$|phóng to|thu nhỏ/i }), "no zoom rail").toHaveCount(0)
+    await expect(page.getByRole("button", { name: /^[+−-]$|phóng to(?!: xem toàn bộ \d+ khách quầy bar$)|thu nhỏ/i }), "no zoom rail").toHaveCount(0)
     await expect(form).toHaveAccessibleName("Tạo đặt bàn B5")
   })
   for (const [width, theme] of [
@@ -391,7 +387,14 @@ try {
             total: seats.length,
             bar: seats.filter((el) => el.getAttribute("aria-label")?.startsWith("Ghế Bar ")).length,
             clipped: seats.filter((el) => !inside(el)).map((el) => el.getAttribute("aria-label").split(",")[0]),
-            landmarks: ["QUẦY BAR", "LỐI VÀO"].filter((t) => !label(t) || !inside(label(t))),
+            landmarks: [
+              ...["LỐI VÀO"].filter((t) => !label(t) || !inside(label(t))),
+              // 05/12: dải "QUẦY BAR" đã bỏ, chỗ đó là danh sách khách quầy bar.
+              ...["[data-bar-guest-expand]"].filter((q) => {
+                const list = document.querySelector(q)?.parentElement
+                return !list || !inside(list)
+              }),
+            ],
             transform: svg.querySelector(":scope > g").getAttribute("transform"),
           }
         })
@@ -428,7 +431,10 @@ try {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: base })
     const exportButton = page.getByRole("button", { name: "Xuất text Zalo", exact: true })
     const copyExport = async () => {
+      // Xoá clipboard trước: toast của lần chép trước còn hiện thì vẫn phải đọc đúng bản chép lần này.
+      await page.evaluate(() => navigator.clipboard.writeText(""))
       await exportButton.click()
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).not.toBe("")
       await expect(page.getByText("Đã sao chép danh sách bàn đặt", { exact: true }).last()).toBeVisible()
       return page.evaluate(() => navigator.clipboard.readText())
     }

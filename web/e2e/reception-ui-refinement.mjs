@@ -80,11 +80,36 @@ const FOUR_DIGIT_COUNTS = [
   { key: "newGuests", label: "Chưa từng đặt bàn (N)", value: "1188" },
 ]
 
+// 17/12/2026: Đếm khách là nút hình người trong dock phải; bảng số bật ra bên trái nút, chạm lần nữa thì thu vào.
+const guestCountPopover = (page) => page.getByRole("dialog", { name: "Đếm khách", exact: true })
+
 async function ensureGuestCountExpanded(page) {
-  const toggle = page.getByTestId("guest-count-toggle")
-  if ((await toggle.count()) > 0 && (await toggle.isVisible())) {
-    await toggle.click()
-  }
+  const popover = guestCountPopover(page)
+  // Chạm ra ngoài (nút Lưu, Hủy của ô sửa) cũng thu bảng lại: chờ nó thu xong rồi mới mở.
+  await page.locator('[data-pop="closing"]').waitFor({ state: "detached" })
+  if ((await popover.count()) === 0) await page.getByTestId("guest-count-toggle").click()
+  await popover.and(page.locator('[data-pop="open"]')).waitFor({ state: "visible" })
+  await page.waitForTimeout(300)
+}
+
+async function collapseGuestCount(page) {
+  const popover = guestCountPopover(page)
+  await page.locator('[data-pop="closing"]').waitFor({ state: "detached" })
+  if ((await popover.count()) > 0) await page.getByTestId("guest-count-toggle").click()
+  await popover.waitFor({ state: "detached" })
+}
+
+/** 21/12/2026: bốn số booking tự đếm, chỉ gõ được khi quán tắt tự đếm. Tắt để thử bảng với số lớn. */
+async function useManualBookingCounts(page) {
+  await page.evaluate(async () => {
+    const { api } = await import("/src/services/index.ts")
+    await api.updateAutoCounts({ bookedTables: false, bookedGuests: false, returningGuests: false, newGuests: false })
+    // Lưu lại số đang có để mọi màn đang mở nhận bản mới kèm công tắc vừa đổi.
+    const { businessDate } = await api.getShiftOverview()
+    const { version, arrivedBefore, arrivedAfter, arrivedTotal } = await api.getReceptionGuestCount(businessDate)
+    await api.updateReceptionGuestCount({ businessDate, version, arrivedBefore, arrivedAfter, arrivedTotal })
+  })
+  await page.waitForTimeout(300)
 }
 
 async function setAndVerifyGuestCounts(page, fields) {
@@ -92,17 +117,20 @@ async function setAndVerifyGuestCounts(page, fields) {
   await page.getByRole("button", { name: "Sửa bộ đếm khách" }).click()
   const editor = page.getByTestId("guest-count-editor")
   await editor.waitFor({ state: "visible" })
-  for (const f of fields) {
+  // 12/12/2026: "Tổng đã tới" tự cộng Trước + Sau, không còn ô gõ.
+  assert.equal(await editor.getByLabel("Tổng đã tới", { exact: true }).count(), 0, "Tổng đã tới must not be editable")
+  const typed = fields.filter((f) => f.key !== "arrivedTotal")
+  for (const f of typed) {
     await editor.getByLabel(f.label, { exact: true }).fill(f.value)
   }
   await page.getByRole("button", { name: "Lưu", exact: true }).click()
   await editor.waitFor({ state: "detached" })
 
-  // Reopen to confirm all 6 persisted values
+  // Reopen to confirm every persisted value
   await ensureGuestCountExpanded(page)
   await page.getByRole("button", { name: "Sửa bộ đếm khách" }).click()
   await editor.waitFor({ state: "visible" })
-  for (const f of fields) {
+  for (const f of typed) {
     const val = await editor.getByLabel(f.label, { exact: true }).inputValue()
     assert.equal(val, f.value, `Counter reopen mismatch for ${f.label}: expected ${f.value}, got ${val}`)
   }
@@ -111,36 +139,26 @@ async function setAndVerifyGuestCounts(page, fields) {
   await page.waitForTimeout(150)
 }
 
-async function assertGuestCounterLayout(page, vpLabel, fields, isPhone = false) {
+async function assertGuestCounterLayout(page, vpLabel, fields) {
   const overlaps = (a, b, tol = 0.2) =>
     !(a.right <= b.left + tol || b.right <= a.left + tol || a.bottom <= b.top + tol || b.bottom <= a.top + tol)
 
-  if (isPhone) {
-    const collapseBtn = page.getByTestId("guest-count-collapse")
-    if ((await collapseBtn.count()) > 0 && (await collapseBtn.isVisible())) {
-      await collapseBtn.click()
-    }
-    const toggle = page.getByTestId("guest-count-toggle")
-    assert(
-      (await toggle.count()) > 0 && (await toggle.isVisible()),
-      `${vpLabel}: phone GuestCountCard should collapse to toggle chip`,
-    )
-    const collapsedBox = await page.evaluate(() => {
-      const card = document.querySelector('[data-testid="guest-count-card"]')?.getBoundingClientRect() ?? null
-      const c4 = document.querySelector('[role="button"][aria-label^="Bàn C4"]')?.getBoundingClientRect() ?? null
-      const b7 = document.querySelector('[role="button"][aria-label^="Bàn B7"]')?.getBoundingClientRect() ?? null
-      const toBox = (r) => (r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null)
-      return { card: toBox(card), c4: toBox(c4), b7: toBox(b7) }
-    })
-    assert(collapsedBox.card && collapsedBox.c4 && collapsedBox.b7, `${vpLabel}: missing collapsed card or C4/B7`)
-    assert(!overlaps(collapsedBox.card, collapsedBox.c4, 0.5), `${vpLabel}: collapsed GuestCountCard overlaps C4`)
-    assert(!overlaps(collapsedBox.card, collapsedBox.b7, 0.5), `${vpLabel}: collapsed GuestCountCard overlaps B7`)
-    await toggle.click()
-  }
+  await collapseGuestCount(page)
+  const collapsedBox = await page.evaluate(() => {
+    const card = document.querySelector('[data-testid="guest-count-card"]')?.getBoundingClientRect() ?? null
+    const c4 = document.querySelector('[role="button"][aria-label^="Bàn C4"]')?.getBoundingClientRect() ?? null
+    const b7 = document.querySelector('[role="button"][aria-label^="Bàn B7"]')?.getBoundingClientRect() ?? null
+    const toBox = (r) => (r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null)
+    return { card: toBox(card), c4: toBox(c4), b7: toBox(b7) }
+  })
+  assert(collapsedBox.card && collapsedBox.c4 && collapsedBox.b7, `${vpLabel}: missing collapsed card or C4/B7`)
+  assert(!overlaps(collapsedBox.card, collapsedBox.c4, 0.5), `${vpLabel}: collapsed GuestCountCard overlaps C4`)
+  assert(!overlaps(collapsedBox.card, collapsedBox.b7, 0.5), `${vpLabel}: collapsed GuestCountCard overlaps B7`)
+  await ensureGuestCountExpanded(page)
 
   const layout = await page.evaluate(
     (keys) => {
-      const card = document.querySelector('[data-testid="guest-count-card"]')
+      const card = document.querySelector('[data-testid="guest-count-card"] [role="dialog"]')
       if (!card) return null
       const cardRect = card.getBoundingClientRect()
       const toBox = (r) => ({
@@ -165,19 +183,19 @@ async function assertGuestCounterLayout(page, vpLabel, fields, isPhone = false) 
           valueRect: vr ? toBox(vr) : null,
         }
       })
-      const c4 = document.querySelector('[role="button"][aria-label^="Bàn C4"]')?.getBoundingClientRect() ?? null
-      const b7 = document.querySelector('[role="button"][aria-label^="Bàn B7"]')?.getBoundingClientRect() ?? null
-      return {
-        cardRect: toBox(cardRect),
-        items,
-        c4: c4 ? toBox(c4) : null,
-        b7: b7 ? toBox(b7) : null,
-      }
+      return { cardRect: toBox(cardRect), items, vw: window.innerWidth, vh: window.innerHeight }
     },
     fields.map((f) => f.key),
   )
 
-  assert(layout, `${vpLabel}: guest-count-card missing`)
+  assert(layout, `${vpLabel}: guest-count popover missing`)
+  assert(
+    layout.cardRect.left >= 0 &&
+      layout.cardRect.top >= 0 &&
+      layout.cardRect.right <= layout.vw &&
+      layout.cardRect.bottom <= layout.vh,
+    `${vpLabel}: guest-count popover leaves the screen (${JSON.stringify(layout.cardRect)})`,
+  )
 
   for (let i = 0; i < layout.items.length; i++) {
     const item = layout.items[i]
@@ -220,17 +238,17 @@ async function assertGuestCounterLayout(page, vpLabel, fields, isPhone = false) 
     )
   }
 
-  if (isPhone) {
-    await page.getByTestId("guest-count-collapse").click()
-    await page.waitForTimeout(50)
-    await page.locator("header").click({ position: { x: 2, y: 2 } })
-  } else {
-    assert(layout.c4 && layout.b7, `${vpLabel}: C4 or B7 missing`)
-    assert(!overlaps(layout.cardRect, layout.c4, 0.5), `${vpLabel}: populated GuestCountCard overlaps C4`)
-    assert(!overlaps(layout.cardRect, layout.b7, 0.5), `${vpLabel}: populated GuestCountCard overlaps B7`)
-  }
+  await collapseGuestCount(page)
 
   return { minCrossColGap: Number(minCrossColGap.toFixed(2)), cardHeight: Number(layout.cardRect.height.toFixed(2)) }
+}
+
+/** Thông báo khách trễ 15' nổi đè lên đầu sơ đồ. */
+async function dismissLateToast(page) {
+  const toastClose = page.getByRole("button", { name: "Đóng thông báo", exact: true })
+  if ((await toastClose.count()) === 0) return
+  await toastClose.click()
+  await page.waitForTimeout(150)
 }
 
 function attachErrorCollector(page) {
@@ -486,16 +504,17 @@ try {
     await page.waitForTimeout(350)
 
     // Dismiss the 15' late arrival operational toast if visible so the floor header/map can be inspected cleanly
-    const toastClose = page.getByRole("button", { name: "Đóng thông báo", exact: true })
-    if ((await toastClose.count()) > 0) {
-      await toastClose.click()
-      await page.waitForTimeout(150)
-    }
+    await dismissLateToast(page)
 
-    // Populate the 6 guest counter values so screenshots & layout assertions validate real populated data
+    await useManualBookingCounts(page)
+    await dismissLateToast(page)
+
+    // Populate the guest counter values so screenshots & layout assertions validate real populated data
     await setAndVerifyGuestCounts(page, POPULATED_COUNTS)
-    const counterStats = await assertGuestCounterLayout(page, vp.label, POPULATED_COUNTS, vp.width < 768)
+    const counterStats = await assertGuestCounterLayout(page, vp.label, POPULATED_COUNTS)
 
+    // Khi thông báo còn hiện, thư viện thông báo trả tiêu điểm về chỗ cũ nên Tab chưa đi hết màn; đợi nó tắt.
+    await page.getByText("Đã lưu bộ đếm khách", { exact: true }).waitFor({ state: "hidden", timeout: 10_000 })
     // Real keyboard Tab traversal across interactive controls (never lands on any notification launcher)
     const visitedLabels = []
     for (let t = 0; t < 70; t++) {
@@ -520,7 +539,7 @@ try {
         if (focused.aria && !visitedLabels.includes(focused.aria)) visitedLabels.push(focused.aria)
       }
     }
-    assert(visitedLabels.length >= 10, `${vp.label}: Tab traversal visited too few controls (${visitedLabels.length})`)
+    assert(visitedLabels.length >= 10, `${vp.label}: Tab traversal visited too few controls (${visitedLabels.join(" | ")})`)
     await page.evaluate(() =>
       document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined,
     )
@@ -680,7 +699,7 @@ try {
       const svgRect = toBox(svg?.getBoundingClientRect() ?? null)
 
       const tableShapes = Array.from(svg?.querySelectorAll('[role="button"][aria-label]') ?? []).map((g) => {
-        const shape = g.querySelector('rect[rx="4.5"], circle:not([fill="transparent"]):not(.focus-ring)')
+        const shape = g.querySelector('rect[rx="8"], circle:not([fill="transparent"]):not(.focus-ring)')
         const texts = Array.from(g.querySelectorAll("text")).flatMap((t, index) =>
           t.closest(
             '[data-testid="guest-count-badge"], [data-testid="turn-badge"], [data-testid="table-icons-bottom-left"], [data-testid="table-icons-bottom-right"]',
@@ -777,39 +796,39 @@ try {
     assert(metrics.menuUnreadDot, `${vp.label}: the unread fixture should show a dot on Menu`)
 
     assert(metrics.shell, `${vp.label}: [data-gm] missing`)
-    if (vp.width < 768) {
-      // LT-0512g (a Hưng 05/12/2026): sơ đồ Lễ tân trên điện thoại không còn thanh trên / thanh dưới.
-      // ☰, Xuất Text, hoàn tác/làm lại và kính lúp là nút NỔI đè lên 4 góc sơ đồ, cao 36px và co theo
-      // sơ đồ (thấp nhất 75% = 27px) — ngưỡng là 24x24 của WCAG 2.5.8, không còn mốc 44px.
-      assert(!metrics.header, `${vp.label}: màn sơ đồ Lễ tân không được có thanh trên`)
-      assert(metrics.menuBtn && metrics.searchBtn && metrics.exportBtn, `${vp.label}: floating plan controls missing`)
-      assert(!metrics.searchInput, `${vp.label}: ô tìm chỉ được hiện sau khi bấm kính lúp`)
-      assert(metrics.exportBtn.right <= metrics.shell.right + 1, `${vp.label}: export button clipped`)
-      // a Luân 06/12/2026: Xuất Text là nút icon vuông ngay dưới kính lúp, cùng cỡ, cùng cột.
+    // LT-0512g (a Hưng 05/12/2026) và 17/12/2026: màn sơ đồ Lễ tân ở MỌI cỡ không còn thanh trên / thanh dưới. Nút nổi
+    // đè lên góc sơ đồ, cao 36px và co theo sơ đồ (thấp nhất 75% = 27px); ngưỡng là 24x24 của WCAG 2.5.8.
+    assert(!metrics.header, `${vp.label}: màn sơ đồ Lễ tân không được có thanh trên`)
+    assert(!metrics.searchInput, `${vp.label}: ô tìm chỉ được hiện sau khi bấm kính lúp`)
+    for (const key of ["menuBtn", "waitBtn", "searchBtn", "exportBtn", "undoBtn", "redoBtn", "infoBtn", "guestCard"]) {
+      const box = metrics[key]
+      assert(box, `${vp.label}: floating control ${key} missing`)
+      assert(box.width >= 24 && box.height >= 24, `${vp.label}: ${key} < 24px (${box.width}x${box.height})`)
       assert(
-        metrics.exportBtn.top >= metrics.searchBtn.bottom - 0.5 && metrics.exportBtn.top - metrics.searchBtn.bottom < 12,
-        `${vp.label}: Xuất Text phải nằm ngay dưới kính lúp`,
+        box.left >= metrics.shell.left - 1 && box.right <= metrics.shell.right + 1,
+        `${vp.label}: ${key} clipped by the shell`,
       )
-      assert(
-        Math.abs(metrics.exportBtn.width - metrics.searchBtn.width) < 1 &&
-          Math.abs(metrics.exportBtn.height - metrics.searchBtn.height) < 1 &&
-          Math.abs(metrics.exportBtn.right - metrics.searchBtn.right) < 1,
-        `${vp.label}: Xuất Text phải cùng cỡ và thẳng cột với kính lúp`,
-      )
-      assert(metrics.menuBtn.height >= 24 && metrics.menuBtn.width >= 24, `${vp.label}: menu button < 24px`)
-      assert(metrics.searchBtn.height >= 24 && metrics.searchBtn.width >= 24, `${vp.label}: search button < 24px`)
-      assert(metrics.undoBtn && metrics.redoBtn, `${vp.label}: undo/redo buttons missing`)
-      assert(metrics.undoBtn.height >= 24 && metrics.redoBtn.height >= 24, `${vp.label}: undo/redo < 24px`)
-    } else {
-      assert(
-        metrics.header && metrics.menuBtn && metrics.searchInput && metrics.exportBtn,
-        `${vp.label}: header controls missing`,
-      )
-      assert(metrics.exportBtn.right <= metrics.shell.right + 1, `${vp.label}: export button clipped`)
-      assert(metrics.menuBtn.height >= 44 && metrics.menuBtn.width >= 44, `${vp.label}: menu button < 44px`)
-      assert(metrics.undoBtn && metrics.redoBtn, `${vp.label}: undo/redo buttons missing`)
-      assert(metrics.undoBtn.height >= 44 && metrics.redoBtn.height >= 44, `${vp.label}: undo/redo < 44px`)
     }
+    // 17/12/2026: ☰, Chờ, kính lúp thành một cột ở góc trên trái (21GAM).
+    assert(
+      metrics.waitBtn.top >= metrics.menuBtn.bottom - 0.5 && metrics.searchBtn.top >= metrics.waitBtn.bottom - 0.5,
+      `${vp.label}: ☰, Chờ, kính lúp phải xếp dọc theo đúng thứ tự`,
+    )
+    assert(
+      Math.abs(metrics.menuBtn.left - metrics.searchBtn.left) < 1 && Math.abs(metrics.menuBtn.left - metrics.waitBtn.left) < 1,
+      `${vp.label}: ☰, Chờ, kính lúp phải thẳng cột`,
+    )
+    // Dock phải: ⓘ, ngày, Xuất Text rồi đến cụm đếm khách, thẳng cột với nhau.
+    assert(
+      metrics.exportBtn.top >= metrics.infoBtn.bottom - 0.5 && metrics.guestCard.top >= metrics.exportBtn.bottom - 0.5,
+      `${vp.label}: dock phải phải xếp ⓘ, Xuất Text, Đếm khách từ trên xuống`,
+    )
+    const centerX = (box) => (box.left + box.right) / 2
+    assert(
+      Math.abs(centerX(metrics.exportBtn) - centerX(metrics.infoBtn)) < 1 &&
+        Math.abs(centerX(metrics.exportBtn) - centerX(metrics.guestCard)) < 1,
+      `${vp.label}: nút trong dock phải lệch cột`,
+    )
 
     assert(metrics.wall && metrics.canvas, `${vp.label}: wall or canvas missing`)
     assert(metrics.wall.left >= metrics.canvas.left - 1, `${vp.label}: wall clipped left`)
@@ -858,8 +877,8 @@ try {
     )
 
     assert(
-      metrics.clusterPills.length >= 7,
-      `${vp.label}: expected >= 7 cluster pills, got ${metrics.clusterPills.length}`,
+      metrics.clusterPills.length >= 6,
+      `${vp.label}: expected >= 6 cluster pills, got ${metrics.clusterPills.length}`,
     )
     assert(
       metrics.countBadges.length >= 4,
@@ -1035,8 +1054,6 @@ try {
 
     assert.deepEqual(errors, [], `${vp.label}: console/page errors: ${errors.join(" | ")}`)
 
-    await page.getByText("Đã lưu bộ đếm khách", { exact: true }).waitFor({ state: "hidden", timeout: 10_000 })
-
     const shotPath = path.join(outDir, `reception-${vp.label}.png`)
     await page.screenshot({ path: shotPath })
 
@@ -1044,7 +1061,7 @@ try {
     let fourDigitStats = null
     if (["375x812", "390x844", "768x1024", "1024x768"].includes(vp.label)) {
       await setAndVerifyGuestCounts(page, FOUR_DIGIT_COUNTS)
-      fourDigitStats = await assertGuestCounterLayout(page, `${vp.label} (4-digit)`, FOUR_DIGIT_COUNTS, vp.width < 768)
+      fourDigitStats = await assertGuestCounterLayout(page, `${vp.label} (4-digit)`, FOUR_DIGIT_COUNTS)
     }
 
     summary.viewports[vp.label] = {
@@ -1121,11 +1138,7 @@ try {
     await page.goto(`${baseUrl}/floor`, { waitUntil: "networkidle" })
     await page.getByTestId("guest-count-card").waitFor({ state: "visible" })
 
-    const toastClose = page.getByRole("button", { name: "Đóng thông báo", exact: true })
-    if ((await toastClose.count()) > 0) {
-      await toastClose.click()
-      await page.waitForTimeout(150)
-    }
+    await dismissLateToast(page)
 
     const menuTrigger = page.getByRole("button", { name: /^Menu, \d+ thông báo chưa xem$/ })
     const dot = page.getByTestId("reception-menu-unread")
@@ -1160,7 +1173,7 @@ try {
     await page.screenshot({ path: path.join(outDir, "reception-390x844-menu-notifications.png") })
     await firstAlert.press("Enter")
     await accountSheet.waitFor({ state: "detached" })
-    const alertDetail = page.getByRole("dialog", { name: "Chi tiết Bàn G01", exact: true })
+    const alertDetail = page.getByRole("dialog", { name: "Chi tiết A6", exact: true })
     await alertDetail.waitFor({ state: "visible" })
     await expect(alertDetail.getByRole("button", { name: "Đóng", exact: true })).toBeFocused()
     assert(
@@ -1172,22 +1185,20 @@ try {
     await page.getByRole("button", { name: "Menu", exact: true }).waitFor({ state: "visible" })
     summary.flows.receptionNotifications = { menuPreservedUnread: true, sectionMarkedSeen: true, detailFocus: true }
 
-    // R1: Open guest count edit, set Tổng đã tới = 42, save and confirm persisted on card
+    // R1: Open guest count edit, type 30 + 12, save and confirm total 42 persisted on card
     await ensureGuestCountExpanded(page)
     await page.getByRole("button", { name: "Sửa bộ đếm khách" }).click()
     await page.getByTestId("guest-count-editor").waitFor({ state: "visible" })
     await page.waitForTimeout(250)
     await page.screenshot({ path: path.join(outDir, "reception-390x844-counter-edit.png") })
-    const totalInput = page.getByLabel("Tổng đã tới", { exact: true })
-    await totalInput.fill("42")
+    // 12/12/2026: Tổng đã tới tự cộng từ hai ô gõ tay.
+    await page.getByTestId("guest-count-editor").getByLabel("Trước 21:30", { exact: true }).fill("30")
+    await page.getByTestId("guest-count-editor").getByLabel("Sau 21:30", { exact: true }).fill("12")
     await page.getByRole("button", { name: "Lưu", exact: true }).click()
     await page.getByTestId("guest-count-editor").waitFor({ state: "detached" })
     const updatedCardText = await page.getByTestId("guest-count-card").innerText()
     assert(updatedCardText.includes("42"), `R1: Expected 42 in GuestCountCard, got: ${updatedCardText}`)
-    const collapseAfterR1 = page.getByTestId("guest-count-collapse")
-    if ((await collapseAfterR1.count()) > 0 && (await collapseAfterR1.isVisible())) {
-      await collapseAfterR1.click()
-    }
+    await collapseGuestCount(page)
 
     // R3: One-tap Xuất Text without preview dialog
     await page.getByRole("button", { name: "Xuất text Zalo" }).click()
@@ -1307,11 +1318,7 @@ try {
 
     await page.goto(`${baseUrl}/floor`, { waitUntil: "networkidle" })
     await page.getByRole("button", { name: /^Bàn C4/ }).waitFor({ state: "visible" })
-    const toastClose = page.getByRole("button", { name: "Đóng thông báo", exact: true })
-    if ((await toastClose.count()) > 0) {
-      await toastClose.click()
-      await page.waitForTimeout(150)
-    }
+    await dismissLateToast(page)
 
     await page.evaluate(async () => {
       const { api } = await import("/src/services/index.ts")

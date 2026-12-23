@@ -3,16 +3,16 @@
  *
  * Verifies at 6 real viewports (Android 412x915, iPhone 390x844, iPad portrait 820x1180,
  * iPad landscape 1180x820, laptop 1366x768, desktop 1920x1080) in light & dark themes:
- *   1. Priority order inside cells: table/seat code (>= 8.2 pre-NA-50) -> arrival time (~1.5x:
- *      10.6 regular, 7.6-7.8 bar >= 1.46x, 12.3 availability) -> guest name (>= 2 real chars).
- *   2. Real rect inner border clearance >= 2.0 SVG units, corner badge/icon clearance >= 2.0 SVG units,
+ *   1. Table cells follow the 05/12 sample (one "code - guest" line >= 8.2, one arrival line >= 7.1, never smaller
+ *      on screen than before NA-50); bar arrival stays >= 1.45x, availability time 12.3; guest name >= 2 real chars.
+ *   2. Ink of every glyph stays inside the cell border (>= 1.5 SVG units) and never touches a corner badge/icon,
  *      intra-cell label separation, and bar circle chord clearance + 0-pixel stroke raster diff
  *      across all 6 viewports in light mode plus iPhone/Desktop dark & stress.
  *   3. Horizontal glyph squeeze ratio >= 0.85 (never crushed narrow) and never honorific-only (Ms…/Mr…).
  *   4. No two cell label bboxes from different tables intersect; zero horizontal overflow.
  *   5. Computed browser contrast >= 4.5:1 WCAG AA across all live status fills, availability reserved,
  *      hatch oos halo, GuestCountBadge, TurnBadge, and StaleMark.
- *   6. Fixed long-name stress fixture (B4 12/12 + Ms Nguyễn Huỳnh Thị Hoàng Yến 22:00, A6/A7,
+ *   6. Fixed long-name stress fixture (B4 12/12 + Ms Nguyễn Huỳnh Thị Hoàng Yến 22:00, A6/A5,
  *      booked B21/B22 at 22:30 with RETURNING+VIP bottom icons, A0 stale, Bar 5/6 Long / Ms Đặng Hoàng Phương,
  *      Bar 16/17 22:15) + availability mode.
  *
@@ -83,6 +83,16 @@ const BEFORE_SVG_SIZES = {
   barSeated: 5.5,
   availTime: 8.2,
 }
+
+/**
+ * Khoảng cách tối thiểu (đơn vị SVG) trong ô bàn của Lễ tân.
+ *
+ * Mẫu của a Hưng ngày 05/12 (`reception-cell-layout.ts`) thay bố cục "Option B" mà NA-50 dựng ban đầu: một dòng
+ * "mã - tên" và một dòng giờ + điện thoại, chữ 8,2–9,2 / 7,1–8, lề trong 1,9 và không chạm huy hiệu góc. Lề 1,9
+ * tính trên bề rộng ước lượng, nên bề rộng thật được phép ăn vào tối đa 0,4.
+ */
+const CELL_INNER_MARGIN = 1.5
+const CELL_BADGE_CLEARANCE = 0.2
 
 const HONORIFIC_PREFIX_RE = /^(?:Mr|Ms|Mrs|Anh|Chị|Ông|Bà|Cô|Chú|Em)\.?\s+/iu
 const HONORIFIC_TOKEN_ONLY_RE = /^(?:Mr|Ms|Mrs)\.?$/iu
@@ -228,13 +238,13 @@ async function applyStressFixture(page, barLongVariant = "Long") {
         })
       }
 
-      // Cluster A6 + A7 with long honorific name
+      // Cluster A6 + A5 with long honorific name
       const tA6 = byCode.get("A6")
-      const tA7 = byCode.get("A7")
+      const tA5 = byCode.get("A5")
       let nextGroups = structuredClone(snap.groups || [])
-      if (tA6 && tA7) {
+      if (tA6 && tA5) {
         const grpId = 991
-        for (const t of [tA6, tA7]) {
+        for (const t of [tA6, tA5]) {
           stateById.set(t.id, {
             tableId: t.id,
             state: "reserved",
@@ -249,13 +259,13 @@ async function applyStressFixture(page, barLongVariant = "Long") {
               partySize: 8,
               startsAt: at("19:30"),
               reservedExpectedAt: at("19:30"),
-              tableIds: [tA6.id, tA7.id],
+              tableIds: [tA6.id, tA5.id],
               flags: [],
             },
           })
         }
-        nextGroups = nextGroups.filter((g) => !g.tableIds.includes(tA6.id) && !g.tableIds.includes(tA7.id))
-        nextGroups.push({ id: grpId, symbolNo: 91, displayCode: "G91", tableIds: [tA6.id, tA7.id] })
+        nextGroups = nextGroups.filter((g) => !g.tableIds.includes(tA6.id) && !g.tableIds.includes(tA5.id))
+        nextGroups.push({ id: grpId, symbolNo: 91, displayCode: "G91", tableIds: [tA6.id, tA5.id] })
       }
 
       // Cluster B21 + B22 booked at 22:30 with 2 bottom icons (RETURNING, VIP) and Mr long honorific name
@@ -430,7 +440,7 @@ async function collectFloorMetrics(page) {
     buttons.forEach((g, tableIdx) => {
       const aria = g.getAttribute("aria-label") || ""
       const isBar = aria.startsWith("Ghế Bar")
-      const rectEl = [...g.children].find((el) => el.tagName === "rect" && el.getAttribute("rx") === "4.5")
+      const rectEl = [...g.children].find((el) => el.tagName === "rect" && el.getAttribute("rx") === "8")
       const circleEl = [...g.children].find(
         (el) =>
           el.tagName === "circle" &&
@@ -487,6 +497,23 @@ async function collectFloorMetrics(page) {
         const asc = tm.actualBoundingBoxAscent / 10
         const desc = tm.actualBoundingBoxDescent / 10
         const tlNum = origTl ? Number(origTl) : null
+
+        // Khung mực thật của từng ký tự. Một khung chung cho cả dòng lấy dấu của "ễ" làm trần cho cả "A5",
+        // nên báo chạm huy hiệu ở chỗ không có nét chữ nào.
+        const glyphs = []
+        const raw = t.textContent || ""
+        for (let i = 0; i < raw.length && i < t.getNumberOfChars(); i++) {
+          if (!raw[i].trim()) continue
+          const ext = t.getExtentOfChar(i)
+          const gm = ctx.measureText(raw[i])
+          const stretch = gm.width > 0 ? ext.width / (gm.width / 10) : 1
+          glyphs.push({
+            left: ext.x - (gm.actualBoundingBoxLeft / 10) * stretch,
+            right: ext.x + (gm.actualBoundingBoxRight / 10) * stretch,
+            top: baseY - gm.actualBoundingBoxAscent / 10,
+            bottom: baseY + gm.actualBoundingBoxDescent / 10,
+          })
+        }
         const squeezeRatio = tlNum && natW > 0 ? tlNum / natW : 1
 
         const item = {
@@ -506,9 +533,10 @@ async function collectFloorMetrics(page) {
             width: rect.width,
             height: rect.height,
           },
+          glyphs,
           svgBox: {
-            left: Number(bb.x.toFixed(2)),
-            right: Number((bb.x + bb.width).toFixed(2)),
+            left: Number((glyphs.length ? Math.min(...glyphs.map((b) => b.left)) : bb.x).toFixed(2)),
+            right: Number((glyphs.length ? Math.max(...glyphs.map((b) => b.right)) : bb.x + bb.width).toFixed(2)),
             top: Number((baseY - asc).toFixed(2)),
             bottom: Number((baseY + desc).toFixed(2)),
           },
@@ -544,6 +572,10 @@ async function collectFloorMetrics(page) {
           })
           badges.push({
             kind: "guest-badge",
+            halo:
+              tEl.getAttribute("stroke") && tEl.getAttribute("paint-order")?.includes("stroke")
+                ? getComputedStyle(tEl).stroke
+                : null,
             fill: getComputedStyle(rEl).fill,
             textFill: getComputedStyle(tEl).fill,
             text: tEl.textContent?.trim() || "",
@@ -846,20 +878,20 @@ function validateMetrics(metrics, vp, theme, scope, failFn, options = {}) {
           b.top - g.innerTop,
           g.innerBottom - b.bottom,
         )
-        if (minMargin < 1.9) {
+        if (minMargin < CELL_INNER_MARGIN) {
           failFn(
             scope,
-            `${tbl.aria} "${lbl.text}" (${lbl.role}) rect inner margin ${minMargin.toFixed(2)} < 2.0 SVG units`,
+            `${tbl.aria} "${lbl.text}" (${lbl.role}) rect inner margin ${minMargin.toFixed(2)} < ${CELL_INNER_MARGIN} SVG units`,
           )
         }
-        // Check against every badge/icon obstacle in this cell (>= 2.0 SVG units)
+        // Check against every badge/icon obstacle in this cell (không chạm)
         for (const ob of tbl.obstacles) {
-          if (rectsOverlap(b, ob, 1.9)) {
-            const dist = boxClearance(b, ob)
-            if (dist < 1.9) {
+          if (rectsOverlap(b, ob, CELL_BADGE_CLEARANCE)) {
+            const dist = Math.min(...(lbl.glyphs.length ? lbl.glyphs : [b]).map((box) => boxClearance(box, ob)))
+            if (dist < CELL_BADGE_CLEARANCE) {
               failFn(
                 scope,
-                `${tbl.aria} "${lbl.text}" (${lbl.role}) clears ${ob.kind} by only ${dist.toFixed(2)} < 2.0 SVG units`,
+                `${tbl.aria} "${lbl.text}" (${lbl.role}) clears ${ob.kind} by only ${dist.toFixed(2)} < ${CELL_BADGE_CLEARANCE} SVG units`,
               )
             }
           }
@@ -880,7 +912,8 @@ function validateMetrics(metrics, vp, theme, scope, failFn, options = {}) {
       for (let j = i + 1; j < tbl.labels.length; j++) {
         const a = tbl.labels[i].svgBox
         const b = tbl.labels[j].svgBox
-        if (rectsOverlap(a, b, 0.05)) {
+        const touching = tbl.labels[i].glyphs.some((x) => tbl.labels[j].glyphs.some((y) => rectsOverlap(x, y, 0)))
+        if (rectsOverlap(a, b, 0.05) && touching) {
           failFn(scope, `${tbl.aria} labels "${tbl.labels[i].text}" and "${tbl.labels[j].text}" overlap inside cell`)
         }
       }
@@ -923,12 +956,13 @@ function validateMetrics(metrics, vp, theme, scope, failFn, options = {}) {
         failFn(scope, `${tbl.aria} missing primary label`)
         continue
       }
-      const minSvg = isMulti ? 8.4 : BEFORE_SVG_SIZES.tablePrimary * 1.45
+      const minSvg = BEFORE_SVG_SIZES.tablePrimary
       if (p.fontSizeSvg < minSvg) {
         failFn(scope, `${tbl.aria} primary SVG font ${p.fontSizeSvg} < ${minSvg}`)
       }
-      if (!isMulti && p.fontSizeCssPx <= vp.beforeCssPx.primary * 1.4) {
-        failFn(scope, `${tbl.aria} primary CSS px ${p.fontSizeCssPx} <= 1.4x baseline ${vp.beforeCssPx.primary}`)
+      if (isMulti) failFn(scope, `${tbl.aria} tách mã bàn khỏi tên khách, mẫu 05/12 để chung một dòng`)
+      if (p.fontSizeCssPx < vp.beforeCssPx.primary) {
+        failFn(scope, `${tbl.aria} primary CSS px ${p.fontSizeCssPx} < baseline ${vp.beforeCssPx.primary}`)
       }
     }
 
@@ -938,11 +972,11 @@ function validateMetrics(metrics, vp, theme, scope, failFn, options = {}) {
         failFn(scope, `${tbl.aria} missing booked arrival sub label`)
         continue
       }
-      if (sub.fontSizeSvg < BEFORE_SVG_SIZES.tableArrival * 1.45) {
-        failFn(scope, `${tbl.aria} arrival SVG font ${sub.fontSizeSvg} < 1.45x of ${BEFORE_SVG_SIZES.tableArrival}`)
+      if (sub.fontSizeSvg < BEFORE_SVG_SIZES.tableArrival) {
+        failFn(scope, `${tbl.aria} arrival SVG font ${sub.fontSizeSvg} < ${BEFORE_SVG_SIZES.tableArrival}`)
       }
-      if (sub.fontSizeCssPx <= vp.beforeCssPx.arrival * 1.4) {
-        failFn(scope, `${tbl.aria} arrival CSS px ${sub.fontSizeCssPx} <= 1.4x baseline ${vp.beforeCssPx.arrival}`)
+      if (sub.fontSizeCssPx < vp.beforeCssPx.arrival) {
+        failFn(scope, `${tbl.aria} arrival CSS px ${sub.fontSizeCssPx} < baseline ${vp.beforeCssPx.arrival}`)
       }
     }
 
@@ -1060,7 +1094,9 @@ function validateMetrics(metrics, vp, theme, scope, failFn, options = {}) {
           failFn(scope, `${tbl.aria} unparseable badge color (${b.kind}: ${b.fill} / ${b.textFill})`)
           continue
         }
-        const effBFill = blend(bFill, floorBg)
+        // Số trắng có viền tối phía sau chữ (ddb6647, 11/12): nền sát nét chữ là viền tối đó trên màu huy hiệu.
+        const bHalo = parseColor(b.halo)
+        const effBFill = bHalo ? blend(bHalo, blend(bFill, floorBg)) : blend(bFill, floorBg)
         const effBText = blend(bText, effBFill)
         const cr = contrastRatio(effBText, effBFill)
         const bKey = `${b.kind}|${status}|${b.fill}|${b.textFill}`
@@ -1152,16 +1188,16 @@ if (proveRedMode) {
     redCases.push({ name: "missing-arrival-label", caught: err.length > 0, reason: err[0] || "NONE" })
   }
 
-  // Simulate Defect 3 (squeeze < 0.85 on A7) + Defect 4 (badge contrast < 4.5:1 on B4)
+  // Simulate Defect 3 (squeeze < 0.85 on A5) + Defect 4 (badge contrast < 4.5:1 on B4)
   {
     const err = []
     await page.evaluate(() => {
-      const gA7 = [...document.querySelectorAll('g[role="button"]')].find((el) =>
-        (el.getAttribute("aria-label") || "").startsWith("Bàn A7,"),
+      const gA5 = [...document.querySelectorAll('g[role="button"]')].find((el) =>
+        (el.getAttribute("aria-label") || "").startsWith("Bàn A5,"),
       )
-      const p = gA7?.querySelector('text[data-cell-label="primary"]')
+      const p = gA5?.querySelector('text[data-cell-label="primary"]')
       if (p) {
-        p.textContent = "A7 - Ms Nguyễn Thị Hoàng Bảo Trâm"
+        p.textContent = "A5 - Ms Nguyễn Thị Hoàng Bảo Trâm"
         p.setAttribute("textLength", "25")
         p.setAttribute("lengthAdjust", "spacingAndGlyphs")
       }
@@ -1169,14 +1205,16 @@ if (proveRedMode) {
         (el.getAttribute("aria-label") || "").startsWith("Bàn B4,"),
       )
       const bTxt = gB4?.querySelector('[data-testid="guest-count-badge"] text')
-      if (bTxt) bTxt.setAttribute("fill", "#ffffff")
+      // Số trắng chỉ đọc được nhờ viền tối phía sau: bỏ viền là phải báo đỏ.
+      bTxt?.removeAttribute("stroke")
+      bTxt?.removeAttribute("paint-order")
     })
     const m = await collectFloorMetrics(page)
     validateMetrics(m, VIEWPORTS[1], "light", "prove-red-squeeze-and-badge", (_s, msg) => err.push(msg), {
       checkContrast: true,
     })
     const sqCaught = err.find((x) => x.includes("squeezed"))
-    const badgeCaught = err.find((x) => x.includes("badge contrast") || x.includes("contrast < 4.5"))
+    const badgeCaught = err.find((x) => x.includes("guest-badge contrast"))
     redCases.push({ name: "squeeze-below-0.85", caught: Boolean(sqCaught), reason: sqCaught || "NONE" })
     redCases.push({ name: "badge-contrast-below-4.5", caught: Boolean(badgeCaught), reason: badgeCaught || "NONE" })
   }
@@ -1189,14 +1227,14 @@ if (proveRedMode) {
   {
     const err = []
     await page.evaluate(() => {
-      const gA7 = [...document.querySelectorAll('g[role="button"]')].find((el) =>
-        (el.getAttribute("aria-label") || "").startsWith("Bàn A7,"),
+      const gA5 = [...document.querySelectorAll('g[role="button"]')].find((el) =>
+        (el.getAttribute("aria-label") || "").startsWith("Bàn A5,"),
       )
-      const pA7 = gA7?.querySelector('text[data-cell-label="primary"]')
-      if (pA7) {
-        pA7.textContent = "A7 - Ms…"
-        pA7.removeAttribute("textLength")
-        pA7.removeAttribute("lengthAdjust")
+      const pA5 = gA5?.querySelector('text[data-cell-label="primary"]')
+      if (pA5) {
+        pA5.textContent = "A5 - Ms…"
+        pA5.removeAttribute("textLength")
+        pA5.removeAttribute("lengthAdjust")
       }
       const gB16 = [...document.querySelectorAll('g[role="button"]')].find((el) =>
         (el.getAttribute("aria-label") || "").startsWith("Ghế Bar 16,"),
@@ -1208,8 +1246,8 @@ if (proveRedMode) {
     })
     const m = await collectFloorMetrics(page)
     validateMetrics(m, VIEWPORTS[1], "light", "prove-red-round2", (_s, msg) => err.push(msg), {
-      requiredTables: ["A7", "Bar 16"],
-      requireRealNameOn: ["A7"],
+      requiredTables: ["A5", "Bar 16"],
+      requireRealNameOn: ["A5"],
     })
     const honCaught = err.find((x) => x.includes("honorific-only"))
     const barCodeCaught = err.find((x) => x.includes("Bar 16") && x.includes("bar code SVG font"))
@@ -1260,9 +1298,9 @@ for (const theme of ["light", "dark"]) {
     const scope = `${vp.name} (${theme})`
     const metrics = await collectFloorMetrics(page)
     const contrastRows = validateMetrics(metrics, vp, theme, scope, fail, {
-      requiredTables: ["A7", "B4", "B21", "A0", "Bar 5", "Bar 6", "Bar 16", "Bar 17"],
+      requiredTables: ["A5", "B4", "B21", "A0", "Bar 5", "Bar 6", "Bar 16", "Bar 17"],
       requireArrivalOn: ["B4", "B21", "Bar 16", "Bar 17"],
-      requireRealNameOn: ["A7", "B4", "B21", "A0", "Bar 5", "Bar 6"],
+      requireRealNameOn: ["A5", "B4", "B21", "A0", "Bar 5", "Bar 6"],
       requireExactSubOn: { "Bar 5": "Long", "Bar 6": "Long" },
       checkContrast: vp.name === "desktop-1920x1080",
     })
@@ -1346,14 +1384,14 @@ for (const theme of ["light", "dark"]) {
     const scope = `stress ${vp.name} (${theme})`
     const m = await collectFloorMetrics(page)
     const contrastRows = validateMetrics(m, vp, theme, scope, fail, {
-      requiredTables: ["B4", "A6", "A7", "B21", "B22", "A0", "C1", "Bar 5", "Bar 6", "Bar 16", "Bar 17"],
-      requireArrivalOn: ["B4", "A6", "A7", "B21", "B22", "Bar 16", "Bar 17"],
+      requiredTables: ["B4", "A6", "A5", "B21", "B22", "A0", "C1", "Bar 5", "Bar 6", "Bar 16", "Bar 17"],
+      requireArrivalOn: ["B4", "A6", "A5", "B21", "B22", "Bar 16", "Bar 17"],
       requireBadgesOn: {
         B4: ["guest-badge", "turn-badge"],
         B21: ["table-icons-bottom-left"],
         A0: ["stale-mark", "guest-badge"],
       },
-      requireRealNameOn: ["B4", "A6", "A7", "B21", "B22", "A0", "Bar 5", "Bar 6"],
+      requireRealNameOn: ["B4", "A6", "A5", "B21", "B22", "A0", "Bar 5", "Bar 6"],
       requireExactSubOn: barVariant === "Long" ? { "Bar 5": "Long", "Bar 6": "Long" } : {},
       checkContrast: true,
     })
@@ -1429,5 +1467,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(
-  `PASS: ${VIEWPORTS.length} viewports x 2 themes + stress fixtures + availability mode verified with zero border hits, >= 0.85 squeeze, ~1.5x sizes, and >= 4.5:1 WCAG AA contrast.`,
+  `PASS: ${VIEWPORTS.length} viewports x 2 themes + stress fixtures + availability mode verified with zero border hits, >= 0.85 squeeze, 05/12 sample sizes, and >= 4.5:1 WCAG AA contrast.`,
 )
