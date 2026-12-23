@@ -41,7 +41,9 @@ Ngày 24/12 gộp thêm `8c7ef43`. Mã sản phẩm chỉ đổi cỡ nút Xem s
 
 Agent 1 ghi `phase2b`, `sprint2`, `booking-edit`, `reception-ui-refinement`, `na50-floor-readability`, `flows`, `waiter-order` và `preparation-queue` chưa qua trên nhánh của họ. Chưa chạy các bộ này trên bản gộp và chưa đối chiếu với bản gốc, nên chưa rõ lỗi do kịch bản cũ hay do ứng dụng.
 
-Chưa thử migration 0081 trên bản sao dữ liệu thật.
+Chưa thử migration 0081 trên bản sao dữ liệu thật. Đã thử trên dữ liệu giả của ba quán, gồm lệnh tạo khách kiểu cũ không gửi quán.
+
+Hai điểm chưa khớp yêu cầu: mức VAT của quán vẫn mặc định 10%, chưa có chỗ đổi sang 8% (bộ test tự đặt 8%). Form nhóm khách hiện ở cả 21GAM, trong khi 21GAM phải giữ form cũ.
 
 Các mục bên dưới là kết quả của lần ghép đầu, trước khi sửa.
 

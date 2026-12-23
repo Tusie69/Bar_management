@@ -235,12 +235,36 @@ async function runBackfillMigration(): Promise<void> {
     } finally {
       await connection.execute('UPDATE customers SET venue_id = ? WHERE organization_id = ? AND venue_id IS NULL',
         [actor.venueId, actor.organizationId])
-      await connection.query('ALTER TABLE customers MODIFY venue_id BIGINT UNSIGNED NOT NULL')
+      await connection.query('ALTER TABLE customers MODIFY venue_id BIGINT UNSIGNED NOT NULL DEFAULT (organization_id)')
     }
   } finally {
     await connection.end()
   }
 }
+
+mysqlDescribe('migration 0081 hồ sơ khách theo quán', () => {
+  beforeAll(initializeFixture)
+  beforeEach(resetFixture)
+  afterAll(clearFixture)
+
+  it('bản API cũ không gửi venue_id vẫn lưu được khách, để lùi code sau migration không làm hỏng đặt bàn', async () => {
+    await databasePool.execute(
+      "INSERT INTO customers (organization_id, display_name, name_search) VALUES (?, 'Khách bản cũ', 'khach ban cu')",
+      [actor.organizationId],
+    )
+    const [rows] = await databasePool.execute<RowDataPacket[]>(
+      "SELECT venue_id FROM customers WHERE name_search = 'khach ban cu'",
+    )
+    expect(rows.map((row) => Number(row.venue_id))).toEqual([actor.venueId])
+  })
+
+  it('chặn quán không tồn tại kể cả khi khách không có số điện thoại', async () => {
+    await expect(databasePool.execute(
+      "INSERT INTO customers (organization_id, venue_id, display_name, name_search) VALUES (?, 999999, 'Sai quán', 'sai quan')",
+      [actor.organizationId],
+    )).rejects.toMatchObject({ code: 'ER_NO_REFERENCED_ROW_2' })
+  })
+})
 
 mysqlDescribe('migration 0058 bù hồ sơ cho dữ liệu đã nhập', () => {
   beforeAll(initializeFixture)

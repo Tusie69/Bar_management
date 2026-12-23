@@ -28,9 +28,14 @@ LEFT JOIN (
 
 ALTER TABLE customers ADD COLUMN venue_id BIGINT UNSIGNED NULL AFTER organization_id;
 UPDATE customers c JOIN customer_venue_map m ON m.customer_id = c.id SET c.venue_id = m.venue_id;
+-- Mặc định theo tổ chức để bản API cũ (không gửi venue_id) vẫn lưu được khách trong lúc cập nhật hoặc khi phải lùi code.
+-- Cả ba quán có mã tổ chức trùng mã quán (1/1, 11/11, 12/12); lệch thì khoá ngoại bên dưới chặn, không ghi nhầm quán.
+-- venue_id đứng SAU phone_hmac trong khoá duy nhất, và có chỉ mục riêng (organization_id, venue_id): nếu khoá ngoại dùng nhờ
+-- khoá duy nhất có cột cuối phone_hmac thì MySQL bỏ qua kiểm tra quán khi khách không có số điện thoại.
 ALTER TABLE customers
-  MODIFY venue_id BIGINT UNSIGNED NOT NULL,
+  MODIFY venue_id BIGINT UNSIGNED NOT NULL DEFAULT (organization_id),
   DROP INDEX uq_customers_org_phone,
-  ADD UNIQUE KEY uq_customers_venue_phone (organization_id, venue_id, phone_hmac),
+  ADD KEY ix_customers_org_venue (organization_id, venue_id),
+  ADD UNIQUE KEY uq_customers_venue_phone (organization_id, phone_hmac, venue_id),
   ADD CONSTRAINT fk_customers_venue FOREIGN KEY (organization_id, venue_id) REFERENCES venues (organization_id, id);
 DROP TEMPORARY TABLE customer_venue_map;

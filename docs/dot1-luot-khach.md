@@ -53,6 +53,8 @@ Nhánh `codex/dot1-luot-khach` từ `a1852a3`. Mã 002, phần Social của 001 
 
 Chạy `0081_customers_per_venue.sql` sau 0079, trước API mới. Kiểm lại số thứ tự khi tích hợp. Dừng ghi trong lúc chuyển schema. Các lệnh tạo khách phải ghi cả `organization_id` và `venue_id`. Khóa duy nhất mới gồm hai trường này và `phone_hmac`.
 
+Nếu lệnh tạo khách không gửi `venue_id`, cột lấy mặc định bằng `organization_id`, vì cả ba quán có hai mã trùng nhau (1/1, 11/11, 12/12). Nhờ vậy bản API cũ vẫn lưu được khách khi phải lùi code. Quán có hai mã khác nhau thì khóa ngoại chặn. `venue_id` đứng sau `phone_hmac` trong khóa duy nhất và có chỉ mục riêng: nếu không, MySQL bỏ qua kiểm tra quán khi khách không có số điện thoại.
+
 Migration suy quán từ lượt, đặt bàn, danh sách chờ và liên kết cổ đông. Hồ sơ chưa có liên kết chỉ tự gán khi tổ chức có đúng một quán. Nếu một hồ sơ liên quan nhiều quán hoặc thiếu căn cứ, ràng buộc `ck_customer_venue_unambiguous` chặn trước ALTER. Cần đối chiếu và tách hồ sơ cũ trước khi chạy lại. Không chạy ngược khóa SĐT cũ khi đã có hai quán dùng chung số.
 
 Dùng Node 24, pnpm 11.25.0 và MySQL thử biệt lập. Với `RUN_MYSQL_INTEGRATION=1`, dùng `gam21_platform_it_test` cho danh bạ, cách ly và Social. Bộ `manual-no-show.mysql` dùng riêng `RUN_MANUAL_NO_SHOW_INTEGRATION=1` và `gam21_platform_test` với cờ MySQL chung tắt. Không chạy hai tiến trình cùng sửa fixture một DB.
