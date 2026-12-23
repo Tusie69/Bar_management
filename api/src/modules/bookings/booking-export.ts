@@ -216,6 +216,11 @@ export interface DailyBookingTextInput {
   /** 22/12/2026: khách theo tệp của cả ca, cùng tập khách tự đếm với Tổng khách — xem `getShiftGuestMix`. */
   guestMix?: GuestMixTotals
   /**
+   * Việc 103 (chốt 24/12/2026): MID9 và Blank in khách Việt / nước ngoài thành hai dòng riêng ngay dưới Tổng khách. Không có
+   * (21GAM) thì text giữ nguyên từng ký tự.
+   */
+  splitGuestMix?: boolean
+  /**
    * Kế hoạch 3 cơ sở, Task 7: thứ tự khu từ `venue_settings.export_zone_order`. Dòng
    * "-BC (Bàn Chờ +n):" nằm ở khu đầu tiên. Không có (cơ sở 1) thì giữ nguyên mẫu 21Gam: khu
    * A, B, C, Quầy Bar, thứ tự bàn cố định và nhãn "(sofa)" — hai thứ đó chỉ đúng với sơ đồ
@@ -233,7 +238,7 @@ export interface DailyBookingTextInput {
   guestCountSplit?: string
   /**
    * 22/12/2026: mã bàn nổi bật (`venue_settings.highlight_tables`; MID9: B10). Nhãn của bàn đó in
-   * `🍾 B10 (BÀN TO)`. Không có thì text không đổi.
+   * `🪑 B10`. Không có thì text không đổi.
    */
   highlightTables?: string[]
 }
@@ -405,9 +410,9 @@ interface TableLine {
   sofa: boolean
 }
 
-/** Nhãn đơn vị của bàn nổi bật (MID9 B10), ví dụ `🍾 B10 (BÀN TO)`. */
+/** Nhãn đơn vị của bàn nổi bật (MID9 B10), ví dụ `🪑 B10`. */
 function highlightedLabel(label: string): string {
-  return `🍾 ${label} (BÀN TO)`
+  return `🪑 ${label}`
 }
 
 const SOFA_SLOT = /^(A[1-6]|B11|B12|B21|B22)$/
@@ -518,13 +523,30 @@ function partyText(item: { partySize: number; guestMix?: GuestMix | null }): str
   return `${item.partySize}p${mix ? ` (${mix})` : ''}`
 }
 
-/** Dòng khách theo tệp của phần thống kê; `null` khi cả ca chưa có lượt nào được phân loại. */
+/** Dòng khách theo tệp gộp một dòng của quán không tách dòng; `null` khi cả ca chưa có lượt nào được phân loại. */
 function guestMixStatistic(totals: GuestMixTotals | undefined): string | null {
   if (!totals || guestMixTotal(totals) === 0) return null
   const groups = [`Nga ${totals.russian}`, `Âu ${totals.european}`, `Á ${totals.asian}`]
   if (totals.foreignUnknown > 0) groups.push(`Chưa rõ ${totals.foreignUnknown}`)
   const unclassified = totals.unclassified > 0 ? ` | Chưa phân loại: ${totals.unclassified}` : ''
   return `Khách Việt: ${totals.local} | Nước ngoài: ${guestMixTotal(totals) - totals.local} (${groups.join(', ')})${unclassified}`
+}
+
+/**
+ * Việc 103: `Tổng khách Việt` và `Tổng khách nước ngoài`, luôn in cả khi bằng 0. Phần không vào được hai dòng này thì ghi ra,
+ * không đoán hộ: khách chưa phân loại (dữ liệu cũ) một dòng, và một dòng báo lệch khi `Tổng khách` có số Lễ tân tự điền.
+ */
+function guestMixLines(totals: GuestMixTotals, guests: number): string[] {
+  const foreign = guestMixTotal(totals) - totals.local
+  const groups = [`Nga ${totals.russian}`, `Châu Âu ${totals.european}`, `Châu Á ${totals.asian}`]
+  if (totals.foreignUnknown > 0) groups.push(`Chưa rõ ${totals.foreignUnknown}`)
+  const counted = totals.local + foreign + totals.unclassified
+  return [
+    `Tổng khách Việt: ${totals.local}`,
+    `Tổng khách nước ngoài: ${foreign} (${groups.join(', ')})`,
+    ...(totals.unclassified > 0 ? [`Khách chưa phân loại: ${totals.unclassified}`] : []),
+    ...(counted === guests ? [] : [`Lưu ý: hệ thống đếm ${counted} khách, Tổng khách ghi ${guests} vì có số Lễ tân tự điền`]),
+  ]
 }
 
 function bookingDetails(item: DailyBookingTextItem): string {
@@ -674,11 +696,13 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     cancelledTables: 0,
     outTables: 0,
   }
-  const guestMixLine = guestMixStatistic(input.guestMix)
+  const splitLines = input.splitGuestMix && input.guestMix ? guestMixLines(input.guestMix, totals.guests) : []
+  const guestMixLine = input.splitGuestMix ? null : guestMixStatistic(input.guestMix)
   const statistics = [
     `Khách vào trước ${input.guestCountSplit ?? '21:30'}: ${count.arrivedBefore}`,
     `Khách vào sau ${input.guestCountSplit ?? '21:30'}: ${count.arrivedAfter}`,
     `Tổng bàn/ Tổng khách: ${totals.tables}/${totals.guests}`,
+    ...splitLines,
     `Tổng bàn Walk-in: ${live.walkInTables}`,
     `Tổng bàn Đã đặt: ${live.bookedTables}`,
     `Tổng bàn Đang sử dụng: ${live.inUseTables}`,
@@ -1002,6 +1026,14 @@ async function loadZoneSettings(
   }
 }
 
+/** Quán chia khách theo tệp: cùng luật với `supportsGuestMix` ở web (`guest-mix-venue.ts`). */
+async function venueSplitsGuestMix(connection: PoolConnection, actor: AuthenticatedActor): Promise<boolean> {
+  const [rows] = await connection.execute<(RowDataPacket & { code: string })[]>(
+    'SELECT code FROM venues WHERE organization_id = ? AND id = ?', [actor.organizationId, actor.venueId],
+  )
+  return ['MID9', 'BLANK'].includes(rows[0]?.code ?? '')
+}
+
 export async function getDailyBookingTextInput(
   actor: AuthenticatedActor,
   businessDate: string,
@@ -1034,6 +1066,7 @@ export async function getDailyBookingTextInput(
     const guestMix = await getShiftGuestMix(actor, businessDate, connection)
     const zoneSettings = await loadZoneSettings(connection, actor)
     const highlightTables = await loadHighlightTables(connection, actor)
+    const splitGuestMix = await venueSplitsGuestMix(connection, actor)
     const bookings = normalizeBookings(rows, keys)
     // REC-BUG-008 (15/12/2026): chỉ ghi dấu vết cho SĐT thật sự in ra text — `formatDailyBookingText` chỉ in
     // booking BOOKED / CHECKED_IN; booking đã huỷ hay no-show có SĐT nhưng không ra text, không được ghi là đã xuất.
@@ -1087,6 +1120,7 @@ export async function getDailyBookingTextInput(
       },
       ...zoneSettings,
       ...(highlightTables.length ? { highlightTables } : {}),
+      ...(splitGuestMix ? { splitGuestMix } : {}),
     }
   } catch (error) {
     await connection.rollback()

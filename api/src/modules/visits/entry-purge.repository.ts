@@ -1,8 +1,14 @@
 /**
  * Yêu cầu 22/12/2026 — xóa hẳn lượt nhập nhầm: khách vào, Lễ tân đã nhập, khách xem rồi về, chưa gọi món.
  *
- * Xóa thật mọi dòng của đúng lượt đó (booking, lượt khách, bàn chờ, chỗ giữ, cuộc gọi, nhật ký…), nên báo cáo, Bàn Huỷ
- * và text như chưa từng nhập. Nhật ký chỉ còn một dòng `ENTRY_PURGED` ghi ai xóa, lúc nào, bàn nào.
+ * Gỡ mọi dòng của đúng lượt đó (booking, lượt khách, bàn chờ, chỗ giữ, cuộc gọi, nhật ký…) khỏi các bảng vận hành, nên
+ * mọi màn, báo cáo, Bàn Huỷ và text như chưa từng nhập.
+ *
+ * Việc 106 (chốt 24/12/2026): booking vẫn phải còn trong database kèm người xóa và giờ xóa. Mỗi dòng được chép nguyên sang
+ * `purged_entry_rows` trong cùng transaction ngay trước khi gỡ; `purged_entries` ghi ai xóa, lúc nào (migration 0084). Chọn
+ * bảng lưu trữ thay vì cờ ẩn trên bảng gốc: cờ ẩn buộc mọi truy vấn đọc phải tự lọc, sót một chỗ là lộ. Vì vậy KHÔNG nơi nào
+ * trong API được đọc hai bảng này. Dòng `ENTRY_PURGED` trong `operation_log` chỉ để nút Hoàn tác không nhảy lùi qua lần xóa;
+ * Nhật ký của Admin không hiện nó (`HIDDEN_AUDIT_ACTIONS`).
  *
  * Mọi lệnh DELETE đều theo mã dòng cụ thể đã gom sau khi khoá, trong đúng tổ chức và quán; không bao giờ xóa theo tên,
  * số điện thoại hay khoảng giờ.
@@ -37,7 +43,7 @@ export interface PurgeResult {
 }
 
 type Param = string | number | null
-type EntityType = 'reservation' | 'visit' | 'waitlist_entry'
+type EntityType = 'reservation' | 'visit' | 'waitlist_entry' | 'customer'
 
 interface IdRow extends RowDataPacket {
   id: number
@@ -195,14 +201,70 @@ function childIds(
   )
 }
 
-async function deleteByIds(
-  connection: PoolConnection, actor: AuthenticatedActor, table: string, ids: readonly number[], order: 'ASC' | 'DESC' = 'ASC',
+/** Các bảng có dòng bị gỡ khi xóa hẳn. */
+const ARCHIVED_TABLES = [
+  'booking_call_logs', 'table_turns', 'table_allocations', 'table_holds', 'waitlist_contact_attempts',
+  'waitlist_table_preferences', 'waitlist_entries', 'reservation_referrers', 'reservations', 'visits', 'operation_log', 'customers',
+] as const
+type ArchivedTable = (typeof ARCHIVED_TABLES)[number]
+
+interface Archive {
+  purgeId: number
+  /** Biểu thức SQL dựng JSON nguyên dòng và mã dòng của từng bảng. */
+  rowSql: Map<string, { data: string; id: string }>
+}
+
+/**
+ * Mở một lần xóa: ghi ai xóa, lúc nào, và đọc danh sách cột hiện có, nên migration sau này thêm cột thì cột đó tự được lưu.
+ * Cột nhị phân ghi hex: SĐT giữ nguyên bản mã hóa của bảng gốc.
+ */
+async function openArchive(
+  connection: PoolConnection, actor: AuthenticatedActor,
+  entry: { reservationId: number | null; visitId: number | null; businessDate: string; tableCodes: string[] },
+): Promise<Archive> {
+  const [columns] = await connection.execute<(RowDataPacket & { t: string; c: string; type: string })[]>(
+    `SELECT table_name AS t, column_name AS c, data_type AS type FROM information_schema.columns
+     WHERE table_schema = DATABASE() AND table_name IN (${marks(ARCHIVED_TABLES)}) ORDER BY table_name, ordinal_position`,
+    [...ARCHIVED_TABLES],
+  )
+  const rowSql: Archive['rowSql'] = new Map()
+  for (const table of ARCHIVED_TABLES) {
+    const own = columns.filter((column) => column.t === table)
+    const pairs = own.map(({ c, type }) => `'${c}', ${/binary|blob/.test(type) ? `HEX(\`${c}\`)` : `\`${c}\``}`)
+    rowSql.set(table, { data: `JSON_OBJECT(${pairs.join(', ')})`, id: own.some(({ c }) => c === 'id') ? 'id' : 'NULL' })
+  }
+  const [header] = await connection.execute<ResultSetHeader>(
+    `INSERT INTO purged_entries (organization_id, venue_id, reservation_id, visit_id, business_date, table_codes, purged_by_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [actor.organizationId, actor.venueId, entry.reservationId, entry.visitId, entry.businessDate,
+      JSON.stringify(entry.tableCodes), actor.userId],
+  )
+  return { purgeId: header.insertId, rowSql }
+}
+
+/** Chép nguyên các dòng sang bảng lưu trữ rồi mới xóa. Hai số dòng phải bằng nhau, lệch thì cả lần xóa bị hủy. */
+async function archiveRows(
+  connection: PoolConnection, archive: Archive, table: ArchivedTable, where: string, values: Param[], order = '',
+): Promise<void> {
+  const row = archive.rowSql.get(table)!
+  const [saved] = await connection.execute<ResultSetHeader>(
+    `INSERT INTO purged_entry_rows (purge_id, source_table, source_id, row_data)
+     SELECT ?, '${table}', ${row.id}, ${row.data} FROM ${table} WHERE ${where}`,
+    [archive.purgeId, ...values],
+  )
+  const [removed] = await connection.execute<ResultSetHeader>(`DELETE FROM ${table} WHERE ${where} ${order}`, values)
+  if (saved.affectedRows !== removed.affectedRows) {
+    throw new Error(`Xóa hẳn: ${table} lưu ${saved.affectedRows} dòng nhưng gỡ ${removed.affectedRows} dòng`)
+  }
+}
+
+async function archiveByIds(
+  connection: PoolConnection, actor: AuthenticatedActor, archive: Archive, table: ArchivedTable, ids: readonly number[],
+  order: 'ASC' | 'DESC' = 'ASC',
 ): Promise<void> {
   if (!ids.length) return
-  await connection.execute<ResultSetHeader>(
-    `DELETE FROM ${table} WHERE organization_id = ? AND venue_id = ? AND id IN (${marks(ids)}) ORDER BY id ${order}`,
-    [actor.organizationId, actor.venueId, ...ids],
-  )
+  await archiveRows(connection, archive, table, `organization_id = ? AND venue_id = ? AND id IN (${marks(ids)})`,
+    [actor.organizationId, actor.venueId, ...ids], `ORDER BY id ${order}`)
 }
 
 async function nextVenueChangeSequence(connection: PoolConnection, actor: AuthenticatedActor): Promise<string> {
@@ -221,25 +283,25 @@ async function nextVenueChangeSequence(connection: PoolConnection, actor: Authen
 }
 
 /**
- * Xóa nhật ký của chính lượt này.
+ * Gỡ nhật ký của chính lượt này (hoặc của hồ sơ khách mất theo nó) sang bảng lưu trữ, kể cả dòng mở hay xuất số điện thoại:
+ * Nhật ký không được hiện booking đã xóa hẳn. Ai đã mở số nào, lúc nào vẫn còn nguyên trong bảng lưu trữ.
  *
  * Giữ lại, vì là lịch sử của việc khác và không chứa tên hay số điện thoại:
- * - `CUSTOMER_PHONE_*`: ai đã mở số điện thoại nào, lúc nào;
  * - đổi chỗ với khách khác: mỗi bên một dòng, dòng của bên kia chỉ ghi mã bàn và mã lượt, `is_undoable = 0`;
  * - ghép / tách cụm bàn (`table_group`): là lịch sử của cụm bàn, `is_undoable = 0`.
  * Hoàn tác tìm dòng theo mã lượt khách / booking nên không còn gì để chạy trên lượt đã xóa. Máy khác có bước vừa mất theo
  * lượt này thì nút Hoàn tác của máy đó chuyển sang bước trước đó của chính máy đó. Dòng được giữ mà đang bù cho
  * một dòng bị xóa thì bỏ liên kết và khoá hoàn tác.
  */
-async function deleteEntryLog(
-  connection: PoolConnection, actor: AuthenticatedActor, entities: readonly (readonly [EntityType, readonly number[]])[],
+async function archiveEntryLog(
+  connection: PoolConnection, actor: AuthenticatedActor, archive: Archive,
+  entities: readonly (readonly [EntityType, readonly number[]])[],
 ): Promise<void> {
   const used = entities.filter(([, ids]) => ids.length)
   const ids = await selectIds(
     connection,
     `SELECT id FROM operation_log WHERE organization_id = ? AND venue_id = ?
-       AND (${used.map(([, group]) => `(entity_type = ? AND entity_id IN (${marks(group)}))`).join(' OR ')})
-       AND action NOT LIKE 'CUSTOMER\\_PHONE\\_%'`,
+       AND (${used.map(([, group]) => `(entity_type = ? AND entity_id IN (${marks(group)}))`).join(' OR ')}) ORDER BY id`,
     [actor.organizationId, actor.venueId, ...used.flatMap(([type, group]) => [type, ...group])],
   )
   if (!ids.length) return
@@ -249,7 +311,7 @@ async function deleteEntryLog(
     [actor.organizationId, actor.venueId, ...ids, ...ids],
   )
   // Dòng bù luôn có mã lớn hơn dòng nó bù: xóa từ mới về cũ thì khoá ngoại tự trỏ không chặn.
-  await deleteByIds(connection, actor, 'operation_log', ids, 'DESC')
+  await archiveByIds(connection, actor, archive, 'operation_log', ids, 'DESC')
 }
 
 /**
@@ -297,14 +359,14 @@ async function eraseStoredResponses(
 }
 
 /**
- * Xóa hồ sơ khách chỉ khi chắc chắn nó sinh ra từ chính lượt này: nhật ký của lượt ghi là đã tạo nó, hoặc cùng người tạo
+ * Gỡ hồ sơ khách sang bảng lưu trữ chỉ khi chắc chắn nó sinh ra từ chính lượt này: nhật ký của lượt ghi là đã tạo nó, hoặc cùng người tạo
  * và cùng lúc tạo với lượt. Ngoài ra phải chưa ai khác sửa (phiên bản chỉ tăng đúng số lần lượt này đổi tên), không phải cổ
  * đông, không dính gộp hồ sơ, và không còn chỗ nào trong cả tổ chức trỏ tới, kể cả dòng cổ đông đang ẩn (khoá ngoại 0079
  * là SET NULL nên MySQL không tự chặn). Hồ sơ có từ trước mà chỉ được gắn, thay hay
  * điền tên thì luôn giữ. Còn nghi ngờ thì giữ. Gọi sau khi đã xóa lượt; dòng hồ sơ đang bị khoá nên không máy nào gắn thêm được.
  */
-async function deleteCustomerOfEntry(
-  connection: PoolConnection, actor: AuthenticatedActor, customer: LockedCustomer, origins: readonly EntryRow[],
+async function archiveCustomerOfEntry(
+  connection: PoolConnection, actor: AuthenticatedActor, archive: Archive, customer: LockedCustomer, origins: readonly EntryRow[],
   trace: CustomerTrace,
 ): Promise<void> {
   const id = Number(customer.id)
@@ -330,7 +392,8 @@ async function deleteCustomerOfEntry(
     [...scope, ...scope, ...scope, ...scope, ...scope, ...scope, ...scope],
   )
   if (references.length) return
-  await connection.execute('DELETE FROM customers WHERE organization_id = ? AND venue_id = ? AND id = ?', [actor.organizationId, actor.venueId, id])
+  await archiveEntryLog(connection, actor, archive, [['customer', [id]]])
+  await archiveByIds(connection, actor, archive, 'customers', [id])
 }
 
 /** Xóa lượt đã khoá booking (nếu có). `visitId` là lượt khách đang ngồi, `null` khi booking chưa check-in. */
@@ -440,31 +503,34 @@ async function purgeLockedEntry(
 
   // Khoá quán trước khi xóa: lệnh DELETE khoá cả khoảng trống ở các chỉ mục khoá ngoại, các giao dịch khác chờ ở đây.
   const changeSequence = await nextVenueChangeSequence(connection, actor)
+  const tableCodes = tables.map((table) => table.code)
+  const archive = await openArchive(connection, actor, {
+    reservationId: reservation ? Number(reservation.id) : null, visitId, businessDate: today, tableCodes,
+  })
 
-  await deleteByIds(connection, actor, 'booking_call_logs', callIds)
-  await deleteByIds(connection, actor, 'table_turns', turnIds)
-  await deleteByIds(connection, actor, 'table_allocations', allocationIds)
-  await deleteByIds(connection, actor, 'table_holds', holdIds)
+  await archiveByIds(connection, actor, archive, 'booking_call_logs', callIds)
+  await archiveByIds(connection, actor, archive, 'table_turns', turnIds)
+  await archiveByIds(connection, actor, archive, 'table_allocations', allocationIds)
+  await archiveByIds(connection, actor, archive, 'table_holds', holdIds)
   if (entryIds.length) {
-    for (const table of ['waitlist_contact_attempts', 'waitlist_table_preferences']) {
-      await connection.execute(
-        `DELETE FROM ${table} WHERE organization_id = ? AND venue_id = ? AND entry_id IN (${marks(entryIds)})`, [...org, ...entryIds],
-      )
+    for (const table of ['waitlist_contact_attempts', 'waitlist_table_preferences'] as const) {
+      await archiveRows(connection, archive, table,
+        `organization_id = ? AND venue_id = ? AND entry_id IN (${marks(entryIds)})`, [...org, ...entryIds])
     }
-    await deleteByIds(connection, actor, 'waitlist_entries', entryIds)
+    await archiveByIds(connection, actor, archive, 'waitlist_entries', entryIds)
   }
   if (reservation) {
     // Bảng nối không có cột quán; `reservation.id` đã khoá đúng quán ở trên.
-    await connection.execute('DELETE FROM reservation_referrers WHERE reservation_id = ?', [reservation.id])
-    await deleteByIds(connection, actor, 'reservations', reservationIds)
+    await archiveRows(connection, archive, 'reservation_referrers', 'reservation_id = ?', reservationIds)
+    await archiveByIds(connection, actor, archive, 'reservations', reservationIds)
   }
-  await deleteByIds(connection, actor, 'visits', visitIds)
+  await archiveByIds(connection, actor, archive, 'visits', visitIds)
   await dissolveUnusedGroups(connection, actor, allocations.map((row) => row.group_id))
-  await deleteEntryLog(connection, actor, [
+  await archiveEntryLog(connection, actor, archive, [
     ['reservation', reservationIds], ['visit', visitIds], ['waitlist_entry', entryIds],
   ])
   await eraseStoredResponses(connection, actor, reservationIds, visitIds, entryIds)
-  for (const customer of customers) await deleteCustomerOfEntry(connection, actor, customer, origins, trace)
+  for (const customer of customers) await archiveCustomerOfEntry(connection, actor, archive, customer, origins, trace)
 
   await connection.execute(
     `INSERT INTO operation_log
@@ -474,7 +540,7 @@ async function purgeLockedEntry(
     [
       ...org, changeSequence, actor.userId, actor.membershipId, actor.authSessionId ?? null,
       reservation ? 'reservation' : 'visit', reservation ? reservation.id : visitId,
-      JSON.stringify([{ type: 'entry_purged', kind: reservation ? 'BOOKING' : 'VISIT', tableCodes: tables.map((table) => table.code) }]),
+      JSON.stringify([{ type: 'entry_purged', kind: reservation ? 'BOOKING' : 'VISIT', tableCodes }]),
     ],
   )
   return { purged: true }

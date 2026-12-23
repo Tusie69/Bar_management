@@ -6,7 +6,7 @@
  * hiện một định dạng khác với production, đúng kiểu lệch mà feedback đang phàn nàn.
  */
 import type { ReservationStatus as BookingStatus } from "@/domain/enums"
-import { guestMixStatistic, guestMixText, type GuestMix, type GuestMixTotals } from "@/domain/guest-mix"
+import { guestMixStatistics, guestMixText, type GuestMix, type GuestMixTotals } from "@/domain/guest-mix"
 import type { SessionNo } from "@/domain/models"
 import { GUEST_COUNT_SPLIT_LABEL } from "@/features/floor/guest-count"
 
@@ -275,9 +275,9 @@ interface TableLine {
   sofa: boolean
 }
 
-/** Nhãn đơn vị của bàn nổi bật (MID9 B10), như máy chủ: `🍾 B10 (BÀN TO)`. */
+/** Nhãn đơn vị của bàn nổi bật (MID9 B10), như máy chủ: `🪑 B10`. */
 function highlightedLabel(label: string): string {
-  return `🍾 ${label} (BÀN TO)`
+  return `🪑 ${label}`
 }
 
 const SOFA_SLOT = /^(A[1-6]|B11|B12|B21|B22)$/
@@ -534,18 +534,17 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     cancelledTables: 0,
     outTables: 0,
   }
-  const guestMixLine = guestMixStatistic(input.guestMix)
   const statistics = [
     `Khách vào trước ${GUEST_COUNT_SPLIT_LABEL}: ${count.arrivedBefore}`,
     `Khách vào sau ${GUEST_COUNT_SPLIT_LABEL}: ${count.arrivedAfter}`,
     `Tổng bàn/ Tổng khách: ${totals.tables}/${totals.guests}`,
+    ...guestMixStatistics(input.guestMix, totals.guests),
     `Tổng bàn Walk-in: ${live.walkInTables}`,
     `Tổng bàn Đã đặt: ${live.bookedTables}`,
     `Tổng bàn Đang sử dụng: ${live.inUseTables}`,
     `Bàn khách từng đặt bàn O: ${count.returningGuests}`,
     `Bàn khách chưa từng đặt bàn N: ${count.newGuests}`,
     `Tổng khách đã đến: ${count.arrivedTotal}`,
-    ...(guestMixLine ? [guestMixLine] : []),
   ].join("\n")
   const legend = [
     "⭐️Sếp đặt",

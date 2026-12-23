@@ -59,6 +59,7 @@ describe("xóa hẳn lượt nhập nhầm (mock)", () => {
     expect(lastOp()).toMatchObject({ action: "ENTRY_PURGED", isUndoable: false, undo: [] })
     expect(lastOp().summary).toContain("C4")
     expect(JSON.stringify(db.ops)).not.toContain(NAME)
+    expect((await api.listOperations(50)).map((op) => op.action)).not.toContain("ENTRY_PURGED")
     expect(await tableState()).toBe("free")
   })
 

@@ -289,21 +289,21 @@ describe('Export text: bàn to nổi bật', () => {
   const mid9 = (layout: ExportLayoutTable[], options: Partial<DailyBookingTextInput> = {}, bookings: DailyBookingTextItem[] = []) =>
     input(bookings, { venueName: 'MID9', zoneOrder: ['V', 'BAR'], zoneNames: ZONES, layout, ...options })
 
-  it('bàn trống: nhãn B10 thành "🍾 B10 (BÀN TO)", bàn khác giữ nguyên', () => {
+  it('bàn trống: nhãn B10 thành "🪑 B10", bàn khác giữ nguyên', () => {
     const text = formatDailyBookingText(mid9([table('V1', 'V'), table('B10', 'BAR'), seat(1)], { highlightTables: ['B10'] }))
-    expect(text).toContain('-🍾 B10 (BÀN TO):')
+    expect(text).toContain('-🪑 B10:')
     expect(text).toContain('-V1:')
     expect(text).toContain('-1:')
   })
 
   it('bàn có khách: nhãn nổi bật đứng trước chi tiết khách', () => {
     const text = formatDailyBookingText(mid9([table('B10', 'BAR')], { highlightTables: ['B10'] }, [booking(7, ['B10'])]))
-    expect(text).toContain('-🍾 B10 (BÀN TO): Khách 7 2p 20h00 (hotline)')
+    expect(text).toContain('-🪑 B10: Khách 7 2p 20h00 (hotline)')
   })
 
   it('ghép B10 với ghế 9: chỉ đơn vị B10 mang nhãn nổi bật, thứ tự ghép giữ như cũ (ghế quầy trước)', () => {
     const text = formatDailyBookingText(mid9([table('B10', 'BAR', 5), seat(9, 5)], { highlightTables: ['B10'] }))
-    expect(text).toContain('-9+🍾 B10 (BÀN TO):')
+    expect(text).toContain('-9+🪑 B10:')
     expect(formatDailyBookingText(mid9([table('B10', 'BAR', 5), seat(9, 5)]))).toContain('-9+B10:')
   })
 
@@ -311,7 +311,7 @@ describe('Export text: bàn to nổi bật', () => {
     const layout = [table('B10', 'BAR'), seat(9)]
     const plain = formatDailyBookingText(mid9(layout))
     expect(plain).toContain('-B10:')
-    expect(plain).not.toContain('🍾')
+    expect(plain).not.toContain('🪑')
     expect(formatDailyBookingText(mid9(layout, { highlightTables: [] }))).toBe(plain)
   })
 

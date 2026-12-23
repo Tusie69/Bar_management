@@ -44,6 +44,10 @@ gọi Clipboard API và chỉ báo thành công sau khi trình duyệt hoàn t�
   khi lớn hơn 0; cả ca chưa phân loại lượt nào thì không có dòng này. Dòng luôn tự đếm, trên cùng tập khách với
   `Tổng khách`: booking `BOOKED`/`CHECKED_IN` của ngày cộng mọi lượt Walk-in của ngày (kể cả đã trả bàn) trừ `ENTRY_ERROR`.
   Khi Lễ tân tự điền `Tổng khách đặt`, hai dòng có thể khác nhau vì số điền tay không chia theo tệp.
+- 24/12/2026 (việc 103): MID9 và Blank (theo `venues.code`) không còn dòng gộp trên. Ngay dưới `Tổng bàn/ Tổng khách` luôn có
+  `Tổng khách Việt: 5` và `Tổng khách nước ngoài: 7 (Nga 2, Châu Âu 1, Châu Á 0, Chưa rõ 4)`. Khách chưa phân loại (dữ liệu cũ) in
+  riêng `Khách chưa phân loại: 3`, không gộp vào khách Việt. Tổng khách có số Lễ tân tự điền mà lệch với số đếm thì in thêm một
+  dòng `Lưu ý: …`. Text 21GAM giữ nguyên từng ký tự.
 
 ## Text đi từ sơ đồ bàn (feedback 04/12/2026)
 
@@ -81,8 +85,8 @@ không phải ghép bàn — chúng không tách rời nhau được nên không
 ## Bàn to nổi bật (22/12/2026)
 
 MID9 có bàn to `B10`. Khoá `venue_settings.highlight_tables` (mảng JSON mã bàn, migration `0075` và provisioning ghi cho MID9)
-làm nhãn của bàn đó in `🍾 B10 (BÀN TO)`: `-🍾 B10 (BÀN TO): Anh Nam 6p ...`. Bàn trống cũng in nhãn này. Khi B10 ghép với bàn khác,
-chỉ phần B10 đổi nhãn, thứ tự ghép giữ như cũ (ghế quầy trước: `9+🍾 B10 (BÀN TO)`). So khớp theo đúng mã bàn trong khoá, và khoá
+làm nhãn của bàn đó in `🪑 B10`: `-🪑 B10: Anh Nam 6p ...`. Bàn trống cũng in nhãn này. Khi B10 ghép với bàn khác,
+chỉ phần B10 đổi nhãn, thứ tự ghép giữ như cũ (ghế quầy trước: `9+🪑 B10`). So khớp theo đúng mã bàn trong khoá, và khoá
 luôn đọc theo `organization_id` + `venue_id`. Quán không có khoá, hoặc khoá sai dạng, thì text không đổi và không lỗi. Mock
 (`web/src/services/mock/booking-export.ts`) làm y hệt; sơ đồ vẽ icon cái bàn ở giữa mép trên ô B10 (`VenueLayout.highlightTables`).
 
