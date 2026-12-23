@@ -1,5 +1,40 @@
 # Đợt 1 · Đối soát 503 và ma trận kiểm thử liên nhóm
 
+## Cập nhật bản gộp `codex/dot1-tich-hop`
+
+Bản gộp gồm Agent 1 `de70940`, Agent 2 `9216069`, Agent 3 `0a3c0e6`, Agent 4 `610a41d` và các bản sửa sau:
+
+| Lỗi | Trạng thái |
+|---|---|
+| L1 huỷ món trên bill chưa thu | Đã sửa. Huỷ được, bill phải tính lại rồi mới thu. Sửa số lượng của món đã lên bill vẫn bị chặn |
+| L2 khoản nợ qua ca | Đã sửa. `/bills/outstanding` gồm cả lượt ca trước còn giữ bàn, `endedAt` khi đó là `null` |
+| L3 test Social | Đã sửa, test dùng quán MID9 |
+| L4 `settings-page.test.ts` | Đã sửa, lấy nguyên bản sửa chưa commit của Agent 1 |
+| L5 VAT ở tạm tính | Agent 3 đã sửa màn hoá đơn, bản gộp sửa nốt phiếu tạm tính của Phục vụ |
+
+| Lỗi thêm khi chạy toàn bộ | Trạng thái |
+|---|---|
+| `manual-no-show.mysql.test.ts` dòng 338 và 371 (Agent 2 báo) | Agent 1 đã sửa ở `de70940`. Chạy trên bản gộp: 13/13 đạt |
+| `customer-profile-every-entry.mysql.test.ts` thiếu `venue_id` sau migration 0080 | Đã sửa test. Migration 0058 luôn chạy trước 0080 nên dữ liệu thật không gặp |
+| `seeds/demo.sql` chèn khách thiếu `venue_id` | Đã sửa |
+| `db:seed` vẫn dừng trên DB mới | **Chưa sửa, có từ trước đợt 1.** Migration 0067 tạo sẵn một người dùng, `demo.sql` đòi bảng `users` rỗng và dùng trùng ID 1 |
+
+Kết quả trên bản gộp:
+
+| Bộ | Kết quả |
+|---|---|
+| API, 6 phần chạy song song | 1922 đạt, 41 bỏ qua, 4 hỏng |
+| 4 test hỏng | 2 hết giờ 20 giây do tải và 1 hỏng dây chuyền: chạy riêng đạt (Social 49/49, liên nhóm 51/51). 1 là lỗi `venue_id` ở trên: sửa xong đạt 13/13 |
+| 41 test bỏ qua | Chạy riêng đúng DB hoặc cờ đều đạt. Bộ ngẫu nhiên gộp/tách bàn chỉ chạy hạt giống 4 |
+| Web | 2373/2373 đạt, thời gian chờ mỗi test 30 giây |
+| Typecheck API và web, ESLint API | không lỗi. Oxlint web chỉ có cảnh báo |
+
+Chưa chạy trên bản gộp: kịch bản trình duyệt E2E, migration 0080 trên bản sao dữ liệu thật.
+
+Agent 1 còn sửa đổi chưa commit (kịch bản trình duyệt, dữ liệu E2E, cỡ nút ở màn sửa đặt bàn). Phần đó chưa có trong bản gộp, trừ `settings-page.test.ts`.
+
+Các mục bên dưới là kết quả của lần ghép đầu, trước khi sửa.
+
 Nhánh `codex/dot1-doi-soat` từ `a1852a3`. Chạy ngày 23/12/2026 trên Node 24.24.0 và MySQL thử riêng, dữ liệu giả.
 
 | Bản được thử | Commit |

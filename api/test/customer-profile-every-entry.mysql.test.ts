@@ -213,7 +213,12 @@ mysqlDescribe('giờ vào/ra quán và tra cứu theo ngày', () => {
   })
 })
 
-/** Phần `migrate:up` của migration 0058, chạy y như runner chạy. */
+/**
+ * Phần `migrate:up` của migration 0058, chạy y như runner chạy.
+ *
+ * 0058 luôn chạy trước 0080, khi hồ sơ khách chưa có `venue_id` bắt buộc. Nới cột trong lúc chạy lại, rồi gắn quán và
+ * siết lại như 0080 để phần tra cứu theo quán đọc được.
+ */
 async function runBackfillMigration(): Promise<void> {
   const sql = readFileSync(new URL('../database/migrations/0058_customer_profiles_for_every_entry.sql', import.meta.url), 'utf8')
   const up = sql.split('-- migrate:down')[0]!
@@ -222,7 +227,16 @@ async function runBackfillMigration(): Promise<void> {
     password: env.database.password, database: env.database.name, multipleStatements: true,
   })
   try {
-    await connection.query(up)
+    // Cột nằm trong khoá ngoại nên MySQL chỉ cho nới khi tắt kiểm khoá ngoại; chỉ ảnh hưởng kết nối này.
+    await connection.query('SET foreign_key_checks = 0')
+    await connection.query('ALTER TABLE customers MODIFY venue_id BIGINT UNSIGNED NULL')
+    try {
+      await connection.query(up)
+    } finally {
+      await connection.execute('UPDATE customers SET venue_id = ? WHERE organization_id = ? AND venue_id IS NULL',
+        [actor.venueId, actor.organizationId])
+      await connection.query('ALTER TABLE customers MODIFY venue_id BIGINT UNSIGNED NOT NULL')
+    }
   } finally {
     await connection.end()
   }
