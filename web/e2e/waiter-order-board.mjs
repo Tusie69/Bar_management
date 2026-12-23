@@ -34,6 +34,7 @@ const viewports = [
 
 const VISIT_ID = 42
 const ORDER_ID = 55
+const PAID_MESSAGE = "Món đã thu tiền. Không thể huỷ."
 const WAITER_ID = 6
 
 const session = (permissions, roles = ["WAITER"], portal = "waiter") => ({
@@ -175,6 +176,7 @@ const readyNotifications = {
 
 const queueEntry = {
   cancellationId: 9,
+  groupId: null,
   status: "PENDING",
   policy: "STANDARD",
   version: 1,
@@ -241,6 +243,7 @@ for (const viewport of viewports) {
   const cancelCalls = []
   const decisionCalls = []
   let permissions = WAITER_PERMISSIONS
+  let rejectNextCancelAsPaid = false
 
   await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: session(permissions) }))
   await page.route(`**/api/v1/waiter/visits/${VISIT_ID}/orders`, (route) => route.fulfill({ json: listView }))
@@ -252,9 +255,17 @@ for (const viewport of viewports) {
   })
   await page.route(`**/api/v1/waiter/orders/${ORDER_ID}/lines/*/cancellations`, async (route) => {
     cancelCalls.push({ url: route.request().url(), body: route.request().postDataJSON() })
+    if (rejectNextCancelAsPaid) {
+      rejectNextCancelAsPaid = false
+      await route.fulfill({
+        status: 409,
+        json: { error: { code: "ORDER_LINE_BILLED", message: PAID_MESSAGE, details: {} } },
+      })
+      return
+    }
     await route.fulfill({
       status: 201,
-      json: { cancellation: { cancellationId: 9, status: "PENDING", policy: "STANDARD", version: 1 } },
+      json: { cancellation: { cancellationId: 9, status: "APPROVED", policy: "STANDARD", version: 2 } },
     })
   })
   await page.route("**/api/v1/orders/cancellations?*", (route) =>
@@ -269,8 +280,8 @@ for (const viewport of viewports) {
   await page.goto(`${base}/phucvu/orders/${VISIT_ID}`, { waitUntil: "networkidle" })
   await expect(page.getByRole("heading", { name: /Đơn của bàn · A1 \+ A2/ })).toBeVisible()
   await expect(page.getByText("1 đơn · còn phải trả 1.500.000đ")).toBeVisible()
-  // Badge thông báo trên header của khu vực Phục vụ đếm phiếu món đã xong.
-  await expect(page.getByRole("button", { name: "Thông báo: 1 phiếu món đã xong" })).toBeVisible()
+  // Badge thông báo trên header của khu vực Phục vụ đếm tin chưa đọc, gồm phiếu món đã xong.
+  await expect(page.getByRole("button", { name: "Thông báo: 1 tin chưa đọc" })).toBeVisible()
   // Dải thông báo của đúng Phiên này.
   await expect(page.getByText("phiếu món đã xong cho bàn này")).toBeVisible()
 
@@ -285,11 +296,11 @@ for (const viewport of viewports) {
   await expect(page.getByRole("button", { name: "Tăng số lượng MACALLAN 12 Ly" })).toBeVisible()
   await expect(page.getByRole("button", { name: /Tăng số lượng BOTTLE ONLY RESERVE/ })).toHaveCount(0)
   await expect(page.getByRole("button", { name: /Tăng số lượng TRUFFLE FRIES/ })).toHaveCount(0)
-  // Phục vụ không có quyền ghi hao: nút và dialog đều không tồn tại.
-  await expect(page.getByRole("button", { name: "Xin ghi hao" })).toHaveCount(0)
-  await expect(page.getByText(/không có quyền ghi hao/)).toBeVisible()
-  await expect(page.getByText(/Thu ngân hoặc quản lý/)).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Xin ghi hao món đã làm" })).toHaveCount(0)
+  // Chốt 23/12: Phục vụ hủy thẳng, không xin duyệt. Món đã xong thì hủy là ghi hao.
+  await expect(page.getByRole("button", { name: /^Xin / })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Hủy món", exact: true })).toHaveCount(2)
+  await expect(page.getByRole("button", { name: "Hủy và ghi hao", exact: true })).toHaveCount(1)
+  await expect(page.getByText("Món đã làm xong. Phần hủy sẽ được ghi hao.", { exact: true })).toBeVisible()
   // Rejection và hủy một phần đọc được ngay trên đúng dòng.
   await expect(page.getByText("Yêu cầu hủy 1 phần đã bị từ chối.")).toBeVisible()
   await expect(page.getByText(/Người từ chối: Thu ngân Lan/)).toBeVisible()
@@ -306,18 +317,39 @@ for (const viewport of viewports) {
     failures.push(`${viewport.name}: sửa số lượng thiếu mã chống trùng`)
   }
 
-  // Xin hủy: lý do là bắt buộc, nút gửi khóa cho tới khi có lý do.
-  await page.getByRole("button", { name: "Xin hủy món" }).first().click()
-  await expect(page.getByRole("heading", { name: "Xin hủy món" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Gửi yêu cầu" })).toBeDisabled()
+  // Hủy trực tiếp: lý do là bắt buộc, nút xác nhận khóa cho tới khi có lý do.
+  const confirmCancel = page.getByRole("button", { name: "Xác nhận hủy", exact: true })
+  await page.getByRole("button", { name: "Hủy món", exact: true }).first().click()
+  await expect(page.getByRole("heading", { name: "Hủy món", exact: true })).toBeVisible()
+  await expect(page.getByText(/Xác nhận sẽ trừ ngay số phần hủy/)).toBeVisible()
+  await expect(confirmCancel).toBeDisabled()
   await page.getByLabel("Lý do (bắt buộc)").fill("Khách đổi ý")
-  await page.getByRole("button", { name: "Gửi yêu cầu" }).click()
+  await confirmCancel.click()
   await expect.poll(() => cancelCalls.length).toBe(1)
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
   if (cancelCalls[0]?.body?.reason !== "Khách đổi ý" || cancelCalls[0]?.body?.expectedLineVersion !== 1) {
     failures.push(`${viewport.name}: payload xin hủy sai ${JSON.stringify(cancelCalls[0]?.body)}`)
   }
   if (!cancelCalls[0]?.url.endsWith("/lines/1/cancellations")) {
-    failures.push(`${viewport.name}: yêu cầu hủy gửi sai dòng ${cancelCalls[0]?.url}`)
+    failures.push(`${viewport.name}: lệnh hủy gửi sai dòng ${cancelCalls[0]?.url}`)
+  }
+  if (cancelCalls[0]?.body?.acknowledgeWaste) failures.push(`${viewport.name}: món chưa làm mà ghi hao`)
+
+  // Món đã xong: có lý do vẫn chưa đủ, phải tick xác nhận ghi hao.
+  await page.getByRole("button", { name: "Hủy và ghi hao", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Hủy và ghi hao món đã làm" })).toBeVisible()
+  await page.getByLabel("Lý do (bắt buộc)").fill("Làm nhầm món")
+  await expect(confirmCancel).toBeDisabled()
+  await page.getByRole("checkbox", { name: "Xác nhận ghi hao món đã làm xong" }).check()
+  // Món đã thu tiền: máy chủ từ chối, câu lỗi hiện ngay trong hộp và hộp vẫn mở.
+  rejectNextCancelAsPaid = true
+  await confirmCancel.click()
+  await expect(page.getByRole("alertdialog").getByRole("alert")).toHaveText(PAID_MESSAGE)
+  await confirmCancel.click()
+  await expect.poll(() => cancelCalls.length).toBe(3)
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  if (!cancelCalls[2]?.url.endsWith("/lines/3/cancellations") || cancelCalls[2]?.body?.acknowledgeWaste !== true) {
+    failures.push(`${viewport.name}: payload ghi hao sai ${JSON.stringify(cancelCalls[2])}`)
   }
 
   let dimensions = await readOverflow(page)
@@ -333,13 +365,18 @@ for (const viewport of viewports) {
   // ------------------------------------------- màn phê duyệt: có quyền thì làm
   permissions = APPROVER_PERMISSIONS
   await page.goto(`${base}/duyet-huy-mon`, { waitUntil: "networkidle" })
-  await expect(page.getByRole("heading", { name: "Phê duyệt hủy món" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Hủy món", exact: true })).toBeVisible()
   await expect(page.getByText("1 yêu cầu đang chờ")).toBeVisible()
-  await expect(page.getByText("Khách đổi ý")).toBeVisible()
+  // Yêu cầu cũ còn treo từ trước khi chuyển sang hủy trực tiếp vẫn phải xử lý được.
+  await expect(page.getByText("Lý do: Khách đổi ý")).toBeVisible()
   await expect(page.getByText("Bàn A1 + A2 · đơn 1 · dòng 1")).toBeVisible()
-  await expect(page.getByText("760.000đ")).toBeVisible()
+  await expect(page.getByText("760.000đ").first()).toBeVisible()
 
-  await page.getByRole("button", { name: /Duyệt hủy/ }).click()
+  await page.getByRole("button", { name: "Duyệt hủy", exact: true }).click()
+  const approveDialog = page.getByRole("alertdialog")
+  await expect(approveDialog).toContainText("MACALLAN 12")
+  expect(decisionCalls).toHaveLength(0)
+  await approveDialog.getByRole("button", { name: "Xác nhận", exact: true }).click()
   await expect.poll(() => decisionCalls.length).toBe(1)
   if (decisionCalls[0]?.expectedVersion !== 1 || !decisionCalls[0]?.idempotencyKey) {
     failures.push(`${viewport.name}: payload quyết định sai ${JSON.stringify(decisionCalls[0])}`)

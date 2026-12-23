@@ -133,8 +133,17 @@ for (const viewport of viewports) {
   await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: session }))
   await page.route("**/api/v1/waiter/menu?*", (route) => route.fulfill({ json: menu }))
   await page.goto(`${base}/phucvu/phien/42/goi-mon`, { waitUntil: "networkidle" })
-  await expect(page.getByRole("heading", { name: /Gọi món · A1 \+ A2/ })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Gọi món", exact: true })).toBeVisible()
+  await expect(page.getByText("A1 + A2 · Đang gọi món", { exact: true })).toBeVisible()
   await expect(page.getByText("4 khách", { exact: true })).toBeVisible()
+  // Màn mở ở nhóm Signature; chạm "Tất cả" để xem cả danh mục.
+  await expect(page.getByRole("tab", { name: "Signature Cocktails rất dài", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
+  await expect(page.getByText("SIGNATURE MACALLAN", { exact: true })).toBeVisible()
+  await expect(page.getByText("MACALLAN 12", { exact: true })).toHaveCount(0)
+  await page.getByRole("tab", { name: "Tất cả", exact: true }).click()
   await expect(page.getByText("MACALLAN 12", { exact: true })).toBeVisible()
   await expect(page.getByText("TRUFFLE FRIES", { exact: true })).toBeVisible()
   await expect(page.getByText("Tạm hết", { exact: true })).toBeVisible()

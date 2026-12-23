@@ -160,8 +160,8 @@ export function CartSheet({
           <AlertDialogHeader>
             <AlertDialogTitle>Gửi đơn tới {stations.map((s) => STATION_LABEL[s]).join(" và ")}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {itemCount} món cho {tableLabel}, tổng {formatVnd(totalVnd)}. Đơn đã gửi chỉ Thu ngân hoặc quản lý mới sửa
-              được.
+              {itemCount} món cho {tableLabel}, tổng {formatVnd(totalVnd)}. Gửi nhầm thì hủy
+              món trong Đơn của bàn, khi món chưa thu tiền.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

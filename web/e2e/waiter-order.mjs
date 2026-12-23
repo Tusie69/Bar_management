@@ -198,6 +198,7 @@ for (const viewport of viewports) {
     Object.defineProperty(window, "EventSource", { value: QuietEventSource })
   })
   const page = await context.newPage()
+  page.setDefaultTimeout(10_000)
   await page.clock.setFixedTime(new Date("2030-01-01T14:00:00.000Z"))
 
   const submissions = []
@@ -224,17 +225,18 @@ for (const viewport of viewports) {
   })
 
   await page.goto(`${base}/phucvu/phien/${VISIT_ID}/goi-mon`, { waitUntil: "networkidle" })
-  await expect(page.getByRole("heading", { name: /Gọi món · A1 \+ A2/ })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Gọi món", exact: true })).toBeVisible()
+  await expect(page.getByText("A1 + A2 · Đang gọi món", { exact: true })).toBeVisible()
 
   // Chưa chọn món thì không có thanh giỏ nào trông như dùng được.
   await expect(page.getByRole("button", { name: /Giỏ gọi món/ })).toHaveCount(0)
 
   // 1. Chọn đơn vị bán, số lượng và ghi chú.
-  await page.getByRole("heading", { name: "MACALLAN 12", exact: true }).click()
+  await page.getByRole("button", { name: /^MACALLAN 12/ }).click()
   await expect(page.getByRole("radio", { name: /Ly/ })).toHaveAttribute("aria-checked", "true")
   await page.getByRole("radio", { name: /Chai/ }).click()
   await page.getByRole("button", { name: "Tăng số lượng MACALLAN 12" }).click()
-  await page.getByLabel("Ghi chú cho Bar/Bếp").fill("mở tại bàn")
+  await page.getByLabel("Ghi chú cho Bar", { exact: true }).fill("mở tại bàn")
   await expect(page.getByRole("button", { name: /Thêm vào giỏ · 13\.000\.000đ/ })).toBeVisible()
   await page.getByRole("button", { name: /Thêm vào giỏ/ }).click()
 
@@ -243,13 +245,13 @@ for (const viewport of viewports) {
   await expect(page.getByRole("button", { name: /13\.000\.000đ/ })).toBeVisible()
 
   // Món tạm hết không thêm được vào giỏ.
-  await page.getByRole("heading", { name: "TRUFFLE FRIES", exact: true }).click()
+  await page.getByRole("button", { name: /^TRUFFLE FRIES/ }).click()
   await expect(page.getByText("Món này đang tạm hết ở mọi đơn vị bán")).toBeVisible()
   await expect(page.getByRole("button", { name: "Thêm vào giỏ" })).toBeDisabled()
   await page.keyboard.press("Escape")
 
   // Thêm thêm một ly: giỏ gộp theo biến thể, không sinh dòng thứ hai.
-  await page.getByRole("heading", { name: "MACALLAN 12", exact: true }).click()
+  await page.getByRole("button", { name: /^MACALLAN 12/ }).click()
   await page.getByRole("radio", { name: /Ly/ }).click()
   await page.getByRole("button", { name: /Thêm vào giỏ/ }).click()
   await expect(page.getByRole("button", { name: /Giỏ gọi món · 3 món/ })).toBeVisible()
@@ -270,9 +272,9 @@ for (const viewport of viewports) {
   // chạm vào dòng nào cũng sửa cả hai, và một trong hai lời nhắn sẽ không tới
   // được Bar.
   for (const note of ["ít đá", "không đá"]) {
-    await page.getByRole("heading", { name: "MACALLAN 12", exact: true }).click()
+    await page.getByRole("button", { name: /^MACALLAN 12/ }).click()
     await page.getByRole("radio", { name: /Ly/ }).click()
-    await page.getByLabel("Ghi chú cho Bar/Bếp").fill(note)
+    await page.getByLabel("Ghi chú cho Bar", { exact: true }).fill(note)
     await page.getByRole("button", { name: /Thêm vào giỏ/ }).click()
   }
   await page.getByRole("button", { name: /Giỏ gọi món/ }).click()
@@ -280,9 +282,9 @@ for (const viewport of viewports) {
   await expect(page.getByLabel("Ghi chú cho MACALLAN 12 Ly · không đá")).toHaveValue("không đá")
   // Gộp chỉ khi cùng ghi chú: thêm lại "ít đá" làm dòng đó thành 2, không tạo dòng thứ ba.
   await page.keyboard.press("Escape")
-  await page.getByRole("heading", { name: "MACALLAN 12", exact: true }).click()
+  await page.getByRole("button", { name: /^MACALLAN 12/ }).click()
   await page.getByRole("radio", { name: /Ly/ }).click()
-  await page.getByLabel("Ghi chú cho Bar/Bếp").fill("Ít  Đá")
+  await page.getByLabel("Ghi chú cho Bar", { exact: true }).fill("Ít  Đá")
   await page.getByRole("button", { name: /Thêm vào giỏ/ }).click()
   await page.getByRole("button", { name: /Giỏ gọi món/ }).click()
   await expect(page.getByRole("button", { name: /^Giảm số lượng MACALLAN 12 Ly · ít đá$/ })).toHaveCount(1)
@@ -326,7 +328,8 @@ for (const viewport of viewports) {
   await page.getByRole("button", { name: "Gửi đơn" }).last().click()
   await page.getByRole("button", { name: "Gửi đơn" }).last().click()
   await expect(page.getByRole("button", { name: "Đang gửi đơn…" })).toBeDisabled()
-  await expect(page.getByText(/Đã gửi \d+ món tới Quầy bar/)).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByText("Đã lên đơn cho A1 + A2 · 21:00", { exact: true })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByText("A1 + A2 · Chờ đồ", { exact: true })).toBeVisible()
   if (submissions.length !== 2) {
     failures.push(`${viewport.name}: ${submissions.length} request gửi đơn, mong đợi 2`)
   }

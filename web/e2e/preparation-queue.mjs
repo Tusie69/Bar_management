@@ -58,6 +58,7 @@ function ticket(ticketId, status, version) {
     lines: [
       {
         lineNo: 1,
+        lineVersion: 7,
         itemName: `Món ${ticketId}`,
         variantDisplayName: "Ly",
         menuItemVariantId: 100 + ticketId,
@@ -129,6 +130,7 @@ for (const viewport of viewports) {
   let firstVersion = 1
   let transitionCount = 0
   let retryCount = 0
+  const cancelCalls = []
   const printEnabled = viewport.width === 1280
   await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: session }))
   await page.route("**/api/v1/tables/stream", (route) => route.abort())
@@ -157,6 +159,13 @@ for (const viewport of viewports) {
     firstStatus = "ACCEPTED"
     firstVersion = 2
     await route.fulfill({ json: { ticket: ticket(1, firstStatus, firstVersion), changeCursor: "2" } })
+  })
+  await page.route("**/api/v1/waiter/orders/101/lines/1/cancellations", async (route) => {
+    cancelCalls.push(route.request().postDataJSON())
+    await route.fulfill({
+      status: 201,
+      json: { cancellation: { cancellationId: 21, status: "APPROVED", policy: "STANDARD", version: 2 } },
+    })
   })
   await page.route("**/api/v1/preparation/BAR/tickets/*/print-retry", async (route) => {
     retryCount += 1
@@ -197,7 +206,7 @@ for (const viewport of viewports) {
     await expect(page.getByText("Hoàn thành · chờ bàn giao", { exact: true })).toBeVisible()
     await expect(ticket2).toContainText("Đơn 2 · gọi lúc 19:00 · Minh")
     await expect(ticket2).not.toContainText("Phiên #")
-    await expect(ticket2.getByText("VIP")).toBeVisible()
+    await expect(ticket2.getByText("Sếp đặt")).toBeVisible()
     await expect(ticket2.getByText("Chỉ định")).toBeVisible()
     await expect(ticket2.locator('[data-line-no="4"]')).toContainText("Đã hủy 1, chỉ làm 2")
     await expect(ticket2.locator('[data-line-no="4"]')).toContainText("Đang chờ duyệt hủy 1 phần")
@@ -210,6 +219,15 @@ for (const viewport of viewports) {
     await page.getByRole("button", { name: "Tiếp nhận" }).click()
     await expect.poll(() => transitionCount).toBe(1)
     await expect(page.locator('[data-ticket-id="1"]')).toContainText("Món 1")
+    // Chốt 23/12: quầy hủy thẳng món của mình, không qua duyệt.
+    await page.locator('[data-ticket-id="1"]').getByRole("button", { name: "Hủy món", exact: true }).click()
+    const confirmCancel = page.getByRole("button", { name: "Xác nhận hủy", exact: true })
+    await expect(confirmCancel).toBeDisabled()
+    await page.getByLabel("Lý do (bắt buộc)").fill("Hết nguyên liệu")
+    await confirmCancel.click()
+    await expect.poll(() => cancelCalls.length).toBe(1)
+    expect(cancelCalls[0]).toMatchObject({ expectedLineVersion: 7, quantity: 1, reason: "Hết nguyên liệu" })
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
     const retry = page.getByRole("button", { name: "Yêu cầu in lại" })
     if (printEnabled) {
       await expect(retry.first()).toBeVisible()
