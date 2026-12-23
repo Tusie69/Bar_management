@@ -82,6 +82,8 @@ export interface BillActor {
 export interface BillVisitContext {
   sessionCode: string
   code: string
+  /** Tên nhóm khu Social; vắng hoặc `null` với khách ngồi bàn. */
+  label?: string | null
   tableCodes: string[]
   groupSymbol: string | null
   guests: number

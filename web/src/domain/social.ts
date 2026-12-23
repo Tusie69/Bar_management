@@ -63,3 +63,6 @@ export function visitPlaceName(place: VisitPlace): string {
   const text = visitPlaceText(place)
   return text && !place.socialLabel ? `Bàn ${text}` : text
 }
+
+/** Chỗ của một bill: `Social · Nam` (đã nằm sẵn trong `place`) hoặc `Bàn A1`. */
+export const billPlaceName = (place: string, social: boolean | undefined): string => (social ? place : `Bàn ${place}`)

@@ -42,6 +42,7 @@ import {
   type IssueIdempotencySlot,
   type WaiterBillView,
 } from "./waiter-invoice-model"
+import { billPlaceName } from "@/domain/social"
 
 function notifyViaSonner(kind: "success" | "info" | "error", text: string) {
   if (kind === "success") toast.success(text)
@@ -392,7 +393,7 @@ export function WaiterPreviewView({
             <div className="hr" />
             <div className="row">
               <span>{`Phiên ${preview.sessionCode}`}</span>
-              <span>{`Bàn ${place}`}</span>
+              <span>{billPlaceName(place, preview.social)}</span>
             </div>
             <div className="hr" />
             {activeLines.map((l, idx) => (
@@ -611,7 +612,7 @@ export function WaiterInvoiceView({
               <span>{bill.sessionCode}</span>
             </div>
             <div className="row">
-              <span>{`Bàn ${place}`}</span>
+              <span>{billPlaceName(place, bill.social)}</span>
               <span>{issuedTime}</span>
             </div>
             <div className="row">

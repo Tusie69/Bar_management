@@ -133,6 +133,7 @@ export function previewToBillDisplay(preview: PreviewBill, status: SessionBills[
     code: preview.code,
     tables: preview.tables,
     clusterCode: preview.clusterCode,
+    social: preview.social,
     status,
     lines: preview.lines,
     subtotalVnd: preview.subtotalVnd,

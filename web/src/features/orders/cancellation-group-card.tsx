@@ -15,6 +15,7 @@ import { PREPARATION_LABEL, STATION_LABEL } from "@/features/waiter-menu/order-b
 import { CancellationApproveDialog } from "./cancellation-approve-dialog"
 import { useFocusFallbackOnUnmount } from "./cancellation-focus"
 import type { CancellationGroupItem } from "./cancellation-grouping"
+import { visitPlaceName, visitPlaceText } from "@/domain/social"
 
 function timeLabel(value: string): string {
   const date = new Date(value)
@@ -44,7 +45,7 @@ export function CancellationGroupCard({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const cardRef = useRef<HTMLLIElement>(null)
   const approveButtonRef = useRef<HTMLButtonElement>(null)
-  const tableOrderLabel = `Đơn ${group.visitSequence} · ${group.tableCodes.length > 0 ? `Bàn ${group.tableCodes.join(" + ")}` : "—"}`
+  const tableOrderLabel = `Đơn ${group.visitSequence} · ${visitPlaceName(group) || "—"}`
 
   useFocusFallbackOnUnmount(cardRef, fallbackFocusRef)
 
@@ -54,7 +55,7 @@ export function CancellationGroupCard({
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 font-semibold">
             <Badge>Hủy cả đơn</Badge>
-            {`Đơn ${group.visitSequence} · ${group.tableCodes.join(" + ") || "—"}`}
+            {`Đơn ${group.visitSequence} · ${visitPlaceText(group) || "—"}`}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {`${group.entryCount} dòng món · ${group.totalQuantity} phần`}

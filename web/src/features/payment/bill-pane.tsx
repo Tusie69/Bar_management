@@ -12,6 +12,7 @@ import {
   type PayBill,
   type PayBillQr,
 } from "@/services/payment"
+import { billPlaceName } from "@/domain/social"
 
 type CancelDisplayItem =
   | {
@@ -920,7 +921,7 @@ export function ProvisionalPreviewView({
               <span>{bill.sessionCode}</span>
             </div>
             <div className="row">
-              <span>{`Bàn ${place}`}</span>
+              <span>{billPlaceName(place, bill.social)}</span>
               <span>{pendingAt}</span>
             </div>
             <div className="hr" />

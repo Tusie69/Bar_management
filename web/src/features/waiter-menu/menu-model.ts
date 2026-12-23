@@ -5,6 +5,8 @@ export type MenuUnitCode =
 export interface WaiterMenuVisit {
   visitId: number
   tableCodes: string[]
+  /** Tên nhóm khu Social; vắng hoặc `null` với khách ngồi bàn. */
+  socialLabel?: string | null
   guestCount: number
   startedAt: string
   status: "OPEN"

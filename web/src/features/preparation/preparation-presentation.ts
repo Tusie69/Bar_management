@@ -11,6 +11,7 @@
  */
 import { fmtTime } from "@/lib/time"
 import { preparationWaitSeconds, type PreparationTicketStatus } from "./preparation-layout"
+import { visitPlaceText } from "@/domain/social"
 
 export type PreparationStationCode = "BAR" | "KITCHEN"
 
@@ -173,8 +174,12 @@ export function preparationSubmittedAtLabel(submittedAt: string | null | undefin
   return fmtTime(new Date(ms))
 }
 
-/** Danh sách bàn/cụm bàn, hoặc câu nói rõ phiếu đang chờ gán bàn. */
-export function preparationTableLabel(tableCodes: ReadonlyArray<string> | null | undefined): string {
+/** Tên nhóm Social, danh sách bàn/cụm bàn, hoặc câu nói rõ phiếu đang chờ gán bàn. */
+export function preparationTableLabel(
+  tableCodes: ReadonlyArray<string> | null | undefined,
+  socialLabel?: string | null,
+): string {
+  if (socialLabel) return visitPlaceText({ socialLabel })
   const codes = (tableCodes ?? []).filter((code) => code.trim().length > 0)
   return codes.length ? codes.join(" · ") : "Đang đổi bàn"
 }

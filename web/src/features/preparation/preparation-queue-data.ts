@@ -21,6 +21,8 @@ export interface PreparationTicket {
   collectedAt: string | null
   waitSeconds: number
   tableCodes: string[]
+  /** Tên nhóm khu Social; vắng hoặc `null` với khách ngồi bàn. */
+  socialLabel?: string | null
   orderedByDisplayName: string
   guestFlags: {
     vip: boolean

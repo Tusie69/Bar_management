@@ -73,7 +73,7 @@ export function isSessionConfirmedClosed(sessionBills: SessionBills | undefined)
 
 export function buildSuccessFeedbackText(rc: Receipt, sessionBills: SessionBills | undefined): string {
   if (isSessionConfirmedClosed(sessionBills)) {
-    return `Đã ghi nhận thanh toán. ${rc.tables.join(", ")} về Trống.`
+    return `Đã ghi nhận thanh toán. ${rc.social ? `${rc.code} đã trả xong.` : `${rc.tables.join(", ")} về Trống.`}`
   }
   return `Đã thu bill ${rc.billCode}. Phiên ${rc.sessionCode} vẫn đang mở.`
 }
@@ -90,6 +90,7 @@ async function fetchSessionBills(api: PaymentApi, visitId: string): Promise<Sess
         code: b.code,
         tables: b.tables,
         clusterCode: b.clusterCode,
+        social: b.social,
         status: b.status,
         unbilledLineCount: b.status === "SERVING" && b.lines.length > 0 ? b.lines.length : 0,
         bills: b.status === "SERVING" ? [] : [b],
@@ -113,6 +114,7 @@ export function previewToPayBill(
     code: preview.code,
     tables: preview.tables,
     clusterCode: preview.clusterCode,
+    social: preview.social,
     status,
     lines: preview.lines,
     subtotalVnd: preview.subtotalVnd,
@@ -276,6 +278,7 @@ export function PaymentFlowWorkspace({
             code: b.code,
             tables: b.tables,
             clusterCode: b.clusterCode,
+            social: b.social,
             lines: b.lines,
             subtotalVnd: b.subtotalVnd,
             vatVnd: b.vatVnd,

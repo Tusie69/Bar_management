@@ -34,6 +34,7 @@ import { usePreparationDrag } from "./use-preparation-drag"
 import { aggregatePreparationItems } from "./preparation-totals"
 import { PreparationTotalsPanel } from "./preparation-totals-panel"
 import { usePreparationAudio } from "./preparation-audio"
+import { visitPlaceText } from "@/domain/social"
 
 /** Lần tải đầu: ba khung xám thay cho bốn cột trống. */
 function PreparationQueueSkeleton() {
@@ -539,7 +540,7 @@ export function PreparationQueue({
           className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-primary bg-surface-1 px-2.5 py-1.5 text-sm font-semibold shadow-lg"
           style={{ left: drag.x, top: drag.y }}
         >
-          {draggingTicket.tableCodes.join(", ") || `#${draggingTicket.ticketId}`}
+          {(draggingTicket.socialLabel ? visitPlaceText(draggingTicket) : draggingTicket.tableCodes.join(", ")) || `#${draggingTicket.ticketId}`}
         </div>
       ) : null}
     </Root>

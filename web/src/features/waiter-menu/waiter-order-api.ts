@@ -106,6 +106,8 @@ export interface WaiterOrderDetail extends WaiterOrderSummary {
 export interface WaiterOrderListView {
   visitId: number
   tableCodes: string[]
+  /** Tên nhóm khu Social; vắng hoặc `null` với khách ngồi bàn. Cùng nghĩa ở mọi kiểu dưới đây. */
+  socialLabel?: string | null
   orderCount: number
   totalAmountVnd: number
   cancelledAmountVnd: number
@@ -125,6 +127,7 @@ export interface CancellationQueueEntry {
   version: number
   visitId: number
   tableCodes: string[]
+  socialLabel?: string | null
   orderId: number
   visitSequence: number
   lineNo: number
@@ -164,6 +167,7 @@ export interface ReadyNotification {
   visitSequence?: number | null
   /** Bàn đang giữ phiên, ví dụ ["A3"]. */
   tableCodes?: string[]
+  socialLabel?: string | null
   /** Số món của phiếu, đã trừ phần bị hủy. */
   itemCount?: number
 }
@@ -327,6 +331,7 @@ export interface WaiterVisitItem {
 export interface WaiterVisitItemsView {
   visitId: number
   tableCodes: string[]
+  socialLabel?: string | null
   orderCount: number
   netAmountVnd: number
   items: WaiterVisitItem[]
@@ -402,6 +407,7 @@ export interface StaffNotification {
   decidedByDisplayName: string | null
   decidedAt: string | null
   tableCodes: string[]
+  socialLabel?: string | null
   visitSequence: number | null
   createdAt: string
   acknowledgedAt: string | null
@@ -430,6 +436,7 @@ export interface VisitBillLine {
 export interface VisitBill {
   visitId: number
   tableCodes: string[]
+  socialLabel?: string | null
   orderCount: number
   lines: VisitBillLine[]
   subtotalVnd: number

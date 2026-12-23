@@ -43,6 +43,7 @@ import {
   type WaiterOrderDetail,
 } from "./waiter-order-api"
 import { CancelOrderDialog, OrderJustSentSheet } from "./order-just-sent-sheet"
+import { visitPlaceText } from "@/domain/social"
 
 /**
  * Module Phục vụ 3 — màn gọi món: danh mục, giỏ và gửi đơn.
@@ -265,7 +266,7 @@ export default function WaiterMenuPage() {
   }
 
   const visit = menu.data?.visit
-  const tableLabel = visit?.tableCodes.join(" + ") ?? `Phiên #${visitId}`
+  const tableLabel = visit ? visitPlaceText(visit) : `Phiên #${visitId}`
   const phaseTone = WAITER_PHASE_TONE[sentOrder ? "AWAITING_FOOD" : "ORDERING"]
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
@@ -295,7 +296,7 @@ export default function WaiterMenuPage() {
                   className="rounded-full border px-2.5 py-0.5 text-xs font-semibold"
                   style={{ borderColor: phaseTone.color, background: phaseTone.tint, color: phaseTone.ink }}
                 >
-                  {`${visit.tableCodes.join(" + ")} · ${phaseTone.label}`}
+                  {`${visitPlaceText(visit)} · ${phaseTone.label}`}
                 </span>
               ) : null}
             </div>

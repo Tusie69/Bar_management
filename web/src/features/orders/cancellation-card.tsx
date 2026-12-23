@@ -15,6 +15,7 @@ import { PREPARATION_LABEL, POLICY_LABEL, STATION_LABEL } from "@/features/waite
 import type { CancellationQueueEntry } from "@/features/waiter-menu/waiter-order-api"
 import { CancellationApproveDialog } from "./cancellation-approve-dialog"
 import { useFocusFallbackOnUnmount } from "./cancellation-focus"
+import { visitPlaceName } from "@/domain/social"
 
 function timeLabel(value: string): string {
   const date = new Date(value)
@@ -41,7 +42,7 @@ export function CancellationCard({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const cardRef = useRef<HTMLLIElement>(null)
   const approveButtonRef = useRef<HTMLButtonElement>(null)
-  const tableOrderLabel = `Bàn ${entry.tableCodes.join(" + ") || `#${entry.visitId}`} · đơn ${entry.visitSequence}`
+  const tableOrderLabel = `${visitPlaceName(entry) || `Bàn #${entry.visitId}`} · đơn ${entry.visitSequence}`
 
   useFocusFallbackOnUnmount(cardRef, fallbackFocusRef)
 

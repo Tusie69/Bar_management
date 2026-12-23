@@ -3,6 +3,7 @@ import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { AutoCountSwitches } from "@/components/auto-count-switches"
+import { SocialSwitch } from "@/components/social-switch"
 import { StaffListSettings } from "@/components/referrer-picker"
 import { GroupSymbolIcon, GuardedButton, PendingTag, SectionTitle } from "@/components/common"
 import { Button } from "@/components/ui/button"
@@ -36,6 +37,7 @@ const ROLES: RoleCode[] = ["OWNER", "ADMIN", "RECEPTIONIST", "CUSTOMER_CARE", "C
 export default function SettingsPage() {
   const canConfigure = useCan("venue.configure")
   const canToggleCounts = useCan("guest_count.auto.configure")
+  const canToggleSocial = useCan("venue.social.configure")
   return (
     <div className="h-full scrollbar-thin overflow-y-auto">
       <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-5 p-4 md:p-6">
@@ -67,6 +69,7 @@ export default function SettingsPage() {
                 Tắt số nào thì Lễ tân tự điền số đó trong cửa sổ Đếm khách.
               </p>
               <AutoCountSwitches canEdit={canToggleCounts} />
+              <SocialSwitch canEdit={canToggleSocial} />
               <StaffListSettings />
             </section>
             {api.mode === "mock" ? <VenueSettings readOnly={!canConfigure} /> : null}

@@ -34,6 +34,7 @@ import {
   type WaiterOrderLine,
   type WaiterOrderSummary,
 } from "./waiter-order-api"
+import { visitPlaceText } from "@/domain/social"
 
 function submittedAtLabel(value: string): string {
   const date = new Date(value)
@@ -165,7 +166,7 @@ export default function WaiterOrdersPage() {
         </Button>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold">
-            Đơn của bàn · {view?.tableCodes.join(" + ") || `Phiên #${visitId}`}
+            {view?.socialLabel ? "Đơn của nhóm" : "Đơn của bàn"} · {(view && visitPlaceText(view)) || `Phiên #${visitId}`}
           </h1>
           <p className="text-xs text-muted-foreground">
             {view ? `${totals.orderCount} đơn · còn phải trả ${formatVnd(totals.netAmountVnd)}` : "Đang tải"}

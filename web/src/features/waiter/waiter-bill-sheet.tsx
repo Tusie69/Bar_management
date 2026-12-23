@@ -19,6 +19,7 @@ import { fetchVisitBill, type VisitBill } from "@/features/waiter-menu/waiter-or
 import { fmtTime } from "@/lib/time"
 import { isApiError } from "@/services"
 import { useSession } from "@/state/session"
+import { visitPlaceText } from "@/domain/social"
 
 /** "10%", "8%", "10,5%" — dựng từ điểm cơ bản, không hard-code. */
 export function formatVatRate(basisPoints: number): string {
@@ -30,7 +31,7 @@ export function VisitBillBody({ bill }: { bill: VisitBill }) {
   return (
     <div className="grid gap-3">
       <p className="text-sm text-muted-foreground">
-        {`${bill.tableCodes.join(" + ") || "—"} · ${bill.orderCount} đơn · in lúc ${fmtTime(new Date(bill.printedAt))}`}
+        {`${visitPlaceText(bill) || "—"} · ${bill.orderCount} đơn · in lúc ${fmtTime(new Date(bill.printedAt))}`}
       </p>
 
       {bill.lines.length === 0 ? (

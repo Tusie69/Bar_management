@@ -73,6 +73,7 @@ import { menuButtonLabel } from "./menu-alerts"
 import { codesOf, duration, type Tone, toneStyle } from "./model"
 import { useRestoreTriggerFocus } from "./overlay-focus"
 import { ToastSlot } from "./overlays"
+import { ReceptionSocial } from "../social/social-sheet"
 import { usePlanHeightLock } from "./plan-height-lock"
 import { useQuickFormEscape, useQuickFormPresence } from "./quick-form-presence"
 import { MenuUnreadDot, PlainHeader, UndoRedoButtons } from "./ui"
@@ -757,6 +758,16 @@ export function MapScreen({
             </div>
           ) : null}
         </div>
+        {m.model.floor?.social && m.businessDate === m.today && !pick && !draft && !layoutPick ? (
+          <div className="z-[4] mx-auto w-full max-w-[var(--gm-max-w)] shrink-0 px-2.5 pt-1 pb-1.5">
+            <ReceptionSocial
+              social={m.model.floor.social}
+              businessDate={m.businessDate}
+              startPick={m.startPick}
+              frame={receptionist ? "reception" : "mobile"}
+            />
+          </div>
+        ) : null}
         {/* Bottom strip: merge controls when active, or Undo/Redo for receptionist.
           Notification bell is intentionally omitted for RECEPTIONIST. */}
         {!pick && layoutPick ? (

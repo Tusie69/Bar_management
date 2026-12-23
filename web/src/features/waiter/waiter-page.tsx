@@ -42,6 +42,8 @@ import { waiterCellTones } from "./waiter-phase"
 import { WaiterStatusLegend } from "./waiter-status-legend"
 import { movePickState, type WaiterMovePick } from "./waiter-move-pick"
 import { buildWaiterSheetView, WaiterTableSheet } from "./waiter-table-sheet"
+import { SocialTableButton } from "../social/social-table-button"
+import { buildSocialSheetView, WaiterSocialSheet } from "./waiter-social"
 import {
   WAITER_TOOLBAR_ACTION_CLASS,
   WAITER_TOOLBAR_CLASS,
@@ -84,6 +86,8 @@ export function WaiterPage() {
   const barQueue = usePreparationQueue("BAR", canReadBarQueue, true)
   const barQueueCount = outstandingPreparationCount(barQueue.data?.tickets)
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null)
+  const [socialOpen, setSocialOpen] = useState(false)
+  const [socialVisitId, setSocialVisitId] = useState<number | null>(null)
   const { run, pending } = useAction()
   const [move, setMove] = useState<WaiterMovePick | null>(null)
   const [targets, setTargets] = useState<number[]>([])
@@ -149,6 +153,9 @@ export function WaiterPage() {
       canRearrange: session.canRearrange,
     })
   }, [model.byId, model.zones, now, selectedTableId, session.canCreateOrders, session.canRearrange, state])
+
+  const social = model.floor?.social ?? null
+  const socialGroup = social?.groups.find((group) => group.visitId === socialVisitId)
 
   function tap(id: number) {
     if (layout) return toggleLayoutTable(actions, id)
@@ -267,6 +274,43 @@ export function WaiterPage() {
         />
       </div>
 
+      {social && !move && !layout ? (
+        <div className="shrink-0 p-2">
+          <SocialTableButton social={social} onOpen={() => setSocialOpen(true)} />
+        </div>
+      ) : null}
+      {social ? (
+        <WaiterSocialSheet
+          social={social}
+          open={socialOpen}
+          side={mobile ? "bottom" : "right"}
+          onClose={() => setSocialOpen(false)}
+          onPick={(visitId) => {
+            setSocialOpen(false)
+            setSocialVisitId(visitId)
+          }}
+        />
+      ) : null}
+      {socialGroup ? (
+        <WaiterTableSheet
+          key={`social:${socialGroup.visitId}`}
+          open
+          onClose={() => setSocialVisitId(null)}
+          side={mobile ? "bottom" : "right"}
+          view={buildSocialSheetView(socialGroup, now, session.canCreateOrders)}
+          tables={model.tables}
+          byId={model.byId}
+          canMove={false}
+          canCombine={false}
+          canSplit={false}
+          pending={pending}
+          onOrder={() => navigate(waiterOrderPath(socialGroup.visitId))}
+          onViewOrders={() => navigate(waiterOrdersViewPath(socialGroup.visitId))}
+          onMove={() => {}}
+          onMerge={() => {}}
+          onSplit={async () => undefined}
+        />
+      ) : null}
       {layout && mergeControls}
       {moving && (
         <section className="grid shrink-0 gap-1 p-2 text-sm" aria-label="Chọn bàn đích">

@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useSession } from "@/state/session"
 import { waiterOrdersViewPath } from "./waiter-access"
+import { visitPlaceText } from "@/domain/social"
 
 /** Giờ phút của một mốc thời gian; "—" nếu máy chủ gửi về thứ không đọc được. */
 function timeLabel(value: string | null): string {
@@ -47,7 +48,7 @@ export function CancellationDecisionCard({
 }) {
   const approved = notification.decision === "APPROVED"
   const scope = notification.cancellationGroupId === null ? "món" : "cả đơn"
-  const table = notification.tableCodes.join(" + ") || "—"
+  const table = visitPlaceText(notification) || "—"
   const order = notification.visitSequence === null ? "" : `Đơn ${notification.visitSequence} · `
   return (
     <li
@@ -106,7 +107,7 @@ export function CancellationDecisionCard({
  */
 export function ReadyTicketCard({ notification, onOpen }: { notification: ReadyNotification; onOpen: () => void }) {
   const station = STATION_LABEL[notification.station] ?? "Quầy"
-  const table = notification.tableCodes?.join(" + ") || null
+  const place = visitPlaceText(notification)
   const order = notification.visitSequence == null ? null : `Đơn ${notification.visitSequence}`
   const items = notification.itemCount && notification.itemCount > 0 ? `${notification.itemCount} món` : null
   const detail = [order, items, timeLabel(notification.createdAt)].filter(Boolean).join(" · ")
@@ -114,7 +115,7 @@ export function ReadyTicketCard({ notification, onOpen }: { notification: ReadyN
     <li className="grid gap-1.5 rounded-xl border border-primary/40 bg-primary/5 px-3 py-2.5 text-sm">
       <p className="flex items-start gap-2 font-semibold">
         <BellRing className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden />
-        <span>{table ? `${station} đã xong món cho bàn ${table}` : `${station} đã xong món`}</span>
+        <span>{place ? `${station} đã xong món cho ${notification.socialLabel ? place : `bàn ${place}`}` : `${station} đã xong món`}</span>
       </p>
       <p className="text-xs text-muted-foreground">{detail}</p>
       <p className="text-xs text-muted-foreground">Ra lấy món và mang lên cho khách.</p>

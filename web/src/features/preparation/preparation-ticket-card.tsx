@@ -107,14 +107,14 @@ export function PreparationTicketCard({
               // touch-action-none: trình duyệt nhường chuyển động cho cú kéo.
               // Chỉ riêng tay nắm, nên vuốt ở chỗ khác vẫn cuộn được danh sách.
               className="-ml-1 grid size-11 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-muted-foreground hover:bg-surface-2 active:cursor-grabbing xl:size-9"
-              aria-label={`Kéo phiếu ${preparationTableLabel(ticket.tableCodes)} sang cột khác`}
+              aria-label={`Kéo phiếu ${preparationTableLabel(ticket.tableCodes, ticket.socialLabel)} sang cột khác`}
               onPointerDown={(event) => onDragHandlePointerDown(event, ticket)}
             >
               <GripVertical className="size-4" aria-hidden="true" />
             </button>
           ) : null}
           <p className="min-w-0 flex-1 text-base font-bold break-words text-foreground">
-            {preparationTableLabel(ticket.tableCodes)}
+            {preparationTableLabel(ticket.tableCodes, ticket.socialLabel)}
           </p>
           <span
             className={cn(
@@ -196,7 +196,7 @@ export function PreparationTicketCard({
                 className="size-11 shrink-0"
                 disabled={pending}
                 onClick={() => onOpenBill(ticket)}
-                aria-label={`Hóa đơn ${preparationTableLabel(ticket.tableCodes)}`}
+                aria-label={`Hóa đơn ${preparationTableLabel(ticket.tableCodes, ticket.socialLabel)}`}
                 title="Xem tạm tính & xuất hóa đơn"
               >
                 <ReceiptText className="size-4" aria-hidden="true" />

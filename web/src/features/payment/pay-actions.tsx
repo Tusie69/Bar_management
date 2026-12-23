@@ -25,6 +25,7 @@ import {
   type Receipt,
 } from "@/services/payment"
 import { BillQrBox } from "./bill-pane"
+import { billPlaceName } from "@/domain/social"
 
 /** VM-12 / O5: single constant to flip when bank transaction check API goes live. */
 export const ENABLE_BANK_TRANSFER_CHECK = false
@@ -703,7 +704,7 @@ export function SuccessView({
           <span className="pay-ok-hd-t">
             <h1>Đã thanh toán</h1>
             <span className="pay-ok-sub">
-              {`${receipt.method === "CASH" ? "Tiền mặt" : "Chuyển khoản QR"} · ${receipt.clusterCode ? "Cụm " : "Bàn "}${receipt.code} · ${receipt.confirmedAt}`}
+              {`${receipt.method === "CASH" ? "Tiền mặt" : "Chuyển khoản QR"} · ${receipt.clusterCode ? `Cụm ${receipt.code}` : billPlaceName(receipt.code, receipt.social)} · ${receipt.confirmedAt}`}
             </span>
           </span>
         </div>
@@ -730,6 +731,7 @@ export function SuccessView({
           </div>
         ) : (
           <div className="pay-ok-close">
+            {receipt.social ? null : (
             <div className={cn("pay-grp", isCluster && "cl")}>
               {isCluster ? <span className="pay-grp-tag">{receipt.clusterCode}</span> : null}
               {receipt.tables.map((t) => (
@@ -739,8 +741,9 @@ export function SuccessView({
                 </span>
               ))}
             </div>
+            )}
             <p>
-              {`Phiên ${receipt.sessionCode} đã đóng. ${receipt.tables.join(" và ")} về Trống.`}
+              {`Phiên ${receipt.sessionCode} đã đóng. ${receipt.social ? `${receipt.code} đã trả xong.` : `${receipt.tables.join(" và ")} về Trống.`}`}
               {isCluster ? (
                 <>
                   <br />

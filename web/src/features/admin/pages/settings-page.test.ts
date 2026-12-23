@@ -37,6 +37,7 @@ vi.mock("@/hooks/use-data", () => ({
   useVenueSettings: () => mockState.settingsResult,
   useCatalog: () => mockState.catalogResult,
   useUpdateAutoCounts: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
+  useSetSocialEnabled: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
 }))
 vi.mock("@/hooks/use-action", () => ({ reportError: vi.fn() }))
 vi.mock("@/services", () => ({ api: { mode: "http", updateVenueSettings: vi.fn() } }))

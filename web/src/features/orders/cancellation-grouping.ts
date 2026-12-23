@@ -27,6 +27,7 @@ export interface CancellationGroupItem {
   orderId: number
   visitSequence: number
   tableCodes: string[]
+  socialLabel?: string | null
   reason: string
   requestedByDisplayName: string
   requestedAt: string
@@ -72,6 +73,7 @@ export function groupCancellationEntries(entries: readonly CancellationQueueEntr
       orderId: entry.orderId,
       visitSequence: entry.visitSequence,
       tableCodes: entry.tableCodes,
+      socialLabel: entry.socialLabel,
       reason: entry.reason,
       requestedByDisplayName: entry.requestedByDisplayName,
       requestedAt: entry.requestedAt,

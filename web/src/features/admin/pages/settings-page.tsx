@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { AutoCountSwitches } from "@/components/auto-count-switches"
+import { SocialSwitch } from "@/components/social-switch"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { VenueSettingsView } from "@/domain/models"
 import { reportError } from "@/hooks/use-action"
@@ -226,6 +227,10 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
         description="Tắt số nào thì Lễ tân tự điền số đó trong cửa sổ Đếm khách. Gạt là lưu ngay."
       >
         <AutoCountSwitches canEdit={can("guest_count.auto.configure") && !readOnly} />
+      </Group>
+
+      <Group title="Khu Social" description="Khách đứng không có bàn, mỗi nhóm một bill riêng. Gạt là lưu ngay.">
+        <SocialSwitch canEdit={can("venue.social.configure") && !readOnly} />
       </Group>
 
       <Group title="Chưa cấu hình được ở đây" description={null} icon={Info} muted>

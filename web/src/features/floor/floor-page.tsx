@@ -47,6 +47,7 @@ import { TableDetail } from "./table-detail"
 import { useFloorModel } from "./use-floor-model"
 import { ReceptionControls } from "./reception-controls"
 import { isWaitingForTable } from "./reception-rules"
+import { ReceptionSocial } from "../social/social-sheet"
 
 const ZONE_TABS: { value: ZoneCode | "ALL"; label: string }[] = [
   { value: "ALL", label: "Tất cả" },
@@ -557,7 +558,16 @@ export function FloorPage() {
                 />
               ) : null}
             </div>
-          ) : view === "timeline" ? (
+          ) : null}
+          {view === "map" && live && !ui.pick && !draft && model.floor?.social ? (
+            <ReceptionSocial
+              social={model.floor.social}
+              businessDate={model.floor.businessDate}
+              startPick={(pick) => ui.startPick({ ...pick, intent: "seat-waitlist" })}
+              className="shrink-0"
+            />
+          ) : null}
+          {view === "map" ? null : view === "timeline" ? (
             <FloorTimeline model={model} date={date} now={now} zone={ui.zone} live={live} />
           ) : (
             <BookingTable feed={feed} tab={tab} model={model} live={live} />

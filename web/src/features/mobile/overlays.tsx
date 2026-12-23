@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { GuestMixField } from "@/components/guest-mix-input"
 import { AutoCountSwitches } from "@/components/auto-count-switches"
+import { SocialSwitch } from "@/components/social-switch"
 import { ReferrerManager } from "@/components/referrer-picker"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -96,6 +97,7 @@ function SettingsView({
   onLogout,
   onOpenVenueSettings,
   canToggleCounts,
+  canToggleSocial,
 }: {
   name: string | null
   role: string
@@ -105,6 +107,7 @@ function SettingsView({
   onLogout: (() => void) | null
   onOpenVenueSettings: (() => void) | null
   canToggleCounts: boolean
+  canToggleSocial: boolean
 }) {
   return (
     <>
@@ -116,6 +119,7 @@ function SettingsView({
         </div>
       </div>
       {canToggleCounts ? <AutoCountSwitches canEdit /> : null}
+      {canToggleSocial ? <SocialSwitch canEdit /> : null}
       {onOpenVenueSettings ? (
         <div className="shrink-0 overflow-hidden rounded-2xl border border-border bg-background">
           <MenuRow icon={Settings} label="Cấu hình quán" onClick={onOpenVenueSettings} />
@@ -471,6 +475,7 @@ export function AccountSheet({
                   : null
               }
               canToggleCounts={allows("guest_count.auto.configure")}
+              canToggleSocial={allows("venue.social.configure")}
               onOpenVenueSettings={
                 canOpenVenueSettings
                   ? () => {

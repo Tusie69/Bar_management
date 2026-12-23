@@ -45,6 +45,7 @@ import {
   type BillLine,
   type BillListItem,
   type BillPreview,
+  type BillVisitContext,
   type SessionBills as HttpSessionBills,
   capturePayment,
   closeBill,
@@ -53,6 +54,7 @@ import {
   fetchOpenBills,
   fetchSessionBills,
 } from "./bills-http-client"
+import { visitPlaceText } from "@/domain/social"
 
 /* ------------------------------ phiên dịch ------------------------------- */
 
@@ -72,9 +74,17 @@ function placeholderBillCode(visitId: number): string {
   return `B${String(visitId).padStart(4, "0")}`
 }
 
-/** `clusterCode` chỉ có nghĩa khi Phiên đang ngồi nhiều bàn. */
-function clusterOf(context: { tableCodes: string[]; groupSymbol: string | null }) {
-  return context.tableCodes.length > 1 && context.groupSymbol ? { clusterCode: context.groupSymbol } : {}
+/**
+ * Chỗ của bill. `clusterCode` chỉ có nghĩa khi Phiên đang ngồi nhiều bàn; nhóm khu Social không giữ bàn nào nên
+ * `tables` rỗng và nhãn là tên nhóm.
+ */
+function placeOf(context: Pick<BillVisitContext, "code" | "label" | "tableCodes" | "groupSymbol">) {
+  if (context.label) return { code: visitPlaceText({ socialLabel: context.label }), tables: [], social: true as const }
+  return {
+    code: context.code,
+    tables: [...context.tableCodes],
+    ...(context.tableCodes.length > 1 && context.groupSymbol ? { clusterCode: context.groupSymbol } : {}),
+  }
 }
 
 function toPayLine(line: BillLine): PayLine {
@@ -96,9 +106,7 @@ function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
     billCode: bill.billCode,
     visitId: String(bill.visitId),
     sessionCode: bill.sessionCode,
-    code: bill.code,
-    tables: [...bill.tableCodes],
-    ...clusterOf(bill),
+    ...placeOf(bill),
     status: bill.status === "PAID" ? "PAID" : sessionStatus,
     billStatus: bill.status === "PAID" ? "PAID" : "UNPAID",
     lines: bill.lines.map(toPayLine),
@@ -132,9 +140,7 @@ function previewToPayBill(preview: BillPreview, sessionStatus: SessionBills["sta
     billCode: placeholderBillCode(preview.visitId),
     visitId: String(preview.visitId),
     sessionCode: preview.sessionCode,
-    code: preview.code,
-    tables: [...preview.tableCodes],
-    ...clusterOf(preview),
+    ...placeOf(preview),
     status: sessionStatus,
     lines: preview.lines.map(toPayLine),
     subtotalVnd: preview.subtotalVnd,
@@ -154,9 +160,7 @@ function toPreviewBill(preview: BillPreview): PreviewBill {
   return {
     visitId: String(preview.visitId),
     sessionCode: preview.sessionCode,
-    code: preview.code,
-    tables: [...preview.tableCodes],
-    ...clusterOf(preview),
+    ...placeOf(preview),
     lines: preview.lines.map(toPayLine),
     subtotalVnd: preview.subtotalVnd,
     vatVnd: preview.vatVnd,
@@ -171,9 +175,7 @@ function toSessionBills(session: HttpSessionBills): SessionBills {
   return {
     visitId: String(session.visitId),
     sessionCode: session.sessionCode,
-    code: session.code,
-    tables: [...session.tableCodes],
-    ...clusterOf(session),
+    ...placeOf(session),
     status: session.status,
     unbilledLineCount: session.unbilledLineCount,
     bills: session.bills.map((bill) => toPayBill(bill, session.status)),
@@ -186,9 +188,7 @@ function toSummary(item: BillListItem): PayBillSummary {
     visitId: String(item.visitId),
     billCode: item.billCode ?? placeholderBillCode(item.visitId),
     sessionCode: item.sessionCode,
-    code: item.code,
-    tables: [...item.tableCodes],
-    ...clusterOf(item),
+    ...placeOf(item),
     status: item.status === "SERVING" ? "SERVING" : "AWAITING_PAYMENT",
     openedAt: hhmm(item.startedAt),
     waiterName: item.waiterName,
@@ -300,9 +300,7 @@ export const httpPaymentApi: PaymentApi = {
       billCode: result.bill.billCode,
       visitId: String(result.bill.visitId),
       sessionCode: result.bill.sessionCode,
-      code: result.bill.code,
-      tables: [...result.bill.tableCodes],
-      ...clusterOf(result.bill),
+      ...placeOf(result.bill),
       method: "CASH",
       manual: false,
       givenVnd: result.payment.tenderedAmountVnd ?? result.payment.amountVnd,
@@ -350,9 +348,7 @@ export const httpPaymentApi: PaymentApi = {
       billCode: result.bill.billCode,
       visitId: String(result.bill.visitId),
       sessionCode: result.bill.sessionCode,
-      code: result.bill.code,
-      tables: [...result.bill.tableCodes],
-      ...clusterOf(result.bill),
+      ...placeOf(result.bill),
       method: "TRANSFER",
       manual,
       givenVnd: result.bill.totalVnd,

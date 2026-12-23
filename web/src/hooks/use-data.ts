@@ -118,6 +118,18 @@ export function useUpdateAutoCounts() {
   })
 }
 
+export function useSetSocialEnabled() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (enabled: boolean) => api.setSocialEnabled(enabled),
+    onSuccess: (settings) => {
+      client.setQueryData(qk.settings, settings)
+      void client.invalidateQueries({ queryKey: ["floor"] })
+      void client.invalidateQueries({ queryKey: ["waiter-floor"] })
+    },
+  })
+}
+
 export function useFloorState(businessDate?: BusinessDate) {
   const today = useBusinessDate()
   const selectedDate = businessDate ?? today
