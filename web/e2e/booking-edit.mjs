@@ -65,6 +65,27 @@ async function resetMockDemo(page) {
   })
 }
 
+/**
+ * Booking mẫu nguồn Cổ đông được tạo trước luật 20/12 nên chưa có tên cổ đông, và form không cho lưu gì.
+ * Luật đó được kiểm riêng ở đầu kịch bản; các phần sau cần booking hợp lệ sẵn.
+ */
+async function resetWithShareholders(page) {
+  await resetMockDemo(page)
+  const fixed = await page.evaluate(async () => {
+    const { api, clock } = await import("/src/services/index.ts")
+    const { businessDateOf } = await import("/src/lib/time.ts")
+    const shareholder = (await api.listReferrers()).find((item) => item.kind === "SHAREHOLDER")
+    const rows = await api.listReservations({ businessDate: businessDateOf(clock.now()) })
+    const missing = rows.filter(
+      (row) => row.status === "BOOKED" && row.sourceCode === "SHAREHOLDER" && !row.referrers?.length,
+    )
+    for (const row of missing)
+      await api.updateReservation({ id: row.id, version: row.version, referrerIds: [shareholder.id] })
+    return missing.length
+  })
+  assert(fixed >= 1, "Expected the B4 sample booking to need a shareholder")
+}
+
 async function openFloor(page, baseUrl, userId = 1, theme = "light") {
   // The mock's historical bookings affect the seed IDs and birthday flags.
   await page.clock.setFixedTime(new Date("2026-11-19T14:30:00Z"))
@@ -169,6 +190,22 @@ try {
   await assertLayoutAndTargets(page, '[role="dialog"][aria-label="Sửa booking"]', "390-light-empty")
   await settle(page)
   await page.screenshot({ path: path.join(evidenceDir, "phone-390-light-empty.png") })
+
+  // Chốt 20/12: nguồn Cổ đông phải có ít nhất một cổ đông. Booking mẫu này chưa có tên nên chưa lưu được gì.
+  await expect(editPage.getByText("Chọn ít nhất một cổ đông.", { exact: true })).toBeVisible()
+  await editPage.getByRole("button", { name: /Ghi chú/ }).click()
+  await editPage.getByLabel("Ghi chú", { exact: true }).fill("Chưa có cổ đông")
+  await expect(saveBtn).toBeDisabled()
+  await editPage.getByLabel("Ghi chú", { exact: true }).fill("")
+  await editPage.getByRole("button", { name: /Nguồn đặt/ }).click()
+  await editPage.getByRole("checkbox", { name: "Mr Việt", exact: true }).click()
+  await expect(editPage.getByText("Chọn ít nhất một cổ đông.", { exact: true })).toHaveCount(0)
+  await expect(saveBtn).toBeEnabled()
+  await saveBtn.click()
+  await expect(editPage).toBeHidden()
+  await (await openTableSheet(page, "B4")).getByRole("button", { name: "Sửa booking", exact: true }).click()
+  await expect(editPage.getByRole("button", { name: /Nguồn đặt/ })).toContainText("Mr Việt")
+  await expect(saveBtn).toBeDisabled()
 
   // Tap "Ghi chú" to edit in place (no separate dialog)
   await editPage.getByRole("button", { name: /Ghi chú/ }).click()
@@ -279,9 +316,8 @@ try {
   await expect(tableGuardDlg).toBeVisible()
   await tableGuardDlg.getByRole("button", { name: "Bỏ thay đổi", exact: true }).click()
   await expect(editPage).toBeHidden()
-  // Map table picker opens with B4 preselected; pick B5 instead and confirm
+  // Từ 10/12 chỉ cần chọn bàn mới, bàn cũ B4 tự nhả.
   await expect(page.getByText("Đổi bàn cho", { exact: false })).toBeVisible()
-  await page.locator('[role="button"][aria-label^="Bàn B4,"], [role="button"][aria-label^="Bàn B4:"]').first().click()
   await page.locator('[role="button"][aria-label^="Bàn B5,"], [role="button"][aria-label^="Bàn B5:"]').first().click()
   await page.getByRole("button", { name: "Đổi bàn", exact: true }).click()
   await expect(page.getByText(/Phân bàn B5/)).toBeVisible()
@@ -463,7 +499,7 @@ try {
   await runRemoteDateChange({ tableCode: "B5", dirtyNote: "Ghi chú giữ lại khi đổi ngày" })
 
   // PR17-01: "Lưu & đổi bàn" after date change when target-date waitlist returns 503, then retry "Đổi bàn"
-  await resetMockDemo(page)
+  await resetWithShareholders(page)
   await page.reload({ waitUntil: "networkidle" })
   await (await openTableSheet(page, "B4")).getByRole("button", { name: "Sửa booking", exact: true }).click()
   await expect(editPage).toBeVisible()
@@ -576,7 +612,7 @@ try {
   await expect(editPage).toBeHidden()
 
   // PR17-01 (booking read 503 -> retry read -> server version) & PR17-02 (slow booking read disables fields until synced)
-  await resetMockDemo(page)
+  await resetWithShareholders(page)
   await page.reload({ waitUntil: "networkidle" })
   await (await openTableSheet(page, "B4")).getByRole("button", { name: "Sửa booking", exact: true }).click()
   await expect(editPage).toBeVisible()
@@ -724,7 +760,7 @@ try {
   await editPage.getByRole("button", { name: "Quay lại", exact: true }).click()
   await expect(page.getByRole("alertdialog")).toHaveCount(0)
   await expect(editPage).toBeHidden()
-  await resetMockDemo(page)
+  await resetWithShareholders(page)
   await page.reload({ waitUntil: "networkidle" })
 
   // 1b. Choice controls parity with FormScreen (390 light): Nguồn, Icon, Loại khách, Số khách (<=6 & >6), Ngày, Giờ, Danh xưng
@@ -743,20 +779,20 @@ try {
   await expect(editPage.getByText("Vui lòng chọn nền tảng mạng xã hội.", { exact: true })).toBeVisible()
   await expect(saveBtn).toBeDisabled()
   await editPage.getByLabel("Chọn nền tảng", { exact: true }).click()
-  await editPage.getByRole("option", { name: "FB", exact: true }).click()
+  await page.getByRole("option", { name: "FB", exact: true }).click()
   await expect(saveBtn).toBeEnabled()
   await editPage.getByRole("radio", { name: "Hotline", exact: true }).click()
   await expect(saveBtn).toBeDisabled()
   await editPage.getByRole("radio", { name: "Social", exact: true }).click()
   await editPage.getByLabel("Chọn nền tảng", { exact: true }).click()
-  await editPage.getByRole("option", { name: "IG", exact: true }).click()
+  await page.getByRole("option", { name: "IG", exact: true }).click()
   await expect(saveBtn).toBeEnabled()
 
   // Đặc điểm (IconPicker): multi-select chips
   await editPage.getByRole("button", { name: /^Đặc điểm/ }).click()
-  await editPage.getByRole("checkbox", { name: /Bàn sếp/ }).click()
+  await editPage.getByRole("checkbox", { name: /Sếp đặt/ }).click()
   await editPage.getByRole("checkbox", { name: "Sinh nhật", exact: true }).click()
-  await expect(editPage.getByRole("checkbox", { name: /Bàn sếp/ })).toHaveAttribute("aria-checked", "true")
+  await expect(editPage.getByRole("checkbox", { name: /Sếp đặt/ })).toHaveAttribute("aria-checked", "true")
   await expect(editPage.getByRole("checkbox", { name: "Sinh nhật", exact: true })).toHaveAttribute(
     "aria-checked",
     "true",
@@ -822,7 +858,7 @@ try {
   await expect(editPage.getByRole("button", { name: /^Số khách/ })).toContainText("6 khách")
   await expect(editPage.getByRole("button", { name: /^Giờ hẹn/ })).toContainText("22:00")
   await expect(editPage.getByRole("button", { name: /^Nguồn đặt/ })).toContainText("Social · IG")
-  await expect(editPage.getByRole("button", { name: /^Đặc điểm/ })).toContainText("⭐ Bàn sếp")
+  await expect(editPage.getByRole("button", { name: /^Đặc điểm/ })).toContainText("⭐ Sếp đặt")
   await expect(editPage.getByRole("button", { name: /^Đặc điểm/ })).toContainText("🎂 Sinh nhật")
 
   // Revert-to-original on every choice field disables save again
@@ -832,13 +868,13 @@ try {
   await expect(saveBtn).toBeEnabled()
   await editPage.getByRole("radio", { name: "Social", exact: true }).click()
   await editPage.getByLabel("Chọn nền tảng", { exact: true }).click()
-  await editPage.getByRole("option", { name: "IG", exact: true }).click()
+  await page.getByRole("option", { name: "IG", exact: true }).click()
   await expect(saveBtn).toBeDisabled()
 
   await editPage.getByRole("button", { name: /^Đặc điểm/ }).click()
-  await editPage.getByRole("checkbox", { name: /Bàn sếp/ }).click()
+  await editPage.getByRole("checkbox", { name: /Sếp đặt/ }).click()
   await expect(saveBtn).toBeEnabled()
-  await editPage.getByRole("checkbox", { name: /Bàn sếp/ }).click()
+  await editPage.getByRole("checkbox", { name: /Sếp đặt/ }).click()
   await expect(saveBtn).toBeDisabled()
 
   await editPage.getByRole("button", { name: /^Số khách/ }).click()
@@ -917,7 +953,7 @@ try {
   await editPage.getByRole("button", { name: "Quay lại", exact: true }).click()
   await expect(editPage).toBeHidden()
 
-  await resetMockDemo(page)
+  await resetWithShareholders(page)
   await page.reload({ waitUntil: "networkidle" })
 
   // PR17-I02 (B3): original past time 21:05 (mock clock 21:30) -> 22:30 -> restore 21:05 without unlocking past times
@@ -986,7 +1022,7 @@ try {
   await editPage.getByRole("button", { name: "Quay lại", exact: true }).click()
   await expect(editPage).toBeHidden()
 
-  await resetMockDemo(page)
+  await resetWithShareholders(page)
   await page.reload({ waitUntil: "networkidle" })
 
   // 2. Phone 390x844 (dark) screenshot & layout check
