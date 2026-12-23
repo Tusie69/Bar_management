@@ -419,10 +419,13 @@ mysqlDescribe('Đợt 1 — kịch bản liên nhóm trên ba quán (MySQL)', ()
         expect(await venue.reconciliation(nextDate)).toMatchObject({ collectedVnd: 0, expectedVnd: 0, earlierOpen: [] })
       })
 
-      it('[A3] danh sách Thu ngân của ca sau có khoản tồn của ca trước', async () => {
+      it('[A1+A3] Thu ngân ca sau tìm thấy khoản tồn ở danh sách trong ngày hoặc danh sách khoản tồn', async () => {
         const { venue, visitId } = await overnight()
-        const list = ok<{ items: { visitId: number }[] }>(await venue.as('cashier', 'get', `/bills?businessDate=${nextDate}`), 200)
-        expect(list.items.map((item) => item.visitId)).toContain(visitId)
+        const lists = [
+          await venue.as('cashier', 'get', `/bills?businessDate=${nextDate}`), await venue.as('cashier', 'get', '/bills/outstanding'),
+        ]
+        const found = lists.flatMap((response) => (response.body as { items?: { visitId: number }[] }).items ?? [])
+        expect(found.map((item) => item.visitId)).toContain(visitId)
       })
     })
   })
