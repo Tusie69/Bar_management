@@ -336,6 +336,17 @@ describe("giới hạn tiền", () => {
     expect(parseCart(poisoned, 5, KEY_A)).toBeNull()
   })
 
+  it("giữ khóa gửi khi tải lại, đổi khóa nếu giá mới không thể bán", () => {
+    const cart = cartWithGlass(1)
+    const restored = parseCart(JSON.parse(JSON.stringify(cart)), cart.visitId, KEY_B)!
+    expect(cartPayload(restored)).toEqual(cartPayload(cart))
+    expect(parseCart(cart, cart.visitId + 1, KEY_B)).toBeNull()
+    expect(reconcileCart(restored, [item()], KEY_B).cart).toBe(restored)
+    const result = reconcileCart(restored, [item({ variants: [variant({ amountVnd: 0 })] })], KEY_B)
+    expect(result.dropped).toEqual(restored.lines)
+    expect(result.cart.submitKey).toBe(KEY_B)
+  })
+
   it("reconcile bỏ dòng có giá không dùng được dù món vẫn còn bán", () => {
     const draft = cartWithGlass(1)
     const poisoned: Cart = { ...draft, lines: [{ ...draft.lines[0]!, amountVnd: Number.MAX_SAFE_INTEGER }] }

@@ -23,7 +23,13 @@ import { MenuFilterSheet, MenuFilterSummary } from "./menu-filter-sheet"
 import { defaultVariant } from "./menu-card-model"
 import { MenuItemList } from "./menu-item-list"
 import { MenuItemSheet } from "./menu-item-sheet"
-import { EMPTY_MENU_QUERY, defaultCategoryId, queryMenuItems, type MenuQuery, type WaiterMenuItem } from "./menu-model"
+import {
+  EMPTY_MENU_QUERY,
+  resolveMenuCategory,
+  queryMenuItems,
+  type MenuQuery,
+  type WaiterMenuItem,
+} from "./menu-model"
 import { PriceChangeDialog } from "./price-change-dialog"
 import { useWaiterCart } from "./use-waiter-cart"
 import { fetchWaiterMenu } from "./waiter-menu-api"
@@ -93,24 +99,26 @@ function describeDropped(names: readonly string[]): string {
 }
 
 export default function WaiterMenuPage() {
-  const navigate = useNavigate()
   const params = useParams<{ visitId: string }>()
   const visitId = Number(params.visitId)
   const venueId = useSession((state) => state.principal?.venueId ?? null)
   const userId = useSession((state) => state.principal?.id ?? null)
+  return <VisitMenu key={`${venueId}:${userId}:${visitId}`} visitId={visitId} venueId={venueId} userId={userId} />
+}
+
+function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: number | null; userId: number | null }) {
+  const navigate = useNavigate()
   const canOrder = useCan("order.create")
   const queryClient = useQueryClient()
   const canRequestCancel = useCan("order.cancel.request")
   const now = useNow(1_000)
-  const [catalogVersion, setCatalogVersion] = useState<string | null>(null)
-  const [query, setQuery] = useState<MenuQuery>(EMPTY_MENU_QUERY)
+  const [filters, setQuery] = useState<MenuQuery>(EMPTY_MENU_QUERY)
   const [filterOpen, setFilterOpen] = useState(false)
-  const [categoryTouched, setCategoryTouched] = useState(false)
+  const [category, setCategory] = useState<number | null>()
   const [selectedItem, setSelectedItem] = useState<WaiterMenuItem | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [cartError, setCartError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
   const [priceChanges, setPriceChanges] = useState<PriceChangeView[] | null>(null)
   const [sentOrder, setSentOrder] = useState<WaiterOrderDetail | null>(null)
   const [justSentOpen, setJustSentOpen] = useState(false)
@@ -122,19 +130,23 @@ export default function WaiterMenuPage() {
   const submittingRef = useRef(false)
   const validVisitId = Number.isSafeInteger(visitId) && visitId > 0
 
-  const cart = useWaiterCart({ visitId, userId, venueId })
   const menu = useQuery({
-    queryKey: ["waiter-menu", venueId, visitId, catalogVersion ?? "latest"],
-    queryFn: async () => {
-      const next = await fetchWaiterMenu(visitId)
-      setCatalogVersion((current) => (current === next.catalogVersion ? current : next.catalogVersion))
-      return next
-    },
+    queryKey: ["waiter-menu", venueId, visitId],
+    queryFn: () => fetchWaiterMenu(visitId),
     enabled: validVisitId && venueId !== null,
     staleTime: 5 * 60_000,
-    placeholderData: (previous) => previous,
   })
-
+  const cart = useWaiterCart({ visitId, userId, venueId, items: menu.data?.items })
+  const notice = cart.dropped.length
+    ? describeDropped(cart.dropped.map((line) => `${line.itemName} (${line.variantDisplayName})`))
+    : null
+  const query = useMemo(
+    () => ({
+      ...filters,
+      categoryId: resolveMenuCategory(menu.data?.categories ?? [], category),
+    }),
+    [filters, category, menu.data?.categories],
+  )
   const items = useMemo(
     () => queryMenuItems(menu.data?.items ?? [], menu.data?.categories ?? [], query),
     [menu.data?.categories, menu.data?.items, query],
@@ -143,21 +155,6 @@ export default function WaiterMenuPage() {
     () => menu.data?.categories.find((category) => category.id === query.categoryId) ?? null,
     [menu.data?.categories, query.categoryId],
   )
-
-  /**
-   * Mở sẵn Signature Cocktails (PV-07).
-   *
-   * `categoryTouched` để lần mở sẵn này KHÔNG quay lại sau khi nhân viên đã tự
-   * chọn "Tất cả" — một màn hình tự bật lại lựa chọn mà người dùng vừa bỏ là
-   * một màn hình cãi lại người dùng.
-   */
-  useEffect(() => {
-    if (categoryTouched || !menu.data) return
-    const fallback = defaultCategoryId(menu.data.categories)
-    setCategoryTouched(true)
-    if (fallback === null) return
-    setQuery((current) => (current.categoryId === null ? { ...current, categoryId: fallback } : current))
-  }, [categoryTouched, menu.data])
 
   /**
    * Module Phục vụ 1 (v1.1) — báo cho các máy khác rằng bàn này đang được lên đơn.
@@ -180,32 +177,12 @@ export default function WaiterMenuPage() {
     }
   }, [canOrder, validVisitId, visitId])
 
-  // Catalog có thể đổi trong lúc màn hình đang mở. Không giữ một filter trỏ
-  // tới classification đã bị xóa/ẩn vì khi đó danh sách trống mà không rõ lý do.
-  useEffect(() => {
-    if (query.categoryId !== null && menu.data && !selectedCategory) {
-      setQuery((current) => ({ ...current, categoryId: null }))
-    }
-  }, [menu.data, query.categoryId, selectedCategory])
-
-  // Nháp của lần mở trước có thể chứa món đã hết. Soi lại với danh mục vừa tải
-  // và nói ra những gì bị bỏ, thay vì để nhân viên bấm gửi rồi mới biết.
-  const reconcile = cart.reconcile
-  const menuItems = menu.data?.items
-  useEffect(() => {
-    if (!menuItems) return
-    const dropped = reconcile(menuItems)
-    if (dropped.length) {
-      setNotice(describeDropped(dropped.map((line) => `${line.itemName} (${line.variantDisplayName})`)))
-    }
-  }, [menuItems, reconcile])
-
   const submit = useCallback(async () => {
     if (submittingRef.current) return
     submittingRef.current = true
     setSubmitting(true)
     setCartError(null)
-    setNotice(null)
+    cart.dismissDropped()
     try {
       const order = await submitWaiterOrder(cartPayload(cart.cart))
       // Thứ tự quan trọng: xóa giỏ CHỈ sau khi có đơn thật trong tay.
@@ -354,14 +331,7 @@ export default function WaiterMenuPage() {
           onClear={() => setQuery((current) => ({ ...current, minVnd: null, maxVnd: null, sort: "default" }))}
         />
         {menu.data ? (
-          <MenuCategoryTabs
-            categories={menu.data.categories}
-            selected={query.categoryId}
-            onSelect={(categoryId) => {
-              setCategoryTouched(true)
-              setQuery((current) => ({ ...current, categoryId }))
-            }}
-          />
+          <MenuCategoryTabs categories={menu.data.categories} selected={query.categoryId} onSelect={setCategory} />
         ) : null}
         {menu.isPending ? (
           <MenuSkeleton />

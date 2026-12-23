@@ -394,7 +394,12 @@ export function reconcileCart(cart: Cart, items: readonly WaiterMenuItem[], subm
   }
   const dropped = cart.lines.filter((line) => {
     const variant = available.get(line.variantId)
-    return !variant || variant.availabilityStatus !== "AVAILABLE" || !isOrderableAmount(line.amountVnd)
+    return (
+      !variant ||
+      variant.availabilityStatus !== "AVAILABLE" ||
+      !isOrderableAmount(variant.amountVnd) ||
+      !isOrderableAmount(line.amountVnd)
+    )
   })
   if (dropped.length === 0) return { cart, dropped }
   const remove = new Set(dropped.map((line) => line.cartLineId))
