@@ -2,14 +2,14 @@
 
 ## Cập nhật bản gộp `codex/dot1-tich-hop`
 
-Bản gộp gồm Agent 1 `de70940`, Agent 2 `9216069`, Agent 3 `0a3c0e6`, Agent 4 `610a41d` và các bản sửa sau:
+Bản gộp gồm Agent 1 `8c7ef43`, Agent 2 `9216069`, Agent 3 `0a3c0e6`, Agent 4 `610a41d` và các bản sửa sau:
 
 | Lỗi | Trạng thái |
 |---|---|
 | L1 huỷ món trên bill chưa thu | Đã sửa. Huỷ được, bill phải tính lại rồi mới thu. Sửa số lượng của món đã lên bill vẫn bị chặn |
 | L2 khoản nợ qua ca | Đã sửa. `/bills/outstanding` gồm cả lượt ca trước còn giữ bàn, `endedAt` khi đó là `null` |
 | L3 test Social | Đã sửa, test dùng quán MID9 |
-| L4 `settings-page.test.ts` | Đã sửa, lấy nguyên bản sửa chưa commit của Agent 1 |
+| L4 `settings-page.test.ts` | Đã sửa, theo bản sửa của Agent 1 |
 | L5 VAT ở tạm tính | Agent 3 đã sửa màn hoá đơn, bản gộp sửa nốt phiếu tạm tính của Phục vụ |
 
 | Lỗi thêm khi chạy toàn bộ | Trạng thái |
@@ -29,9 +29,19 @@ Kết quả trên bản gộp:
 | Web | 2373/2373 đạt, thời gian chờ mỗi test 30 giây |
 | Typecheck API và web, ESLint API | không lỗi. Oxlint web chỉ có cảnh báo |
 
-Chưa chạy trên bản gộp: kịch bản trình duyệt E2E, migration 0080 trên bản sao dữ liệu thật.
+Ngày 24/12 gộp thêm `8c7ef43`. Mã sản phẩm chỉ đổi cỡ nút Xem số, `api/src` không đổi, nên không chạy lại toàn bộ API. Đã chạy lại kịch bản liên nhóm (51/51), web (2373/2373), typecheck, ESLint API, và các kịch bản trình duyệt:
 
-Agent 1 còn sửa đổi chưa commit (kịch bản trình duyệt, dữ liệu E2E, cỡ nút ở màn sửa đặt bàn). Phần đó chưa có trong bản gộp, trừ `settings-page.test.ts`.
+| Kịch bản | Kết quả |
+|---|---|
+| C1 ghép/tách bàn, API và MySQL thử | 19/19. Lần chạy song song đầu hỏng 1 bước vì chờ quá 5 giây, chạy lại đạt |
+| C2 lượt bàn, API và MySQL thử | 14/14 |
+| TU-50/TU-51 xuất danh sách, API và MySQL thử | 6/6 |
+| Khách đứng ba quán, dữ liệu mô phỏng | 6/6 |
+| Thu ngân `payment-w1`, `w2`, `w3`, dữ liệu mô phỏng | đạt |
+
+Agent 1 ghi `phase2b`, `sprint2`, `booking-edit`, `reception-ui-refinement`, `na50-floor-readability`, `flows`, `waiter-order` và `preparation-queue` chưa qua trên nhánh của họ. Chưa chạy các bộ này trên bản gộp và chưa đối chiếu với bản gốc, nên chưa rõ lỗi do kịch bản cũ hay do ứng dụng.
+
+Chưa thử migration 0080 trên bản sao dữ liệu thật.
 
 Các mục bên dưới là kết quả của lần ghép đầu, trước khi sửa.
 
