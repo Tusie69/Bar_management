@@ -192,7 +192,7 @@ mysqlDescribe('Đợt 1 — Thu ngân (MySQL)', () => {
       const visitId = await seat()
       await order(visitId)
       const issued = await bill(visitId)
-      expect(issued).toMatchObject({ venueName: 'Home', subtotalVnd: PRICE, vatRateBasisPoints: 800, vatVnd: 8_000, totalVnd: DUE })
+      expect(issued).toMatchObject({ venueName: code, subtotalVnd: PRICE, vatRateBasisPoints: 800, vatVnd: 8_000, totalVnd: DUE })
       expect(issued.qr).toMatchObject({ transferNote: `${code} ${issued.billCode}`, isDemo: true })
       await record(`${code}: xuất bill, chưa thu`, visitId)
       expect((await cash(issued.id)).status).toBe(201)
