@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { parseVatPercent, vatExample, vatPercentText } from "./venue-sections-model"
+import {
+  parseVatPercent,
+  paymentAccountForm,
+  paymentAccountIssues,
+  paymentAccountUpdate,
+  vatExample,
+  vatPercentText,
+} from "./venue-sections-model"
 
 describe("404 — ô VAT", () => {
   it("đọc phần trăm người dùng gõ thành điểm cơ bản", () => {
@@ -14,5 +21,40 @@ describe("404 — ô VAT", () => {
   it("ví dụ khớp cách máy chủ tính, kể cả làm tròn lên nghìn", () => {
     expect(vatExample(800)).toBe("Món 100.000đ: VAT 8% là 8.000đ, khách trả 108.000đ.")
     expect(vatExample(850)).toBe("Món 100.000đ: VAT 8,5% là 8.500đ, khách trả 109.000đ (đã làm tròn lên nghìn).")
+  })
+})
+
+describe("402 — tài khoản nhận tiền", () => {
+  const empty = {
+    bankBin: null,
+    accountNumberMasked: null,
+    accountName: null,
+    venueShortName: null,
+    defaultShortName: "MID9",
+    isDemo: true,
+  }
+  const saved = {
+    ...empty,
+    bankBin: "970407",
+    accountNumberMasked: "•••2223",
+    accountName: "CONG TY THU",
+    venueShortName: "MID9",
+  }
+
+  it("chưa khai thì ô số tài khoản trống và bắt nhập, tên viết tắt gợi ý theo quán", () => {
+    const form = paymentAccountForm(empty)
+    expect(form).toMatchObject({ accountNumber: "", venueShortName: "MID9", isDemo: true })
+    expect(Object.keys(paymentAccountIssues(form, empty)).sort()).toEqual(["accountName", "accountNumber", "bankBin"])
+  })
+  it("đã khai thì để trống số tài khoản là giữ số cũ; đổi ngân hàng thì phải nhập lại", () => {
+    const form = paymentAccountForm(saved)
+    expect(paymentAccountIssues(form, saved)).toEqual({})
+    expect(paymentAccountUpdate(form)).not.toHaveProperty("accountNumber")
+    expect(paymentAccountIssues({ ...form, bankBin: "970415" }, saved)).toHaveProperty("accountNumber")
+  })
+  it("bỏ khoảng trắng đầu cuối và viết hoa tên viết tắt", () => {
+    const form = { ...paymentAccountForm(saved), accountNumber: " 1111000022223 ", venueShortName: "mid9" }
+    expect(paymentAccountUpdate(form)).toMatchObject({ accountNumber: "1111000022223", venueShortName: "MID9" })
+    expect(paymentAccountIssues({ ...form, venueShortName: "Mid 9" }, saved)).toHaveProperty("venueShortName")
   })
 })

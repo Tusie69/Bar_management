@@ -33,9 +33,9 @@ import { billNeedsRecalculation, readBillView, reissueBill } from './bill.reposi
 import {
   missingQrSettings,
   readQrConfiguration,
+  savedQrBeneficiary,
   type QrConfiguration,
 } from './qr-config.js'
-import { maskAccountNumber, normalizeBeneficiaryName } from './vietqr.js'
 import type {
   BillView,
   CapturePaymentInput,
@@ -356,15 +356,8 @@ async function readPaymentView(
           provider: row.qr_provider ?? 'VIETQR_DYNAMIC',
           payload: row.qr_payload,
           transferNote: row.qr_transfer_note ?? '',
-          beneficiary: {
-            bankBin: qr.bankBin,
-            // Khách quét mã, không đọc số tài khoản. Che nó để một ảnh chụp màn
-            // hình gửi qua Zalo không mang theo số đầy đủ.
-            accountNumber: maskAccountNumber(qr.accountNumber),
-            accountName: normalizeBeneficiaryName(qr.accountName),
-          },
+          ...savedQrBeneficiary(row.qr_payload, qr),
           amountVnd: readMoney(row.amount_vnd, 'amount_vnd'),
-          isDemo: qr.isDemo,
         },
     // Chừa chỗ cho webhook, không giả lập nó (CH-02).
     gatewayConfirmation: {

@@ -9,11 +9,19 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import type { VenueSettingsView } from "@/domain/models"
+import type { PaymentAccountView, VenueSettingsView } from "@/domain/models"
 import { reportError } from "@/hooks/use-action"
-import { useUpdateVenueSection } from "@/hooks/use-data"
+import { usePaymentAccount, useUpdateVenueSection } from "@/hooks/use-data"
 import { FieldIssue, Group } from "./settings-group"
-import { parseVatPercent, vatExample, vatPercentText } from "./venue-sections-model"
+import {
+  parseVatPercent,
+  paymentAccountForm,
+  paymentAccountIssues,
+  paymentAccountUpdate,
+  vatExample,
+  vatPercentText,
+  type PaymentAccountForm,
+} from "./venue-sections-model"
 
 interface SectionProps {
   view: VenueSettingsView
@@ -122,6 +130,97 @@ function VatForm({ stored, canEdit }: { stored: number; canEdit: boolean }) {
           pending={update.isPending}
           disabled={rate === null || rate === stored}
           onSave={() => rate !== null && update.mutate({ vatRateBasisPoints: rate }, savedToast("Đã lưu mức VAT."))}
+        />
+      ) : null}
+    </Group>
+  )
+}
+
+/** 402 — tài khoản nhận tiền. Máy chủ chỉ trả số đã che, nên ô số tài khoản luôn trống lúc mở. */
+export function PaymentAccountSection({ allowed, canEdit }: { allowed: boolean; canEdit: boolean }) {
+  const account = usePaymentAccount(allowed)
+  if (!allowed) return null
+  if (!account.data)
+    return account.isError ? (
+      <Group title="Tài khoản nhận tiền" description={null}>
+        <FieldIssue id="adm-account" message="Không đọc được tài khoản nhận tiền. Tải lại trang để thử lại." />
+      </Group>
+    ) : null
+  return <PaymentAccountFields key={JSON.stringify(account.data)} view={account.data} canEdit={canEdit} />
+}
+
+function PaymentAccountFields({ view, canEdit }: { view: PaymentAccountView; canEdit: boolean }) {
+  const update = useUpdateVenueSection("payment-account")
+  const [form, setForm] = useState<PaymentAccountForm>(() => paymentAccountForm(view))
+  const [touched, setTouched] = useState(false)
+  const issues = paymentAccountIssues(form, view)
+  const disabled = !canEdit || update.isPending
+  const set = (patch: Partial<PaymentAccountForm>) => {
+    setTouched(true)
+    setForm((current) => ({ ...current, ...patch }))
+  }
+  const field = (
+    key: Exclude<keyof PaymentAccountForm, "isDemo">,
+    label: string,
+    input: { hint?: string; placeholder?: string; numeric?: boolean },
+  ) => (
+    <div className="grid content-start gap-1.5">
+      <Label htmlFor={`adm-account-${key}`} className="adm-label">
+        {label}
+      </Label>
+      <Input
+        id={`adm-account-${key}`}
+        value={form[key]}
+        disabled={disabled}
+        autoComplete="off"
+        inputMode={input.numeric ? "numeric" : undefined}
+        placeholder={input.placeholder}
+        onChange={(event) => set({ [key]: event.target.value })}
+        className="h-11 bg-[var(--adm-surface)]"
+        aria-describedby={touched && issues[key] ? `adm-account-${key}-issue` : undefined}
+      />
+      {touched && issues[key] ? (
+        <FieldIssue id={`adm-account-${key}`} message={issues[key]} />
+      ) : input.hint ? (
+        <p className="adm-caption">{input.hint}</p>
+      ) : null}
+    </div>
+  )
+
+  return (
+    <Group
+      title="Tài khoản nhận tiền"
+      description="Dùng cho mã QR trên bill của quán này. Bill đã xuất giữ mã QR cũ. Lưu xong, xuất một bill thử và quét để kiểm tra tên chủ tài khoản."
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        {field("bankBin", "Mã BIN ngân hàng", { hint: "6 chữ số, theo danh sách của NAPAS.", numeric: true })}
+        {field("accountNumber", "Số tài khoản", {
+          hint: view.accountNumberMasked ? "Để trống nếu giữ số đang lưu." : undefined,
+          placeholder: view.accountNumberMasked ?? undefined,
+          numeric: true,
+        })}
+        {field("accountName", "Chủ tài khoản", {})}
+        {field("venueShortName", "Tên quán trong nội dung chuyển khoản", {
+          hint: `Ví dụ: ${form.venueShortName.trim().toUpperCase() || view.defaultShortName} B261126-0412`,
+        })}
+      </div>
+      <div className="flex min-h-12 items-center gap-3">
+        <Label htmlFor="adm-account-demo" className="adm-label min-w-0 flex-1">
+          Tài khoản thử (in nhãn DEMO – KHÔNG CHUYỂN TIỀN lên mã QR)
+        </Label>
+        <Switch
+          id="adm-account-demo"
+          checked={form.isDemo}
+          disabled={disabled}
+          onCheckedChange={(isDemo) => set({ isDemo })}
+        />
+      </div>
+      {canEdit ? (
+        <SaveButton
+          label="Lưu tài khoản"
+          pending={update.isPending}
+          disabled={!touched || Object.keys(issues).length > 0}
+          onSave={() => update.mutate(paymentAccountUpdate(form), savedToast("Đã lưu tài khoản nhận tiền."))}
         />
       ) : null}
     </Group>

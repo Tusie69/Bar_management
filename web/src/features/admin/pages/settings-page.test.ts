@@ -14,6 +14,7 @@ const VIEW: VenueSettingsView = {
 const mockState = vi.hoisted(() => ({
   principal: { venueId: 1 },
   readOnly: false,
+  account: undefined as unknown,
   canConfigure: true,
   settingsResult: {
     data: undefined as unknown,
@@ -38,6 +39,7 @@ vi.mock("@/hooks/use-data", () => ({
   useVenueSettings: () => mockState.settingsResult,
   useCatalog: () => mockState.catalogResult,
   useUpdateAutoCounts: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
+  usePaymentAccount: (enabled: boolean) => ({ data: enabled ? mockState.account : undefined, isError: false }),
   useUpdateVenueSection: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
   useSetSocialEnabled: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
 }))
@@ -61,6 +63,7 @@ const html = (element: ReactElement = createElement(AdminSettingsPage)) => rende
 
 beforeEach(() => {
   mockState.principal.venueId = 1
+  mockState.account = undefined
   mockState.readOnly = false
   mockState.canConfigure = true
   mockState.settingsResult = { data: VIEW, isPending: false, isError: false, error: null, refetch: vi.fn() }
@@ -174,6 +177,28 @@ describe("001 — form nhóm khách", () => {
     expect(html()).toMatch(/aria-checked="true"[^>]*id="adm-guest-mix"|id="adm-guest-mix"[^>]*aria-checked="true"/)
     mockState.settingsResult.data = VIEW
     expect(html()).not.toContain("adm-guest-mix")
+  })
+})
+
+describe("402 — tài khoản nhận tiền", () => {
+  const account = {
+    bankBin: "970407",
+    accountNumberMasked: "•••2223",
+    accountName: "CONG TY THU",
+    venueShortName: null,
+    defaultShortName: "MID9",
+    isDemo: true,
+  }
+  it("số tài khoản chỉ hiện dạng che ở chỗ gợi ý, ô nhập để trống", () => {
+    mockState.account = account
+    const output = html()
+    expect(output).toMatch(/id="adm-account-accountNumber"[^>]*placeholder="•••2223"[^>]*value=""/)
+    expect(output).toContain("Ví dụ: MID9 B261126-0412")
+  })
+  it("thiếu quyền thì không hiện mục này", () => {
+    mockState.account = account
+    mockState.canConfigure = false
+    expect(html()).not.toContain("Tài khoản nhận tiền")
   })
 })
 

@@ -53,6 +53,7 @@ import type {
   ReceptionGuestCountManualValues,
   ReportQuery,
   ReservationView,
+  PaymentAccountView,
   VenueSettingsView,
   SessionNo,
   SessionUser,
@@ -342,6 +343,14 @@ export class MockGamApi implements GamApi, DemoControls {
   /** 22/12/2026: khu Social cho khách đứng, mặc định tắt như máy chủ. */
   private socialEnabled = false
   /** Đợt 2: cấu hình theo quán. Bill của bản mô phỏng vẫn tính theo `MOCK_VAT_RATE_BASIS_POINTS`. */
+  private paymentAccount: PaymentAccountView = {
+    bankBin: null,
+    accountNumberMasked: null,
+    accountName: null,
+    venueShortName: null,
+    defaultShortName: "21GAM",
+    isDemo: true,
+  }
   private venueSections: Pick<VenueSettingsView, "vatRateBasisPoints" | "features"> = {
     vatRateBasisPoints: MOCK_VAT_RATE_BASIS_POINTS,
     features: { guestMix: guestMixEnabled },
@@ -4800,9 +4809,23 @@ export class MockGamApi implements GamApi, DemoControls {
     })
   }
 
+  async getPaymentAccount() {
+    await this.latency("q")
+    this.require("venue.configure")
+    return structuredClone(this.paymentAccount)
+  }
+
   async updateVenueSection<K extends keyof VenueSectionUpdates>(section: K, input: VenueSectionUpdates[K]) {
     return this.runSerializedMutation("m", () => {
       this.require("venue.configure")
+      if (section === "payment-account") {
+        const { accountNumber, ...account } = input as VenueSectionUpdates["payment-account"]
+        const accountNumberMasked = accountNumber
+          ? `•••${accountNumber.slice(-4)}`
+          : this.paymentAccount.accountNumberMasked
+        this.paymentAccount = { ...this.paymentAccount, ...account, accountNumberMasked }
+        return this.readVenueSettings()
+      }
       const change = (section === "features" ? { features: input } : input) as Partial<VenueSettingsView>
       this.venueSections = { ...this.venueSections, ...structuredClone(change) }
       this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, () => ({

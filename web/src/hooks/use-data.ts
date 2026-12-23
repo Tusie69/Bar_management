@@ -28,6 +28,7 @@ import { sessionEndMessage } from "@/domain/session-end"
 export const qk = {
   catalog: ["catalog"] as const,
   settings: ["settings"] as const,
+  paymentAccount: ["payment-account"] as const,
   accounts: ["accounts"] as const,
   floor: (at: string) => ["floor", at] as const,
   guestCount: (bd: string) => ["guest-count", bd] as const,
@@ -150,7 +151,20 @@ export function useUpdateVenueSection<K extends keyof VenueSectionUpdates>(secti
   const client = useQueryClient()
   return useMutation({
     mutationFn: (input: VenueSectionUpdates[K]) => api.updateVenueSection(section, input),
-    onSuccess: (settings) => client.setQueryData(qk.settings, settings),
+    onSuccess: (settings) => {
+      client.setQueryData(qk.settings, settings)
+      if (section === "payment-account") return client.invalidateQueries({ queryKey: qk.paymentAccount })
+    },
+  })
+}
+
+/** 402: tài khoản nhận tiền; máy chủ chỉ trả cho người có `venue.configure`. */
+export function usePaymentAccount(enabled: boolean) {
+  return useQuery({
+    queryKey: qk.paymentAccount,
+    retry: api.mode === "mock" ? 1 : false,
+    queryFn: () => api.getPaymentAccount(),
+    enabled,
   })
 }
 

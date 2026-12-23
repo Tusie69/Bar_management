@@ -1,4 +1,4 @@
-/** Đợt 2 — cấu hình theo quán trên trang Admin: VAT (404), tính năng (001). */
+/** Đợt 2 — cấu hình theo quán trên trang Admin: VAT (404), tính năng (001), tài khoản nhận tiền (402). Số tài khoản trong file là số giả. */
 import { randomUUID } from 'node:crypto'
 
 import type { RowDataPacket } from 'mysql2/promise'
@@ -161,6 +161,89 @@ mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
       for (const body of [{}, { guestMix: 'true' }, { guestMix: true, social: true }]) {
         expect(codeOf(await put('/features', body)), JSON.stringify(body)).toBe('INVALID_FEATURES')
       }
+    })
+  })
+
+  describe('402 — tài khoản nhận tiền', () => {
+    const fake = {
+      bankBin: '970407', accountNumber: '1111000022223', accountName: 'Công ty Thử Nghiệm', venueShortName: 'mid9', isDemo: false,
+    }
+    const kept = { bankBin: fake.bankBin, accountName: fake.accountName, venueShortName: 'MID9', isDemo: false }
+    const account = async (username = 'integration_owner') =>
+      (await login(username)).agent.get('/api/v1/settings/payment-account')
+
+    it('chưa khai thì trống, không có số mặc định, coi là DEMO', async () => {
+      await nameVenue('MID9')
+      expect((await account()).body).toEqual({
+        bankBin: null, accountNumberMasked: null, accountName: null, venueShortName: null, defaultShortName: 'MID9', isDemo: true,
+      })
+    })
+
+    it('khai xong: đọc lại chỉ thấy số đã che, bill mới có QR đúng tài khoản và tên quán', async () => {
+      await nameVenue('MID9')
+      const saved = await put('/payment-account', fake)
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+      expect(JSON.stringify(saved.body)).not.toContain('payment')
+      const read = await account()
+      expect(read.body).toEqual({
+        bankBin: '970407', accountNumberMasked: '•••2223', accountName: 'Công ty Thử Nghiệm', venueShortName: 'MID9',
+        defaultShortName: 'MID9', isDemo: false,
+      })
+      const bill = await issue(await visitWithOneDrink())
+      expect(bill.qr!.payload).toContain('0010A000000727')
+      expect(bill.qr!.payload).toContain('0113' + fake.accountNumber)
+      expect(bill.qr).toMatchObject({
+        transferNote: `MID9 ${bill.billCode}`, isDemo: false,
+        beneficiary: { bankBin: '970407', accountName: 'CONG TY THU NGHIEM' },
+      })
+    })
+
+    it('nhật ký che số tài khoản, và ghi cả khi chỉ đổi số', async () => {
+      await put('/payment-account', fake)
+      await put('/payment-account', { ...kept, accountNumber: '9999000022223' })
+      await put('/payment-account', kept)
+      const logs = await configLogs()
+      expect(logs).toHaveLength(2)
+      const text = JSON.stringify([logs, await listAuditEntries(actor, { limit: 50 })])
+      expect(text).toContain('•••2223')
+      expect(text).not.toContain(fake.accountNumber)
+      expect(text).not.toContain('9999000022223')
+      expect(JSON.stringify(logs[1]!.changes)).toContain('Số tài khoản: •••2223 → •••2223 (số khác)')
+    })
+
+    it('đổi tài khoản: bill đã xuất vẫn hiện đúng tài khoản nằm trong mã QR của nó, kèm nhãn không chuyển tiền', async () => {
+      await put('/payment-account', { ...fake, isDemo: true })
+      const issued = await issue(await visitWithOneDrink())
+      await put('/payment-account', { ...fake, bankBin: '970415', accountNumber: '5555000066667', accountName: 'Tai khoan moi' })
+      const again = await readBillView(databasePool, actor, issued.id)
+      expect(again.qr!.payload).toBe(issued.qr!.payload)
+      expect(again.qr).toMatchObject({
+        beneficiary: { bankBin: '970407', accountName: 'CONG TY THU NGHIEM', accountNumber: issued.qr!.beneficiary.accountNumber },
+        isDemo: true,
+      })
+    })
+
+    it('chỉ người có venue.configure đọc và sửa được; quán khác không bị đụng', async () => {
+      expect((await account('integration_reception')).status).toBe(403)
+      expect((await put('/payment-account', fake, 'integration_reception')).status).toBe(403)
+      expect(JSON.stringify(await settings())).not.toContain('bank')
+      await put('/payment-account', fake)
+      expect(await rows('SELECT 1 FROM venue_settings WHERE venue_id <> ?', [actor.venueId])).toEqual([])
+    })
+
+    it('từ chối giá trị sai; đổi ngân hàng hoặc khai lần đầu thì phải nhập số tài khoản', async () => {
+      for (const body of [
+        { ...fake, bankBin: '97040' }, { ...fake, accountNumber: '12 34' }, { ...fake, accountNumber: '123' },
+        { ...fake, accountName: '***' }, { ...fake, venueShortName: 'QUAN QUA DAI TEN' }, { ...fake, isDemo: 'false' },
+        { ...fake, venueId: otherVenueId },
+      ]) {
+        const response = await put('/payment-account', body)
+        expect([response.status, codeOf(response)], JSON.stringify(body)).toEqual([400, 'INVALID_PAYMENT_ACCOUNT'])
+      }
+      expect(codeOf(await put('/payment-account', kept))).toBe('ACCOUNT_NUMBER_REQUIRED')
+      await put('/payment-account', fake)
+      expect(codeOf(await put('/payment-account', { ...kept, bankBin: '970415' }))).toBe('ACCOUNT_NUMBER_REQUIRED')
+      expect((await put('/payment-account', kept)).status).toBe(200)
     })
   })
 })

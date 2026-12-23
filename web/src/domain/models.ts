@@ -163,6 +163,17 @@ export interface VenueSettingsView {
   features?: VenueFeatures
 }
 
+/** Đợt 2 (402): tài khoản nhận tiền của quán. Số tài khoản đầy đủ không bao giờ được trả về. */
+export interface PaymentAccountView {
+  bankBin: string | null
+  accountNumberMasked: string | null
+  accountName: string | null
+  /** `null` = chưa khai, nội dung chuyển khoản dùng `defaultShortName`. */
+  venueShortName: string | null
+  defaultShortName: string
+  isDemo: boolean
+}
+
 export interface ZoneView {
   id: number
   version: number

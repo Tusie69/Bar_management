@@ -3,6 +3,7 @@ import { Router } from 'express'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
+import { parsePaymentAccount, readPaymentAccount, updatePaymentAccount } from '../bills/payment-account.js'
 import { setSocialEnabled } from '../social/social.repository.js'
 import { parseAutoCountsUpdate, updateAutoCounts } from './auto-counts.js'
 import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
@@ -190,6 +191,17 @@ function configRoute<T>(path: string, parse: (body: unknown) => T, update: (acto
 
 configRoute('/vat', parseVatUpdate, updateVatRate)
 configRoute('/features', parseFeaturesUpdate, updateVenueFeatures)
+configRoute('/payment-account', parsePaymentAccount, updatePaymentAccount)
+
+/** 402: không nằm trong `GET /settings` vì mọi vai đều đọc được cái đó. */
+settingsRouter.get(
+  '/payment-account',
+  requireAuthentication,
+  requirePermission('venue.configure'),
+  async (request, response) => {
+    response.set('Cache-Control', 'no-store').json(await readPaymentAccount(requireAuthenticatedActor(request)))
+  },
+)
 
 venueSettingsRouter.get('/:id/settings', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
   const actor = requireAuthenticatedActor(request)
