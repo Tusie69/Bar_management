@@ -27,8 +27,10 @@ import type { ReconciliationView } from "@/services/contracts"
 import { Kpi, ReportProblem } from "./reports-page"
 import {
   count,
+  MISMATCH_REASON_TEXT,
   money,
   PAYMENT_METHOD_LABEL,
+  placeLabel,
   RECONCILIATION_HEALTH_TEXT,
   reconciliationHealth,
   signedMoney,
@@ -80,14 +82,20 @@ export default function AdminReconciliationPage() {
       ) : result.isError ? (
         <ReportProblem error={result.error} onRetry={() => void result.refetch()} />
       ) : (
-        <ReconciliationBody data={result.data} />
+        <ReconciliationBody data={result.data} onSelectDate={setDate} />
       )}
     </div>
   )
 }
 
-function ReconciliationBody({ data }: { data: ReconciliationView }) {
-  const health = reconciliationHealth(data.differenceVnd)
+function ReconciliationBody({
+  data,
+  onSelectDate,
+}: {
+  data: ReconciliationView
+  onSelectDate: (businessDate: string) => void
+}) {
+  const health = reconciliationHealth(data.differenceVnd, data.mismatchCount)
   const balanced = health === "balanced"
 
   return (
@@ -114,7 +122,9 @@ function ReconciliationBody({ data }: { data: ReconciliationView }) {
                 ? "Mọi bill đã thu đều có giao dịch tương ứng trong ngày."
                 : health === "short"
                   ? "Có bill được đánh dấu đã thu nhưng không tìm thấy giao dịch của ngày này. Tìm ra trước khi đóng ca."
-                  : "Có giao dịch nhiều hơn số bill đã thu của ngày. Thường là giao dịch gắn nhầm ngày kinh doanh."}
+                  : health === "over"
+                    ? "Có giao dịch nhiều hơn số bill đã thu của ngày. Thường là giao dịch gắn nhầm ngày kinh doanh."
+                    : "Tổng bằng 0 vì các bill lệch ngược chiều nhau. Kiểm từng bill bên dưới trước khi đóng ca."}
             </p>
           </div>
         </div>
@@ -122,6 +132,67 @@ function ReconciliationBody({ data }: { data: ReconciliationView }) {
           <Kpi label="Phải thu (bill)" value={money(data.expectedVnd)} sub={`${count(data.paidBills)} bill đã thu`} />
           <Kpi label="Đã thu (giao dịch)" value={money(data.collectedVnd)} sub="giao dịch đã xác nhận" />
           <Kpi label="Lệch" value={signedMoney(data.differenceVnd)} sub="đã thu − phải thu" alert={!balanced} />
+        </dl>
+        {data.mismatches.length > 0 ? (
+          <div className="grid min-w-0 gap-2">
+            <h4 className="adm-h3">{count(data.mismatchCount)} bill lệch</h4>
+            <div className="min-w-0 overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Mã bill</TableHead>
+                    <TableHead>Lý do</TableHead>
+                    <TableHead className="text-right">Phải thu</TableHead>
+                    <TableHead className="text-right">Đã thu</TableHead>
+                    <TableHead className="text-right">Lệch</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.mismatches.map((row) => (
+                    <TableRow key={row.billId}>
+                      <TableCell className="font-mono text-sm font-medium">{row.billCode}</TableCell>
+                      <TableCell>
+                        {MISMATCH_REASON_TEXT[row.reason]}
+                        {row.billBusinessDate === data.businessDate
+                          ? null
+                          : ` (bill ngày ${fmtBusinessDate(row.billBusinessDate)})`}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{money(row.expectedVnd)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{money(row.collectedVnd)}</TableCell>
+                      <TableCell className="text-right font-semibold tabular-nums">
+                        {signedMoney(row.differenceVnd)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-receivable">
+        <div className="grid gap-1">
+          <h3 id="adm-recon-receivable" className="adm-h3">
+            Toàn bộ tiền của ca
+          </h3>
+          <p className="adm-supporting">Món chưa lên bill là số ước tính, đã gồm VAT và làm tròn.</p>
+        </div>
+        <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-[var(--adm-border)] bg-[var(--adm-border)] sm:grid-cols-2 xl:grid-cols-4">
+          <Kpi label="Tổng phải thu cả ca" value={money(data.receivableVnd)} sub="ba khoản bên cạnh cộng lại" />
+          <Kpi label="Bill đã thu" value={money(data.expectedVnd)} sub={`${count(data.paidBills)} bill`} />
+          <Kpi
+            label="Bill chưa thu"
+            value={money(data.outstandingVnd)}
+            sub={`${count(data.openBillCount)} bill`}
+            alert={data.openBillCount > 0}
+          />
+          <Kpi
+            label="Món chưa lên bill"
+            value={money(data.unbilledVnd)}
+            sub={`${count(data.unbilledVisits.length)} lượt khách`}
+            alert={data.unbilledVisits.length > 0}
+          />
         </dl>
       </section>
 
@@ -161,6 +232,19 @@ function ReconciliationBody({ data }: { data: ReconciliationView }) {
           Tiền mặt trong két phải bằng "đã thu" của dòng tiền mặt. "Khách đưa" trừ "thối lại" cũng ra đúng con số đó —
           hai cột này để dò khi két lệch.
         </p>
+        {data.lateCaptured.count > 0 ? (
+          <p className="adm-body">
+            {count(data.lateCaptured.count)} giao dịch, {money(data.lateCaptured.amountVnd)} của ca này được thu sau giờ cắt
+            ca (tiền mặt {money(data.lateCaptured.cashVnd)}). Tiền mặt đó nằm ở két ca sau.
+          </p>
+        ) : null}
+        {data.collectedForEarlierShifts.count > 0 ? (
+          <p className="adm-body">
+            Trong giờ ca này còn thu {count(data.collectedForEarlierShifts.count)} giao dịch,{" "}
+            {money(data.collectedForEarlierShifts.amountVnd)} cho ca trước (tiền mặt{" "}
+            {money(data.collectedForEarlierShifts.cashVnd)}). Khoản này tính vào doanh thu ca trước, không cộng ở đây.
+          </p>
+        ) : null}
       </section>
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
@@ -212,9 +296,9 @@ function ReconciliationBody({ data }: { data: ReconciliationView }) {
             />
             <Kpi
               label="Bill chưa thu"
-              value={count(data.openBills.length)}
+              value={count(data.openBillCount)}
               sub={money(data.outstandingVnd)}
-              alert={data.openBills.length > 0}
+              alert={data.openBillCount > 0}
             />
             <Kpi label="Giao dịch hỏng / hủy" value={count(data.failedCount + data.cancelledCount)} sub="không tính vào tiền đã thu" />
             <Kpi label="Bill đã bỏ" value={count(data.voidedBills)} sub={money(data.voidedVnd)} />
@@ -238,7 +322,7 @@ function ReconciliationBody({ data }: { data: ReconciliationView }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Mã bill</TableHead>
-                  <TableHead>Phiên</TableHead>
+                  <TableHead>Bàn / nhóm</TableHead>
                   <TableHead>Chốt lúc</TableHead>
                   <TableHead className="text-right">Số tiền</TableHead>
                 </TableRow>
@@ -247,7 +331,9 @@ function ReconciliationBody({ data }: { data: ReconciliationView }) {
                 {data.openBills.map((bill) => (
                   <TableRow key={bill.billId}>
                     <TableCell className="font-mono text-sm font-medium">{bill.billCode}</TableCell>
-                    <TableCell className="text-[var(--adm-text-muted)]">#{bill.visitId}</TableCell>
+                    <TableCell>
+                      {placeLabel(bill)}
+                    </TableCell>
                     <TableCell className="tabular-nums text-[var(--adm-text-muted)]">
                       {bill.closedAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
                     </TableCell>
@@ -259,6 +345,79 @@ function ReconciliationBody({ data }: { data: ReconciliationView }) {
           </div>
         )}
       </section>
+
+      {data.unbilledVisits.length > 0 ? (
+        <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-unbilled">
+          <h3 id="adm-recon-unbilled" className="adm-h3">
+            Món đã gọi nhưng chưa lên bill
+          </h3>
+          <div className="min-w-0 overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Bàn / nhóm</TableHead>
+                  <TableHead className="text-right">Số món</TableHead>
+                  <TableHead className="text-right">Tiền món</TableHead>
+                  <TableHead className="text-right">Ước tính phải thu</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.unbilledVisits.map((visit) => (
+                  <TableRow key={visit.visitId}>
+                    <TableCell className="font-medium">
+                      {placeLabel(visit)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{count(visit.itemCount)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{money(visit.subtotalVnd)}</TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums">
+                      {money(visit.estimatedTotalVnd)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      ) : null}
+
+      {data.earlierOpen.length > 0 ? (
+        <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-earlier">
+          <div className="grid gap-1">
+            <h3 id="adm-recon-earlier" className="adm-h3">
+              Ca trước còn chưa thu
+            </h3>
+            <p className="adm-supporting">Chọn ngày để xem từng bàn. Khoản này không cộng vào ca đang xem.</p>
+          </div>
+          <div className="min-w-0 overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Ngày</TableHead>
+                  <TableHead className="text-right">Bill chưa thu</TableHead>
+                  <TableHead className="text-right">Món chưa lên bill</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.earlierOpen.map((row) => (
+                  <TableRow key={row.businessDate}>
+                    <TableCell>
+                      <Button type="button" variant="outline" onClick={() => onSelectDate(row.businessDate)}>
+                        {fmtBusinessDate(row.businessDate)}
+                      </Button>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {money(row.billVnd)} · {count(row.billCount)} bill
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {money(row.unbilledVnd)} · {count(row.unbilledVisitCount)} lượt
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      ) : null}
     </>
   )
 }

@@ -124,8 +124,12 @@ describe("percent", () => {
 
 describe("reconciliationHealth", () => {
   it("chỉ 0 mới là khớp; thu thiếu và thu thừa đều phải tìm ra", () => {
-    expect(reconciliationHealth(0)).toBe("balanced")
-    expect(reconciliationHealth(-1000)).toBe("short")
-    expect(reconciliationHealth(1000)).toBe("over")
+    expect(reconciliationHealth(0, 0)).toBe("balanced")
+    expect(reconciliationHealth(-1000, 1)).toBe("short")
+    expect(reconciliationHealth(1000, 1)).toBe("over")
+  })
+
+  it("tổng bằng 0 nhưng còn bill lệch thì chưa phải là khớp", () => {
+    expect(reconciliationHealth(0, 2)).toBe("offset")
   })
 })
