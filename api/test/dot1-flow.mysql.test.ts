@@ -288,13 +288,13 @@ mysqlDescribe('Đợt 1 — kịch bản liên nhóm trên ba quán (MySQL)', ()
       await venue.seat(0)
     })
 
-    it('[A3] tạm tính cho khách xem chỉ có tiền món, chưa cộng VAT', async () => {
+    it('[A3] tạm tính trả tiền món trước VAT để màn Phục vụ hiển thị', async () => {
       const venue = at()
       const visitId = await venue.seat(0)
       await venue.order(visitId, { BAR: 1, KITCHEN: 1 })
-      const { bill } = ok<{ bill: { subtotalVnd: number; totalVnd: number } }>(
+      const { bill } = ok<{ bill: { subtotalVnd: number } }>(
         await venue.as('waiter', 'get', `/waiter/visits/${visitId}/bill`), 200)
-      expect(bill).toMatchObject({ subtotalVnd: 100_000, totalVnd: 100_000 })
+      expect(bill.subtotalVnd).toBe(100_000)
     })
 
     it.each(['waiter', 'bar', 'kitchen', 'cashier'] as const)('[A2] Q19: %s huỷ món trực tiếp, không chờ duyệt', async (role) => {
@@ -316,27 +316,44 @@ mysqlDescribe('Đợt 1 — kịch bản liên nhóm trên ba quán (MySQL)', ()
       expect(await rows('SELECT net_quantity FROM sales_order_lines WHERE order_id = ?', [order.orderId])).toEqual([{ net_quantity: 1 }])
     })
 
-    it('[A2] món đã lên bill hoặc đã thu tiền: không vai nào huỷ được, bill và khoản đã thu giữ nguyên', async () => {
+    it('[A2+A3] huỷ món khi bill đã xuất nhưng chưa thu: món rời khỏi tiền phải thu, không thu được số cũ', async () => {
       const venue = at()
       const visitId = await venue.seat(0)
       const order = await venue.order(visitId, { BAR: 1, KITCHEN: 1 })
       const bill = await venue.bill(visitId)
-      const tryAll = async () => {
-        for (const role of ['waiter', 'bar', 'kitchen', 'cashier', 'owner'] as const) {
-          for (const line of order.lines) await venue.cancel(role, order.orderId, line, { acknowledgeWaste: true })
-          await venue.approvePending()
-          expect((await venue.as(role, 'post', `/bills/${bill.id}/void`, { reason: 'thử' })).status).toBeGreaterThanOrEqual(400)
-        }
-        return rows('SELECT net_quantity FROM sales_order_lines WHERE order_id = ? ORDER BY line_no', [order.orderId])
-      }
-      const untouched = [{ net_quantity: 1 }, { net_quantity: 1 }]
-      const beforePaying = await tryAll()
+      const kitchen = (await rows<{ line_no: number }>(
+        "SELECT line_no FROM sales_order_lines WHERE order_id = ? AND preparation_station = 'KITCHEN'", [order.orderId]))[0]!
+      ok(await venue.cancel('waiter', order.orderId, order.lines.find((line) => line.lineNo === Number(kitchen.line_no))!))
+
+      expect((await venue.payCash(bill)).status).toBe(409)
+      expect(await rows('SELECT id FROM bill_payments WHERE bill_id = ?', [bill.id])).toEqual([])
+      const { bill: renewed } = ok<{ bill: Bill }>(await venue.as('cashier', 'post', `/bills/${bill.id}/recalculate`))
+      // 40.000đ + 8% = 43.200đ, làm tròn lên nghìn.
+      expect(renewed.totalVnd).toBe(44_000)
+      expect(await venue.reconciliation()).toMatchObject({ outstandingVnd: 44_000, openBillCount: 1, unbilledVnd: 0 })
+      ok(await venue.payCash(renewed))
+      expect(await venue.reconciliation()).toMatchObject({ collectedVnd: 44_000, differenceVnd: 0, mismatchCount: 0, receivableVnd: 44_000 })
+      expect(await venue.claims(0)).toEqual([null, null])
+    })
+
+    it('[A2] bill đã thu: không vai nào huỷ được món hay bỏ bill, khoản đã thu giữ nguyên', async () => {
+      const venue = at()
+      const visitId = await venue.seat(0)
+      const order = await venue.order(visitId, { BAR: 1, KITCHEN: 1 })
+      const bill = await venue.bill(visitId)
       ok(await venue.payCash(bill))
-      const afterPaying = await tryAll()
+      for (const role of ['waiter', 'bar', 'kitchen', 'cashier', 'owner'] as const) {
+        for (const line of order.lines) {
+          expect((await venue.cancel(role, order.orderId, line, { acknowledgeWaste: true })).status, role).toBeGreaterThanOrEqual(400)
+        }
+        expect((await venue.as(role, 'post', `/bills/${bill.id}/void`, { reason: 'thử' })).status, role).toBeGreaterThanOrEqual(400)
+      }
+      await venue.approvePending()
+      expect(await rows('SELECT net_quantity FROM sales_order_lines WHERE order_id = ? ORDER BY line_no', [order.orderId]))
+        .toEqual([{ net_quantity: 1 }, { net_quantity: 1 }])
       expect(await rows('SELECT status, total_vnd FROM bills WHERE id = ?', [bill.id])).toEqual([{ status: 'PAID', total_vnd: '108000' }])
       expect(await rows('SELECT status, amount_vnd FROM bill_payments WHERE bill_id = ?', [bill.id])).toEqual([{ status: 'CAPTURED', amount_vnd: '108000' }])
       expect(await venue.reconciliation()).toMatchObject({ collectedVnd: 108_000, differenceVnd: 0, mismatchCount: 0 })
-      expect([beforePaying, afterPaying]).toEqual([untouched, untouched])
     })
 
     it('[A4] ca có tiền mặt, chuyển khoản, bill chưa thu, món chưa lên bill: tổng khớp; làm lệch một bill thì chỉ đúng bill đó', async () => {
