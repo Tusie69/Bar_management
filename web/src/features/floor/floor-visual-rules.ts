@@ -2012,6 +2012,30 @@ export interface RectBox {
   bottom: number
 }
 
+/** Góc sơ đồ có cụm nút nổi của Lễ tân. */
+export type PlanChromeCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right"
+export type PlanChromeReserves = Partial<Record<PlanChromeCorner, { width: number; height: number }>>
+
+/** Đổi kích thước (px) các cụm nút nổi ở góc tường sang vùng cấm đặt nhãn, theo toạ độ sơ đồ đã giãn dọc. */
+export function chromeReserveBoxes(reserves: PlanChromeReserves, k: number, stretchY = 1): RectBox[] {
+  if (!(k > 0)) return []
+  const wall = {
+    left: WALL_BOUNDS.x,
+    top: WALL_BOUNDS.y,
+    right: WALL_BOUNDS.x + WALL_BOUNDS.w,
+    bottom: WALL_BOUNDS.y + WALL_BOUNDS.h * stretchY,
+  }
+  return (Object.entries(reserves) as [PlanChromeCorner, { width: number; height: number }][])
+    .filter(([, size]) => size.width > 0 && size.height > 0)
+    .map(([corner, size]) => {
+      const w = size.width / k
+      const h = size.height / k
+      const left = corner.endsWith("left") ? wall.left : wall.right - w
+      const top = corner.startsWith("top") ? wall.top : wall.bottom - h
+      return { left, top, right: left + w, bottom: top + h }
+    })
+}
+
 export interface ClusterDecoration {
   key: string
   x: number
@@ -2135,6 +2159,34 @@ export function clusterParts(members: TableView[], tables: TableView[], stretchY
   return parts
 }
 
+/** Nhãn cụm cách khung của nó xa hơn mức này (đơn vị sơ đồ) thì không còn đọc ra là của cụm đó. */
+const CLUSTER_CODE_MAX_REACH = 8
+/** Nhãn nên gần cụm của nó hơn cụm khác ít nhất chừng này (đơn vị sơ đồ). */
+const CLUSTER_CODE_OWN_MARGIN = 6
+
+/**
+ * Các chỗ đặt nhãn dọc bốn mép khung cụm, cách mép `offset` (âm = đè lên mép). Tâm nhãn luôn nằm trong
+ * bề ngang/chiều cao của khung, nên nhãn không lấn sang cụm bên cạnh.
+ */
+function slideAlongFrame(
+  frame: { x: number; y: number; w: number; h: number },
+  pw: number,
+  ph: number,
+  offset: number,
+): { x: number; y: number; side: "left" | "right" | "top" | "bottom" }[] {
+  const spots: { x: number; y: number; side: "left" | "right" | "top" | "bottom" }[] = []
+  const step = 2
+  for (let cx = frame.x; cx <= frame.x + frame.w; cx += step) {
+    spots.push({ x: cx - pw / 2, y: frame.y - ph - offset, side: "top" })
+    spots.push({ x: cx - pw / 2, y: frame.y + frame.h + offset, side: "bottom" })
+  }
+  for (let cy = frame.y; cy <= frame.y + frame.h; cy += step) {
+    spots.push({ x: frame.x - pw - offset, y: cy - ph / 2, side: "left" })
+    spots.push({ x: frame.x + frame.w + offset, y: cy - ph / 2, side: "right" })
+  }
+  return spots
+}
+
 /**
  * Computes non-overlapping cluster outline frames and collision-free group
  * label pill coordinates in SVG floor space without moving any table or seat.
@@ -2164,8 +2216,8 @@ export function computeClusterDecorations({
    */
   stretchY?: number
   /**
-   * 20/12/2026: vùng toạ độ sơ đồ bị nút nổi chiếm (cột nút bên phải của Lễ tân). Mã cụm (G02…) không
-   * được đặt vào đó, nếu không cột nút — dài thêm nút ⭐ Cổ đông — che mất mã cụm.
+   * Vùng toạ độ sơ đồ bị nút nổi chiếm (cột nút phải, ☰/Chờ/Tìm khách, hoàn tác của Lễ tân). Mã cụm
+   * (G02…) không được đặt vào đó, nếu không nút che mất mã cụm.
    */
   reservedBoxes?: readonly RectBox[]
 }): ClusterDecoration[] {
@@ -2378,16 +2430,18 @@ export function computeClusterDecorations({
     }
   }
 
+  const zoneLabelBoxes: RectBox[] = []
   for (const z of ZONES) {
     if (!z.label) continue
     const ly = sy(z.label.y)
     const labelW = LARGE_CELLS ? z.name.length * 8 + 4 : 42
     if (z.label.anchor === "end") {
-      baseObstacles.push({ left: z.label.x - labelW, top: ly - 9, right: z.label.x + 2, bottom: ly + 3 })
+      zoneLabelBoxes.push({ left: z.label.x - labelW, top: ly - 9, right: z.label.x + 2, bottom: ly + 3 })
     } else {
-      baseObstacles.push({ left: z.label.x - 2, top: ly - 9, right: z.label.x + labelW, bottom: ly + 3 })
+      zoneLabelBoxes.push({ left: z.label.x - 2, top: ly - 9, right: z.label.x + labelW, bottom: ly + 3 })
     }
   }
+  baseObstacles.push(...zoneLabelBoxes)
   if (BAR_OBSTACLE) {
     baseObstacles.push({
       left: BAR_OBSTACLE.x,
@@ -2421,7 +2475,17 @@ export function computeClusterDecorations({
 
   const placedLabels: RectBox[] = []
 
-  return rawClusters.map((c) => {
+  // 23/12/2026: dãy ghế bar nằm ngang chỉ có chỗ cho nhãn ở khe phía trên, còn cụm bàn đặt được cả bốn
+  // phía. Xếp nhãn của dãy ghế trước để nhãn cụm bàn phía trên (B11+B12) không chiếm mất khe đó.
+  const labelOrder = [...rawClusters].sort((a, b) => labelPriority(a) - labelPriority(b))
+  const decorationByKey = new Map(labelOrder.map((c) => [c.key, decorate(c)]))
+  return rawClusters.map((c) => decorationByKey.get(c.key)!)
+
+  function labelPriority(c: { isBar: boolean; orientation: "horizontal" | "vertical" | null }): number {
+    return c.isBar && c.orientation === "horizontal" ? 0 : 1
+  }
+
+  function decorate(c: (typeof rawClusters)[number]): ClusterDecoration {
     const frameBounds = { left: c.x, top: c.y, right: c.x + c.w, bottom: c.y + c.h }
     const cornerCuts = cornerObstacles.filter((box) =>
       rectsOverlapWithGap(frameBounds, box, CLUSTER_OUTLINE_HALF_STROKE),
@@ -2528,7 +2592,37 @@ export function computeClusterDecorations({
       const box = toBox(point)
       return fitsInWall(box) && obstacles.every((obs) => !rectsOverlapWithGap(box, obs, gap))
     }
-    let chosen = candidates.find(canPlace)
+    // 23/12/2026: nhãn phải gần cụm của chính nó hơn mọi cụm khác, nếu không Lễ tân đọc nhầm nhóm
+    // (nhãn G11 của ghế 20+21 từng nằm trên ghế 16).
+    const reach = (box: RectBox, frame: RectBox) =>
+      Math.hypot(
+        Math.max(0, frame.left - box.right, box.left - frame.right),
+        Math.max(0, frame.top - box.bottom, box.top - frame.bottom),
+      )
+    const readsAsOwn = (point: { x: number; y: number }) => {
+      const box = toBox(point)
+      const own = reach(box, frameBounds)
+      return own <= CLUSTER_CODE_MAX_REACH && otherOutlines.every((other) => own <= reach(box, other))
+    }
+    type LabelSpot = (typeof candidates)[number]
+    const nearestFirst = (spots: LabelSpot[]) => {
+      const from = candidates[0]
+      return spots.sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))
+    }
+    // Kẹp giữa hai cụm thì dù gần cụm mình hơn vẫn dễ nhầm (G04 của B11+B12 ngay trên ghế 18–19).
+    const clearlyOwn = (point: { x: number; y: number }) => {
+      const box = toBox(point)
+      const own = reach(box, frameBounds)
+      return otherOutlines.every((other) => own + CLUSTER_CODE_OWN_MARGIN <= reach(box, other))
+    }
+    const slides = nearestFirst(slideAlongFrame(c, pw, ph, 1.5))
+    // Vị trí quen thuộc trước; bận thì trượt nhãn dọc theo mép khung của chính cụm.
+    let chosen: LabelSpot | undefined =
+      candidates.find((spot) => canPlace(spot) && clearlyOwn(spot)) ??
+      slides.find((spot) => canPlace(spot) && clearlyOwn(spot)) ??
+      candidates.find(canPlace) ??
+      slides.find((spot) => canPlace(spot) && readsAsOwn(spot))
+    let distant: LabelSpot | undefined
     if (!chosen) {
       obstacles.push(frameBounds)
       const nearby = candidates[0]
@@ -2551,9 +2645,32 @@ export function computeClusterDecorations({
           if (distance >= bestDistance || !canPlace({ x, y })) continue
           bestDistance = distance
           const side = y + ph <= c.y ? "top" : y >= c.y + c.h ? "bottom" : x + pw <= c.x ? "left" : "right"
-          chosen = { x, y, side }
+          distant = { x, y, side }
         }
       }
+      if (distant && readsAsOwn(distant)) chosen = distant
+      // Quanh cụm hết chỗ: đè nhãn lên viền khung của chính cụm, vẫn tránh nút nổi, nhãn khác, bàn
+      // khác và huy hiệu. Nhãn trôi sang cụm khác còn tệ hơn vì chỉ sai nhóm.
+      if (!chosen) {
+        const members = new Set(c.memberIds)
+        const hard = [
+          ...reservedBoxes,
+          ...zoneLabelBoxes,
+          ...placedLabels,
+          ...otherOutlines,
+          ...cornerObstacles,
+          ...tables.filter((t) => !members.has(t.id)).map((t) => tableRect(t, stretchY)),
+        ]
+        // Lấn vào ô ít nhất có thể: chạm mép trước, nửa nhãn là tối đa.
+        for (const inset of [0, 2, 4, ph / 2]) {
+          chosen = nearestFirst(slideAlongFrame(c, pw, ph, -inset)).find((spot) => {
+            const box = toBox(spot)
+            return fitsInWall(box) && hard.every((obs) => !rectsOverlapWithGap(box, obs))
+          })
+          if (chosen) break
+        }
+      }
+      chosen ??= distant
     }
 
     if (chosen) placedLabels.push(toBox(chosen))
@@ -2572,7 +2689,7 @@ export function computeClusterDecorations({
       cornerCuts,
       label: chosen ? { ...chosen, width: pw, height: ph } : null,
     }
-  })
+  }
 }
 
 /** Minimum screen-pixel touch target dimension on floor tables and bar seats (UI-11). */
