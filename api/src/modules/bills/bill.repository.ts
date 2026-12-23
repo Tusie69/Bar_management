@@ -31,7 +31,7 @@ import { applicationNow } from '../../time/application-clock.js'
 import { createHash } from 'node:crypto'
 
 import { groupDisplayCode } from '../tables/floor-projection.repository.js'
-import { socialLabel, socialVisitSql } from '../tables/social-table.js'
+import { socialLabel, socialVisitSql, unpaidVisitSql } from '../tables/social-table.js'
 import { billShortCode, buildBillCode, businessDateString, buildTransferNote } from './bill-code.js'
 import {
   assertGroupingIsConsistent,
@@ -64,6 +64,7 @@ import {
   type BillStatus,
   type BillView,
   type CloseBillInput,
+  type OutstandingBillsView,
 } from './bill.model.js'
 
 type Queryable = Pool | PoolConnection
@@ -405,9 +406,7 @@ const LINE_STATE_SQL = `IF(pt.status = 'COLLECTED', 'SERVED', 'MAKING')`
  */
 export async function previewBill(actor: AuthenticatedActor, visitId: number): Promise<BillPreviewView> {
   const visit = await readVisit(databasePool, actor, visitId, false)
-  if (visit.ended_at !== null) {
-    throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Phiên bàn đã kết thúc.')
-  }
+  const ended = visit.ended_at !== null
 
   const [venues] = await databasePool.execute<VenueRow[]>(
     'SELECT vat_rate_basis_points FROM venues WHERE organization_id = ? AND id = ?',
@@ -424,6 +423,9 @@ export async function previewBill(actor: AuthenticatedActor, visitId: number): P
     findOpenBill(databasePool, actor, visitId),
   ])
 
+  // Lượt đã đóng mà còn món chưa lên bill thì vẫn xem và thu bù được; hết món thì không còn gì để xem.
+  if (ended && lines.length === 0) throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Phiên bàn đã kết thúc.')
+
   const totals = buildBillTotals(lines, Number(venue.vat_rate_basis_points))
   const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0)
 
@@ -436,7 +438,7 @@ export async function previewBill(actor: AuthenticatedActor, visitId: number): P
         : 'Bàn chưa gọi món nào, nên chưa có gì để xuất hoá đơn.',
     })
   }
-  if (pendingCancellations > 0) {
+  if (pendingCancellations > 0 && !ended) {
     blockers.push({
       code: 'ORDER_CANCELLATION_PENDING',
       message: `Còn ${pendingCancellations} yêu cầu hủy món chờ duyệt. Duyệt hoặc từ chối trước khi chốt bill.`,
@@ -707,7 +709,8 @@ export async function closeBill(
     const visit = await readVisit(connection, actor, input.visitId, true)
     const vatRateBasisPoints = await lockVenue(connection, actor)
 
-    if (visit.ended_at !== null) {
+    const ended = visit.ended_at !== null
+    if (ended && visit.paid_marked_at !== null) {
       throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Phiên bàn đã kết thúc, không chốt bill được.')
     }
     if (visit.paid_marked_at !== null) {
@@ -719,70 +722,14 @@ export async function closeBill(
     // Phiên (TN-02-K6). Thứ chặn trùng lặp không còn là "một bill mỗi Phiên" mà
     // là `bill_line_sources`: món đã lên bill thì không lên lần nữa.
 
-    const pendingCancellations = await countPendingCancellations(connection, actor, input.visitId)
-    if (pendingCancellations > 0) {
-      throw new AppError(
-        409,
-        'ORDER_CANCELLATION_PENDING',
-        'Còn yêu cầu hủy món chờ duyệt. Duyệt hoặc từ chối trước khi chốt bill.',
-        { pendingCount: pendingCancellations },
-      )
+    // Lượt đã đóng (cắt ca 05:00, trả bàn tay) mà còn món chưa lên bill thì vẫn xuất bill thu bù được. Khi đó không
+    // còn bàn nào để kiểm, và yêu cầu huỷ còn treo không ai duyệt được nữa nên không chặn: món chưa huỷ vẫn là nợ.
+    if (!ended) {
+      await assertNoPendingCancellations(connection, actor, input.visitId)
+      await assertSeated(connection, actor, input.visitId)
     }
 
-    const [allocations] = await connection.execute<RowDataPacket[]>(
-      `SELECT 1 FROM table_allocations
-        WHERE organization_id = ? AND venue_id = ? AND visit_id = ?
-          AND kind = 'USAGE' AND released_at IS NULL LIMIT 1`,
-      [actor.organizationId, actor.venueId, input.visitId],
-    )
-    if (!allocations[0]) {
-      throw new AppError(409, 'VISIT_NOT_SEATED', 'Phiên chưa gắn với bàn đang có khách.')
-    }
-
-    const lines = await readBillableLines(connection, actor, input.visitId)
-    if (lines.length === 0) {
-      throw new AppError(
-        422,
-        'BILL_EMPTY',
-        'Không còn món nào chưa lên hoá đơn.',
-      )
-    }
-    if (lines.length > MAX_BILL_LINES) {
-      throw new AppError(422, 'BILL_TOO_MANY_LINES', 'Bill có quá nhiều dòng món.', { lineCount: lines.length })
-    }
-
-    const totals = buildBillTotals(lines, vatRateBasisPoints)
-    const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0)
-
-    // Khách gọi thêm một ly giữa lúc đưa tạm tính cho khách xem và lúc bấm Chốt
-    // là chuyện xảy ra thật. Thà trả 409 kèm tổng mới còn hơn chốt một con số
-    // khác con số khách vừa đồng ý.
-    if (input.expectedTotalVnd !== undefined && input.expectedTotalVnd !== totals.totalVnd) {
-      throw new AppError(409, 'BILL_TOTAL_CHANGED', 'Tổng tiền đã thay đổi. Xem lại rồi chốt lại.', {
-        expectedTotalVnd: input.expectedTotalVnd,
-        actualTotalVnd: totals.totalVnd,
-      })
-    }
-
-    let billId: number
-    try {
-      billId = await insertBill(connection, actor, visit, input, lines, totals, itemCount)
-    } catch (error) {
-      // Lưới cuối: `uq_bills_daily_seq`, `uq_bills_visit_revision` và
-      // `uq_bill_line_sources_pair`. Cái cuối là cái quan trọng từ V12: nó chặn
-      // một dòng đơn được tính vào cùng một dòng bill hai lần, kể cả khi hai
-      // thiết bị bấm Xuất hoá đơn đồng thời và cả hai cùng đọc thấy "còn món".
-      if (isDuplicateKey(error)) {
-        throw new AppError(
-          409,
-          'BILL_LINES_ALREADY_BILLED',
-          'Máy khác vừa xuất hoá đơn cho những món này. Xem lại rồi xuất lại.',
-        )
-      }
-      throw error
-    }
-
-    const view = await readBillView(connection, actor, billId)
+    const view = await issueBill(connection, actor, visit, input, vatRateBasisPoints)
     if (ownsTransaction) await connection.commit()
     return view
   } catch (error) {
@@ -791,6 +738,133 @@ export async function closeBill(
   } finally {
     if (ownsTransaction) connection.release()
   }
+}
+
+async function assertNoPendingCancellations(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  visitId: number,
+): Promise<void> {
+  const pendingCancellations = await countPendingCancellations(connection, actor, visitId)
+  if (pendingCancellations > 0) {
+    throw new AppError(
+      409,
+      'ORDER_CANCELLATION_PENDING',
+      'Còn yêu cầu hủy món chờ duyệt. Duyệt hoặc từ chối trước khi chốt bill.',
+      { pendingCount: pendingCancellations },
+    )
+  }
+}
+
+async function assertSeated(connection: PoolConnection, actor: AuthenticatedActor, visitId: number): Promise<void> {
+  const [allocations] = await connection.execute<RowDataPacket[]>(
+    `SELECT 1 FROM table_allocations
+      WHERE organization_id = ? AND venue_id = ? AND visit_id = ?
+        AND kind = 'USAGE' AND released_at IS NULL LIMIT 1`,
+    [actor.organizationId, actor.venueId, visitId],
+  )
+  if (!allocations[0]) {
+    throw new AppError(409, 'VISIT_NOT_SEATED', 'Phiên chưa gắn với bàn đang có khách.')
+  }
+}
+
+/** Dựng và ghi bill từ mọi món chưa lên bill. Người gọi đang giữ khoá lượt khách rồi khoá quán. */
+async function issueBill(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  visit: VisitRow,
+  input: CloseBillInput,
+  vatRateBasisPoints: number,
+): Promise<BillView> {
+  const lines = await readBillableLines(connection, actor, input.visitId)
+  if (lines.length === 0) {
+    if (visit.ended_at !== null) throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Phiên bàn đã kết thúc.')
+    throw new AppError(
+      422,
+      'BILL_EMPTY',
+      'Không còn món nào chưa lên hoá đơn.',
+    )
+  }
+  if (lines.length > MAX_BILL_LINES) {
+    throw new AppError(422, 'BILL_TOO_MANY_LINES', 'Bill có quá nhiều dòng món.', { lineCount: lines.length })
+  }
+
+  const totals = buildBillTotals(lines, vatRateBasisPoints)
+  const itemCount = lines.reduce((sum, line) => sum + line.quantity, 0)
+
+  // Khách gọi thêm một ly giữa lúc đưa tạm tính cho khách xem và lúc bấm Chốt
+  // là chuyện xảy ra thật. Thà trả 409 kèm tổng mới còn hơn chốt một con số
+  // khác con số khách vừa đồng ý.
+  if (input.expectedTotalVnd !== undefined && input.expectedTotalVnd !== totals.totalVnd) {
+    throw new AppError(409, 'BILL_TOTAL_CHANGED', 'Tổng tiền đã thay đổi. Xem lại rồi chốt lại.', {
+      expectedTotalVnd: input.expectedTotalVnd,
+      actualTotalVnd: totals.totalVnd,
+    })
+  }
+
+  let billId: number
+  try {
+    billId = await insertBill(connection, actor, visit, input, lines, totals, itemCount)
+  } catch (error) {
+    // Lưới cuối: `uq_bills_daily_seq`, `uq_bills_visit_revision` và
+    // `uq_bill_line_sources_pair`. Cái cuối là cái quan trọng từ V12: nó chặn
+    // một dòng đơn được tính vào cùng một dòng bill hai lần, kể cả khi hai
+    // thiết bị bấm Xuất hoá đơn đồng thời và cả hai cùng đọc thấy "còn món".
+    if (isDuplicateKey(error)) {
+      throw new AppError(
+        409,
+        'BILL_LINES_ALREADY_BILLED',
+        'Máy khác vừa xuất hoá đơn cho những món này. Xem lại rồi xuất lại.',
+      )
+    }
+    throw error
+  }
+
+  return readBillView(connection, actor, billId)
+}
+
+/**
+ * Xuất lại bill cho phần món còn hiệu lực sau khi bill cũ đã `VOIDED`; `null` khi không còn món nào.
+ * Người gọi đã khoá lượt khách và huỷ bill cũ trong cùng transaction.
+ */
+export async function reissueBill(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  input: CloseBillInput,
+): Promise<BillView | null> {
+  const visit = await readVisit(connection, actor, input.visitId, true)
+  const vatRateBasisPoints = await lockVenue(connection, actor)
+  if (visit.ended_at === null) await assertNoPendingCancellations(connection, actor, input.visitId)
+  if ((await readBillableOrderLines(connection, actor, input.visitId)).length === 0) return null
+  return issueBill(connection, actor, visit, input, vatRateBasisPoints)
+}
+
+/**
+ * Bill chưa thu mà có món vừa bị huỷ hoặc giảm số lượng: tổng số đã lên bill của một dòng món vượt số còn hiệu lực.
+ * Gọi thêm món không làm bill cũ sai, vì món mới lên bill khác.
+ */
+function staleBillSql(bill: string): string {
+  return `(${bill}.status = 'AWAITING_PAYMENT' AND EXISTS (
+      SELECT 1 FROM bill_line_sources stale_s
+        JOIN sales_order_lines stale_l ON stale_l.id = stale_s.order_line_id
+       WHERE stale_s.venue_id = ${bill}.venue_id AND stale_s.bill_id = ${bill}.id
+         AND stale_l.net_quantity < (
+           SELECT SUM(all_s.quantity) FROM bill_line_sources all_s
+             JOIN bills all_b ON all_b.venue_id = all_s.venue_id AND all_b.id = all_s.bill_id
+            WHERE all_s.venue_id = stale_s.venue_id AND all_s.order_line_id = stale_s.order_line_id
+              AND all_b.status <> 'VOIDED')))`
+}
+
+export async function billNeedsRecalculation(
+  connection: Queryable,
+  actor: AuthenticatedActor,
+  billId: number,
+): Promise<boolean> {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    `SELECT 1 FROM bills b WHERE b.venue_id = ? AND b.id = ? AND ${staleBillSql('b')}`,
+    [actor.venueId, billId],
+  )
+  return rows.length > 0
 }
 
 /* ------------------------------- đọc một bill ----------------------------- */
@@ -820,6 +894,7 @@ interface BillRow extends RowDataPacket {
   qr_provider: string | null
   qr_payload: string | null
   qr_transfer_note: string | null
+  needs_recalculation: number | string
   version: number | string
 }
 
@@ -828,7 +903,8 @@ const billSelect = `SELECT b.id, b.visit_id, b.business_date, b.bill_code, b.dai
        b.rounding_adjustment_vnd, b.total_vnd, b.line_count, b.item_count,
        b.closed_by_user_id, cu.display_name AS closed_by_display_name, b.closed_at,
        b.paid_by_user_id, pu.display_name AS paid_by_display_name, b.paid_at,
-       b.qr_provider, b.qr_payload, b.qr_transfer_note, b.version
+       b.qr_provider, b.qr_payload, b.qr_transfer_note, b.version,
+       ${staleBillSql('b')} AS needs_recalculation
      FROM bills b
      JOIN users cu ON cu.id = b.closed_by_user_id
      LEFT JOIN users pu ON pu.id = b.paid_by_user_id`
@@ -982,6 +1058,7 @@ export async function readBillView(
           amountVnd: readMoney(row.total_vnd, 'total_vnd'),
           isDemo: qrConfig?.isDemo ?? true,
         },
+    needsRecalculation: Number(row.needs_recalculation) === 1,
     // Chuyển khoản chỉ dùng được khi hoá đơn có QR. Thiếu cấu hình thì thẻ bị
     // khoá kèm lý do, và Tiền mặt vẫn chạy (TN-09-K4).
     paymentMethods: PAYMENT_METHOD_OPTIONS.map((option) =>
@@ -1014,8 +1091,8 @@ export async function getBill(actor: AuthenticatedActor, billId: number): Promis
  *
  * `status` là trạng thái nhìn TỪ PHÍA THU TIỀN, không phải `waiterVisitPhase`:
  * - `PAID` — Phiên đã đóng và đã thu đủ.
- * - `CLOSED_UNPAID` — Phiên đóng mà vẫn còn bill chưa thu. Không xảy ra ở luồng
- *   bình thường; nó có mặt để màn hình nói được điều đó thay vì hiện sai.
+ * - `CLOSED_UNPAID` — Phiên đóng (cắt ca 05:00 hoặc trả bàn tay) mà vẫn còn bill
+ *   chưa thu hoặc còn món chưa lên bill. Thu ngân vẫn thu bù được.
  * - `AWAITING_PAYMENT` — còn hoá đơn chưa thu và không còn món nào chưa xuất.
  * - `SERVING` — mọi trường hợp còn lại, kể cả khi đang có bill chưa thu mà
  *   khách vừa gọi thêm (TN-13-K4).
@@ -1042,7 +1119,7 @@ export async function getSessionBills(
   const hasUnpaid = bills.some((bill) => bill.status === 'AWAITING_PAYMENT')
   const closed = visit.ended_at !== null
   const status: SessionBillsView['status'] = closed
-    ? (hasUnpaid ? 'CLOSED_UNPAID' : 'PAID')
+    ? (hasUnpaid || unbilled.length > 0 ? 'CLOSED_UNPAID' : 'PAID')
     : hasUnpaid && unbilled.length === 0
       ? 'AWAITING_PAYMENT'
       : 'SERVING'
@@ -1069,7 +1146,11 @@ interface ListRow extends RowDataPacket {
   daily_seq: number | string | null
   bill_status: BillStatus | null
   closed_at: Date | string | null
+  business_date: Date | string
+  ended_at: Date | string | null
   vat_rate_basis_points: number | string
+  bill_vat_rate_basis_points: number | string | null
+  outstanding_count: number | string
   item_count: number | string | null
   subtotal_vnd: number | string | null
   vat_vnd: number | string | null
@@ -1100,8 +1181,53 @@ export async function listOpenBills(
   actor: AuthenticatedActor,
   businessDate: string,
 ): Promise<BillListView> {
+  const rows = await readListRows(
+    actor,
+    'v.business_date = ? AND v.ended_at IS NULL AND v.paid_marked_at IS NULL ORDER BY v.started_at',
+    [businessDate],
+  )
+  const items: BillListItem[] = []
+  for (const row of rows) items.push(await toListItem(actor, row))
+
+  const awaitingPayment = items.filter((item) => item.status === 'AWAITING_PAYMENT').length
+  return {
+    businessDate,
+    counts: {
+      all: items.length,
+      serving: items.length - awaitingPayment,
+      awaitingPayment,
+    },
+    items,
+  }
+}
+
+const OUTSTANDING_LIMIT = 100
+
+/**
+ * Lượt khách đã đóng mà còn tiền chưa thu, mọi ngày, mới đóng trước. Đóng ngày 05:00 trả bàn cả khi khách chưa trả,
+ * nên không có danh sách này thì khoản đó biến khỏi Màn 1 và không ai thu được nữa.
+ */
+export async function listOutstandingBills(actor: AuthenticatedActor): Promise<OutstandingBillsView> {
+  const rows = await readListRows(
+    actor,
+    `v.ended_at IS NOT NULL AND v.paid_marked_at IS NULL AND ${unpaidVisitSql('v')}
+      ORDER BY v.ended_at DESC, v.id DESC LIMIT ${OUTSTANDING_LIMIT}`,
+  )
+  const items: OutstandingBillsView['items'] = []
+  for (const row of rows) {
+    items.push({
+      ...await toListItem(actor, row),
+      businessDate: businessDateString(row.business_date),
+      endedAt: isoDateTime(row.ended_at!),
+    })
+  }
+  return { totalCount: Number(rows[0]?.outstanding_count ?? 0), items }
+}
+
+async function readListRows(actor: AuthenticatedActor, condition: string, values: string[] = []): Promise<ListRow[]> {
   const [rows] = await databasePool.execute<ListRow[]>(
-    `SELECT v.id AS visit_id, v.started_at, v.version AS visit_version,
+    `SELECT v.id AS visit_id, v.started_at, v.version AS visit_version, v.business_date, v.ended_at,
+            COUNT(*) OVER () AS outstanding_count, b.vat_rate_basis_points AS bill_vat_rate_basis_points,
             b.id AS bill_id, b.bill_code, b.daily_seq, b.status AS bill_status, b.closed_at,
             ve.vat_rate_basis_points, b.item_count,
             b.subtotal_vnd, b.vat_vnd, b.pre_round_total_vnd, b.rounding_adjustment_vnd, b.total_vnd,
@@ -1121,65 +1247,53 @@ export async function listOpenBills(
                GROUP BY venue_id, visit_id
             ) unpaid ON unpaid.venue_id = v.venue_id AND unpaid.visit_id = v.id
        LEFT JOIN bills b ON b.venue_id = v.venue_id AND b.id = unpaid.oldest_bill_id
-      WHERE v.organization_id = ? AND v.venue_id = ? AND v.business_date = ?
-        AND v.ended_at IS NULL AND v.paid_marked_at IS NULL
-      ORDER BY v.started_at`,
-    [actor.venueId, actor.organizationId, actor.venueId, businessDate],
+      WHERE v.organization_id = ? AND v.venue_id = ? AND ${condition}`,
+    [actor.venueId, actor.organizationId, actor.venueId, ...values],
   )
+  return rows
+}
 
-  const items: BillListItem[] = []
-  for (const row of rows) {
-    const visitId = Number(row.visit_id)
-    const [context, orderCount] = await Promise.all([
-      readVisitContext(databasePool, actor, visitId),
-      countOrders(databasePool, actor, visitId),
-    ])
-    // Bàn chưa chốt bill thì chưa có con số nào được khoá, nên tổng được tính
-    // sống từ món đang có — cùng công thức, cùng hàm, nên con số trên thẻ Phiên
-    // không bao giờ lệch con số trên tờ bill sau khi chốt.
-    const closed = row.bill_id !== null
-    // V12: món gọi thêm SAU khi đã xuất hoá đơn vẫn phải được cộng vào số nợ,
-    // nên phần chưa lên hoá đơn luôn được tính, kể cả khi Phiên đã có bill.
-    const lines = await readBillableLines(databasePool, actor, visitId)
-    const live = buildBillTotals(lines, Number(row.vat_rate_basis_points))
-    const unbilledItemCount = lines.reduce((sum, line) => sum + line.quantity, 0)
-    const unpaidBillCount = Number(row.unpaid_bill_count ?? 0)
-    const unpaidBillsTotalVnd = row.unpaid_total_vnd === null ? 0 : readMoney(row.unpaid_total_vnd, 'unpaid_total_vnd')
-    const unpaidBillsItemCount = Number(row.unpaid_item_count ?? 0)
+async function toListItem(actor: AuthenticatedActor, row: ListRow): Promise<BillListItem> {
+  const visitId = Number(row.visit_id)
+  const [context, orderCount] = await Promise.all([
+    readVisitContext(databasePool, actor, visitId),
+    countOrders(databasePool, actor, visitId),
+  ])
+  // Bàn chưa chốt bill thì chưa có con số nào được khoá, nên tổng được tính
+  // sống từ món đang có — cùng công thức, cùng hàm, nên con số trên thẻ Phiên
+  // không bao giờ lệch con số trên tờ bill sau khi chốt.
+  const closed = row.bill_id !== null
+  // V12: món gọi thêm SAU khi đã xuất hoá đơn vẫn phải được cộng vào số nợ,
+  // nên phần chưa lên hoá đơn luôn được tính, kể cả khi Phiên đã có bill.
+  const lines = await readBillableLines(databasePool, actor, visitId)
+  const live = buildBillTotals(lines, Number(row.vat_rate_basis_points))
+  const unbilledItemCount = lines.reduce((sum, line) => sum + line.quantity, 0)
+  const unpaidBillCount = Number(row.unpaid_bill_count ?? 0)
+  const unpaidBillsTotalVnd = row.unpaid_total_vnd === null ? 0 : readMoney(row.unpaid_total_vnd, 'unpaid_total_vnd')
+  const unpaidBillsItemCount = Number(row.unpaid_item_count ?? 0)
 
-    items.push({
-      billId: closed ? Number(row.bill_id) : null,
-      billCode: row.bill_code,
-      shortCode: row.daily_seq === null ? null : billShortCode(Number(row.daily_seq)),
-      visitId,
-      ...context,
-      status: closed ? (row.bill_status ?? 'AWAITING_PAYMENT') : 'SERVING',
-      orderCount,
-      itemCount: unpaidBillsItemCount + unbilledItemCount,
-      startedAt: isoDateTime(row.started_at),
-      closedAt: row.closed_at === null ? null : isoDateTime(row.closed_at),
-      unpaidBillCount,
-      version: Number(row.visit_version ?? 1),
-      dueTotalVnd: unpaidBillsTotalVnd + live.totalVnd,
-      subtotalVnd: closed ? readMoney(row.subtotal_vnd, 'subtotal_vnd') : live.subtotalVnd,
-      vatRateBasisPoints: Number(row.vat_rate_basis_points),
-      vatVnd: closed ? readMoney(row.vat_vnd, 'vat_vnd') : live.vatVnd,
-      preRoundTotalVnd: closed ? readMoney(row.pre_round_total_vnd, 'pre_round_total_vnd') : live.preRoundTotalVnd,
-      roundingAdjustmentVnd: closed
-        ? readMoney(row.rounding_adjustment_vnd, 'rounding_adjustment_vnd')
-        : live.roundingAdjustmentVnd,
-      totalVnd: closed ? readMoney(row.total_vnd, 'total_vnd') : live.totalVnd,
-    })
-  }
-
-  const awaitingPayment = items.filter((item) => item.status === 'AWAITING_PAYMENT').length
   return {
-    businessDate,
-    counts: {
-      all: items.length,
-      serving: items.length - awaitingPayment,
-      awaitingPayment,
-    },
-    items,
+    billId: closed ? Number(row.bill_id) : null,
+    billCode: row.bill_code,
+    shortCode: row.daily_seq === null ? null : billShortCode(Number(row.daily_seq)),
+    visitId,
+    ...context,
+    status: closed ? (row.bill_status ?? 'AWAITING_PAYMENT') : 'SERVING',
+    orderCount,
+    itemCount: unpaidBillsItemCount + unbilledItemCount,
+    startedAt: isoDateTime(row.started_at),
+    closedAt: row.closed_at === null ? null : isoDateTime(row.closed_at),
+    unpaidBillCount,
+    version: Number(row.visit_version ?? 1),
+    dueTotalVnd: unpaidBillsTotalVnd + live.totalVnd,
+    subtotalVnd: closed ? readMoney(row.subtotal_vnd, 'subtotal_vnd') : live.subtotalVnd,
+    // Bill đã xuất giữ thuế suất của chính nó, kể cả khi quán đổi cấu hình sau đó.
+    vatRateBasisPoints: Number(closed ? row.bill_vat_rate_basis_points : row.vat_rate_basis_points),
+    vatVnd: closed ? readMoney(row.vat_vnd, 'vat_vnd') : live.vatVnd,
+    preRoundTotalVnd: closed ? readMoney(row.pre_round_total_vnd, 'pre_round_total_vnd') : live.preRoundTotalVnd,
+    roundingAdjustmentVnd: closed
+      ? readMoney(row.rounding_adjustment_vnd, 'rounding_adjustment_vnd')
+      : live.roundingAdjustmentVnd,
+    totalVnd: closed ? readMoney(row.total_vnd, 'total_vnd') : live.totalVnd,
   }
 }

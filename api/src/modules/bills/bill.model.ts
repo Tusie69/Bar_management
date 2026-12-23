@@ -228,6 +228,8 @@ export interface BillView extends BillAmounts, BillVisitContext {
    * vẫn xuất được, chỉ thẻ Chuyển khoản ở màn Thu ngân bị khoá.
    */
   qr: PaymentQrView | null
+  /** Bill chưa thu nhưng có món vừa bị huỷ hoặc giảm số lượng: phải tính lại (`POST /bills/:id/recalculate`) mới thu được. */
+  needsRecalculation: boolean
   paymentMethods: readonly PaymentMethodOption[]
   notAvailable: readonly BillFeatureFlag[]
   version: number
@@ -294,6 +296,25 @@ export interface BillListView {
     awaitingPayment: number
   }
   items: BillListItem[]
+}
+
+/** Lượt khách đã đóng (cắt ca 05:00 hoặc trả bàn tay) mà còn tiền chưa thu. */
+export interface OutstandingBillItem extends BillListItem {
+  businessDate: string
+  endedAt: string
+}
+
+export interface OutstandingBillsView {
+  /** Tổng số lượt còn nợ; lớn hơn `items.length` khi danh sách bị cắt bớt. */
+  totalCount: number
+  items: OutstandingBillItem[]
+}
+
+/** Kết quả tính lại một bill chưa thu. */
+export interface RecalculatedBillView {
+  /** Bill mới, hoặc `null` khi mọi món đã bị huỷ nên không còn gì để thu. */
+  bill: BillView | null
+  replacedBill: { id: number; billCode: string; totalVnd: number }
 }
 
 /* --------------------------- TU-46: thanh toán --------------------------- */

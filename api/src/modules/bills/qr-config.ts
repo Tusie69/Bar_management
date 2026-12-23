@@ -25,9 +25,6 @@ export const SETTING_ACCOUNT_NAME = 'payment.vietqr.account_name'
 export const SETTING_IS_DEMO = 'payment.vietqr.is_demo'
 export const SETTING_VENUE_SHORT_NAME = 'payment.transfer.venue_short_name'
 
-/** Tên viết tắt mặc định trong nội dung chuyển khoản, đúng như mockup NA-44. */
-export const DEFAULT_VENUE_SHORT_NAME = '21GAM'
-
 export interface QrConfiguration {
   bankBin: string
   accountNumber: string
@@ -94,13 +91,23 @@ export async function readQrConfiguration(
   const accountName = settingString(settings.get(SETTING_ACCOUNT_NAME))
   if (bankBin === null || accountNumber === null || accountName === null) return null
 
+  let venueShortName = settingString(settings.get(SETTING_VENUE_SHORT_NAME))
+  if (venueShortName === null) {
+    // Quán chưa khai tên viết tắt thì dùng mã của chính quán đó, không mượn tên quán khác.
+    const [venues] = await connection.execute<(RowDataPacket & { code: string })[]>(
+      'SELECT code FROM venues WHERE organization_id = ? AND id = ?',
+      [actor.organizationId, actor.venueId],
+    )
+    venueShortName = venues[0]?.code ?? ''
+  }
+
   const rawDemo = settings.get(SETTING_IS_DEMO)
   const demoValue = typeof rawDemo === 'string' ? safeJsonParse(rawDemo) : rawDemo
   return {
     bankBin,
     accountNumber,
     accountName,
-    venueShortName: settingString(settings.get(SETTING_VENUE_SHORT_NAME)) ?? DEFAULT_VENUE_SHORT_NAME,
+    venueShortName,
     // Thiếu cờ thì coi như DEMO. Mặc định an toàn là một cái nhãn thừa, không
     // phải một màn hình nói "chuyển tiền thật" khi chưa ai xác nhận điều đó.
     isDemo: demoValue !== false,

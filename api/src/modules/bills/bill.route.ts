@@ -33,8 +33,10 @@ import {
   type CloseBillInput,
   type PaymentMethod,
 } from './bill.model.js'
-import { closeBill, getBill, getSessionBills, listOpenBills, previewBill } from './bill.repository.js'
-import { capturePayment, confirmPayment, getPayment } from './payment.repository.js'
+import {
+  closeBill, getBill, getSessionBills, listOpenBills, listOutstandingBills, previewBill,
+} from './bill.repository.js'
+import { capturePayment, confirmPayment, getPayment, recalculateBill } from './payment.repository.js'
 
 export const billRouter: Router = Router()
 
@@ -171,6 +173,37 @@ billRouter.get(
     const visitId = positiveInteger(request.params.visitId, 'INVALID_VISIT_ID', 'visitId phải là số nguyên dương.')
     response.setHeader('Cache-Control', 'private, no-store')
     response.json({ session: await getSessionBills(requireAuthenticatedActor(request), visitId) })
+  },
+)
+
+/** Khoản chưa thu của lượt khách đã đóng. Đặt trước `/:billId` cùng lý do với `/session`. */
+billRouter.get(
+  '/outstanding',
+  requireAuthentication,
+  requirePermission('payment.collect'),
+  async (request, response) => {
+    response.setHeader('Cache-Control', 'private, no-store')
+    response.json(await listOutstandingBills(requireAuthenticatedActor(request)))
+  },
+)
+
+/** Món bị huỷ sau khi xuất bill: thay bill chưa thu bằng bill mới đúng số tiền (404). */
+billRouter.post(
+  '/:billId/recalculate',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('payment.collect'),
+  requireBodyIdempotencyKey('idempotencyKey'),
+  idempotent('POST /bills/:id/recalculate'),
+  async (request, response) => {
+    const body = objectBody(request.body)
+    const actor = requireAuthenticatedActor(request)
+    const billId = positiveInteger(request.params.billId, 'INVALID_BILL_ID', 'billId phải là số nguyên dương.')
+    const result = await recalculateBill(
+      actor, { billId, idempotencyKey: body.idempotencyKey as string }, idempotencyTransaction(response),
+    )
+    afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
+    response.status(201).json(result)
   },
 )
 
