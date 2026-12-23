@@ -15,7 +15,7 @@ import { assertWorkbookFitsVenue, planFromWorkbook } from '../scripts/menu-workb
 const LEGACY_HEADERS = ['STT', 'Nhóm', 'Phân loại', 'Tên món', 'Mô tả / Thành phần', 'Giá ly-shot (nghìn đ)',
   'Giá chai (nghìn đ)', 'Đơn vị bán', 'Ghi chú']
 const HEADERS = [...LEGACY_HEADERS, 'Nơi làm món']
-type Cells = (string | number | null)[]
+type Cells = (string | number | null | ExcelJS.CellFormulaValue)[]
 
 let folder: string
 let fileNo = 0
@@ -50,6 +50,13 @@ describe('file mẫu thực đơn chung', () => {
     expect(plan.items.map((item) => [item.name, item.preparationStation])).toEqual([
       ['Gin Tonic', 'BAR'], ['Hạt điều', 'BAR'], ['Súp', 'KITCHEN'],
     ])
+  })
+
+  it('ô công thức lấy kết quả đã tính, không ghi "[object Object]" thành tên món', async () => {
+    const cells = drink('Bartender')
+    cells[3] = { formula: 'CONCATENATE("Gin"," Tonic")', result: 'Gin Tonic', date1904: false }
+    const { plan } = await planFromWorkbook(await write(HEADERS, [cells]))
+    expect(plan.items.map((item) => item.name)).toEqual(['Gin Tonic'])
   })
 
   it('báo đủ mọi dòng thiếu hoặc sai nơi làm món, đúng số dòng Excel', async () => {

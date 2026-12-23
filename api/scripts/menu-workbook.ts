@@ -20,6 +20,9 @@ function text(value: ExcelJS.CellValue): string | null {
   if (typeof value === 'object') {
     if ('text' in value && typeof value.text === 'string') return value.text.trim() || null
     if ('richText' in value) return value.richText.map((part) => part.text).join('').trim() || null
+    // Ô công thức: lấy kết quả Excel đã tính. Ô lỗi (#N/A…) coi như trống để báo thiếu theo dòng.
+    if ('result' in value) return text(value.result)
+    if (!(value instanceof Date)) return null
   }
   return String(value).trim() || null
 }
