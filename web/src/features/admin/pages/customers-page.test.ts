@@ -14,7 +14,7 @@ vi.hoisted(() => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined })
 })
 
-vi.mock("@/domain/guest-mix-venue", () => ({ supportsGuestMix: () => state.guestMix, guestMixEnabled: true }))
+vi.mock("@/domain/use-guest-mix-enabled", () => ({ useGuestMixEnabled: () => state.guestMix }))
 vi.mock("@/state/session", () => ({ useSession: () => null }))
 vi.mock("@/services", () => ({ api: { mode: "http" } }))
 vi.mock("@/components/reveal-phone", () => ({ RevealPhone: () => null }))

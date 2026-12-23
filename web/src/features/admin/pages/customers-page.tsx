@@ -15,8 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { runtimeConfig } from "@/config/runtime"
-import { supportsGuestMix } from "@/domain/guest-mix-venue"
+import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
 import type { CustomerGuestGroup, CustomerSummary } from "@/domain/models"
 import { useCustomers, useNow } from "@/hooks/use-data"
 import { maskedPhone } from "@/lib/text"
@@ -60,7 +59,7 @@ function CustomerList() {
   const urlQuery = params.get("q") ?? ""
   const rawSegment = params.get("f")
   const segment: CustomerSegment = isSegment(rawSegment) ? rawSegment : "all"
-  const hasGroups = supportsGuestMix(runtimeConfig.venueId)
+  const hasGroups = useGuestMixEnabled()
   const rawGroup = params.get("g")
   const group: CustomerGuestGroup | null = hasGroups && isGuestGroup(rawGroup) ? rawGroup : null
   const [draft, setDraft] = useState(urlQuery)

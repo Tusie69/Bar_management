@@ -30,6 +30,7 @@ import {
   type GuestCountValues,
 } from '../reception/guest-count.repository.js'
 import { layoutGroupOnDate } from '../tables/layout-day.js'
+import { readVenueFeatures } from '../venues/venue-features.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { businessDateAt } from './business-date.js'
@@ -1026,14 +1027,6 @@ async function loadZoneSettings(
   }
 }
 
-/** Quán chia khách theo tệp: cùng luật với `supportsGuestMix` ở web (`guest-mix-venue.ts`). */
-async function venueSplitsGuestMix(connection: PoolConnection, actor: AuthenticatedActor): Promise<boolean> {
-  const [rows] = await connection.execute<(RowDataPacket & { code: string })[]>(
-    'SELECT code FROM venues WHERE organization_id = ? AND id = ?', [actor.organizationId, actor.venueId],
-  )
-  return ['MID9', 'BLANK'].includes(rows[0]?.code ?? '')
-}
-
 export async function getDailyBookingTextInput(
   actor: AuthenticatedActor,
   businessDate: string,
@@ -1066,7 +1059,7 @@ export async function getDailyBookingTextInput(
     const guestMix = await getShiftGuestMix(actor, businessDate, connection)
     const zoneSettings = await loadZoneSettings(connection, actor)
     const highlightTables = await loadHighlightTables(connection, actor)
-    const splitGuestMix = await venueSplitsGuestMix(connection, actor)
+    const splitGuestMix = (await readVenueFeatures(actor, connection)).guestMix
     const bookings = normalizeBookings(rows, keys)
     // REC-BUG-008 (15/12/2026): chỉ ghi dấu vết cho SĐT thật sự in ra text — `formatDailyBookingText` chỉ in
     // booking BOOKED / CHECKED_IN; booking đã huỷ hay no-show có SĐT nhưng không ra text, không được ghi là đã xuất.

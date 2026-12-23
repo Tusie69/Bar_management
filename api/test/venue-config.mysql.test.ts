@@ -8,6 +8,7 @@ import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
 import type { BillView } from '../src/modules/bills/bill.model.js'
 import { closeBill, previewBill, readBillView } from '../src/modules/bills/bill.repository.js'
+import { getDailyBookingTextInput } from '../src/modules/bookings/booking-export.js'
 import { createAndAssignBooking, createWalkIn, getBookingById } from '../src/modules/bookings/booking.repository.js'
 import { listAuditEntries } from '../src/modules/operations/audit.repository.js'
 import { createWaiterOrder } from '../src/modules/orders/order.repository.js'
@@ -155,6 +156,16 @@ mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
       expect(edited.status, JSON.stringify(edited.body)).toBe(200)
       expect(await getBookingById(actor, booking.id)).toMatchObject({ guestName: 'Khach nhom doi ten', guestMix })
       expect((await put('/features', { guestMix: true })).body).toMatchObject({ features: { guestMix: true } })
+    })
+
+    it('text Zalo tách dòng khách Việt / nước ngoài theo đúng cờ này', async () => {
+      await nameVenue('MID9')
+      expect(await getDailyBookingTextInput(actor, businessDate)).toHaveProperty('splitGuestMix', true)
+      await put('/features', { guestMix: false })
+      expect(await getDailyBookingTextInput(actor, businessDate)).not.toHaveProperty('splitGuestMix')
+      await nameVenue('GAM21')
+      await put('/features', { guestMix: true })
+      expect(await getDailyBookingTextInput(actor, businessDate)).toHaveProperty('splitGuestMix', true)
     })
 
     it('từ chối người không có quyền và giá trị sai', async () => {
