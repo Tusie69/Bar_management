@@ -61,6 +61,8 @@ import { toast } from "sonner"
 import { FloorCanvas } from "../floor/floor-canvas"
 import { DateField } from "../floor/floor-toolbar"
 import { checkDirectTableCompatibility } from "../floor/quick-form"
+import { CustomerSuggestions } from "@/components/customer-suggestions"
+import { CapacityWarning } from "../floor/capacity-warning"
 import { useFloorModel } from "../floor/use-floor-model"
 
 const STEPS = ["Thời gian", "Vị trí", "Khách", "Xác nhận"] as const
@@ -446,6 +448,7 @@ function BookingBody() {
                   "Chưa chọn vị trí."
                 )}
               </p>
+              <CapacityWarning tableIds={tables} byId={model.byId} party={party} />
               {blockedSelected.length ? (
                 <p className="text-sm text-destructive">
                   {blockedSelected.map((id) => model.label(id)).join(", ")} không còn khả dụng, bỏ chọn để tiếp tục.
@@ -508,6 +511,15 @@ function BookingBody() {
                 maxLength={20}
                 {...form.register("phone")}
                 placeholder="09xx xxx xxx"
+              />
+              <CustomerSuggestions
+                name={v.contactName}
+                phone={v.phone}
+                onPick={(guest) => {
+                  const options = { shouldDirty: true, shouldValidate: true }
+                  if (guest.name !== undefined) form.setValue("contactName", guest.name, options)
+                  if (guest.phone !== undefined) form.setValue("phone", guest.phone, options)
+                }}
               />
             </Field>
             <Field id="bk-classification" label="Khách đã từng / chưa từng đặt bàn">
@@ -626,6 +638,7 @@ function BookingBody() {
               />
               {v.note ? <Summary k="Ghi chú" v={v.note} /> : null}
             </dl>
+            <CapacityWarning tableIds={later ? [] : tables} byId={model.byId} party={party} />
             <p className="text-xs text-muted-foreground">
               Bản mô phỏng: xác nhận chỉ lưu trên máy này. Khi nối API thật, máy chủ kiểm tra lại khả dụng trong một
               transaction.

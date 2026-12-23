@@ -16,6 +16,8 @@ import type {
   DuplicateCustomersResult,
   CustomerMergeResult,
   DuplicateDismissalResult,
+  CustomerForBooking,
+  CustomerSuggestion,
   CustomerSummary,
   CustomerProfile,
   LookupCustomersResult,
@@ -366,6 +368,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         { ...current, version: input.version },
         {
           ...(input.contactName === undefined ? {} : { guestName: input.contactName }),
+          ...(input.phone === undefined ? {} : { phoneNumber: input.phone }),
           ...(input.partySize === undefined ? {} : { partySize: input.partySize }),
           ...(input.guestMix === undefined ? {} : { guestMix: input.guestMix }),
           ...(input.expectedAt === undefined
@@ -752,6 +755,15 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         `/le-tan/khach-hang?q=${encodeURIComponent(query.trim())}${phone.trim() ? `&sdt=${encodeURIComponent(phone.trim())}` : ""}${date ? `&ngay=${encodeURIComponent(date)}` : ""}&page=${page}`,
         { reviver: revive },
       ),
+    suggestCustomers: async (query) =>
+      (
+        await client.get<{ items: CustomerSuggestion[] }>(
+          `/le-tan/khach-hang/goi-y?q=${encodeURIComponent(query.trim())}`,
+          { reviver: revive },
+        )
+      ).items,
+    getCustomerForBooking: async (id) =>
+      (await post<{ customer: CustomerForBooking }>(`/le-tan/khach-hang/${id}/dien-form`, {})).customer,
     getCustomerLookupHistory: (id) =>
       client.get<LookupHistoryResult>(`/le-tan/khach-hang/${id}/lich-su`, { reviver: revive }),
     updateCustomerProfile: async (id, input) =>

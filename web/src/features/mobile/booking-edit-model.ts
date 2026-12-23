@@ -13,7 +13,7 @@ import { isBookingSlot, validateBookingTime } from "@/domain/booking-rules"
 import type { BookingClassification, BookingSourceCode } from "@/domain/enums"
 import { editedGuests, type GuestMix } from "@/domain/guest-mix"
 import type { FloorTableState, ReservationView, TableAvailability, TableView } from "@/domain/models"
-import { NOTE_PHONE_ERROR } from "@/lib/text"
+import { isPlausibleVnPhone, NOTE_PHONE_ERROR } from "@/lib/text"
 import { atBusinessTime, fmtTime, venueParts, type BusinessDate } from "@/lib/time"
 import type { UpdateReservationInput } from "@/services/contracts"
 import { capacityWarningText, selectedTablesCapacity } from "../floor/reception-rules"
@@ -27,6 +27,7 @@ export const PARTY_SIZE_MAX = 500
 
 export type EditableFieldKey =
   | "name"
+  | "phone"
   | "honorific"
   | "classification"
   | "partySize"
@@ -39,6 +40,8 @@ export type EditableFieldKey =
 
 export interface BookingEditDraft {
   name: string
+  /** SĐT mới. Rỗng = giữ số đang lưu: form không bao giờ có sẵn số đầy đủ của khách. */
+  phone: string
   honorific: Honorific | null
   classification: BookingClassification
   /** null = booking chưa phân loại và chưa ai chạm vào: số khách giữ nguyên, không gửi tệp. */
@@ -58,6 +61,7 @@ export interface BookingEditDraft {
 export interface BookingEditDiff {
   changed: {
     name: boolean
+    phone: boolean
     honorific: boolean
     classification: boolean
     partySize: boolean
@@ -77,6 +81,7 @@ export interface BookingEditDiff {
 
 export interface BookingEditErrors {
   name: string | null
+  phone: string | null
   partySize: string | null
   time: string | null
   tables: string | null
@@ -102,6 +107,7 @@ export function initialBookingEditDraft(r: ReservationView): BookingEditDraft {
   const time = `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`
   return {
     name: initialContactName(r.hasGuestName, r.displayName),
+    phone: "",
     honorific: r.honorific ?? null,
     classification: r.classification,
     guestMix: r.guestMix ?? null,
@@ -126,6 +132,7 @@ export function diffBookingEditDraft(r: ReservationView, draft: BookingEditDraft
 
   const changed = {
     name: draft.name.trim() !== saved.name.trim(),
+    phone: draft.phone.trim() !== "",
     honorific: draft.honorific !== saved.honorific,
     classification: draft.classification !== saved.classification,
     partySize: guestsChanged,
@@ -142,6 +149,7 @@ export function diffBookingEditDraft(r: ReservationView, draft: BookingEditDraft
 
   const fieldsDirty =
     changed.name ||
+    changed.phone ||
     changed.honorific ||
     changed.classification ||
     changed.partySize ||
@@ -323,9 +331,11 @@ export function validateBookingEditDraft(
   let nameError: string | null = null
   if (trimmedName.length > GUEST_NAME_MAX_LENGTH) {
     nameError = `Tên khách không được vượt quá ${GUEST_NAME_MAX_LENGTH} ký tự.`
-  } else if (!trimmedName && !r.phoneLast3) {
+  } else if (!trimmedName && !r.phoneLast3 && !draft.phone.trim()) {
     nameError = "Cần ít nhất tên khách hoặc số điện thoại."
   }
+  const phoneError =
+    diff.changed.phone && !isPlausibleVnPhone(draft.phone) ? "SĐT phải có 10 số và bắt đầu bằng 0." : null
 
   const count = editedGuests(r, draft.guestMix).partySize
   const partySizeError =
@@ -374,6 +384,7 @@ export function validateBookingEditDraft(
 
   const errors: BookingEditErrors = {
     name: nameError,
+    phone: phoneError,
     partySize: partySizeError,
     time: timeError,
     tables: tablesError,
@@ -402,6 +413,7 @@ export function buildUpdateReservationInput(r: ReservationView, draft: BookingEd
     id: r.id,
     version: r.version,
     ...contactNameUpdate(r.hasGuestName, draft.name.trim()),
+    ...(draft.phone.trim() ? { phone: draft.phone.trim() } : {}),
     ...editedGuests(r, draft.guestMix),
     expectedAt: atBusinessTime(draft.businessDate, draft.time),
     sourceCode: draft.source,
@@ -438,6 +450,8 @@ export function applySavedBookingEdit(
     ...source,
     displayName,
     hasGuestName,
+    // Số mới có thể thuộc hồ sơ khác; bỏ mã khách cũ để nút "Xem số" không mở nhầm số cũ trước khi tải lại.
+    ...(draft.phone.trim() ? { phoneLast3: draft.phone.replace(/\D/g, "").slice(-3), customerId: null } : {}),
     ...editedGuests(source, draft.guestMix),
     expectedAt: atBusinessTime(draft.businessDate, draft.time),
     businessDate: draft.businessDate,

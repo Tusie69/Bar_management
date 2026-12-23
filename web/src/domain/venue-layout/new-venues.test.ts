@@ -242,11 +242,11 @@ describe("MID9", () => {
     expect(l.barSeats.map((s) => s.no).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
   })
 
-  test("sức chứa theo biên bản họp anh Bằng: B10 10 người, E/G tối đa 5, khu khác 4", () => {
+  test("sức chứa theo biên bản họp anh Bằng: B10 10 người, E/G tối đa 5; V, D 5 (Hưng chốt 22/12/2026)", () => {
     const cap = Object.fromEntries(l.tables.map((t) => [t.code, t.capacity]))
     expect(cap.B10).toBe(10)
     for (const code of ["E1", "E2", "G1", "G2", "G3"]) expect(cap[code], code).toBe(5)
-    for (const code of ["V1", "V7", "D1", "D6"]) expect(cap[code], code).toBe(4)
+    for (const t of l.tables.filter((t) => t.zone === "V" || t.zone === "D")) expect(t.capacity, t.code).toBe(5)
     expect(l.tables.find((t) => t.code === "B10")!.zone).toBe("BAR")
   })
 
@@ -272,17 +272,19 @@ describe("Blank", () => {
     expect(l.barGuestListBounds).toBeNull()
   })
 
-  test("sức chứa theo biên bản họp anh Bằng: Bàn Đứng 10, VIP 6, không bàn nào 1 người", () => {
+  test("sức chứa theo biên bản họp anh Bằng: Bàn Đứng 10, VIP 6; mọi bàn đôi, bàn nhóm 6 (Hưng chốt 22/12/2026)", () => {
     const cap = Object.fromEntries(l.tables.map((t) => [t.code, t.capacity]))
     expect(cap.DUNG1! + cap.DUNG2! + cap.DUNG3!).toBe(10)
     expect(cap.VIP).toBe(6)
-    expect(l.tables.every((t) => t.capacity >= 2 && t.capacity <= 10)).toBe(true)
+    for (const t of l.tables.filter((t) => !t.code.startsWith("DUNG"))) expect(t.capacity, t.code).toBe(6)
   })
 
   test("hai cột thẳng hàng, khu S cách đều, VIP giữa hai cột", () => {
     const at = (code: string) => l.tables.find((t) => t.code === code)!
     const left = ["S6", "S5", "S4", "S3", "S2", "S1", "DUNG1", "DUNG2", "DUNG3", "N1", "N3"]
     const right = ["B1", "B2", "A1", "N2", "N4"]
+    // Đầu việc 112: B2 ở trên, B1 ở dưới, đúng vị trí thật ở quán.
+    expect(at("B1").y).toBeGreaterThan(at("B2").y)
     expect(uniq(left.map((c) => at(c).x))).toHaveLength(1)
     expect(uniq(right.map((c) => at(c).x))).toHaveLength(1)
     expect(uniq(steps(["S6", "S5", "S4", "S3", "S2", "S1"].map((c) => at(c).y)))).toHaveLength(1)

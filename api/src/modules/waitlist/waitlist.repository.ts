@@ -506,11 +506,8 @@ export async function seatWaitlistEntry(
 
     const tableIds = [...new Set(input.tableIds)].sort((left, right) => left - right)
     if (!tableIds.length) throw new AppError(400, 'TABLE_REQUIRED', 'Cần chọn ít nhất một bàn.')
-    const tables = await lockAndValidateAssignableTables(connection, actor, tableIds)
-    const capacity = tables.reduce((total, table) => total + Number(table.capacity), 0)
-    if (capacity < Number(entry.party_size)) {
-      throw new AppError(409, 'INSUFFICIENT_TABLE_CAPACITY', `Bàn đã chọn chỉ có ${capacity} chỗ cho ${entry.party_size} khách.`)
-    }
+    // Sức chứa chỉ để tham khảo, không chặn (chốt 22/12/2026, xem table-capacity.ts): màn hình tự báo vượt chỗ.
+    await lockAndValidateAssignableTables(connection, actor, tableIds)
     const businessDate = dateOnly(entry.business_date)
     const conflicts = await lockOccupancyConflicts(connection, actor, 'USAGE', tableIds, businessDate)
     if (conflicts.length) throw new AppError(409, 'TABLE_ALREADY_OCCUPIED', 'Một hoặc nhiều bàn đã được giữ hoặc sử dụng.')

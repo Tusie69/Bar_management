@@ -71,10 +71,11 @@ import {
 } from "@/hooks/use-data"
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
 import { toast } from "sonner"
-import { NOTE_PHONE_ERROR, noteHasPhoneNumber } from "@/lib/text"
+import { isPlausibleVnPhone, NOTE_PHONE_ERROR, noteHasPhoneNumber } from "@/lib/text"
 import { atBusinessTime, businessDateOf, fmtBusinessDate, fmtTime, shiftHour, venueParts } from "@/lib/time"
 import { api } from "@/services"
 import { useUi } from "@/state/ui"
+import { CapacityWarning } from "../floor/capacity-warning"
 import { GuestCountDialog } from "../floor/floor-dialogs"
 import { CallCustomerControl } from "../bookings/call-customer"
 import { CallHistory } from "../bookings/call-history"
@@ -541,6 +542,7 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
   const now = useNow(30_000)
   const quickTimes = useVenueSettings().data?.quickTimes ?? []
   const { run, pending } = useAction()
+  const model = useFloorModel()
   const [time, setTime] = useState(() => {
     const p = venueParts(r.expectedAt)
     return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`
@@ -548,6 +550,8 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
   // null = chưa chạm vào số khách: gửi số đang lưu và không gửi tệp.
   const [editedMix, setEditedMix] = useState<GuestMix | null>(null)
   const [name, setName] = useState(() => initialContactName(r.hasGuestName, r.displayName))
+  // Đầu việc 107: số mới; rỗng = giữ số đang lưu.
+  const [phone, setPhone] = useState("")
   const [note, setNote] = useState(r.note ?? "")
   const [source, setSource] = useState<BookingSourceCode>(r.sourceCode)
   const [platform, setPlatform] = useState<SocialPlatform | "">(() => (r.socialPlatform as SocialPlatform) ?? "")
@@ -560,6 +564,7 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
   const [referrerError, setReferrerError] = useState<string | null>(null)
   const [honorific, setHonorific] = useState<Honorific | null>(() => r.honorific ?? null)
   const invalid = noteHasPhoneNumber(note)
+  const phoneInvalid = !!phone.trim() && !isPlausibleVnPhone(phone)
   const originalSchedule = time === fmtTime(r.expectedAt)
   const timeError = originalSchedule ? null : validateBookingTime(r.businessDate, time, now, undefined, quickTimes)
   const legacyTime = originalSchedule && !isBookingSlot(time) ? time : null
@@ -585,6 +590,26 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
             </div>
           </div>
           <div className="grid gap-1.5">
+            <Label htmlFor="ed-phone">Số điện thoại</Label>
+            <Input
+              id="ed-phone"
+              className="tnum h-11"
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              maxLength={20}
+              value={phone}
+              placeholder={r.phoneLast3 ? `Đang lưu •••${r.phoneLast3}, nhập số mới để đổi` : "09xx xxx xxx"}
+              aria-invalid={phoneInvalid}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+            {phoneInvalid ? (
+              <p role="alert" className="text-sm text-destructive">
+                SĐT phải có 10 số và bắt đầu bằng 0.
+              </p>
+            ) : null}
+          </div>
+          <div className="grid gap-1.5">
             <Label>Số khách</Label>
             <GuestMixField
               stored={r}
@@ -594,6 +619,7 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
               compact
               disabled={pending}
             />
+            <CapacityWarning tableIds={r.tableIds} byId={model.byId} party={editedGuests(r, editedMix).partySize} />
           </div>
           <BookingTimePicker
             date={r.businessDate}
@@ -676,7 +702,9 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
           Quay lại
         </Button>
         <Button
-          disabled={pending || invalid || !!timeError || (!name.trim() && !r.phoneLast3)}
+          disabled={
+            pending || invalid || phoneInvalid || !!timeError || (!name.trim() && !r.phoneLast3 && !phone.trim())
+          }
           onClick={async () => {
             const pErr = validateSocialPlatform(source, platform, socialPlatformSupported)
             if (pErr) {
@@ -694,6 +722,7 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
                 version: r.version,
                 // WF-01: omit the name unless it is really the guest's.
                 ...contactNameUpdate(r.hasGuestName, name),
+                ...(phone.trim() ? { phone: phone.trim() } : {}),
                 ...editedGuests(r, editedMix),
                 expectedAt: atBusinessTime(r.businessDate, time),
                 sourceCode: source,

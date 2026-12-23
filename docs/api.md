@@ -382,8 +382,7 @@ Both floor screens send `expectedTableIds` with the full set of tables shown for
 The server checks the locked allocations and returns 409 `GROUP_STATE_CHANGED` if that set has changed. Older clients
 can omit this field. `keepTableIds` are the tables that stay with the party and must all belong to
 the group; every other table of the group is released with reason `SPLIT`. It must release at least one table
-(`SPLIT_RELEASES_NO_TABLE`) and the kept tables must still seat the party (`INSUFFICIENT_TABLE_CAPACITY`), using the
-same capacity rule as merge and assignment. The group is dissolved and the kept tables are re-allocated, forming a new
+(`SPLIT_RELEASES_NO_TABLE`); as with merge and assignment, the capacity of the kept tables is not checked. The group is dissolved and the kept tables are re-allocated, forming a new
 group with a fresh symbol when two or more stay. Allocation history is append-only: released rows are kept. The route
 accepts `Idempotency-Key`, so a retry with the same key and payload replays the committed split, while the same key
 with a different payload is refused `IDEMPOTENCY_KEY_REUSED`. A split is not undoable, so its audit row carries
@@ -644,11 +643,13 @@ A table's capacity no longer blocks a booking and does not require confirmation.
 and visit-move requests proceed normally when the party is larger than the selected tables' suggested capacity. The
 legacy `capacityOverrideConfirmed` field is still accepted during rolling deployments but is no longer required.
 
+Since 24/12/2026 the same holds for waitlist seating (arrived guests and advance bookings) and for undo compensation:
+neither returns `INSUFFICIENT_TABLE_CAPACITY` any more. The web shows "Vượt sức chứa: X chỗ cho Y khách" next to the
+save button and keeps the button enabled.
+
 Every other rule is untouched. Party size must still be a positive whole number; a table still cannot be double-booked
 (`TABLE_ALREADY_OCCUPIED`), confirmation or no confirmation; a spare table is still not bookable directly; and the
-BA-021 split still requires the kept tables to seat the party (`INSUFFICIENT_TABLE_CAPACITY`), which is a different rule
-about shrinking under a seated party and is deliberately left as a hard block. Waitlist seating and undo compensation
-keep their own capacity checks for the same reason.
+BA-021 split does not check capacity either.
 
 ### Compatibility with the previous API
 
@@ -1351,8 +1352,8 @@ everything else answers `NOT_UNDOABLE`. An operation that is not undoable (check
 edits…) stops the walk: steps before it are out of reach. A new operation clears redo. If a party was changed by someone
 else between two steps, or its complete active table set no longer matches, the step answers `UNDO_CONFLICT_MODIFIED` and
 earlier steps stay out of reach. Restored tables are re-validated under lock. Other errors are
-`NOT_LATEST_DEVICE_OPERATION` (not the next step), `UNDO_SESSION_REQUIRED`, `REDO_REQUIRED`, `UNDO_REQUIRED` and
-`INSUFFICIENT_TABLE_CAPACITY`. Both mutations accept `Idempotency-Key` and advance the venue `change_seq`. There is no time
+`NOT_LATEST_DEVICE_OPERATION` (not the next step), `UNDO_SESSION_REQUIRED`, `REDO_REQUIRED` and `UNDO_REQUIRED`; capacity
+is never checked. Both mutations accept `Idempotency-Key` and advance the venue `change_seq`. There is no time
 window.
 
 WAITER holds `operation.undo` since migration 0070 (21/12/2026), with the same rule: only operations of its own session.
@@ -1648,6 +1649,8 @@ màn khác không đổi — vẫn `customer.view_masked`, vẫn chỉ 3 số cu
 | Method | Path | Contract |
 | --- | --- | --- |
 | GET | `/api/v1/le-tan/khach-hang?q=<tên hoặc số>&sdt=<số>&page=<trang>` | Trả `{page,pageSize,total,hasMore,items[]}`, `pageSize` cố định 20. Mỗi `item`: `{id,name,phoneNumber,visitCount,lastReservationAt,lastVisitAt}`. `sdt` (21/12/2026) là ô số điện thoại riêng: 3 số cuối hoặc đủ 10 số, kết hợp VÀ với `q`; sai dạng → 422. Cần ít nhất một trong `q`, `sdt`, `ngay`. Với `q`: 3 chữ số → `phone_last3`; 10 số bắt đầu bằng `0` → HMAC của số đầy đủ; còn lại → `LIKE` trên `name_search` (bỏ dấu, chữ thường, khớp giữa tên). `q` rỗng, `q` dạng số dở dang, tên dưới 2 ký tự, `q` quá 120 ký tự, `page` không phải số nguyên 1..500 → 422. |
+| GET | `/api/v1/le-tan/khach-hang/goi-y?q=<tên hoặc số>` | 24/12/2026: gợi ý khách cũ của quán đang đăng nhập trong form đặt bàn. Trả `{items[]}`, tối đa 6; mỗi `item`: `{id,name,phoneLast3,visitCount,lastVisitAt,isShareholder}`. Cùng luật `q` và lỗi 422 với tra cứu. Không có số đầy đủ, không ghi nhật ký. |
+| POST | `/api/v1/le-tan/khach-hang/:id/dien-form` | 24/12/2026: khách vừa chạm trong gợi ý. Cần CSRF và thêm quyền `customer.phone.reveal`. Trả `{customer:{id,name,phoneNumber}}`, `no-store`; ghi `CUSTOMER_PHONE_REVEAL` với `surface: BOOKING_FORM_FILL` trước khi trả. Khách của quán khác → 404 `CUSTOMER_NOT_FOUND`. |
 | GET | `/api/v1/le-tan/khach-hang/:id/lich-su` | Trả `{customer,history[]}`, hoặc 404 `CUSTOMER_NOT_FOUND`. `customer` cùng hình dạng với `item` ở trên. Mỗi dòng `history`: `{kind,id,businessDate,occurredAt,tables[]}` với `kind` là `RESERVATION` hoặc `VISIT` và `tables[]` gồm `{id,code}`. Tối đa 200 dòng mỗi loại, mới nhất trước. |
 
 ### Lượt ĐẶT và lượt ĐẾN là hai nguồn dữ liệu khác nhau

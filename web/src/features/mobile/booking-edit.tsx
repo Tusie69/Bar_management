@@ -54,6 +54,7 @@ import { qk, useReferrers, useReservations, useVenueSettings, useWaitlist } from
 import { addDays, fmtBusinessDate, fmtDayMonth, fmtTime, type BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
+import { CapacityWarning } from "../floor/capacity-warning"
 import { useMobileActions } from "./actions"
 import {
   BOOKING_NOTE_MAX_LENGTH,
@@ -137,6 +138,7 @@ function EditableRow({
   changed,
   error,
   display,
+  displayInteractive = false,
   onOpen,
   onDone,
   children,
@@ -147,6 +149,8 @@ function EditableRow({
   changed?: boolean
   error?: string | null
   display: ReactNode
+  /** `display` có nút riêng (Xem số): chỉ biểu tượng bút là nút mở ô sửa, không lồng nút trong nút. */
+  displayInteractive?: boolean
   onOpen: () => void
   onDone: () => void
   children: ReactNode
@@ -212,6 +216,39 @@ function EditableRow({
     )
   }
 
+  const errorLine = error ? (
+    <p role="alert" className="m-0 px-4 pb-2.5 text-xs font-medium text-st-noshow-ink">
+      {error}
+    </p>
+  ) : null
+  const changedDot = changed ? (
+    <span className="size-2 shrink-0 rounded-full bg-primary" title="Đã thay đổi" />
+  ) : null
+
+  if (displayInteractive) {
+    return (
+      <div className="flex flex-col">
+        <div className="flex min-h-12 items-center gap-3 py-1 pl-4">
+          <span className="w-[108px] shrink-0 text-[13px] font-medium text-[var(--text-muted)]">{label}</span>
+          <div className="min-w-0 flex-1 text-[14px] text-tx-1 [&_button]:min-h-11 [&_button]:min-w-11">{display}</div>
+          {changedDot}
+          <button
+            ref={triggerRef}
+            type="button"
+            disabled={disabled}
+            onClick={onOpen}
+            aria-expanded={false}
+            aria-label={`Sửa ${label.toLowerCase()}`}
+            className="gm-press grid size-11 shrink-0 place-items-center rounded-lg hover:bg-surface-2/55 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <Pencil className="size-3.5 text-subtle" aria-hidden />
+          </button>
+        </div>
+        {errorLine}
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col">
       <button
@@ -224,14 +261,10 @@ function EditableRow({
       >
         <span className="w-[108px] shrink-0 text-[13px] font-medium text-[var(--text-muted)]">{label}</span>
         <span className="min-w-0 flex-1 text-[14px] text-pretty break-words text-tx-1">{display}</span>
-        {changed ? <span className="size-2 shrink-0 rounded-full bg-primary" title="Đã thay đổi" /> : null}
+        {changedDot}
         <Pencil className="size-3.5 shrink-0 text-subtle" aria-hidden />
       </button>
-      {error ? (
-        <p role="alert" className="m-0 px-4 pb-2.5 text-xs font-medium text-st-noshow-ink">
-          {error}
-        </p>
-      ) : null}
+      {errorLine}
     </div>
   )
 }
@@ -664,6 +697,7 @@ function BookingEditBody({
   }
 
   const nameId = useId()
+  const phoneId = useId()
   const noteId = useId()
 
   const isBooked = source.status === "BOOKED"
@@ -811,24 +845,51 @@ function BookingEditBody({
               />
             </EditableRow>
 
-            <div className="flex min-h-12 items-center gap-3 px-4 py-3">
-              <span className="w-[108px] shrink-0 text-[13px] font-medium text-[var(--text-muted)]">Số điện thoại</span>
-              <div className="min-w-0 flex-1 [&_button]:min-h-11 [&_button]:min-w-11">
-                {source.phoneLast3 ? (
+            {/* Đầu việc 107: đổi SĐT sau khi đã chốt. Ô sửa luôn trống, số đang lưu vẫn chỉ xem qua "Xem số". */}
+            <EditableRow
+              label="Số điện thoại"
+              editing={isBooked && editingField === "phone"}
+              disabled={fieldsDisabled}
+              changed={diff.changed.phone}
+              error={validation.errors.phone}
+              displayInteractive
+              display={
+                diff.changed.phone ? (
+                  <span className="tnum">{draft.phone.trim()}</span>
+                ) : source.phoneLast3 ? (
                   <RevealPhone
-                    key={source.customerId ?? source.id}
+                    key={`${source.customerId ?? source.id}-${source.phoneLast3}`}
                     customerId={source.customerId}
                     last3={source.phoneLast3}
                     context={{ reservationId: source.id }}
                   />
                 ) : (
-                  <span className="text-[14px]">
-                    <EmptyPlaceholder />
-                  </span>
-                )}
+                  <EmptyPlaceholder />
+                )
+              }
+              onOpen={() => isBooked && !fieldsDisabled && setEditingField("phone")}
+              onDone={() => setEditingField(null)}
+            >
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={phoneId} className="text-xs text-[var(--text-muted)]">
+                  {source.phoneLast3 ? `Số mới (đang lưu •••${source.phoneLast3}). Để trống thì giữ số cũ.` : "Số mới"}
+                </label>
+                <Input
+                  id={phoneId}
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="off"
+                  maxLength={20}
+                  value={draft.phone}
+                  placeholder="09xx xxx xxx"
+                  disabled={fieldsDisabled}
+                  aria-invalid={Boolean(validation.errors.phone) || undefined}
+                  onFocus={scrollFocusedIntoView}
+                  onChange={(e) => updateDraft({ phone: e.target.value })}
+                  className="tnum h-11 rounded-xl bg-surface-1 text-base"
+                />
               </div>
-              <Lock className="size-3.5 shrink-0 text-subtle" aria-hidden />
-            </div>
+            </EditableRow>
 
             <EditableRow
               label="Loại khách"
@@ -902,16 +963,17 @@ function BookingEditBody({
                   edited={draft.guestMix}
                   onChange={(guestMix) => updateDraft({ guestMix })}
                 />
-                {validation.capacityWarning ? (
-                  <p
-                    role="status"
-                    className="m-0 rounded-xl border border-st-late/30 bg-st-late-tint px-3 py-2 text-xs font-medium text-st-late-ink"
-                  >
-                    {validation.capacityWarning}
-                  </p>
-                ) : null}
               </div>
             </EditableRow>
+            {validation.capacityWarning ? (
+              <div className="px-4 py-2.5">
+                <CapacityWarning
+                  tableIds={draft.tableIds}
+                  byId={m.model.byId}
+                  party={editedGuests(source, draft.guestMix).partySize}
+                />
+              </div>
+            ) : null}
 
             <EditableRow
               label="Ngày đặt"

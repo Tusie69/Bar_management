@@ -13,6 +13,7 @@ import { isPlausibleVnPhone } from "@/lib/text"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
 import { useUi } from "@/state/ui"
+import { CapacityWarning } from "./capacity-warning"
 import { useFloorModel } from "./use-floor-model"
 
 /**
@@ -95,6 +96,7 @@ function WalkInBody() {
     navigate("/floor")
     ui.startPick({
       intent: "walkin",
+      targetParty: party,
       title: `Walk-in ${party} khách`,
       hint: "Chạm bàn trống (có thể chọn nhiều bàn để ghép).",
       multi: true,
@@ -216,6 +218,7 @@ function WalkInBody() {
             {chosen.map((id) => model.label(id)).join(" + ")} · {capacity} chỗ
           </p>
         ) : null}
+        <CapacityWarning tableIds={chosen} byId={model.byId} party={party} />
         <GuardedButton
           permission="visit.walkin"
           size="lg"

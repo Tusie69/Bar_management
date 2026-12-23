@@ -155,6 +155,7 @@ function useRowActions(model: FloorModel, live: boolean) {
         run: () =>
           ui.startPick({
             intent: "assign",
+            targetParty: r.partySize,
             title: `Phân bàn cho ${r.displayName} · ${r.partySize} khách`,
             hint: `Booking ${fmtTime(r.expectedAt)}. Chạm một hoặc nhiều bàn trống.`,
             multi: true,

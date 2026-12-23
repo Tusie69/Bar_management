@@ -71,7 +71,8 @@ import { ShareholderStarButton } from "../floor/shareholder-star"
 import { useShareholderSpotlight } from "../floor/use-shareholder-spotlight"
 import { ReferrerBadges } from "@/components/referrer-picker"
 import { claimHasShareholder } from "@/domain/referrers"
-import { capacityWarningText, isFreedBySplit, isWaitingForTable, selectedTablesCapacity } from "../floor/reception-rules"
+import { CapacityWarning } from "../floor/capacity-warning"
+import { isFreedBySplit, isWaitingForTable, selectedTablesCapacity } from "../floor/reception-rules"
 import { useBookingDraft } from "../floor/use-booking-draft"
 import { useMobileActions } from "./actions"
 import { StandaloneReloadButton } from "./reload-button"
@@ -802,7 +803,6 @@ export function MapScreen({
         {pick
           ? (() => {
               const pickCap = selectedTablesCapacity(pickSel, m.model.byId)
-              const pickCapWarn = capacityWarningText(pickSel.length, pickCap, pick.targetParty)
               return (
                 <div className="z-[12] mx-auto flex w-full max-w-[var(--gm-max-w)] shrink-0 flex-col gap-2.5 rounded-t-[20px] border-t border-border bg-surface-1 px-4 pt-3.5 pb-[calc(14px+var(--bottom-safe))] shadow-[var(--shadow-float)] md:border-x">
                   {pick.question && pickSel.length ? (
@@ -819,16 +819,7 @@ export function MapScreen({
                       "Chưa chọn bàn"
                     )}
                   </span>
-                  {pickCapWarn ? (
-                    <p
-                      role="status"
-                      data-testid="capacity-warning"
-                      className="tnum m-0 flex items-start gap-2 rounded-xl border border-st-late/30 bg-st-late-tint px-3 py-2 text-[13px] font-medium text-st-late-ink"
-                    >
-                      <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                      <span>{pickCapWarn}</span>
-                    </p>
-                  ) : null}
+                  <CapacityWarning tableIds={pickSel} byId={m.model.byId} party={pick.targetParty} />
                   <Button
                     type="button"
                     size="lg"

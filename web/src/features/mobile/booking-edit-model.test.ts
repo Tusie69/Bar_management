@@ -178,6 +178,7 @@ describe("booking-edit-model dirty state and field diff", () => {
     const edited = {
       ...initial,
       name: "Lan",
+      phone: "0912345678",
       honorific: null,
       classification: "NEW" as const,
       guestMix: emptyGuestMix(6),
@@ -356,6 +357,38 @@ describe("booking-edit-model validation", () => {
     const tooLong = { ...base, name: "a".repeat(GUEST_NAME_MAX_LENGTH + 1) }
     const resLong = validateBookingEditDraft(r, tooLong, diffBookingEditDraft(r, tooLong), ctx)
     expect(resLong.errors.name).toContain(String(GUEST_NAME_MAX_LENGTH))
+  })
+
+  it("đầu việc 107: đổi SĐT của booking đã chốt, để trống thì giữ số cũ", () => {
+    const r = makeReservation()
+    const base = initialBookingEditDraft(r)
+    const ctx = makeValidationCtx()
+    // Form không có sẵn số đang lưu, và không gửi gì khi chưa đổi.
+    expect(base.phone).toBe("")
+    expect(diffBookingEditDraft(r, base).changed.phone).toBe(false)
+
+    const edited = { ...base, phone: "0912 345 678" }
+    const diff = diffBookingEditDraft(r, edited)
+    expect(diff).toMatchObject({ fieldsDirty: true, changed: { phone: true } })
+    expect(validateBookingEditDraft(r, edited, diff, ctx).canSave).toBe(true)
+    expect(buildUpdateReservationInput(r, edited)).toMatchObject({ phone: "0912 345 678" })
+    expect(buildUpdateReservationInput(r, base)).not.toHaveProperty("phone")
+    expect(applySavedBookingEdit(r, edited)).toMatchObject({ phoneLast3: "678", customerId: null })
+
+    for (const phone of ["0912", "+84912345678", "09123456789"]) {
+      const wrong = { ...base, phone }
+      const result = validateBookingEditDraft(r, wrong, diffBookingEditDraft(r, wrong), ctx)
+      expect(result.errors.phone, phone).toBe("SĐT phải có 10 số và bắt đầu bằng 0.")
+      expect(result.canSave).toBe(false)
+    }
+  })
+
+  it("booking chưa có SĐT: xoá tên được khi đã nhập số mới", () => {
+    const r = makeReservation({ phoneLast3: null })
+    const draft = { ...initialBookingEditDraft(r), name: "", phone: "0912345678" }
+    const result = validateBookingEditDraft(r, draft, diffBookingEditDraft(r, draft), makeValidationCtx())
+    expect(result.errors.name).toBeNull()
+    expect(result.canSave).toBe(true)
   })
 
   it("validates tables (cannot clear existing tables, may mix zones since 19/12/2026, allows own table)", () => {

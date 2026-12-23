@@ -38,6 +38,8 @@ import type {
   CallOutcome,
   CallTarget,
   ChangeEvent,
+  CustomerForBooking,
+  CustomerSuggestion,
   CustomerSummary,
   LookupCustomersResult,
   FloorState,
@@ -1842,6 +1844,28 @@ export class MockGamApi implements GamApi, DemoControls {
     return { page, pageSize, total: matched.length, hasMore: offset + items.length < matched.length, items }
   }
 
+  /** Đầu việc 108: cùng luật từ khoá với `lookupCustomers`, chỉ trả 3 số cuối. */
+  async suggestCustomers(query: string): Promise<CustomerSuggestion[]> {
+    const { items } = await this.lookupCustomers(query)
+    return items.slice(0, 6).map((c) => ({
+      id: c.id,
+      name: this.db.customers.get(c.id)?.displayName ?? null,
+      phoneLast3: this.db.customers.get(c.id)?.phoneLast3 ?? null,
+      visitCount: c.visitCount,
+      lastVisitAt: c.lastVisitAt,
+      isShareholder: c.isShareholder,
+    }))
+  }
+
+  async getCustomerForBooking(id: number): Promise<CustomerForBooking> {
+    await this.latency("q")
+    this.require("customer.directory.lookup")
+    this.require("customer.phone.reveal")
+    const c = this.db.customers.get(id)
+    if (!c || c.status !== "ACTIVE") throw new ApiError(404, "CUSTOMER_NOT_FOUND", "Không tìm thấy khách.")
+    return { id: c.id, name: c.displayName, phoneNumber: c.phoneE164 }
+  }
+
   /** 12/12/2026: cùng luật với `updateCustomerProfile` của backend. */
   async updateCustomerProfile(id: number, input: CustomerProfileUpdateInput): Promise<LookupCustomer> {
     return this.runSerializedMutation("m", () => {
@@ -2334,7 +2358,7 @@ export class MockGamApi implements GamApi, DemoControls {
       )
         this.fail("Số khách phải từ 1 đến 500.")
       this.assertGuestMix(input.guestMix, input.partySize ?? r.partySize)
-      if (input.contactName !== undefined && !input.contactName.trim() && !r.customerId)
+      if (input.contactName !== undefined && !input.contactName.trim() && !r.customerId && !input.phone)
         this.fail("Cần ít nhất tên hoặc số điện thoại.")
       return this.commit({ action: "RESERVATION_UPDATED", entityType: "reservation", undoable: true }, (tx) => {
         const row = tx.edit("reservations", r.id)
@@ -2342,6 +2366,11 @@ export class MockGamApi implements GamApi, DemoControls {
         if (input.contactName !== undefined) {
           row.contactName = input.contactName.trim() || null
           row.contactNameSearch = row.contactName ? foldVietnamese(row.contactName) : null
+        }
+        if (input.phone) {
+          const customerId = this.upsertCustomer(tx, row.contactName ?? undefined, input.phone)
+          if (customerId !== row.customerId) notes.push("đổi SĐT")
+          row.customerId = customerId
         }
         if (input.partySize !== undefined && input.partySize !== row.partySize) {
           notes.push(`${row.partySize} → ${input.partySize} khách`)

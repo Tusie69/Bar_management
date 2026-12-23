@@ -32,6 +32,8 @@ import type {
   Catalog,
   ChangeEvent,
   CustomerProfile,
+  CustomerForBooking,
+  CustomerSuggestion,
   CustomerSummary,
   CustomerProfileUpdateInput,
   ShareholderCreateInput,
@@ -159,6 +161,8 @@ export interface UpdateReservationInput {
   id: number
   version: number
   contactName?: string
+  /** SĐT mới của booking. Vắng = giữ số đang lưu. */
+  phone?: string
   partySize?: number
   /**
    * Khách theo tệp. Vắng = giữ tệp đang có nếu số khách không đổi, ngược lại về chưa phân loại;
@@ -820,6 +824,10 @@ export interface GamApi {
     date?: BusinessDate | null,
     phone?: string,
   ): Promise<LookupCustomersResult>
+  /** Đầu việc 108: gợi ý khách cũ của quán theo tên (từ 2 ký tự), 3 số cuối hoặc đủ 10 số. Không có số đầy đủ. */
+  suggestCustomers(query: string): Promise<CustomerSuggestion[]>
+  /** Tên và số đầy đủ của khách vừa chạm. Cần thêm quyền `customer.phone.reveal`; mỗi lần gọi là một dòng nhật ký. */
+  getCustomerForBooking(id: number): Promise<CustomerForBooking>
   /** NA-52: toàn bộ lịch sử đặt bàn và đến quán của một khách, mọi ngày. */
   getCustomerLookupHistory(id: number): Promise<LookupHistoryResult>
   /**
@@ -1067,6 +1075,8 @@ export const REST_ENDPOINTS = {
   revealPhone: "POST /bookings/:id/phone:reveal",
   revealCustomerPhone: "POST /customers/:id/phone:reveal",
   letanCustomerLookup: "GET /le-tan/khach-hang?q=<tên hoặc số>&sdt=<3 số cuối hoặc 10 số>&ngay=<YYYY-MM-DD>&page=1",
+  letanCustomerSuggest: "GET /le-tan/khach-hang/goi-y?q=<tên hoặc số>",
+  letanCustomerFill: "POST /le-tan/khach-hang/:id/dien-form",
   letanCustomerHistory: "GET /le-tan/khach-hang/:id/lich-su",
   referrers: "GET, POST /referrers; PATCH /referrers/:id",
   letanShareholders: "GET /le-tan/co-dong",

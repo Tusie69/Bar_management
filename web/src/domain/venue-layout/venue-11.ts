@@ -17,7 +17,7 @@
  *
  * Sức chứa theo biên bản họp với anh Bằng (14/12/2026): ghế bar 1–9 mỗi ghế 1 người; vị trí số 10
  * là bàn lớn B10, tối đa 10 người; khu E, G mặc định 3 nhưng xếp thêm ghế được tới 5 nên sức
- * chứa (ngưỡng cảnh báo) là 5; các khu khác 3–5, để 4.
+ * chứa (ngưỡng cảnh báo) là 5; khu V, D cũng 5 (Hưng chốt 22/12/2026, trước để 4).
  *
  * Sửa toạ độ ở đây rồi chạy `pnpm --dir web venues:export` và provisioning lại trên máy chủ.
  */
@@ -108,9 +108,9 @@ const venue11Base = gridVenue({
     { code: "G", name: "Khu G" },
   ],
   tables: [
-    ...["V4", "V5", "V6", "V7"].map((code, i) => cell(code, "V", V_X0 + i * (V_W + V_GAP), V_ROW_Y, V_W)),
-    ...["V3", "V2", "V1"].map((code, i) => cell(code, "V", LEFT_X, V3_Y + i * STEP_Y, LEFT_W)),
-    ...["D6", "D5", "D4", "D3", "D2", "D1"].map((code, i) => cell(code, "D", LEFT_X, D6_Y + i * STEP_Y, LEFT_W)),
+    ...["V4", "V5", "V6", "V7"].map((code, i) => cell(code, "V", V_X0 + i * (V_W + V_GAP), V_ROW_Y, V_W, { capacity: 5 })),
+    ...["V3", "V2", "V1"].map((code, i) => cell(code, "V", LEFT_X, V3_Y + i * STEP_Y, LEFT_W, { capacity: 5 })),
+    ...["D6", "D5", "D4", "D3", "D2", "D1"].map((code, i) => cell(code, "D", LEFT_X, D6_Y + i * STEP_Y, LEFT_W, { capacity: 5 })),
     // Bàn lớn ở đầu quầy, chỗ ghế bar 10 cũ (mã BAR10 trong DB đã cho nghỉ).
     cell("B10", "BAR", SEAT_L + SEAT_W / 2, B10_TOP + B10_H / 2, SEAT_W, { h: B10_H, capacity: 10 }),
     ...["E1", "E2"].map((code, i) => cell(code, "E", RIGHT_L + E_W / 2 + i * (E_W + E_GAP), E_Y, E_W, { capacity: 5 })),

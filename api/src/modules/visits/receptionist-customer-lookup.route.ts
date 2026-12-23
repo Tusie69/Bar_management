@@ -25,8 +25,8 @@ import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
 import { MAX_REFERRER_NAME_LENGTH } from '../referrers/referrer-model.js'
 import {
-  addShareholder, getCustomerLookupHistory, listShareholders, lookupCustomers, removeShareholder,
-  updateCustomerProfile, type CustomerProfileUpdate, type ShareholderCreate,
+  addShareholder, getCustomerForBookingForm, getCustomerLookupHistory, listShareholders, lookupCustomers,
+  removeShareholder, suggestCustomers, updateCustomerProfile, type CustomerProfileUpdate, type ShareholderCreate,
 } from './receptionist-customer-lookup.repository.js'
 
 /** Cổng được phép tra cứu: Lễ tân, và Quản trị (SuperAdmin + Admin). */
@@ -90,6 +90,31 @@ receptionistCustomerLookupRouter.get('/khach-hang', ...guards, async (request, r
     requireAuthenticatedActor(request), query ?? '', parsePage(request.query.page), date, phone,
   ))
 })
+
+/**
+ * Đầu việc 108: gợi ý khách cũ của quán trong form đặt bàn.
+ *
+ * `GET  /khach-hang/goi-y?q=`     -> vài khách khớp, chỉ có 3 số cuối
+ * `POST /khach-hang/:id/dien-form` -> tên và số đầy đủ của khách vừa chạm; cần thêm `customer.phone.reveal`, có nhật ký
+ */
+receptionistCustomerLookupRouter.get('/khach-hang/goi-y', ...guards, async (request, response) => {
+  const query = request.query.q
+  if (typeof query !== 'string') throw new AppError(422, 'VALIDATION_FAILED', 'Từ khoá tra cứu không hợp lệ.')
+  response.json({ items: await suggestCustomers(requireAuthenticatedActor(request), query) })
+})
+
+receptionistCustomerLookupRouter.post(
+  '/khach-hang/:id/dien-form',
+  requireAuthentication,
+  requireCsrfProtection,
+  requireLookupPortal,
+  requirePermission('customer.directory.lookup'),
+  requirePermission('customer.phone.reveal'),
+  async (request, response) => {
+    const customer = await getCustomerForBookingForm(requireAuthenticatedActor(request), customerId(request.params.id))
+    response.set('Cache-Control', 'no-store, private, max-age=0').json({ customer })
+  },
+)
 
 receptionistCustomerLookupRouter.get('/khach-hang/:id/lich-su', ...guards, async (request, response) => {
   response.json(await getCustomerLookupHistory(requireAuthenticatedActor(request), customerId(request.params.id)))
