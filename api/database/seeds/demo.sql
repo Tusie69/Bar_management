@@ -52,7 +52,8 @@ INSERT INTO _gam_seed_guard VALUES (
     AND (SELECT COUNT(*) FROM organizations) = 0
     AND (SELECT COUNT(*) FROM venues) = 0
     AND (SELECT COUNT(*) FROM venue_settings) = 0
-    AND (SELECT COUNT(*) FROM users) = 0
+    -- Tài khoản giữ chỗ do migration 0067 tạo là người dùng duy nhất được phép có sẵn.
+    AND (SELECT COUNT(*) FROM users WHERE username <> '#tai-khoan-da-xoa') = 0
     AND (SELECT COUNT(*) FROM memberships) = 0
     AND (SELECT COUNT(*) FROM membership_roles) = 0
     AND (SELECT COUNT(*) FROM auth_sessions) = 0
@@ -75,6 +76,9 @@ INSERT INTO _gam_seed_guard VALUES (
     AND (SELECT COUNT(*) FROM idempotency_keys) = 0, 1, 0)
 );
 
+-- Trên DB mới, tài khoản giữ chỗ của migration 0067 chiếm ID 1, trùng dải ID 1–9 của demo.
+-- Dời nó ra ngoài dải; code chỉ tìm nó theo username và lúc này chưa có dòng nào tham chiếu.
+UPDATE users SET id = 1000 WHERE username = '#tai-khoan-da-xoa' AND id < 1000;
 INSERT INTO organizations (id, code, name) VALUES
   (1, 'GAM21', '21GAM (giả)'), (2, 'DEMO2', 'Tổ chức khác (giả)');
 INSERT INTO venues (id, organization_id, code, name) VALUES
@@ -397,9 +401,10 @@ INSERT INTO _gam_seed_guard VALUES (IF(
   AND (SELECT COUNT(*) FROM membership_roles) = 9
   AND (SELECT COUNT(*) FROM membership_roles mr JOIN roles r ON r.id = mr.role_id
         WHERE r.code IN ('WAITER','BAR','KITCHEN')) = 3
-  -- Không tài khoản demo nào đăng nhập được: cả 9 dòng đều DISABLED và mang
+  -- Không tài khoản demo nào đăng nhập được: cả 9 dòng (và tài khoản giữ chỗ) đều DISABLED và mang
   -- password marker, nên seed không thể trở thành một đường vào hệ thống.
-  AND NOT EXISTS (SELECT 1 FROM users WHERE status <> 'DISABLED' OR password_hash <> '!DEMO_NO_LOGIN')
+  AND NOT EXISTS (SELECT 1 FROM users WHERE status <> 'DISABLED'
+    OR password_hash <> IF(username = '#tai-khoan-da-xoa', '!deleted', '!DEMO_NO_LOGIN'))
   AND (SELECT COUNT(DISTINCT status) FROM reservations) = 4
   AND (SELECT COUNT(DISTINCT status) FROM waitlist_entries) = 7
   AND (SELECT COUNT(DISTINCT outcome) FROM waitlist_contact_attempts) = 8
