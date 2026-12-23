@@ -31,3 +31,11 @@ import { VisitOrders } from "@/features/waiter-menu/waiter-orders-page"
 ## Quyền để Agent 4 đối chiếu
 
 Dùng quyền do máy chủ trả theo cổng đăng nhập, tổ chức và quán. Không thêm migration. WAITER, BAR, CASHIER, OWNER và ADMIN WRITE có order.cancel.request. Tài khoản chỉ có preparation.bar.transition hoặc preparation.kitchen.transition được hủy từng dòng tại đúng trạm, gồm KITCHEN. BAR cũng có quyền xử lý đơn ở cổng Phục vụ. Từ chối ADMIN READ_ONLY, Lễ tân và đơn quán khác. Quyền ghi hao riêng của luồng cũ giữ nguyên. Q19 yêu cầu xác nhận ghi hao cho phiếu đã xong, không cấp quyền duyệt yêu cầu của người khác.
+
+## Rà soát trước tích hợp
+
+- Đã tách trạng thái giỏ theo người, quán và lượt. Kiểm tra trên Chrome 360 × 800 bằng dữ liệu mô phỏng cho ba quán, gồm thêm món, tải lại, đổi sang lượt khác rồi trở lại, đóng và mở lại hộp hủy. Lý do cũ không được giữ sau khi đóng.
+- Typecheck đạt. ESLint API và Oxlint với --deny-warnings trên các file Agent 2 đều đạt. Toàn bộ 2.343 test web qua với pnpm --dir web test --maxWorkers=2 --testTimeout=30000 --hookTimeout=30000. Không sửa cấu hình timeout của repo.
+- Bộ API với MySQL ban đầu có 1.866 ca đạt, một ca absorbGroups quá 20 giây và 14 ca cần bật riêng. Chạy lại nguyên file table-layout-group.mysql có 49/49 đạt. Sau khi bổ sung hai ca Q19, waiter-order-adjustment.mysql đạt 50/50. Số lượng các lần chạy có phần trùng nhau.
+- Chạy riêng fuzz-merge-split.mysql với RUN_FUZZ=1 trên gam21_platform_module4_test. Hạt giống 4, bước 26 chậm 6.584 ms, vượt 4.000 ms. Chạy lại FUZZ_SEED=4 FUZZ_SEEDS=1 đủ 60 bước đạt. Chưa xác nhận ngưỡng thời gian dưới tải đồng thời.
+- Cần nhóm sơ đồ đối chiếu api/test/manual-no-show.mysql.test.ts khi chạy riêng với RUN_MANUAL_NO_SHOW_INTEGRATION=1, RUN_MYSQL_INTEGRATION=0, DB_NAME=gam21_platform_test trên container thử. Có 11/13 ca đạt. Dòng 338 kỳ vọng tên hồ sơ thay vì tên liên hệ đặt bàn mà API đang trả. Dòng 371 so sánh tuyệt đối nhưng thiếu origin và seatedTurnCount. File test và mã chiếu sơ đồ giữ nguyên so với a1852a3.

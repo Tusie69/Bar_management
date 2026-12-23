@@ -217,3 +217,9 @@ export function defaultCategoryId(categories: readonly WaiterMenuCategory[]): nu
   const byName = categories.find((category) => normalizeMenuSearch(category.name).startsWith("signature"))
   return byName?.id ?? null
 }
+
+/** Chưa chọn thì mở Signature. null là chủ động xem tất cả món. */
+export function resolveMenuCategory(categories: readonly WaiterMenuCategory[], selected: number | null | undefined) {
+  if (selected === undefined) return defaultCategoryId(categories)
+  return categories.some((category) => category.id === selected) ? selected : null
+}

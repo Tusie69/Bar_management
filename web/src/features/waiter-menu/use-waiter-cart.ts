@@ -6,7 +6,7 @@
  * lần giỏ đổi. Toàn bộ luật của giỏ nằm trong `cart-model.ts`, nơi test chạy
  * được mà không cần React.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   readWaiterCartDraft,
   removeWaiterCartDraft,
@@ -50,11 +50,13 @@ export interface WaiterCartController {
   dropVariants: (variantIds: readonly number[]) => void
   /** Chỉ gọi SAU khi máy chủ trả về đơn đã tạo. */
   clear: () => void
-  /** Soi giỏ với danh mục vừa tải; trả về những dòng đã bị bỏ để màn hình nói ra. */
-  reconcile: (items: readonly WaiterMenuItem[]) => CartLine[]
+  dropped: CartLine[]
+  dismissDropped: () => void
 }
 
+/** VisitMenu tạo lại giỏ khi đổi quán, nhân viên hoặc lượt. */
 export function useWaiterCart(input: {
+  items: readonly WaiterMenuItem[] | undefined
   visitId: number
   userId: number | null
   venueId: number | null
@@ -67,15 +69,19 @@ export function useWaiterCart(input: {
     return parseCart(readWaiterCartDraft(storageKey), visitId, fresh.submitKey) ?? fresh
   })
 
-  // Đổi người đăng nhập, đổi địa điểm hay đổi Phiên là một giỏ khác. Không nạp
-  // lại ở đây thì giỏ của Phiên trước đi theo sang Phiên sau.
-  const loadedKey = useRef(storageKey)
-  useEffect(() => {
-    if (loadedKey.current === storageKey) return
-    loadedKey.current = storageKey
-    const fresh = emptyCart(visitId, newIdempotencyKey())
-    setCart(storageKey ? (parseCart(readWaiterCartDraft(storageKey), visitId, fresh.submitKey) ?? fresh) : fresh)
-  }, [storageKey, visitId])
+  const [checkedItems, setCheckedItems] = useState<readonly WaiterMenuItem[]>()
+  const [dropped, setDropped] = useState<CartLine[]>([])
+  const dismissDropped = useCallback(() => setDropped([]), [])
+
+  // Đối chiếu trước khi hiển thị và lưu nháp. Giữ khóa gửi nếu giỏ không đổi.
+  if (input.items && input.items !== checkedItems) {
+    setCheckedItems(input.items)
+    const result = reconcileCart(cart, input.items, newIdempotencyKey())
+    if (result.dropped.length) {
+      setCart(result.cart)
+      setDropped(result.dropped)
+    }
+  }
 
   useEffect(() => {
     if (!storageKey) return
@@ -107,21 +113,6 @@ export function useWaiterCart(input: {
     setCart(emptyCart(visitId, newIdempotencyKey()))
   }, [visitId])
 
-  // `reconcile` phải TRẢ VỀ ngay những dòng đã bỏ để màn hình nói ra, nên nó
-  // đọc giỏ qua ref: updater của `setCart` chạy sau, và một biến gán trong
-  // updater sẽ luôn rỗng ở chỗ gọi.
-  const cartRef = useRef(cart)
-  useEffect(() => {
-    cartRef.current = cart
-  }, [cart])
-  const reconcile = useCallback((items: readonly WaiterMenuItem[]) => {
-    const result = reconcileCart(cartRef.current, items, newIdempotencyKey())
-    if (result.dropped.length === 0) return []
-    cartRef.current = result.cart
-    setCart(result.cart)
-    return result.dropped
-  }, [])
-
   return useMemo(
     () => ({
       cart,
@@ -136,8 +127,9 @@ export function useWaiterCart(input: {
       applyPrices,
       dropVariants,
       clear,
-      reconcile,
+      dropped,
+      dismissDropped,
     }),
-    [cart, add, setQuantity, setNote, remove, applyPrices, dropVariants, clear, reconcile],
+    [cart, add, setQuantity, setNote, remove, applyPrices, dropVariants, clear, dropped, dismissDropped],
   )
 }

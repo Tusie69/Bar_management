@@ -4,6 +4,7 @@ import {
   activeFilterCount,
   categoryMatches,
   defaultCategoryId,
+  resolveMenuCategory,
   filterMenuItems,
   menuItemFromPrice,
   normalizeMenuSearch,
@@ -166,7 +167,22 @@ describe("lọc giá, sắp xếp và danh mục mặc định", () => {
 
   it("danh mục mặc định tìm theo mã, không theo tên hiển thị", () => {
     expect(defaultCategoryId(cats)).toBe(5)
-    expect(defaultCategoryId([{ id: 9, code: "X", name: "Signature Cocktails", parentId: null, displayOrder: 1 }])).toBe(9)
+    expect(
+      defaultCategoryId([{ id: 9, code: "X", name: "Signature Cocktails", parentId: null, displayOrder: 1 }]),
+    ).toBe(9)
     expect(defaultCategoryId([{ id: 9, code: "X", name: "Bia", parentId: null, displayOrder: 1 }])).toBeNull()
+  })
+})
+
+describe("Danh mục khi tải lại menu", () => {
+  const all = [...categories, { ...categories[0]!, id: 3, code: "SIGNATURE" }]
+  it("chỉ mặc định Signature khi chưa chọn, giữ lựa chọn Tất cả", () => {
+    expect(resolveMenuCategory(all, undefined)).toBe(3)
+    expect(resolveMenuCategory(all, null)).toBeNull()
+    expect(resolveMenuCategory(all, 2)).toBe(2)
+  })
+  it("trở về Tất cả nếu danh mục đang chọn bị ẩn", () => {
+    expect(resolveMenuCategory(categories, 3)).toBeNull()
+    expect(resolveMenuCategory([], undefined)).toBeNull()
   })
 })

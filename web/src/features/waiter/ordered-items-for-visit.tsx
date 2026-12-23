@@ -11,14 +11,14 @@
  * 2. Một lần bấm = một đơn. `submittingRef` chặn cú bấm thứ hai trước khi
  *    React kịp render lại; mã chống trùng lo phần còn lại ở máy chủ.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, Loader2, Plus, ReceiptText } from "lucide-react"
 import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatVnd } from "@/features/waiter-menu/menu-price"
-import { fetchVisitItems, type WaiterVisitItem } from "@/features/waiter-menu/waiter-order-api"
-import { submitWaiterOrder } from "@/features/waiter-menu/waiter-order-api"
+import { useVisitItems, waiterVisitItemsKey } from "./use-visit-items"
+import { submitWaiterOrder, type WaiterVisitItem } from "@/features/waiter-menu/waiter-order-api"
 import { isApiError, newIdempotencyKey } from "@/services"
 import { useSession } from "@/state/session"
 import { cn } from "@/lib/utils"
@@ -34,27 +34,6 @@ import {
   reorderTotalVnd,
   type ReorderDraft,
 } from "./reorder-model"
-
-export const waiterVisitItemsKey = (venueId: number | null, visitId: number) =>
-  ["waiter-visit-items", venueId, visitId] as const
-
-/**
- * Món đã gọi của một Phiên.
- *
- * Bảng thao tác gọi hook này hai lần — một lần để vẽ danh sách, một lần để
- * biết có nên hiện nút "In bill tạm tính" hay không. TanStack Query gộp hai
- * lời gọi cùng khoá thành MỘT request, nên đây không phải là tải hai lần; đổi
- * lại, "bàn đã có đơn chưa" chỉ có một nguồn trả lời.
- */
-export function useVisitItems(visitId: number | null) {
-  const venueId = useSession((state) => state.principal?.venueId ?? null)
-  return useQuery({
-    queryKey: waiterVisitItemsKey(venueId, visitId ?? 0),
-    queryFn: () => fetchVisitItems(visitId as number),
-    enabled: visitId !== null,
-    staleTime: 10_000,
-  })
-}
 
 function ItemRow({
   item,
@@ -133,7 +112,11 @@ export interface WaiterOrderedItemsProps {
   onOpenOrders: () => void
 }
 
-export function WaiterOrderedItems({ visitId, canOrder, onOpenOrders }: WaiterOrderedItemsProps) {
+export function WaiterOrderedItems(props: WaiterOrderedItemsProps) {
+  return <OrderedItemsForVisit key={props.visitId} {...props} />
+}
+
+function OrderedItemsForVisit({ visitId, canOrder, onOpenOrders }: WaiterOrderedItemsProps) {
   const venueId = useSession((state) => state.principal?.venueId ?? null)
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<ReorderDraft>({})

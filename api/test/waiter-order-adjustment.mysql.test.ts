@@ -273,6 +273,32 @@ mysqlDescribe('Module Phục vụ 5 — theo dõi và điều chỉnh đơn', ()
         direct: true, expectedLineVersion: 1, quantity: 1, reason: 'Khách đổi ý', acknowledgeWaste, idempotencyKey: key,
       })
 
+    it('hai máy hủy đồng thời cùng phiên bản chỉ trừ một lần', async () => {
+      const seeded = await seedCatalog()
+      const waiter = await signIn('module5_phucvu', 'waiter')
+      const bar = await signIn('module5_bar', 'preparation')
+      const order = await createOrder(waiter, seeded)
+      const responses = await Promise.all([cancel(waiter, order.orderId), cancel(bar, order.orderId)])
+      expect(responses.map((r) => r.status).sort()).toEqual([201, 409])
+      expect(await lineRow(order.orderId, 1)).toMatchObject({ net_quantity: 2, cancelled_quantity: 1, version: 2 })
+      expect((await ticketRow(barTicket(order).ticketId)).cancelled_item_count).toBe(1)
+      expect((await orderRow(order.orderId)).cancelled_item_count).toBe(1)
+    })
+
+    it('Bếp không được hủy cả đơn, yêu cầu cũ đang chờ chặn hủy toàn đơn', async () => {
+      const waiter = await signIn('module5_phucvu', 'waiter')
+      const kitchen = await signIn('module5_bep', 'preparation')
+      const order = await createOrder(waiter, await seedCatalog())
+      const cancelAll = (session: Session) => send(session, 'post', `/api/v1/waiter/orders/${order.orderId}/cancellations`, {
+        direct: true, reason: 'Khách đổi ý', idempotencyKey: idem(),
+      })
+      expect((await cancelAll(kitchen)).status).toBe(403)
+      await requestCancellation(waiter, order)
+      expect((await cancelAll(waiter)).status).toBe(409)
+      expect((await orderRow(order.orderId)).cancelled_item_count).toBe(0)
+      expect((await lineRow(order.orderId, 2)).net_quantity).toBe(1)
+    })
+
     it('ba lượt gọi, hai trạm, hủy lặp chỉ trừ một lần trên phiếu và tạm tính', async () => {
       const seeded = await seedCatalog()
       const waiter = await signIn('module5_phucvu', 'waiter')

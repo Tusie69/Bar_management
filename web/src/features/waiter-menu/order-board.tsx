@@ -5,7 +5,7 @@
  * portal, nên `renderToStaticMarkup` không thấy gì bên trong chúng.
  */
 import { AlertCircle, BellRing, CircleX, Hourglass, Trash2 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -177,100 +177,88 @@ export interface CancelRequestDraft {
   acknowledgeWaste: boolean
 }
 
-export function CancelRequestDialog({
-  line,
-  submitting,
-  errorMessage,
-  onCancel,
-  onSubmit,
-}: {
-  line: CancelLine | null
+interface CancelDialogProps {
   submitting: boolean
   errorMessage: string | null
   onCancel: () => void
   onSubmit: (draft: CancelRequestDraft) => void
-}) {
+}
+
+export function CancelRequestDialog({ line, ...props }: CancelDialogProps & { line: CancelLine | null }) {
+  if (!line || line.netQuantity <= 0) return null
+  return <CancelForm key={`${line.lineNo}:${line.lineVersion}`} line={line} {...props} />
+}
+
+function CancelForm({ line, submitting, errorMessage, onCancel, onSubmit }: CancelDialogProps & { line: CancelLine }) {
   const [quantity, setQuantity] = useState(1)
   const [reason, setReason] = useState("")
   const [acknowledgeWaste, setAcknowledgeWaste] = useState(false)
 
-  useEffect(() => {
-    setQuantity(line ? Math.min(1, line.netQuantity) || 1 : 1)
-    setReason("")
-    setAcknowledgeWaste(false)
-  }, [line])
-
-  const needsWaste = line?.preparationStatus === "READY" || line?.preparationStatus === "COLLECTED"
+  const needsWaste = line.preparationStatus === "READY" || line.preparationStatus === "COLLECTED"
   const ready = reason.trim().length > 0 && (!needsWaste || acknowledgeWaste)
 
   return (
-    <AlertDialog open={line !== null} onOpenChange={(open) => !open && onCancel()}>
+    <AlertDialog open onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{needsWaste ? "Hủy và ghi hao món đã làm" : "Hủy món"}</AlertDialogTitle>
           <AlertDialogDescription>
-            {line ? (
-              <>
-                {line.itemName} ({line.variantDisplayName}) · còn {line.netQuantity} phần.{" "}
-                {needsWaste
-                  ? "Món đã làm xong. Phần hủy sẽ được ghi hao."
-                  : "Xác nhận sẽ trừ ngay số phần hủy khỏi phiếu và tạm tính."}
-              </>
-            ) : null}
+            {line.itemName} ({line.variantDisplayName}) · còn {line.netQuantity} phần.{" "}
+            {needsWaste
+              ? "Món đã làm xong. Phần hủy sẽ được ghi hao."
+              : "Xác nhận sẽ trừ ngay số phần hủy khỏi phiếu và tạm tính."}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {line ? (
-          <div className="grid gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-medium">Số phần hủy</span>
-              <QuantityStepper
-                value={quantity}
-                label={`hủy ${line.itemName}`}
-                onChange={(next) => setQuantity(Math.min(next, line.netQuantity))}
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <label className="text-sm font-medium" htmlFor="cancel-reason">
-                Lý do (bắt buộc)
-              </label>
-              <Textarea
-                id="cancel-reason"
-                value={reason}
-                maxLength={MAX_CANCEL_REASON_LENGTH}
-                onChange={(event) => setReason(event.target.value)}
-                placeholder="Ví dụ: khách đổi ý, gọi trùng món"
-                className="min-h-20"
-              />
-              <p className="text-xs text-muted-foreground">Không ghi tên hay số điện thoại khách vào đây.</p>
-            </div>
-            {needsWaste ? (
-              <label className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={acknowledgeWaste}
-                  onChange={(event) => setAcknowledgeWaste(event.target.checked)}
-                  aria-label="Xác nhận ghi hao món đã làm xong"
-                />
-                <span>Tôi xác nhận món đã làm xong và phần này sẽ được ghi hao.</span>
-              </label>
-            ) : null}
-            {errorMessage ? (
-              <p role="alert" className="text-sm text-destructive">
-                {errorMessage}
-              </p>
-            ) : null}
+        <div className="grid gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm font-medium">Số phần hủy</span>
+            <QuantityStepper
+              value={quantity}
+              label={`hủy ${line.itemName}`}
+              onChange={(next) => setQuantity(Math.min(next, line.netQuantity))}
+            />
           </div>
-        ) : null}
+          <div className="grid gap-1.5">
+            <label className="text-sm font-medium" htmlFor="cancel-reason">
+              Lý do (bắt buộc)
+            </label>
+            <Textarea
+              id="cancel-reason"
+              value={reason}
+              maxLength={MAX_CANCEL_REASON_LENGTH}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Ví dụ: khách đổi ý, gọi trùng món"
+              className="min-h-20"
+            />
+            <p className="text-xs text-muted-foreground">Không ghi tên hay số điện thoại khách vào đây.</p>
+          </div>
+          {needsWaste ? (
+            <label className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={acknowledgeWaste}
+                onChange={(event) => setAcknowledgeWaste(event.target.checked)}
+                aria-label="Xác nhận ghi hao món đã làm xong"
+              />
+              <span>Tôi xác nhận món đã làm xong và phần này sẽ được ghi hao.</span>
+            </label>
+          ) : null}
+          {errorMessage ? (
+            <p role="alert" className="text-sm text-destructive">
+              {errorMessage}
+            </p>
+          ) : null}
+        </div>
 
         <AlertDialogFooter>
           <AlertDialogCancel onClick={onCancel}>Thôi</AlertDialogCancel>
           <AlertDialogAction
-            disabled={!ready || submitting || line === null}
+            disabled={!ready || submitting}
             onClick={(event) => {
               event.preventDefault()
-              if (!line || !ready) return
+              if (!ready || submitting) return
               onSubmit({ line, quantity, reason: reason.trim(), acknowledgeWaste })
             }}
           >
