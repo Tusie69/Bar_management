@@ -12,6 +12,7 @@ const VIEW: VenueSettingsView = {
 }
 
 const mockState = vi.hoisted(() => ({
+  principal: { venueId: 1 },
   readOnly: false,
   canConfigure: true,
   settingsResult: {
@@ -41,6 +42,9 @@ vi.mock("@/hooks/use-data", () => ({
 }))
 vi.mock("@/hooks/use-action", () => ({ reportError: vi.fn() }))
 vi.mock("@/services", () => ({ api: { mode: "http", updateVenueSettings: vi.fn() } }))
+vi.mock("@/state/session", () => ({
+  useSession: (select: (state: typeof mockState) => unknown) => select(mockState),
+}))
 vi.mock("../use-admin-session", () => ({
   useAdminSession: () => ({
     can: (permission: string) => (permission === "venue.configure" ? mockState.canConfigure : true),
@@ -55,6 +59,7 @@ import AdminSettingsPage from "./settings-page"
 const html = (element: ReactElement = createElement(AdminSettingsPage)) => renderToString(element)
 
 beforeEach(() => {
+  mockState.principal.venueId = 1
   mockState.readOnly = false
   mockState.canConfigure = true
   mockState.settingsResult = { data: VIEW, isPending: false, isError: false, error: null, refetch: vi.fn() }
@@ -84,6 +89,16 @@ describe("trạng thái tải", () => {
 })
 
 describe("biểu mẫu", () => {
+  it("chỉ hiện cấu hình Khách đứng tại MID9 kể cả khi cờ cũ còn bật", () => {
+    mockState.settingsResult.data = { ...VIEW, socialEnabled: true }
+    mockState.principal.venueId = 11
+    expect(html()).toContain("Khách đứng")
+    for (const venueId of [12, 1]) {
+      mockState.principal.venueId = venueId
+      expect(html()).not.toContain("Khách đứng")
+    }
+  })
+
   it("đổ đúng giá trị đang lưu, giờ ca rút về HH:mm", () => {
     const output = html()
     expect(output).toContain('value="21:00, 21:30, 22:00, 22:30"')

@@ -240,6 +240,9 @@ async function lockOrderLine(
   actor: AuthenticatedActor,
   orderId: number,
   lineNo: number,
+  // Hủy món chỉ bị chặn khi bill đã thu: bill chưa thu sẽ bắt Thu ngân tính lại trước khi nhận tiền.
+  // Sửa số lượng thì vẫn bị chặn ngay khi món đã lên bill.
+  allowUnpaidBill = false,
 ): Promise<LockedLineRow> {
   await lockMutableOrder(connection, actor, orderId)
   const [rows] = await connection.execute<LockedLineRow[]>(
@@ -261,10 +264,12 @@ async function lockOrderLine(
   const [sources] = await connection.execute<RowDataPacket[]>(
     `SELECT s.bill_id FROM bill_line_sources s
      JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
-     WHERE s.venue_id = ? AND s.order_line_id = ? AND b.status <> 'VOIDED' LIMIT 1 FOR UPDATE`,
+     WHERE s.venue_id = ? AND s.order_line_id = ? AND ${allowUnpaidBill ? "b.status = 'PAID'" : "b.status <> 'VOIDED'"}
+     LIMIT 1 FOR UPDATE`,
     [actor.venueId, line.line_id],
   )
-  if (sources.length) throw new AppError(409, 'ORDER_LINE_BILLED', 'Món đã lên bill. Không thể điều chỉnh.')
+  if (sources.length) throw new AppError(409, 'ORDER_LINE_BILLED', allowUnpaidBill
+    ? 'Món đã thu tiền. Không thể huỷ.' : 'Món đã lên bill. Không thể điều chỉnh.')
   return line
 }
 
@@ -452,7 +457,7 @@ export async function requestOrderLineCancellation(
   transaction?: PoolConnection,
 ): Promise<{ cancellationId: number; status: CancellationStatus; policy: CancellationPolicy; version: number }> {
   return inTransaction(transaction, async (connection) => {
-    const line = await lockOrderLine(connection, actor, input.orderId, input.lineNo)
+    const line = await lockOrderLine(connection, actor, input.orderId, input.lineNo, true)
     if (input.direct && !await hasPermission(actor, 'order.cancel.request')
       && !await hasPermission(actor, `preparation.${line.preparation_station.toLowerCase()}.transition`)) {
       throw new AppError(403, 'ORDER_CANCEL_STATION_DENIED', 'Bạn không được hủy món của trạm này.')
@@ -656,7 +661,7 @@ export async function decideOrderLineCancellation(
       )
     }
     // Khóa lại dòng món và Phiên theo đúng thứ tự khóa của module.
-    const line = await lockOrderLine(connection, actor, Number(cancellation.order_id), Number(cancellation.line_no))
+    const line = await lockOrderLine(connection, actor, Number(cancellation.order_id), Number(cancellation.line_no), true)
 
     const decision = input.decision
     if (decision === 'REJECTED') {

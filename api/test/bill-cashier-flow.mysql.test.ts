@@ -10,9 +10,10 @@ import { writeFileSync } from 'node:fs'
 import type { RowDataPacket } from 'mysql2/promise'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const clock = vi.hoisted(() => ({ now: '2030-10-24T23:30:00+07:00' }))
 vi.mock('../src/time/application-clock.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/time/application-clock.js')>(),
-  applicationNow: () => new Date('2030-10-24T23:30:00+07:00'),
+  applicationNow: () => new Date(clock.now),
 }))
 
 import { env } from '../src/config/env.js'
@@ -69,6 +70,7 @@ mysqlDescribe('Đợt 1 — Thu ngân (MySQL)', () => {
 
   beforeAll(initializeFixture)
   beforeEach(async () => {
+    clock.now = '2030-10-24T23:30:00+07:00'
     await resetFixture()
     await databasePool.execute('UPDATE venues SET vat_rate_basis_points = 800 WHERE id = ?', [actor.venueId])
     await databasePool.execute(
@@ -147,16 +149,27 @@ mysqlDescribe('Đợt 1 — Thu ngân (MySQL)', () => {
   const outstanding = async (by = cashier) => {
     const response = await by('get', '/bills/outstanding')
     expect(response.status, JSON.stringify(response.body)).toBe(200)
-    return response.body as { totalCount: number; items: (BillListItem & { businessDate: string; endedAt: string })[] }
+    return response.body as { totalCount: number; items: (BillListItem & { businessDate: string; endedAt: string | null })[] }
   }
   const seatedAt = async (id: number) => (await rows<{ visit_id: number }>(
     "SELECT visit_id FROM table_allocations WHERE table_id = ? AND kind = 'USAGE' AND released_at IS NULL", [id],
   )).map((row) => Number(row.visit_id))
   const payments = (billId: number) => rows<{ status: string; failure_code: string | null }>(
     'SELECT status, failure_code FROM bill_payments WHERE bill_id = ? ORDER BY id', [billId])
-  const sweep = () => runBusinessDayEndSweep({
-    organizationId: actor.organizationId, venueId: actor.venueId, now: new Date('2030-10-25T05:01:00+07:00'),
-  })
+  const sweep = () => {
+    clock.now = '2030-10-25T05:01:00+07:00'
+    return runBusinessDayEndSweep({ organizationId: actor.organizationId, venueId: actor.venueId, now: new Date(clock.now) })
+  }
+  /** Lượt đã đóng khi còn nợ: chỉ còn trong dữ liệu có trước quy tắc giữ lượt chưa thu. */
+  async function closeUnpaid(visitId: number): Promise<void> {
+    await databasePool.execute(
+      "UPDATE visits SET ended_at = GREATEST(started_at, UTC_TIMESTAMP(3)), ended_by_user_id = ?, end_reason = 'GUEST_LEFT' WHERE id = ?",
+      [actor.userId, visitId])
+    await databasePool.execute(
+      `UPDATE table_allocations SET released_at = GREATEST(starts_at, UTC_TIMESTAMP(3)), released_by_user_id = ?,
+         release_reason = 'GUEST_LEFT' WHERE visit_id = ?`,
+      [actor.userId, visitId])
+  }
 
   async function demoAccount(): Promise<void> {
     for (const [key, value] of [
@@ -349,7 +362,9 @@ mysqlDescribe('Đợt 1 — Thu ngân (MySQL)', () => {
       expect(response.status, JSON.stringify(response.body)).toBe(201)
       return (response.body as { visitId: number }).visitId
     }
-    beforeEach(async () => { expect((await reception('put', '/settings/social', { enabled: true })).status).toBe(200) })
+    beforeEach(async () => {
+      await databasePool.execute("UPDATE venues SET code = 'MID9' WHERE id = ?", [actor.venueId])
+      expect((await reception('put', '/settings/social', { enabled: true })).status).toBe(200) })
 
     it('nhóm gọi hai lần trả một bill đủ món; nhóm kia vẫn mở', async () => {
       const [a, b] = [await group('Nhom A'), await group('Nhom B')]
@@ -388,7 +403,7 @@ mysqlDescribe('Đợt 1 — Thu ngân (MySQL)', () => {
       await record('MID9 chuyển sang A2: thu đủ', visitId)
     })
 
-    it('cắt ca khi còn bill và món chưa lên bill: vẫn truy được và thu được, không đụng khách mới', async () => {
+    it('cắt ca khi còn nợ: lượt giữ nguyên bàn, ca sau tìm thấy và thu đủ thì mới trả bàn', async () => {
       const visitId = await seat()
       await order(visitId)
       const issued = await bill(visitId)
@@ -396,7 +411,32 @@ mysqlDescribe('Đợt 1 — Thu ngân (MySQL)', () => {
       const social = await group('Nhom chua tra')
       await order(social)
       expect(await outstanding()).toMatchObject({ totalCount: 0, items: [] })
-      expect(await sweep()).toMatchObject({ closed: 2 })
+      expect(await sweep()).toMatchObject({ closed: 0 })
+
+      const list = await outstanding()
+      expect(list.totalCount).toBe(2)
+      expect(list.items.map((item) => [item.visitId, item.dueTotalVnd, item.unpaidBillCount]).sort()).toEqual(
+        [[visitId, 2 * DUE, 1], [social, DUE, 0]].sort())
+      expect(list.items.every((item) => item.businessDate === businessDate && item.endedAt === null)).toBe(true)
+      expect(await seatedAt(tableId)).toEqual([visitId])
+
+      expect((await cash(issued.id)).status).toBe(201)
+      expect(await seatedAt(tableId)).toEqual([visitId])
+      const late = await bill(visitId)
+      expect(late).toMatchObject({ totalVnd: DUE, businessDate })
+      expect((await cash(late.id)).status).toBe(201)
+      expect(await seatedAt(tableId)).toEqual([])
+      expect((await outstanding()).items.map((item) => item.visitId)).toEqual([social])
+    })
+
+    it('lượt cũ đã đóng khi còn bill và món chưa lên bill: vẫn truy được và thu được, không đụng khách mới', async () => {
+      const visitId = await seat()
+      await order(visitId)
+      const issued = await bill(visitId)
+      await order(visitId, [food])
+      const social = await group('Nhom chua tra')
+      await order(social)
+      for (const id of [visitId, social]) await closeUnpaid(id)
 
       expect(await openList()).toEqual([])
       const list = await outstanding()

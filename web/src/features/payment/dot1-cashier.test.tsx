@@ -352,10 +352,18 @@ describe("403: thu bù lượt đã đóng", () => {
     const html = renderToStaticMarkup(
       createElement(ClosedUnpaidSection, { list: { totalCount: 120, items: [item] }, onOpen: noop }),
     )
-    expect(html).toContain("Đã đóng, chưa thu")
+    expect(html).toContain("Ca trước và đã đóng, chưa thu")
+    expect(html).toContain("đóng 05:00")
     expect(html).toContain("120")
     expect(html).toContain("216.000đ")
     expect(html).toContain("22/12")
     expect(html).toContain("Đang hiện 1 khoản mới nhất")
+
+    const stillSeated = { ...item, status: "AWAITING_PAYMENT" as const, closedAt: undefined }
+    const open = renderToStaticMarkup(
+      createElement(ClosedUnpaidSection, { list: { totalCount: 1, items: [stillSeated] }, onOpen: noop }),
+    )
+    expect(open).toContain("còn giữ bàn")
+    expect(open).not.toContain("undefined")
   })
 })

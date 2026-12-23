@@ -317,9 +317,8 @@ export const httpPaymentApi: PaymentApi = {
       totalCount,
       items: items.map((item) => ({
         ...toSummary(item),
-        status: "CLOSED_UNPAID",
         businessDate: item.businessDate,
-        closedAt: hhmm(item.endedAt),
+        ...(item.endedAt ? { status: "CLOSED_UNPAID" as const, closedAt: hhmm(item.endedAt) } : {}),
       })),
     }
   },

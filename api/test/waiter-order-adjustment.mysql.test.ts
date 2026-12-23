@@ -368,6 +368,7 @@ mysqlDescribe('Module Phục vụ 5 — theo dõi và điều chỉnh đơn', ()
         expect(result.status, JSON.stringify(result.body)).toBe(201)
         return (result.body as { visitId: number }).visitId
       }
+      await databasePool.execute("UPDATE venues SET code = 'MID9' WHERE id = ?", [actor.venueId])
       const enabled = await request(app).put('/api/v1/settings/social').set('Origin', env.webOrigin)
         .set('Cookie', reception.cookie).set('X-CSRF-Token', reception.csrfToken)
         .set('Idempotency-Key', idem()).send({ enabled: true })
@@ -456,7 +457,6 @@ mysqlDescribe('Module Phục vụ 5 — theo dõi và điều chỉnh đơn', ()
       })
       expect(closed.status, JSON.stringify(closed.body)).toBe(201)
       const billId = (closed.body as { bill: { id: number } }).bill.id
-      expect((await cancel(waiter, first.orderId, 2, idem(), true)).status).toBe(409)
       const paid = await send(cashier, 'post', `/api/v1/bills/${billId}/payments`, {
         method: 'CASH', tenderedAmountVnd: 4_000_000, idempotencyKey: idem(),
       })
@@ -474,13 +474,17 @@ mysqlDescribe('Module Phục vụ 5 — theo dõi và điều chỉnh đơn', ()
         visitId: seeded.visitId, idempotencyKey: idem(), expectedTotalVnd: 1_452_000,
       })
       const [closed, cancelled] = await Promise.all([close(), cancel(waiter, order.orderId)])
-      expect([closed.status, cancelled.status].sort(), JSON.stringify([closed.body, cancelled.body])).toEqual([201, 409])
+      // Hủy luôn thành công khi chưa thu. Bill xuất trước lệnh hủy thì phải tính lại mới thu được.
+      expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(201)
+      expect((await lineRow(order.orderId, 1)).net_quantity).toBe(2)
       if (closed.status === 201) {
-        expect((await cancel(cashier, order.orderId)).status).toBe(409)
-        expect((await lineRow(order.orderId, 1)).net_quantity).toBe(3)
+        const billId = (closed.body as { bill: { id: number } }).bill.id
+        const paid = await send(cashier, 'post', `/api/v1/bills/${billId}/payments`, {
+          method: 'CASH', tenderedAmountVnd: 2_000_000, idempotencyKey: idem(),
+        })
+        expect(paid.status, JSON.stringify(paid.body)).toBe(409)
       } else {
-        expect((await lineRow(order.orderId, 1)).net_quantity).toBe(2)
-        expect((await close()).status).toBe(409)
+        expect(closed.status, JSON.stringify(closed.body)).toBe(409)
       }
     })
   })

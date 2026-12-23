@@ -300,10 +300,11 @@ export interface BillListView {
   items: BillListItem[]
 }
 
-/** Lượt khách đã đóng (cắt ca 05:00 hoặc trả bàn tay) mà còn tiền chưa thu. */
+/** Khoản chưa thu của ca trước hoặc của lượt đã đóng. */
 export interface OutstandingBillItem extends BillListItem {
   businessDate: string
-  endedAt: string
+  /** `null` khi lượt của ca trước vẫn đang giữ bàn. */
+  endedAt: string | null
 }
 
 export interface OutstandingBillsView {

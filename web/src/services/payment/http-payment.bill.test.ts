@@ -171,5 +171,14 @@ describe("bill thật trên màn Thu ngân", () => {
       businessDate: "2026-12-22",
       closedAt: "05:00",
     })
+
+    const { items } = await http.fetchOutstandingBills()
+    http.fetchOutstandingBills.mockResolvedValue({
+      totalCount: 1,
+      items: [{ ...items[0], status: "AWAITING_PAYMENT", endedAt: null }],
+    })
+    const [stillSeated] = (await httpPaymentApi.listClosedUnpaid!()).items
+    expect(stillSeated).toMatchObject({ visitId: "7", status: "AWAITING_PAYMENT", dueVnd: 108_000 })
+    expect(stillSeated!.closedAt).toBeUndefined()
   })
 })

@@ -30,8 +30,10 @@ import { redactPhoneNumbersInNote } from '../../security/note-privacy.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { createHash } from 'node:crypto'
 
+import { businessDateAt } from '../bookings/business-date.js'
 import { groupDisplayCode } from '../tables/floor-projection.repository.js'
 import { socialLabel, socialVisitSql, unpaidVisitSql } from '../tables/social-table.js'
+import { getVenueShift } from '../venues/venue-shift.js'
 import { billShortCode, buildBillCode, businessDateString, buildTransferNote } from './bill-code.js'
 import {
   assertGroupingIsConsistent,
@@ -1207,21 +1209,23 @@ export async function listOpenBills(
 const OUTSTANDING_LIMIT = 100
 
 /**
- * Lượt khách đã đóng mà còn tiền chưa thu, mọi ngày, mới đóng trước. Đóng ngày 05:00 trả bàn cả khi khách chưa trả,
- * nên không có danh sách này thì khoản đó biến khỏi Màn 1 và không ai thu được nữa.
+ * Tiền chưa thu mà Màn 1 của ca đang chạy không thấy: lượt của ca trước còn mở (đóng ngày 05:00 không đóng lượt còn nợ)
+ * và lượt đã đóng. Không có danh sách này thì không ai thu được khoản đó nữa.
  */
 export async function listOutstandingBills(actor: AuthenticatedActor): Promise<OutstandingBillsView> {
+  const currentDate = businessDateAt(applicationNow(), await getVenueShift(actor))
   const rows = await readListRows(
     actor,
-    `v.ended_at IS NOT NULL AND v.paid_marked_at IS NULL AND ${unpaidVisitSql('v')}
-      ORDER BY v.ended_at DESC, v.id DESC LIMIT ${OUTSTANDING_LIMIT}`,
+    `(v.ended_at IS NOT NULL OR v.business_date < ?) AND v.paid_marked_at IS NULL AND ${unpaidVisitSql('v')}
+      ORDER BY COALESCE(v.ended_at, v.started_at) DESC, v.id DESC LIMIT ${OUTSTANDING_LIMIT}`,
+    [currentDate],
   )
   const items: OutstandingBillsView['items'] = []
   for (const row of rows) {
     items.push({
       ...await toListItem(actor, row),
       businessDate: businessDateString(row.business_date),
-      endedAt: isoDateTime(row.ended_at!),
+      endedAt: row.ended_at === null ? null : isoDateTime(row.ended_at),
     })
   }
   return { totalCount: Number(rows[0]?.outstanding_count ?? 0), items }

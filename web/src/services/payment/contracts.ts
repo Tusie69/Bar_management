@@ -62,10 +62,11 @@ export interface PayBillSummary {
   version: number
 }
 
-/** Lượt khách đã đóng (cắt ca hoặc trả bàn) mà còn tiền chưa thu. */
+/** Khoản chưa thu của ca trước hoặc của lượt đã đóng. */
 export interface ClosedUnpaidSummary extends PayBillSummary {
   businessDate: string
-  closedAt: string
+  /** Không có khi lượt của ca trước vẫn đang giữ bàn. */
+  closedAt?: string
 }
 
 export interface ClosedUnpaidList {

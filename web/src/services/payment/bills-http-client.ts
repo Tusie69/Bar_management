@@ -215,10 +215,10 @@ export async function fetchOpenBills(businessDate: string): Promise<BillList> {
 
 export interface OutstandingBills {
   totalCount: number
-  items: (BillListItem & { businessDate: string; endedAt: string })[]
+  items: (BillListItem & { businessDate: string; endedAt: string | null })[]
 }
 
-/** Khoản chưa thu của những lượt khách đã đóng, mọi ngày. */
+/** Khoản chưa thu của ca trước và của lượt đã đóng, mọi ngày. */
 export async function fetchOutstandingBills(): Promise<OutstandingBills> {
   return requireHttp().get<OutstandingBills>("/bills/outstanding")
 }

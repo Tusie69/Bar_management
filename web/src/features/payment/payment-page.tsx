@@ -172,15 +172,15 @@ export function RecalculateBanner({
   )
 }
 
-/** Khoản chưa thu của lượt đã đóng (cắt ca hoặc trả bàn). Bàn đã nhả nên không có trên sơ đồ. */
+/** Khoản chưa thu của ca trước hoặc của lượt đã đóng. Danh sách của ca đang chạy không có những lượt này. */
 export function ClosedUnpaidSection({ list, onOpen }: { list: ClosedUnpaidList; onOpen: (visitId: string) => void }) {
   if (list.totalCount === 0) return null
   return (
     <>
       <h2 className="pay-grp-title hot">
-        Đã đóng, chưa thu <span className="pay-grp-n">{list.totalCount}</span>
+        Ca trước và đã đóng, chưa thu <span className="pay-grp-n">{list.totalCount}</span>
       </h2>
-      <section aria-label="Đã đóng, chưa thu" className="pay-sess-list">
+      <section aria-label="Ca trước và đã đóng, chưa thu" className="pay-sess-list">
         {list.items.map((s) => (
           <button key={s.visitId} type="button" onClick={() => onOpen(s.visitId)} className="pay-sess">
             <span className="pay-sess-main">
@@ -188,7 +188,7 @@ export function ClosedUnpaidSection({ list, onOpen }: { list: ClosedUnpaidList; 
                 <b>{s.code}</b>
               </span>
               <span className="pay-sess-meta">
-                {`${s.sessionCode} · ca ${fmtDayMonth(s.businessDate)} · mở ${s.openedAt} · đóng ${s.closedAt}`}
+                {`${s.sessionCode} · ca ${fmtDayMonth(s.businessDate)} · mở ${s.openedAt} · ${s.closedAt ? `đóng ${s.closedAt}` : "còn giữ bàn"}`}
               </span>
             </span>
             <span className="pay-sess-amt">
