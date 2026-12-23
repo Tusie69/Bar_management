@@ -133,6 +133,59 @@ export async function lockBill(
   return bill
 }
 
+interface PendingPaymentRow extends RowDataPacket {
+  id: number | string
+  method: PaymentMethod
+  receiving_account: string | null
+}
+
+/**
+ * Giao dịch QR đang chờ của bill, nhiều nhất một (`uq_bill_payments_pending`). Chỉ gọi sau `lockBill`.
+ *
+ * Đọc THƯỜNG, và chỉ sửa đúng dòng theo mã: một UPDATE hay FOR UPDATE lọc theo bill mà không khớp dòng nào vẫn khoá
+ * khoảng trống chỉ mục, và hai bill khác nhau cùng giữ khoảng trống đó thì chặn lệnh INSERT của nhau tới deadlock. Khoá
+ * lượt khách từ `lockBill` đã xếp hàng mọi lần thu của bill này, nên đọc thường vẫn thấy dữ liệu mới nhất.
+ */
+async function findPendingPayment(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  billId: number,
+): Promise<PendingPaymentRow | undefined> {
+  const [rows] = await connection.execute<PendingPaymentRow[]>(
+    `SELECT id, method, receiving_account FROM bill_payments
+      WHERE venue_id = ? AND bill_id = ? AND status = 'PENDING'`,
+    [actor.venueId, billId],
+  )
+  return rows[0]
+}
+
+type CancelReason = 'METHOD_SWITCHED' | 'BILL_RECALCULATED' | 'GROUP_COLLECTED'
+
+async function cancelPayment(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  paymentId: number,
+  reason: CancelReason,
+): Promise<void> {
+  await connection.execute(
+    `UPDATE bill_payments
+        SET status = 'CANCELLED', failure_code = ?, updated_at = UTC_TIMESTAMP(3), version = version + 1
+      WHERE venue_id = ? AND id = ? AND status = 'PENDING'`,
+    [reason, actor.venueId, paymentId],
+  )
+}
+
+/** Huỷ mã QR đang chờ của bill, nếu có. Chỉ gọi sau `lockBill`. */
+export async function cancelPendingPayment(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  billId: number,
+  reason: CancelReason,
+): Promise<void> {
+  const pending = await findPendingPayment(connection, actor, billId)
+  if (pending) await cancelPayment(connection, actor, Number(pending.id), reason)
+}
+
 interface SettledRow extends RowDataPacket {
   id: number | string
   method: PaymentMethod
@@ -503,37 +556,22 @@ export async function capturePayment(
     const capturedNow = input.method !== 'BANK_TRANSFER'
     const clearance = credit ? await clearCredit(connection, actor, Number(bill.id), amountVnd, credit) : null
 
-    // TN-08-K6: đang ở khối "Chờ nhận tiền" mà Thu ngân đổi sang Tiền mặt thì
+    const pending = await findPendingPayment(connection, actor, Number(bill.id))
+    if (pending && pending.method === input.method && (pending.receiving_account ?? 'PRIMARY') === (account ?? 'PRIMARY')) {
+      // Bấm "Chuyển khoản" lần nữa trên cùng một bill — mạng chập, trình duyệt
+      // tải lại, hoặc lần xác nhận trước lỗi giữa chừng — KHÔNG phải một giao
+      // dịch mới: mã QR trên tờ hoá đơn không đổi, nên giao dịch đang chờ chính
+      // là giao dịch đó. Trả lại nó thay vì 409, nếu không một lần xác nhận hỏng
+      // sẽ khoá luôn đường thu tiền của bill này cho tới khi có người sửa tay.
+      const payment = await readPaymentView(connection, actor, Number(pending.id), qr)
+      const view = await readBillView(connection, actor, Number(bill.id))
+      if (ownsTransaction) await connection.commit()
+      return { payment, bill: view, settlement: null }
+    }
+    // TN-08-K6: đang ở khối "Chờ nhận tiền" mà Thu ngân đổi sang cách trả hay tài khoản khác thì
     // đổi được. Dòng PENDING của mã QR phải được đóng lại, nếu không nó nằm
     // treo vĩnh viễn, làm bẩn đối soát và chặn lần tạo QR sau trên cùng bill.
-    await connection.execute(
-      `UPDATE bill_payments
-          SET status = 'CANCELLED', failure_code = 'METHOD_SWITCHED',
-              updated_at = UTC_TIMESTAMP(3), version = version + 1
-        WHERE venue_id = ? AND bill_id = ? AND status = 'PENDING'
-          AND (method <> ? OR COALESCE(receiving_account, 'PRIMARY') <> ?)`,
-      [actor.venueId, Number(bill.id), input.method, account ?? 'PRIMARY'],
-    )
-
-    // Bấm "Chuyển khoản" lần nữa trên cùng một bill — mạng chập, trình duyệt
-    // tải lại, hoặc lần xác nhận trước lỗi giữa chừng — KHÔNG phải một giao
-    // dịch mới: mã QR trên tờ hoá đơn không đổi, nên giao dịch đang chờ chính
-    // là giao dịch đó. Trả lại nó thay vì 409, nếu không một lần xác nhận hỏng
-    // sẽ khoá luôn đường thu tiền của bill này cho tới khi có người sửa tay.
-    if (!capturedNow) {
-      const [pendingRows] = await connection.execute<(RowDataPacket & { id: number | string })[]>(
-        `SELECT id FROM bill_payments
-          WHERE venue_id = ? AND bill_id = ? AND status = 'PENDING' AND method = ?`,
-        [actor.venueId, Number(bill.id), input.method],
-      )
-      const pending = pendingRows[0]
-      if (pending) {
-        const payment = await readPaymentView(connection, actor, Number(pending.id), qr)
-        const view = await readBillView(connection, actor, Number(bill.id))
-        if (ownsTransaction) await connection.commit()
-        return { payment, bill: view, settlement: null }
-      }
-    }
+    if (pending) await cancelPayment(connection, actor, Number(pending.id), 'METHOD_SWITCHED')
 
     const cashShiftId = input.method === 'CASH' ? await openCashShiftId(connection, actor) : null
     let paymentId: number
@@ -845,13 +883,7 @@ export async function recalculateBill(
       throw new AppError(409, 'BILL_UP_TO_DATE', 'Bill không có thay đổi nào cần tính lại.')
     }
 
-    await connection.execute(
-      `UPDATE bill_payments
-          SET status = 'CANCELLED', failure_code = 'BILL_RECALCULATED',
-              updated_at = UTC_TIMESTAMP(3), version = version + 1
-        WHERE venue_id = ? AND bill_id = ? AND status = 'PENDING'`,
-      [actor.venueId, input.billId],
-    )
+    await cancelPendingPayment(connection, actor, input.billId, 'BILL_RECALCULATED')
     await connection.execute(
       `UPDATE bills SET status = 'VOIDED', updated_at = UTC_TIMESTAMP(3), version = version + 1
         WHERE organization_id = ? AND venue_id = ? AND id = ? AND status = 'AWAITING_PAYMENT'`,
