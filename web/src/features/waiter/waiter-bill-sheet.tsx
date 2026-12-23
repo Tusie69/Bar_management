@@ -1,7 +1,7 @@
 /**
  * Module Phục vụ (v1.1) — PV-18: bill TẠM TÍNH (mockup P13).
  *
- * Một con số để khách xem trước khi quyết định thanh toán. Bàn vẫn Đang dùng,
+ * Tiền món trước VAT để khách xem trước khi quyết định thanh toán; thuế chỉ có trên bill của Thu ngân. Bàn vẫn Đang dùng,
  * vẫn gọi thêm được sau khi in — và màn hình nói thẳng điều đó, vì "bill" là
  * từ khách hiểu là "xong rồi".
  *
@@ -20,12 +20,6 @@ import { fmtTime } from "@/lib/time"
 import { isApiError } from "@/services"
 import { useSession } from "@/state/session"
 import { visitPlaceText } from "@/domain/social"
-
-/** "10%", "8%", "10,5%" — dựng từ điểm cơ bản, không hard-code. */
-export function formatVatRate(basisPoints: number): string {
-  const percent = basisPoints / 100
-  return `${Number.isInteger(percent) ? percent : percent.toFixed(2).replace(/0+$/, "").replace(".", ",")}%`
-}
 
 export function VisitBillBody({ bill }: { bill: VisitBill }) {
   return (
@@ -60,16 +54,8 @@ export function VisitBillBody({ bill }: { bill: VisitBill }) {
 
       <dl className="grid gap-1.5 rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm">
         <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-muted-foreground">Tạm tính</dt>
-          <dd className="tnum font-medium">{formatVnd(bill.subtotalVnd)}</dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-muted-foreground">{`VAT ${formatVatRate(bill.vatRateBasisPoints)}`}</dt>
-          <dd className="tnum font-medium">{formatVnd(bill.vatVnd)}</dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3 border-t border-border-subtle pt-1.5">
-          <dt className="font-semibold">Khách cần trả</dt>
-          <dd className="tnum text-base font-bold text-primary-ink">{formatVnd(bill.totalVnd)}</dd>
+          <dt className="font-semibold">Tạm tính (chưa gồm thuế)</dt>
+          <dd className="tnum text-base font-bold text-primary-ink">{formatVnd(bill.subtotalVnd)}</dd>
         </div>
       </dl>
 
@@ -115,7 +101,7 @@ export function WaiterBillSheet({
             <ReceiptText className="size-5" aria-hidden /> Bill tạm tính
           </SheetTitle>
           <SheetDescription className="sr-only">
-            Các món đã gọi, tạm tính, thuế và tổng khách cần trả.
+            Các món đã gọi và tiền món, chưa gồm thuế.
           </SheetDescription>
         </SheetHeader>
         <div className="grid gap-3 px-4 pb-6">

@@ -2,7 +2,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import type { VisitBill } from "@/features/waiter-menu/waiter-order-api"
-import { formatVatRate, VisitBillBody } from "./waiter-bill-sheet"
+import { VisitBillBody } from "./waiter-bill-sheet"
 
 function bill(overrides: Partial<VisitBill> = {}): VisitBill {
   return {
@@ -36,31 +36,13 @@ function bill(overrides: Partial<VisitBill> = {}): VisitBill {
   }
 }
 
-describe("formatVatRate", () => {
-  it("dựng nhãn từ điểm cơ bản, không hard-code 10%", () => {
-    expect(formatVatRate(1000)).toBe("10%")
-    expect(formatVatRate(800)).toBe("8%")
-    expect(formatVatRate(1050)).toBe("10,5%")
-  })
-})
-
 describe("VisitBillBody", () => {
-  it("hiện đủ ba dòng tiền của mockup P13", () => {
+  it("chỉ hiện tiền món, không có thuế hay tổng sau thuế", () => {
     const html = renderToStaticMarkup(createElement(VisitBillBody, { bill: bill() }))
-    expect(html).toContain("Tạm tính")
+    expect(html).toContain("Tạm tính (chưa gồm thuế)")
     expect(html).toContain("680.000đ")
-    expect(html).toContain("VAT 10%")
-    expect(html).toContain("68.000đ")
-    expect(html).toContain("Khách cần trả")
-    expect(html).toContain("748.000đ")
-  })
-
-  it("thuế suất đổi thì nhãn đổi theo", () => {
-    const html = renderToStaticMarkup(
-      createElement(VisitBillBody, { bill: bill({ vatRateBasisPoints: 800, vatVnd: 54_400, totalVnd: 734_400 }) }),
-    )
-    expect(html).toContain("VAT 8%")
-    expect(html).not.toContain("VAT 10%")
+    expect(html).not.toContain("68.000đ")
+    expect(html).not.toContain("748.000đ")
   })
 
   /**

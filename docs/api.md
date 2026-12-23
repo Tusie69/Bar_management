@@ -1930,6 +1930,10 @@ changes nothing and writes no history: a "3 → 3" line only dilutes the log.
 
 ### Cancelling an item
 
+An item on an unpaid invoice can be cancelled: that invoice then has `needsRecalculation: true` and refuses payment until
+`POST /bills/:billId/recalculate`. Once the invoice is paid, cancelling answers `409 ORDER_LINE_BILLED`. Changing the
+quantity is refused as soon as the item is on any invoice.
+
 `POST .../cancellations` creates a record and cancels nothing. It stores who asked, how many, why, and what state the
 item was in at that moment (`ticket_status_at_request`) — the approver needs to know where the item was when the waiter
 pressed, not only when they opened the queue. `reason` is required (`400 CANCEL_REASON_REQUIRED`). One pending request
@@ -2057,6 +2061,7 @@ trades 17:00-05:00.
 | GET | `/bills/preview?visitId=` | `order.read` | The number that *would* be locked, plus `blockers`. Accepts `?session=` as an alias |
 | GET | `/bills?businessDate=` | `order.read` | Screen 1: open visits with filter counts. A merged cluster is one row |
 | POST | `/bills` | `payment.collect` | Close the bill. `idempotencyKey` in the body, `expectedTotalVnd` optional |
+| GET | `/bills/outstanding` | `payment.collect` | `{totalCount,items[]}`: money the current shift's Screen 1 does not show, i.e. visits of earlier business dates still open (`endedAt: null`) and closed visits still owing. At most 100 items |
 | GET | `/bills/:billId` | `order.read` | The closed bill, its lines and its ledger |
 | GET | `/bills/session/:visitId` | `order.read` | Every bill of one visit, plus the items not on any bill yet |
 | POST | `/bills/:billId/void` | `payment.collect` | `501 BILL_VOID_NOT_AVAILABLE`, `status: "IN_DEVELOPMENT"` |
