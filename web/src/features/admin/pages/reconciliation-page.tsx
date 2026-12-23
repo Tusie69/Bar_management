@@ -121,7 +121,7 @@ function ReconciliationBody({
               {balanced
                 ? "Mọi bill đã thu đều có giao dịch tương ứng trong ngày."
                 : health === "short"
-                  ? "Có bill được đánh dấu đã thu nhưng không tìm thấy giao dịch của ngày này. Tìm ra trước khi đóng ca."
+                  ? "Tiền thu được ít hơn số tiền trên các bill đã thu. Kiểm từng bill bên dưới trước khi đóng ca."
                   : health === "over"
                     ? "Có giao dịch nhiều hơn số bill đã thu của ngày. Thường là giao dịch gắn nhầm ngày kinh doanh."
                     : "Tổng bằng 0 vì các bill lệch ngược chiều nhau. Kiểm từng bill bên dưới trước khi đóng ca."}
@@ -179,7 +179,7 @@ function ReconciliationBody({
           <p className="adm-supporting">Món chưa lên bill là số ước tính, đã gồm VAT và làm tròn.</p>
         </div>
         <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-[var(--adm-border)] bg-[var(--adm-border)] sm:grid-cols-2 xl:grid-cols-4">
-          <Kpi label="Tổng phải thu cả ca" value={money(data.receivableVnd)} sub="ba khoản bên cạnh cộng lại" />
+          <Kpi label="Tổng phải thu cả ca" value={money(data.receivableVnd)} sub="đã thu + chưa thu + chưa lên bill" />
           <Kpi label="Bill đã thu" value={money(data.expectedVnd)} sub={`${count(data.paidBills)} bill`} />
           <Kpi
             label="Bill chưa thu"
