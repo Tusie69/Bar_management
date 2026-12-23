@@ -1,6 +1,7 @@
 // End-to-end flows as a receptionist / owner would run them on a tablet (1280x800).
 // Run against a dev server:  npm run dev  ->  npm run e2e
-// Env: E2E_BASE_URL (default http://127.0.0.1:5173), PW_CHROMIUM_PATH (optional custom Chromium binary).
+// Env: E2E_BASE_URL (default http://127.0.0.1:5173), PW_CHROMIUM_PATH (optional custom Chromium binary),
+//      E2E_ONLY (regex: chỉ chạy các luồng có tên khớp, bỏ milestone-a và p1-merge), E2E_TIMEOUT (ms cho mỗi thao tác).
 import { chromium, expect } from "@playwright/test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -20,8 +21,12 @@ const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM_
 fs.mkdirSync("e2e/.artifacts", { recursive: true })
 let failures = 0
 const results = []
+const only = process.env.E2E_ONLY ? new RegExp(process.env.E2E_ONLY, "i") : null
 async function flow(name, userId, fn, pageOptions = {}) {
+  if (only && !only.test(name)) return
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ...pageOptions })
+  page.setDefaultTimeout(Number(process.env.E2E_TIMEOUT ?? 30_000))
+  page.setDefaultNavigationTimeout(30_000)
   const errors = []
   page.on("pageerror", (e) => errors.push(e.message))
   page.on("console", (m) => {
@@ -39,7 +44,15 @@ async function flow(name, userId, fn, pageOptions = {}) {
     failures++
     console.error(`[${name}] ${e.stack || e.message}`)
     results.push(`FAIL ${name}: ${e.message.split("\n")[0]}`)
-    await page.screenshot({ path: `e2e/.artifacts/fail-${name.replace(/\W+/g, "_")}.png` })
+    // Trang đã sập hoặc đã đóng thì bỏ qua phần chẩn đoán, các luồng sau vẫn phải chạy.
+    const controls = await page
+      .locator('button:visible, [role="radio"]:visible, [role="dialog"]:visible, [role="alertdialog"]:visible')
+      .evaluateAll((els) =>
+        els.map((el) => (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 60)).join(" | "),
+      )
+      .catch(() => "không đọc được trang")
+    console.error(`[${name}] đang hiện: ${controls}`)
+    await page.screenshot({ path: `e2e/.artifacts/fail-${name.replace(/\W+/g, "_")}.png` }).catch(() => {})
   }
   await page.close()
 }
@@ -67,6 +80,13 @@ const selectTomorrow = async (page) => {
   const [year, month, day] = tomorrow.split("-").map(Number)
   await page.getByRole("button", { name: "Chọn ngày kinh doanh" }).click()
   await page.locator(`[data-day="${month}/${day}/${year}"]`).click()
+}
+// Mẫu text Zalo từ 13/12: dòng của booking có SĐT đầy đủ và chữ O cho khách từng đặt bàn. SĐT chỉ nằm ở dòng đó.
+const assertExportLine = (text) => {
+  const lines = text.split("\n").filter((line) => line.includes("Khách Mobile E2E"))
+  assert.equal(lines.length, 1, `Zalo export must list the booking once: ${JSON.stringify(lines)}`)
+  assert.match(lines[0], /Khách Mobile E2E \d+p \d{2}h\d{2} 0988776655 \(.+\).*\bO\b/)
+  assert.equal(text.split("0988776655").length - 1, 1, "Guest phone must appear only on its own booking line")
 }
 const expectOccupied = async (loc, guests) => {
   await expectLabel(loc, new RegExp(`(?:Đã tới|Có khách),.*\\b${guests} khách(?:,|$)`))
@@ -123,10 +143,16 @@ for (const theme of ["dark", "light"]) {
                 const camera = svg.querySelector(":scope > g")
                 const labels = [...camera.querySelectorAll("text")]
                 const parts = [["floor frame", camera.querySelector(":scope > rect")]]
-                for (const name of ["QUẦY BAR", "LỐI VÀO"]) {
+                // 05/12: dải "QUẦY BAR" đã bỏ khỏi sơ đồ, chỗ đó là danh sách khách quầy bar (kiểm ngay dưới).
+                for (const name of ["LỐI VÀO"]) {
                   const label = labels.find((el) => el.textContent.trim() === name)
                   parts.push([name, label], [`${name} fixture`, label?.parentElement.querySelector("path")])
                 }
+                parts.push([
+                  "danh sách khách quầy bar",
+                  document.querySelector("[data-bar-guest-expand]")?.parentElement,
+                ])
+                if (labels.some((el) => el.textContent.trim() === "QUẦY BAR")) return ["QUẦY BAR label came back"]
                 return parts.flatMap(([name, el]) => {
                   if (!el) return [`${name} missing`]
                   const r = el.getBoundingClientRect()
@@ -144,8 +170,11 @@ for (const theme of ["dark", "light"]) {
               })
               if (outside.length) throw new Error(`${phase}: ${outside.join("; ")}`)
             }
+            // "Phóng to: xem toàn bộ N khách quầy bar" mở danh sách khách, không phóng sơ đồ.
             const forbidden = page
-              .getByRole("button", { name: /zoom|full\s*screen|phóng to|thu nhỏ|toàn màn hình|^[+−-]$/i })
+              .getByRole("button", {
+                name: /zoom|full\s*screen|phóng to(?!: xem toàn bộ \d+ khách quầy bar$)|thu nhỏ|toàn màn hình|^[+−-]$/i,
+              })
               .or(page.getByRole("group", { name: /zoom|full\s*screen|thu phóng|toàn màn hình/i }))
             if (await forbidden.count()) throw new Error(`${phase}: zoom/fullscreen control present`)
             if (width >= 768 && userId === 1)
@@ -189,7 +218,7 @@ for (const theme of ["dark", "light"]) {
 await flow("walk-in from table panel, then undo", 1, async (page) => {
   await page.goto(base + "/floor", { waitUntil: "networkidle" })
   await table(page, "B5").click()
-  await page.getByRole("button", { name: "Mở bàn Walk-in", exact: true }).click()
+  await page.getByRole("button", { name: "Walk-in", exact: true }).click()
   await page.getByRole("radio", { name: "4 khách" }).click()
   await page.getByRole("button", { name: "Mở bàn ngay" }).click()
   await expectOccupied(table(page, "B5"), 4)
@@ -201,7 +230,7 @@ await flow("walk-in from table panel, then undo", 1, async (page) => {
 await flow("inline walk-in suggests a table (3 taps)", 1, async (page) => {
   await page.goto(base + "/floor", { waitUntil: "networkidle" })
   await table(page, "B5").click()
-  await page.getByRole("button", { name: "Mở bàn Walk-in", exact: true }).click()
+  await page.getByRole("button", { name: "Walk-in", exact: true }).click()
   await page.getByRole("radio", { name: "4 khách" }).click()
   await page.getByRole("button", { name: "Mở bàn ngay" }).click()
   await expectOccupied(table(page, "B5"), 4)
@@ -215,7 +244,7 @@ await flow(
     const deferAlert = page.getByRole("button", { name: "Đã xem, xử lý sau" })
     if (await deferAlert.isVisible()) await deferAlert.click()
     await barSeat(page, 13).click()
-    await page.getByRole("button", { name: "Mở bàn Walk-in", exact: true }).click()
+    await page.getByRole("button", { name: "Walk-in", exact: true }).click()
     const form = page.getByRole("form", { name: /^(Tạo đặt bàn|Mở bàn Walk-in)/ })
     await form.getByRole("radio", { name: "2 khách" }).click()
     if (await form.getByRole("radiogroup", { name: "Bàn trống" }).count()) {
@@ -354,7 +383,7 @@ await flow("validation: booking needs name or phone, note without phone", 3, asy
 
 await flow("conflict: another device takes the table at confirm", 3, async (page) => {
   await page.goto(base + "/floor", { waitUntil: "networkidle" })
-  await page.getByRole("button", { name: /Giờ mô phỏng/ }).click()
+  await page.getByRole("button", { name: /Mở điều khiển thời gian/ }).click()
   await page.getByRole("button", { name: "Gài xung đột lần xác nhận tới" }).click()
   await page.keyboard.press("Escape")
   await table(page, "B7").click()
@@ -371,7 +400,7 @@ await flow("undo blocked after remote edit (conflict UX)", 3, async (page) => {
   await table(page, "B5").click()
   await page.getByRole("button", { name: /Mở Bàn B5/ }).click()
   await expectOccupied(table(page, "B5"), 2)
-  await page.getByRole("button", { name: /Giờ mô phỏng/ }).click()
+  await page.getByRole("button", { name: /Mở điều khiển thời gian/ }).click()
   await page.getByRole("button", { name: "iPad cửa thao tác ngay" }).click()
   await page.keyboard.press("Escape")
   await page.waitForTimeout(500)
@@ -388,12 +417,12 @@ await flow("time warp: A5 becomes late after +15', no auto cancel after +60'", 3
       return (await api.getFloorState(clock.now())).tables.find((t) => t.tableId === id).state
     })
   await page.goto(base + "/floor", { waitUntil: "networkidle" })
-  await page.getByRole("button", { name: /Giờ mô phỏng/ }).click()
+  await page.getByRole("button", { name: /Mở điều khiển thời gian/ }).click()
   await page.getByRole("button", { name: "15'" }).click()
   await page.keyboard.press("Escape")
   await expectLabel(table(page, "A5"), /Tới muộn/)
   assert.equal(await state(), "late")
-  await page.getByRole("button", { name: /Giờ mô phỏng/ }).click()
+  await page.getByRole("button", { name: /Mở điều khiển thời gian/ }).click()
   await page.getByRole("button", { name: "30'" }).click()
   await page.getByRole("button", { name: "30'" }).click()
   await page.keyboard.press("Escape")
@@ -529,8 +558,10 @@ await flow("receptionist cannot reveal phone; owner can", 3, async (page) => {
 })
 
 await flow("receptionist sees no reveal button and no reports", 1, async (page) => {
+  // NA-53: Lễ tân được mở màn Tra cứu khách; màn này không có nút "Xem số" của Chủ quán.
   await page.goto(base + "/guests", { waitUntil: "networkidle" })
-  await page.waitForURL("**/floor")
+  await expect(page.getByRole("button", { name: "Sơ đồ bàn" })).toBeVisible()
+  assert.equal(new URL(page.url()).pathname, "/guests")
   if (await page.getByRole("button", { name: "Xem số" }).count()) throw new Error("reveal visible for receptionist")
   await page.goto(base + "/reports", { waitUntil: "networkidle" })
   await page.waitForURL("**/floor")
@@ -551,7 +582,7 @@ await flow("availability tomorrow: B3 reserved, A3 free", 1, async (page) => {
 await flow("inline form: occupied table is refused, free table is picked on the map", 1, async (page) => {
   await page.goto(base + "/floor", { waitUntil: "networkidle" })
   await table(page, "B5").click()
-  await page.getByRole("button", { name: "Mở bàn Walk-in", exact: true }).click()
+  await page.getByRole("button", { name: "Walk-in", exact: true }).click()
   await page.getByRole("radio", { name: "4 khách" }).click()
   await table(page, "B11").click()
   await page
@@ -827,8 +858,7 @@ await flow("mobile booking creation with classification and Zalo export (phone 3
   )
   const text = await page.evaluate(() => window.__copiedExports.at(-1) ?? "")
   if (!text.includes("Khách Mobile E2E")) throw new Error("Created booking missing from Zalo export")
-  if (!text.includes("Bàn khách quen O: 1")) throw new Error("Classification not reflected in Zalo export")
-  if (/0988|776655/i.test(text)) throw new Error("Sensitive phone leaked in export")
+  assertExportLine(text)
 
   // R3 export fallback: forced clipboard failure opens manual copy dialog
   await page.evaluate(() => {
@@ -847,15 +877,14 @@ await flow("mobile booking creation with classification and Zalo export (phone 3
   await exportInput.waitFor()
   const fallbackText = await exportInput.inputValue()
   if (!fallbackText.includes("Khách Mobile E2E")) throw new Error("Fallback dialog missing created booking")
-  if (!fallbackText.includes("Bàn khách quen O: 1")) throw new Error("Fallback dialog missing classification")
-  if (/0988|776655/i.test(fallbackText)) throw new Error("Sensitive phone leaked in fallback dialog")
+  assertExportLine(fallbackText)
   await page.keyboard.press("Escape")
 })
 
 await flow("bar seat: single walk-in from table detail", 1, async (page) => {
   await page.goto(base + "/floor", { waitUntil: "networkidle" })
   await barSeat(page, 13).click()
-  await page.getByRole("button", { name: "Mở bàn Walk-in", exact: true }).click()
+  await page.getByRole("button", { name: "Walk-in", exact: true }).click()
   await page.getByRole("radio", { name: "1 khách" }).click()
   await page.getByRole("button", { name: "Mở bàn ngay" }).click()
   await expectOccupied(barSeat(page, 13), 1)
@@ -865,15 +894,15 @@ await flow("bar seat: multi-seat booking with non-blocking capacity warning & gr
   await page.goto(base + "/floor", { waitUntil: "networkidle" })
   await barSeat(page, 8).click()
   await page.getByRole("button", { name: "Đặt bàn", exact: true }).click()
-  // Capacity is a non-blocking guideline: 2 guests on 1 Bar seat shows a clear warning without blocking.
+  // 13/12: form đặt bàn đọc lại dòng Xuất Text, không còn cảnh báo sức chứa; 2 khách trên 1 ghế vẫn đặt được.
   await page.getByRole("radio", { name: "2 khách" }).click()
-  await page.getByText(/Bar 8 còn trống.*1 chỗ/).waitFor()
-  await page.getByText("Vượt sức chứa: 1 chỗ cho 2 khách").waitFor()
-
-  // Select adjacent Bar 7 to exercise the multi-table reservation path and clear the warning.
-  await barSeat(page, 7).click()
-  await page.getByText(/2 chỗ, đủ 2 khách/).waitFor()
   assert.equal(await page.getByTestId("capacity-warning").count(), 0)
+  await expect(page.getByText(/Vượt sức chứa/)).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^Đặt bàn Bar 8$/ })).toBeEnabled()
+
+  // Select adjacent Bar 7 to exercise the multi-table reservation path.
+  await barSeat(page, 7).click()
+  await expect(page.getByRole("button", { name: /^Đặt bàn Bar 8 \+ Bar 7$/ })).toBeEnabled()
 
   // Draft inputs
   await page.locator("#qf-name").fill("Khách Bar Ghép")
@@ -965,10 +994,14 @@ await flow("reservation assignment: date-aware availability in both directions (
   detail = page.getByRole("dialog").filter({ hasText: "Khách phân bàn mai" })
   await detail.getByText("C4", { exact: true }).waitFor()
 
-  // Reassignment retaining source table C4 and adding A2
+  // Reassignment retaining source table C4 and adding A2. 10/12: Đổi bàn mở ra không chọn sẵn bàn cũ, muốn
+  // giữ C4 thì chọn lại C4.
   await detail.getByRole("button", { name: "Đổi bàn", exact: true }).click()
   const a2 = page.locator('[aria-label^="Bàn A2:"][aria-disabled="false"]').first()
   await a2.waitFor()
+  const heldC4 = page.locator('[aria-label^="Bàn C4:"]').first()
+  await expect(heldC4).toHaveAttribute("aria-pressed", "false")
+  await heldC4.click()
   await a2.click()
   await page.getByRole("button", { name: /Phân bàn|Đổi bàn/ }).click()
 
@@ -1110,12 +1143,13 @@ await flow("booking pickers: keyboard navigation across expired selected time (M
 })
 
 async function dismissHoldAlerts(page) {
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 30; i++) {
     const dismiss = page
       .getByRole("button", { name: /Đã xem.*xử lý sau|Đã xem, nhắc sau|Để sau|Đóng thông báo/ })
       .first()
     if (!(await dismiss.isVisible())) break
-    await dismiss.click({ force: true })
+    // Bấm thẳng vào nút: bấm theo tọa độ thì toast vừa tự đóng sẽ để lọt cú bấm xuống nút nằm dưới nó.
+    await dismiss.evaluate((el) => el.click(), null, { timeout: 1_000 }).catch(() => {})
   }
 }
 async function mockHeldFixture(page, kind) {
@@ -1189,13 +1223,21 @@ await flow(
         const p = (await import("/src/state/ui.ts")).useUi.getState().pick
         return {
           intent: p.intent,
-          own: p.preselected,
+          own: p.allowIds,
+          preselected: p.preselected ?? [],
           date: p.targetDate,
           expected: p.targetExpectedAt,
           exclude: p.excludeIds ?? [],
         }
       }),
-      { intent: "assign", own: r.tableIds, date: r.businessDate, expected: r.expectedAt, exclude: [] },
+      {
+        intent: "assign",
+        own: r.tableIds,
+        preselected: [],
+        date: r.businessDate,
+        expected: r.expectedAt,
+        exclude: [],
+      },
     )
     assert.notEqual(await table(page, "B5").getAttribute("aria-disabled"), "true")
     await page.getByRole("button", { name: "Hủy chọn bàn" }).click()
@@ -1218,7 +1260,7 @@ for (const width of [390, 768])
       const detail = page.getByRole("dialog", { name: width < 768 ? "Chi tiết booking" : undefined }).last()
       await expect(detail).toBeVisible()
       await detail.getByRole("button", { name: width < 768 ? "Đổi / Ghép bàn" : "Đổi bàn", exact: true }).click()
-      await table(page, "B5").click()
+      // 10/12: chỉ chọn bàn mới, bàn cũ B5 tự nhả.
       await table(page, "B7").click()
       await page.getByRole("button", { name: "Đổi bàn", exact: true }).click()
       await expect.poll(() => page.evaluate(() => window.holdWrites.length)).toBe(1)
@@ -1460,7 +1502,7 @@ await flow(
     assert.deepEqual(
       await page.evaluate(async () => {
         const p = (await import("/src/state/ui.ts")).useUi.getState().pick
-        return { intent: p.intent, own: p.preselected, date: p.targetDate, expected: p.targetExpectedAt }
+        return { intent: p.intent, own: p.allowIds, date: p.targetDate, expected: p.targetExpectedAt }
       }),
       { intent: "assign", own: data.tableIds, date: data.businessDate, expected: data.expectedAt },
     )
@@ -1586,7 +1628,10 @@ for (const width of [360, 390, 430]) {
 
 console.log(results.join("\n"))
 await browser.close()
-await import("./milestone-a.mjs")
-await import("./p1-merge.mjs")
+if (!only) {
+  await import("./milestone-a.mjs")
+  await import("./p1-merge.mjs")
+}
+if (only && results.length === 0) throw new Error(`E2E_ONLY=${process.env.E2E_ONLY} không khớp luồng nào`)
 console.log(failures || process.exitCode ? "\nFAILED" : "\nALL PASSED")
 process.exit(failures ? 1 : (process.exitCode ?? 0))
