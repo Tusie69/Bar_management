@@ -138,6 +138,7 @@ export function previewToBillDisplay(preview: PreviewBill, status: SessionBills[
     dueVnd: preview.dueVnd,
     vatLabel: preview.vatLabel,
     venueName: preview.venueName,
+    venueAddress: preview.venueAddress,
     version: preview.version,
     openedAt: "—",
     waiterName: "—",

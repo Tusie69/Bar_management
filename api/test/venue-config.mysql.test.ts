@@ -1,4 +1,4 @@
-/** Đợt 2 — cấu hình theo quán trên trang Admin: VAT (404), tính năng (001), tài khoản nhận tiền (402). Số tài khoản trong file là số giả. */
+/** Đợt 2 — cấu hình theo quán trên trang Admin: VAT (404), tính năng (001), tài khoản nhận tiền (402), địa chỉ trên bill (403). Số tài khoản trong file là số giả. */
 import { randomUUID } from 'node:crypto'
 
 import type { RowDataPacket } from 'mysql2/promise'
@@ -244,6 +244,40 @@ mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
       await put('/payment-account', fake)
       expect(codeOf(await put('/payment-account', { ...kept, bankBin: '970415' }))).toBe('ACCOUNT_NUMBER_REQUIRED')
       expect((await put('/payment-account', kept)).status).toBe(200)
+    })
+  })
+
+  describe('403 — địa chỉ trên bill', () => {
+    it('có địa chỉ thì tạm tính, bill và bản in lại đều mang; xoá thì hết', async () => {
+      const visitId = await visitWithOneDrink()
+      expect((await previewBill(actor, visitId)).venueAddress).toBeNull()
+
+      const saved = await put('/invoice', { address: '  Số 1   Đường Thử ' })
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+      expect(saved.body).toMatchObject({ invoice: { address: 'Số 1 Đường Thử' } })
+      expect((await previewBill(actor, visitId)).venueAddress).toBe('Số 1 Đường Thử')
+      const bill = await issue(visitId)
+      expect(bill.venueAddress).toBe('Số 1 Đường Thử')
+      expect((await readBillView(databasePool, actor, bill.id)).venueAddress).toBe('Số 1 Đường Thử')
+
+      expect((await put('/invoice', { address: ' ' })).body).toMatchObject({ invoice: { address: '' } })
+      expect((await readBillView(databasePool, actor, bill.id)).venueAddress).toBeNull()
+    })
+
+    it('chỉ người có venue.configure sửa, quán khác không đổi, có nhật ký', async () => {
+      expect((await put('/invoice', { address: 'Số 1' }, 'integration_reception')).status).toBe(403)
+      await put('/invoice', { address: 'Số 1' })
+      await put('/invoice', { address: 'Số 1' })
+      expect(await rows('SELECT 1 FROM venue_settings WHERE venue_id <> ?', [actor.venueId])).toEqual([])
+      expect((await configLogs()).map((log) => log.changes)).toEqual([[
+        { type: 'invoice', key: 'address', before: '', value: 'Số 1', setting: 'Địa chỉ trên bill: (trống) → Số 1' },
+      ]])
+    })
+
+    it('từ chối giá trị sai', async () => {
+      for (const body of [{}, { address: null }, { address: 'x'.repeat(121) }, { address: 'Số 1', logo: 'x' }]) {
+        expect(codeOf(await put('/invoice', body)), JSON.stringify(body)).toBe('INVALID_INVOICE')
+      }
     })
   })
 })

@@ -30,7 +30,7 @@ import { qk, useCatalog, useVenueSettings } from "@/hooks/use-data"
 import { api } from "@/services"
 import { useAdminSession } from "../use-admin-session"
 import { FieldIssue, Group } from "./settings-group"
-import { FeaturesSection, PaymentAccountSection, VatSection } from "./venue-sections"
+import { FeaturesSection, InvoiceSection, PaymentAccountSection, VatSection } from "./venue-sections"
 import {
   buildUpdate,
   formValuesOf,
@@ -234,6 +234,8 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
       </Group>
 
       <VatSection view={view} canEdit={canWrite} />
+
+      <InvoiceSection view={view} canEdit={canWrite} />
 
       <PaymentAccountSection allowed={can("venue.configure")} canEdit={canWrite} />
 

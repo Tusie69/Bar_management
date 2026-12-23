@@ -35,6 +35,7 @@ import {
   type WaiterBillView,
 } from "./waiter-invoice-model"
 import { billPlaceName } from "@/domain/social"
+import { BillAddress } from "@/features/payment/bill-address"
 
 function notifyViaSonner(kind: "success" | "info" | "error", text: string) {
   if (kind === "success") toast.success(text)
@@ -321,6 +322,7 @@ export function WaiterPreviewView({
             <div className="pay-r-top">
               <div>
                 <div className="pay-r-logo">{preview.venueName}</div>
+                <BillAddress address={preview.venueAddress} />
               </div>
               <span className="pay-w2-badge-prov">{PROVISIONAL_LABEL}</span>
             </div>
@@ -375,6 +377,7 @@ export function WaiterPreviewView({
         ) : (
           <article aria-label="Bản in tạm tính khổ 80mm" className="pay-r80">
             <div className="c big">{preview.venueName}</div>
+            <BillAddress address={preview.venueAddress} print />
             <div className="c">{PROVISIONAL_LABEL.toUpperCase()}</div>
             <div className="hr" />
             <div className="row">
@@ -491,6 +494,7 @@ export function WaiterInvoiceView({
             <div className="pay-r-top">
               <div>
                 <div className="pay-r-logo">{bill.venueName}</div>
+                <BillAddress address={bill.venueAddress} />
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="pay-w2-badge-inv">HÓA ĐƠN</span>
@@ -584,6 +588,7 @@ export function WaiterInvoiceView({
         ) : (
           <article aria-label="Bản in hóa đơn khổ 80mm" className="pay-r80">
             <div className="c big">{bill.venueName}</div>
+            <BillAddress address={bill.venueAddress} print />
             <div className="c">HÓA ĐƠN THANH TOÁN</div>
             <div className="hr" />
             <div className="row">

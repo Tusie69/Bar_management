@@ -8,6 +8,7 @@ import { setSocialEnabled } from '../social/social.repository.js'
 import { parseAutoCountsUpdate, updateAutoCounts } from './auto-counts.js'
 import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
 import { parseFeaturesUpdate, readVenueFeatures, updateVenueFeatures } from './venue-features.js'
+import { parseInvoiceUpdate, readVenueInvoice, updateVenueInvoice } from './venue-invoice.js'
 import {
   getVenueSettings,
   shiftServesBookingWindow,
@@ -44,6 +45,8 @@ async function publicSettings(actor: Actor, settings: VenueSettings) {
     vatRateBasisPoints: await readVatRate(actor),
     // 001: tính năng riêng của quán; đổi bằng `PUT /settings/features`.
     features: await readVenueFeatures(actor),
+    // 403: địa chỉ in trên bill; đổi bằng `PUT /settings/invoice`.
+    invoice: await readVenueInvoice(actor),
   }
 }
 
@@ -191,6 +194,7 @@ function configRoute<T>(path: string, parse: (body: unknown) => T, update: (acto
 
 configRoute('/vat', parseVatUpdate, updateVatRate)
 configRoute('/features', parseFeaturesUpdate, updateVenueFeatures)
+configRoute('/invoice', parseInvoiceUpdate, updateVenueInvoice)
 configRoute('/payment-account', parsePaymentAccount, updatePaymentAccount)
 
 /** 402: không nằm trong `GET /settings` vì mọi vai đều đọc được cái đó. */

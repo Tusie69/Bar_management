@@ -703,6 +703,7 @@ export interface VenueSettingsUpdate {
 export interface VenueSectionUpdates {
   vat: { vatRateBasisPoints: number }
   features: VenueFeatures
+  invoice: { address: string }
   /** Vắng `accountNumber` = giữ số đang lưu; máy chủ bắt nhập lại khi đổi ngân hàng. */
   "payment-account": {
     bankBin: string
@@ -1029,7 +1030,7 @@ export const REST_ENDPOINTS = {
   mergeDuplicateCustomers: "POST /customers/duplicates/merge",
   dismissDuplicateCustomers: "POST /customers/duplicates/dismiss",
   settings: "GET, PUT /settings; PUT /settings/auto-counts",
-  venueSection: "PUT /settings/vat|features|payment-account; GET /settings/payment-account",
+  venueSection: "PUT /settings/vat|features|payment-account|invoice; GET /settings/payment-account",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",
   removeAccount: "POST /accounts/:id/remove",

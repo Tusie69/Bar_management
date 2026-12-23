@@ -25,6 +25,7 @@ import {
   type PayBillQr,
 } from "@/services/payment"
 import { billPlaceName } from "@/domain/social"
+import { BillAddress } from "./bill-address"
 
 type CancelDisplayItem =
   | {
@@ -833,6 +834,7 @@ export function ProvisionalPreviewView({
             <div className="pay-r-top">
               <div>
                 <div className="pay-r-logo">{bill.venueName}</div>
+                <BillAddress address={bill.venueAddress} />
               </div>
               <span className="pay-r-kind">{docTitle}</span>
             </div>
@@ -926,6 +928,7 @@ export function ProvisionalPreviewView({
             className="pay-r80"
           >
             <div className="c big">{bill.venueName}</div>
+            <BillAddress address={bill.venueAddress} print />
             <div className="c">{docTitle}</div>
             <div className="hr" />
             <div className="row">

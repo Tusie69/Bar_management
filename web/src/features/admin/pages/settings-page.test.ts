@@ -180,6 +180,14 @@ describe("001 — form nhóm khách", () => {
   })
 })
 
+describe("403 — địa chỉ trên bill", () => {
+  it("hiện địa chỉ đang lưu; máy chủ cũ không trả thì ẩn mục này", () => {
+    expect(html()).not.toContain("Địa chỉ quán")
+    mockState.settingsResult.data = { ...VIEW, invoice: { address: "Số 1 Đường Thử" } }
+    expect(html()).toMatch(/id="adm-invoice-address"[^>]*value="Số 1 Đường Thử"/)
+  })
+})
+
 describe("402 — tài khoản nhận tiền", () => {
   const account = {
     bankBin: "970407",

@@ -351,9 +351,10 @@ export class MockGamApi implements GamApi, DemoControls {
     defaultShortName: "21GAM",
     isDemo: true,
   }
-  private venueSections: Pick<VenueSettingsView, "vatRateBasisPoints" | "features"> = {
+  private venueSections: Pick<VenueSettingsView, "vatRateBasisPoints" | "features" | "invoice"> = {
     vatRateBasisPoints: MOCK_VAT_RATE_BASIS_POINTS,
     features: { guestMix: guestMixEnabled },
+    invoice: { address: "" },
   }
   /** 22/12/2026: mã cổ đông -> hồ sơ khách đã nối (cột `customer_id` của máy chủ). */
   private shareholderCustomers = new Map<number, number>()
@@ -4826,7 +4827,7 @@ export class MockGamApi implements GamApi, DemoControls {
         this.paymentAccount = { ...this.paymentAccount, ...account, accountNumberMasked }
         return this.readVenueSettings()
       }
-      const change = (section === "features" ? { features: input } : input) as Partial<VenueSettingsView>
+      const change = (section === "vat" ? input : { [section]: input }) as Partial<VenueSettingsView>
       this.venueSections = { ...this.venueSections, ...structuredClone(change) }
       this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, () => ({
         entityId: this.venue.id,
@@ -5166,7 +5167,11 @@ export class MockGamApi implements GamApi, DemoControls {
   }
 
   private billHeading() {
-    return { venueName: venueConfig(this.db).name, vatLabel: vatLabelOf(MOCK_VAT_RATE_BASIS_POINTS) }
+    return {
+      venueName: venueConfig(this.db).name,
+      venueAddress: this.venueSections.invoice?.address,
+      vatLabel: vatLabelOf(MOCK_VAT_RATE_BASIS_POINTS),
+    }
   }
 
   private buildIssuedPayBill(

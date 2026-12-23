@@ -5,6 +5,9 @@ import { formatVnd, roundDueVnd, vatLabelOf } from "@/services/payment/calc"
 
 const MAX_VAT_BASIS_POINTS = 2_000
 
+/** Khớp giới hạn của máy chủ. */
+export const INVOICE_ADDRESS_MAX = 120
+
 export interface PaymentAccountForm {
   bankBin: string
   /** Để trống = giữ số đang lưu. */

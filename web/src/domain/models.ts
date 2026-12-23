@@ -161,6 +161,8 @@ export interface VenueSettingsView {
   vatRateBasisPoints?: number
   /** Đợt 2 (001): tính năng riêng của quán. Máy chủ cũ không trả = theo mặc định của quán. */
   features?: VenueFeatures
+  /** Đợt 2 (403): phần đầu bill. Địa chỉ trống = không in dòng địa chỉ. */
+  invoice?: { address: string }
 }
 
 /** Đợt 2 (402): tài khoản nhận tiền của quán. Số tài khoản đầy đủ không bao giờ được trả về. */

@@ -115,6 +115,7 @@ function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
     billId: bill.id,
     billCode: bill.billCode,
     venueName: bill.venueName,
+    venueAddress: bill.venueAddress,
     ...lateFlag(sessionStatus),
     needsRecalculation: bill.needsRecalculation,
     visitId: String(bill.visitId),
@@ -153,6 +154,7 @@ function previewToPayBill(preview: BillPreview, sessionStatus: SessionBills["sta
   return {
     billCode: placeholderBillCode(preview.visitId),
     venueName: preview.venueName,
+    venueAddress: preview.venueAddress,
     ...lateFlag(sessionStatus),
     visitId: String(preview.visitId),
     sessionCode: preview.sessionCode,
@@ -176,6 +178,7 @@ function previewToPayBill(preview: BillPreview, sessionStatus: SessionBills["sta
 function toPreviewBill(preview: BillPreview): PreviewBill {
   return {
     venueName: preview.venueName,
+    venueAddress: preview.venueAddress,
     visitId: String(preview.visitId),
     sessionCode: preview.sessionCode,
     ...placeOf(preview),

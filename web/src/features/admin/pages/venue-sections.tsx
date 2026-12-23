@@ -14,6 +14,7 @@ import { reportError } from "@/hooks/use-action"
 import { usePaymentAccount, useUpdateVenueSection } from "@/hooks/use-data"
 import { FieldIssue, Group } from "./settings-group"
 import {
+  INVOICE_ADDRESS_MAX,
   parseVatPercent,
   paymentAccountForm,
   paymentAccountIssues,
@@ -130,6 +131,45 @@ function VatForm({ stored, canEdit }: { stored: number; canEdit: boolean }) {
           pending={update.isPending}
           disabled={rate === null || rate === stored}
           onSave={() => rate !== null && update.mutate({ vatRateBasisPoints: rate }, savedToast("Đã lưu mức VAT."))}
+        />
+      ) : null}
+    </Group>
+  )
+}
+
+/** 403 — địa chỉ in trên tạm tính và hoá đơn. */
+export function InvoiceSection({ view, canEdit }: SectionProps) {
+  if (!view.invoice) return null
+  return <InvoiceForm key={view.invoice.address} stored={view.invoice.address} canEdit={canEdit} />
+}
+
+function InvoiceForm({ stored, canEdit }: { stored: string; canEdit: boolean }) {
+  const update = useUpdateVenueSection("invoice")
+  const [address, setAddress] = useState(stored)
+  return (
+    <Group
+      title="Địa chỉ trên bill"
+      description="Hiện dưới tên quán ở tạm tính, hoá đơn và bản in lại. Để trống thì bill không có dòng địa chỉ."
+    >
+      <div className="grid gap-1.5">
+        <Label htmlFor="adm-invoice-address" className="adm-label">
+          Địa chỉ quán
+        </Label>
+        <Input
+          id="adm-invoice-address"
+          value={address}
+          maxLength={INVOICE_ADDRESS_MAX}
+          disabled={!canEdit || update.isPending}
+          onChange={(event) => setAddress(event.target.value)}
+          className="h-11 bg-[var(--adm-surface)]"
+        />
+      </div>
+      {canEdit ? (
+        <SaveButton
+          label="Lưu địa chỉ"
+          pending={update.isPending}
+          disabled={address.trim() === stored}
+          onSave={() => update.mutate({ address: address.trim() }, savedToast("Đã lưu địa chỉ trên bill."))}
         />
       ) : null}
     </Group>

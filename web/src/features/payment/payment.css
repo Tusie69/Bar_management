@@ -2340,6 +2340,13 @@
   line-height: 1;
 }
 
+.pay-root .pay-r-top .bill-address {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .pay-root .pay-r-kind {
   font-size: 13px;
   font-weight: 700;

@@ -121,6 +121,8 @@ export interface BillActor {
 export interface BillVisitContext {
   /** Tên quán in trên tạm tính, bill và biên nhận. */
   venueName: string
+  /** 403: địa chỉ quán đang khai; `null` thì tờ bill không có dòng địa chỉ. */
+  venueAddress: string | null
   /** `S-0042` — mã Phiên đọc được, dựng từ `visits.id`. */
   sessionCode: string
   /** Mã cụm ghép nếu có, không thì mã bàn đầu tiên. Dùng làm nhãn ngắn. */

@@ -41,6 +41,7 @@ import {
   type BillableOrderLine,
   type GroupedBillLine,
 } from './bill-grouping.js'
+import { readVenueInvoice } from '../venues/venue-invoice.js'
 import { readQrConfiguration, savedQrBeneficiary } from './qr-config.js'
 import { buildVietQrPayload, normalizeBeneficiaryName } from './vietqr.js'
 import {
@@ -376,8 +377,10 @@ async function readVisitContext(
   const row = rows[0]
   if (!row) throw new AppError(404, 'VISIT_NOT_FOUND', 'Không tìm thấy Phiên bàn trong địa điểm này.')
   const seating = await readSeating(connection, actor, visitId)
+  const { address } = await readVenueInvoice(actor, connection)
   return {
     venueName: row.venue_name,
+    venueAddress: address || null,
     sessionCode: `S-${String(visitId).padStart(4, '0')}`,
     code: seating.groupSymbol ?? seating.tableCodes[0] ?? '—',
     label: row.social_no === null ? null : socialLabel(row.guest_name, Number(row.social_no)),
