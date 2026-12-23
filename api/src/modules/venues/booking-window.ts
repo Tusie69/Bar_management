@@ -1,8 +1,8 @@
 /**
  * Khung giờ khách đến mà một quán nhận đặt bàn trước (biên bản họp anh Bằng 14/12/2026).
  *
- * Cơ sở 1 (21GAM) giữ 19:00–01:00 như từ trước. MID9 nhận 19:30–23:30, Blank 17:00–23:30:
- * "không giữ bàn sau 23:30". Mỗi quán lưu khung của mình ở `venue_settings` khoá `booking_window`
+ * Cơ sở 1 (21GAM) giữ 19:00–01:00 như từ trước. Blank 17:00–23:30: "không giữ bàn sau 23:30".
+ * MID9 nhận cả ca 19:30–04:55 từ 24/12/2026 (migration 0080). Mỗi quán lưu khung của mình ở `venue_settings` khoá `booking_window`
  * (`{"start":"19:30","end":"23:30"}`), do `venue:provision` ghi từ file sơ đồ; quán không có khoá
  * dùng khung mặc định. Walk-in không bị khung này giới hạn.
  */

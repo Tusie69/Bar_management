@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs'
 import type { RowDataPacket } from 'mysql2/promise'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { createAndAssignBooking } from '../src/modules/bookings/booking.repository.js'
+import { invalidateVenueShift } from '../src/modules/venues/venue-shift.js'
 import { databasePool } from '../src/database/pool.js'
 import { provisionVenue, type VenueData } from '../src/database/provision-venue.js'
 import { actor, clearFixture, initializeFixture, resetFixture } from './support/integration-fixture.js'
@@ -67,7 +69,7 @@ mysqlDescribe('provisionVenue — dữ liệu nền cơ sở mới (DB _test)', 
       "SELECT `key`, `value` FROM venue_settings WHERE venue_id = 11 ORDER BY `key`",
     )
     expect(Object.fromEntries(settings.map((row) => [row.key, row.value]))).toEqual({
-      booking_window: { start: '19:30', end: '23:30' },
+      booking_window: { start: '19:30', end: '04:55' },
       export_zone_order: ['V', 'D', 'BAR', 'E', 'G'],
       guest_count_split: '22:30',
       highlight_tables: ['B10'],
@@ -85,6 +87,38 @@ mysqlDescribe('provisionVenue — dữ liệu nền cơ sở mới (DB _test)', 
     )
     expect(bar[0]).toMatchObject({ kind: 'BAR_SEAT', capacity: 1, seq_no: 1, zone: 'BAR' })
     expect(await venueOneTables()).toEqual(before)
+  })
+
+  it('0080 mở khung đặt bàn MID9 cả ca, giữ nguyên Blank; sau 23:30 đặt được cho khách đến ngay', async () => {
+    await provision(venueData(11))
+    await provision(venueData(12))
+    await databasePool.execute(
+      `UPDATE venue_settings SET \`value\` = JSON_OBJECT('start', '19:30', 'end', '23:30')
+       WHERE venue_id = 11 AND \`key\` = 'booking_window'`,
+    )
+    const mid9 = { ...actor, organizationId: 11, venueId: 11 }
+    const [[table]] = await databasePool.execute<RowDataPacket[]>(
+      "SELECT id FROM dining_tables WHERE venue_id = 11 AND code = 'V1'",
+    )
+    const book = () => createAndAssignBooking(mid9, {
+      guestName: 'Khách OTW', partySize: 3, sourceCode: 'HOTLINE',
+      expectedAt: '2026-12-24T00:30:00+07:00', businessDate: '2026-12-23', tableIds: [Number(table!.id)],
+    }, new Date('2026-12-24T00:28:00+07:00'))
+    invalidateVenueShift(mid9)
+    await expect(book()).rejects.toMatchObject({ code: 'EXPECTED_AT_OUTSIDE_BOOKING_WINDOW' })
+
+    const sql = readFileSync(new URL('../database/migrations/0080_mid9_booking_whole_shift.sql', import.meta.url), 'utf8')
+    const statements = sql.replace(/^--.*$/gm, '').split(';').map((part) => part.trim()).filter((part) => part.startsWith('UPDATE'))
+    expect(statements).toHaveLength(1)
+    await databasePool.query(statements[0]!)
+    invalidateVenueShift(mid9)
+
+    const [windows] = await databasePool.execute<RowDataPacket[]>(
+      "SELECT venue_id, `value` FROM venue_settings WHERE `key` = 'booking_window' ORDER BY venue_id",
+    )
+    expect(windows.filter((row) => row.venue_id >= 11).map((row) => row.value as unknown))
+      .toEqual([{ start: '19:30', end: '04:55' }, { start: '17:00', end: '23:30' }])
+    expect(await book()).toMatchObject({ status: 'BOOKED', businessDate: '2026-12-23' })
   })
 
   it('sửa toạ độ trong file rồi nạp lại thì cập nhật đúng bàn đó', async () => {

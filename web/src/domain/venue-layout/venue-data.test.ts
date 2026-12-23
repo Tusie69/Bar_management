@@ -44,7 +44,7 @@ describe("dữ liệu bàn cho DB khớp sơ đồ web", () => {
   test("khung giờ đặt bàn và giờ mở ca theo biên bản họp anh Bằng", () => {
     const mid9 = buildVenueData(getVenueLayout(11), VENUE_META[11]!)
     const blank = buildVenueData(getVenueLayout(12), VENUE_META[12]!)
-    expect([mid9.bookingWindow, mid9.businessDayStartLocal]).toEqual([{ start: "19:30", end: "23:30" }, "19:30"])
+    expect([mid9.bookingWindow, mid9.businessDayStartLocal]).toEqual([{ start: "19:30", end: "04:55" }, "19:30"])
     expect([blank.bookingWindow, blank.businessDayStartLocal]).toEqual([{ start: "17:00", end: "23:30" }, "17:00"])
     expect([mid9.guestCountSplit, blank.guestCountSplit]).toEqual(["22:30", "21:30"])
   })

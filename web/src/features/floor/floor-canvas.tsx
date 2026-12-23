@@ -66,7 +66,9 @@ import {
   CLUSTER_CODE_SCALE,
   CLUSTER_CODE_STROKE,
   CLUSTER_OUTLINE_STROKE,
+  chromeReserveBoxes,
   computeClusterDecorations,
+  type PlanChromeReserves,
   computeTableHitBox,
   computeZoneBounds,
   findGroupRepresentativeId,
@@ -153,10 +155,10 @@ interface BaseProps {
    */
   goldIds?: number[]
   /**
-   * 20/12/2026: kích thước (px màn hình) của cột nút nổi ở góc trên phải bên trong tường. Mã cụm bàn né vùng
-   * này để không bị nút che. Vắng = không có cột nút.
+   * Kích thước thật (px màn hình, tính từ góc trong của tường) của các cụm nút nổi ở góc sơ đồ. Mã cụm
+   * bàn né các vùng này để không bị nút che. Vắng = không có nút nổi.
    */
-  chromeReservePx?: { width: number; height: number } | null
+  chromeReservePx?: PlanChromeReserves | null
   /**
    * Tông màu riêng cho từng ô bàn, thay cho bảng màu trạng thái mặc định.
    *
@@ -1345,14 +1347,11 @@ export function FloorCanvas(props: FloorCanvasProps) {
    * Clusters are adjacent by construction, so the box does not swallow
    * unrelated tables.
    */
-  const chromeReserve = props.chromeReservePx ?? null
-  const reserveW = chromeReserve?.width ?? 0
-  const reserveH = chromeReserve?.height ?? 0
-  const reservedBoxes = useMemo(() => {
-    if (!(reserveW > 0) || !(reserveH > 0) || !(view.k > 0)) return []
-    const right = WALL_BOUNDS.x + WALL_BOUNDS.w
-    return [{ left: right - reserveW / view.k, top: WALL_BOUNDS.y, right, bottom: WALL_BOUNDS.y + reserveH / view.k }]
-  }, [reserveW, reserveH, view.k])
+  const chromeReserves = props.chromeReservePx ?? null
+  const reservedBoxes = useMemo(
+    () => (chromeReserves ? chromeReserveBoxes(chromeReserves, view.k, planStretchY) : []),
+    [chromeReserves, view.k, planStretchY],
+  )
   const clusterOutlines = useMemo(
     () =>
       computeClusterDecorations({

@@ -528,7 +528,7 @@ export function BookingTimeStrip({
         Giờ
       </span>
       {slots.length === 0 ? (
-        <p className="m-0 text-sm text-tx-2">Ngày này đã hết giờ nhận đặt (đến 01:00).</p>
+        <p className="m-0 text-sm text-tx-2">Ngày này đã hết giờ nhận đặt (đến {BOOKING_LAST_SLOT}).</p>
       ) : (
         // 13/12/2026: chỉ hiện 3 mốc (giữa + hai bên); hai mép là nút ‹ › to, để người tay to không
         // chạm nhầm vào mốc sát mép.

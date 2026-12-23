@@ -15,7 +15,7 @@ Bản gộp gồm Agent 1 `8c7ef43`, Agent 2 `9216069`, Agent 3 `0a3c0e6`, Agent
 | Lỗi thêm khi chạy toàn bộ | Trạng thái |
 |---|---|
 | `manual-no-show.mysql.test.ts` dòng 338 và 371 (Agent 2 báo) | Agent 1 đã sửa ở `de70940`. Chạy trên bản gộp: 13/13 đạt |
-| `customer-profile-every-entry.mysql.test.ts` thiếu `venue_id` sau migration 0080 | Đã sửa test. Migration 0058 luôn chạy trước 0080 nên dữ liệu thật không gặp |
+| `customer-profile-every-entry.mysql.test.ts` thiếu `venue_id` sau migration 0081 | Đã sửa test. Migration 0058 luôn chạy trước 0081 nên dữ liệu thật không gặp |
 | `seeds/demo.sql` chèn khách thiếu `venue_id` | Đã sửa |
 | `db:seed` vẫn dừng trên DB mới | **Chưa sửa, có từ trước đợt 1.** Migration 0067 tạo sẵn một người dùng, `demo.sql` đòi bảng `users` rỗng và dùng trùng ID 1 |
 
@@ -41,7 +41,7 @@ Ngày 24/12 gộp thêm `8c7ef43`. Mã sản phẩm chỉ đổi cỡ nút Xem s
 
 Agent 1 ghi `phase2b`, `sprint2`, `booking-edit`, `reception-ui-refinement`, `na50-floor-readability`, `flows`, `waiter-order` và `preparation-queue` chưa qua trên nhánh của họ. Chưa chạy các bộ này trên bản gộp và chưa đối chiếu với bản gốc, nên chưa rõ lỗi do kịch bản cũ hay do ứng dụng.
 
-Chưa thử migration 0080 trên bản sao dữ liệu thật.
+Chưa thử migration 0081 trên bản sao dữ liệu thật.
 
 Các mục bên dưới là kết quả của lần ghép đầu, trước khi sửa.
 
@@ -137,7 +137,7 @@ API chỉ thêm trường, không đổi trường cũ. Không có migration. Q1
 
 - Giao diện nhiều máy thật và mất mạng trên trình duyệt. Mất mạng mới thử bằng cách gửi lại cùng khoá qua API. Trình duyệt mới mở trang đối soát.
 - Phần web Agent 3 chưa commit; máy in; tên quán trên mẫu in.
-- Toàn bộ bộ test API; migration 0080 trên bản sao dữ liệu thật.
+- Toàn bộ bộ test API; migration 0081 trên bản sao dữ liệu thật.
 - Tốc độ trang đối soát khi có nhiều năm dữ liệu: phần nợ ca trước quét mọi đơn cũ của quán.
 
 ## Chạy lại

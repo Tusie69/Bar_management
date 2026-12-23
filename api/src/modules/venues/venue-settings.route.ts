@@ -129,7 +129,7 @@ settingsRouter.put(
   requirePermission('venue.configure'),
   async (request, response) => {
     const actor = requireAuthenticatedActor(request)
-    // Khung giờ nhận đặt bàn là của từng quán (MID9 19:30–23:30, Blank 17:00–23:30).
+    // Khung giờ nhận đặt bàn là của từng quán (MID9 cả ca 19:30–04:55, Blank 17:00–23:30).
     const { bookingWindow } = await getVenueShift(actor)
     const settings = await updateVenueSettings(actor, parseSettingsUpdate(request.body as unknown, bookingWindow))
     response.set('Cache-Control', 'no-store').json(publicSettings(settings))

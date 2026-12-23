@@ -51,7 +51,7 @@ Nhánh `codex/dot1-luot-khach` từ `a1852a3`. Mã 002, phần Social của 001 
 
 ## Migration và kiểm thử
 
-Chạy `0080_customers_per_venue.sql` sau 0079, trước API mới. Kiểm lại số thứ tự khi tích hợp. Dừng ghi trong lúc chuyển schema. Các lệnh tạo khách phải ghi cả `organization_id` và `venue_id`. Khóa duy nhất mới gồm hai trường này và `phone_hmac`.
+Chạy `0081_customers_per_venue.sql` sau 0079, trước API mới. Kiểm lại số thứ tự khi tích hợp. Dừng ghi trong lúc chuyển schema. Các lệnh tạo khách phải ghi cả `organization_id` và `venue_id`. Khóa duy nhất mới gồm hai trường này và `phone_hmac`.
 
 Migration suy quán từ lượt, đặt bàn, danh sách chờ và liên kết cổ đông. Hồ sơ chưa có liên kết chỉ tự gán khi tổ chức có đúng một quán. Nếu một hồ sơ liên quan nhiều quán hoặc thiếu căn cứ, ràng buộc `ck_customer_venue_unambiguous` chặn trước ALTER. Cần đối chiếu và tách hồ sơ cũ trước khi chạy lại. Không chạy ngược khóa SĐT cũ khi đã có hai quán dùng chung số.
 
@@ -69,14 +69,14 @@ Node 24.24.0, pnpm 11.25.0, MySQL 9.7.2. Typecheck API và web qua. ESLint API v
 | API · manual-no-show.mysql | 13 |
 | Web · social, guest-mix | 67 |
 
-Đã chạy lại riêng ca 05:00 sau khi thêm kiểm tra truy cập đơn và bill bằng ID của quán khác. Không cộng lại bài này. Đã chạy migration từ DB trống và thử riêng 0080 với bảng mô phỏng có dữ liệu cũ, gồm ca bị chặn do có hai quán. Chưa thử trên bản sao đầy đủ của DB lịch sử.
+Đã chạy lại riêng ca 05:00 sau khi thêm kiểm tra truy cập đơn và bill bằng ID của quán khác. Không cộng lại bài này. Đã chạy migration từ DB trống và thử riêng 0081 với bảng mô phỏng có dữ liệu cũ, gồm ca bị chặn do có hai quán. Chưa thử trên bản sao đầy đủ của DB lịch sử.
 
 ## Kiểm tra lại khi ghép bốn nhóm
 
 - API nhánh riêng qua 1.865 bài trong 132 tệp. Hai tệp cần cờ riêng gồm 13 bài no-show và 1 bài ghép/tách ngẫu nhiên đều qua khi chạy độc lập. Tổng cộng 1.879 bài API.
 - Web nhánh riêng qua 2.342 bài trong 186 tệp. Test Admin mô phỏng phiên của từng quán kể cả khi cờ cũ vẫn bật. Trên bản sao `86a11a6` có bổ sung thay đổi của Agent 1, 190 bài web liên quan đã qua. Typecheck API và web qua trên cả hai bản.
 - Bản sao `b39345e` còn 15 lỗi trong 128 bài liên nhóm. Bản `44ec6f1` qua 129/129 khi chạy `dot1-flow.mysql`, `reconciliation.mysql`, `bill-cashier-flow.mysql` và `waiter-order-adjustment.mysql`. Đã kiểm hai nhóm MID9 gọi xen kẽ, chuyển bàn, huỷ món trên bill chưa thu, khoản tồn sau 05:00, cách ly ID và đối soát. Cần giữ bản sửa của Phục vụ và Thu ngân trong nhánh tích hợp để các luồng này hoạt động cùng nhau.
-- Đồng bộ dữ liệu mẫu và test chạy lại 0058 từ `86a11a6`. Lần chạy trước gặp lỗi thiếu `venue_id` vì 0058 giả định cấu trúc trước 0080. Chạy riêng `customer-profile-every-entry.mysql` sau sửa qua 13/13. Giữ nguyên SQL lịch sử.
+- Đồng bộ dữ liệu mẫu và test chạy lại 0058 từ `86a11a6`. Lần chạy trước gặp lỗi thiếu `venue_id` vì 0058 giả định cấu trúc trước 0081. Chạy riêng `customer-profile-every-entry.mysql` sau sửa qua 13/13. Giữ nguyên SQL lịch sử.
 - Playwright với API và MySQL thử qua C1 (19), C2 (14), TU-50/TU-51 (6) và thao tác bàn Phục vụ. C1 kiểm xác nhận bàn sơ cua và cho phép ghép khác khu theo AC07 ngày 19/12. TU-51 kiểm cụm CLAIM của một booking và cụm LAYOUT đều xuất một dòng. Các phép thử nhiều máy dùng hai phiên trình duyệt độc lập trên cùng máy.
 - Chạy `pnpm -C web exec node e2e/standing-guests.mjs` với Chromium hoặc đặt `PW_CHROMIUM_PATH`. Kịch bản tự chạy Vite với dữ liệu mô phỏng. Đã qua cả 6 tổ hợp trên nhánh riêng và bản sao ghép (MID9, Blank, 21GAM ở 390 và 1280 px). MID9 thêm hai nhóm rồi đóng riêng nhóm A. Hai quán còn lại không hiện nút dù dữ liệu mô phỏng vẫn bật cờ. Các kiểm tra quyền, dữ liệu và tiền dùng MySQL riêng.
 - Các kịch bản mô phỏng `mobile-layout`, `reception-search-keyboard` và `late-confirm` đã qua. Bộ ghép/tách ngẫu nhiên chạy 10 hạt giống × 60 bước, không ghi nhận lỗi.

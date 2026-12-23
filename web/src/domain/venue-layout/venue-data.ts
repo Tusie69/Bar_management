@@ -17,6 +17,8 @@ export interface VenueMeta {
   /**
    * Khung giờ khách đến được nhận đặt trước, "HH:MM" (`venue_settings.booking_window`).
    * Biên bản họp anh Bằng 14/12/2026: không giữ bàn sau 23:30. Web của quán dùng chính khung này.
+   * 24/12/2026 (Hưng chốt): MID9 nhận đặt cả ca, tới mốc 5 phút cuối trước giờ cắt ca 05:00, để Lễ tân
+   * đặt được cho khách gọi báo đến ngay. Đổi khung thì phải đổi cả `venue_settings` (migration 0080).
    */
   bookingWindow: { start: string; end: string }
   /** Giờ mở ca (`venues.business_day_start_local`), "HH:MM". */
@@ -51,7 +53,7 @@ export interface VenueData {
 
 export const VENUE_META: Record<number, VenueMeta> = {
   11: { organizationId: 11, venueId: 11, code: "MID9", name: "MID9", exportZoneOrder: ["V", "D", "BAR", "E", "G"],
-    bookingWindow: { start: "19:30", end: "23:30" }, businessDayStartLocal: "19:30", guestCountSplit: "22:30" },
+    bookingWindow: { start: "19:30", end: "04:55" }, businessDayStartLocal: "19:30", guestCountSplit: "22:30" },
   12: { organizationId: 12, venueId: 12, code: "BLANK", name: "Blank", exportZoneOrder: ["VIP", "B", "S", "A", "DUNG", "N"],
     bookingWindow: { start: "17:00", end: "23:30" }, businessDayStartLocal: "17:00", guestCountSplit: "21:30" },
 }

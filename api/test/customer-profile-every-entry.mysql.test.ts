@@ -216,8 +216,8 @@ mysqlDescribe('giờ vào/ra quán và tra cứu theo ngày', () => {
 /**
  * Phần `migrate:up` của migration 0058, chạy y như runner chạy.
  *
- * 0058 luôn chạy trước 0080, khi hồ sơ khách chưa có `venue_id` bắt buộc. Nới cột trong lúc chạy lại, rồi gắn quán và
- * siết lại như 0080 để phần tra cứu theo quán đọc được.
+ * 0058 luôn chạy trước 0081, khi hồ sơ khách chưa có `venue_id` bắt buộc. Nới cột trong lúc chạy lại, rồi gắn quán và
+ * siết lại như 0081 để phần tra cứu theo quán đọc được.
  */
 async function runBackfillMigration(): Promise<void> {
   const sql = readFileSync(new URL('../database/migrations/0058_customer_profiles_for_every_entry.sql', import.meta.url), 'utf8')
