@@ -193,28 +193,28 @@ JOIN (
   UNION ALL SELECT NULL, 'STAFF', 'Đức', 'LT', 1
 ) AS s ON s.venue_id IS NULL OR s.venue_id = v.id
 WHERE NOT EXISTS (SELECT 1 FROM booking_referrers AS b WHERE b.venue_id = v.id);
-INSERT INTO customers (id,organization_id,display_name,name_search,created_by_user_id) VALUES
-  (1,1,'Nguyễn Minh Anh (giả)','nguyen minh anh (gia)',1),
-  (2,1,'Trần Thu Hà (giả)','tran thu ha (gia)',1),
-  (3,1,'Lê Gia Long (giả)','le gia long (gia)',1),
-  (4,1,'Phạm Ngọc Bảo (giả)','pham ngoc bao (gia)',1),
-  (5,1,'Hoàng Thanh Trâm (giả)','hoang thanh tram (gia)',1),
-  (6,1,'Vũ Quốc Huy (giả)','vu quoc huy (gia)',1),
-  (7,1,'Võ Khánh Linh (giả)','vo khanh linh (gia)',1),
-  (8,1,'Đặng Hải Tùng (giả)','dang hai tung (gia)',1),
-  (9,1,'Bùi Phương Thảo (giả)','bui phuong thao (gia)',1),
-  (10,1,'Đỗ Đức Khoa (giả)','do duc khoa (gia)',1),
-  (11,1,'Hồ Bảo Yến (giả)','ho bao yen (gia)',1),
-  (12,1,'Ngô Quang Thịnh (giả)','ngo quang thinh (gia)',1),
-  (13,1,'Dương Anh Thư (giả)','duong anh thu (gia)',1),
-  (14,1,'Lý Mỹ Ngọc (giả)','ly my ngoc (gia)',1),
-  (15,1,'Phan Tuấn Vy (giả)','phan tuan vy (gia)',1),
-  (16,1,'Trịnh Minh Nam (giả)','trinh minh nam (gia)',1),
-  (17,1,'Mai Gia Phúc (giả)','mai gia phuc (gia)',1),
-  (18,1,'Đinh Thu Hân (giả)','dinh thu han (gia)',1),
-  (19,1,'Tạ Quốc Duy (giả)','ta quoc duy (gia)',1),
-  (20,1,'Châu Ngọc My (giả)','chau ngoc my (gia)',1),
-  (21,2,'Khách tổ chức khác (giả)','khach to chuc khac (gia)',6);
+INSERT INTO customers (id,organization_id,venue_id,display_name,name_search,created_by_user_id) VALUES
+  (1,1,1,'Nguyễn Minh Anh (giả)','nguyen minh anh (gia)',1),
+  (2,1,1,'Trần Thu Hà (giả)','tran thu ha (gia)',1),
+  (3,1,1,'Lê Gia Long (giả)','le gia long (gia)',1),
+  (4,1,1,'Phạm Ngọc Bảo (giả)','pham ngoc bao (gia)',1),
+  (5,1,1,'Hoàng Thanh Trâm (giả)','hoang thanh tram (gia)',1),
+  (6,1,1,'Vũ Quốc Huy (giả)','vu quoc huy (gia)',1),
+  (7,1,1,'Võ Khánh Linh (giả)','vo khanh linh (gia)',1),
+  (8,1,1,'Đặng Hải Tùng (giả)','dang hai tung (gia)',1),
+  (9,1,1,'Bùi Phương Thảo (giả)','bui phuong thao (gia)',1),
+  (10,1,1,'Đỗ Đức Khoa (giả)','do duc khoa (gia)',1),
+  (11,1,1,'Hồ Bảo Yến (giả)','ho bao yen (gia)',1),
+  (12,1,1,'Ngô Quang Thịnh (giả)','ngo quang thinh (gia)',1),
+  (13,1,1,'Dương Anh Thư (giả)','duong anh thu (gia)',1),
+  (14,1,1,'Lý Mỹ Ngọc (giả)','ly my ngoc (gia)',1),
+  (15,1,1,'Phan Tuấn Vy (giả)','phan tuan vy (gia)',1),
+  (16,1,1,'Trịnh Minh Nam (giả)','trinh minh nam (gia)',1),
+  (17,1,1,'Mai Gia Phúc (giả)','mai gia phuc (gia)',1),
+  (18,1,1,'Đinh Thu Hân (giả)','dinh thu han (gia)',1),
+  (19,1,1,'Tạ Quốc Duy (giả)','ta quoc duy (gia)',1),
+  (20,1,1,'Châu Ngọc My (giả)','chau ngoc my (gia)',1),
+  (21,2,2,'Khách tổ chức khác (giả)','khach to chuc khac (gia)',6);
 
 -- One finished visit per day, varied sources/tables, plus 01:30 after midnight.
 INSERT INTO visits

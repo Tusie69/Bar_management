@@ -110,14 +110,15 @@ async function login(page, loginUsername = username) {
   await target.getByLabel("Mật khẩu", { exact: true }).fill(password)
   await target.getByRole("button", { name: /Đăng nhập/ }).click()
   await expect(page.getByRole("button", { name: /Đăng nhập/ })).toHaveCount(0, { timeout: 20_000 })
+  // Navigation after login can destroy the page's JS context. Read the same
+  // session cookies through Playwright's request context while the page settles.
   await expect
     .poll(
-      async () =>
-        page.evaluate(async (base) => {
-          const response = await fetch(`${base}/api/v1/auth/me`, { credentials: "include" })
-          if (!response.ok) return null
-          return (await response.json()).user?.username ?? null
-        }, apiUrl),
+      async () => {
+        const response = await page.request.get(`${apiUrl}/api/v1/auth/me`)
+        if (!response.ok()) return null
+        return (await response.json()).user?.username ?? null
+      },
       { timeout: 15_000 },
     )
     .toBe(loginUsername)
@@ -166,12 +167,13 @@ async function seatParty(page, tableCode, partySize, guestName) {
           }),
         })
       ).json()
-      await fetch(`${base}/api/v1/bookings/${booking.booking.id}/check-in`, {
+      const checked = await fetch(`${base}/api/v1/bookings/${booking.booking.id}/check-in`, {
         method: "POST",
         credentials: "include",
         headers,
         body: JSON.stringify({ version: booking.booking.version }),
       })
+      if (!checked.ok) throw new Error(await checked.text())
       const floor = await (await fetch(`${base}/api/v1/tables?date=${date}`, { credentials: "include" })).json()
       const seated = floor.tables.find((row) => row.tableCode === code)
       return { visitId: seated.claim.visitId, version: seated.claim.version }
@@ -191,6 +193,7 @@ async function closeVisit(page, visit) {
         body: JSON.stringify({ version, mode: "MANUAL", reason: "GUEST_LEFT" }),
       })
       const body = await response.json()
+      if (!response.ok) throw new Error(JSON.stringify(body))
       return { status: response.status, turn: body.visit?.turn ?? null }
     },
     { base: apiUrl, visitId: visit.visitId, version: visit.version },
