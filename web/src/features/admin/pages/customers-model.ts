@@ -1,11 +1,18 @@
 /**
  * Trang Khách hàng (Admin) — logic thuần, không React, để test không cần DOM.
  *
- * Chỉ dùng những gì `CustomerSummary` / `CustomerProfile` thật sự có. Chi tiêu
- * và phân hạng chưa có nguồn (chưa có hóa đơn), nên không có hàm nào bịa ra.
+ * Chỉ dùng những gì `CustomerSummary` / `CustomerProfile` thật sự có. Phân hạng
+ * khách chưa được chốt nghiệp vụ nên không có hàm nào bịa ra.
  */
 import type { CustomerStatus, ReservationStatus, VisitOrigin } from "@/domain/enums"
-import type { CustomerProfile, CustomerSummary, ReservationView, VisitView } from "@/domain/models"
+import type {
+  CustomerGuestGroup,
+  CustomerProfile,
+  CustomerSummary,
+  CustomerVisit,
+  ReservationView,
+  VisitView,
+} from "@/domain/models"
 import { venueDateString } from "@/lib/time"
 
 /** Nhãn mock trả về khi `display_name` null. Không phải tên thật nên hiện nhạt. */
@@ -76,6 +83,18 @@ export function matchesSegment(customer: CustomerSummary, segment: CustomerSegme
   }
 }
 
+/** Nhóm khách của MID9 và Blank. Lọc ở máy chủ, vì danh sách tải về chỉ có những khách ghé gần nhất. */
+export const GUEST_GROUPS: readonly { id: CustomerGuestGroup; label: string }[] = [
+  { id: "local", label: "Việt" },
+  { id: "russian", label: "Nga" },
+  { id: "european", label: "Châu Âu" },
+  { id: "asian", label: "Châu Á" },
+]
+
+export function isGuestGroup(value: string | null): value is CustomerGuestGroup {
+  return GUEST_GROUPS.some((group) => group.id === value)
+}
+
 /* ---------------- Hồ sơ ---------------- */
 
 /**
@@ -104,7 +123,7 @@ export function visitsPerMonth(profile: CustomerProfile): number | null {
 /* ---------------- Lịch sử ---------------- */
 
 export type HistoryEvent =
-  { kind: "visit"; at: Date; visit: VisitView } | { kind: "booking"; at: Date; booking: ReservationView }
+  { kind: "visit"; at: Date; visit: CustomerVisit } | { kind: "booking"; at: Date; booking: ReservationView }
 
 export type HistoryFilter = "all" | "visit" | "booking"
 

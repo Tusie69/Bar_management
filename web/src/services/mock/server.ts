@@ -40,6 +40,7 @@ import type {
   ChangeEvent,
   CustomerForBooking,
   CustomerSuggestion,
+  CustomerGuestGroup,
   CustomerSummary,
   LookupCustomersResult,
   FloorState,
@@ -1762,7 +1763,7 @@ export class MockGamApi implements GamApi, DemoControls {
       .map((e) => waitlistView(this.db, e, this.now))
   }
 
-  async searchCustomers(query: string): Promise<CustomerSummary[]> {
+  async searchCustomers(query: string, guestGroup?: CustomerGuestGroup | null): Promise<CustomerSummary[]> {
     await this.latency("q")
     this.require("customer.view_masked")
     const q = query.trim()
@@ -1770,6 +1771,12 @@ export class MockGamApi implements GamApi, DemoControls {
     if (q) {
       const m = searchMatches(this.db, q)
       list = list.filter(m.customer)
+    }
+    if (guestGroup) {
+      const inGroup = new Set(
+        [...this.db.visits.values()].filter((v) => (v.guestMix?.[guestGroup] ?? 0) > 0).map((v) => v.customerId),
+      )
+      list = list.filter((c) => inGroup.has(c.id))
     }
     return list
       .map((c) => customerSummary(this.db, c))

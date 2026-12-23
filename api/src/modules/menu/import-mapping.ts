@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto'
 import { normalizeSearchText } from '../../lib/search-text.js'
 import type { MenuUnitCode } from './menu.model.js'
 
+/**
+ * Tên nguồn có từ hồi chỉ có file 21GAM, nay dùng chung cho cả ba quán. Không đổi: `import_key` của 178 món 21GAM đang bán
+ * băm từ chuỗi này, đổi là mọi món thành món mới. Món các quán không lẫn nhau vì khoá chỉ duy nhất trong từng quán.
+ */
 export const MENU_IMPORT_SOURCE = '21GAM_MARKETING_MENU_V1'
 export const MENU_IMPORT_EFFECTIVE_FROM = '2026-11-18T00:00:00.000Z'
 
@@ -17,6 +21,11 @@ export interface MenuWorkbookRow {
   bottlePriceThousands: unknown
   sellingUnit: string
   note: string | null
+  /**
+   * Ô "Nơi làm món" của file mẫu chung; `null` là ô bỏ trống và là lỗi. Vắng hẳn trường này nghĩa là file 21GAM cũ,
+   * không có cột đó: nhóm Đồ ăn về Bếp, còn lại về Bar.
+   */
+  preparationPlace?: string | null
 }
 
 export interface ImportCategory {
@@ -269,6 +278,31 @@ function mapVariants(
   }
 }
 
+/** Trạm làm món của một dòng, hoặc `null` sau khi đã ghi lỗi. Không đoán từ tên nhóm khi file có cột nơi làm món. */
+function preparationStationOf(row: MenuWorkbookRow, errors: ImportIssue[]): ImportItem['preparationStation'] | null {
+  if (row.preparationPlace === undefined) return normalizedKey(row.group) === 'do an' ? 'KITCHEN' : 'BAR'
+  switch (normalizedKey(row.preparationPlace ?? '')) {
+    case 'bartender':
+      return 'BAR'
+    case 'dau bep':
+      return 'KITCHEN'
+    case '':
+      errors.push({
+        rowNumber: row.rowNumber,
+        code: 'MISSING_PREPARATION_PLACE',
+        message: `Món “${row.name}” chưa ghi Nơi làm món. Ghi Bartender hoặc Đầu bếp.`,
+      })
+      return null
+    default:
+      errors.push({
+        rowNumber: row.rowNumber,
+        code: 'INVALID_PREPARATION_PLACE',
+        message: `Nơi làm món “${row.preparationPlace}” không hợp lệ. Chỉ nhận Bartender hoặc Đầu bếp.`,
+      })
+      return null
+  }
+}
+
 export function buildMenuImportPlan(rows: MenuWorkbookRow[]): MenuImportPlan {
   const warnings: ImportIssue[] = []
   const errors: ImportIssue[] = []
@@ -278,8 +312,11 @@ export function buildMenuImportPlan(rows: MenuWorkbookRow[]): MenuImportPlan {
   const categoryKeys = new Map<string, string>()
   const duplicateNames = new Map<string, number[]>()
   const duplicateVerificationRows = new Set<number>()
+  const rowNumberOfItem = new Map<string, number>()
 
   for (const row of rows) {
+    const preparationStation = preparationStationOf(row, errors)
+    if (preparationStation === null) continue
     const groupName = cleanText(row.group)
     const categoryName = cleanText(row.category)
     const groupNaturalKey = normalizedKey(groupName)
@@ -315,6 +352,17 @@ export function buildMenuImportPlan(rows: MenuWorkbookRow[]): MenuImportPlan {
     const description = row.description ? cleanText(row.description) : null
     const itemNaturalKey = `${MENU_IMPORT_SOURCE}|${categoryNaturalKey}|${normalizedName}|${normalizedKey(description ?? '')}`
     const itemKey = hash(itemNaturalKey)
+    const sameItemRow = rowNumberOfItem.get(itemKey)
+    // Hai dòng cùng khoá ghi đè lên nhau: dòng sau thắng, nên giá hay nơi làm món của dòng trước mất mà không ai biết.
+    if (sameItemRow !== undefined && row.preparationPlace !== undefined) {
+      errors.push({
+        rowNumber: row.rowNumber,
+        code: 'DUPLICATE_ITEM_ROW',
+        message: `Món “${name}” trùng với dòng ${sameItemRow} (cùng nhóm, phân loại, tên và mô tả). Giữ lại một dòng.`,
+      })
+      continue
+    }
+    rowNumberOfItem.set(itemKey, row.rowNumber)
     const firstPrice = thousandsToVnd(row.glassShotPriceThousands, row.rowNumber, 'Giá ly-shot', errors)
     const bottlePrice = thousandsToVnd(row.bottlePriceThousands, row.rowNumber, 'Giá chai', errors)
     const variants = mapVariants(row, itemKey, firstPrice, bottlePrice, warnings, errors)
@@ -334,7 +382,7 @@ export function buildMenuImportPlan(rows: MenuWorkbookRow[]): MenuImportPlan {
       normalizedName,
       description,
       note,
-      preparationStation: groupNaturalKey === 'do an' ? 'KITCHEN' : 'BAR',
+      preparationStation,
       displayOrder: row.sequence,
       variants,
     })

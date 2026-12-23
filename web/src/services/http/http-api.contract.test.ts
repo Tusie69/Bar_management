@@ -1071,6 +1071,11 @@ describe("customer directory", () => {
     ])
   })
 
+  it("sends the guest group so the server filters beyond the most recent visitors", async () => {
+    await api.searchCustomers("", "russian")
+    expect(calls.map((call) => call.path)).toEqual(["/customers?q=&guestGroup=russian"])
+  })
+
   it("maps a profile's bookings through the table catalog", async () => {
     const profile = await api.getCustomer(7)
     expect(profile.averageParty).toBe(3.5)

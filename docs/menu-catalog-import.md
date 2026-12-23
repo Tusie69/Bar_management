@@ -26,6 +26,25 @@ Toàn bộ validation chạy trước khi ghi. Nếu có lỗi, importer không 
 
 Giá nguồn dùng nghìn đồng và được nhân `1.000` thành số nguyên VND. Ô trống không tạo variant; giá 0 bị từ chối.
 
+## File mẫu chung cho 21GAM, MID9, Blank
+
+File mẫu: [`mau-thuc-don.xlsx`](mau-thuc-don.xlsx). Mỗi quán một file. Chín cột đầu giống file 21GAM cũ, thêm cột J “Nơi làm món”: `Bartender` (về Bar) hoặc `Đầu bếp` (về Bếp). Dòng 6 là dòng ví dụ, phải xóa trước khi nạp; quên xóa thì lệnh báo lỗi.
+
+```powershell
+pnpm --filter @21gam/api menu:import --file="C:\path\mid9.xlsx" --venue=MID9
+```
+
+```powershell
+pnpm --filter @21gam/api menu:import --file="C:\path\mid9.xlsx" --venue=MID9 --apply
+```
+
+- Không có `--apply` là chạy thử: chỉ đọc file và tra quán đích, không ghi. Kết quả in quán đích (`venue`) và số món về từng nơi (`itemsByPreparationPlace`).
+- File mẫu chung bắt buộc có `--venue=<mã quán>` (hoặc cặp `--organization-id`, `--venue-id`). Không có quán mặc định.
+- Ô nơi làm món trống hoặc ghi khác hai giá trị trên, dòng thiếu ô bắt buộc, hai dòng cùng một món: báo lỗi kèm số dòng Excel, không ghi món nào. Không suy trạm từ tên nhóm.
+- File 21GAM cũ (không có cột J) vẫn nạp như trước: nhóm Đồ ăn về Bếp, còn lại về Bar. File đó bị từ chối khi quán đích là MID9 hoặc Blank.
+- Một món được nhận ra bằng Nhóm + Phân loại + Tên + Mô tả trong đúng quán đó. Chuyển 21GAM sang file mẫu chung không tạo món trùng nếu giữ nguyên bốn ô này. Đổi một trong bốn ô thì thành món mới, món cũ nằm trong `orphanedItemCodes` và phải tắt tay.
+- `source` vẫn là `21GAM_MARKETING_MENU_V1` với cả ba quán: đó là tên cũ, khoá món đang bán băm từ chuỗi này nên không đổi được. `menu:verify` vì vậy không cần `--source`, chỉ cần đúng `--organization-id` và `--venue-id`.
+
 ## Kết quả dry-run nguồn ngày 18/11/2026
 
 Cột “sau L10” là kết quả sau khi dòng `lon / chai` một giá được ánh xạ thành hai
@@ -159,7 +178,7 @@ Chạy apply hai lần trên database integration test vẫn giữ đúng `31 / 
 | `combo 12 shot` | `SHOT_COMBO_12` | `quantity_in_unit = 12` |
 | `lon / chai` có một giá | `OTHER` | Khóa bán và chờ xác minh; không nhân thành hai variant |
 
-Nhóm `Đồ ăn` được nhập với `preparation_station=KITCHEN`; các nhóm còn lại là `BAR`. Routing runtime đọc trường này, không suy lại từ tên nhóm.
+Với file 21GAM cũ, nhóm `Đồ ăn` được nhập với `preparation_station=KITCHEN`; các nhóm còn lại là `BAR`. Với file mẫu chung, trạm lấy từ cột “Nơi làm món”. Routing runtime đọc trường này, không suy lại từ tên nhóm.
 
 ## Dòng cần đối chiếu iPOS
 

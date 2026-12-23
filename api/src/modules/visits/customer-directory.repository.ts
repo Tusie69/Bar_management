@@ -21,9 +21,12 @@ import { redactPhoneNumbersInNote } from '../../security/note-privacy.js'
 import { listBookingsByCustomer, type BookingView } from '../bookings/booking.repository.js'
 import { socialVisitSql } from '../tables/social-table.js'
 import { revealPhoneNumber } from '../bookings/phone-security.js'
+import type { GuestMix } from './guest-mix.js'
 
 /** Số dòng tối đa của danh sách tìm kiếm, khớp mock (60). */
 const SEARCH_LIMIT = 60
+/** Khi lọc theo nhóm khách, danh sách là kết quả cần dùng chứ không chỉ để tìm một người. Khớp `customers-page.tsx`. */
+const GROUP_SEARCH_LIMIT = 500
 /** Số lượt ghé / booking gần nhất trả về trong hồ sơ, khớp mock (25). */
 const HISTORY_LIMIT = 25
 
@@ -34,6 +37,26 @@ export interface CustomerSummaryView {
   phoneMasked: string | null
   visitCount: number
   lastVisitAt: string | null
+  /** Tiền đã thu, gồm VAT và làm tròn; `null` khi chưa có bill nào đã thu. Vắng khi người xem không có `report.read`. */
+  totalSpentVnd?: number | null
+}
+
+/** Bốn nhóm lọc được. Khách nước ngoài chưa rõ nhóm không thuộc nhóm nào. */
+export type CustomerGuestGroup = Exclude<keyof GuestMix, 'foreignUnknown'>
+
+const GROUP_COLUMN: Record<CustomerGuestGroup, string> = {
+  local: 'guests_local', russian: 'guests_russian', european: 'guests_european', asian: 'guests_asian',
+}
+
+export function isCustomerGuestGroup(value: unknown): value is CustomerGuestGroup {
+  return typeof value === 'string' && Object.hasOwn(GROUP_COLUMN, value)
+}
+
+/** Một món khách đã gọi trong lượt, đã trừ phần huỷ. Tên lấy từ đơn lúc gửi, không phải menu hiện tại. */
+export interface OrderedItemView {
+  name: string
+  variantName: string
+  quantity: number
 }
 
 export interface CustomerVisitView {
@@ -56,6 +79,7 @@ export interface CustomerVisitView {
   reservationId: number | null
   businessDate: string
   note: string | null
+  orderedItems: OrderedItemView[]
 }
 
 export interface CustomerProfileView extends CustomerSummaryView {
@@ -70,6 +94,9 @@ export interface CustomerProfileView extends CustomerSummaryView {
   visits30d: number
   visits90d: number
   averageParty: number | null
+  /** Số lượt có tiền đã thu: mẫu số của `averageSpentVnd`. Vắng cùng `totalSpentVnd`. */
+  paidVisitCount?: number
+  averageSpentVnd?: number | null
   visitsByMonth: { month: string; count: number }[]
   visits: CustomerVisitView[]
   bookings: BookingView[]
@@ -127,24 +154,85 @@ function toSummary(row: SummaryRow): CustomerSummaryView {
 const summaryGroupBy = `GROUP BY c.id, c.display_name, c.phone_last3, c.version, c.created_at`
 
 /**
+ * Tiền đã thu theo khách. Cộng từ `bill_payments` CAPTURED: mỗi bill có đúng một lần thu và mỗi bill thuộc đúng một lượt,
+ * nên không nối bàn hay cụm bàn vào đây (bàn ghép có nhiều dòng `table_allocations` cho một lượt và sẽ nhân tiền lên).
+ */
+async function spendByCustomer(
+  actor: AuthenticatedActor, customerIds: number[],
+): Promise<Map<number, { totalVnd: number; paidVisits: number }>> {
+  if (customerIds.length === 0) return new Map()
+  const [rows] = await databasePool.execute<(RowDataPacket & { customer_id: number; total_vnd: string; paid_visits: number })[]>(
+    `SELECT v.customer_id, SUM(p.amount_vnd) AS total_vnd, COUNT(DISTINCT v.id) AS paid_visits
+     FROM visits AS v
+     JOIN bills AS b ON b.venue_id = v.venue_id AND b.visit_id = v.id
+     JOIN bill_payments AS p ON p.venue_id = b.venue_id AND p.bill_id = b.id AND p.status = 'CAPTURED'
+     WHERE v.organization_id = ? AND v.venue_id = ? AND v.customer_id IN (${customerIds.map(() => '?').join(', ')})
+       AND ${countableVisit}
+     GROUP BY v.customer_id`,
+    [actor.organizationId, actor.venueId, ...customerIds],
+  )
+  return new Map(rows.map((row) => [
+    Number(row.customer_id), { totalVnd: Number(row.total_vnd), paidVisits: Number(row.paid_visits) },
+  ]))
+}
+
+/** Món đã gọi của từng lượt, gộp các lần gọi lại cùng một món, bỏ phần đã huỷ. */
+async function orderedItemsByVisit(actor: AuthenticatedActor, visitIds: number[]): Promise<Map<number, OrderedItemView[]>> {
+  const items = new Map<number, OrderedItemView[]>(visitIds.map((id) => [id, []]))
+  if (visitIds.length === 0) return items
+  const [rows] = await databasePool.execute<
+    (RowDataPacket & { visit_id: number; item_name: string; variant_display_name: string; quantity: string })[]
+  >(
+    `SELECT o.visit_id, l.item_name, l.variant_display_name, SUM(l.net_quantity) AS quantity
+     FROM sales_orders AS o
+     JOIN sales_order_lines AS l ON l.venue_id = o.venue_id AND l.order_id = o.id AND l.net_quantity > 0
+     WHERE o.organization_id = ? AND o.venue_id = ? AND o.visit_id IN (${visitIds.map(() => '?').join(', ')})
+     GROUP BY o.visit_id, l.menu_item_variant_id, l.item_name, l.variant_display_name
+     ORDER BY o.visit_id, MIN(l.id)`,
+    [actor.organizationId, actor.venueId, ...visitIds],
+  )
+  for (const row of rows) {
+    items.get(Number(row.visit_id))?.push({
+      name: row.item_name, variantName: row.variant_display_name, quantity: Number(row.quantity),
+    })
+  }
+  return items
+}
+
+/**
  * Tìm khách theo tên (không dấu, không phân biệt hoa thường) hoặc ba số cuối
  * điện thoại. Query rỗng trả về những khách tới gần nhất.
+ *
+ * `guestGroup` giữ khách có ít nhất một lượt ghé có người của nhóm đó; lượt chưa phân loại (`NULL`) không khớp nhóm nào.
  */
-export async function searchCustomers(actor: AuthenticatedActor, query: string): Promise<CustomerSummaryView[]> {
+export async function searchCustomers(
+  actor: AuthenticatedActor,
+  query: string,
+  options: { guestGroup?: CustomerGuestGroup | null; includeSpend?: boolean } = {},
+): Promise<CustomerSummaryView[]> {
   const trimmed = query.trim()
   const last3 = /^\d{3}$/.test(trimmed) ? trimmed : null
   const name = last3 === null && trimmed !== '' ? normalizeSearchText(trimmed) : null
+  const inGroup = options.guestGroup
+    ? `AND EXISTS (SELECT 1 FROM visits AS gv
+         WHERE gv.organization_id = c.organization_id AND gv.venue_id = c.venue_id AND gv.customer_id = c.id
+           AND gv.${GROUP_COLUMN[options.guestGroup]} > 0 AND (gv.end_reason IS NULL OR gv.end_reason <> 'ENTRY_ERROR'))`
+    : ''
   const [rows] = await databasePool.execute<SummaryRow[]>(
     `${summarySelect}
      WHERE c.organization_id = ? AND c.venue_id = ? AND c.status = 'ACTIVE'
        AND (? IS NULL OR LOCATE(?, COALESCE(c.name_search, '')) > 0)
        AND (? IS NULL OR c.phone_last3 = ?)
+       ${inGroup}
      ${summaryGroupBy}
      ORDER BY last_visit_at IS NULL, last_visit_at DESC, c.id DESC
-     LIMIT ${SEARCH_LIMIT}`,
+     LIMIT ${options.guestGroup ? GROUP_SEARCH_LIMIT : SEARCH_LIMIT}`,
     [actor.organizationId, actor.venueId, name, name, last3, last3],
   )
-  return rows.map(toSummary)
+  const customers = rows.map(toSummary)
+  if (!options.includeSpend) return customers
+  const spend = await spendByCustomer(actor, customers.map((customer) => customer.id))
+  return customers.map((customer) => ({ ...customer, totalSpentVnd: spend.get(customer.id)?.totalVnd ?? null }))
 }
 
 interface VisitRow extends RowDataPacket {
@@ -174,7 +262,7 @@ function tableIds(value: string | null): number[] {
   return ids.sort((left, right) => left - right)
 }
 
-function toVisit(row: VisitRow): CustomerVisitView {
+function toVisit(row: VisitRow, orderedItems: OrderedItemView[]): CustomerVisitView {
   return {
     id: Number(row.id),
     version: Number(row.version),
@@ -194,6 +282,7 @@ function toVisit(row: VisitRow): CustomerVisitView {
     reservationId: row.reservation_id === null ? null : Number(row.reservation_id),
     businessDate: dateOnly(row.business_date),
     note: redactPhoneNumbersInNote(row.note),
+    orderedItems,
   }
 }
 
@@ -202,7 +291,9 @@ function toVisit(row: VisitRow): CustomerVisitView {
  *
  * Thống kê và lịch sử chỉ tính trong quán của phiên đăng nhập.
  */
-export async function getCustomerProfile(actor: AuthenticatedActor, id: number): Promise<CustomerProfileView> {
+export async function getCustomerProfile(
+  actor: AuthenticatedActor, id: number, options: { includeSpend?: boolean } = {},
+): Promise<CustomerProfileView> {
   const [summaryRows] = await databasePool.execute<SummaryRow[]>(
     `${summarySelect}
      WHERE c.organization_id = ? AND c.venue_id = ? AND c.id = ?
@@ -265,6 +356,8 @@ export async function getCustomerProfile(actor: AuthenticatedActor, id: number):
 
   const visitTotal = Number(stats?.visit_total ?? 0)
   const guestSum = Number(stats?.guest_sum ?? 0)
+  const items = await orderedItemsByVisit(actor, visitRows.map((row) => Number(row.id)))
+  const spend = options.includeSpend ? (await spendByCustomer(actor, [id])).get(id) : undefined
   return {
     ...toSummary(summaryRow),
     version: Number(summaryRow.version),
@@ -274,7 +367,12 @@ export async function getCustomerProfile(actor: AuthenticatedActor, id: number):
     visits90d: Number(stats?.visits_90d ?? 0),
     averageParty: visitTotal > 0 ? Math.round((guestSum / visitTotal) * 10) / 10 : null,
     visitsByMonth,
-    visits: visitRows.map(toVisit),
+    ...(options.includeSpend ? {
+      totalSpentVnd: spend?.totalVnd ?? null,
+      paidVisitCount: spend?.paidVisits ?? 0,
+      averageSpentVnd: spend ? Math.round(spend.totalVnd / spend.paidVisits) : null,
+    } : {}),
+    visits: visitRows.map((row) => toVisit(row, items.get(Number(row.id)) ?? [])),
     bookings: await listBookingsByCustomer(actor, id, HISTORY_LIMIT),
   }
 }

@@ -1,10 +1,11 @@
 import { Router, type RequestHandler } from 'express'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
+import { hasPermission } from '../../auth/auth.service.js'
 import { AppError } from '../../errors/app-error.js'
 import { idempotent, idempotencyTransaction } from '../../middleware/idempotency.js'
 import { assertPhoneDisclosureAllowed, phoneDisclosureLimiter } from '../bookings/phone-rate-limit.js'
-import { getCustomerProfile, revealCustomerPhone, searchCustomers } from './customer-directory.repository.js'
+import { getCustomerProfile, isCustomerGuestGroup, revealCustomerPhone, searchCustomers } from './customer-directory.repository.js'
 import {
   assignAnonymousVisit, dismissDuplicateCustomers, listAnonymousVisits, listDuplicateCustomers,
   mergeDuplicateCustomers, undoAnonymousAssignment, type DuplicateInput,
@@ -85,6 +86,8 @@ customerHistoryRouter.post('/customers/duplicates/dismiss', requireCsrfProtectio
  * Hai route này phải khai báo SAU `/customers/duplicates`: Express khớp theo
  * thứ tự, nên nếu `/customers/:id` lên trước thì `duplicates` sẽ rơi vào nó và
  * trả 422 thay vì danh sách hồ sơ trùng.
+ *
+ * Lễ tân, Thu ngân cũng có quyền danh bạ, nên số tiền khách đã chi chỉ kèm theo khi người xem có `report.read`.
  */
 customerHistoryRouter.get('/customers', directory, async (request, response) => {
   const query = request.query.q
@@ -94,10 +97,17 @@ customerHistoryRouter.get('/customers', directory, async (request, response) => 
   if (typeof query === 'string' && query.length > 120) {
     throw new AppError(422, 'VALIDATION_FAILED', 'Từ khoá tìm kiếm tối đa 120 ký tự.')
   }
-  response.json(await searchCustomers(requireAuthenticatedActor(request), query ?? ''))
+  const guestGroup = request.query.guestGroup ?? null
+  if (guestGroup !== null && !isCustomerGuestGroup(guestGroup)) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Nhóm khách không hợp lệ.')
+  }
+  const actor = requireAuthenticatedActor(request)
+  response.json(await searchCustomers(actor, query ?? '', { guestGroup, includeSpend: await hasPermission(actor, 'report.read') }))
 })
 customerHistoryRouter.get('/customers/:id', directory, async (request, response) => {
-  response.json(await getCustomerProfile(requireAuthenticatedActor(request), positive(request.params.id, 'customerId')))
+  const actor = requireAuthenticatedActor(request)
+  const id = positive(request.params.id, 'customerId')
+  response.json(await getCustomerProfile(actor, id, { includeSpend: await hasPermission(actor, 'report.read') }))
 })
 
 /**

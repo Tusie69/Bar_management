@@ -6,6 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import type {
+  CustomerGuestGroup,
   CustomerProfileUpdateInput,
   ShareholderCreateInput,
   ShareholderView,
@@ -40,7 +41,7 @@ export const qk = {
   tableTurns: (params: TableTurnsParams) => ["table-turns", params] as const,
   tableTurnSummary: (params: TableTurnQuery) => ["table-turn-summary", params] as const,
   waitlist: (bd: string) => ["waitlist", bd] as const,
-  customers: (q: string) => ["customers", q] as const,
+  customers: (q: string, group: CustomerGuestGroup | null) => ["customers", q, group] as const,
   customer: (id: number) => ["customer", id] as const,
   customerLookup: (q: string, page: number, date: string | null = null, phone = "") =>
     ["customer-lookup", q, page, date, phone] as const,
@@ -243,11 +244,11 @@ export function useWaitlist(bd: BusinessDate) {
   })
 }
 
-export function useCustomers(q: string) {
+export function useCustomers(q: string, guestGroup: CustomerGuestGroup | null = null) {
   return useQuery({
-    queryKey: qk.customers(q.trim()),
+    queryKey: qk.customers(q.trim(), guestGroup),
     retry: api.mode === "mock" ? 1 : false,
-    queryFn: () => api.searchCustomers(q),
+    queryFn: () => api.searchCustomers(q, guestGroup),
     placeholderData: keepPreviousData,
   })
 }

@@ -1,7 +1,7 @@
 /**
  * Admin · Hồ sơ khách — một trang riêng cho mỗi khách (`/admin/customers/:id`).
  *
- * Chỉ hiện dữ liệu `CustomerProfile` thật sự có. Chi tiêu chưa có nguồn nên
+ * Chỉ hiện dữ liệu `CustomerProfile` thật sự có. Khách chưa có bill đã thu thì
  * hiện "Chưa có dữ liệu", không bao giờ hiện số 0 thay cho dữ liệu thiếu.
  */
 import {
@@ -26,11 +26,12 @@ import { RevealPhone } from "@/components/reveal-phone"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { RESERVATION_STATUS_LABEL, SOURCE_LABEL, type VisitOrigin } from "@/domain/enums"
-import type { ReservationView, VisitView } from "@/domain/models"
+import type { CustomerVisit, ReservationView } from "@/domain/models"
 import { useCatalog, useCustomer, useNow } from "@/hooks/use-data"
 import { fmtBusinessDate, fmtElapsed, fmtTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { ApiError } from "@/services/contracts"
+import { formatVnd } from "@/services/payment"
 import { CUSTOMERS_PATH, CustomerAvatar, CustomerName, DemoBadge } from "./customer-parts"
 import {
   BOOKING_TONE,
@@ -114,6 +115,8 @@ function ProfileBody({ profile }: { profile: ProfileWithStatus }) {
   const notice = profileNotice(profile)
   const anonymized = notice?.kind === "anonymized"
   const perMonth = visitsPerMonth(profile)
+  // Máy chủ bỏ hẳn trường tiền khi người xem không có quyền báo cáo; đó không phải "chưa có dữ liệu".
+  const spendEmpty = profile.totalSpentVnd === undefined ? "Cần quyền xem báo cáo" : "Chưa có dữ liệu"
 
   return (
     <>
@@ -172,8 +175,18 @@ function ProfileBody({ profile }: { profile: ProfileWithStatus }) {
             sub="người mỗi lần ghé"
             empty="Chưa đủ dữ liệu"
           />
-          <Stat label="Tổng chi tiêu" value={null} empty="Chưa có dữ liệu" sub="Cần dữ liệu hóa đơn (đợt 2)" />
-          <Stat label="Chi tiêu TB / lượt" value={null} empty="Chưa có dữ liệu" sub="Cần dữ liệu hóa đơn (đợt 2)" />
+          <Stat
+            label="Tổng chi tiêu"
+            value={profile.totalSpentVnd == null ? null : formatVnd(profile.totalSpentVnd)}
+            sub="Tiền đã thu, gồm VAT"
+            empty={spendEmpty}
+          />
+          <Stat
+            label="Chi tiêu TB / lượt"
+            value={profile.averageSpentVnd == null ? null : formatVnd(profile.averageSpentVnd)}
+            sub={`Trên ${profile.paidVisitCount ?? 0} lượt đã thu tiền, gồm VAT`}
+            empty={spendEmpty}
+          />
         </dl>
       </section>
 
@@ -264,10 +277,7 @@ function Stat({
           <span className="adm-kpi-value text-[var(--adm-border-strong)]" aria-hidden>
             —
           </span>
-          <span className="adm-caption">
-            {empty}
-            {empty === "Chưa có dữ liệu" && sub ? ` · ${sub}` : ""}
-          </span>
+          <span className="adm-caption">{empty}</span>
         </dd>
       ) : (
         <dd className="grid gap-0.5">
@@ -448,7 +458,7 @@ function Meta({ parts }: { parts: React.ReactNode[] }) {
   )
 }
 
-function VisitEvent({ visit, codes }: { visit: VisitView; codes: string[] }) {
+function VisitEvent({ visit, codes }: { visit: CustomerVisit; codes: string[] }) {
   const state = visitState(visit)
   const Icon = ORIGIN_ICON[visit.origin]
   // Lượt hoàn tất là sự kiện thật đã xảy ra: nút xanh đặc, khác hẳn nút booking viền đứt.
@@ -479,6 +489,13 @@ function VisitEvent({ visit, codes }: { visit: VisitView; codes: string[] }) {
             <TableCodes key="tb" codes={codes} symbolNo={visit.symbolNo} className="[&>span]:text-xs" />,
           ]}
         />
+        {visit.orderedItems?.length ? (
+          <ul aria-label="Món đã gọi" className="adm-supporting flex flex-wrap gap-x-3 gap-y-0.5 break-words">
+            {visit.orderedItems.map((item, index) => (
+              <li key={index}>{`${item.quantity} × ${item.name} (${item.variantName})`}</li>
+            ))}
+          </ul>
+        ) : null}
         {visit.note ? <p className="adm-caption break-words">“{visit.note}”</p> : null}
       </EventCard>
     </>

@@ -1605,8 +1605,10 @@ Quyền đọc là `customer.view_masked`. Hai route này khai báo **sau**
 
 | Method | Path | Contract |
 | --- | --- | --- |
-| GET | `/customers?q=<tên hoặc 3 số cuối>` | Tối đa 60 hồ sơ `ACTIVE` của tổ chức, mới ghé trước. `q` rỗng trả danh sách gần nhất; ba chữ số khớp `phone_last3`; còn lại khớp `LOCATE` trên `name_search` (đã bỏ dấu, chữ thường). Mỗi dòng: `{id,displayName,phoneLast3,phoneMasked,visitCount,lastVisitAt}`. `q` dài quá 120 ký tự hoặc gửi nhiều lần → 422. |
-| GET | `/customers/:id` | Hồ sơ một khách, hoặc 404 `CUSTOMER_NOT_FOUND`. Gồm các trường của danh sách cộng `{version,notes,createdAt,visits30d,visits90d,averageParty,visitsByMonth,visits,bookings}`. `visitsByMonth` luôn đúng 6 tháng gần nhất, kể cả tháng bằng 0. `visits` và `bookings` là 25 bản ghi mới nhất. |
+| GET | `/customers?q=<tên hoặc 3 số cuối>&guestGroup=<nhóm>` | Tối đa 60 hồ sơ `ACTIVE` của tổ chức, mới ghé trước. `q` rỗng trả danh sách gần nhất; ba chữ số khớp `phone_last3`; còn lại khớp `LOCATE` trên `name_search` (đã bỏ dấu, chữ thường). Mỗi dòng: `{id,displayName,phoneLast3,phoneMasked,visitCount,lastVisitAt}`. `q` dài quá 120 ký tự hoặc gửi nhiều lần → 422. `guestGroup` (tuỳ chọn) là `local`, `russian`, `european` hoặc `asian`; giá trị khác → 422. Khi có nó, trả khách có ít nhất một lượt ghé (không tính `ENTRY_ERROR`) có người của nhóm đó, tối đa 500; lượt chưa phân loại không khớp nhóm nào. Người có `report.read` nhận thêm `totalSpentVnd`. |
+| GET | `/customers/:id` | Hồ sơ một khách, hoặc 404 `CUSTOMER_NOT_FOUND`. Gồm các trường của danh sách cộng `{version,notes,createdAt,visits30d,visits90d,averageParty,visitsByMonth,visits,bookings}`. `visitsByMonth` luôn đúng 6 tháng gần nhất, kể cả tháng bằng 0. `visits` và `bookings` là 25 bản ghi mới nhất. Mỗi lượt có `orderedItems:[{name,variantName,quantity}]`: tên lúc gửi đơn, đã gộp các lần gọi lại và trừ phần huỷ. Người có `report.read` nhận thêm `{totalSpentVnd,paidVisitCount,averageSpentVnd}`. |
+
+`totalSpentVnd` là tổng `bill_payments` đã thu (`CAPTURED`) của các lượt khách ghé trong quán, tức số khách thật sự trả: gồm VAT và làm tròn nghìn. Bill chưa thu không tính. Chưa thu bill nào thì là `null`, không phải 0. `averageSpentVnd` chia cho `paidVisitCount`, số lượt có tiền đã thu. Người không có `report.read` (Lễ tân, Thu ngân) không nhận các trường tiền.
 
 Số liệu tổng hợp (`visitCount`, `visits30d`, `visits90d`, `averageParty`,
 `visitsByMonth`) tính theo tổ chức và **bỏ** lượt `end_reason = 'ENTRY_ERROR'`:
