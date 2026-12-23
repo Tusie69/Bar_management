@@ -341,7 +341,7 @@ mysqlDescribe('TU-32 — sáu cấp tài khoản', () => {
       const writePermissions = [
         'reservation.create', 'reservation.update', 'reservation.cancel',
         'table.assign', 'visit.checkin', 'visit.walkin', 'visit.move', 'visit.end',
-        'waitlist.create', 'hold.release', 'user.manage', 'venue.configure',
+        'waitlist.create', 'hold.release', 'user.manage', 'venue.configure', 'venue.settings.manage',
         'operation.undo', 'table.group.service', 'order.create', 'payment.collect',
       ]
       for (const permission of writePermissions) {

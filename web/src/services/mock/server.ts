@@ -7,6 +7,7 @@
  * - latency, the change feed / realtime push, a second device ("iPad cửa"),
  *   the 30-second system job that raises late / no-show / hold warnings.
  */
+import { guestMixEnabled } from "@/domain/guest-mix-venue"
 import { foldVietnamese, NOTE_PHONE_ERROR, noteHasPhoneNumber, normalizePhone } from "@/lib/text"
 import { MockCustomerHistory } from "./customer-history"
 import { addDays, atBusinessTime, businessDateOf, fmtTime, fromVenueLocal, MS, type BusinessDate } from "@/lib/time"
@@ -55,6 +56,9 @@ import type {
   ReceptionGuestCountManualValues,
   ReportQuery,
   ReservationView,
+  OrderingCategory,
+  PaymentAccountView,
+  VenueSettingsView,
   SessionNo,
   SessionUser,
   TableTurnQuery,
@@ -86,6 +90,7 @@ import {
   type SplitInput,
   type UpdateReservationInput,
   type VenueConfigPatch,
+  type VenueSectionUpdates,
   type VenueSettingsUpdate,
   type WaiterVisitTablesInput,
   type UndoCheckInResult,
@@ -341,6 +346,21 @@ export class MockGamApi implements GamApi, DemoControls {
   private referrers: ReferrerView[] = defaultMockReferrers()
   /** 22/12/2026: khu Social cho khách đứng, mặc định tắt như máy chủ. */
   private socialEnabled = false
+  /** Đợt 2: cấu hình theo quán. Bill của bản mô phỏng vẫn tính theo `MOCK_VAT_RATE_BASIS_POINTS`. */
+  private paymentAccount: PaymentAccountView = {
+    bankBin: null,
+    accountNumberMasked: null,
+    accountName: null,
+    venueShortName: null,
+    defaultShortName: "21GAM",
+    isDemo: true,
+  }
+  private venueSections: Pick<VenueSettingsView, "vatRateBasisPoints" | "features" | "invoice" | "ordering"> = {
+    vatRateBasisPoints: MOCK_VAT_RATE_BASIS_POINTS,
+    features: { guestMix: guestMixEnabled },
+    invoice: { address: "" },
+    ordering: { defaultCategoryCode: null, quickNotes: null },
+  }
   /** 22/12/2026: mã cổ đông -> hồ sơ khách đã nối (cột `customer_id` của máy chủ). */
   private shareholderCustomers = new Map<number, number>()
   /** In-memory stand-in for booking_call_logs, so the history panel has data. */
@@ -1485,6 +1505,7 @@ export class MockGamApi implements GamApi, DemoControls {
       businessDayCutoffLocal: this.venue.businessDayCutoffLocal,
       autoCounts: { ...this.autoCounts },
       socialEnabled: this.socialEnabled,
+      ...structuredClone(this.venueSections),
     }
   }
 
@@ -4828,6 +4849,39 @@ export class MockGamApi implements GamApi, DemoControls {
     })
   }
 
+  async getPaymentAccount() {
+    await this.latency("q")
+    this.require("venue.settings.manage")
+    return structuredClone(this.paymentAccount)
+  }
+
+  /** Bản mô phỏng không có menu (xem `waiter-menu-api.ts`), nên không có nhóm nào để chọn. */
+  async listOrderingCategories(): Promise<OrderingCategory[]> {
+    this.require("venue.settings.manage")
+    return []
+  }
+
+  async updateVenueSection<K extends keyof VenueSectionUpdates>(section: K, input: VenueSectionUpdates[K]) {
+    return this.runSerializedMutation("m", () => {
+      this.require("venue.settings.manage")
+      if (section === "payment-account") {
+        const { accountNumber, ...account } = input as VenueSectionUpdates["payment-account"]
+        const accountNumberMasked = accountNumber
+          ? `•••${accountNumber.slice(-4)}`
+          : this.paymentAccount.accountNumberMasked
+        this.paymentAccount = { ...this.paymentAccount, ...account, accountNumberMasked }
+        return this.readVenueSettings()
+      }
+      const change = (section === "vat" ? input : { [section]: input }) as Partial<VenueSettingsView>
+      this.venueSections = { ...this.venueSections, ...structuredClone(change) }
+      this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, () => ({
+        entityId: this.venue.id,
+        summary: "Cập nhật cấu hình quán",
+      }))
+      return this.readVenueSettings()
+    })
+  }
+
   async setZoneFlags(zoneId: number, version: number, flags: { isBookable: boolean; isWaitingArea: boolean }) {
     return this.runSerializedMutation("m", () => {
       this.require("venue.configure")
@@ -5158,7 +5212,11 @@ export class MockGamApi implements GamApi, DemoControls {
   }
 
   private billHeading() {
-    return { venueName: venueConfig(this.db).name, vatLabel: vatLabelOf(MOCK_VAT_RATE_BASIS_POINTS) }
+    return {
+      venueName: venueConfig(this.db).name,
+      venueAddress: this.venueSections.invoice?.address,
+      vatLabel: vatLabelOf(MOCK_VAT_RATE_BASIS_POINTS),
+    }
   }
 
   private buildIssuedPayBill(

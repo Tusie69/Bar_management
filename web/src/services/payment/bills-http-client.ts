@@ -81,6 +81,8 @@ export interface BillActor {
 /** Bối cảnh Phiên mà tờ bill nào cũng mang. Không có gì về khách. */
 export interface BillVisitContext {
   venueName: string
+  /** Vắng ở máy chủ cũ. */
+  venueAddress?: string | null
   sessionCode: string
   code: string
   /** Tên nhóm khu Social; vắng hoặc `null` với khách ngồi bàn. */

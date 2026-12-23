@@ -14,6 +14,7 @@ import { httpPaymentApi } from "./http-payment"
 
 const place = {
   venueName: "MID9",
+  venueAddress: "Số 1 Đường Thử",
   sessionCode: "S-0007",
   code: "A1",
   label: null,
@@ -66,7 +67,14 @@ describe("bill thật trên màn Thu ngân", () => {
   it("mang tên quán và mức VAT của chính bill, giữ nguyên qr trống", async () => {
     http.fetchSessionBills.mockResolvedValue(session())
     const [first] = (await httpPaymentApi.getSessionBills("7")).bills
-    expect(first).toMatchObject({ venueName: "MID9", vatLabel: "VAT 8%", vatVnd: 8_000, dueVnd: 108_000, qr: null })
+    expect(first).toMatchObject({
+      venueName: "MID9",
+      venueAddress: "Số 1 Đường Thử",
+      vatLabel: "VAT 8%",
+      vatVnd: 8_000,
+      dueVnd: 108_000,
+      qr: null,
+    })
   })
 
   it("dòng bill ghi tên món, biến thể chỉ là chi tiết kèm theo", async () => {
@@ -86,7 +94,11 @@ describe("bill thật trên màn Thu ngân", () => {
       lines: [],
       version: 1,
     })
-    expect(await httpPaymentApi.previewBill("7")).toMatchObject({ venueName: "MID9", vatLabel: "VAT 8,5%" })
+    expect(await httpPaymentApi.previewBill("7")).toMatchObject({
+      venueName: "MID9",
+      venueAddress: "Số 1 Đường Thử",
+      vatLabel: "VAT 8,5%",
+    })
   })
 
   it("xuất bill gửi kèm tổng người bấm vừa thấy", async () => {

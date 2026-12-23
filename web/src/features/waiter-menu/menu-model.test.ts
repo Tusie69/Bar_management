@@ -186,3 +186,20 @@ describe("Danh mục khi tải lại menu", () => {
     expect(resolveMenuCategory([], undefined)).toBeNull()
   })
 })
+
+describe("207 — nhóm mở sẵn và ghi chú nhanh theo quán", () => {
+  const all = [
+    ...categories,
+    { ...categories[0]!, id: 3, code: "SIGNATURE" },
+    { ...categories[0]!, id: 4, code: "BEER" },
+  ]
+  it("mở nhóm quán đã chọn; nhóm đó không còn trong menu thì về Signature", () => {
+    expect(resolveMenuCategory(all, undefined, "BEER")).toBe(4)
+    expect(resolveMenuCategory(all, undefined, "DA_XOA")).toBe(3)
+    expect(resolveMenuCategory(all, undefined, null)).toBe(3)
+  })
+  it("nhân viên đã bấm nhóm khác thì giữ nhóm đó", () => {
+    expect(resolveMenuCategory(all, null, "BEER")).toBeNull()
+    expect(resolveMenuCategory(all, 3, "BEER")).toBe(3)
+  })
+})

@@ -2,7 +2,6 @@ import { ChevronDown, Minus, Plus } from "lucide-react"
 import { useId, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { GUEST_QUICK } from "@/domain/booking-rules"
-import { guestMixEnabled } from "@/domain/guest-mix-venue"
 import { GuestCountInput, type GuestCountLayout } from "./guest-count-input"
 import { shownCount, typeCount, type CountDraft } from "./guest-count-draft"
 import {
@@ -16,6 +15,7 @@ import {
   type GuestMix,
   type StoredGuests,
 } from "@/domain/guest-mix"
+import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
 import { cn } from "@/lib/utils"
 
 /** Giới hạn số khách một booking của máy chủ; form nào đang chặn thấp hơn thì truyền `max` của nó. */
@@ -31,6 +31,7 @@ const MAX_PARTY = 500
  * 21GAM không chia tệp: hiện ô số khách cũ theo `countLayout`, cả tổng nằm ở `local` và không gửi đi.
  */
 export function GuestMixInput({ countLayout, ...props }: GuestMixInputProps) {
+  const guestMixEnabled = useGuestMixEnabled()
   if (guestMixEnabled) return <GuestMixGroups {...props} />
   const { value, onChange, max = MAX_PARTY, compact, disabled } = props
   return (
@@ -265,6 +266,7 @@ export function GuestMixField({
   edited: GuestMix | null
   onChange: (edited: GuestMix | null) => void
 }) {
+  const guestMixEnabled = useGuestMixEnabled()
   if (!guestMixEnabled)
     return (
       <GuestMixInput

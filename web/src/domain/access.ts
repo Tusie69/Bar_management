@@ -53,6 +53,8 @@ export type Permission =
   | "audit.read"
   | "report.read"
   | "venue.configure"
+  // 24/12/2026 (migration 0082): cấu hình đợt 2 — VAT, tài khoản nhận tiền, bill, gọi món, tính năng.
+  | "venue.settings.manage"
   | "user.read"
   | "user.manage"
   | "operation.undo"
@@ -135,6 +137,7 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "audit.read": M,
   "report.read": M,
   "venue.configure": [O],
+  "venue.settings.manage": M,
   "user.read": M,
   "user.manage": M,
   // Máy chủ chỉ cho hoàn tác thao tác của chính phiên đăng nhập đó.
@@ -197,6 +200,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "audit.read": "Xem nhật ký",
   "report.read": "Xem báo cáo",
   "venue.configure": "Cấu hình quán",
+  "venue.settings.manage": "Sửa VAT, tài khoản nhận tiền, bill, gọi món",
   "user.read": "Xem danh sách tài khoản",
   "user.manage": "Quản lý tài khoản",
   "operation.undo": "Hoàn tác / Làm lại",
@@ -277,7 +281,10 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "report.read",
     ],
   },
-  { title: "Quản trị", items: ["venue.configure", "user.read", "user.manage", "operation.undo"] },
+  {
+    title: "Quản trị",
+    items: ["venue.configure", "venue.settings.manage", "user.read", "user.manage", "operation.undo"],
+  },
   // Nhóm này hiện chỉ để đối chiếu phân quyền sáu cấp. Chưa có màn hình nào
   // trong web đọc ba permission đó vì module order chưa tồn tại.
   { title: "Gọi món & thanh toán", items: ["order.create", "order.read", "payment.collect"] },

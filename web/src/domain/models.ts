@@ -3,8 +3,10 @@
  * They are derived from the DDL rows, never contain raw phone numbers, and
  * map 1:1 to the REST payloads proposed in src/services/contracts.ts.
  */
+import type { VenueFeatures } from "./venue-features"
 import type { AutoCounts, ManualCounts } from "./auto-counts"
 import type { GuestMix } from "./guest-mix"
+import type { QuickNotes } from "./quick-notes"
 import type { SocialView } from "./social"
 import type { BusinessDate } from "@/lib/time"
 import type {
@@ -156,6 +158,36 @@ export interface VenueSettingsView {
   autoCounts?: AutoCounts
   /** 22/12/2026: khu Social đang bật. Máy chủ cũ không trả = chưa có khu Social. */
   socialEnabled?: boolean
+  /** Đợt 2 (404): mức VAT áp cho bill xuất từ lúc này, 800 = 8%. Máy chủ cũ không trả. */
+  vatRateBasisPoints?: number
+  /** Đợt 2 (001): tính năng riêng của quán. Máy chủ cũ không trả = theo mặc định của quán. */
+  features?: VenueFeatures
+  /** Đợt 2 (403): phần đầu bill. Địa chỉ trống = không in dòng địa chỉ. */
+  invoice?: { address: string }
+  /** Đợt 2 (207): màn gọi món. `null` ở mục nào thì mục đó theo mặc định. */
+  ordering?: VenueOrdering
+}
+
+export interface VenueOrdering {
+  defaultCategoryCode: string | null
+  quickNotes: QuickNotes | null
+}
+
+/** Nhóm món để chọn trên trang Cấu hình. */
+export interface OrderingCategory {
+  code: string
+  name: string
+}
+
+/** Đợt 2 (402): tài khoản nhận tiền của quán. Số tài khoản đầy đủ không bao giờ được trả về. */
+export interface PaymentAccountView {
+  bankBin: string | null
+  accountNumberMasked: string | null
+  accountName: string | null
+  /** `null` = chưa khai, nội dung chuyển khoản dùng `defaultShortName`. */
+  venueShortName: string | null
+  defaultShortName: string
+  isDemo: boolean
 }
 
 export interface ZoneView {

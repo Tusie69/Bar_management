@@ -7,6 +7,8 @@ import type {
   ReceptionGuestCount,
   SessionUser,
   VenueSettingsView,
+  PaymentAccountView,
+  OrderingCategory,
   TableTurnsParams,
   TableTurnsResult,
   TableTurnSummary,
@@ -864,6 +866,9 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     },
     updateAutoCounts: (input) => put<VenueSettingsView>("/settings/auto-counts", input),
     setSocialEnabled: (enabled) => put<VenueSettingsView>("/settings/social", { enabled }),
+    getPaymentAccount: () => get<PaymentAccountView>("/settings/payment-account"),
+    listOrderingCategories: () => get<OrderingCategory[]>("/settings/ordering-categories"),
+    updateVenueSection: (section, input) => put<VenueSettingsView>(`/settings/${section}`, input),
     setZoneFlags: rejectUnsupported("cấu hình khu"),
   }
 }

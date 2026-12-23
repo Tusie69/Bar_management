@@ -3,9 +3,15 @@ import { Router } from 'express'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
+import { parsePaymentAccount, readPaymentAccount, updatePaymentAccount } from '../bills/payment-account.js'
 import { setSocialEnabled } from '../social/social.repository.js'
 import { parseAutoCountsUpdate, updateAutoCounts } from './auto-counts.js'
 import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
+import { parseFeaturesUpdate, readVenueFeatures, updateVenueFeatures } from './venue-features.js'
+import { parseInvoiceUpdate, readVenueInvoice, updateVenueInvoice } from './venue-invoice.js'
+import {
+  listOrderingCategories, parseOrderingUpdate, readVenueOrdering, updateVenueOrdering,
+} from './venue-ordering.js'
 import {
   getVenueSettings,
   shiftServesBookingWindow,
@@ -17,11 +23,14 @@ import {
   type VenueSettingsUpdate,
 } from './venue-settings.repository.js'
 import { getVenueShift } from './venue-shift.js'
+import { parseVatUpdate, readVatRate, updateVatRate } from './venue-vat.js'
 
 export const venueSettingsRouter: Router = Router()
 export const settingsRouter: Router = Router()
 
-function publicSettings(settings: VenueSettings) {
+type Actor = ReturnType<typeof requireAuthenticatedActor>
+
+async function publicSettings(actor: Actor, settings: VenueSettings) {
   return {
     quickTimes: settings.quick_times,
     upcomingMinutes: settings.upcoming_minutes,
@@ -35,6 +44,14 @@ function publicSettings(settings: VenueSettings) {
     autoCounts: settings.auto_counts,
     // Khu Social; đổi bằng `PUT /settings/social`.
     socialEnabled: settings.social_enabled,
+    // 404: mức VAT áp cho bill xuất từ lúc này; đổi bằng `PUT /settings/vat`.
+    vatRateBasisPoints: await readVatRate(actor),
+    // 001: tính năng riêng của quán; đổi bằng `PUT /settings/features`.
+    features: await readVenueFeatures(actor),
+    // 403: địa chỉ in trên bill; đổi bằng `PUT /settings/invoice`.
+    invoice: await readVenueInvoice(actor),
+    // 207: nhóm mở sẵn và ghi chú nhanh ở màn gọi món; đổi bằng `PUT /settings/ordering`.
+    ordering: await readVenueOrdering(actor),
   }
 }
 
@@ -119,7 +136,8 @@ function parseSettingsUpdate(value: unknown, window: BookingWindow = DEFAULT_BOO
 }
 
 settingsRouter.get('/', requireAuthentication, async (request, response) => {
-  response.set('Cache-Control', 'no-store').json(publicSettings(await getVenueSettings(requireAuthenticatedActor(request))))
+  const actor = requireAuthenticatedActor(request)
+  response.set('Cache-Control', 'no-store').json(await publicSettings(actor, await getVenueSettings(actor)))
 })
 
 settingsRouter.put(
@@ -132,7 +150,7 @@ settingsRouter.put(
     // Khung giờ nhận đặt bàn là của từng quán (MID9 cả ca 19:30–04:55, Blank 17:00–23:30).
     const { bookingWindow } = await getVenueShift(actor)
     const settings = await updateVenueSettings(actor, parseSettingsUpdate(request.body as unknown, bookingWindow))
-    response.set('Cache-Control', 'no-store').json(publicSettings(settings))
+    response.set('Cache-Control', 'no-store').json(await publicSettings(actor, settings))
   },
 )
 
@@ -145,7 +163,7 @@ settingsRouter.put(
   async (request, response) => {
     const actor = requireAuthenticatedActor(request)
     await updateAutoCounts(actor, parseAutoCountsUpdate(request.body as unknown))
-    response.set('Cache-Control', 'no-store').json(publicSettings(await getVenueSettings(actor)))
+    response.set('Cache-Control', 'no-store').json(await publicSettings(actor, await getVenueSettings(actor)))
   },
 )
 
@@ -160,7 +178,47 @@ settingsRouter.put(
     const enabled = (request.body as { enabled?: unknown } | null)?.enabled
     if (typeof enabled !== 'boolean') throw new AppError(400, 'INVALID_SOCIAL_ENABLED', 'enabled phải là true hoặc false.')
     await setSocialEnabled(actor, enabled)
-    response.set('Cache-Control', 'no-store').json(publicSettings(await getVenueSettings(actor)))
+    response.set('Cache-Control', 'no-store').json(await publicSettings(actor, await getVenueSettings(actor)))
+  },
+)
+
+/** Đợt 2 — các mục người có `venue.settings.manage` (Chủ quán, Admin) đổi được. Mỗi mục một đường dẫn, lưu riêng và ghi nhật ký riêng. */
+function configRoute<T>(path: string, parse: (body: unknown) => T, update: (actor: Actor, input: T) => Promise<void>) {
+  settingsRouter.put(
+    path,
+    requireAuthentication,
+    requireCsrfProtection,
+    requirePermission('venue.settings.manage'),
+    async (request, response) => {
+      const actor = requireAuthenticatedActor(request)
+      await update(actor, parse(request.body as unknown))
+      response.set('Cache-Control', 'no-store').json(await publicSettings(actor, await getVenueSettings(actor)))
+    },
+  )
+}
+
+configRoute('/vat', parseVatUpdate, updateVatRate)
+configRoute('/features', parseFeaturesUpdate, updateVenueFeatures)
+configRoute('/invoice', parseInvoiceUpdate, updateVenueInvoice)
+configRoute('/ordering', parseOrderingUpdate, updateVenueOrdering)
+configRoute('/payment-account', parsePaymentAccount, updatePaymentAccount)
+
+settingsRouter.get(
+  '/ordering-categories',
+  requireAuthentication,
+  requirePermission('venue.settings.manage'),
+  async (request, response) => {
+    response.set('Cache-Control', 'no-store').json(await listOrderingCategories(requireAuthenticatedActor(request)))
+  },
+)
+
+/** 402: không nằm trong `GET /settings` vì mọi vai đều đọc được cái đó. */
+settingsRouter.get(
+  '/payment-account',
+  requireAuthentication,
+  requirePermission('venue.settings.manage'),
+  async (request, response) => {
+    response.set('Cache-Control', 'no-store').json(await readPaymentAccount(requireAuthenticatedActor(request)))
   },
 )
 

@@ -63,6 +63,9 @@ import type {
   CallTarget,
   VenueConfig,
   VenueSettingsView,
+  PaymentAccountView,
+  OrderingCategory,
+  VenueOrdering,
   VisitView,
   TableTurnQuery,
   TableTurnsParams,
@@ -70,6 +73,7 @@ import type {
   TableTurnSummary,
   WaitlistEntryView,
 } from "@/domain/models"
+import type { VenueFeatures } from "@/domain/venue-features"
 import type { ZoneCode } from "@/domain/venue-layout"
 import type { SessionEndCode } from "@/domain/session-end"
 import type {
@@ -702,6 +706,22 @@ export interface VenueSettingsUpdate {
   businessDayCutoffLocal?: string
 }
 
+/** Đợt 2: các mục cấu hình theo quán, mỗi mục lưu riêng qua `PUT /settings/<mục>` (quyền `venue.settings.manage`). */
+export interface VenueSectionUpdates {
+  vat: { vatRateBasisPoints: number }
+  features: VenueFeatures
+  invoice: { address: string }
+  ordering: VenueOrdering
+  /** Vắng `accountNumber` = giữ số đang lưu; máy chủ bắt nhập lại khi đổi ngân hàng. */
+  "payment-account": {
+    bankBin: string
+    accountNumber?: string
+    accountName: string
+    venueShortName: string
+    isDemo: boolean
+  }
+}
+
 export interface ReservationQuery {
   businessDate: BusinessDate
   search?: string
@@ -1001,6 +1021,14 @@ export interface GamApi {
   updateAutoCounts(input: Partial<AutoCounts>): Promise<VenueSettingsView>
   /** 22/12/2026: bật/tắt khu Social (quyền `venue.social.configure`). 409 `SOCIAL_HAS_OPEN_GROUPS` khi còn nhóm mở. */
   setSocialEnabled(enabled: boolean): Promise<VenueSettingsView>
+  /** 402: quyền `venue.settings.manage`. */
+  getPaymentAccount(): Promise<PaymentAccountView>
+  /** 207: quyền `venue.settings.manage`. */
+  listOrderingCategories(): Promise<OrderingCategory[]>
+  updateVenueSection<K extends keyof VenueSectionUpdates>(
+    section: K,
+    input: VenueSectionUpdates[K],
+  ): Promise<VenueSettingsView>
   setZoneFlags(
     zoneId: number,
     version: number,
@@ -1017,6 +1045,7 @@ export const REST_ENDPOINTS = {
   mergeDuplicateCustomers: "POST /customers/duplicates/merge",
   dismissDuplicateCustomers: "POST /customers/duplicates/dismiss",
   settings: "GET, PUT /settings; PUT /settings/auto-counts",
+  venueSection: "PUT /settings/vat|features|payment-account|invoice|ordering; GET /settings/ordering-categories; GET /settings/payment-account",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",
   removeAccount: "POST /accounts/:id/remove",

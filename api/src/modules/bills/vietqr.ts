@@ -143,6 +143,30 @@ export function buildVietQrPayload(input: VietQrInput): string {
   return `${body}6304${crc16CcittFalse(`${body}6304`)}`
 }
 
+/** Tách một tầng `ID + LEN + VALUE`; `null` khi chuỗi không đúng dạng. */
+function readFields(value: string): Map<string, string> | null {
+  const fields = new Map<string, string>()
+  for (let index = 0; index < value.length;) {
+    const length = Number(value.slice(index + 2, index + 4))
+    const content = value.slice(index + 4, index + 4 + length)
+    if (!/^\d{4}$/.test(value.slice(index, index + 4)) || content.length !== length) return null
+    fields.set(value.slice(index, index + 2), content)
+    index += 4 + length
+  }
+  return fields
+}
+
+/** Người nhận tiền ghi trong một mã đã lưu. Quán đổi tài khoản thì mã trên bill cũ vẫn trỏ về tài khoản cũ. */
+export function readVietQrBeneficiary(payload: string): VietQrBeneficiary | null {
+  const root = readFields(payload)
+  const merchant = readFields(root?.get('38') ?? '')
+  const account = readFields(merchant?.get('01') ?? '')
+  const bankBin = account?.get('00')
+  const accountNumber = account?.get('01')
+  if (!bankBin || !accountNumber) return null
+  return { bankBin, accountNumber, accountName: root?.get('59') ?? '' }
+}
+
 /** Che số tài khoản khi trả về trình duyệt: khách quét QR, không đọc số. */
 export function maskAccountNumber(accountNumber: string): string {
   if (accountNumber.length <= 4) return accountNumber

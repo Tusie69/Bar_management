@@ -205,21 +205,30 @@ export function queryMenuItems(
 }
 
 /**
- * Danh mục mở sẵn khi vào màn Gọi món: Signature Cocktails.
+ * Danh mục mở sẵn khi vào màn Gọi món: nhóm quán đã chọn (207), không có thì Signature Cocktails.
  *
  * Tìm theo `code` trước vì mã là thứ ổn định; tên hiển thị đổi theo mùa menu.
  * Không tìm thấy thì trả `null` — màn mở ở "Tất cả", đúng như hôm nay, chứ
  * không mở một nhóm ngẫu nhiên.
  */
-export function defaultCategoryId(categories: readonly WaiterMenuCategory[]): number | null {
+export function defaultCategoryId(
+  categories: readonly WaiterMenuCategory[],
+  configuredCode?: string | null,
+): number | null {
+  const configured = configuredCode ? categories.find((category) => category.code === configuredCode) : undefined
+  if (configured) return configured.id
   const byCode = categories.find((category) => category.code.toUpperCase() === "SIGNATURE")
   if (byCode) return byCode.id
   const byName = categories.find((category) => normalizeMenuSearch(category.name).startsWith("signature"))
   return byName?.id ?? null
 }
 
-/** Chưa chọn thì mở Signature. null là chủ động xem tất cả món. */
-export function resolveMenuCategory(categories: readonly WaiterMenuCategory[], selected: number | null | undefined) {
-  if (selected === undefined) return defaultCategoryId(categories)
+/** Chưa chọn thì mở nhóm mặc định. null là chủ động xem tất cả món. */
+export function resolveMenuCategory(
+  categories: readonly WaiterMenuCategory[],
+  selected: number | null | undefined,
+  configuredCode?: string | null,
+) {
+  if (selected === undefined) return defaultCategoryId(categories, configuredCode)
   return categories.some((category) => category.id === selected) ? selected : null
 }

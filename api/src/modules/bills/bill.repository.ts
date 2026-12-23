@@ -41,8 +41,9 @@ import {
   type BillableOrderLine,
   type GroupedBillLine,
 } from './bill-grouping.js'
-import { readQrConfiguration } from './qr-config.js'
-import { buildVietQrPayload, maskAccountNumber, normalizeBeneficiaryName } from './vietqr.js'
+import { readVenueInvoice } from '../venues/venue-invoice.js'
+import { readQrConfiguration, savedQrBeneficiary } from './qr-config.js'
+import { buildVietQrPayload, normalizeBeneficiaryName } from './vietqr.js'
 import {
   MAX_BILL_LINES,
   buildBillTotals,
@@ -376,8 +377,10 @@ async function readVisitContext(
   const row = rows[0]
   if (!row) throw new AppError(404, 'VISIT_NOT_FOUND', 'Không tìm thấy Phiên bàn trong địa điểm này.')
   const seating = await readSeating(connection, actor, visitId)
+  const { address } = await readVenueInvoice(actor, connection)
   return {
     venueName: row.venue_name,
+    venueAddress: address || null,
     sessionCode: `S-${String(visitId).padStart(4, '0')}`,
     code: seating.groupSymbol ?? seating.tableCodes[0] ?? '—',
     label: row.social_no === null ? null : socialLabel(row.guest_name, Number(row.social_no)),
@@ -1053,15 +1056,8 @@ export async function readBillView(
           provider: row.qr_provider ?? 'VIETQR_DYNAMIC',
           payload: row.qr_payload,
           transferNote: row.qr_transfer_note ?? '',
-          beneficiary: {
-            bankBin: qrConfig?.bankBin ?? '',
-            // Khách quét mã chứ không đọc số tài khoản. Che nó để một ảnh chụp
-            // màn hình gửi qua Zalo không mang theo số đầy đủ.
-            accountNumber: qrConfig ? maskAccountNumber(qrConfig.accountNumber) : '',
-            accountName: qrConfig ? normalizeBeneficiaryName(qrConfig.accountName) : '',
-          },
+          ...savedQrBeneficiary(row.qr_payload, qrConfig),
           amountVnd: readMoney(row.total_vnd, 'total_vnd'),
-          isDemo: qrConfig?.isDemo ?? true,
         },
     needsRecalculation: Number(row.needs_recalculation) === 1,
     // Chuyển khoản chỉ dùng được khi hoá đơn có QR. Thiếu cấu hình thì thẻ bị

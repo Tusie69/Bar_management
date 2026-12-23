@@ -14,7 +14,9 @@ const VIEW: VenueSettingsView = {
 const mockState = vi.hoisted(() => ({
   principal: { venueId: 1 },
   readOnly: false,
+  account: undefined as unknown,
   canConfigure: true,
+  canManage: true,
   settingsResult: {
     data: undefined as unknown,
     isPending: false,
@@ -38,6 +40,9 @@ vi.mock("@/hooks/use-data", () => ({
   useVenueSettings: () => mockState.settingsResult,
   useCatalog: () => mockState.catalogResult,
   useUpdateAutoCounts: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
+  useOrderingCategories: () => ({ data: [{ code: "BEER", name: "Bia" }] }),
+  usePaymentAccount: (enabled: boolean) => ({ data: enabled ? mockState.account : undefined, isError: false }),
+  useUpdateVenueSection: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
   useSetSocialEnabled: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
 }))
 vi.mock("@/hooks/use-action", () => ({ reportError: vi.fn() }))
@@ -47,7 +52,12 @@ vi.mock("@/state/session", () => ({
 }))
 vi.mock("../use-admin-session", () => ({
   useAdminSession: () => ({
-    can: (permission: string) => (permission === "venue.configure" ? mockState.canConfigure : true),
+    can: (permission: string) =>
+      permission === "venue.configure"
+        ? mockState.canConfigure
+        : permission === "venue.settings.manage"
+          ? mockState.canManage
+          : true,
     readOnly: mockState.readOnly,
   }),
 }))
@@ -60,8 +70,10 @@ const html = (element: ReactElement = createElement(AdminSettingsPage)) => rende
 
 beforeEach(() => {
   mockState.principal.venueId = 1
+  mockState.account = undefined
   mockState.readOnly = false
   mockState.canConfigure = true
+  mockState.canManage = true
   mockState.settingsResult = { data: VIEW, isPending: false, isError: false, error: null, refetch: vi.fn() }
   mockState.catalogResult = { data: { venue: { lateWarningMinutes: 15 } } }
 })
@@ -150,11 +162,93 @@ describe("biểu mẫu", () => {
   })
 })
 
-describe("quyền", () => {
-  it("thiếu venue.configure thì chỉ xem, không có nút lưu", () => {
-    mockState.canConfigure = false
+describe("404 — VAT", () => {
+  it("hiện mức đang lưu kèm ví dụ trên món 100.000đ", () => {
+    mockState.settingsResult.data = { ...VIEW, vatRateBasisPoints: 800 }
     const output = html()
-    expect(output).toContain("Chỉ tài khoản có quyền venue.configure")
+    expect(output).toMatch(/id="adm-vat"[^>]*value="8"/)
+    expect(output).toContain("Món 100.000đ: VAT 8% là 8.000đ, khách trả 108.000đ.")
+  })
+  it("máy chủ chưa trả mức VAT thì không hiện ô nhập với một con số đoán", () => {
+    expect(html()).not.toContain('id="adm-vat"')
+  })
+  it("chỉ xem thì không có nút lưu VAT", () => {
+    mockState.settingsResult.data = { ...VIEW, vatRateBasisPoints: 1000 }
+    mockState.canManage = false
+    expect(html()).not.toContain("Lưu VAT")
+  })
+})
+
+describe("001 — form nhóm khách", () => {
+  it("công tắc theo giá trị máy chủ, không theo mã quán; máy chủ cũ thì không hiện", () => {
+    mockState.settingsResult.data = { ...VIEW, features: { guestMix: true } }
+    expect(html()).toMatch(/aria-checked="true"[^>]*id="adm-guest-mix"|id="adm-guest-mix"[^>]*aria-checked="true"/)
+    mockState.settingsResult.data = VIEW
+    expect(html()).not.toContain("adm-guest-mix")
+  })
+})
+
+describe("207 — màn gọi món", () => {
+  it("hiện ghi chú đang dùng của từng quầy", () => {
+    mockState.settingsResult.data = {
+      ...VIEW,
+      ordering: { defaultCategoryCode: "BEER", quickNotes: { BAR: ["Ly lạnh"], KITCHEN: [] } },
+    }
+    expect(html()).toMatch(/id="adm-notes-bar"[^>]*>Ly lạnh</)
+    expect(html()).toMatch(/id="adm-notes-kitchen"[^>]*><\/textarea>/)
+  })
+})
+
+describe("403 — địa chỉ trên bill", () => {
+  it("hiện địa chỉ đang lưu; máy chủ cũ không trả thì ẩn mục này", () => {
+    expect(html()).not.toContain("Địa chỉ quán")
+    mockState.settingsResult.data = { ...VIEW, invoice: { address: "Số 1 Đường Thử" } }
+    expect(html()).toMatch(/id="adm-invoice-address"[^>]*value="Số 1 Đường Thử"/)
+  })
+})
+
+describe("402 — tài khoản nhận tiền", () => {
+  const account = {
+    bankBin: "970407",
+    accountNumberMasked: "•••2223",
+    accountName: "CONG TY THU",
+    venueShortName: null,
+    defaultShortName: "MID9",
+    isDemo: true,
+  }
+  it("số tài khoản chỉ hiện dạng che ở chỗ gợi ý, ô nhập để trống", () => {
+    mockState.account = account
+    const output = html()
+    expect(output).toMatch(/id="adm-account-accountNumber"[^>]*placeholder="•••2223"[^>]*value=""/)
+    expect(output).toContain("Ví dụ: MID9 B261126-0412")
+  })
+  it("thiếu quyền thì không hiện mục này", () => {
+    mockState.account = account
+    mockState.canManage = false
+    expect(html()).not.toContain("Tài khoản nhận tiền")
+  })
+})
+
+describe("quyền", () => {
+  it("Admin: mục cũ chỉ đọc, mục đợt 2 sửa được", () => {
+    mockState.canConfigure = false
+    mockState.settingsResult.data = { ...VIEW, vatRateBasisPoints: 800, invoice: { address: "" } }
+    const output = html()
+    expect(output).toContain("chỉ Chủ sở hữu đổi được")
+    expect(output).not.toContain("Lưu cấu hình")
+    expect(output).toMatch(/<input[^>]*id="adm-quick-times"[^>]*disabled/)
+    expect(output).not.toMatch(/<input[^>]*id="adm-vat"[^>]*disabled/)
+    expect(output).toContain("Lưu VAT")
+    expect(output).toContain("Lưu địa chỉ")
+  })
+
+  it("thiếu cả hai quyền thì chỉ xem, không có nút lưu", () => {
+    mockState.canConfigure = false
+    mockState.canManage = false
+    mockState.settingsResult.data = { ...VIEW, vatRateBasisPoints: 800 }
+    const output = html()
+    expect(output).toContain("không có quyền đổi cấu hình quán")
+    expect(output).not.toContain("Lưu VAT")
     expect(output).not.toContain("Lưu cấu hình")
     expect(output).toContain("disabled")
   })

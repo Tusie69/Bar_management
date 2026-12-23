@@ -122,6 +122,7 @@ export function previewToPayBill(
   return {
     billCode: "",
     venueName: preview.venueName,
+    venueAddress: preview.venueAddress,
     vatLabel: preview.vatLabel,
     ...(lateCollection ? { lateCollection } : {}),
     visitId: preview.visitId,
@@ -354,6 +355,7 @@ export function PaymentFlowWorkspace({
           const b = await activeApi.getBill(visitIdParam!)
           return {
             venueName: b.venueName,
+            venueAddress: b.venueAddress,
             vatLabel: b.vatLabel,
             visitId: b.visitId,
             sessionCode: b.sessionCode,

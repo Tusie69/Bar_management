@@ -16,6 +16,7 @@
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
+import { maskAccountNumber, normalizeBeneficiaryName, readVietQrBeneficiary, type VietQrBeneficiary } from './vietqr.js'
 
 type Queryable = Pool | PoolConnection
 
@@ -111,6 +112,28 @@ export async function readQrConfiguration(
     // Thiếu cờ thì coi như DEMO. Mặc định an toàn là một cái nhãn thừa, không
     // phải một màn hình nói "chuyển tiền thật" khi chưa ai xác nhận điều đó.
     isDemo: demoValue !== false,
+  }
+}
+
+/**
+ * Phần người nhận hiện cạnh một mã QR đã lưu: đọc từ chính mã đó, số tài khoản đã che.
+ *
+ * Mã trỏ tới tài khoản khác tài khoản đang khai thì mang nhãn DEMO: nó là mã thử có từ trước khi quán khai số thật, hoặc
+ * là tài khoản quán đã bỏ. Cả hai đều không được để khách chuyển tiền vào.
+ */
+export function savedQrBeneficiary(
+  payload: string, config: QrConfiguration | null,
+): { beneficiary: VietQrBeneficiary; isDemo: boolean } {
+  const saved = readVietQrBeneficiary(payload)
+  const isCurrent = config !== null && saved?.bankBin === config.bankBin && saved.accountNumber === config.accountNumber
+  return {
+    beneficiary: {
+      bankBin: saved?.bankBin ?? '',
+      // Khách quét mã chứ không đọc số tài khoản. Che nó để một ảnh chụp màn hình gửi qua Zalo không mang số đầy đủ.
+      accountNumber: saved ? maskAccountNumber(saved.accountNumber) : '',
+      accountName: normalizeBeneficiaryName(saved?.accountName ?? ''),
+    },
+    isDemo: !isCurrent || config.isDemo,
   }
 }
 

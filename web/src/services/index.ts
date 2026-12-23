@@ -31,7 +31,7 @@ if (runtimeConfig.apiMode === "mock") {
   selectedApi = createHttpApi(httpClient, runtimeConfig.venueId)
 }
 
-export const api = guestMixEnabled ? selectedApi : withoutGuestMix(selectedApi)
+export const api = withoutGuestMix(selectedApi, () => guestMixEnabled)
 export const demo = selectedDemo
 
 export { clock } from "./clock"

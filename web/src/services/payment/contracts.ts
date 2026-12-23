@@ -110,6 +110,8 @@ export interface PayBill {
   billId?: number
   /** Tên quán in trên màn hình, mẫu in và biên nhận. */
   venueName?: string
+  /** 403: địa chỉ in dưới tên quán; trống thì không in dòng nào. */
+  venueAddress?: string | null
   /** Lượt đã đóng nhưng máy chủ vẫn cho thu bù khoản còn nợ. */
   lateCollection?: true
   /** Món trên bill vừa bị huỷ: phải tính lại mới thu được. */
@@ -153,6 +155,8 @@ export interface PayBill {
 export interface PreviewBill {
   /** Tên quán in trên màn hình, mẫu in và biên nhận. */
   venueName?: string
+  /** 403: địa chỉ in dưới tên quán; trống thì không in dòng nào. */
+  venueAddress?: string | null
   visitId: string
   sessionCode: string
   code: string

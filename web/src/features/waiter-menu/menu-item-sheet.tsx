@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
+import { DEFAULT_QUICK_NOTES, type QuickNotes } from "@/domain/quick-notes"
 import { cn } from "@/lib/utils"
 import { MAX_LINE_NOTE_LENGTH, type AddToCartInput } from "./cart-model"
 import { sellableVariants } from "./menu-card-model"
@@ -19,21 +20,6 @@ import { formatVnd } from "./menu-price"
 import { QuantityStepper } from "./quantity-stepper"
 
 export { sellableVariants }
-
-/**
- * Ghi chú nhanh theo QUẦY NHẬN, theo mockup P8.
- *
- * Danh sách là hằng số trong code, không phải cấu hình: chưa có bảng nào chứa
- * chúng, và dựng một bảng cho bốn chuỗi là làm phức tạp một thứ sẽ đổi vài lần
- * một năm. Khi quán muốn tự sửa thì đó là một việc riêng, có màn quản trị.
- *
- * Bấm một nút là BẬT/TẮT một mẩu ghi chú, không phải ghi đè ô chữ: nhân viên
- * vẫn gõ thêm được "cho chị kia ngồi trong" bên cạnh "Ít đá".
- */
-export const NOTE_PRESETS: Record<"BAR" | "KITCHEN", readonly string[]> = {
-  BAR: ["Ít đá", "Không đá", "Ít ngọt", "Thêm chanh"],
-  KITCHEN: ["Ít cay", "Không hành", "Ít mặn", "Mang ra sau"],
-}
 
 /** Bật/tắt một mẩu ghi chú trong ô chữ, giữ nguyên phần người dùng tự gõ. */
 export function toggleNotePreset(note: string, preset: string): string {
@@ -58,11 +44,14 @@ export function MenuItemSheet({
   item,
   onClose,
   onAdd,
+  quickNotes = DEFAULT_QUICK_NOTES,
   addDisabledReason = null,
 }: {
   item: WaiterMenuItem | null
   onClose: () => void
   onAdd: (input: AddToCartInput) => void
+  /** Bộ ghi chú nhanh của quán; quán chưa cấu hình thì dùng bộ có sẵn. */
+  quickNotes?: QuickNotes
   /** Lý do không thêm được vào giỏ ngay bây giờ (giỏ đã đầy, …), hoặc `null`. */
   addDisabledReason?: string | null
 }) {
@@ -142,7 +131,7 @@ export function MenuItemSheet({
                       Ghi chú cho {item.preparationStation === "BAR" ? "Bar" : "Bếp"}
                     </label>
                     <div className="flex flex-wrap gap-2">
-                      {NOTE_PRESETS[item.preparationStation].map((preset) => {
+                      {quickNotes[item.preparationStation].map((preset) => {
                         const active = notePresetActive(note, preset)
                         return (
                           <button

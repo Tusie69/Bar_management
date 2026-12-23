@@ -112,14 +112,14 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     path: "settings",
     label: "Cấu hình",
     title: "Cấu hình vận hành",
-    // `venue.configure` hiện chỉ cấp cho OWNER, nên Admin không thấy mục này.
-    // Đó là RBAC thật của backend, không phải thiếu sót của TU-39.
-    permission: "venue.configure",
+    // Chủ sở hữu và Admin Edit. Phần ca vận hành, giờ nhanh và mốc cảnh báo trong trang vẫn chỉ `venue.configure`
+    // (Chủ sở hữu) sửa được; Admin thấy chúng dạng chỉ đọc.
+    permission: "venue.settings.manage",
     status: "integrated",
     // Phạm vi là đúng những gì `PUT /settings` nhận. Danh mục nguồn đặt và mẫu
     // text Zalo chưa có endpoint, nên trang nói rõ là chưa cấu hình được thay
     // vì dựng một biểu mẫu không lưu được.
-    note: "Ca vận hành, giờ nhanh đặt bàn và mốc cảnh báo khách đến muộn / không tới.",
+    note: "Ca vận hành, giờ nhanh đặt bàn, mốc cảnh báo, VAT, tài khoản nhận tiền, bill và màn gọi món.",
   },
   {
     path: "audit",
