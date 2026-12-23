@@ -330,7 +330,7 @@ async function deleteCustomerOfEntry(
     [...scope, ...scope, ...scope, ...scope, ...scope, ...scope, ...scope],
   )
   if (references.length) return
-  await connection.execute('DELETE FROM customers WHERE organization_id = ? AND id = ?', scope)
+  await connection.execute('DELETE FROM customers WHERE organization_id = ? AND venue_id = ? AND id = ?', [actor.organizationId, actor.venueId, id])
 }
 
 /** Xóa lượt đã khoá booking (nếu có). `visitId` là lượt khách đang ngồi, `null` khi booking chưa check-in. */
@@ -379,8 +379,8 @@ async function purgeLockedEntry(
   const [customers] = customerIds.length
     ? await connection.execute<LockedCustomer[]>(
       `SELECT id, status, version, is_shareholder, created_by_user_id, created_at FROM customers
-       WHERE organization_id = ? AND id IN (${marks(customerIds)}) ORDER BY id FOR UPDATE`,
-      [actor.organizationId, ...customerIds],
+       WHERE organization_id = ? AND venue_id = ? AND id IN (${marks(customerIds)}) ORDER BY id FOR UPDATE`,
+      [actor.organizationId, actor.venueId, ...customerIds],
     )
     : [[]]
 

@@ -9,7 +9,7 @@
  * Hàm này là quy tắc chung cho đặt bàn, walk-in và danh sách chờ.
  *
  * Quy tắc:
- * 1. Có SĐT: SĐT là khoá nhận dạng (HMAC, unique theo tổ chức). Dùng lại hồ sơ
+ * 1. Có SĐT: SĐT là khoá nhận dạng (HMAC, unique theo quán). Dùng lại hồ sơ
  *    sẵn có; hồ sơ đã gộp thì đi theo hồ sơ đích. Hồ sơ chưa có tên thì điền
  *    tên vừa nhập. Hồ sơ đã có tên thì KHÔNG ghi đè: tên trên từng booking/lượt
  *    vẫn nằm ở `contact_name` và các màn hình ưu tiên cột đó (BF-02).
@@ -51,8 +51,8 @@ export function enteredGuestName(value: string | null | undefined): string | nul
 export async function lockCustomer(connection: PoolConnection, actor: AuthenticatedActor, id: number): Promise<CustomerRow | null> {
   const [rows] = await connection.execute<CustomerRow[]>(
     `SELECT id, status, merged_into_customer_id, display_name, phone_hmac, phone_ciphertext FROM customers
-     WHERE organization_id = ? AND id = ? FOR UPDATE`,
-    [actor.organizationId, id],
+     WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
+    [actor.organizationId, actor.venueId, id],
   )
   return rows[0] ?? null
 }
@@ -78,8 +78,8 @@ export async function fillMissingName(
   if (!name || customer.display_name !== null) return false
   const [result] = await connection.execute<ResultSetHeader>(
     `UPDATE customers SET display_name = ?, name_search = ?, updated_at = UTC_TIMESTAMP(3), version = version + 1
-     WHERE organization_id = ? AND id = ? AND display_name IS NULL`,
-    [name, normalizeSearchText(name), actor.organizationId, customer.id],
+     WHERE organization_id = ? AND venue_id = ? AND id = ? AND display_name IS NULL`,
+    [name, normalizeSearchText(name), actor.organizationId, actor.venueId, customer.id],
   )
   return result.affectedRows === 1
 }
@@ -120,16 +120,16 @@ export async function resolveCustomer(
   const name = enteredGuestName(input.name)
   const phone = input.phone ?? null
   if (phone) {
-    // Upsert theo `uq_customers_org_phone`: hai máy lễ tân nhập cùng số một lúc
+    // Upsert theo `uq_customers_venue_phone`: hai máy lễ tân nhập cùng số một lúc
     // vẫn chỉ ra một hồ sơ.
     const [upsert] = await connection.execute<ResultSetHeader>(
       `INSERT INTO customers
-        (organization_id, display_name, name_search, phone_ciphertext, phone_key_id,
+        (organization_id, venue_id, display_name, name_search, phone_ciphertext, phone_key_id,
          phone_hmac, phone_hmac_key_id, phone_last3, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
       [
-        actor.organizationId,
+        actor.organizationId, actor.venueId,
         name,
         name ? normalizeSearchText(name) : null,
         phone.ciphertext,
@@ -151,9 +151,9 @@ export async function resolveCustomer(
   }
   if (!name) return null
   const [created] = await connection.execute<ResultSetHeader>(
-    `INSERT INTO customers (organization_id, display_name, name_search, created_by_user_id)
-     VALUES (?, ?, ?, ?)`,
-    [actor.organizationId, name, normalizeSearchText(name), actor.userId],
+    `INSERT INTO customers (organization_id, venue_id, display_name, name_search, created_by_user_id)
+     VALUES (?, ?, ?, ?, ?)`,
+    [actor.organizationId, actor.venueId, name, normalizeSearchText(name), actor.userId],
   )
   return { id: Number(created.insertId), created: true, renamed: false }
 }
@@ -174,9 +174,9 @@ export async function renameNameOnlyCustomer(
   if (!entered) return false
   const [result] = await connection.execute<ResultSetHeader>(
     `UPDATE customers SET display_name = ?, name_search = ?, updated_at = UTC_TIMESTAMP(3), version = version + 1
-     WHERE organization_id = ? AND id = ? AND status = 'ACTIVE' AND phone_hmac IS NULL
+     WHERE organization_id = ? AND venue_id = ? AND id = ? AND status = 'ACTIVE' AND phone_hmac IS NULL
        AND NOT (display_name <=> ?)`,
-    [entered, normalizeSearchText(entered), actor.organizationId, customerId, entered],
+    [entered, normalizeSearchText(entered), actor.organizationId, actor.venueId, customerId, entered],
   )
   return result.affectedRows === 1
 }
@@ -186,7 +186,7 @@ export async function hasCustomerWithPhone(
   connection: PoolConnection, actor: AuthenticatedActor, phone: ProtectedPhone,
 ): Promise<boolean> {
   const [rows] = await connection.execute<RowDataPacket[]>(
-    'SELECT 1 FROM customers WHERE organization_id = ? AND phone_hmac = ?', [actor.organizationId, phone.hmac],
+    'SELECT 1 FROM customers WHERE organization_id = ? AND venue_id = ? AND phone_hmac = ?', [actor.organizationId, actor.venueId, phone.hmac],
   )
   return rows.length > 0
 }
@@ -216,8 +216,8 @@ export async function markCustomerShareholder(
   if (!isShareholder || customerId === null) return
   await connection.execute(
     `UPDATE customers SET is_shareholder = 1, updated_at = UTC_TIMESTAMP(3), version = version + 1
-     WHERE organization_id = ? AND id = ? AND status = 'ACTIVE' AND is_shareholder = 0`,
-    [actor.organizationId, customerId],
+     WHERE organization_id = ? AND venue_id = ? AND id = ? AND status = 'ACTIVE' AND is_shareholder = 0`,
+    [actor.organizationId, actor.venueId, customerId],
   )
   await ensureShareholderListed(connection, actor, customerId)
 }

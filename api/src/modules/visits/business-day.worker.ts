@@ -2,7 +2,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 
 import { env } from '../../config/env.js'
 import { committedReadPool, databasePool } from '../../database/pool.js'
-import { lockSocialTable } from '../tables/social-table.js'
+import { hasUnpaidItems, lockSocialTable } from '../tables/social-table.js'
 import { recordTableTurn } from './table-turn.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 
@@ -147,6 +147,11 @@ export async function processBusinessDayEndCandidate(
       return 'SKIPPED'
     }
 
+    // Giữ lượt và bàn để Thu ngân truy được cả đơn chưa lên bill lẫn bill chưa thu.
+    if (await hasUnpaidItems({ organizationId, venueId }, candidate.id)) {
+      await connection.rollback()
+      return 'SKIPPED'
+    }
     if (visit.social_no !== null) await lockSocialTable(connection, { organizationId, venueId })
     const [allocationRows] = await connection.execute<(RowDataPacket & {
       id: number; table_id: number; table_code: string; group_id: number | null; shared_table: number
@@ -187,7 +192,7 @@ export async function processBusinessDayEndCandidate(
     })[]>(
       `SELECT v.started_at, v.guest_count, v.contact_name, c.display_name AS customer_name
        FROM visits AS v
-       LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
+       LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.venue_id = v.venue_id AND c.id = v.customer_id
        WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ?`,
       [organizationId, venueId, candidate.id],
     )

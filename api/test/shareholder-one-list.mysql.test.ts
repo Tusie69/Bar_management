@@ -103,9 +103,10 @@ mysqlDescribe('một danh sách cổ đông cho mỗi quán (0079)', () => {
     await expectBoth(['Chị Lan'])
     const off = await updateCustomerProfile(actor, added.customerId!, { version: renamed.version, name: 'Chị Lan', isShareholder: false }, manage)
     await expectBoth([])
-    // Đánh dấu ở quán khác thì vào danh sách của quán đó.
-    await updateCustomerProfile(other, added.customerId!, { version: off.version, name: 'Chị Lan', isShareholder: true }, manage)
-    await expectBoth(['Chị Lan'], other)
+    // Không thể dùng mã hồ sơ của quán này để đánh dấu ở quán khác.
+    await expect(updateCustomerProfile(other, added.customerId!, { version: off.version, name: 'Chị Lan', isShareholder: true }, manage))
+      .rejects.toMatchObject({ status: 404 })
+    await expectBoth([], other)
     await expectBoth([])
   })
 
@@ -151,7 +152,7 @@ mysqlDescribe('một danh sách cổ đông cho mỗi quán (0079)', () => {
     await createReferrer(actor, { kind: 'SHAREHOLDER', displayName: 'Hưng TEST', staffRole: null })
     const customer = async (name: string): Promise<number> => {
       const [result] = await databasePool.execute<ResultSetHeader>(
-        'INSERT INTO customers (organization_id, display_name, is_shareholder) VALUES (?, ?, 1)', [actor.organizationId, name])
+        'INSERT INTO customers (organization_id, venue_id, display_name, is_shareholder) VALUES (?, ?, ?, 1)', [actor.organizationId, actor.venueId, name])
       return result.insertId
     }
     const hung = await customer('Hưng TEST')

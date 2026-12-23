@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { AutoCountSwitches } from "@/components/auto-count-switches"
+import { useStandingGuestsSupported } from "@/features/social/social-venue"
 import { SocialSwitch } from "@/components/social-switch"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { VenueSettingsView } from "@/domain/models"
@@ -74,6 +75,7 @@ export default function AdminSettingsPage() {
 
 function SettingsForm({ view }: { view: VenueSettingsView }) {
   const { can, readOnly } = useAdminSession()
+  const standingGuests = useStandingGuestsSupported()
   const queryClient = useQueryClient()
   const catalog = useCatalog()
   const [values, setValues] = useState<SettingsFormValues>(() => formValuesOf(view))
@@ -229,9 +231,11 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
         <AutoCountSwitches canEdit={can("guest_count.auto.configure") && !readOnly} />
       </Group>
 
-      <Group title="Khu Social" description="Khách đứng không có bàn, mỗi nhóm một bill riêng. Gạt là lưu ngay.">
-        <SocialSwitch canEdit={can("venue.social.configure") && !readOnly} />
-      </Group>
+      {standingGuests ? (
+        <Group title="Khách đứng" description="Mỗi nhóm có một lượt riêng và có thể thanh toán sau. Gạt là lưu ngay.">
+          <SocialSwitch canEdit={can("venue.social.configure") && !readOnly} />
+        </Group>
+      ) : null}
 
       <Group title="Chưa cấu hình được ở đây" description={null} icon={Info} muted>
         <ul className="adm-body grid gap-2 text-[var(--adm-text-muted)]">

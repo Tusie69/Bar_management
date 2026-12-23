@@ -23,14 +23,14 @@ export function SocialTableButton({
         <button
           type="button"
           onClick={onOpen}
-          aria-label={`Khu Social, ${summary}`}
+          aria-label={`Khách đứng, ${summary}`}
           className={cn(
             "flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-primary/60 bg-[var(--primary-tint)] px-3 text-sm font-semibold text-primary-ink transition-colors hover:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/25 focus-visible:outline-none",
             className,
           )}
         >
           <Users className="size-4 shrink-0" aria-hidden />
-          <span>SOCIAL</span>
+          <span>Khách đứng</span>
           <span className="tnum font-medium">· {summary}</span>
         </button>
       </TooltipTrigger>

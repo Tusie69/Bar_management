@@ -110,7 +110,7 @@ const countableVisit = `(v.end_reason IS NULL OR v.end_reason <> 'ENTRY_ERROR')`
 const summarySelect = `SELECT c.id, c.display_name, c.phone_last3, c.version, c.created_at,
      COUNT(v.id) AS visit_count, MAX(v.started_at) AS last_visit_at
    FROM customers AS c
-   LEFT JOIN visits AS v ON v.organization_id = c.organization_id AND v.customer_id = c.id
+   LEFT JOIN visits AS v ON v.organization_id = c.organization_id AND v.venue_id = c.venue_id AND v.customer_id = c.id
      AND ${countableVisit}`
 
 function toSummary(row: SummaryRow): CustomerSummaryView {
@@ -136,13 +136,13 @@ export async function searchCustomers(actor: AuthenticatedActor, query: string):
   const name = last3 === null && trimmed !== '' ? normalizeSearchText(trimmed) : null
   const [rows] = await databasePool.execute<SummaryRow[]>(
     `${summarySelect}
-     WHERE c.organization_id = ? AND c.status = 'ACTIVE'
+     WHERE c.organization_id = ? AND c.venue_id = ? AND c.status = 'ACTIVE'
        AND (? IS NULL OR LOCATE(?, COALESCE(c.name_search, '')) > 0)
        AND (? IS NULL OR c.phone_last3 = ?)
      ${summaryGroupBy}
      ORDER BY last_visit_at IS NULL, last_visit_at DESC, c.id DESC
      LIMIT ${SEARCH_LIMIT}`,
-    [actor.organizationId, name, name, last3, last3],
+    [actor.organizationId, actor.venueId, name, name, last3, last3],
   )
   return rows.map(toSummary)
 }
@@ -200,16 +200,14 @@ function toVisit(row: VisitRow): CustomerVisitView {
 /**
  * Hồ sơ một khách: số liệu tổng hợp, biểu đồ sáu tháng và lịch sử gần nhất.
  *
- * Số liệu tổng hợp tính theo tổ chức vì hồ sơ khách là org-scope, nhưng lịch
- * sử lượt ghé và booking lại tham chiếu bàn của một venue, nên phần lịch sử
- * chỉ gồm venue của phiên đang đăng nhập — đúng cách mọi màn Admin khác đọc.
+ * Thống kê và lịch sử chỉ tính trong quán của phiên đăng nhập.
  */
 export async function getCustomerProfile(actor: AuthenticatedActor, id: number): Promise<CustomerProfileView> {
   const [summaryRows] = await databasePool.execute<SummaryRow[]>(
     `${summarySelect}
-     WHERE c.organization_id = ? AND c.id = ?
+     WHERE c.organization_id = ? AND c.venue_id = ? AND c.id = ?
      ${summaryGroupBy}`,
-    [actor.organizationId, id],
+    [actor.organizationId, actor.venueId, id],
   )
   const summaryRow = summaryRows[0]
   if (!summaryRow) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách.')
@@ -223,7 +221,7 @@ export async function getCustomerProfile(actor: AuthenticatedActor, id: number):
        CASE WHEN COUNT(DISTINCT a.group_id) = 1 THEN MAX(g.symbol_no) END AS symbol_no,
        MIN(r.id) AS reservation_id
      FROM visits AS v
-     LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.id = v.customer_id
+     LEFT JOIN customers AS c ON c.organization_id = v.organization_id AND c.venue_id = v.venue_id AND c.id = v.customer_id
      LEFT JOIN table_allocations AS a ON a.venue_id = v.venue_id AND a.visit_id = v.id AND a.kind = 'USAGE'
      LEFT JOIN table_groups AS g ON g.venue_id = v.venue_id AND g.id = a.group_id
      LEFT JOIN reservations AS r ON r.venue_id = v.venue_id AND r.visit_id = v.id
@@ -243,18 +241,18 @@ export async function getCustomerProfile(actor: AuthenticatedActor, id: number):
        SUM(v.business_date > DATE_SUB(CURRENT_DATE(), INTERVAL 90 DAY)) AS visits_90d,
        SUM(v.guest_count) AS guest_sum, COUNT(v.id) AS visit_total
      FROM visits AS v
-     WHERE v.organization_id = ? AND v.customer_id = ? AND ${countableVisit}`,
-    [actor.organizationId, id],
+     WHERE v.organization_id = ? AND v.venue_id = ? AND v.customer_id = ? AND ${countableVisit}`,
+    [actor.organizationId, actor.venueId, id],
   )
   const stats = statsRows[0]
 
   const [monthRows] = await databasePool.execute<(RowDataPacket & { month: string; visits: number })[]>(
     `SELECT DATE_FORMAT(v.business_date, '%Y-%m') AS month, COUNT(v.id) AS visits
      FROM visits AS v
-     WHERE v.organization_id = ? AND v.customer_id = ? AND ${countableVisit}
+     WHERE v.organization_id = ? AND v.venue_id = ? AND v.customer_id = ? AND ${countableVisit}
        AND v.business_date >= DATE_SUB(DATE_FORMAT(CURRENT_DATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
      GROUP BY month`,
-    [actor.organizationId, id],
+    [actor.organizationId, actor.venueId, id],
   )
   const counted = new Map(monthRows.map((row) => [String(row.month), Number(row.visits)]))
   const now = new Date()
@@ -298,8 +296,8 @@ export async function revealCustomerPhone(actor: AuthenticatedActor, id: number,
     phone_ciphertext: Buffer | null
     phone_key_id: number | null
   })[]>(
-    `SELECT phone_ciphertext, phone_key_id FROM customers WHERE organization_id = ? AND id = ?`,
-    [actor.organizationId, id],
+    `SELECT phone_ciphertext, phone_key_id FROM customers WHERE organization_id = ? AND venue_id = ? AND id = ?`,
+    [actor.organizationId, actor.venueId, id],
   )
   const row = rows[0]
   if (!row) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách.')

@@ -16,7 +16,7 @@ interface VenueScope {
 }
 
 export function socialTableNotAssignable(): AppError {
-  return new AppError(409, 'SOCIAL_TABLE_NOT_ASSIGNABLE', 'Bàn Social chỉ nhận khách bằng nút thêm nhóm Social.')
+  return new AppError(409, 'SOCIAL_TABLE_NOT_ASSIGNABLE', 'Dùng nút Thêm nhóm trong mục Khách đứng.')
 }
 
 /** Bàn SOCIAL chỉ nhận khách qua `/social/groups`; đặt, walk-in, chuyển, ghép, đổi chỗ, cấu hình đều từ chối. */
@@ -44,7 +44,7 @@ export function socialLabel(guestName: string | null, socialNo: number): string 
 export function socialLabelSql(venueId: string, visitId: string): string {
   return `(SELECT COALESCE(sv.contact_name, sc.display_name, CONCAT('${ANONYMOUS_LABEL}', sv.social_no))
     FROM visits AS sv
-    LEFT JOIN customers AS sc ON sc.organization_id = sv.organization_id AND sc.id = sv.customer_id
+    LEFT JOIN customers AS sc ON sc.organization_id = sv.organization_id AND sc.venue_id = sv.venue_id AND sc.id = sv.customer_id
     WHERE sv.venue_id = ${venueId} AND sv.id = ${visitId} AND ${socialVisitSql('sv')})`
 }
 
@@ -53,13 +53,25 @@ export interface SocialTableRow extends RowDataPacket {
   status: 'ACTIVE' | 'RETIRED'
 }
 
+const supportedVenue = `EXISTS (SELECT 1 FROM venues v
+  WHERE v.organization_id = dining_tables.organization_id AND v.id = dining_tables.venue_id
+    AND v.code = 'MID9' AND v.status = 'ACTIVE')`
+
+export async function assertSocialSupported(connection: PoolConnection, scope: VenueScope): Promise<void> {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    "SELECT 1 FROM venues WHERE organization_id = ? AND id = ? AND code = 'MID9' AND status = 'ACTIVE'",
+    [scope.organizationId, scope.venueId],
+  )
+  if (!rows.length) throw new AppError(403, 'SOCIAL_UNSUPPORTED', 'Quán này không hỗ trợ khách đứng.')
+}
+
 /** Bàn SOCIAL đang bật; `null` khi tắt. */
 export async function findActiveSocialTable(
   scope: VenueScope, executor: { execute: typeof databasePool.execute } = databasePool,
 ): Promise<number | null> {
   const [rows] = await executor.execute<(RowDataPacket & { id: number })[]>(
     `SELECT id FROM dining_tables
-     WHERE organization_id = ? AND venue_id = ? AND code = 'SOCIAL' AND kind = 'SOCIAL' AND status = 'ACTIVE'`,
+     WHERE organization_id = ? AND venue_id = ? AND code = 'SOCIAL' AND kind = 'SOCIAL' AND status = 'ACTIVE' AND ${supportedVenue}`,
     [scope.organizationId, scope.venueId],
   )
   return rows[0] ? Number(rows[0].id) : null
@@ -69,7 +81,7 @@ export async function findActiveSocialTable(
 export async function lockSocialTable(connection: PoolConnection, scope: VenueScope): Promise<SocialTableRow | null> {
   const [rows] = await connection.execute<SocialTableRow[]>(
     `SELECT id, status FROM dining_tables
-     WHERE organization_id = ? AND venue_id = ? AND code = 'SOCIAL' AND kind = 'SOCIAL' FOR UPDATE`,
+     WHERE organization_id = ? AND venue_id = ? AND code = 'SOCIAL' AND kind = 'SOCIAL' AND ${supportedVenue} FOR UPDATE`,
     [scope.organizationId, scope.venueId],
   )
   return rows[0] ?? null
@@ -85,7 +97,7 @@ export async function insertSocialAllocation(
     `INSERT INTO table_allocations
       (organization_id, venue_id, table_id, kind, shared_table, visit_id, starts_at, business_date, created_by_user_id)
      SELECT organization_id, venue_id, id, 'USAGE', 1, ?, COALESCE(?, UTC_TIMESTAMP(3)), ?, ?
-     FROM dining_tables WHERE organization_id = ? AND venue_id = ? AND code = 'SOCIAL' AND kind = 'SOCIAL'`,
+     FROM dining_tables WHERE organization_id = ? AND venue_id = ? AND code = 'SOCIAL' AND kind = 'SOCIAL' AND status = 'ACTIVE' AND ${supportedVenue}`,
     [input.visitId, input.startsAt ?? null, input.businessDate, input.createdByUserId, scope.organizationId, scope.venueId],
   )
   return Number(result.insertId)
@@ -104,15 +116,13 @@ export function unpaidVisitSql(visit: string): string {
 }
 
 /**
- * Chặn đóng nhóm Social còn nợ. Gọi khi đang giữ khoá lượt khách: đơn và bill đều khoá lượt khách khi ghi. Đọc bằng kết
+ * Kiểm tra khoản chưa thu trước khi đóng lượt. Gọi khi đang giữ khoá lượt khách: đơn và bill đều khoá lượt khách khi ghi. Đọc bằng kết
  * nối riêng vì ảnh chụp dữ liệu của transaction này có từ trước lúc chờ khoá, không thấy đơn vừa lưu xong.
  */
-export async function assertSocialGroupPaid(scope: VenueScope, visitId: number): Promise<void> {
+export async function hasUnpaidItems(scope: VenueScope, visitId: number): Promise<boolean> {
   const [rows] = await committedReadPool.execute<RowDataPacket[]>(
     `SELECT 1 FROM visits AS v WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ? AND ${unpaidVisitSql('v')}`,
     [scope.organizationId, scope.venueId, visitId],
   )
-  if (rows.length) {
-    throw new AppError(409, 'SOCIAL_GROUP_UNPAID', 'Nhóm Social còn món hoặc hóa đơn chưa thanh toán nên chưa đóng được.')
-  }
+  return rows.length > 0
 }
