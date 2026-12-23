@@ -724,6 +724,16 @@ export interface CustomerSummary {
   phoneMasked: string | null
   visitCount: number
   lastVisitAt: Date | null
+  /** Tiền đã thu, gồm VAT; `null` khi chưa có bill nào đã thu. Vắng khi người xem không có `report.read`. */
+  totalSpentVnd?: number | null
+}
+
+/** Nhóm khách lọc được ở trang Khách hàng (chỉ MID9 và Blank). */
+export type CustomerGuestGroup = Exclude<keyof GuestMix, "foreignUnknown">
+
+/** Lượt ghé trong hồ sơ khách, kèm món đã gọi (đã trừ phần huỷ). Vắng ở bản mô phỏng, vốn không có đơn món. */
+export interface CustomerVisit extends VisitView {
+  orderedItems?: { name: string; variantName: string; quantity: number }[]
 }
 
 /* ---------------- NA-52/NA-53: tra cứu khách của Lễ tân ---------------- */
@@ -823,8 +833,11 @@ export interface CustomerProfile extends CustomerSummary {
   visits30d: number
   visits90d: number
   averageParty: number | null
+  /** Số lượt có tiền đã thu, mẫu số của `averageSpentVnd`. Vắng cùng `totalSpentVnd`. */
+  paidVisitCount?: number
+  averageSpentVnd?: number | null
   visitsByMonth: { month: string; count: number }[]
-  visits: VisitView[]
+  visits: CustomerVisit[]
   reservations: ReservationView[]
 }
 

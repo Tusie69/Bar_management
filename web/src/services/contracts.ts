@@ -31,6 +31,7 @@ import type {
   AvailabilityResult,
   Catalog,
   ChangeEvent,
+  CustomerGuestGroup,
   CustomerProfile,
   CustomerSummary,
   CustomerProfileUpdateInput,
@@ -800,7 +801,8 @@ export interface GamApi {
   getTableTurns(params: TableTurnsParams): Promise<TableTurnsResult>
   getTableTurnSummary(params: TableTurnQuery): Promise<TableTurnSummary>
   listWaitlist(businessDate: BusinessDate): Promise<WaitlistEntryView[]>
-  searchCustomers(query: string): Promise<CustomerSummary[]>
+  /** `guestGroup`: chỉ khách có ít nhất một lượt ghé có người của nhóm đó. */
+  searchCustomers(query: string, guestGroup?: CustomerGuestGroup | null): Promise<CustomerSummary[]>
   getCustomer(id: number): Promise<CustomerProfile>
   /**
    * NA-52: tra cứu khách cho Lễ tân — tên, SĐT ĐẦY ĐỦ, lịch sử đặt/đến ở MỌI

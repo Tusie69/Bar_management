@@ -2,7 +2,7 @@
  * Admin · Khách hàng — danh sách và cửa vào hồ sơ riêng của từng khách.
  *
  * `/admin/customers` là danh sách, `/admin/customers/:id` là hồ sơ. Tìm kiếm và
- * bộ lọc nằm trên URL (`?q=&f=`) nên quay lại từ hồ sơ vẫn giữ nguyên trạng thái.
+ * bộ lọc nằm trên URL (`?q=&f=&g=`) nên quay lại từ hồ sơ vẫn giữ nguyên trạng thái.
  *
  * Dữ liệu đi qua `searchCustomers` / `getCustomer`. Cả hai chế độ đều có dữ
  * liệu: HTTP gọi `GET /customers` và `GET /customers/:id`, mock sinh dữ liệu mô
@@ -15,15 +15,20 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import type { CustomerSummary } from "@/domain/models"
+import { runtimeConfig } from "@/config/runtime"
+import { supportsGuestMix } from "@/domain/guest-mix-venue"
+import type { CustomerGuestGroup, CustomerSummary } from "@/domain/models"
 import { useCustomers, useNow } from "@/hooks/use-data"
 import { maskedPhone } from "@/lib/text"
 import { cn } from "@/lib/utils"
+import { formatVnd } from "@/services/payment"
 import { CUSTOMERS_PATH, CustomerAvatar, CustomerName, DemoBadge } from "./customer-parts"
 import CustomerProfilePage from "./customer-profile"
 import {
   customerCode,
   fmtDate,
+  GUEST_GROUPS,
+  isGuestGroup,
   isSegment,
   matchesSegment,
   relativeDays,
@@ -32,6 +37,14 @@ import {
 } from "./customers-model"
 
 const PAGE_SIZE = 20
+/** Số dòng tối đa máy chủ trả, khớp `SEARCH_LIMIT` và `GROUP_SEARCH_LIMIT` của API. */
+const SEARCH_LIMIT = 60
+const GROUP_SEARCH_LIMIT = 500
+const CHIP =
+  "inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-[background-color,border-color,color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--adm-action)] active:scale-[0.97] xl:h-10"
+const CHIP_ON = "border-[var(--adm-action)]/40 bg-[var(--adm-tint-blue)] text-[var(--adm-action-active)]"
+const CHIP_OFF =
+  "border-[var(--adm-border)] bg-[var(--adm-surface)] text-[var(--adm-text)] hover:bg-[var(--adm-surface-sunken)]"
 
 export default function AdminCustomersPage() {
   const splat = useParams()["*"] ?? ""
@@ -47,6 +60,9 @@ function CustomerList() {
   const urlQuery = params.get("q") ?? ""
   const rawSegment = params.get("f")
   const segment: CustomerSegment = isSegment(rawSegment) ? rawSegment : "all"
+  const hasGroups = supportsGuestMix(runtimeConfig.venueId)
+  const rawGroup = params.get("g")
+  const group: CustomerGuestGroup | null = hasGroups && isGuestGroup(rawGroup) ? rawGroup : null
   const [draft, setDraft] = useState(urlQuery)
   const [shown, setShown] = useState(PAGE_SIZE)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -69,7 +85,7 @@ function CustomerList() {
     return () => window.clearTimeout(timer)
   }, [draft, urlQuery, setParams])
 
-  const list = useCustomers(urlQuery)
+  const list = useCustomers(urlQuery, group)
   // Đồng hồ của ứng dụng (mock có giờ mô phỏng), không phải giờ máy.
   const now = useNow(60_000)
   const all = list.data ?? []
@@ -78,14 +94,19 @@ function CustomerList() {
   ) as Record<CustomerSegment, number>
   const rows = all.filter((c) => matchesSegment(c, segment, now))
   const visible = rows.slice(0, shown)
+  // Máy chủ bỏ hẳn trường này khi người xem không có quyền báo cáo.
+  const showSpend = all.some((c) => c.totalSpentVnd !== undefined)
+  const limit = group ? GROUP_SEARCH_LIMIT : SEARCH_LIMIT
 
-  const setSegment = (id: CustomerSegment) => {
+  const setFilters = (values: { f?: string | null; g?: string | null }) => {
     setShown(PAGE_SIZE)
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
-        if (id === "all") next.delete("f")
-        else next.set("f", id)
+        for (const [key, value] of Object.entries(values)) {
+          if (value) next.set(key, value)
+          else next.delete(key)
+        }
         return next
       },
       { replace: true },
@@ -163,13 +184,8 @@ function CustomerList() {
                 type="button"
                 aria-pressed={active}
                 title={item.hint}
-                onClick={() => setSegment(item.id)}
-                className={cn(
-                  "inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-[background-color,border-color,color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--adm-action)] active:scale-[0.97] xl:h-10",
-                  active
-                    ? "border-[var(--adm-action)]/40 bg-[var(--adm-tint-blue)] text-[var(--adm-action-active)]"
-                    : "border-[var(--adm-border)] bg-[var(--adm-surface)] text-[var(--adm-text)] hover:bg-[var(--adm-surface-sunken)]",
-                )}
+                onClick={() => setFilters({ f: item.id === "all" ? null : item.id })}
+                className={cn(CHIP, active ? CHIP_ON : CHIP_OFF)}
               >
                 {item.label}
                 {list.data ? (
@@ -188,6 +204,28 @@ function CustomerList() {
             )
           })}
         </div>
+
+        {hasGroups ? (
+          <div
+            role="group"
+            aria-label="Lọc theo nhóm khách"
+            className="flex min-w-0 flex-nowrap items-center gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0"
+          >
+            <span className="adm-caption shrink-0">Nhóm khách</span>
+            {GUEST_GROUPS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={item.id === group}
+                title={`Có ít nhất một lượt ghé có khách ${item.label}`}
+                onClick={() => setFilters({ g: item.id === group ? null : item.id })}
+                className={cn(CHIP, item.id === group ? CHIP_ON : CHIP_OFF)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <section data-adm-reveal aria-labelledby="customer-list-title" className="adm-card min-w-0 overflow-hidden">
@@ -211,10 +249,10 @@ function CustomerList() {
           />
         ) : rows.length === 0 ? (
           <ListEmpty
-            searching={urlQuery.trim() !== "" || segment !== "all"}
+            searching={urlQuery.trim() !== "" || segment !== "all" || group !== null}
             onClear={() => {
               clearSearch()
-              setSegment("all")
+              setFilters({ f: null, g: null })
             }}
           />
         ) : (
@@ -232,6 +270,7 @@ function CustomerList() {
                     <TableHead className="hidden xl:table-cell">Mã khách</TableHead>
                     <TableHead>Số điện thoại</TableHead>
                     <TableHead className="text-right">Lượt ghé</TableHead>
+                    {showSpend ? <TableHead className="text-right">Tổng chi tiêu</TableHead> : null}
                     <TableHead>Lần ghé gần nhất</TableHead>
                     <TableHead className="w-10 pr-4">
                       <span className="sr-only">Mở hồ sơ</span>
@@ -248,7 +287,7 @@ function CustomerList() {
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--adm-border-subtle)] px-4 py-3 sm:px-5">
               <p className="adm-caption tabular-nums">
                 Đang hiện {visible.length} / {rows.length} khách
-                {all.length >= 60 ? " · chỉ lấy 60 khách ghé gần nhất, hãy tìm để thu hẹp" : ""}
+                {all.length >= limit ? ` · chỉ lấy ${limit} khách ghé gần nhất, hãy tìm để thu hẹp` : ""}
               </p>
               {visible.length < rows.length ? (
                 <Button
@@ -265,9 +304,12 @@ function CustomerList() {
         )}
       </section>
 
-      <p data-adm-reveal className="adm-caption px-1">
-        Chi tiêu và phân hạng khách sẽ hiện khi hệ thống có dữ liệu hóa đơn (đợt 2).
-      </p>
+      {showSpend || group ? (
+        <p data-adm-reveal className="adm-caption px-1">
+          {showSpend ? "Tổng chi tiêu là tiền đã thu, gồm VAT. Bill chưa thu không tính. " : ""}
+          {group ? "Khách chưa phân loại không nằm trong nhóm nào." : ""}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -308,6 +350,11 @@ function DesktopRow({ customer, now }: { customer: CustomerSummary; now: Date })
           <span className="font-normal text-[var(--adm-text-muted)]">—</span>
         )}
       </TableCell>
+      {customer.totalSpentVnd !== undefined ? (
+        <TableCell className="text-right tabular-nums">
+          <Spend amountVnd={customer.totalSpentVnd} />
+        </TableCell>
+      ) : null}
       <TableCell>
         {customer.lastVisitAt ? (
           <span className="grid">
@@ -326,6 +373,11 @@ function DesktopRow({ customer, now }: { customer: CustomerSummary; now: Date })
       </TableCell>
     </TableRow>
   )
+}
+
+function Spend({ amountVnd }: { amountVnd: number | null }) {
+  if (amountVnd === null) return <span className="text-xs text-[var(--adm-text-muted)]">Chưa có dữ liệu</span>
+  return <span className="font-semibold">{formatVnd(amountVnd)}</span>
 }
 
 function MobileRow({ customer, now }: { customer: CustomerSummary; now: Date }) {
@@ -348,6 +400,12 @@ function MobileRow({ customer, now }: { customer: CustomerSummary; now: Date }) 
             {customer.visitCount > 0 ? `${customer.visitCount} lượt` : "Chưa ghé"}
           </span>
           {customer.lastVisitAt ? <span className="adm-caption">{relativeDays(customer.lastVisitAt, now)}</span> : null}
+          {customer.totalSpentVnd !== undefined ? (
+            <span className="text-xs tabular-nums">
+              <span className="sr-only">Tổng chi tiêu: </span>
+              <Spend amountVnd={customer.totalSpentVnd} />
+            </span>
+          ) : null}
         </div>
         <ChevronRight className="size-4 shrink-0 text-[var(--adm-text-muted)]" aria-hidden />
       </Link>
@@ -413,4 +471,3 @@ function ListEmpty({ searching, onClear }: { searching: boolean; onClear: () => 
     </div>
   )
 }
-

@@ -55,9 +55,9 @@ it.each(['/visits/1/customer-assignment', '/visits/1/customer-assignment/undo', 
 it('searches the customer directory and trims nothing the repository needs', async () => {
   vi.mocked(searchCustomers).mockResolvedValue([])
   await request(app).get('/customers?q=An').expect(200)
-  expect(searchCustomers).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 1 }), 'An')
+  expect(searchCustomers).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 1 }), 'An', { guestGroup: null, includeSpend: true })
   await request(app).get('/customers').expect(200)
-  expect(searchCustomers).toHaveBeenLastCalledWith(expect.anything(), '')
+  expect(searchCustomers).toHaveBeenLastCalledWith(expect.anything(), '', { guestGroup: null, includeSpend: true })
 })
 it.each([`q=${'a'.repeat(121)}`, 'q=one&q=two'])('rejects a malformed search term %s with 422', async (query) => {
   await request(app).get(`/customers?${query}`).expect(422)

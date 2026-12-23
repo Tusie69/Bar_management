@@ -23,7 +23,6 @@ import type {
   ShareholderView,
   LookupHistoryResult,
   ReferrerView,
-  VisitView,
 } from "@/domain/models"
 import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
@@ -94,8 +93,7 @@ function spareConfirmation(input: { spareOverrideConfirmed?: boolean }): { spare
  * Hồ sơ khách như backend trả về: giống `CustomerProfile` nhưng booking còn ở
  * dạng thô, chưa qua `mapReservation`.
  */
-type CustomerProfilePayload = Omit<CustomerProfile, "reservations" | "visits"> & {
-  visits: VisitView[]
+type CustomerProfilePayload = Omit<CustomerProfile, "reservations"> & {
   bookings: HttpBooking[]
 }
 
@@ -725,7 +723,10 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       get<ReconciliationView>(`/reports/reconciliation?date=${encodeURIComponent(businessDate)}`),
     getTableTurns: (params) => client.get<TableTurnsResult>(`/visits/turns?${tableTurnSearch(params)}`),
     getTableTurnSummary: (params) => client.get<TableTurnSummary>(`/visits/turns/summary?${tableTurnSearch(params)}`),
-    searchCustomers: (query) => get<CustomerSummary[]>(`/customers?q=${encodeURIComponent(query.trim())}`),
+    searchCustomers: (query, guestGroup) =>
+      get<CustomerSummary[]>(
+        `/customers?q=${encodeURIComponent(query.trim())}${guestGroup ? `&guestGroup=${guestGroup}` : ""}`,
+      ),
     // Backend trả booking ở dạng thô (`tableCodes`) như mọi endpoint booking
     // khác; danh mục bàn mới biết mã nào là bàn nào, nên map ở đây.
     getCustomer: async (id) => {

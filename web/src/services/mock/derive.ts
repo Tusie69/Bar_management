@@ -910,6 +910,8 @@ export function customerSummary(db: MockDb, c: MockCustomer): CustomerSummary {
     phoneMasked: maskPhone(c.phoneLast3),
     visitCount: visits.length,
     lastVisitAt: last,
+    // Bản mô phỏng không có bill nên không có khách nào có số tiền.
+    totalSpentVnd: null,
   }
 }
 
@@ -940,6 +942,8 @@ export function customerProfile(db: MockDb, c: MockCustomer, now: Date): Custome
     averageParty: visits.length
       ? Math.round((visits.reduce((s, v) => s + v.guestCount, 0) / visits.length) * 10) / 10
       : null,
+    paidVisitCount: 0,
+    averageSpentVnd: null,
     visitsByMonth: months,
     visits: visits.slice(0, 25).map((v) => visitView(db, v)),
     reservations: reservations.slice(0, 25).map((r) => reservationView(db, r, now)),
