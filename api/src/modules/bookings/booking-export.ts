@@ -193,6 +193,8 @@ export interface DailySocialGroupItem {
 }
 
 export interface DailyBookingTextInput {
+  venueId?: number
+  floorTables?: { current: number; total: number }
   businessDate: string
   /** Sơ đồ bàn hiện tại. Dòng trong text sinh từ đây, kể cả ngày không có khách nào. */
   layout: ExportLayoutTable[]
@@ -656,6 +658,13 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     return `-${lineLabel(line)}:${details ? ` ${details}` : ''}`
   }
 
+  const blankIcons: Record<string, string> = {
+    VIP: '👑', B: '🅑', S: '🅢', A: '🅐', DUNG: '🅓', N: '🅝', MULTI_ZONE: '🔗',
+  }
+  const heading = (zone: string, label: string) => {
+    if (input.venueId !== 12) return label
+    return blankIcons[zone] ? `${blankIcons[zone]} ${label}` : label
+  }
   const zoneLabel = (zone: string, fallbackName: string | undefined): string => {
     const known = ZONE_LABEL[zone as KnownZone] as string | undefined
     return known ?? safeText(input.zoneNames?.[zone] ?? fallbackName ?? zone).toUpperCase()
@@ -667,7 +676,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     if (!zoneLines.length && zone !== waitingZone) continue
     const rows = zone === waitingZone ? [`-BC (Bàn Chờ +${input.waitlistCount}):`] : []
     rows.push(...zoneLines.map(renderLine))
-    sections.push([zoneLabel(zone, zoneLines[0]?.zoneName), ...rows].join('\n\n'))
+    sections.push([heading(zone, zoneLabel(zone, zoneLines[0]?.zoneName)), ...rows].join('\n\n'))
   }
 
   const extraZones = [...new Set(lines.map((line) => line.zone))]
@@ -676,12 +685,13 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
   for (const zone of extraZones) {
     const zoneLines = lines.filter((line) => line.zone === zone)
     const zoneName = zoneLines[0]?.zoneName ?? zone
-    sections.push([`KHU ${safeText(zoneName)}`, ...zoneLines.map(renderLine)].join('\n\n'))
+    const label = input.venueId === 12 ? zoneLabel(zone, zoneName) : `KHU ${safeText(zoneName)}`
+    sections.push([heading(zone, label), ...zoneLines.map(renderLine)].join('\n\n'))
   }
 
   const multiZone = lines.filter((line) => line.zone === 'MULTI_ZONE')
   if (multiZone.length) {
-    sections.push(['LIÊN KHU', ...multiZone.map(renderLine)].join('\n\n'))
+    sections.push([heading('MULTI_ZONE', 'LIÊN KHU'), ...multiZone.map(renderLine)].join('\n\n'))
   }
 
   const social = socialSection(input.socialGroups ?? [])
@@ -707,6 +717,8 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     `Tổng bàn Walk-in: ${live.walkInTables}`,
     `Tổng bàn Đã đặt: ${live.bookedTables}`,
     `Tổng bàn Đang sử dụng: ${live.inUseTables}`,
+    ...(input.venueId === 12 && input.floorTables
+      ? [`Tổng số bàn hiện tại: ${input.floorTables.current}/${input.floorTables.total}`] : []),
     `Bàn khách từng đặt bàn O: ${count.returningGuests}`,
     `Bàn khách chưa từng đặt bàn N: ${count.newGuests}`,
     `Tổng khách đã đến: ${count.arrivedTotal}`,
@@ -1103,6 +1115,8 @@ export async function getDailyBookingTextInput(
       guestCount: exportGuestCount(guestCount),
       liveCounts: guestCount.live,
       guestMix,
+      venueId: actor.venueId,
+      ...(guestCount.floorTables ? { floorTables: guestCount.floorTables } : {}),
       // Yêu cầu 21/12/2026: ô nào tắt tự đếm thì text in số Lễ tân điền ở cửa sổ Đếm khách; Tổng bàn/Tổng khách
       // cộng lại từ các ô đó. Số khách Walk-in không có ô riêng nên luôn tự đếm.
       shiftTotals: {

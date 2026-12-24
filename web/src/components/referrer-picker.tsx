@@ -191,7 +191,7 @@ function RoleButtons({
   name: string
 }) {
   return (
-    <div role="radiogroup" aria-label={name} className="grid grid-cols-6 gap-1">
+    <div role="radiogroup" aria-label={name} className="grid grid-cols-7 gap-1">
       {STAFF_ROLES.map((role) => {
         const on = value === role.value
         return (

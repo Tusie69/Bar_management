@@ -119,11 +119,22 @@ const COUNT_GROUPS: CountGroup[] = [
   },
 ]
 
+function FloorTableCount({ value }: { value: ReceptionGuestCount["floorTables"] }) {
+  if (!value) return null
+  return (
+    <div className="flex items-center justify-between gap-2 border-t border-border py-1.5 text-sm font-medium">
+      Tổng số bàn hiện tại
+      <strong className="tnum text-base text-tx-strong">{`${value.current}/${value.total}`}</strong>
+    </div>
+  )
+}
+
 /** Các nhóm số chỉ đọc. Đang sửa (`draft`) thì bỏ những số đã có ô nhập phía trên. */
 function CountGroups({ count, draft }: { count: ReceptionGuestCount; draft?: GuestCountDraft | null }): ReactElement {
   const auto = autoCountsOf(count)
   return (
     <>
+      <FloorTableCount value={count.floorTables} />
       {COUNT_GROUPS.map((group) => {
         // Máy chủ chưa nâng cấp không trả `exits`: không vẽ hai số đó.
         if (group.testId === "guest-count-exits" && !count.exits) return null
@@ -480,6 +491,7 @@ export function GuestCountCard({
           ))}
         </button>
         <LiveRow live={count.live} />
+        <FloorTableCount value={count.floorTables} />
         {count.exits ? <ExitRow exits={count.exits} /> : null}
     </>
   )

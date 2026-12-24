@@ -45,6 +45,11 @@ describe("mock: tag phụ cổ đông / nhân viên", () => {
     expect(list.find((item) => item.kind === "STAFF")?.label).toBe("Bằng - PV")
   })
 
+  it("shows the GS tag for supervisors", async () => {
+    await api.createReferrer({ kind: "STAFF", displayName: "An", staffRole: "GS" })
+    expect(await api.listReferrers()).toContainEqual(expect.objectContaining({ label: "An - GS" }))
+  })
+
   it("requires a shareholder, keeps several in order and forces ⭐", async () => {
     await expect(api.createReservation(base())).rejects.toMatchObject({ code: "SHAREHOLDER_REQUIRED" })
     const created = await api.createReservation({

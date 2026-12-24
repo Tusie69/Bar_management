@@ -66,6 +66,7 @@ import { STATE_META } from "@/components/status-meta"
 import { formatServiceReason, TABLE_ACTIVE_REASONS } from "../floor/table-service-reasons"
 import { ReceptionDatePicker, ReceptionSearchField, ReceptionSearchResults } from "../floor/reception-controls"
 import { ZaloBookingExport } from "../reservations/zalo-booking-export"
+import { FloorPhotoButton } from "../floor/floor-photo-button"
 import { QuickForm } from "../floor/quick-form"
 import { ShareholderStarButton } from "../floor/shareholder-star"
 import { useShareholderSpotlight } from "../floor/use-shareholder-spotlight"
@@ -381,6 +382,7 @@ export function MapScreen({
                 </button>
               )}
             </ZaloBookingExport>
+            <FloorPhotoButton compact planId="mobile-floor-plan" businessDate={m.businessDate} disabled={!canExport} />
           </div>
         </header>
       ) : (
@@ -524,6 +526,7 @@ export function MapScreen({
               style={lockedPlanHeight === null ? undefined : { minHeight: lockedPlanHeight }}
             >
               <FloorCanvas
+                exportId="mobile-floor-plan"
                 className="absolute inset-0"
                 mobileShell={receptionist}
                 tables={m.model.tables}
@@ -685,6 +688,12 @@ export function MapScreen({
                                           </button>
                                         )}
                                       </ZaloBookingExport>
+                                      <FloorPhotoButton
+                                        compact
+                                        planId="mobile-floor-plan"
+                                        businessDate={m.businessDate}
+                                        disabled={!canExport}
+                                      />
                                       <GuestCountDockGroup>
                                         <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={1} />
                                         <GuestCountCard
@@ -1096,7 +1105,6 @@ export function TableSheet({
       ? m.waitlist?.find((x) => x.reservationId === r.id && x.status === "HOLD_ACTIVE")
       : undefined
 
-  let who = ""
   let when = ""
   let info = ""
   const bookingDetailAction = (resId: number, resBd: BusinessDate, target?: ReservationView): Action => {
@@ -1114,8 +1122,7 @@ export function TableSheet({
       c.visitId === null || fs?.staleFromPreviousDay
         ? undefined
         : a.purge({ kind: "visit", id: c.visitId, version: c.version }, m.model.floor?.businessDate)
-    who = `${c.displayName}, ${guestCountText(c)}`
-    when = `Đang ngồi từ ${fmtTime(c.startsAt)}, ${duration(m.now.getTime() - c.startsAt.getTime())}`
+    when = `Vào ${fmtTime(c.startsAt)} · ${duration(m.now.getTime() - c.startsAt.getTime())}`
     actions = [
       { label: "Đổi bàn", go: () => a.moveVisit(c, activeId) },
       ...(c.reservationId ? [bookingDetailAction(c.reservationId, r?.businessDate ?? m.today, r)] : []),
@@ -1124,8 +1131,7 @@ export function TableSheet({
     ]
   } else if (c?.kind === "waitlist_hold" || (c?.kind === "reservation" && linkedEntry)) {
     const entry = linkedEntry ?? (c?.waitlistEntryId ? m.waitlist?.find((x) => x.id === c.waitlistEntryId) : undefined)
-    who = `${c.displayName}, ${guestCountText(c)}`
-    when = c.deadlineAt ? `Giữ từ danh sách chờ đến ${fmtTime(c.deadlineAt)}` : "Đang giữ bàn từ danh sách chờ"
+    when = c.deadlineAt ? `Giữ đến ${fmtTime(c.deadlineAt)}` : "Giữ từ danh sách chờ"
 
     const hold = a.heldPolicy(entry, r)
     actions = [
@@ -1176,8 +1182,8 @@ export function TableSheet({
           ]),
     ]
   } else if (c?.kind === "reservation") {
-    who = `${c.displayName}, ${guestCountText(c)}`
-    when = `Booking ${fmtTime(c.startsAt)}${st === "late" || st === "late_confirmed" || st === "noshow" ? `, trễ ${c.minutesLate} phút` : st === "upcoming" ? ", sắp đến" : ", đã đặt"}`
+    const late = st === "late" || st === "late_confirmed" || st === "noshow"
+    when = `Đặt ${fmtTime(c.startsAt)}${late ? ` · trễ ${c.minutesLate} phút` : ""}`
     // Một bàn chỉ một phiên "đang sử dụng" (a Hưng chốt 04/12/2026). Khi cửa sổ đang xem phiên khác
     // (bấm số phiên, 05/12/2026) mà bàn đã có khách của phiên kia thì khoá sẵn, kèm lý do, thay vì để
     // máy chủ từ chối sau khi bấm.
@@ -1339,29 +1345,34 @@ export function TableSheet({
           </button>
         </div>
 
-        {who ? (
+        {c && when ? (
           <div
             className={cn(
-              "flex flex-col gap-1 rounded-2xl border border-border/75 bg-surface-2/80 px-3.5 py-3",
+              "flex flex-col gap-1 rounded-2xl border border-border/75 bg-surface-2/80 px-3 py-2.5",
               // 20/12/2026: bàn có cổ đông — khung viền vàng kim để nhận ra ngay.
               claimHasShareholder(c) && "border-[var(--gold)] shadow-[0_0_0_1px_var(--gold),0_0_14px_-4px_var(--gold)]",
             )}
           >
-            {/* 20/12/2026 (Hưng chốt): tên cổ đông là dòng ĐẦU của khung, trên tên khách, nền vàng đồng. */}
-            <ReferrerBadges referrers={c?.referrers} className="mb-1" />
-            <span className="text-[15px] font-semibold text-tx-strong">{who}</span>
-            <span className="text-[13px] font-medium text-tx-2">{when}</span>
-            {c?.phoneLast3 ? (
-              <span className="tnum text-[13px] text-[var(--text-muted)]">SĐT: ••• {c.phoneLast3}</span>
-            ) : null}
-            {c?.flags?.length ? (
-              <span className="text-[13px] text-[var(--text-muted)]">
-                {c.flags.includes("RETURNING") ? "O · Đã từng đặt bàn" : ""}
-                {c.flags.includes("RETURNING") && c.flags.includes("NEW") ? " · " : ""}
-                {c.flags.includes("NEW") ? "N · Chưa từng đặt bàn" : ""}
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 text-[15px] leading-5 font-semibold text-tx-strong [overflow-wrap:anywhere]">
+                {c.displayName}, {guestCountText(c)}
               </span>
-            ) : null}
-            {c && c.tableIds.length > 1 ? (
+              <ReferrerBadges
+                referrers={c.referrers}
+                className="max-w-[48%] shrink-0 justify-end [&>span]:h-auto [&>span]:max-w-full [&>span]:px-2 [&>span]:py-0.5 [&>span]:[overflow-wrap:anywhere]"
+              />
+            </div>
+            <div className="tnum flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[13px] leading-5 font-medium text-tx-2">
+              <span>{when}</span>
+              {c.phoneLast3 ? (
+                <span className="whitespace-nowrap">
+                  <span className="sr-only">SĐT: </span>••• {c.phoneLast3}
+                </span>
+              ) : null}
+              {c.flags?.includes("RETURNING") ? <span>O · Từng đặt</span> : null}
+              {c.flags?.includes("NEW") ? <span>N · Khách mới</span> : null}
+            </div>
+            {c.tableIds.length > 1 ? (
               <span className="text-[13px] text-[var(--text-muted)]">
                 Nhóm {c.groupDisplayCode ?? groupCode(c.symbolNo) ?? "ghép"}: {codesOf(c.tableIds, m.model)}
               </span>

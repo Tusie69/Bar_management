@@ -132,7 +132,7 @@ const selectShift = `SELECT TIME_FORMAT(v.business_day_start_local, '%H:%i:%s') 
  */
 export async function getVenueShift(
   actor: { organizationId: number; venueId: number },
-  connection?: PoolConnection,
+  connection?: Pick<PoolConnection, 'execute'>,
 ): Promise<VenueShift> {
   const key = cacheKey(actor)
   const hit = cache.get(key)

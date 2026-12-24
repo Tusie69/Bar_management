@@ -8,6 +8,7 @@
 import type { ReservationStatus as BookingStatus } from "@/domain/enums"
 import { guestMixStatistics, guestMixText, type GuestMix, type GuestMixTotals } from "@/domain/guest-mix"
 import type { SessionNo } from "@/domain/models"
+import { VENUE_META } from "@/domain/venue-layout/venue-data"
 import { GUEST_COUNT_SPLIT_LABEL } from "@/features/floor/guest-count"
 
 export interface BookingExportMetadata {
@@ -89,6 +90,7 @@ export interface DailySocialGroupItem {
 }
 
 export interface DailyBookingTextInput {
+  floorTables?: { current: number; total: number }
   businessDate: string
   /** Sơ đồ bàn hiện tại. Dòng trong text sinh từ đây, kể cả ngày không có khách nào. */
   layout: ExportLayoutTable[]
@@ -166,7 +168,7 @@ function safeText(value: string): string {
     .trim()
 }
 
-function dateTitle(businessDate: string): string {
+function dateTitle(businessDate: string, venueName = "21Gam"): string {
   const parts = businessDate.split("-")
   const year = Number(parts[0] ?? Number.NaN)
   const month = Number(parts[1] ?? Number.NaN)
@@ -175,7 +177,7 @@ function dateTitle(businessDate: string): string {
     throw new Error("Invalid business date")
   }
   const weekday = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][new Date(Date.UTC(year, month - 1, day, 12)).getUTCDay()]
-  return `Danh sách bàn đặt 21Gam ${weekday}, ${day}/${month}`
+  return `Danh sách bàn đặt ${venueName} ${weekday}, ${day}/${month}`
 }
 
 function venueTime(value: Date): string {
@@ -462,7 +464,8 @@ function lineLabel(line: TableLine): string {
  * đổi được hai số này, và walk-in không bao giờ vào đó.
  */
 export function formatDailyBookingText(input: DailyBookingTextInput): string {
-  const title = dateTitle(input.businessDate)
+  const blank = input.floorTables ? VENUE_META[12] : undefined
+  const title = dateTitle(input.businessDate, blank?.name)
   const sections: string[] = [title]
   const highlight = new Set((input.highlightTables ?? []).map((code) => code.toUpperCase()))
   const lines = linesOf(input.layout, highlight)
@@ -498,17 +501,21 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     return `-${lineLabel(line)}:${details ? ` ${details}` : ""}`
   }
 
-  for (const zone of ZONE_ORDER) {
+  const order: readonly string[] = blank?.exportZoneOrder ?? ZONE_ORDER
+  const blankIcons: Record<string, string> = { VIP: "👑", B: "🅑", S: "🅢", A: "🅐", DUNG: "🅓", N: "🅝" }
+  for (const zone of order) {
     const zoneLines = lines.filter((line) => line.zone === zone)
     // Khu không có bàn nào trên sơ đồ thì không in tiêu đề rỗng.
-    if (!zoneLines.length && zone !== "A") continue
-    const rows = zone === "A" ? [`-BC (Bàn Chờ +${input.waitlistCount}):`] : []
+    if (!zoneLines.length && zone !== order[0]) continue
+    const rows = zone === order[0] ? [`-BC (Bàn Chờ +${input.waitlistCount}):`] : []
     rows.push(...zoneLines.map(renderLine))
-    sections.push([ZONE_LABEL[zone], ...rows].join("\n\n"))
+    const label = ZONE_LABEL[zone as KnownZone] ?? safeText(zoneLines[0]?.zoneName ?? zone).toUpperCase()
+    const heading = blank && blankIcons[zone] ? `${blankIcons[zone]} ${label}` : label
+    sections.push([heading, ...rows].join("\n\n"))
   }
 
   const extraZones = [...new Set(lines.map((line) => line.zone))]
-    .filter((zone) => !ZONE_ORDER.includes(zone as KnownZone) && zone !== "MULTI_ZONE")
+    .filter((zone) => !order.includes(zone) && zone !== "MULTI_ZONE")
     .sort((left, right) => left.localeCompare(right, "vi", { numeric: true }))
   for (const zone of extraZones) {
     const zoneLines = lines.filter((line) => line.zone === zone)
@@ -518,7 +525,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
 
   const multiZone = lines.filter((line) => line.zone === "MULTI_ZONE")
   if (multiZone.length) {
-    sections.push(["LIÊN KHU", ...multiZone.map(renderLine)].join("\n\n"))
+    sections.push([blank ? "🔗 LIÊN KHU" : "LIÊN KHU", ...multiZone.map(renderLine)].join("\n\n"))
   }
 
   const social = socialSection(input.socialGroups ?? [])
@@ -542,6 +549,7 @@ export function formatDailyBookingText(input: DailyBookingTextInput): string {
     `Tổng bàn Walk-in: ${live.walkInTables}`,
     `Tổng bàn Đã đặt: ${live.bookedTables}`,
     `Tổng bàn Đang sử dụng: ${live.inUseTables}`,
+    ...(input.floorTables ? [`Tổng số bàn hiện tại: ${input.floorTables.current}/${input.floorTables.total}`] : []),
     `Bàn khách từng đặt bàn O: ${count.returningGuests}`,
     `Bàn khách chưa từng đặt bàn N: ${count.newGuests}`,
     `Tổng khách đã đến: ${count.arrivedTotal}`,

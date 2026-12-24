@@ -371,7 +371,7 @@ export interface ClaimView {
 
 export type ReferrerKind = "SHAREHOLDER" | "STAFF"
 /** Vai nhân viên: Lễ tân, Phục vụ, Bar, Thu ngân, Kho, Quản lý. */
-export type StaffRole = "LT" | "PV" | "BAR" | "TN" | "KHO" | "QL"
+export type StaffRole = "LT" | "PV" | "BAR" | "TN" | "KHO" | "QL" | "GS"
 
 /** Một tag phụ đã gắn vào booking. `label` là nhãn lúc đặt ("Mr Việt", "Bằng - PV"). */
 export interface BookingReferrer {
@@ -947,6 +947,7 @@ export interface ReceptionLiveCounts {
 }
 
 export interface ReceptionGuestCount extends ReceptionGuestCountValues {
+  floorTables?: { current: number; total: number }
   businessDate: BusinessDate
   version: number
   updatedAt: Date | null

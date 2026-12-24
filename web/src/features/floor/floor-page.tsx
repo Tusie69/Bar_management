@@ -365,6 +365,7 @@ export function FloorPage() {
           <ZaloBookingExport businessDate={date}>
             {({ copy, loading }) => (
               <ReceptionControls
+                businessDate={date}
                 search={search}
                 onExport={() => void copy()}
                 exportLoading={loading}
@@ -499,6 +500,7 @@ export function FloorPage() {
                 </div>
               ) : (
                 <FloorCanvas
+                  exportId="desktop-floor-plan"
                   tables={model.tables}
                   zones={model.catalog.zones}
                   mode={

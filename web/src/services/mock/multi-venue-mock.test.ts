@@ -25,6 +25,15 @@ describe("mock theo cơ sở", () => {
 
   test("Blank: catalog có 3 bàn Đứng và không có ghế bar", async () => {
     const api = await mockApiFor(12)
+    const { DEMO_USERS } = await import("./seed")
+    api.setSession(DEMO_USERS.find((user) => user.role === "RECEPTIONIST")!)
+    const count = await api.getReceptionGuestCount("2030-01-01")
+    expect(count.floorTables).toEqual({ current: 0, total: 17 })
+    const text = await api.exportDailyBookingText("2030-01-01")
+    expect(text).toContain("Tổng số bàn hiện tại: 0/17")
+    for (const label of ["👑 VIP", "🅑 KHU B", "🅢 KHU S", "🅐 KHU A", "🅓 BÀN ĐỨNG", "🅝 KHU N"]) {
+      expect(text).toContain(label)
+    }
     const catalog = await api.getCatalog()
     expect(catalog.tables.map((t) => t.code)).toEqual(expect.arrayContaining(["DUNG1", "DUNG2", "DUNG3"]))
     expect(catalog.tables.some((t) => t.kind === "BAR_SEAT")).toBe(false)

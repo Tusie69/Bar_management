@@ -159,6 +159,7 @@ import {
 } from "./mock-sync"
 import { Tx } from "./tx"
 import { formatDailyBookingText } from "./booking-export"
+import { runtimeConfig } from "@/config/runtime"
 import { apiErrorMessage } from "../error-messages"
 import {
   calcBillTotals,
@@ -488,6 +489,25 @@ export class MockGamApi implements GamApi, DemoControls {
     return queued
   }
 
+  private blankFloorTables(date: BusinessDate) {
+    const occupied = new Set<number>()
+    for (const row of this.db.reservations.values()) {
+      if (row.businessDate !== date || row.status !== "BOOKED") continue
+      const hold = activeReservationHold(this.db, row.id)
+      if (hold) for (const id of holdTableIds(this.db, hold.id)) occupied.add(id)
+    }
+    const today = businessDateOf(this.now)
+    for (const visit of this.db.visits.values()) {
+      if (visit.endedAt || visit.businessDate > date || (date > today && visit.businessDate !== date)) continue
+      for (const id of visitTableIds(this.db, visit.id)) occupied.add(id)
+    }
+    const tables = [...this.db.tables.values()].filter((t) => !t.isSpare && t.status !== "RETIRED")
+    return {
+      current: tables.filter((t) => occupied.has(t.id)).length,
+      total: tables.length,
+    }
+  }
+
   private readReceptionGuestCount(businessDate: BusinessDate): ReceptionGuestCount {
     const stored = this.guestCounts.get(businessDate)
     const base = stored
@@ -513,6 +533,7 @@ export class MockGamApi implements GamApi, DemoControls {
     const totals = this.shiftTotals(businessDate)
     return {
       ...rest,
+      ...(runtimeConfig.venueId === 12 ? { floorTables: this.blankFloorTables(businessDate) } : {}),
       bookedTables: pick("bookedTables", booking.bookedTables),
       bookedGuests: pick("bookedGuests", booking.bookedGuests),
       returningGuests: pick("returningGuests", booking.returningGuests),
@@ -1678,6 +1699,7 @@ export class MockGamApi implements GamApi, DemoControls {
     }
     const shiftTotals = this.shiftTotals(bd)
     return formatDailyBookingText({
+      floorTables: guestCount.floorTables,
       businessDate: bd,
       layout,
       highlightTables: [...HIGHLIGHT_TABLES],

@@ -286,6 +286,7 @@ describe("GuestCountCard", () => {
       version: 2,
       updatedAt: null,
       live: { walkInTables: 11, bookedTables: 22, inUseTables: 33 },
+      floorTables: { current: 9, total: 17 },
     })
     const html = renderToString(
       createElement(
@@ -294,6 +295,8 @@ describe("GuestCountCard", () => {
         createElement(GuestCountCard, { businessDate: "2026-11-15", defaultExpanded: true }),
       ),
     )
+    expect(html).toContain("Tổng số bàn hiện tại")
+    expect(html).toContain("9/17")
     for (const num of ["123", "345", "468", "42", "129", "1299", "77", "11", "22", "33"]) {
       expect(html).toContain(`>${num}<`)
     }

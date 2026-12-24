@@ -7,6 +7,7 @@ import { addDays, fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { useUi } from "@/state/ui"
 import { DateField } from "./floor-toolbar"
+import { FloorPhotoButton } from "./floor-photo-button"
 
 type ReceptionSearch = ReturnType<typeof useReceptionSearch>
 
@@ -149,6 +150,7 @@ export function ReceptionSearchResults({
 }
 
 export function ReceptionControls({
+  businessDate,
   search,
   onExport,
   exportLoading = false,
@@ -157,6 +159,7 @@ export function ReceptionControls({
 }: {
   search: ReceptionSearch
   onExport: () => void
+  businessDate: BusinessDate
   exportLoading?: boolean
   onOpenBooking: (id: number, businessDate: BusinessDate) => void
   onDateChange?: () => void
@@ -180,6 +183,7 @@ export function ReceptionControls({
         >
           <MessageSquareText className="size-5" />
         </Button>
+        <FloorPhotoButton planId="desktop-floor-plan" businessDate={businessDate} />
       </div>
       <ReceptionSearchResults search={search} onOpenBooking={onOpenBooking} />
     </div>

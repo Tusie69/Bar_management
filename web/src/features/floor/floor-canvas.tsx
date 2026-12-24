@@ -129,6 +129,7 @@ export interface FloorCellTone {
 const EMPTY_IDS: number[] = []
 
 interface BaseProps {
+  exportId?: string
   tables: TableView[]
   zones: ZoneView[]
   mode?: CanvasMode
@@ -1491,6 +1492,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
     >
       <svg
         ref={svgRef}
+        id={props.exportId}
+        data-plan-bounds={props.exportId && [WALL_BOUNDS.x, WALL_BOUNDS.y, WALL_BOUNDS.w, WALL_BOUNDS.h * planStretchY].join(" ")}
         width={size.w}
         height={svgHeight}
         // Chrome Android tô khung xanh quanh ô vừa chạm, trông như bàn đang được chọn/ghép.

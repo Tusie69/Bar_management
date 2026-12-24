@@ -260,6 +260,24 @@ describe('Export text theo thứ tự khu của cơ sở mới', () => {
     expect(text).not.toContain('21:30')
   })
 
+  it('chỉ BLANK có sticker và tổng bàn trên sàn', () => {
+    const options = {
+      zoneOrder: ['VIP', 'B', 'S', 'A', 'DUNG', 'N'],
+      floorTables: { current: 9, total: 17 },
+      layout: ['VIP', 'B', 'S', 'A', 'DUNG', 'N'].map((zoneCode) => ({
+        zoneCode, code: zoneCode + '1', barSeat: null, groupId: null,
+        zoneName: zoneCode === 'VIP' ? 'VIP' : zoneCode === 'DUNG' ? 'Bàn Đứng' : 'Khu ' + zoneCode,
+      })),
+    }
+    const blank = formatDailyBookingText(input([], { ...options, venueId: 12 }))
+    for (const label of ['👑 VIP', '🅑 KHU B', '🅢 KHU S', '🅐 KHU A', '🅓 BÀN ĐỨNG', '🅝 KHU N']) {
+      expect(blank).toContain(label)
+    }
+    expect(blank).toContain('Tổng số bàn hiện tại: 9/17')
+    const other = formatDailyBookingText(input([], { ...options, venueId: 11 }))
+    expect(other).not.toMatch(/👑|🅐|🅑|🅢|🅓|🅝|🔗|Tổng số bàn hiện tại/)
+  })
+
   it('khu mang tên riêng in đúng tên, không thêm "KHU" lần nữa; khu A của cơ sở khác không có "(sofa)"', () => {
     const text = formatDailyBookingText(input([], {
       venueName: 'Blank',

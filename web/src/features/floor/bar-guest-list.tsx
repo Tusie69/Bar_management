@@ -189,6 +189,7 @@ function BarGuestRowItem({
           rồi ký hiệu. Chỉ tên khách được co và cắt bớt, phần còn lại luôn đọc được đủ. */}
       <div className="flex w-full min-w-0 flex-nowrap items-center gap-x-1">
         <span
+          data-guest-status=""
           className="inline-block size-1.5 shrink-0 rounded-full"
           style={{ backgroundColor: statusColor }}
           aria-hidden="true"

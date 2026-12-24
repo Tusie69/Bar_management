@@ -18,6 +18,7 @@ export const STAFF_ROLES: ReadonlyArray<{ value: StaffRole; tag: string; label: 
   { value: "TN", tag: "TN", label: "Thu ngân" },
   { value: "KHO", tag: "Kho", label: "Kho" },
   { value: "QL", tag: "QL", label: "Quản lý" },
+  { value: "GS", tag: "GS", label: "Giám sát" },
 ]
 
 export const MAX_REFERRER_NAME_LENGTH = 60

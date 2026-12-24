@@ -8,6 +8,9 @@ import {
   guestMixColumns, guestMixSelect, guestMixSumSelect, guestMixTotalsFromRow,
   type GuestMixTotals, type GuestMixTotalsRow,
 } from '../visits/guest-mix.js'
+import { applicationNow } from '../../time/application-clock.js'
+import { businessDateAt } from '../bookings/business-date.js'
+import { getVenueShift } from '../venues/venue-shift.js'
 import { AUTO_COUNT_KEYS, getAutoCounts, type AutoCountKey, type AutoCounts } from '../venues/auto-counts.js'
 
 /**
@@ -51,6 +54,7 @@ export interface OutCancelledCounts {
 export type ManualCounts = Record<AutoCountKey, number>
 
 export interface GuestCountRecord extends GuestCountValues {
+  floorTables?: { current: number; total: number }
   exits: OutCancelledCounts
   /** Ba số bàn đang chạy, đã thay bằng số Lễ tân điền ở ô nào tắt tự đếm. */
   live: LiveTableCounts
@@ -136,6 +140,34 @@ function manualValues(row: GuestCountRow): ManualGuestCountValues {
   return { arrivedBefore, arrivedAfter, arrivedTotal: arrivedBefore + arrivedAfter }
 }
 
+// BLANK: đếm từng ô kể cả ba bàn đứng và các bàn ghép. Nhiều phiên
+// trên cùng một bàn chỉ chiếm một vị trí trên sàn.
+async function blankFloorTables(
+  actor: Pick<AuthenticatedActor, 'organizationId' | 'venueId'>,
+  date: string,
+  executor: QueryExecutor,
+) {
+  const today = businessDateAt(applicationNow(), await getVenueShift(actor, executor))
+  const [rows] = await executor.execute<(RowDataPacket & { occupied: number; total: number })[]>(
+    `SELECT COUNT(DISTINCT CASE WHEN r.id IS NOT NULL OR v.id IS NOT NULL THEN dt.id END) AS occupied,
+            COUNT(DISTINCT dt.id) AS total
+     FROM dining_tables dt
+     LEFT JOIN table_allocations a ON a.organization_id = dt.organization_id AND a.venue_id = dt.venue_id
+       AND a.table_id = dt.id AND a.released_at IS NULL
+       AND ((a.kind = 'HOLD' AND a.business_date = ?)
+         OR (a.kind = 'USAGE' AND a.business_date <= ? AND (? <= ? OR a.business_date = ?)))
+     LEFT JOIN table_holds h ON h.organization_id = a.organization_id AND h.venue_id = a.venue_id
+       AND h.id = a.hold_id AND h.status = 'ACTIVE'
+     LEFT JOIN reservations r ON r.organization_id = h.organization_id AND r.venue_id = h.venue_id
+       AND r.id = h.reservation_id AND r.status = 'BOOKED'
+     LEFT JOIN visits v ON v.organization_id = a.organization_id AND v.venue_id = a.venue_id
+       AND v.id = a.visit_id AND v.ended_at IS NULL
+     WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.status <> 'RETIRED' AND dt.is_spare = 0`,
+    [date, date, date, today, date, actor.organizationId, actor.venueId],
+  )
+  return { current: Number(rows[0]?.occupied ?? 0), total: Number(rows[0]?.total ?? 0) }
+}
+
 /** Ghép số hệ thống đếm với số Lễ tân điền theo công tắc từng số. */
 async function readRecord(
   actor: Pick<AuthenticatedActor, 'organizationId' | 'venueId'>,
@@ -153,6 +185,7 @@ async function readRecord(
   const pick = (key: AutoCountKey, counted: number): number => (auto[key] ? counted : manual[key])
   return {
     businessDate: row ? dateOnly(row.business_date) : businessDate,
+    ...(actor.venueId === 12 ? { floorTables: await blankFloorTables(actor, businessDate, executor) } : {}),
     ...(row ? manualValues(row) : EMPTY_VALUES),
     bookedTables: pick('bookedTables', booking.bookedTables),
     bookedGuests: pick('bookedGuests', booking.bookedGuests),

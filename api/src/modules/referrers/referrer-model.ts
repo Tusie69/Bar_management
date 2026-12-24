@@ -10,13 +10,13 @@
 import { AppError } from '../../errors/app-error.js'
 
 export type ReferrerKind = 'SHAREHOLDER' | 'STAFF'
-export type StaffRole = 'LT' | 'PV' | 'BAR' | 'TN' | 'KHO' | 'QL'
+export type StaffRole = 'LT' | 'PV' | 'BAR' | 'TN' | 'KHO' | 'QL' | 'GS'
 
 export const SHAREHOLDER_SOURCE_CODE = 'SHAREHOLDER'
 export const STAFF_SOURCE_CODE = 'STAFF'
 
 /** Verbatim from `ck_booking_referrers_role`. Thứ tự = thứ tự nút trên màn quản lý. */
-export const STAFF_ROLES: readonly StaffRole[] = ['LT', 'PV', 'BAR', 'TN', 'KHO', 'QL']
+export const STAFF_ROLES: readonly StaffRole[] = ['LT', 'PV', 'BAR', 'TN', 'KHO', 'QL', 'GS']
 
 /** Chữ viết tắt in sau tên nhân viên trong tag phụ. */
 export const STAFF_ROLE_TAG: Record<StaffRole, string> = {
@@ -26,6 +26,7 @@ export const STAFF_ROLE_TAG: Record<StaffRole, string> = {
   TN: 'TN',
   KHO: 'Kho',
   QL: 'QL',
+  GS: 'GS',
 }
 
 export const MAX_REFERRER_NAME_LENGTH = 60
