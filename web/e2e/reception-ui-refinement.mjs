@@ -100,7 +100,7 @@ async function collapseGuestCount(page) {
 }
 
 /** 21/12/2026: bốn số booking tự đếm, chỉ gõ được khi quán tắt tự đếm. Tắt để thử bảng với số lớn. */
-async function useManualBookingCounts(page) {
+async function switchToManualBookingCounts(page) {
   await page.evaluate(async () => {
     const { api } = await import("/src/services/index.ts")
     await api.updateAutoCounts({ bookedTables: false, bookedGuests: false, returningGuests: false, newGuests: false })
@@ -506,7 +506,7 @@ try {
     // Dismiss the 15' late arrival operational toast if visible so the floor header/map can be inspected cleanly
     await dismissLateToast(page)
 
-    await useManualBookingCounts(page)
+    await switchToManualBookingCounts(page)
     await dismissLateToast(page)
 
     // Populate the guest counter values so screenshots & layout assertions validate real populated data
