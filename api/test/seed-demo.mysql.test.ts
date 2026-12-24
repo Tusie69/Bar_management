@@ -4,7 +4,8 @@
  * Migration 0067 tự tạo tài khoản giữ chỗ `#tai-khoan-da-xoa`, nên seed không được coi "đã có một user" là database
  * đang dùng, và không được đụng ID 1..9 của tài khoản demo. Lần seed thứ hai vẫn phải bị từ chối và không đổi gì.
  *
- * Test tự tạo và tự xoá một database riêng (`…_seed_test`), không đụng tới DB_NAME đang trỏ tới.
+ * Test tự tạo và tự xoá một database riêng (`…_seed_test`), không đụng tới DB_NAME đang trỏ tới. Tài khoản của cổng
+ * kiểm thử trên máy chủ chỉ có quyền trên các database đã cấp sẵn: ở đó test được bỏ qua, không chặn triển khai.
  */
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -32,18 +33,25 @@ function runCli(script: 'migrate' | 'seed') {
 
 mysqlDescribe('seed demo trên database mới (MySQL)', () => {
   let connection: Connection
+  let created = false
 
   beforeAll(async () => {
     connection = await mysql.createConnection({
       host: env.database.host, port: env.database.port, user: env.database.user, password: env.database.password,
     })
-    await connection.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`)
+    try {
+      await connection.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`)
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ER_DBACCESS_DENIED_ERROR') return
+      throw error
+    }
+    created = true
     await connection.query(`USE \`${database}\``)
     await runCli('migrate')
   }, 120_000)
 
   afterAll(async () => {
-    await connection.query(`DROP DATABASE IF EXISTS \`${database}\``)
+    if (created) await connection.query(`DROP DATABASE IF EXISTS \`${database}\``)
     await connection.end()
   })
 
@@ -54,7 +62,8 @@ mysqlDescribe('seed demo trên database mới (MySQL)', () => {
     return rows[0]!
   }
 
-  it('seed lần đầu chạy được; lần hai bị từ chối, dữ liệu giữ nguyên', async () => {
+  it('seed lần đầu chạy được; lần hai bị từ chối, dữ liệu giữ nguyên', async ({ skip }) => {
+    skip(!created, 'Tài khoản MySQL không có quyền tạo database')
     await runCli('seed')
     const [users] = await connection.query<(RowDataPacket & { id: number; username: string; status: string })[]>(
       'SELECT id, username, status FROM users ORDER BY id')
