@@ -894,15 +894,15 @@ await flow("bar seat: multi-seat booking with non-blocking capacity warning & gr
   await page.goto(base + "/floor", { waitUntil: "networkidle" })
   await barSeat(page, 8).click()
   await page.getByRole("button", { name: "Đặt bàn", exact: true }).click()
-  // 13/12: form đặt bàn đọc lại dòng Xuất Text, không còn cảnh báo sức chứa; 2 khách trên 1 ghế vẫn đặt được.
+  // Việc 113 (22/12): 2 khách trên 1 ghế thì báo vượt chỗ, nút lưu vẫn mở.
   await page.getByRole("radio", { name: "2 khách" }).click()
-  assert.equal(await page.getByTestId("capacity-warning").count(), 0)
-  await expect(page.getByText(/Vượt sức chứa/)).toHaveCount(0)
+  await expect(page.getByTestId("capacity-warning")).toBeVisible()
   await expect(page.getByRole("button", { name: /^Đặt bàn Bar 8$/ })).toBeEnabled()
 
   // Select adjacent Bar 7 to exercise the multi-table reservation path.
   await barSeat(page, 7).click()
   await expect(page.getByRole("button", { name: /^Đặt bàn Bar 8 \+ Bar 7$/ })).toBeEnabled()
+  await expect(page.getByTestId("capacity-warning")).toHaveCount(0)
 
   // Draft inputs
   await page.locator("#qf-name").fill("Khách Bar Ghép")
