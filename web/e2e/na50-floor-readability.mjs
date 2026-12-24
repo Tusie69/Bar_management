@@ -197,7 +197,7 @@ async function dismissModals(page) {
 }
 
 async function applyStressFixture(page, barLongVariant = "Long") {
-  return page.evaluate(async (barName) => {
+  const injected = await page.evaluate(async (barName) => {
     const mod = await import("/src/services/index.ts")
     const api = mod.api
     if (!api || !api.getFloorState) return { ok: false, reason: "mock api unavailable" }
@@ -413,6 +413,24 @@ async function applyStressFixture(page, barLongVariant = "Long") {
     })
     return { ok: true }
   }, barLongVariant)
+  if (!injected.ok) return injected
+  // Lượt tải đang dở lúc chèn có thể trả về dữ liệu cũ: chờ tới khi nhóm G94 của cảnh thử thật sự lên sơ đồ.
+  const applied = page.locator('[aria-label^="Ghế Bar 16,"][aria-label*="G94"]').first()
+  for (let attempt = 0; attempt < 10 && !(await applied.isVisible()); attempt++) {
+    await page.evaluate(async () => {
+      const { api } = await import("/src/services/index.ts")
+      api.emit({
+        latestSeq: ++api.seq,
+        action: "RESERVATION_UPDATED",
+        entityType: "reservation",
+        actorKind: "USER",
+        actorUserId: 1,
+        summary: "na50-stress-fixture",
+      })
+    })
+    await applied.waitFor({ timeout: 2_000 }).catch(() => {})
+  }
+  return (await applied.isVisible()) ? injected : { ok: false, reason: "stress fixture never reached the floor" }
 }
 
 async function collectFloorMetrics(page) {
