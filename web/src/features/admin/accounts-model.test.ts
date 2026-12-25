@@ -98,6 +98,15 @@ describe("một dòng trong bảng", () => {
     expect(portalPath(accounts[3])).toBe("/letan")
     expect(portalPath(accounts[6])).toBe("/thungan")
     expect(portalPath(accounts[7])).toBe("/phucvu")
+    for (const [role, label] of [
+      ["BAR", "Bartender"],
+      ["KITCHEN", "Bếp"],
+    ]) {
+      const account = { ...accounts[7], roles: [role] }
+      expect(portalPath(account)).toBe("/chebien")
+      expect(roleLabel(account)).toBe(label)
+      expect(filterAccounts([account], role === "BAR" ? "bar" : "kitchen", "")).toHaveLength(1)
+    }
   })
 
   it("trạng thái phân biệt hoạt động, chỉ xem và đã khóa", () => {
@@ -189,14 +198,13 @@ describe("nhóm quyền của tài khoản", () => {
     { role: false, on: false, ceiling: true },
     { role: false, on: false, ceiling: false },
   ])("nhóm hồ sơ khách tuân theo quyền hiệu dụng và trần: %j", (state) => {
-    const history = groupStates(views([["customer.history.manage", state]]))
-      .find((item) => item.group.key === "customer-history")!
+    const history = groupStates(views([["customer.history.manage", state]])).find(
+      (item) => item.group.key === "customer-history",
+    )!
     expect(history.checked).toBe(state.on)
     expect(history.editable).toBe(state.ceiling)
     expect(history.outOfCeiling).toBe(!state.ceiling)
-    expect(groupPayload(history, !state.on)).toEqual(
-      state.ceiling ? { "customer.history.manage": !state.on } : {},
-    )
+    expect(groupPayload(history, !state.on)).toEqual(state.ceiling ? { "customer.history.manage": !state.on } : {})
   })
 
   it("checkbox phản ánh quyền hiệu dụng chứ không phải quyền vai trò", () => {

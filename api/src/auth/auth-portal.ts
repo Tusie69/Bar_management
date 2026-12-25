@@ -72,3 +72,12 @@ export function portalRoleMatchSql(portalColumn: string): { sql: string; paramet
     parameters,
   }
 }
+
+/**
+ * Các vai nhân viên mà Admin Edit và SuperAdmin tạo và quản lý được tài khoản. Khai MỘT chỗ:
+ * màn Tài khoản và màn phiên đăng nhập từng giữ hai bản riêng và cùng thiếu Bartender, Bếp,
+ * nên không ai tạo được hai vai này (25/12/2026).
+ */
+export const STAFF_ACCOUNT_ROLES: ReadonlySet<string> = new Set([
+  'RECEPTIONIST', 'CUSTOMER_CARE', 'CASHIER', 'WAITER', 'BAR', 'KITCHEN',
+])

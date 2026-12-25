@@ -37,21 +37,9 @@ export interface AccountPermissionsResult {
   permissions: PermissionView[]
 }
 
-/**
- * Loại tài khoản khi ĐỔI QUYỀN. Bartender và Bếp cũng là nhân viên thay ca được
- * (chốt 25/12/2026), nhưng `targetKind` coi họ là UNKNOWN vì màn tài khoản không
- * quản lý hai vai này. Chỉ nới ở đây: việc đổi quyền vốn dành riêng cho SuperAdmin,
- * nên Admin không được thêm quyền gì với tài khoản của họ.
- */
-function permissionTargetKind(account: AccountSummary): ReturnType<typeof targetKind> {
-  const kind = targetKind(account)
-  if (kind !== 'UNKNOWN') return kind
-  return account.roles.some((role) => role === 'BAR' || role === 'KITCHEN') ? 'STAFF' : 'UNKNOWN'
-}
-
 /** Mô tả mục tiêu cho `grantableCeiling`: loại tài khoản + cấp truy cập. */
 function targetOf(account: AccountSummary): { kind: ReturnType<typeof targetKind>; accessLevel: 'WRITE' | 'READ_ONLY' | null } {
-  return { kind: permissionTargetKind(account), accessLevel: account.accessLevel }
+  return { kind: targetKind(account), accessLevel: account.accessLevel }
 }
 
 function toSummaryRow(rows: readonly AccountRow[], userId: number): AccountSummary {
@@ -155,7 +143,7 @@ export async function updateAccountPermissions(
     const account = toSummaryRow(await selectAccounts(connection, actor, userId, true), userId)
     assertCanEditPermissions(actor.userId, acting.role, acting.accessLevel, {
       id: account.id,
-      kind: permissionTargetKind(account),
+      kind: targetKind(account),
     })
     if (account.version !== expectedVersion) {
       throw new AppError(409, 'VERSION_CONFLICT', 'Tài khoản vừa được thay đổi, hãy tải lại.')

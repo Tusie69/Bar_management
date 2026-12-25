@@ -226,17 +226,8 @@ mysqlDescribe('TU-34 · quyền riêng từng tài khoản', () => {
     expect((me.body as { permissions: string[] }).permissions).toContain('report.read')
   })
 
-  // Màn tài khoản không tạo được hai vai này, nên dựng bằng cách đổi vai của một nhân viên có sẵn.
   it.each(['BAR', 'KITCHEN'])('SuperAdmin cấp được quyền thay ca cho %s, Admin thì không', async (roleCode) => {
-    const created = await createStaff(owner, `tu34_${roleCode.toLowerCase()}`)
-    await databasePool.execute(
-      `UPDATE membership_roles mr
-         JOIN memberships m ON m.id = mr.membership_id
-         JOIN roles r ON r.code = ?
-         SET mr.role_id = r.id
-       WHERE m.user_id = ?`,
-      [roleCode, created.account.id],
-    )
+    const created = await createStaff(owner, `tu34_${roleCode.toLowerCase()}`, roleCode)
     expect(view(await permissionsOf(owner, created.account.id), 'payment.collect')).toMatchObject({
       grantedByRole: false, enabled: false, grantable: true,
     })
@@ -263,6 +254,37 @@ mysqlDescribe('TU-34 · quyền riêng từng tài khoản', () => {
     expect(refused.status).toBe(403)
     expect(refused.body).toMatchObject({ error: { code: 'PERMISSION_MANAGEMENT_DENIED' } })
   })
+
+  it.each([['BAR', 'BAR', 'KITCHEN'], ['KITCHEN', 'KITCHEN', 'BAR']])(
+    'Admin Edit tạo, khoá được tài khoản %s; tài khoản đó vào đúng quầy của mình',
+    async (roleCode, own, other) => {
+      const made = await post(owner, '/api/v1/accounts', {
+        username: 'tu34_quay_admin', displayName: 'Admin', roleCode: 'ADMIN', accessLevel: 'WRITE',
+      })
+      const temporary = (made.body as { temporaryPassword: string }).temporaryPassword
+      await post(await signIn('tu34_quay_admin', temporary, 'admin'), '/api/v1/accounts/me/password', {
+        currentPassword: temporary, newPassword: 'TU34-Quay-Admin-001',
+      })
+      const admin = await signIn('tu34_quay_admin', 'TU34-Quay-Admin-001', 'admin')
+
+      const created = await createStaff(admin, 'tu34_quay', roleCode)
+      expect(created.account.roles).toEqual([roleCode])
+      await post(await signIn('tu34_quay', created.temporaryPassword, 'preparation'), '/api/v1/accounts/me/password', {
+        currentPassword: created.temporaryPassword, newPassword: 'TU34-Quay-Staff-001',
+      })
+      const staff = await signIn('tu34_quay', 'TU34-Quay-Staff-001', 'preparation')
+      const tickets = (station: string) =>
+        staff.agent.get(`/api/v1/preparation/${station}/tickets`).set('Origin', env.webOrigin)
+      expect((await tickets(own)).status).toBe(200)
+      expect((await tickets(other)).status).toBe(403)
+
+      const accounts = await admin.agent.get('/api/v1/accounts').set('Origin', env.webOrigin)
+      const target = (accounts.body as { accounts: Account[] }).accounts.find((item) => item.username === 'tu34_quay')!
+      const locked = await post(admin, `/api/v1/accounts/${target.id}/status`, { version: target.version, status: 'DISABLED' })
+      expect(locked.status).toBe(200)
+      expect((await tickets(own)).status).toBe(401)
+    },
+  )
 
   it('không cấp được việc của riêng SuperAdmin cho ai', async () => {
     const staff = await createStaff(owner, 'tu34_ceiling')

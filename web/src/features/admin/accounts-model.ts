@@ -18,12 +18,14 @@ export const ADMIN_ROLE_LABEL: Readonly<Record<string, string>> = {
   RECEPTIONIST: "Lễ tân",
   CASHIER: "Thu ngân",
   WAITER: "Phục vụ",
+  BAR: "Bartender",
+  KITCHEN: "Bếp",
   CUSTOMER_CARE: "CSKH",
 }
 
 /** Vai trò chính của một tài khoản: vai trò có quyền cao nhất. */
 export function primaryRole(account: AccountSummary): string {
-  const order = ["OWNER", "ADMIN", "RECEPTIONIST", "CASHIER", "WAITER", "CUSTOMER_CARE"]
+  const order = ["OWNER", "ADMIN", "RECEPTIONIST", "CASHIER", "WAITER", "BAR", "KITCHEN", "CUSTOMER_CARE"]
   return order.find((role) => account.roles.includes(role)) ?? account.roles[0] ?? ""
 }
 
@@ -44,6 +46,10 @@ export function portalPath(account: AccountSummary): string {
       return "/thungan"
     case "WAITER":
       return "/phucvu"
+    // Bartender còn đăng nhập được ở /phucvu; đây là cổng chính.
+    case "BAR":
+    case "KITCHEN":
+      return "/chebien"
     case "CUSTOMER_CARE":
       return "/customer-care"
     default:
@@ -79,6 +85,8 @@ export const ACCOUNT_FILTERS: readonly AccountFilter[] = [
   { key: "admin", label: "Admin", roles: ["OWNER", "ADMIN"] },
   { key: "receptionist", label: "Lễ tân", roles: ["RECEPTIONIST"] },
   { key: "waiter", label: "Phục vụ", roles: ["WAITER"] },
+  { key: "bar", label: "Bartender", roles: ["BAR"] },
+  { key: "kitchen", label: "Bếp", roles: ["KITCHEN"] },
   { key: "cashier", label: "Thu ngân", roles: ["CASHIER"] },
   // Prototype có ô "Kho". RBAC sáu cấp (biên bản 15/11) không có vai trò này,
   // và TU-34 không được tự tạo vai trò hay cổng mới, nên ô này hiện ở trạng

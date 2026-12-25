@@ -9,6 +9,7 @@
  * lộ ra là một thứ để tấn công từ điển — danh sách phiên không cần nó để làm
  * việc của mình.
  */
+import { STAFF_ACCOUNT_ROLES } from './auth-portal.js'
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import { env } from '../config/env.js'
@@ -19,9 +20,6 @@ import type { AuthenticatedActor } from './authenticated-actor.js'
 import { shortDeviceId } from './device-identity.js'
 import { notifySessionsRevoked } from './session-lifecycle.js'
 import { realNow } from '../time/application-clock.js'
-
-/** Vai trò mà ADMIN được phép buộc đăng xuất. OWNER và ADMIN không nằm trong. */
-const STAFF_ROLES = new Set(['RECEPTIONIST', 'CUSTOMER_CARE', 'CASHIER', 'WAITER'])
 
 export interface ActiveSessionView {
   sessionId: number
@@ -200,7 +198,7 @@ export async function forceLogoutSession(
     if (targetRoles.includes('OWNER')) {
       throw new AppError(403, 'OWNER_PROTECTED', 'Không được buộc đăng xuất tài khoản SuperAdmin.')
     }
-    if (acting.role === 'ADMIN' && !targetRoles.every((role) => STAFF_ROLES.has(role))) {
+    if (acting.role === 'ADMIN' && !targetRoles.every((role) => STAFF_ACCOUNT_ROLES.has(role))) {
       throw new AppError(403, 'ADMIN_TARGET_DENIED', 'Admin chỉ được buộc đăng xuất tài khoản nhân viên.')
     }
 

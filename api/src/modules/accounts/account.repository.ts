@@ -1,3 +1,4 @@
+import { STAFF_ACCOUNT_ROLES } from '../../auth/auth-portal.js'
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
@@ -13,11 +14,6 @@ import { ensureSuperAdminEverywhere, syncAdminAcrossVenues } from './multi-venue
 
 const USERNAME_MAX = 80
 const DISPLAY_NAME_MAX = 120
-// TU-32: WAITER (Phục vụ) là cấp 6 và thuộc nhóm nhân viên, nên ADMIN WRITE
-// quản lý được tài khoản Phục vụ giống Lễ tân và Thu ngân. Thiếu nó ở đây thì
-// `listAssignableRoles` không trả về WAITER và không ai tạo được tài khoản
-// Phục vụ, kể cả OWNER.
-const STAFF_ROLES = new Set(['RECEPTIONIST', 'CUSTOMER_CARE', 'CASHIER', 'WAITER'])
 
 export type AccountStatus = 'ACTIVE' | 'DISABLED'
 export type AdminAccessLevel = 'WRITE' | 'READ_ONLY'
@@ -155,7 +151,7 @@ function requireWrite(value: Authority): void {
 export function targetKind(account: AccountSummary): 'OWNER' | 'ADMIN' | 'STAFF' | 'UNKNOWN' {
   if (account.roles.includes('OWNER')) return 'OWNER'
   if (account.roles.includes('ADMIN')) return 'ADMIN'
-  if (account.roles.some((role) => STAFF_ROLES.has(role))) return 'STAFF'
+  if (account.roles.some((role) => STAFF_ACCOUNT_ROLES.has(role))) return 'STAFF'
   return 'UNKNOWN'
 }
 
@@ -296,7 +292,7 @@ export async function createAccount(
       if (!input.accessLevel || !['WRITE', 'READ_ONLY'].includes(input.accessLevel)) {
         throw new AppError(400, 'INVALID_ACCESS_LEVEL', 'Cấp truy cập ADMIN không hợp lệ.')
       }
-    } else if (!STAFF_ROLES.has(input.roleCode)) {
+    } else if (!STAFF_ACCOUNT_ROLES.has(input.roleCode)) {
       throw new AppError(400, 'ROLE_NOT_ASSIGNABLE', 'Vai trò không được phép tạo.')
     }
 
@@ -573,8 +569,8 @@ export async function listAssignableRoles(actor: AuthenticatedActor): Promise<{ 
   try {
     const acting = await authority(connection, actor)
     const codes = acting.role === 'OWNER'
-      ? [...(await isActorSystemOwner(connection, actor) ? ['OWNER'] : []), 'ADMIN', ...STAFF_ROLES]
-      : acting.accessLevel === 'WRITE' ? [...STAFF_ROLES] : []
+      ? [...(await isActorSystemOwner(connection, actor) ? ['OWNER'] : []), 'ADMIN', ...STAFF_ACCOUNT_ROLES]
+      : acting.accessLevel === 'WRITE' ? [...STAFF_ACCOUNT_ROLES] : []
     if (!codes.length) return []
     const [rows] = await connection.execute<(RowDataPacket & { code: string; name: string })[]>(
       `SELECT code, name FROM roles WHERE code IN (${codes.map(() => '?').join(', ')}) ORDER BY code`, codes,
