@@ -14,12 +14,14 @@ import {
 } from './inventory.model.js'
 import {
   createStockDocument, createStockItem, getStockItem, listStockHistory, listStockItems, readVenueInventory, reviewStockVariance,
-  SALES_DEDUCTED, submitStockCount, updateStockItem, voidStockEntry,
+  SALES_DEDUCTED, submitStockCount, updateStockItem, vatDenied, voidStockEntry,
 } from './inventory.repository.js'
+import { parseVatEntries, readVatCatalog, saveVatEntries } from './vat.repository.js'
 
 export const inventoryRouter: Router = Router()
 
 const VARIANCE = 'stock.variance.read'
+const VAT = 'stock.vat.manage'
 const read: RequestHandler[] = [requireAuthentication, requirePermission('stock.read')]
 const write = (...permissions: string[]): RequestHandler[] =>
   [requireAuthentication, requireCsrfProtection, ...permissions.map(requirePermission)]
@@ -48,13 +50,26 @@ inventoryRouter.get('/items/:id', ...read, async (request, response) => {
 
 inventoryRouter.post('/items', ...write('stock.item.manage'), requireIdempotencyKey, idempotent('inventory.item.create'),
   async (request, response) => {
-    response.status(201).json(await createStockItem(
-      requireAuthenticatedActor(request), parseStockItem(request.body), idempotencyTransaction(response)))
+    const actor = requireAuthenticatedActor(request)
+    const input = parseStockItem(request.body)
+    if (typeof input.vatRateBasisPoints === 'number' && !await hasPermission(actor, VAT)) throw vatDenied()
+    response.status(201).json(await createStockItem(actor, input, idempotencyTransaction(response)))
   })
 
 inventoryRouter.put('/items/:id', ...write('stock.item.manage'), async (request, response) => {
+  const actor = requireAuthenticatedActor(request)
   response.json(await updateStockItem(
-    requireAuthenticatedActor(request), positiveId(request.params.id, 'Mặt hàng'), parseStockItemUpdate(request.body)))
+    actor, positiveId(request.params.id, 'Mặt hàng'), parseStockItemUpdate(request.body), await hasPermission(actor, VAT)))
+})
+
+inventoryRouter.get('/vat', ...read, async (request, response) => {
+  response.json(await readVatCatalog(requireAuthenticatedActor(request)))
+})
+
+inventoryRouter.put('/vat', ...write(VAT), async (request, response) => {
+  const actor = requireAuthenticatedActor(request)
+  await saveVatEntries(actor, parseVatEntries(request.body))
+  response.json(await readVatCatalog(actor))
 })
 
 inventoryRouter.get('/history', ...read, async (request, response) => {

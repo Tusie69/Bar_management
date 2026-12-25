@@ -70,6 +70,7 @@ const DETAIL: StockItemDetail = {
     countsTenths: true,
     countCycle: "SHIFT",
     minQuantity: 2,
+    vatRateBasisPoints: null,
     isActive: true,
     version: 1,
     level: "OK",

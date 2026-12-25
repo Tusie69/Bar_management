@@ -25,6 +25,8 @@ export interface StockItem {
   countsTenths: boolean
   countCycle: CountCycle
   minQuantity: number | null
+  /** 800 = 8%; `null` = theo mức chung của quán. */
+  vatRateBasisPoints: number | null
   isActive: boolean
   version: number
   level: StockLevel
@@ -120,6 +122,8 @@ export interface StockItemInput {
   countsTenths: boolean
   countCycle: CountCycle
   minQuantity: number | null
+  /** Khác mức đang lưu thì cần `stock.vat.manage`. */
+  vatRateBasisPoints: number | null
 }
 
 export interface StockDocumentLineInput {

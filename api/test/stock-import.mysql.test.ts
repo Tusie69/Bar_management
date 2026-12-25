@@ -151,6 +151,20 @@ mysqlDescribe('stock:import (MySQL)', () => {
     expect(await select('SELECT code FROM stock_items ORDER BY id')).toEqual([{ code: 'GIN-BOMBAY-700ML' }, { code: 'TONIC-LON' }])
   })
 
+  it('mức VAT trong file chỉ ghi được bằng tài khoản có quyền khai VAT', async () => {
+    const before = await everything()
+    const withVat = [...gin, 8]
+    const refused = await apply([withVat, tonic])
+    expect([refused.exitCode, refused.output]).toEqual([1, expect.stringContaining('không có quyền khai mức VAT')])
+    expect(await everything()).toEqual(before)
+
+    expect((await apply([withVat, tonic], 'integration_owner')).exitCode).toBe(0)
+    expect(await select('SELECT code, vat_rate_basis_points FROM stock_items ORDER BY id')).toEqual([
+      { code: 'GIN-BOMBAY-700ML', vat_rate_basis_points: 800 }, { code: 'TONIC-LON', vat_rate_basis_points: null }])
+    const { output } = await run([[...gin, 10]], '--venue=HOME')
+    expect(output).toMatch(/VAT \(%\)[^\n]*8%[^\n]*10%/)
+  })
+
   it('bắt buộc ghi rõ quán, và người nạp phải có quyền thêm hàng ở quán đó', async () => {
     await seedFixtureAccount(9851, 'import_waiter', 'WAITER')
     await seedFixtureAccount(9852, 'import_other', 'WAREHOUSE', otherVenueId)

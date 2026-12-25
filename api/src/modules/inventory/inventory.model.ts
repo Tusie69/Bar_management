@@ -1,6 +1,7 @@
 /** Việc 505 — kiểm dữ liệu gửi lên của kho. Khoá lạ bị từ chối để `venueId` không bao giờ đi lọt qua body. */
 import { AppError } from '../../errors/app-error.js'
 import type { CountCycle } from './stock-balance.js'
+import { parseItemVat } from './vat-rate.js'
 
 export const BASE_UNITS = ['ML', 'G', 'PIECE'] as const
 export type BaseUnit = typeof BASE_UNITS[number]
@@ -20,6 +21,8 @@ export interface StockItemInput {
   countsTenths: boolean
   countCycle: CountCycle
   minQuantity: number | null
+  /** Bỏ trống trường (`undefined`) = người gửi không nói gì về VAT: giữ mức đang có. `null` = theo mức chung của quán. */
+  vatRateBasisPoints?: number | null
 }
 export interface StockItemUpdate extends StockItemInput { version: number; isActive: boolean }
 
@@ -44,7 +47,7 @@ export interface CountInput {
 
 const bad = (code: string, message: string) => new AppError(400, code, message)
 
-function objectOf(value: unknown, required: readonly string[], optional: readonly string[] = []): Record<string, unknown> {
+export function objectOf(value: unknown, required: readonly string[], optional: readonly string[] = []): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw bad('INVALID_BODY', 'Dữ liệu gửi lên không hợp lệ.')
   const body = value as Record<string, unknown>
   const unknown = Object.keys(body).find((key) => !required.includes(key) && !optional.includes(key))
@@ -112,13 +115,14 @@ function itemFields(body: Record<string, unknown>): StockItemInput {
     countsTenths: body.countsTenths,
     countCycle: body.countCycle,
     minQuantity: body.minQuantity === undefined || body.minQuantity === null ? null : units(body.minQuantity, 'Mức tối thiểu', true),
+    ...(body.vatRateBasisPoints === undefined ? {} : { vatRateBasisPoints: parseItemVat(body.vatRateBasisPoints) }),
   }
 }
 
-export const parseStockItem = (value: unknown): StockItemInput => itemFields(objectOf(value, ITEM_KEYS, ['code', 'minQuantity']))
+export const parseStockItem = (value: unknown): StockItemInput => itemFields(objectOf(value, ITEM_KEYS, ['code', 'minQuantity', 'vatRateBasisPoints']))
 
 export function parseStockItemUpdate(value: unknown): StockItemUpdate {
-  const body = objectOf(value, [...ITEM_KEYS, 'code', 'minQuantity', 'version', 'isActive'])
+  const body = objectOf(value, [...ITEM_KEYS, 'code', 'minQuantity', 'version', 'isActive'], ['vatRateBasisPoints'])
   if (typeof body.isActive !== 'boolean') throw bad('INVALID_BODY', 'isActive phải là true hoặc false.')
   return { ...itemFields(body), isActive: body.isActive, version: positiveId(body.version, 'Phiên bản') }
 }

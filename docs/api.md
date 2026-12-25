@@ -2303,6 +2303,8 @@ Tiền tố `/api/v1/inventory`. Quán luôn lấy từ phiên đăng nhập; bo
 | `POST /counts` | `stock.write` | `{lines: [{itemId, fullUnits, openTenths}], note?}` |
 | `POST /counts/:id/void` | `stock.write` và `stock.variance.read` | Thủ kho không tự hủy được lần đếm |
 | `POST /count-lines/:id/review` | `stock.write` và `stock.variance.read` | `{varianceSeen, note?}`; số vừa đổi thì trả `VERSION_CONFLICT` |
+| `GET /vat` | `stock.read` | Mức chung của quán, mức từng mặt hàng, và từng món bán kèm mức đang áp dụng cùng nguồn của nó |
+| `PUT /vat` | `stock.vat.manage` | `{entries: [...]}`, tối đa 500 dòng, lưu cả loạt hoặc không dòng nào |
 | `GET /overview?scope=all` | `stock.read` và `stock.variance.read` | Gộp theo mã hàng. Ở cổng chung, quán mà tài khoản không có quyền bị bỏ qua |
 
 Ba lệnh `POST /items`, `/documents`, `/counts` bắt buộc có `Idempotency-Key`.
@@ -2318,4 +2320,11 @@ Ba lệnh `POST /items`, `/documents`, `/counts` bắt buộc có `Idempotency-K
 - `BEFORE_LAST_COUNT`: hàng đã có mặt lúc đếm, không cộng thêm lần nữa.
 - `AFTER_LAST_COUNT`: cộng vào tồn sau lần đếm.
 
-Lỗi khác: `STOCK_CODE_TAKEN`, `STOCK_UNIT_IN_USE` (hàng đã có số thì không đổi được dung tích), `STOCK_ITEM_UNAVAILABLE`, `STOCK_TENTHS_NOT_ALLOWED`, `STOCK_DOCUMENT_ALREADY_VOIDED`, `STOCK_COUNT_ALREADY_VOIDED`, `VERSION_CONFLICT`.
+**Mức VAT (Q25, Q54).** Đơn vị là điểm cơ bản, `800` = 8%; nhận từ 800 đến 1000, `null` = theo mức chung của quán. Hai loại dòng của `PUT /vat`:
+
+- `{type: "ITEM", itemId, version, vatRateBasisPoints}` khai cho mặt hàng.
+- `{type: "MENU", variantId, version, stockItemId, vatRateBasisPoints}` khai cho một biến thể món bán. Có `stockItemId` thì món theo mức của mặt hàng đó và `vatRateBasisPoints` phải là `null`. Món chưa khai lần nào có `version` là 0.
+
+`source` của món: `STOCK_ITEM`, `OWN`, hoặc `VENUE` khi chưa ai khai (kể cả khi đã nối nhưng mặt hàng còn trống mức). Mức không bao giờ được tính bình quân từ nguyên liệu. `usedByBills: false` nghĩa là bill **chưa** dùng các mức này. `POST /items` và `PUT /items/:id` nhận thêm `vatRateBasisPoints` tùy chọn; không gửi thì giữ mức cũ, gửi mức khác mà thiếu `stock.vat.manage` thì 403.
+
+Lỗi khác: `INVALID_VAT_RATE`, `STOCK_CODE_TAKEN`, `STOCK_UNIT_IN_USE` (hàng đã có số thì không đổi được dung tích), `STOCK_ITEM_UNAVAILABLE`, `STOCK_TENTHS_NOT_ALLOWED`, `STOCK_DOCUMENT_ALREADY_VOIDED`, `STOCK_COUNT_ALREADY_VOIDED`, `VERSION_CONFLICT`.

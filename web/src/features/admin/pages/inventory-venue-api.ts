@@ -9,10 +9,11 @@
  * đọc hay ghi, và mỗi lần ghi đều hỏi lại thay vì nhớ mã cũ.
  */
 import type { StockHistory, StockItemDetail } from "@/features/inventory/inventory-data"
+import type { VatCatalog, VatEntry } from "@/features/inventory/vat-model"
 import type { AuthSession } from "@/services/http/auth-api"
 
 export interface VenueClient {
-  request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T>
+  request<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<T>
   setCsrfToken(token: string | null): void
 }
 
@@ -94,4 +95,20 @@ export async function voidCount(
     version: input.version,
     reason: input.reason.trim(),
   })
+}
+
+export async function readVenueVat(
+  context: VenueContext,
+  venueId: number,
+): Promise<{ catalog: VatCatalog; canEdit: boolean }> {
+  const { client, permissions } = await openVenue(context, venueId)
+  return {
+    catalog: await client.request<VatCatalog>("GET", "/inventory/vat"),
+    canEdit: permissions.includes("stock.vat.manage"),
+  }
+}
+
+export async function saveVenueVat(context: VenueContext, venueId: number, entries: VatEntry[]): Promise<void> {
+  const { client } = await openVenue(context, venueId)
+  await client.request("PUT", "/inventory/vat", { entries })
 }

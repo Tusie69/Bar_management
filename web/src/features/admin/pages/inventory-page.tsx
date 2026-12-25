@@ -18,6 +18,7 @@ import {
   type CombinedInventory,
   type CombinedInventoryRow,
 } from "@/features/inventory/inventory-data"
+import { VatPanel } from "@/features/inventory/vat-panel"
 import { httpClient } from "@/services"
 import { useSession } from "@/state/session"
 import { InventoryDetailDialog } from "./inventory-detail"
@@ -27,8 +28,11 @@ import {
   filterRows,
   missingTotalReason,
   sameNameGroups,
+  venueNameOf,
   type StockFilter,
 } from "./inventory-model"
+import { useVenueContext } from "./inventory-queries"
+import { readVenueVat, saveVenueVat } from "./inventory-venue-api"
 import { Kpi, ReportProblem } from "./reports-page"
 
 const NO_FILTER: StockFilter = { search: "", category: "", only: "ALL" }
@@ -42,7 +46,7 @@ const AMBER = "border-transparent bg-[var(--adm-tint-amber)] text-[var(--admin-s
 const RED = "border-transparent bg-[var(--adm-tint-red)] text-[var(--admin-state-late-ink)]"
 
 export default function InventoryPage() {
-  const overview = useInventoryOverview()
+  const [view, setView] = useState<"STOCK" | "VAT">("STOCK")
   if (!httpClient) {
     return (
       <section className="adm-card grid max-w-2xl gap-1.5 p-5">
@@ -51,6 +55,70 @@ export default function InventoryPage() {
       </section>
     )
   }
+  return (
+    <div className="grid min-w-0 gap-4">
+      <div role="group" aria-label="Xem" className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant={view === "STOCK" ? "default" : "outline"}
+          aria-pressed={view === "STOCK"}
+          onClick={() => setView("STOCK")}
+        >
+          Tồn kho
+        </Button>
+        <Button
+          type="button"
+          variant={view === "VAT" ? "default" : "outline"}
+          aria-pressed={view === "VAT"}
+          onClick={() => setView("VAT")}
+        >
+          Mức VAT
+        </Button>
+      </div>
+      {view === "STOCK" ? <StockOverview /> : <VenueVat />}
+    </div>
+  )
+}
+
+/** Mỗi quán khai riêng, nên phải chọn quán trước; ghi luôn đi vào đúng quán đang chọn. */
+function VenueVat() {
+  const context = useVenueContext()
+  const [chosen, setChosen] = useState<number | null>(null)
+  if (!context) return null
+  const venueIds = context.hub?.venueIds ?? [context.current.venueId]
+  const venueId = chosen ?? context.current.venueId
+  return (
+    <section className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-label={`Mức VAT tại ${venueNameOf(venueId)}`}>
+      {venueIds.length > 1 ? (
+        <div role="group" aria-label="Quán" className="flex flex-wrap gap-2">
+          {venueIds.map((id) => (
+            <Button
+              key={id}
+              type="button"
+              variant={id === venueId ? "default" : "outline"}
+              aria-pressed={id === venueId}
+              onClick={() => setChosen(id)}
+            >
+              {venueNameOf(id)}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      <VatPanel
+        // Đổi quán thì bỏ hết dòng đang chọn và số đang gõ.
+        key={venueId}
+        source={{
+          venueId,
+          read: () => readVenueVat(context, venueId),
+          save: (entries) => saveVenueVat(context, venueId, entries),
+        }}
+      />
+    </section>
+  )
+}
+
+function StockOverview() {
+  const overview = useInventoryOverview()
   if (overview.isPending) {
     return (
       <div className="grid gap-4" role="status" aria-label="Đang tải Tổng kho">

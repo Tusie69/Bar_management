@@ -1147,3 +1147,11 @@ Migration `0088_inventory_ledger.sql` thêm bảng kho, vai Thủ kho, bốn quy
 5. Admin mở `/admin/inventory`. Lấy vài mặt hàng, tính tay số đầu + nhập − hao và so với màn hình.
 
 Nếu phải lùi: đưa code về bản trước. Bảng kho nằm yên, không ảnh hưởng bán hàng. Phiên Thủ kho đang mở sẽ không dùng được với bản code cũ.
+
+## 17. Khai mức VAT theo hàng và món
+
+Migration `0100_stock_item_vat.sql` chỉ thêm chỗ khai và quyền `stock.vat.manage` (Chủ quán, Admin). Nó không đổi mức VAT của quán nào và không điền sẵn mức cho món nào. Bill vẫn tính theo mức chung ở trang Cấu hình.
+
+1. Chạy migration trước, rồi đưa API và web lên. Code cũ chạy bình thường trên database mới.
+2. Muốn Kế toán hoặc Thủ kho tự khai: Admin tick “Khai VAT hàng và món” cho đúng người ở `/admin/accounts`.
+3. Mở Tổng kho → **Mức VAT**, chọn quán, bấm **Chưa có mức** để xem món còn phải điền.

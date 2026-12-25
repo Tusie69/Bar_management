@@ -48,6 +48,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   { key: "audit", label: "Xem nhật ký thao tác", codes: ["audit.read"] },
   { key: "stock-variance", label: "Xem Tổng kho và số lệch", codes: ["stock.variance.read"] },
   { key: "stock-write", label: "Ghi phiếu kho và sửa mặt hàng", codes: ["stock.write", "stock.item.manage"] },
+  { key: "stock-vat", label: "Khai VAT hàng và món", codes: ["stock.vat.manage"] },
 ]
 
 export interface GroupState {

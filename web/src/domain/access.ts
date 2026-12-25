@@ -80,6 +80,8 @@ export type Permission =
   | "stock.write"
   | "stock.item.manage"
   | "stock.variance.read"
+  // Migration 0100: khai mức VAT cho hàng và món; tách khỏi quyền sửa mặt hàng của thủ kho.
+  | "stock.vat.manage"
 
 const O: RoleCode = "OWNER"
 const A: RoleCode = "ADMIN"
@@ -168,6 +170,7 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "stock.write": [...M, S],
   "stock.item.manage": [...M, S],
   "stock.variance.read": M,
+  "stock.vat.manage": M,
 }
 
 export const PERMISSION_LABEL: Record<Permission, string> = {
@@ -230,6 +233,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "stock.write": "Nhập hàng, ghi hao, đếm hàng",
   "stock.item.manage": "Thêm, sửa mặt hàng trong kho",
   "stock.variance.read": "Xem tồn ước tính và số lệch",
+  "stock.vat.manage": "Khai mức VAT cho hàng và món",
 }
 
 export function roleCan(role: RoleCode, permission: Permission): boolean {
@@ -312,5 +316,5 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "preparation.print.retry",
     ],
   },
-  { title: "Kho", items: ["stock.read", "stock.write", "stock.item.manage", "stock.variance.read"] },
+  { title: "Kho", items: ["stock.read", "stock.write", "stock.item.manage", "stock.variance.read", "stock.vat.manage"] },
 ]

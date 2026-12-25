@@ -1,4 +1,14 @@
-import { Boxes, ClipboardCheck, List, LogOut, PackageMinus, PackagePlus, RefreshCw, Trash2 } from "lucide-react"
+import {
+  Boxes,
+  ClipboardCheck,
+  List,
+  LogOut,
+  PackageMinus,
+  PackagePlus,
+  Percent,
+  RefreshCw,
+  Trash2,
+} from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import { useSearchParams } from "react-router"
 import { toast } from "sonner"
@@ -38,7 +48,8 @@ import {
   type KeyKeeper,
 } from "./keeper-model"
 import { CARD, itemSubtitle } from "./keeper-format"
-import { LoadGate, Notice } from "./keeper-ui"
+import { LoadGate, Notice, ScreenHeader } from "./keeper-ui"
+import { CurrentVenueVat } from "./vat-panel"
 
 const DOCUMENT_VIEWS: Readonly<Record<string, DocumentKind>> = { nhap: "RECEIPT", hao: "WASTE", xuat: "OTHER_OUT" }
 
@@ -97,6 +108,13 @@ export default function KeeperPage() {
     screen = <KeeperCount work={count} setWork={setCount} keys={keys.count} onClose={goHome} />
   } else if (view === "danh-muc") {
     screen = <KeeperCatalog canManage={canManage} onClose={goHome} />
+  } else if (view === "vat") {
+    screen = (
+      <>
+        <ScreenHeader title="Mức VAT" onBack={goHome} />
+        <CurrentVenueVat />
+      </>
+    )
   } else {
     screen = (
       <KeeperHome
@@ -243,9 +261,14 @@ function StockSummary({
   const due = data.items.filter((item) => item.due).length
   const short = shortages(data.items)
   const catalog = (
-    <Button type="button" variant="outline" className="w-full" onClick={() => onOpen("danh-muc")}>
-      <List aria-hidden /> Danh mục hàng
-    </Button>
+    <div className="grid grid-cols-2 gap-2">
+      <Button type="button" variant="outline" onClick={() => onOpen("danh-muc")}>
+        <List aria-hidden /> Danh mục hàng
+      </Button>
+      <Button type="button" variant="outline" onClick={() => onOpen("vat")}>
+        <Percent aria-hidden /> Mức VAT
+      </Button>
+    </div>
   )
   if (!data.items.length) {
     return (

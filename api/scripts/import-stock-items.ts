@@ -18,6 +18,7 @@ import type { AuthenticatedActor } from '../src/auth/authenticated-actor.js'
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
 import type { StockItemInput } from '../src/modules/inventory/inventory.model.js'
+import { formatVatRate } from '../src/modules/bills/bill-total.js'
 import { createStockItem } from '../src/modules/inventory/inventory.repository.js'
 import { unitsFromMilli } from '../src/modules/inventory/stock-balance.js'
 import { findImportVenue, type MenuImportVenue } from '../src/modules/menu/menu-import.repository.js'
@@ -38,9 +39,10 @@ export interface StockImportOutcome {
 async function existingItems(scope: Scope, executor: Pick<PoolConnection, 'execute'>): Promise<ExistingItem[]> {
   const [rows] = await executor.execute<(RowDataPacket & {
     code: string; name: string; category: string; base_unit: StockItemInput['baseUnit']; unit_name: string; unit_content: number
-    counts_tenths: number; count_cycle: StockItemInput['countCycle']; min_quantity_milli: string | null; is_active: number
+    counts_tenths: number; count_cycle: StockItemInput['countCycle']; min_quantity_milli: string | null; vat_rate_basis_points: number | null; is_active: number
   })[]>(
-    `SELECT code, name, category, base_unit, unit_name, unit_content, counts_tenths, count_cycle, min_quantity_milli, is_active
+    `SELECT code, name, category, base_unit, unit_name, unit_content, counts_tenths, count_cycle, min_quantity_milli,
+            vat_rate_basis_points, is_active
        FROM stock_items WHERE organization_id = ? AND venue_id = ?`, [scope.organizationId, scope.venueId])
   return rows.map((row) => ({
     isActive: Boolean(row.is_active),
@@ -48,13 +50,15 @@ async function existingItems(scope: Scope, executor: Pick<PoolConnection, 'execu
       code: row.code, name: row.name, category: row.category, baseUnit: row.base_unit, unitName: row.unit_name,
       unitContent: Number(row.unit_content), countsTenths: Boolean(row.counts_tenths), countCycle: row.count_cycle,
       minQuantity: row.min_quantity_milli === null ? null : unitsFromMilli(Number(row.min_quantity_milli), Number(row.unit_content)),
+      vatRateBasisPoints: row.vat_rate_basis_points === null ? null : Number(row.vat_rate_basis_points),
     },
   }))
 }
 
 /** Giá trị theo đúng chữ người điền thấy trong file Excel. */
 function shown(field: typeof STOCK_FIELDS[number], value: StockItemInput[typeof STOCK_FIELDS[number]]): string {
-  if (value === null) return 'trống'
+  if (value === null || value === undefined) return 'trống'
+  if (field === 'vatRateBasisPoints') return formatVatRate(Number(value))
   const labels = field === 'baseUnit' || field === 'countsTenths' || field === 'countCycle' ? Object.entries(STOCK_CHOICES[field]) : []
   const label = labels.find(([, stored]) => stored === value)?.[0]
   return label ?? (typeof value === 'number' ? value.toLocaleString('vi-VN', { maximumFractionDigits: 3 }) : String(value))
@@ -78,7 +82,7 @@ function compare(rows: readonly StockRow[], existing: readonly ExistingItem[]): 
       }
       continue
     }
-    const changes = STOCK_FIELDS.flatMap((field, index) => current.item[field] === row.item[field]
+    const changes = STOCK_FIELDS.flatMap((field, index) => row.item[field] === undefined || current.item[field] === row.item[field]
       ? []
       : [`${STOCK_COLUMNS[index]}: trong kho là ${shown(field, current.item[field])}, trong file là ${shown(field, row.item[field])}`])
     if (changes.length) outcome.different.push({ row, changes })
@@ -114,7 +118,7 @@ export async function importStockItems(actor: AuthenticatedActor, rows: readonly
 }
 
 /** Người đứng tên lần nạp. Phải có quyền thêm hàng ở đúng quán đó, để lệnh này không thành đường vòng qua phân quyền. */
-async function findImporter(venue: MenuImportVenue, username: string): Promise<AuthenticatedActor & { displayName: string }> {
+async function findImporter(venue: MenuImportVenue, username: string): Promise<AuthenticatedActor & { displayName: string; mayDeclareVat: boolean }> {
   const [rows] = await databasePool.execute<(RowDataPacket & { user_id: string; membership_id: string; display_name: string })[]>(
     `SELECT u.id AS user_id, m.id AS membership_id, u.display_name
        FROM users AS u JOIN memberships AS m ON m.user_id = u.id AND m.organization_id = ?
@@ -125,7 +129,12 @@ async function findImporter(venue: MenuImportVenue, username: string): Promise<A
       organizationId: venue.organizationId, venueId: venue.venueId,
     }
     for (const portal of ['warehouse', 'admin'] as const) {
-      if (await hasPermission({ ...actor, portal }, 'stock.item.manage')) return { ...actor, portal, displayName: rows[0].display_name }
+      if (await hasPermission({ ...actor, portal }, 'stock.item.manage')) {
+        return {
+          ...actor, portal, displayName: rows[0].display_name,
+          mayDeclareVat: await hasPermission({ ...actor, portal }, 'stock.vat.manage'),
+        }
+      }
     }
   }
   throw new Error(`Tài khoản “${username}” không có quyền thêm mặt hàng vào kho của ${venue.name} (${venue.code}).`)
@@ -165,6 +174,11 @@ export async function runStockImport(argv: string[], print: (line: string) => vo
   if (errors.length) {
     print(`\nCó ${errors.length} lỗi, KHÔNG ghi gì:`)
     for (const error of errors) print(`  ${error.rowNumber === null ? '' : `Dòng ${error.rowNumber} – `}${error.message}`)
+    return 1
+  }
+
+  if (importer && !importer.mayDeclareVat && rows.some(({ item }) => typeof item.vatRateBasisPoints === 'number')) {
+    print(`\nFile có cột VAT nhưng “${args.by}” không có quyền khai mức VAT, KHÔNG ghi gì. Dùng tài khoản Admin, hoặc để trống cột VAT.`)
     return 1
   }
 

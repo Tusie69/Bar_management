@@ -11,7 +11,9 @@ import { parseStockItem, type StockItemInput } from '../src/modules/inventory/in
 export const STOCK_SHEET = 'Danh mục hàng'
 export const STOCK_HEADER_ROW = 5
 export const STOCK_COLUMNS = ['Tên hàng', 'Mã hàng', 'Nhóm hàng', 'Đơn vị gốc', 'Đơn vị đếm', 'Dung tích một đơn vị',
-  'Đếm phần mười', 'Nhịp đếm', 'Mức tối thiểu'] as const
+  'Đếm phần mười', 'Nhịp đếm', 'Mức tối thiểu', 'VAT (%)'] as const
+/** File mẫu phát trước 26/12/2026 chưa có cột này; thiếu cột thì coi như không nói gì về VAT. */
+const VAT_COLUMN = STOCK_COLUMNS.length - 1
 
 export const STOCK_CHOICES = {
   baseUnit: { ml: 'ML', g: 'G', cái: 'PIECE' },
@@ -21,7 +23,7 @@ export const STOCK_CHOICES = {
 
 /** Trường của mặt hàng, đúng thứ tự cột trong file. */
 export const STOCK_FIELDS = ['name', 'code', 'category', 'baseUnit', 'unitName', 'unitContent', 'countsTenths', 'countCycle',
-  'minQuantity'] as const satisfies readonly (keyof StockItemInput)[]
+  'minQuantity', 'vatRateBasisPoints'] as const satisfies readonly (keyof StockItemInput)[]
 type Field = typeof STOCK_FIELDS[number]
 
 export interface StockRow { rowNumber: number; item: StockItemInput }
@@ -58,21 +60,29 @@ function numeric(value: ExcelJS.CellValue, text: string): number {
   throw new Error(`đang ghi “${text}”, phải là số, không kèm chữ hay đơn vị.`)
 }
 
+/** Nhận 8, "8", "8%", "8,5" và ô định dạng phần trăm của Excel (8% lưu là 0,08). */
+function vatBasisPoints(value: ExcelJS.CellValue, text: string): number {
+  const typed = /^(\d{1,2})(?:[.,](\d{1,2}))?\s*%?$/.exec(text)
+  const percent = typeof value === 'number' || !typed ? numeric(value, text) : Number(`${typed[1]}.${typed[2] ?? '0'}`)
+  return Math.round((percent > 0 && percent < 1 ? percent * 100 : percent) * 1_000_000) / 10_000
+}
+
 function fieldValue(field: Field, value: ExcelJS.CellValue): unknown {
   const text = cellText(value)
   if (text === undefined) throw new Error('ô này là ngày tháng hoặc công thức lỗi. Hãy gõ lại giá trị.')
   if (text === null) {
-    if (field === 'code' || field === 'minQuantity') return null
+    if (field === 'code' || field === 'minQuantity' || field === 'vatRateBasisPoints') return null
     throw new Error('đang để trống, bắt buộc phải điền.')
   }
   if (field === 'baseUnit' || field === 'countsTenths' || field === 'countCycle') return choice(STOCK_CHOICES[field], text)
+  if (field === 'vatRateBasisPoints') return vatBasisPoints(value, text)
   return field === 'unitContent' || field === 'minQuantity' ? numeric(value, text) : text
 }
 
-function readRow(cells: ExcelJS.CellValue[]): StockItemInput | string[] {
+function readRow(cells: ExcelJS.CellValue[], fields: readonly Field[]): StockItemInput | string[] {
   const values: Partial<Record<Field, unknown>> = {}
   const problems: string[] = []
-  STOCK_FIELDS.forEach((field, index) => {
+  fields.forEach((field, index) => {
     try {
       values[field] = fieldValue(field, cells[index])
       // Mã trống được sinh từ tên, nên phải thử cùng tên thật. Tên sai thì đã báo ở ô tên.
@@ -97,8 +107,10 @@ export async function readStockWorkbook(file: string): Promise<{ rows: StockRow[
   }
   const sheet = workbook.getWorksheet(STOCK_SHEET)
   if (!sheet) throw new Error(`Không tìm thấy sheet “${STOCK_SHEET}”. Hãy dùng file mẫu docs/mau-danh-muc-kho.xlsx.`)
-  STOCK_COLUMNS.forEach((column, index) => {
-    const header = cellText(sheet.getRow(STOCK_HEADER_ROW).getCell(index + 1).value)
+  const headers = STOCK_COLUMNS.map((_, index) => cellText(sheet.getRow(STOCK_HEADER_ROW).getCell(index + 1).value))
+  const fields = headers[VAT_COLUMN] === null ? STOCK_FIELDS.slice(0, VAT_COLUMN) : STOCK_FIELDS
+  STOCK_COLUMNS.slice(0, fields.length).forEach((column, index) => {
+    const header = headers[index]
     if (header !== column) {
       throw new Error(`Cột ${index + 1} dòng ${STOCK_HEADER_ROW} phải là “${column}”, đang là “${header ?? 'trống'}”. Không đổi hay chèn dòng, cột phía trên danh sách.`)
     }
@@ -109,13 +121,13 @@ export async function readStockWorkbook(file: string): Promise<{ rows: StockRow[
   const rowByCode = new Map<string, number>()
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber <= STOCK_HEADER_ROW) return
-    const cells = STOCK_COLUMNS.map((_, index) => row.getCell(index + 1).value)
+    const cells = fields.map((_, index) => row.getCell(index + 1).value)
     if (cells.every((cell) => cellText(cell) === null)) return
     if (/^ví dụ/i.test(cellText(cells[0]) ?? '')) {
       errors.push({ rowNumber, message: 'Đây là dòng ví dụ của file mẫu. Xóa dòng này rồi nạp lại.' })
       return
     }
-    const item = readRow(cells)
+    const item = readRow(cells, fields)
     if (Array.isArray(item)) {
       errors.push(...item.map((message) => ({ rowNumber, message })))
       return

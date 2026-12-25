@@ -12,6 +12,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { applicationNow } from '../../time/application-clock.js'
+import { formatVatRate } from '../bills/bill-total.js'
 import { getBusinessDate } from '../bookings/business-date.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import type { VenueInventory } from './combined-inventory.js'
@@ -33,7 +34,7 @@ const needsReview = (varianceMilli: number) => varianceMilli > 0 || (SALES_DEDUC
 interface ItemRow extends RowDataPacket {
   id: number | string; code: string; name: string; category: string; base_unit: BaseUnit; unit_name: string
   unit_content: number; counts_tenths: number; count_cycle: CountCycle; min_quantity_milli: string | null
-  is_active: number; version: number
+  vat_rate_basis_points: number | null; is_active: number; version: number
 }
 interface CountRow extends RowDataPacket {
   line_id: string; item_id: string; count_id: string; counted_at: Date; business_date: string; full_units: number
@@ -102,6 +103,7 @@ function itemView(row: ItemRow, counts: CountRow[], movements: MovementRow[], to
       id: Number(row.id), code: row.code, name: row.name, category: row.category, baseUnit: row.base_unit,
       unitName: row.unit_name, unitContent: content, countsTenths: Boolean(row.counts_tenths), countCycle: row.count_cycle,
       minQuantity: min === null ? null : unitsFromMilli(min, content),
+      vatRateBasisPoints: row.vat_rate_basis_points === null ? null : Number(row.vat_rate_basis_points),
       isActive: Boolean(row.is_active), version: Number(row.version),
       level: stockLevel(ledger.estimateMilli, min),
       due: Boolean(row.is_active) && countDue(row.count_cycle, last?.business_date ?? null, today),
@@ -124,7 +126,7 @@ export type StockItemView = ReturnType<typeof itemView>['view']
 async function readItemRows(scope: Scope, executor: Executor, itemId?: number): Promise<ItemRow[]> {
   const [rows] = await executor.execute<ItemRow[]>(
     `SELECT id, code, name, category, base_unit, unit_name, unit_content, counts_tenths, count_cycle, min_quantity_milli,
-            is_active, version
+            vat_rate_basis_points, is_active, version
        FROM stock_items WHERE organization_id = ? AND venue_id = ?${itemId === undefined ? '' : ' AND id = ?'}
       ORDER BY category, name, id`,
     [scope.organizationId, scope.venueId, ...(itemId === undefined ? [] : [itemId])])
@@ -229,6 +231,9 @@ const isDuplicate = (error: unknown) => (error as { code?: unknown } | null)?.co
 const codeTaken = (code: string) => new AppError(409, 'STOCK_CODE_TAKEN', `Quán đã có mặt hàng mang mã ${code}.`)
 const stale = () => new AppError(409, 'VERSION_CONFLICT', 'Dữ liệu vừa được máy khác thay đổi. Hãy tải lại.')
 
+export const vatDenied = () => new AppError(403, 'PERMISSION_DENIED', 'Tài khoản này không được khai mức VAT.')
+const vatText = (rate: number | null) => (rate === null ? 'theo mức chung' : formatVatRate(rate))
+
 const itemValues = (input: StockItemInput) => [
   input.code, input.name, input.category, input.baseUnit, input.unitName, input.unitContent, input.countsTenths ? 1 : 0,
   input.countCycle, input.minQuantity === null ? null : milliFromUnits(input.minQuantity, input.unitContent),
@@ -238,8 +243,9 @@ export async function insertStockItem(connection: Executor, actor: Authenticated
   try {
     const [inserted] = await connection.execute<ResultSetHeader>(
       `INSERT INTO stock_items (code, name, category, base_unit, unit_name, unit_content, counts_tenths, count_cycle,
-         min_quantity_milli, organization_id, venue_id, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [...itemValues(input), actor.organizationId, actor.venueId, actor.userId])
+         min_quantity_milli, vat_rate_basis_points, organization_id, venue_id, created_by_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...itemValues(input), input.vatRateBasisPoints ?? null, actor.organizationId, actor.venueId, actor.userId])
     return inserted.insertId
   } catch (error) {
     if (isDuplicate(error)) throw codeTaken(input.code)
@@ -252,15 +258,19 @@ export const createStockItem = (actor: AuthenticatedActor, input: StockItemInput
     const id = await insertStockItem(active, actor, input)
     return {
       result: { id, code: input.code },
-      log: { action: 'STOCK_ITEM_CREATED', entityType: 'stock_item', entityId: id, before: null, after: 1, setting: `Thêm ${input.name}` },
+      log: { action: 'STOCK_ITEM_CREATED', entityType: 'stock_item', entityId: id, before: null, after: 1, setting: `Thêm ${input.name}${input.vatRateBasisPoints ? ` · VAT ${vatText(input.vatRateBasisPoints)}` : ''}` },
     }
   })
 
-export const updateStockItem = (actor: AuthenticatedActor, itemId: number, input: StockItemUpdate) =>
+/** `mayChangeVat`: có `stock.vat.manage`. Gửi lại đúng mức cũ thì không cần quyền đó. */
+export const updateStockItem = (actor: AuthenticatedActor, itemId: number, input: StockItemUpdate, mayChangeVat: boolean) =>
   writeStock(actor, undefined, async (active) => {
     const before = (await readItemRows(actor, active, itemId))[0]
     if (!before) throw new AppError(404, 'STOCK_ITEM_NOT_FOUND', 'Không tìm thấy mặt hàng này trong kho của quán.')
     if (Number(before.version) !== input.version) throw stale()
+    const vatBefore = before.vat_rate_basis_points === null ? null : Number(before.vat_rate_basis_points)
+    const vat = input.vatRateBasisPoints === undefined ? vatBefore : input.vatRateBasisPoints
+    if (vat !== vatBefore && !mayChangeVat) throw vatDenied()
     if (before.base_unit !== input.baseUnit || Number(before.unit_content) !== input.unitContent) {
       const [used] = await active.execute<RowDataPacket[]>(
         `(SELECT 1 FROM stock_document_lines WHERE venue_id = ? AND item_id = ? LIMIT 1)
@@ -273,9 +283,9 @@ export const updateStockItem = (actor: AuthenticatedActor, itemId: number, input
     try {
       await active.execute(
         `UPDATE stock_items SET code = ?, name = ?, category = ?, base_unit = ?, unit_name = ?, unit_content = ?, counts_tenths = ?,
-           count_cycle = ?, min_quantity_milli = ?, is_active = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
+           count_cycle = ?, min_quantity_milli = ?, vat_rate_basis_points = ?, is_active = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
          WHERE venue_id = ? AND id = ?`,
-        [...itemValues(input), input.isActive ? 1 : 0, actor.venueId, itemId])
+        [...itemValues(input), vat, input.isActive ? 1 : 0, actor.venueId, itemId])
     } catch (error) {
       if (isDuplicate(error)) throw codeTaken(input.code)
       throw error
@@ -285,7 +295,7 @@ export const updateStockItem = (actor: AuthenticatedActor, itemId: number, input
       result: { id: itemId, version: input.version + 1 },
       log: {
         action: 'STOCK_ITEM_UPDATED', entityType: 'stock_item', entityId: itemId, before: input.version, after: input.version + 1,
-        setting: `${verb} ${input.name}`,
+        setting: `${verb} ${input.name}${vat === vatBefore ? '' : ` · VAT ${vatText(vatBefore)} → ${vatText(vat)}`}`,
       },
     }
   })
