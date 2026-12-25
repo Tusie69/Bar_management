@@ -19,7 +19,6 @@ import {
   AUDIT_ACTIONS,
   AUDIT_EXPORT_SETTING_KEY,
   AUDIT_RETENTION_SETTING_KEY,
-  HIDDEN_AUDIT_ACTIONS,
   parseExportLevels,
   parseRetentionDays,
 } from './audit-actions.js'
@@ -167,6 +166,8 @@ function describeTarget(row: AuditRow): string {
       return `Phiếu kho #${id}`
     case 'stock_count':
       return `Lần đếm kho #${id}`
+    case 'purged_entry':
+      return `Lượt đã xóa hẳn #${id}`
     case 'venue':
       return 'Cấu hình quán'
     default:
@@ -208,7 +209,7 @@ export async function listAuditEntries(actor: AuthenticatedActor, query: AuditQu
     }
   }
 
-  const parameters: (string | number)[] = [actor.organizationId, actor.venueId, ...HIDDEN_AUDIT_ACTIONS, config.retentionDays]
+  const parameters: (string | number)[] = [actor.organizationId, actor.venueId, config.retentionDays]
   let sql = `
     SELECT o.id, o.occurred_at, o.action, o.entity_type, o.entity_id, o.changes, o.reason_code,
       actor.display_name AS actor_name, actor.username AS actor_username,
@@ -228,7 +229,6 @@ export async function listAuditEntries(actor: AuthenticatedActor, query: AuditQu
       ON o.entity_type IN ('user', 'auth_session') AND target_user.id = o.entity_id
     LEFT JOIN dining_tables AS t ON o.entity_type IN ('table', 'dining_table') AND t.id = o.entity_id
     WHERE o.organization_id = ? AND o.venue_id = ?
-      AND o.action NOT IN (${HIDDEN_AUDIT_ACTIONS.map(() => '?').join(', ')})
       AND o.occurred_at >= UTC_TIMESTAMP(3) - INTERVAL ? DAY`
 
   if (query.from) {

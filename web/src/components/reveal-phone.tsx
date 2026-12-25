@@ -33,14 +33,17 @@ export function RevealPhone({
   customerId,
   last3,
   context,
+  reveal,
 }: {
   customerId: number | null
   last3: string | null
   context?: { reservationId?: number; entryId?: number }
+  /** Nguồn số khác hồ sơ khách và booking đang dùng, ví dụ booking đã xóa hẳn. Máy chủ vẫn kiểm quyền và ghi nhật ký. */
+  reveal?: (reason: string) => Promise<string>
 }) {
   const allowed = useCan("customer.phone.reveal")
   const target = revealTarget(api.mode, customerId, context)
-  const canReveal = allowed && target !== null
+  const canReveal = allowed && (reveal !== undefined || target !== null)
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState(REASONS[0].value)
   const [phone, setPhone] = useState<string | null>(null)
@@ -95,11 +98,14 @@ export function RevealPhone({
               onClick={async () => {
                 setBusy(true)
                 try {
-                  const res =
-                    target?.kind === "customer"
-                      ? await api.revealCustomerPhone(target.id, reason)
-                      : await api.revealPhone(target!.id, reason, context ?? {})
-                  setPhone(res.phoneE164)
+                  if (reveal) setPhone(await reveal(reason))
+                  else {
+                    const res =
+                      target?.kind === "customer"
+                        ? await api.revealCustomerPhone(target.id, reason)
+                        : await api.revealPhone(target!.id, reason, context ?? {})
+                    setPhone(res.phoneE164)
+                  }
                   setOpen(false)
                 } catch (e) {
                   reportError(e)

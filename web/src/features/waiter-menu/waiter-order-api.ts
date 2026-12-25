@@ -146,11 +146,17 @@ export interface CancellationQueueEntry {
   decidedByDisplayName: string | null
   decidedAt: string | null
   decisionNote: string | null
+  /** Đang chờ nhưng không duyệt được nữa vì món đã thu tiền hoặc bàn đã đóng; chỉ còn từ chối. Máy chủ cũ không trả. */
+  blockedReason?: "PAID" | "VISIT_CLOSED" | null
 }
 
 export interface CancellationQueueView {
   status: CancellationStatus
   pendingCount: number
+  /** Số yêu cầu mà chính người đang xem quyết định được. Máy chủ cũ không trả. */
+  decidableCount?: number
+  /** Người đang xem có quyết định được yêu cầu hủy món đã làm xong không. */
+  canDecideReadyWaste?: boolean
   entries: CancellationQueueEntry[]
 }
 
@@ -227,7 +233,11 @@ export async function adjustOrderLineQuantity(
   return response.order
 }
 
-/** Q19: xác nhận hủy có hiệu lực ngay trong giao dịch. */
+/**
+ * Q19: xác nhận hủy có hiệu lực ngay trong giao dịch.
+ *
+ * Q35: quán bật "hủy món đã làm xong phải duyệt" thì người không có quyền duyệt nhận về `status: "PENDING"`; món vẫn tính tiền.
+ */
 export async function requestLineCancellation(
   orderId: number,
   lineNo: number,
@@ -349,6 +359,8 @@ export interface OrderCancellationRequestResult {
   wasteQuantity: number
   totalQuantity: number
   amountVnd: number
+  /** Q35: số phần đã làm xong còn chờ duyệt, vẫn tính tiền. Máy chủ cũ không trả. */
+  pendingQuantity?: number
 }
 
 /** Món đã làm xong trong đơn; máy chủ trả kèm khi đòi xác nhận ghi hao. */

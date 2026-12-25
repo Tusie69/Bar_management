@@ -49,6 +49,7 @@ import { bookingInstant, validateBookingTime } from "@/domain/booking-rules"
 import { type BookingClassification, type BookingSourceCode, type WaitlistChannel } from "@/domain/enums"
 import type { AvailabilityResult, FloorGroup, SessionNo } from "@/domain/models"
 import { useAction } from "@/hooks/use-action"
+import { BottleEventReminder } from "@/features/bottle-events/bottle-event-reminder"
 import { useNow, useReferrers } from "@/hooks/use-data"
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
 import { bookingExportLine } from "@/domain/booking-export-line"
@@ -628,6 +629,7 @@ export function QuickForm({
           collapsed && "hidden",
         )}
       >
+        <BottleEventReminder date={draft.date} />
         <section className="flex shrink-0 flex-col gap-3" aria-label="Số khách">
           <GuestMixInput value={guestMix} onChange={onGuest} />
         </section>

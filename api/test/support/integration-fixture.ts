@@ -55,6 +55,9 @@ async function truncateFixtureTables(): Promise<void> {
   // Migration 0044: notifications reference orders, visits and users. Clear the
   // inbox first so later fixture cleanup can delete every referenced parent.
   await databasePool.execute('DELETE FROM staff_notifications')
+  // Migration 0091: ngày sự kiện và lý do trỏ về venues, visits và users.
+  await databasePool.execute('DELETE FROM bottle_waivers')
+  await databasePool.execute('DELETE FROM bottle_events')
   // Migration 0084: bảng lưu trữ của "Xóa hẳn" trỏ về venues và users.
   // Migration 0088: sổ kho trỏ về venues, memberships và users.
   for (const table of ['stock_count_lines', 'stock_counts', 'stock_document_lines', 'stock_documents', 'stock_items']) {

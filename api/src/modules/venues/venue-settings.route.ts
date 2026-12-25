@@ -4,6 +4,9 @@ import { requireAuthentication, requireCsrfProtection, requirePermission } from 
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
 import { parsePaymentAccount, readPaymentAccount, updatePaymentAccount } from '../bills/payment-account.js'
+import {
+  parseOrderCancellationUpdate, readReadyCancelApproval, updateOrderCancellation,
+} from '../orders/ready-cancel-approval.js'
 import { setSocialEnabled } from '../social/social.repository.js'
 import { parseAutoCountsUpdate, updateAutoCounts } from './auto-counts.js'
 import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
@@ -52,6 +55,8 @@ async function publicSettings(actor: Actor, settings: VenueSettings) {
     invoice: await readVenueInvoice(actor),
     // 207: nhóm mở sẵn và ghi chú nhanh ở màn gọi món; đổi bằng `PUT /settings/ordering`.
     ordering: await readVenueOrdering(actor),
+    // Q35: huỷ món đã làm xong phải duyệt; đổi bằng `PUT /settings/order-cancellation`.
+    orderCancellation: { readyNeedsApproval: await readReadyCancelApproval(actor) },
   }
 }
 
@@ -201,6 +206,7 @@ configRoute('/vat', parseVatUpdate, updateVatRate)
 configRoute('/features', parseFeaturesUpdate, updateVenueFeatures)
 configRoute('/invoice', parseInvoiceUpdate, updateVenueInvoice)
 configRoute('/ordering', parseOrderingUpdate, updateVenueOrdering)
+configRoute('/order-cancellation', parseOrderCancellationUpdate, updateOrderCancellation)
 configRoute('/payment-account', parsePaymentAccount, updatePaymentAccount)
 
 settingsRouter.get(

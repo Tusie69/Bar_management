@@ -16,6 +16,7 @@ import { CancellationApproveDialog } from "./cancellation-approve-dialog"
 import { useFocusFallbackOnUnmount } from "./cancellation-focus"
 import type { CancellationGroupItem } from "./cancellation-grouping"
 import { visitPlaceName, visitPlaceText } from "@/domain/social"
+import { CANCELLATION_BLOCKED_LABEL, WASTE_DECISION_DENIED } from "./ready-cancel-text"
 
 function timeLabel(value: string): string {
   const date = new Date(value)
@@ -28,6 +29,7 @@ export function CancellationGroupCard({
   note,
   busy,
   decided,
+  canDecideWaste = true,
   fallbackFocusRef,
   onNoteChange,
   onDecide,
@@ -37,11 +39,14 @@ export function CancellationGroupCard({
   busy: boolean
   /** Hàng chờ đã xử lý (APPROVED/REJECTED): chỉ xem, không còn nút quyết định. */
   decided: boolean
+  /** Q35: người xem có được quyết định món đã làm xong không. */
+  canDecideWaste?: boolean
   fallbackFocusRef?: RefObject<HTMLElement | null>
   onNoteChange: (value: string) => void
   onDecide: (decision: "approve" | "reject") => void | Promise<unknown>
 }) {
   const waste = group.wasteQuantity > 0
+  const blocked = group.entries.find((entry) => entry.blockedReason)?.blockedReason
   const [confirmOpen, setConfirmOpen] = useState(false)
   const cardRef = useRef<HTMLLIElement>(null)
   const approveButtonRef = useRef<HTMLButtonElement>(null)
@@ -54,7 +59,7 @@ export function CancellationGroupCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 font-semibold">
-            <Badge>Hủy cả đơn</Badge>
+            <Badge>{waste && group.wasteQuantity === group.totalQuantity ? "Hủy món đã làm xong" : "Hủy cả đơn"}</Badge>
             {`Đơn ${group.visitSequence} · ${visitPlaceText(group) || "—"}`}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -96,8 +101,15 @@ export function CancellationGroupCard({
         </p>
       </div>
 
-      {decided ? null : (
+      {decided ? null : waste && !canDecideWaste ? (
+        <p className="text-sm text-muted-foreground">{WASTE_DECISION_DENIED}</p>
+      ) : (
         <>
+          {blocked ? (
+            <p role="alert" className="text-sm text-destructive">
+              {CANCELLATION_BLOCKED_LABEL[blocked]}
+            </p>
+          ) : null}
           <Input
             value={note}
             onChange={(event) => onNoteChange(event.target.value)}
@@ -120,7 +132,7 @@ export function CancellationGroupCard({
               type="button"
               variant={waste ? "destructive" : "default"}
               className="h-11"
-              disabled={busy}
+              disabled={busy || Boolean(blocked)}
               onClick={() => setConfirmOpen(true)}
             >
               <Check className="size-4" aria-hidden /> Duyệt cả đơn

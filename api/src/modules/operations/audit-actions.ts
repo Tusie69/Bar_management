@@ -10,7 +10,7 @@
  * mọi nơi ghi đều dùng INSERT. Đó là lý do tồn tại của nó — một bản ghi sửa
  * được thì không truy trách nhiệm được.
  * Ngoại lệ duy nhất (yêu cầu 22/12/2026): xóa hẳn lượt nhập nhầm chuyển nhật ký của đúng lượt đó sang bảng lưu trữ và thay
- * bằng một dòng `ENTRY_PURGED` (`entry-purge.repository.ts`), dòng này không hiện trên màn hình: xem `HIDDEN_AUDIT_ACTIONS`.
+ * bằng một dòng `ENTRY_PURGED` (`entry-purge.repository.ts`); nội dung lượt đã xóa đọc qua `purged-entry.repository.ts`.
  */
 
 /** Nhóm lọc, đúng hàng nút trong prototype màn 03. */
@@ -49,6 +49,8 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   // 22/12/2026: khu Social cho khách đứng. Đóng, xóa, chuyển bàn dùng chung mã với lượt khách thường.
   SOCIAL_GROUP_CREATED: { type: null, label: 'Thêm nhóm Social' },
   SOCIAL_GROUP_UPDATED: { type: null, label: 'Sửa nhóm Social' },
+  // Q42 (25/12/2026): trước đó dòng này bị giấu khỏi Nhật ký.
+  ENTRY_PURGED: { type: 'booking_cancel', label: 'Xóa hẳn lượt nhập nhầm' },
   WAITLIST_CANCELLED: { type: 'booking_cancel', label: 'Hủy mục chờ' },
 
   VISIT_TABLES_MOVED: { type: 'table_move', label: 'Đổi bàn' },
@@ -109,6 +111,9 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   USER_PASSWORD_RESET: { type: 'account', label: 'Đặt lại mật khẩu' },
   USER_PASSWORD_CHANGED: { type: 'account', label: 'Đổi mật khẩu' },
 
+  // Q27: cho xem tạm tính dù bàn chưa đủ số chai của ngày sự kiện. Lý do nằm ở `bottle_waivers`.
+  BOTTLE_MINIMUM_WAIVED: { type: null, label: 'Cho qua số chai tối thiểu' },
+
   // Việc 505: kho. Biên bản chưa có nhóm lọc cho kho, nên đọc ở "Tất cả".
   STOCK_ITEM_CREATED: { type: null, label: 'Thêm mặt hàng kho' },
   STOCK_ITEM_UPDATED: { type: null, label: 'Sửa mặt hàng kho' },
@@ -124,12 +129,6 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   DEV_DATA_SEEDED: { type: null, label: 'Tạo dữ liệu mẫu (Dev)' },
   DEV_DATA_RESET: { type: null, label: 'Xoá sạch dữ liệu (Dev)' },
 }
-
-/**
- * Việc 106 (chốt 24/12/2026): lượt đã xóa hẳn không hiện ở bất kỳ màn nào, kể cả Nhật ký của Admin. Ai xóa và lúc nào nằm ở
- * `purged_entries`, chỉ đọc được trong database.
- */
-export const HIDDEN_AUDIT_ACTIONS: readonly string[] = ['ENTRY_PURGED']
 
 export interface AuditFilterDefinition {
   type: AuditFilterType

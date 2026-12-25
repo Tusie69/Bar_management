@@ -84,6 +84,15 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Tồn kho từng quán, hàng sắp hết và những lần đếm bị lệch.",
   },
   {
+    // Q35 (25/12/2026): yêu cầu hủy món đã làm xong. Nằm ở đây để mở được cả từ trang quản trị chung ba quán.
+    path: "cancellations",
+    label: "Duyệt hủy món",
+    title: "Duyệt hủy món",
+    permission: "order.cancel.approve",
+    status: "integrated",
+    note: "Yêu cầu hủy món đang chờ duyệt, ai xin, ai duyệt và lý do.",
+  },
+  {
     path: "customers",
     label: "Khách hàng",
     title: "Khách hàng",

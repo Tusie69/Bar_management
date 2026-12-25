@@ -44,6 +44,7 @@ import {
 } from "./waiter-order-api"
 import { CancelOrderDialog, OrderJustSentSheet } from "./order-just-sent-sheet"
 import { visitPlaceText } from "@/domain/social"
+import { announceCancellation, useWasteNeedsApproval } from "@/features/orders/ready-cancel"
 
 /**
  * Module Phục vụ 3 — màn gọi món: danh mục, giỏ và gửi đơn.
@@ -127,6 +128,8 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
   const [cancelWasteLines, setCancelWasteLines] = useState<OrderCancellationWasteLine[]>([])
   const [cancelSubmitting, setCancelSubmitting] = useState(false)
   const [cancelRequestedOrderId, setCancelRequestedOrderId] = useState<number | null>(null)
+  const [cancelPendingQuantity, setCancelPendingQuantity] = useState(0)
+  const wasteNeedsApproval = useWasteNeedsApproval()
   const submittingRef = useRef(false)
   const validVisitId = Number.isSafeInteger(visitId) && visitId > 0
 
@@ -396,6 +399,7 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
         onClose={() => setJustSentOpen(false)}
         canRequestCancel={canRequestCancel}
         orderCancelled={cancelRequestedOrderId !== null && cancelRequestedOrderId === sentOrder?.orderId}
+        pendingQuantity={cancelPendingQuantity}
         onRequestCancel={(order) => {
           setCancelError(null)
           setCancelWasteLines([])
@@ -406,6 +410,7 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
         open={cancelTarget !== null}
         order={cancelTarget}
         submitting={cancelSubmitting}
+        wasteNeedsApproval={wasteNeedsApproval}
         errorMessage={cancelError}
         wasteLines={cancelWasteLines}
         onCancel={() => {
@@ -422,8 +427,10 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
             ...(input.acknowledgeWaste ? { acknowledgeWaste: true } : {}),
             idempotencyKey: newIdempotencyKey(),
           })
-            .then(() => {
+            .then((result) => {
               setCancelRequestedOrderId(cancelTarget.orderId)
+              setCancelPendingQuantity(result.pendingQuantity ?? 0)
+              announceCancellation((result.pendingQuantity ?? 0) > 0)
               void queryClient.invalidateQueries({ queryKey: ["waiter-order", venueId, cancelTarget.orderId] })
               void queryClient.invalidateQueries({ queryKey: ["waiter-orders", venueId, visitId] })
               void queryClient.invalidateQueries({ queryKey: ["waiter-visit-items", venueId, visitId] })

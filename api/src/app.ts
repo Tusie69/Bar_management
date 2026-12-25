@@ -8,6 +8,7 @@ import { env } from './config/env.js'
 import { errorHandler } from './middleware/error-handler.js'
 import { notFoundHandler } from './middleware/not-found.js'
 import { billRouter } from './modules/bills/bill.route.js'
+import { bottleEventRouter } from './modules/bottle-events/bottle-event.route.js'
 import { bookingRouter } from './modules/bookings/booking.route.js'
 import { accountRouter } from './modules/accounts/account.route.js'
 import { operationRouter } from './modules/operations/operation.route.js'
@@ -64,6 +65,7 @@ app.use('/api/v1/waitlist', waitlistRouter)
 app.use('/api/v1/referrers', referrerRouter)
 app.use('/api/v1/settings', settingsRouter)
 app.use('/api/v1/venues', venueSettingsRouter)
+app.use('/api/v1/bottle-events', bottleEventRouter)
 app.use('/api/v1/reception', receptionRouter)
 // NA-52: tra cứu khách của Lễ tân. Đường dẫn tiếng Việt khớp cổng /letan của
 // web; phân quyền nằm trong router, không ở đường dẫn.

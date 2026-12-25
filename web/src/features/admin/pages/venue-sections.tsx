@@ -92,6 +92,39 @@ export function FeaturesSection({ view, canEdit }: SectionProps) {
   )
 }
 
+/** Q35 — hủy món đã làm xong phải có người duyệt. Mặc định tắt. */
+export function OrderCancellationSection({ view, canEdit }: SectionProps) {
+  const update = useUpdateVenueSection("order-cancellation")
+  if (!view.orderCancellation) return null
+  const on = update.isPending ? update.variables.readyNeedsApproval : view.orderCancellation.readyNeedsApproval
+  return (
+    <Group
+      title="Hủy món đã làm xong"
+      description="Bật thì chỉ Chủ quán, Admin có quyền sửa và người được tích “Duyệt hủy món đã làm xong” hủy được ngay. Người khác gửi yêu cầu, món vẫn tính tiền tới khi được duyệt. Món chưa làm xong vẫn hủy thẳng."
+    >
+      <div className="flex min-h-12 items-center gap-3">
+        <Label htmlFor="adm-ready-cancel" className="adm-label min-w-0 flex-1">
+          Phải có người duyệt
+        </Label>
+        <span className="adm-caption" aria-hidden>
+          {on ? "Bật" : "Tắt"}
+        </span>
+        <Switch
+          id="adm-ready-cancel"
+          checked={on}
+          disabled={!canEdit || update.isPending}
+          onCheckedChange={(next) =>
+            update.mutate(
+              { readyNeedsApproval: next },
+              savedToast(next ? "Đã bật duyệt hủy món đã làm xong." : "Đã tắt duyệt hủy món đã làm xong."),
+            )
+          }
+        />
+      </div>
+    </Group>
+  )
+}
+
 /** 404 — mức VAT. `key` để bản nháp dựng lại khi máy khác vừa đổi mức. */
 export function VatSection({ view, canEdit }: SectionProps) {
   if (view.vatRateBasisPoints === undefined) return null

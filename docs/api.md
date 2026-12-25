@@ -762,7 +762,9 @@ Chrome.
 
 At least one of `guestName` or `phoneNumber` is required. A supplied name is trimmed and limited to 120 characters; whitespace-only names are absent. A supplied phone is normalized and validated by the existing Vietnamese-phone policy. Phone-only creation resolves one organization-scoped Customer by deterministic phone HMAC, never invents a name, and preserves an existing Customer name. `partySize` is 1-500, `sourceCode` must exist and be active, and `note` is at most 500 characters. On update, omitted `phoneNumber` retains the existing phone, while null or blank removes it; removing the last contact identity is rejected. Update sends the complete non-sensitive booking fields, not a partial patch. Cancel `reasonNote` is at most 300 characters.
 
-**Xóa hẳn lượt nhập nhầm (22/12/2026, migration 0074).** Khách vào, đã nhập, xem rồi về mà chưa gọi món. `POST /bookings/:id/purge` và `POST /visits/:id/purge` cần quyền `booking.purge` (OWNER, ADMIN, RECEPTIONIST), body `{version}`, trả `{purged:true}`, không hoàn tác được. Từ 25/12/2026 booking chưa check-in của ngày sau cũng xóa được; khách đang ngồi thì chỉ trong ngày đang chạy. Booking đã check-in thì xóa cả lượt khách, và ngược lại; bàn trống lại ngay, các máy khác nhận qua SSE. Gỡ booking, lượt khách, bàn chờ, chỗ giữ, phân bổ bàn, vòng bàn, cuộc gọi và nhật ký của lượt đó khỏi các bảng vận hành, nên không hiện ở màn nào, không vào Bàn Huỷ, báo cáo hay text. Từ 24/12/2026 (migration 0084) nguyên các dòng đó được chép sang `purged_entry_rows` trong cùng transaction, kèm người xóa và giờ xóa ở `purged_entries`; không API nào đọc hai bảng này (xem `docs/database.md`). Hồ sơ khách chỉ bị gỡ theo khi sinh ra từ chính lượt này (lúc nhập, khi sửa booking hoặc khi gán khách), không ai khác sửa, không phải cổ đông và không còn chỗ nào trỏ tới (kể cả một dòng cổ đông đang ẩn, `booking_referrers.customer_id`); còn nghi ngờ thì giữ. `operation_log` còn một dòng `ENTRY_PURGED` không có tên hay số điện thoại để Hoàn tác không nhảy qua lần xóa, nhưng `/operations/audit` không trả dòng này; dòng `CUSTOMER_PHONE_*` của lượt cũng chuyển sang bảng lưu trữ. Từ chối bằng 409: `ENTRY_HAS_SALES` (đã có đơn, phiếu, hóa đơn, kể cả đã hủy), `ENTRY_NOT_PURGEABLE` (ngày đã qua, booking đã hủy, khách đã trả bàn, hoặc lượt còn gắn với lượt khác), `VERSION_CONFLICT`. Không tìm thấy trả 404 `BOOKING_NOT_FOUND` hoặc `VISIT_NOT_FOUND`. Gửi lại yêu cầu tạo cũ (cùng `Idempotency-Key`) của lượt đã xóa trả 410 `ENTRY_PURGED`, không tạo lượt mới.
+**Xóa hẳn lượt nhập nhầm (22/12/2026, migration 0074).** Khách vào, đã nhập, xem rồi về mà chưa gọi món. `POST /bookings/:id/purge` và `POST /visits/:id/purge` cần quyền `booking.purge` (OWNER, ADMIN, RECEPTIONIST), body `{version}`, trả `{purged:true}`, không hoàn tác được. Từ 25/12/2026 booking chưa check-in của ngày sau cũng xóa được; khách đang ngồi thì chỉ trong ngày đang chạy. Booking đã check-in thì xóa cả lượt khách, và ngược lại; bàn trống lại ngay, các máy khác nhận qua SSE. Gỡ booking, lượt khách, bàn chờ, chỗ giữ, phân bổ bàn, vòng bàn, cuộc gọi và nhật ký của lượt đó khỏi các bảng vận hành, nên không hiện ở màn nào, không vào Bàn Huỷ, báo cáo hay text. Từ 24/12/2026 (migration 0084) nguyên các dòng đó được chép sang `purged_entry_rows` trong cùng transaction, kèm người xóa và giờ xóa ở `purged_entries`; chỉ trang Nhật ký đọc được (Q42, đoạn dưới; xem `docs/database.md`). Hồ sơ khách chỉ bị gỡ theo khi sinh ra từ chính lượt này (lúc nhập, khi sửa booking hoặc khi gán khách), không ai khác sửa, không phải cổ đông và không còn chỗ nào trỏ tới (kể cả một dòng cổ đông đang ẩn, `booking_referrers.customer_id`); còn nghi ngờ thì giữ. `operation_log` còn một dòng `ENTRY_PURGED` không có tên hay số điện thoại để Hoàn tác không nhảy qua lần xóa; `/operations/audit` trả dòng này trong nhóm Hủy booking; dòng `CUSTOMER_PHONE_*` của lượt cũng chuyển sang bảng lưu trữ. Từ chối bằng 409: `ENTRY_HAS_SALES` (đã có đơn, phiếu, hóa đơn, kể cả đã hủy), `ENTRY_NOT_PURGEABLE` (ngày đã qua, booking đã hủy, khách đã trả bàn, hoặc lượt còn gắn với lượt khác), `VERSION_CONFLICT`. Không tìm thấy trả 404 `BOOKING_NOT_FOUND` hoặc `VISIT_NOT_FOUND`. Gửi lại yêu cầu tạo cũ (cùng `Idempotency-Key`) của lượt đã xóa trả 410 `ENTRY_PURGED`, không tạo lượt mới.
+
+**Booking đã xóa hẳn trong Nhật ký (Q42, 25/12/2026).** `GET /operations/purged-entries?from=&to=&before=&limit=` (`audit.read`, đúng quán, cùng hạn lưu với nhật ký) trả `{entries,nextCursor}`: người xóa, giờ xóa, nội dung booking hoặc lượt khách, ba số cuối và `phoneAccess` (ai mở số, gọi, hay xuất text có số, kể cả sau khi xóa). `POST /operations/purged-entries/:id/phone:reveal` `{reason}` cần thêm `booking.phone.reveal` và `customer.phone.reveal`, dùng chung hạn mức với các đường mở số khác và ghi một dòng `CUSTOMER_PHONE_REVEAL`. Không đường nào khác đọc hai bảng lưu trữ.
 
 **Khách theo tệp (22/12/2026, migration 0073).** `guestMix` là `{local,russian,european,asian,foreignUnknown}` (Việt, Nga, Âu, Á, nước ngoài chưa rõ), tùy chọn cạnh `partySize` ở tạo/sửa booking, `/bookings/direct`, `/bookings/walk-ins` và `POST /waitlist` (khách Walk-in). Đã gửi thì phải đủ năm số nguyên từ 0 và cộng lại bằng `partySize`, sai trả 400 `INVALID_GUEST_MIX`. Không gửi hoặc `null` khi tạo = chưa phân loại. Khi sửa booking: không gửi thì giữ tệp đang lưu nếu `partySize` không đổi, `partySize` đổi thì về chưa phân loại; `null` là bỏ phân loại. Check-in nhận cùng luật đó: chỉ gửi `version` thì giữ số khách và tệp đang lưu; gửi `partySize` (1-500, sai trả 400 `INVALID_PARTY_SIZE`) kèm hoặc không kèm `guestMix` thì số mới ghi vào booking và lượt khách trong cùng giao dịch check-in, booking tăng một phiên bản, dòng nhật ký `RESERVATION_CHECKED_IN` có `changedFields`; gửi `guestMix` mà thiếu `partySize` trả 400 `INVALID_GUEST_MIX`. Check-in bị từ chối thì số khách đang lưu không đổi; hủy check-in giữ số vừa đếm. Tệp đi theo khách qua check-in, hủy check-in và vào bàn từ bàn chờ. Mọi view trả `partySize` cho Lễ tân (`BookingView`, `WaitlistEntryView`, `claim` và `sessions[]` của `GET /tables`) có thêm `guestMix`, `null` là chưa phân loại; `GET /tables/service` của Phục vụ không có trường này.
 
@@ -1860,6 +1862,38 @@ New permissions, and who holds them:
 
 A waiter who can approve their own cancellation turns "needs approval" into one extra tap, so WAITER does not get it.
 Writing off a drink that was already poured is a manager's call, so `order.cancel.ready` stops at ADMIN/OWNER.
+
+#### Finished items need an approver (Q35, 25/12/2026)
+
+Per-venue switch, **off by default**: `PUT /settings/order-cancellation` `{ "readyNeedsApproval": boolean }` (`venue.settings.manage`),
+returned as `orderCancellation` in `GET /settings`. While it is on:
+
+- An approver of finished items holds **both** `order.cancel.approve` and `order.cancel.ready`: OWNER and ADMIN with write access by
+  default. Anyone else can be ticked on the Accounts page. CASHIER has only the first one, so it is not an approver.
+- A `direct: true` cancellation that wastes anything (ticket `READY`/`COLLECTED`, or units already done) by a non-approver stays
+  `PENDING`. The item is still charged until someone decides. Approvers, and unfinished items, are applied at once as before.
+- Whole-order cancellation splits in two: unfinished lines are cancelled at once, lines with waste wait as one group. The response
+  carries `pendingQuantity`.
+- Permission is re-checked with the waste computed at decision time, because an item can become ready while the request waits.
+- A request whose item was paid, or whose visit closed, cannot be approved; it can be rejected. The queue reports it as
+  `blockedReason: "PAID" | "VISIT_CLOSED"`, next to `decidableCount` and `canDecideReadyWaste`.
+
+#### Bottle minimum on event days (Q27, 25/12/2026)
+
+There is no service charge or surcharge. On a declared event day a walk-in or booked visit has to order a minimum number of bottles.
+A venue that declares no day behaves exactly as before, so declaring a day is the per-venue switch.
+
+- `GET /bottle-events`: days from the current business date on, for any signed-in user of the venue (reception shows a reminder).
+- `POST /bottle-events`, `PUT /bottle-events/:id` (`version`), `DELETE /bottle-events/:id?version=`: `venue.settings.manage`.
+  Body `{ businessDate, name, minBottles, categoryCodes }`. One event per business date; past dates are read-only.
+- `GET /bottle-events/visits` (`order.read`): open, unpaid visits of an event day with `requiredBottles`, `orderedBottles`, `short`, `waived`.
+- `GET /waiter/visits/:visitId/bill` answers 409 `BOTTLE_MINIMUM_NOT_MET` (same fields in `details`) while a visit is short.
+- `POST /bottle-events/visits/:visitId/waivers` `{ reason, idempotencyKey }` (`order.read`) lets it through. A waiver stops counting when
+  the visit has fewer bottles than when it was written, or the minimum was raised. Admins read them at `GET /bottle-events/waivers`.
+
+Counting: per visit, so merged tables share one minimum; by the visit's own business date (05:00 cut-off); net quantity of `BOTTLE`
+variants in the chosen categories or their children. Standing Social guests are not covered until they get a real table.
+Nothing is ever added to a bill. `POST /bills` does not check the minimum; the waiter screens do.
 
 ### Per-line state the screen reads
 
