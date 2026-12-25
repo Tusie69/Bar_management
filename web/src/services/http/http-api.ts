@@ -35,6 +35,7 @@ import {
   ApiError,
   type AuditFiltersView,
   type AuditPageView,
+  type PurgedEntryPageView,
   type AuditQuery,
   type IncidentEntryView,
   type IncidentPageView,
@@ -831,6 +832,15 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       }),
     getAuditFilters: () => get<AuditFiltersView>("/operations/audit/filters"),
     listAuditEntries: (query) => get<AuditPageView>(`/operations/audit${auditQueryString(query)}`),
+    listPurgedEntries: ({ from, to, before }) => {
+      const parameters = new URLSearchParams()
+      if (from) parameters.set("from", from)
+      if (to) parameters.set("to", to)
+      if (before) parameters.set("before", String(before))
+      return get<PurgedEntryPageView>(`/operations/purged-entries?${parameters.toString()}`)
+    },
+    revealPurgedPhone: async (id, reason) =>
+      (await post<{ phoneNumber: string }>(`/operations/purged-entries/${id}/phone:reveal`, { reason })).phoneNumber,
     // CSV về dạng text; HttpClient trả nguyên chuỗi khi content-type không phải JSON.
     listIncidents: (query) => {
       const parameters = new URLSearchParams({ limit: String(query.limit) })

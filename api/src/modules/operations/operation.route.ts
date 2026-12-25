@@ -14,6 +14,8 @@ import {
 } from './audit-actions.js'
 import { getAuditConfig, listAuditEntries } from './audit.repository.js'
 import { toCsv } from './audit-csv.js'
+import { listPurgedEntries, revealPurgedPhone } from './purged-entry.repository.js'
+import { assertPhoneDisclosureAllowed, phoneDisclosureLimiter } from '../bookings/phone-rate-limit.js'
 import { applicationNow, realNow } from '../../time/application-clock.js'
 import { parseCursor, parseIncidentBatch, parseInstant } from './incident-log.js'
 import { getIncidentContext, listIncidents, listIncidentStaff, recordIncidents } from './incident-log.repository.js'
@@ -154,6 +156,41 @@ operationRouter.get(
     response.setHeader('Content-Type', 'text/csv; charset=utf-8')
     response.setHeader('Content-Disposition', `attachment; filename="nhat-ky-thao-tac-${stamp}.csv"`)
     response.send(toCsv(page.entries))
+  },
+)
+
+/* ---------------- Q42: booking đã xóa hẳn ---------------- */
+
+operationRouter.get(
+  '/purged-entries',
+  requireAuthentication,
+  requirePermission('audit.read'),
+  async (request, response) => {
+    const before = request.query.before === undefined ? undefined : operationId(request.query.before)
+    response.set('Cache-Control', 'no-store, private, max-age=0').json(await listPurgedEntries(requireAuthenticatedActor(request), {
+      ...queryOf(request),
+      limit: limitParameter(request.query.limit),
+      ...(before === undefined ? {} : { beforeId: before }),
+    }))
+  },
+)
+
+/** Cùng quyền và hạn mức với `POST /bookings/:id/phone:reveal`, cộng thêm quyền đọc Nhật ký. */
+operationRouter.post(
+  '/purged-entries/:id/phone:reveal',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('audit.read'),
+  requirePermission('booking.phone.reveal'),
+  requirePermission('customer.phone.reveal'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    const id = operationId(request.params.id)
+    const reason = (request.body as Record<string, unknown> | null)?.reason
+    if (typeof reason !== 'string') throw new AppError(422, 'INVALID_REVEAL_REASON', 'Cần chọn lý do xem số.')
+    assertPhoneDisclosureAllowed(phoneDisclosureLimiter, actor.userId, `p${id}`)
+    const phoneNumber = await revealPurgedPhone(actor, id, reason)
+    response.set('Cache-Control', 'no-store, private, max-age=0').set('Pragma', 'no-cache').json({ phoneNumber })
   },
 )
 

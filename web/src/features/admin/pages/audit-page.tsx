@@ -31,6 +31,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { reportError } from "@/hooks/use-action"
 import { api } from "@/services"
 import type { AuditEntryView } from "@/services/contracts"
+import { PurgedEntries } from "./purged-entries"
 import { fmtAuditEntryDetail, fmtAuditTime } from "../audit-format"
 
 const PAGE_SIZE = 50
@@ -345,6 +346,8 @@ export default function AdminAuditPage() {
           </>
         )}
       </section>
+
+      <PurgedEntries key={`${from}:${to}`} from={from} to={to} />
     </div>
   )
 }

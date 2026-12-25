@@ -1386,6 +1386,17 @@ export class MockGamApi implements GamApi, DemoControls {
     }
   }
 
+  /** Bản mô phỏng không có bảng lưu trữ. */
+  async listPurgedEntries() {
+    await this.latency("q")
+    this.require("audit.read")
+    return { entries: [], nextCursor: null }
+  }
+
+  async revealPurgedPhone(): Promise<string> {
+    throw new ApiError(404, "NOT_FOUND", "Không tìm thấy booking đã xóa hẳn này ở quán.")
+  }
+
   async listAuditEntries() {
     await this.latency("q")
     this.require("audit.read")
