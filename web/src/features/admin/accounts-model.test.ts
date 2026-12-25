@@ -189,6 +189,7 @@ describe("nhóm quyền của tài khoản", () => {
       "Cấu hình vận hành",
       "Sửa VAT, tài khoản nhận tiền, bill, gọi món",
       "Huỷ bill đã thu, hoàn tiền",
+      "Mở két, chi từ két, đếm két",
       "Xem nhật ký thao tác",
       "Xem Tổng kho và số lệch",
       "Ghi phiếu kho và sửa mặt hàng",

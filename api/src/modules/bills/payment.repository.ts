@@ -30,6 +30,7 @@ import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
 import { billNeedsRecalculation, qrFor, readBillView, reissueBill } from './bill.repository.js'
+import { openCashShiftId } from './cash-drawer.repository.js'
 import { readPaymentFeatures } from './payment-features.js'
 import {
   missingQrSettings,
@@ -545,14 +546,16 @@ export async function capturePayment(
       }
     }
 
+    const cashShiftId = input.method === 'CASH' ? await openCashShiftId(connection, actor) : null
     let paymentId: number
     try {
       const [result] = await connection.execute<ResultSetHeader>(
         `INSERT INTO bill_payments
            (organization_id, venue_id, bill_id, business_date, method, status, amount_vnd,
             tendered_amount_vnd, confirmation_mode, qr_provider, qr_payload, qr_payload_sha256,
-            qr_transfer_note, receiving_account, collected_by_user_id, confirmed_by_user_id, confirmed_at, idempotency_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ${capturedNow ? 'UTC_TIMESTAMP(3)' : 'NULL'}, ?)`,
+            qr_transfer_note, receiving_account, cash_shift_id, collected_by_user_id, confirmed_by_user_id, confirmed_at,
+            idempotency_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ?, ${capturedNow ? 'UTC_TIMESTAMP(3)' : 'NULL'}, ?)`,
         [
           actor.organizationId, actor.venueId, Number(bill.id), businessDate, input.method,
           capturedNow ? 'CAPTURED' : 'PENDING', amountVnd,
@@ -562,6 +565,7 @@ export async function capturePayment(
           qrPayload === null ? null : createHash('sha256').update(qrPayload).digest('hex'),
           transferNote,
           account,
+          cashShiftId,
           actor.userId,
           capturedNow ? actor.userId : null,
           input.idempotencyKey,
@@ -772,14 +776,17 @@ export async function confirmPayment(
     const overpaidVnd = overpaidOf(amountVnd, input.receivedAmountVnd)
     const proofSkipReason = await requireTransferProof(connection, actor, [input.billId], input.proofSkipReason)
 
+    // Trả lại tiền thừa bằng tiền mặt thì trừ ở két đang mở.
+    const cashShiftId = overpaidVnd ? await openCashShiftId(connection, actor) : null
+
     try {
       await connection.execute(
         `UPDATE bill_payments
             SET status = 'CAPTURED', confirmed_by_user_id = ?, confirmed_at = UTC_TIMESTAMP(3),
-                confirmation_mode = 'MANUAL', overpaid_vnd = ?, proof_skip_reason = ?,
+                confirmation_mode = 'MANUAL', overpaid_vnd = ?, proof_skip_reason = ?, cash_shift_id = ?,
                 updated_at = UTC_TIMESTAMP(3), version = version + 1
           WHERE venue_id = ? AND id = ? AND status = 'PENDING'`,
-        [actor.userId, overpaidVnd || null, proofSkipReason, actor.venueId, input.paymentId],
+        [actor.userId, overpaidVnd || null, proofSkipReason, cashShiftId, actor.venueId, input.paymentId],
       )
     } catch (error) {
       if (isDuplicateKey(error)) {

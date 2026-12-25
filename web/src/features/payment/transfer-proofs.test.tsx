@@ -66,6 +66,11 @@ describe("Đợt 3 — chuyển khoản", () => {
     expect(pane(bill({ backupQr: qr("DU PHONG") }))).toContain("Tài khoản dự phòng")
   })
 
+  it("quán chỉ bật két: không bắt ảnh, nhưng chuyển thừa vẫn phải nhập đủ số", () => {
+    expect(transferProofIssue(EMPTY_TRANSFER_PROOF, 108_000, false)).toBeNull()
+    expect(transferProofIssue({ ...EMPTY_TRANSFER_PROOF, overpaidOpen: true }, 108_000, false)).not.toBeNull()
+  })
+
   it("chỉ có tài khoản dự phòng thì vẫn thu chuyển khoản được, vào tài khoản đó", () => {
     const only = bill({ qr: null, backupQr: qr("DU PHONG") })
     const method = renderToStaticMarkup(

@@ -2,7 +2,7 @@ import type { Permission } from "@/domain/access"
 import type { PaymentFeatures } from "@/services/payment"
 
 export interface CashierTool {
-  key: "bills"
+  key: "bills" | "drawer"
   label: string
   feature: keyof PaymentFeatures
   /** Có một trong các quyền này thì mở được. Máy chủ vẫn kiểm từng thao tác. */
@@ -15,6 +15,12 @@ export const CASHIER_TOOLS: readonly CashierTool[] = [
     label: "Bill đã thu",
     feature: "voidPaid",
     permissions: ["payment.collect", "payment.void", "report.read"],
+  },
+  {
+    key: "drawer",
+    label: "Két tiền mặt",
+    feature: "cashDrawer",
+    permissions: ["cash_drawer.manage", "report.read"],
   },
 ]
 

@@ -35,12 +35,12 @@ export const EMPTY_TRANSFER_PROOF: TransferProofState = {
 }
 
 /** Việc còn thiếu trước khi được bấm Xác nhận; `null` khi đủ. */
-export function transferProofIssue(state: TransferProofState, dueVnd: number): string | null {
+export function transferProofIssue(state: TransferProofState, dueVnd: number, photoRequired = true): string | null {
   if (state.overpaidOpen) {
     if (state.receivedVnd === null) return "Nhập số tiền thấy trên tài khoản."
     if (state.receivedVnd < dueVnd) return "Khách chuyển chưa đủ. Chờ khách trả đủ rồi mới xác nhận."
   }
-  if (state.proofCount > 0) return null
+  if (!photoRequired || state.proofCount > 0) return null
   if (state.skipReason === null) return "Lưu ảnh chuyển khoản, hoặc ghi lý do không chụp được."
   return state.skipReason.trim().length < REASON_MIN ? "Ghi rõ lý do không chụp được ảnh." : null
 }
@@ -57,11 +57,14 @@ const proofsKey = (billId: number) => ["payment-proofs", billId] as const
 export function TransferProofFields({
   billId,
   dueVnd,
+  photoRequired = true,
   state,
   onChange,
 }: {
   billId: number
   dueVnd: number
+  /** Quán chỉ bật két: vẫn khai được khách chuyển thừa, ảnh thì tuỳ. */
+  photoRequired?: boolean
   state: TransferProofState
   onChange: (next: TransferProofState) => void
 }) {
@@ -80,7 +83,7 @@ export function TransferProofFields({
     if (count !== state.proofCount) onChange({ ...state, proofCount: count })
   }, [count, state, onChange])
 
-  const issue = transferProofIssue(state, dueVnd)
+  const issue = transferProofIssue(state, dueVnd, photoRequired)
   const overpaid = evaluateCashInput(dueVnd, state.receivedVnd)
 
   return (
@@ -103,7 +106,7 @@ export function TransferProofFields({
             if (file) upload.mutate(file)
           }}
         />
-        {count === 0 ? (
+        {count === 0 && photoRequired ? (
           <button
             type="button"
             className="pay-btn pay-btn-s"

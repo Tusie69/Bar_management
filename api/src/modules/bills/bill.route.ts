@@ -26,7 +26,6 @@ import {
   idempotent,
   requireBodyIdempotencyKey,
 } from '../../middleware/idempotency.js'
-import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
 import { publishCommittedFloorChange } from '../tables/floor-change-stream.js'
 import {
   BILL_FEATURES_IN_DEVELOPMENT,
@@ -42,35 +41,10 @@ import { capturePayment, confirmPayment, getPayment, recalculateBill } from './p
 import { readPaymentFeatures } from './payment-features.js'
 import { parseProofImage } from './proof-image.js'
 import { addTransferProof, listTransferProofs, readTransferProof } from './proof.repository.js'
+import { objectBody, positiveInteger, reasonText } from './request-values.js'
 import { listSettledBills, voidPaidBill, type RefundMethod } from './void.repository.js'
 
 export const billRouter: Router = Router()
-
-function positiveInteger(value: unknown, code: string, message: string): number {
-  if (typeof value === 'number') {
-    if (!Number.isSafeInteger(value) || value <= 0) throw new AppError(400, code, message)
-    return value
-  }
-  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) throw new AppError(400, code, message)
-  const parsed = Number(value)
-  if (!Number.isSafeInteger(parsed)) throw new AppError(400, code, message)
-  return parsed
-}
-
-function objectBody(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new AppError(400, 'INVALID_BODY', 'Nội dung yêu cầu không hợp lệ.')
-  }
-  return value as Record<string, unknown>
-}
-
-/** Lý do gõ tay: 3–200 ký tự, không có số điện thoại. */
-function reasonText(value: unknown, code: string): string {
-  const reason = typeof value === 'string' ? value.trim() : ''
-  if (reason.length < 3 || reason.length > 200) throw new AppError(422, code, 'Ghi lý do từ 3 đến 200 ký tự.')
-  assertNoteHasNoPhoneNumber(reason)
-  return reason
-}
 
 const businessDatePattern = /^\d{4}-\d{2}-\d{2}$/
 
@@ -205,7 +179,7 @@ billRouter.get(
 billRouter.get(
   '/settled',
   requireAuthentication,
-  requireAnyPermission('payment.collect', 'payment.void'),
+  requireAnyPermission('payment.collect', 'payment.void', 'report.read'),
   async (request, response) => {
     const { businessDate } = request.query
     response.setHeader('Cache-Control', 'private, no-store')

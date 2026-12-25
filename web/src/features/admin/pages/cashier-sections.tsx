@@ -34,6 +34,11 @@ const FEATURES: readonly { key: keyof PaymentFeatures; label: string; hint: stri
     label: "Huỷ bill đã thu",
     hint: "Chỉ người được tích quyền huỷ. Bắt buộc lý do và cách hoàn tiền. Bill ca trước chỉ Chủ quán, Admin huỷ được.",
   },
+  {
+    key: "cashDrawer",
+    label: "Tiền đầu ca và đếm két",
+    hint: "Thu ngân nhập tiền đầu ca, ghi khoản chi từ két, đếm cuối ca. Lệch thì phải ghi lý do, không chặn đóng ca.",
+  },
 ]
 
 export function PaymentFeaturesSection({ allowed, canEdit }: { allowed: boolean; canEdit: boolean }) {

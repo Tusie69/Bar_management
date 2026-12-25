@@ -5,12 +5,13 @@
 import type { ComponentType } from "react"
 import { useNavigate, useParams } from "react-router"
 import { Button } from "@/components/ui/button"
+import { CashDrawer } from "./cash-drawer"
 import { Notice, Panel } from "./parts"
 import { SettledBills } from "./settled-bills"
 import type { CashierTool } from "./tools"
 import { useCashierTools } from "./use-cashier-tools"
 
-const COMPONENTS: Record<CashierTool["key"], ComponentType> = { bills: SettledBills }
+const COMPONENTS: Record<CashierTool["key"], ComponentType> = { bills: SettledBills, drawer: CashDrawer }
 
 export function CashierToolsPage({ basePath, backTo }: { basePath: string; backTo?: string }) {
   const navigate = useNavigate()

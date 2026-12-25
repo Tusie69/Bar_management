@@ -86,6 +86,8 @@ async function truncateFixtureTables(): Promise<void> {
   await databasePool.execute('DELETE FROM bill_line_sources')
   await databasePool.execute('DELETE FROM bill_lines')
   await databasePool.execute('DELETE FROM bills')
+  await databasePool.execute('DELETE FROM cash_drawer_expenses')
+  await databasePool.execute('DELETE FROM cash_shifts')
   await databasePool.execute('DELETE FROM venue_settings')
   await databasePool.execute('DELETE FROM preparation_ready_notifications')
   await databasePool.execute('DELETE FROM preparation_print_retry_events')

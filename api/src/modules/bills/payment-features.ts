@@ -13,6 +13,7 @@ import {
 const LABELS = {
   transferProof: 'Bắt buộc ảnh chuyển khoản',
   voidPaid: 'Huỷ bill đã thu',
+  cashDrawer: 'Tiền đầu ca và đếm két',
 } as const
 
 export type PaymentFeature = keyof typeof LABELS

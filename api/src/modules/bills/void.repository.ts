@@ -18,6 +18,7 @@ import { tableCodesSql } from '../reports/report-sql.js'
 import { socialLabelSql, socialVisitSql } from '../tables/social-table.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import type { PaymentMethod, ReceivingAccount } from './bill.model.js'
+import { openCashShiftId } from './cash-drawer.repository.js'
 import { requirePaymentFeature } from './payment-features.js'
 import { inTransaction } from './transaction.js'
 import { bumpVenue, lockBill, logPaymentAction, type LockedBillRow } from './payment.repository.js'
@@ -121,15 +122,17 @@ export async function voidLockedBill(
   const tableLabel = (places[0]?.label ?? '—').slice(0, 200)
   const amountVnd = Number(payment.amount_vnd)
 
+  const cashShiftId = input.refundMethod === 'CASH' ? await openCashShiftId(connection, actor) : null
+
   await connection.execute(
     `INSERT INTO bill_voids
        (organization_id, venue_id, bill_id, payment_id, visit_id, table_label, paid_at, paid_by_user_id, business_date,
-        refund_method, refund_amount_vnd, reason, voided_by_user_id)
-     SELECT organization_id, venue_id, id, ?, visit_id, ?, paid_at, paid_by_user_id, ?, ?, ?, ?, ?
+        refund_method, refund_amount_vnd, reason, voided_by_user_id, cash_shift_id)
+     SELECT organization_id, venue_id, id, ?, visit_id, ?, paid_at, paid_by_user_id, ?, ?, ?, ?, ?, ?
        FROM bills WHERE venue_id = ? AND id = ?`,
     [
       payment.id, tableLabel, currentDate, input.refundMethod, amountVnd, input.reason, actor.userId,
-      actor.venueId, billId,
+      cashShiftId, actor.venueId, billId,
     ],
   )
   await connection.execute(

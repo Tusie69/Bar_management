@@ -3,7 +3,13 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import type { Permission } from "@/domain/access"
-import { PAYMENT_FEATURES_OFF, type SettledBills as SettledBillsData } from "@/services/payment"
+import {
+  PAYMENT_FEATURES_OFF,
+  type CashDrawer as CashDrawerData,
+  type CashShift,
+  type SettledBills as SettledBillsData,
+} from "@/services/payment"
+import { CashDrawer, drawerLines } from "./cash-drawer"
 import { SettledBills } from "./settled-bills"
 import { availableTools } from "./tools"
 
@@ -25,6 +31,9 @@ describe("Sổ thu ngân", () => {
     const features = { ...PAYMENT_FEATURES_OFF, voidPaid: true }
     expect(availableTools(features, can("payment.collect")).map((tool) => tool.key)).toEqual(["bills"])
     expect(availableTools(features, can("order.read"))).toEqual([])
+    const drawer = { ...PAYMENT_FEATURES_OFF, cashDrawer: true }
+    expect(availableTools(drawer, can("payment.collect"))).toEqual([])
+    expect(availableTools(drawer, can("cash_drawer.manage")).map((tool) => tool.key)).toEqual(["drawer"])
   })
 })
 
@@ -81,5 +90,75 @@ describe("bill đã thu", () => {
   it("không huỷ được thì không có nút; bill ca trước nói rõ ai huỷ được", () => {
     expect(html({ canVoid: false })).not.toContain(">Huỷ bill<")
     expect(html({ canVoid: false, businessDate: "2026-12-25" })).toContain("chỉ Chủ quán hoặc Admin")
+  })
+})
+
+describe("két tiền mặt", () => {
+  const shift: CashShift = {
+    id: 3,
+    businessDate: "2026-12-26",
+    status: "OPEN",
+    openingVnd: 1_000_000,
+    openedBy: "Hà",
+    openedAt: "2026-12-26T12:00:00.000Z",
+    cashInVnd: 500_000,
+    cashInForEarlierVnd: 200_000,
+    refundVnd: 100_000,
+    overpaidReturnedVnd: 40_000,
+    expenseVnd: 60_000,
+    expectedVnd: 1_300_000,
+    countedVnd: null,
+    differenceVnd: null,
+    differenceReason: null,
+    countedBy: null,
+    countedByUserId: null,
+    countedAt: null,
+    receivedBy: null,
+    receivedAt: null,
+    expenses: [],
+  }
+  const drawer = (patch: Partial<CashDrawerData>) =>
+    render(CashDrawer, [
+      [
+        ["cash-drawer"],
+        {
+          businessDate: "2026-12-26",
+          current: null,
+          awaitingReceipt: [],
+          lastCountedVnd: null,
+          outsideDrawer: { count: 0, amountVnd: 0 },
+          categories: [{ code: "ICE_WATER", label: "Đá, nước" }],
+          ...patch,
+        } satisfies CashDrawerData,
+      ],
+    ])
+
+  it("các dòng cộng lại đúng bằng tiền phải có, tiền ca trước tách riêng", () => {
+    const lines = drawerLines(shift)
+    const total = lines.pop()!
+    expect(lines.reduce((sum, line) => sum + line.amountVnd, 0)).toBe(total.amountVnd)
+    expect(lines.find((line) => line.label.includes("ca trước"))?.amountVnd).toBe(200_000)
+  })
+
+  it("tiền thu lúc chưa mở két thì báo rõ", () => {
+    expect(drawer({ outsideDrawer: { count: 2, amountVnd: 220_000 } })).toContain("2 khoản tiền mặt (220.000đ)")
+    expect(drawer({ current: shift })).not.toContain("chưa mở két")
+  })
+
+  it("két đã đếm hiện số lệch, lý do và chờ người nhận", () => {
+    const html = drawer({
+      awaitingReceipt: [
+        {
+          ...shift,
+          status: "COUNTED",
+          countedVnd: 1_280_000,
+          differenceVnd: -20_000,
+          differenceReason: "Thối nhầm",
+          countedBy: "Hà",
+          countedAt: "2026-12-26T20:00:00.000Z",
+        },
+      ],
+    })
+    for (const text of ["Chờ nhận bàn giao", "Thiếu", "20.000đ", "Lý do lệch: Thối nhầm"]) expect(html).toContain(text)
   })
 })

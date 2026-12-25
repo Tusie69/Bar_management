@@ -21,10 +21,10 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useBusinessDate } from "@/hooks/use-data"
-import { addDays, fmtBusinessDate } from "@/lib/time"
+import { addDays, fmtBusinessDate, fmtTime } from "@/lib/time"
 import { api } from "@/services"
 import type { ReconciliationView } from "@/services/contracts"
-import { METHOD_TEXT, REFUND_TEXT, type RefundMethod } from "@/services/payment/cashier-http"
+import { METHOD_TEXT, REFUND_TEXT, type CashShift, type RefundMethod } from "@/services/payment/cashier-http"
 import type { PaymentMethod } from "@/services/payment/bills-http-client"
 import { Kpi, ReportProblem } from "./reports-page"
 import {
@@ -140,6 +140,57 @@ function VoidsSection({ data, voids }: { data: ReconciliationView; voids: NonNul
           "đã thu" {money(Math.abs(voids.cashEffectVnd))}.
         </p>
       ) : null}
+    </section>
+  )
+}
+
+/** Đợt 3 — két của ca này: phải có bao nhiêu, đếm được bao nhiêu, vì sao lệch. */
+function CashShiftsSection({ shifts }: { shifts: CashShift[] }) {
+  return (
+    <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-drawer">
+      <h3 id="adm-recon-drawer" className="adm-h3">
+        Két tiền mặt
+      </h3>
+      <div className="min-w-0 overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Mở két</TableHead>
+              <TableHead className="text-right">Đầu ca</TableHead>
+              <TableHead className="text-right">Chi từ két</TableHead>
+              <TableHead className="text-right">Phải có</TableHead>
+              <TableHead className="text-right">Đếm được</TableHead>
+              <TableHead className="text-right">Lệch</TableHead>
+              <TableHead>Bàn giao</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shifts.map((shift) => (
+              <TableRow key={shift.id}>
+                <TableCell>{`${fmtTime(new Date(shift.openedAt))} · ${shift.openedBy}`}</TableCell>
+                <TableCell className="text-right tabular-nums">{money(shift.openingVnd)}</TableCell>
+                <TableCell className="text-right tabular-nums">{money(shift.expenseVnd)}</TableCell>
+                <TableCell className="text-right tabular-nums">{money(shift.expectedVnd)}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {shift.countedVnd === null ? "Chưa đếm" : money(shift.countedVnd)}
+                </TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">
+                  {shift.differenceVnd === null ? "—" : signedMoney(shift.differenceVnd)}
+                </TableCell>
+                <TableCell className="whitespace-normal">
+                  {[
+                    shift.countedBy ? `${shift.countedBy} đếm` : null,
+                    shift.receivedBy ? `${shift.receivedBy} nhận` : shift.countedBy ? "chưa ai nhận" : null,
+                    shift.differenceReason,
+                  ]
+                    .filter(Boolean)
+                    .join(". ") || "Két đang mở"}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
     </section>
   )
 }
@@ -403,6 +454,8 @@ function ReconciliationBody({
       </section>
 
       {data.voids && data.voids.items.length > 0 ? <VoidsSection data={data} voids={data.voids} /> : null}
+
+      {data.cashShifts && data.cashShifts.length > 0 ? <CashShiftsSection shifts={data.cashShifts} /> : null}
 
       {data.unbilledVisits.length > 0 ? (
         <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-unbilled">

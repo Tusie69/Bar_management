@@ -20,6 +20,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { listCashShifts, type CashShiftView } from '../bills/cash-drawer.repository.js'
 import { buildBillTotals } from '../bills/bill-total.js'
 import { tableCodesSql } from './report-sql.js'
 import { socialLabelSql } from '../tables/social-table.js'
@@ -430,6 +431,8 @@ export interface DailyReconciliation {
   /** Tiền thu trong giờ của ca này nhưng thuộc doanh thu ca trước. */
   collectedForEarlierShifts: ReconciliationCrossShift
   voids: ReconciliationVoids
+  /** Các lần mở két của ca này; rỗng khi quán không dùng két. */
+  cashShifts: CashShiftView[]
 }
 
 export interface ReconciliationVoids {
@@ -701,6 +704,7 @@ async function readReconciliation(
   )
 
   const voids = await readVoids(connection, scope)
+  const cashShifts = await listCashShifts(actor, businessDate, connection)
 
   const billState = (status: string) => billStates.find((row) => row.status === status)
   const paymentState = (status: string) => paymentStates.find((row) => row.status === status)
@@ -818,6 +822,7 @@ async function readReconciliation(
     lateCaptured: crossShift(lateRows[0], 'late'),
     collectedForEarlierShifts: crossShift(forEarlierRows[0], 'forEarlier'),
     voids,
+    cashShifts,
   }
 }
 

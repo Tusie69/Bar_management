@@ -411,8 +411,8 @@ export function QrActionPane({
   const [proof, setProof] = useState<TransferProofState>(EMPTY_TRANSFER_PROOF)
   const shownQr = account === "BACKUP" ? bill.backupQr : bill.qr
   // Quán không dùng ảnh và không quản lý két thì hộp xác nhận giữ nguyên như trước.
-  const withProof = features.transferProof && bill.billId !== undefined
-  const transferIssue = withProof ? transferProofIssue(proof, bill.dueVnd) : null
+  const withProof = (features.transferProof || features.cashDrawer) && bill.billId !== undefined
+  const transferIssue = withProof ? transferProofIssue(proof, bill.dueVnd, features.transferProof) : null
 
   // Nội dung chuyển khoản do MÁY CHỦ đặt và nằm sẵn trong mã QR. Dựng lại một
   // chuỗi ở trình duyệt là cách để hai chỗ lệch nhau, và lúc đó tiền về với
@@ -662,7 +662,13 @@ export function QrActionPane({
               <span>{`Tôi đã thấy ${formatVnd(bill.dueVnd)} về tài khoản quán, đúng nội dung "${qrRef}".`}</span>
             </label>
             {withProof ? (
-              <TransferProofFields billId={bill.billId!} dueVnd={bill.dueVnd} state={proof} onChange={setProof} />
+              <TransferProofFields
+                billId={bill.billId!}
+                dueVnd={bill.dueVnd}
+                photoRequired={features.transferProof}
+                state={proof}
+                onChange={setProof}
+              />
             ) : (
               <p className="pay-hint">
                 <Camera className="pay-i sm" aria-hidden />
