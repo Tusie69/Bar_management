@@ -2,6 +2,8 @@
 
 Ngày 26/12/2026. Đây là bản để chọn, chưa có dòng code nào cho các đề xuất.
 
+> Cập nhật 26/12/2026: phần trừ kho theo món đã bán đã làm xong, đang chờ công thức thật của quán.
+
 **Kết luận:** kho hiện tại đã đủ nhập, ghi hao, xuất khác, đếm và cảnh báo sắp hết. Phần thiếu lớn nhất là **trừ kho theo món đã bán**. Chưa có phần này thì app không biết một chai mất là do bán hay do thất thoát.
 
 ## Bảng so sánh

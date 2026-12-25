@@ -5,7 +5,7 @@
  * của từng quán nằm ở `inventory-detail.tsx`.
  */
 import { RotateCcw, Search, TriangleAlert } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -18,6 +18,7 @@ import {
   type CombinedInventory,
   type CombinedInventoryRow,
 } from "@/features/inventory/inventory-data"
+import { RecipePanel } from "@/features/inventory/recipe-panel"
 import { VatPanel } from "@/features/inventory/vat-panel"
 import { httpClient } from "@/services"
 import { useSession } from "@/state/session"
@@ -32,7 +33,14 @@ import {
   type StockFilter,
 } from "./inventory-model"
 import { useVenueContext } from "./inventory-queries"
-import { readVenueVat, saveVenueVat } from "./inventory-venue-api"
+import {
+  readVenueRecipes,
+  readVenueVat,
+  saveVenueRecipes,
+  saveVenueVat,
+  setVenueDeduction,
+  type VenueContext,
+} from "./inventory-venue-api"
 import { Kpi, ReportProblem } from "./reports-page"
 
 const NO_FILTER: StockFilter = { search: "", category: "", only: "ALL" }
@@ -45,8 +53,14 @@ const FOCUS_OPTIONS: readonly { value: StockFilter["only"]; label: string }[] = 
 const AMBER = "border-transparent bg-[var(--adm-tint-amber)] text-[var(--admin-state-soon-ink)]"
 const RED = "border-transparent bg-[var(--adm-tint-red)] text-[var(--admin-state-late-ink)]"
 
+const VIEWS = [
+  ["STOCK", "Tồn kho"],
+  ["RECIPES", "Công thức món"],
+  ["VAT", "Mức VAT"],
+] as const
+
 export default function InventoryPage() {
-  const [view, setView] = useState<"STOCK" | "VAT">("STOCK")
+  const [view, setView] = useState<(typeof VIEWS)[number][0]>("STOCK")
   if (!httpClient) {
     return (
       <section className="adm-card grid max-w-2xl gap-1.5 p-5">
@@ -58,37 +72,68 @@ export default function InventoryPage() {
   return (
     <div className="grid min-w-0 gap-4">
       <div role="group" aria-label="Xem" className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant={view === "STOCK" ? "default" : "outline"}
-          aria-pressed={view === "STOCK"}
-          onClick={() => setView("STOCK")}
-        >
-          Tồn kho
-        </Button>
-        <Button
-          type="button"
-          variant={view === "VAT" ? "default" : "outline"}
-          aria-pressed={view === "VAT"}
-          onClick={() => setView("VAT")}
-        >
-          Mức VAT
-        </Button>
+        {VIEWS.map(([value, label]) => (
+          <Button
+            key={value}
+            type="button"
+            variant={view === value ? "default" : "outline"}
+            aria-pressed={view === value}
+            onClick={() => setView(value)}
+          >
+            {label}
+          </Button>
+        ))}
       </div>
-      {view === "STOCK" ? <StockOverview /> : <VenueVat />}
+      {view === "STOCK" ? <StockOverview /> : null}
+      {view === "RECIPES" ? (
+        <VenueSection key="RECIPES" label="Công thức món">
+          {(context, venueId) => (
+            <RecipePanel
+              key={venueId}
+              source={{
+                venueId,
+                read: () => readVenueRecipes(context, venueId),
+                save: (entries) => saveVenueRecipes(context, venueId, entries),
+                setDeduction: (input) => setVenueDeduction(context, venueId, input),
+              }}
+            />
+          )}
+        </VenueSection>
+      ) : null}
+      {view === "VAT" ? (
+        <VenueSection key="VAT" label="Mức VAT">
+          {(context, venueId) => (
+            <VatPanel
+              // Đổi quán thì bỏ hết dòng đang chọn và số đang gõ.
+              key={venueId}
+              source={{
+                venueId,
+                read: () => readVenueVat(context, venueId),
+                save: (entries) => saveVenueVat(context, venueId, entries),
+              }}
+            />
+          )}
+        </VenueSection>
+      ) : null}
     </div>
   )
 }
 
 /** Mỗi quán khai riêng, nên phải chọn quán trước; ghi luôn đi vào đúng quán đang chọn. */
-function VenueVat() {
+function VenueSection({
+  label,
+  children,
+}: {
+  label: string
+  children: (context: VenueContext, venueId: number) => ReactNode
+}) {
   const context = useVenueContext()
   const [chosen, setChosen] = useState<number | null>(null)
   if (!context) return null
   const venueIds = context.hub?.venueIds ?? [context.current.venueId]
   const venueId = chosen ?? context.current.venueId
   return (
-    <section className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-label={`Mức VAT tại ${venueNameOf(venueId)}`}>
+    <section className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-label={`${label} tại ${venueNameOf(venueId)}`}>
       {venueIds.length > 1 ? (
         <div role="group" aria-label="Quán" className="flex flex-wrap gap-2">
           {venueIds.map((id) => (
@@ -104,15 +149,7 @@ function VenueVat() {
           ))}
         </div>
       ) : null}
-      <VatPanel
-        // Đổi quán thì bỏ hết dòng đang chọn và số đang gõ.
-        key={venueId}
-        source={{
-          venueId,
-          read: () => readVenueVat(context, venueId),
-          save: (entries) => saveVenueVat(context, venueId, entries),
-        }}
-      />
+      {children(context, venueId)}
     </section>
   )
 }
@@ -188,7 +225,15 @@ function InventoryBody({ data }: { data: CombinedInventory }) {
       </dl>
       {data.salesDeducted ? null : (
         <p className="adm-body rounded-xl bg-[var(--adm-tint-blue)] p-3">
-          <strong>Chưa trừ hàng đã bán.</strong> Số tồn dưới đây vì vậy có thể cao hơn thực tế.
+          <strong>
+            Chưa trừ đủ hàng đã bán ở{" "}
+            {data.venues
+              .filter((venue) => !venue.salesDeducted)
+              .map((venue) => venue.venueName)
+              .join(", ")}
+            .
+          </strong>{" "}
+          Số tồn ở đó có thể cao hơn thực tế. Xem thẻ Công thức món.
         </p>
       )}
       <CatalogIssues data={data} />

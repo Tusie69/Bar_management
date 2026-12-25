@@ -9,6 +9,7 @@
  * đọc hay ghi, và mỗi lần ghi đều hỏi lại thay vì nhớ mã cũ.
  */
 import type { StockHistory, StockItemDetail } from "@/features/inventory/inventory-data"
+import type { RecipeCatalog, RecipeEntry } from "@/features/inventory/recipe-model"
 import type { VatCatalog, VatEntry } from "@/features/inventory/vat-model"
 import type { AuthSession } from "@/services/http/auth-api"
 
@@ -111,4 +112,29 @@ export async function readVenueVat(
 export async function saveVenueVat(context: VenueContext, venueId: number, entries: VatEntry[]): Promise<void> {
   const { client } = await openVenue(context, venueId)
   await client.request("PUT", "/inventory/vat", { entries })
+}
+
+export async function readVenueRecipes(
+  context: VenueContext,
+  venueId: number,
+): Promise<{ catalog: RecipeCatalog; canEdit: boolean }> {
+  const { client, permissions } = await openVenue(context, venueId)
+  return {
+    catalog: await client.request<RecipeCatalog>("GET", "/inventory/recipes"),
+    canEdit: permissions.includes("stock.recipe.manage"),
+  }
+}
+
+export async function saveVenueRecipes(context: VenueContext, venueId: number, entries: RecipeEntry[]): Promise<void> {
+  const { client } = await openVenue(context, venueId)
+  await client.request("PUT", "/inventory/recipes", { entries })
+}
+
+export async function setVenueDeduction(
+  context: VenueContext,
+  venueId: number,
+  input: { enabled: boolean; version: number },
+): Promise<void> {
+  const { client } = await openVenue(context, venueId)
+  await client.request("PUT", "/inventory/sales-deduction", input)
 }

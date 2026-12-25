@@ -17,19 +17,13 @@ import { getBusinessDate } from '../bookings/business-date.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import type { VenueInventory } from './combined-inventory.js'
 import type { BaseUnit, CountInput, DocumentInput, DocumentKind, StockItemInput, StockItemUpdate } from './inventory.model.js'
+import { itemUsage, needsReview, readVenueSales, salesCheck, type ItemUsage, type SalesCheck, type VenueSales } from './sales-usage.js'
 import {
   countDue, latestUnitPriceVnd, milliFromUnits, stockLedger, stockLevel, unitsFromMilli, type CountCycle,
 } from './stock-balance.js'
 
 type Scope = Pick<AuthenticatedActor, 'organizationId' | 'venueId'>
 type Executor = Pick<PoolConnection, 'execute'>
-
-/**
- * Đợt 1 chưa trừ hàng đã bán, nên đếm được ít hơn sổ là chuyện bình thường (đã bán) và không được gọi là mất. Đếm được NHIỀU
- * hơn sổ thì luôn cần xem: thiếu phiếu nhập hoặc lần đếm trước sai.
- */
-export const SALES_DEDUCTED = false
-const needsReview = (varianceMilli: number) => varianceMilli > 0 || (SALES_DEDUCTED && varianceMilli < 0)
 
 interface ItemRow extends RowDataPacket {
   id: number | string; code: string; name: string; category: string; base_unit: BaseUnit; unit_name: string
@@ -83,22 +77,36 @@ function groupByItem<T extends { item_id: string }>(rows: readonly T[]): Map<num
   return groups
 }
 
-function itemView(row: ItemRow, counts: CountRow[], movements: MovementRow[], today: string, showVariance: boolean) {
+function itemView(
+  row: ItemRow, counts: CountRow[], movements: MovementRow[], sales: VenueSales, today: string, showVariance: boolean,
+) {
   const content = Number(row.unit_content)
   const min = row.min_quantity_milli === null ? null : Number(row.min_quantity_milli)
   const ledger = stockLedger(
     counts.map((count) => ({ lineId: Number(count.line_id), at: ms(count.counted_at), milli: Number(count.quantity_milli) })),
-    movements.map((movement) => ({ at: ms(movement.effective_at), milli: signed(movement) })),
+    [
+      ...movements.map((movement) => ({ at: ms(movement.effective_at), milli: signed(movement) })),
+      ...itemUsage(sales, Number(row.id)).map(({ at, milli }) => ({ at, milli: -milli })),
+    ],
   )
+  // Lần đếm đầu không có khoảng nào trước nó nên cũng không có số lệch để xét.
+  const checks = new Map(counts.map((count, index) => {
+    const previous = counts[index - 1]
+    return [Number(count.line_id), previous ? salesCheck(sales, ms(previous.counted_at), ms(count.counted_at)) : null]
+  }))
   const variances = new Map(ledger.counts.map((line) => [line.lineId, line]))
   const open = counts.filter((count) => {
     const variance = variances.get(Number(count.line_id))?.varianceMilli ?? null
-    return variance !== null && needsReview(variance)
+    const check = checks.get(Number(count.line_id))?.check ?? 'OFF'
+    return variance !== null && needsReview(variance, check, content, Boolean(row.counts_tenths))
       && (count.reviewed_at === null || Number(count.reviewed_variance_milli) !== variance)
   })
   const last = counts.at(-1)
+  const current: { check: SalesCheck; missing: string[] } = last
+    ? salesCheck(sales, ms(last.counted_at), Number.POSITIVE_INFINITY)
+    : { check: 'OFF', missing: [] }
   return {
-    variances, open: new Set(open.map((count) => Number(count.line_id))),
+    variances, checks, currentCheck: current.check, open: new Set(open.map((count) => Number(count.line_id))),
     view: {
       id: Number(row.id), code: row.code, name: row.name, category: row.category, baseUnit: row.base_unit,
       unitName: row.unit_name, unitContent: content, countsTenths: Boolean(row.counts_tenths), countCycle: row.count_cycle,
@@ -116,6 +124,9 @@ function itemView(row: ItemRow, counts: CountRow[], movements: MovementRow[], to
       ...(showVariance ? {
         estimate: ledger.estimateMilli === null ? null : unitsFromMilli(ledger.estimateMilli, content),
         openVariances: open.length,
+        /** Số đáng lẽ còn đã trừ đủ hàng bán từ lần đếm gần nhất chưa. */
+        salesCheck: current.check,
+        missingRecipes: current.missing,
       } : {}),
     },
   }
@@ -138,8 +149,8 @@ async function today(scope: Scope): Promise<string> {
 }
 
 export async function listStockItems(actor: AuthenticatedActor, showVariance: boolean) {
-  const [rows, ledger, date, [tickets]] = await Promise.all([
-    readItemRows(actor, databasePool), readLedger(actor, databasePool), today(actor),
+  const [rows, ledger, sales, date, [tickets]] = await Promise.all([
+    readItemRows(actor, databasePool), readLedger(actor, databasePool), readVenueSales(actor, databasePool), today(actor),
     databasePool.execute<(RowDataPacket & { total: string })[]>(
       `SELECT COUNT(*) AS total FROM preparation_tickets
         WHERE organization_id = ? AND venue_id = ? AND status IN ('SUBMITTED','ACCEPTED','PREPARING')
@@ -147,21 +158,46 @@ export async function listStockItems(actor: AuthenticatedActor, showVariance: bo
   ])
   const counts = groupByItem(ledger.counts)
   const movements = groupByItem(ledger.movements)
+  const views = rows.map((row) => itemView(
+    row, counts.get(Number(row.id)) ?? [], movements.get(Number(row.id)) ?? [], sales, date, showVariance))
   return {
     businessDate: date,
-    salesDeducted: SALES_DEDUCTED,
+    /** Chỉ `true` khi mọi hàng đã đếm đều trừ đủ. Còn thiếu một công thức thì vẫn phải báo là tồn có thể cao hơn thật. */
+    salesDeducted: sales.from !== null
+      && views.every(({ view, currentCheck }) => !view.isActive || view.lastCount === null || currentCheck === 'FULL'),
     /** Bar/Bếp còn phiếu chưa xong: đếm lúc này dễ lệch. Chỉ cảnh báo. */
     unfinishedTickets: Number(tickets[0]?.total ?? 0),
-    items: rows.map((row) => itemView(
-      row, counts.get(Number(row.id)) ?? [], movements.get(Number(row.id)) ?? [], date, showVariance).view),
+    items: views.map(({ view }) => view),
   }
+}
+
+/** Hàng đã dùng cho món bán, gộp theo từng khoảng giữa hai lần đếm của chính mặt hàng này. */
+function salesEntries(usage: readonly ItemUsage[], counts: readonly CountRow[]) {
+  const marks = counts.map((count) => ms(count.counted_at))
+  type Group = { at: number; milli: number; dishes: Map<string, { name: string; made: number; milli: number }> }
+  const groups = new Map<number, Group>()
+  for (const { at, milli, dish, made } of usage) {
+    const index = marks.findIndex((mark) => at <= mark)
+    const group: Group = groups.get(index) ?? { at, milli: 0, dishes: new Map() }
+    group.at = index === -1 ? Math.max(group.at, at) : marks[index]!
+    group.milli += milli
+    const line = group.dishes.get(dish) ?? { name: dish, made: 0, milli: 0 }
+    line.made += made
+    line.milli += milli
+    group.dishes.set(dish, line)
+    groups.set(index, group)
+  }
+  return [...groups.values()].map((group) => ({
+    ...group, dishes: [...group.dishes.values()].sort((a, b) => b.milli - a.milli),
+  }))
 }
 
 export async function getStockItem(actor: AuthenticatedActor, itemId: number, showVariance: boolean) {
   const row = (await readItemRows(actor, databasePool, itemId))[0]
   if (!row) throw new AppError(404, 'STOCK_ITEM_NOT_FOUND', 'Không tìm thấy mặt hàng này trong kho của quán.')
-  const ledger = await readLedger(actor, databasePool, itemId)
-  const { view, variances, open } = itemView(row, ledger.counts, ledger.movements, await today(actor), showVariance)
+  const [ledger, sales] = await Promise.all([readLedger(actor, databasePool, itemId), readVenueSales(actor, databasePool)])
+  const { view, variances, checks, currentCheck, open } =
+    itemView(row, ledger.counts, ledger.movements, sales, await today(actor), showVariance)
   const units = (milli: number) => unitsFromMilli(milli, view.unitContent)
   const entries = [
     ...ledger.movements.map((movement) => ({
@@ -179,13 +215,19 @@ export async function getStockItem(actor: AuthenticatedActor, itemId: number, sh
         ...(showVariance ? {
           expected: value(line?.expectedMilli), variance: value(line?.varianceMilli), needsReview: open.has(lineId),
           reviewedAt: count.reviewed_at === null ? null : iso(count.reviewed_at), reviewNote: count.review_note,
+          salesCheck: checks.get(lineId)?.check ?? null, missingRecipes: checks.get(lineId)?.missing ?? [],
         } : {}),
       }
     }),
+    // Thủ kho không nhận dòng này: từ số đã bán suy ra được số đáng lẽ còn.
+    ...(showVariance ? salesEntries(itemUsage(sales, itemId), ledger.counts).map((entry) => ({
+      type: 'SALES' as const, at: new Date(entry.at).toISOString(), quantity: units(-entry.milli),
+      dishes: entry.dishes.map((dish) => ({ name: dish.name, made: dish.made, quantity: units(dish.milli) })),
+    })) : []),
   ]
   // Cùng thời điểm thì lần đếm đứng trên phiếu đã nằm trong nó (danh sách mới nhất trước).
   entries.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || Number(b.type === 'COUNT') - Number(a.type === 'COUNT'))
-  return { salesDeducted: SALES_DEDUCTED, item: view, entries: entries.slice(0, 200) }
+  return { salesDeducted: currentCheck === 'FULL', item: view, entries: entries.slice(0, 200) }
 }
 
 // ------------------------------------------------------------------ ghi --------------------------------------------------
@@ -274,10 +316,11 @@ export const updateStockItem = (actor: AuthenticatedActor, itemId: number, input
     if (before.base_unit !== input.baseUnit || Number(before.unit_content) !== input.unitContent) {
       const [used] = await active.execute<RowDataPacket[]>(
         `(SELECT 1 FROM stock_document_lines WHERE venue_id = ? AND item_id = ? LIMIT 1)
-         UNION ALL (SELECT 1 FROM stock_count_lines WHERE venue_id = ? AND item_id = ? LIMIT 1)`,
-        [actor.venueId, itemId, actor.venueId, itemId])
+         UNION ALL (SELECT 1 FROM stock_count_lines WHERE venue_id = ? AND item_id = ? LIMIT 1)
+         UNION ALL (SELECT 1 FROM stock_recipe_lines WHERE venue_id = ? AND item_id = ? LIMIT 1)`,
+        [actor.venueId, itemId, actor.venueId, itemId, actor.venueId, itemId])
       if (used.length) {
-        throw new AppError(409, 'STOCK_UNIT_IN_USE', 'Mặt hàng đã có phiếu hoặc lần đếm nên không đổi được dung tích. Hãy ẩn nó và thêm mặt hàng mới.')
+        throw new AppError(409, 'STOCK_UNIT_IN_USE', 'Mặt hàng đã có phiếu, lần đếm hoặc công thức nên không đổi được dung tích. Hãy ẩn nó và thêm mặt hàng mới.')
       }
     }
     try {
@@ -437,7 +480,8 @@ export const reviewStockVariance = (
   const itemId = Number(rows[0].item_id)
   const item = (await readItemRows(actor, active, itemId))[0]!
   const ledger = await readLedger(actor, active, itemId)
-  const variance = itemView(item, ledger.counts, ledger.movements, await today(actor), true).variances.get(lineId)?.varianceMilli ?? null
+  const sales = await readVenueSales(actor, active)
+  const variance = itemView(item, ledger.counts, ledger.movements, sales, await today(actor), true).variances.get(lineId)?.varianceMilli ?? null
   if (variance === null) throw new AppError(409, 'STOCK_VARIANCE_UNKNOWN', 'Lần đếm đầu kỳ chưa có số lệch để xem.')
   // Số vừa đổi vì có phiếu bổ sung: người duyệt phải nhìn thấy số mới trước.
   if (unitsFromMilli(variance, Number(item.unit_content)) !== input.varianceSeen) throw stale()
@@ -517,9 +561,9 @@ export async function listStockHistory(actor: AuthenticatedActor) {
 export async function readVenueInventory(actor: AuthenticatedActor): Promise<VenueInventory> {
   const [venues] = await databasePool.execute<(RowDataPacket & { name: string })[]>(
     'SELECT name FROM venues WHERE organization_id = ? AND id = ?', [actor.organizationId, actor.venueId])
-  const { items } = await listStockItems(actor, true)
+  const { items, salesDeducted } = await listStockItems(actor, true)
   return {
-    venueId: actor.venueId, venueName: venues[0]?.name ?? '',
+    venueId: actor.venueId, venueName: venues[0]?.name ?? '', salesDeducted,
     items: items.filter((item) => item.isActive)
       .map((item) => ({ ...item, estimate: item.estimate ?? null, openVariances: item.openVariances ?? 0 })),
   }

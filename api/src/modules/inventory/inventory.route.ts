@@ -2,7 +2,7 @@
 import { Router, type Request, type RequestHandler } from 'express'
 
 import { adminScopes, isAdminHub, venueToken } from '../../auth/admin-hub.js'
-import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
+import { requireAuthentication, requireAnyPermission, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { hasPermission, inspectSession } from '../../auth/auth.service.js'
 import { requireAuthenticatedActor, type AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { readSessionCookie } from '../../auth/session-security.js'
@@ -14,14 +14,16 @@ import {
 } from './inventory.model.js'
 import {
   createStockDocument, createStockItem, getStockItem, listStockHistory, listStockItems, readVenueInventory, reviewStockVariance,
-  SALES_DEDUCTED, submitStockCount, updateStockItem, vatDenied, voidStockEntry,
+  submitStockCount, updateStockItem, vatDenied, voidStockEntry,
 } from './inventory.repository.js'
+import { parseRecipeEntries, parseSalesDeduction, readRecipeCatalog, saveRecipes, setSalesDeduction } from './recipe.repository.js'
 import { parseVatEntries, readVatCatalog, saveVatEntries } from './vat.repository.js'
 
 export const inventoryRouter: Router = Router()
 
 const VARIANCE = 'stock.variance.read'
 const VAT = 'stock.vat.manage'
+const RECIPE = 'stock.recipe.manage'
 const read: RequestHandler[] = [requireAuthentication, requirePermission('stock.read')]
 const write = (...permissions: string[]): RequestHandler[] =>
   [requireAuthentication, requireCsrfProtection, ...permissions.map(requirePermission)]
@@ -72,6 +74,23 @@ inventoryRouter.put('/vat', ...write(VAT), async (request, response) => {
   response.json(await readVatCatalog(actor))
 })
 
+// Công thức pha chế không phải thứ mọi người xem kho đều cần thấy.
+inventoryRouter.get('/recipes', ...read, requireAnyPermission(RECIPE, VARIANCE), async (request, response) => {
+  response.json(await readRecipeCatalog(requireAuthenticatedActor(request), await seesVariance(request)))
+})
+
+inventoryRouter.put('/recipes', ...write(RECIPE), async (request, response) => {
+  const actor = requireAuthenticatedActor(request)
+  await saveRecipes(actor, parseRecipeEntries(request.body))
+  response.json(await readRecipeCatalog(actor, await seesVariance(request)))
+})
+
+inventoryRouter.put('/sales-deduction', ...write(RECIPE), async (request, response) => {
+  const actor = requireAuthenticatedActor(request)
+  await setSalesDeduction(actor, parseSalesDeduction(request.body))
+  response.json(await readRecipeCatalog(actor, await seesVariance(request)))
+})
+
 inventoryRouter.get('/history', ...read, async (request, response) => {
   response.json(await listStockHistory(requireAuthenticatedActor(request)))
 })
@@ -120,5 +139,5 @@ async function visibleActors(request: Request, actor: AuthenticatedActor): Promi
 
 inventoryRouter.get('/overview', ...read, requirePermission(VARIANCE), async (request, response) => {
   const actors = await visibleActors(request, requireAuthenticatedActor(request))
-  response.json({ salesDeducted: SALES_DEDUCTED, ...combineInventories(await Promise.all(actors.map(readVenueInventory))) })
+  response.json(combineInventories(await Promise.all(actors.map(readVenueInventory))))
 })

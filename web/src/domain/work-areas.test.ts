@@ -84,6 +84,7 @@ describe("tích quyền làm thay", () => {
       "audit.read",
       "accounting.read",
       "stock.vat.manage",
+      "stock.recipe.manage",
     ])
       expect(codes.has(code), code).toBe(false)
   })

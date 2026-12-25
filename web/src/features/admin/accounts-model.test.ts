@@ -194,6 +194,7 @@ describe("nhóm quyền của tài khoản", () => {
       "Xem kho và mức VAT",
       "Ghi phiếu kho và sửa mặt hàng",
       "Khai VAT hàng và món",
+      "Khai công thức món, trừ hàng đã bán",
       "Xem khu Kế toán",
     ])
   })

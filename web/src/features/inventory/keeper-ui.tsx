@@ -174,10 +174,12 @@ export function TextField({
 }
 
 export function SearchBox({
+  label = "Tìm mặt hàng",
   value,
   onChange,
   autoFocus,
 }: {
+  label?: string
   value: string
   onChange: (value: string) => void
   autoFocus?: boolean
@@ -191,8 +193,8 @@ export function SearchBox({
       <Input
         type="search"
         className="h-11 pl-9"
-        aria-label="Tìm mặt hàng"
-        placeholder="Tìm mặt hàng"
+        aria-label={label}
+        placeholder={label}
         autoComplete="off"
         autoFocus={autoFocus}
         value={value}

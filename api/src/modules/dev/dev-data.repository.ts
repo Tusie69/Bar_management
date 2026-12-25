@@ -72,7 +72,8 @@ export const DEV_WIPE_TABLES = [
 export const DEV_KEEP_TABLES = [
   'auth_sessions', 'booking_referrers', 'booking_sources', 'dining_tables', 'floors', 'membership_roles', 'memberships',
   'menu_categories', 'menu_item_variants', 'menu_items', 'menu_variant_prices', 'menu_variant_vat', 'organizations', 'permissions',
-  'preparation_print_capabilities', 'role_permissions', 'roles', 'schema_migrations', 'stock_items', 'table_adjacencies',
+  'preparation_print_capabilities', 'role_permissions', 'roles', 'schema_migrations', 'stock_items', 'stock_recipe_lines', 'stock_recipes',
+  'stock_venue_settings', 'table_adjacencies',
   'table_combination_members', 'table_combinations', 'user_permission_overrides', 'users', 'venue_settings',
   'venues', 'zones',
 ] as const

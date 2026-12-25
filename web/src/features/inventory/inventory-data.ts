@@ -14,6 +14,12 @@ export type DocumentKind = "RECEIPT" | "WASTE" | "OTHER_OUT"
 /** `UNKNOWN` = chưa đếm đầu kỳ. */
 export type StockLevel = "UNKNOWN" | "OUT" | "LOW" | "OK"
 
+/**
+ * Khoảng giữa hai lần đếm đã trừ đủ hàng bán chưa. `OFF`: chưa trừ; `PARTIAL`: bắt đầu trừ ở giữa khoảng; `MISSING`: có
+ * món đã bán mà chưa có công thức; `FULL`: đã trừ đủ.
+ */
+export type SalesCheck = "OFF" | "PARTIAL" | "MISSING" | "FULL"
+
 export interface StockItem {
   id: number
   code: string
@@ -35,6 +41,8 @@ export interface StockItem {
   lastUnitPriceVnd: number | null
   estimate?: number | null
   openVariances?: number
+  salesCheck?: SalesCheck
+  missingRecipes?: string[]
 }
 
 export interface StockItemList {
@@ -68,12 +76,23 @@ export interface StockCountEntry {
   needsReview?: boolean
   reviewedAt?: string | null
   reviewNote?: string | null
+  salesCheck?: SalesCheck | null
+  missingRecipes?: string[]
+}
+
+/** Hàng đã dùng cho món bán giữa hai lần đếm, theo công thức. Thủ kho không nhận dòng này. */
+export interface StockSalesEntry {
+  type: "SALES"
+  at: string
+  /** Âm. */
+  quantity: number
+  dishes: { name: string; made: number; quantity: number }[]
 }
 
 export interface StockItemDetail {
   salesDeducted: boolean
   item: StockItem
-  entries: (StockMovementEntry | StockCountEntry)[]
+  entries: (StockMovementEntry | StockCountEntry | StockSalesEntry)[]
 }
 
 export interface StockHistoryLine {
@@ -166,7 +185,7 @@ export interface CombinedInventoryRow {
 
 export interface CombinedInventory {
   salesDeducted: boolean
-  venues: { venueId: number; venueName: string }[]
+  venues: { venueId: number; venueName: string; salesDeducted: boolean }[]
   rows: CombinedInventoryRow[]
   lowCount: number
   uncountedCount: number

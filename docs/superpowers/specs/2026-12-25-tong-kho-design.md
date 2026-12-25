@@ -100,6 +100,8 @@ Dùng được ngay khi quán chưa bán trên app. Màn hình ghi rõ "Chưa tr
 
 Bắt đầu khi quán thử đã gọi món trên app.
 
+**26/12/2026:** đã làm mục 1, 2, 3. Số lệch xem ở chi tiết từng mặt hàng, chưa có màn Lệch kho riêng xếp theo tiền (mục 4). Chưa làm giá vốn (mục 5). Trừ hàng đã bán có mốc bật riêng từng quán, mặc định tắt.
+
 1. **Migration kế tiếp:** `stock_recipes` (theo `menu_item_variants`, có ngày hiệu lực) và `stock_recipe_lines`; quyền `stock.recipe.manage` cho `OWNER`, `ADMIN`. Đổi công thức tạo bản mới, số cũ giữ nguyên.
 2. **Admin nhập công thức:** màn liệt kê biến thể đang bán, món bán nhiều mà chưa có công thức đứng đầu. Ly, shot, chai của cùng một rượu là các công thức riêng.
 3. **Nối số bán** vào `stock-balance.ts`, bỏ nhãn "Chưa trừ hàng đã bán" khi đủ công thức.

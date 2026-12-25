@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Boxes,
   ClipboardCheck,
   List,
@@ -50,6 +51,7 @@ import {
 } from "./keeper-model"
 import { CARD, itemSubtitle } from "./keeper-format"
 import { LoadGate, Notice, ScreenHeader } from "./keeper-ui"
+import { CurrentVenueRecipes } from "./recipe-panel"
 import { CurrentVenueVat } from "./vat-panel"
 
 const DOCUMENT_VIEWS: Readonly<Record<string, DocumentKind>> = { nhap: "RECEIPT", hao: "WASTE", xuat: "OTHER_OUT" }
@@ -73,6 +75,7 @@ export default function KeeperPage() {
   })
   const canWrite = useCan("stock.write")
   const canManage = useCan("stock.item.manage")
+  const canSetRecipes = useCan("stock.recipe.manage")
 
   const counting = Object.keys(count.draft).length > 0 || count.note.trim() !== ""
   const unsaved = counting || Object.values(documents).some((draft) => !documentIsBlank(draft))
@@ -114,6 +117,13 @@ export default function KeeperPage() {
       <>
         <ScreenHeader title="Mức VAT" onBack={goHome} />
         <CurrentVenueVat />
+      </>
+    )
+  } else if (view === "cong-thuc" && canSetRecipes) {
+    screen = (
+      <>
+        <ScreenHeader title="Công thức món" onBack={goHome} />
+        <CurrentVenueRecipes />
       </>
     )
   } else {
@@ -262,6 +272,7 @@ function StockSummary({
 }) {
   const due = data.items.filter((item) => item.due).length
   const short = shortages(data.items)
+  const canSetRecipes = useCan("stock.recipe.manage")
   const catalog = (
     <div className="grid grid-cols-2 gap-2">
       <Button type="button" variant="outline" onClick={() => onOpen("danh-muc")}>
@@ -270,6 +281,11 @@ function StockSummary({
       <Button type="button" variant="outline" onClick={() => onOpen("vat")}>
         <Percent aria-hidden /> Mức VAT
       </Button>
+      {canSetRecipes ? (
+        <Button type="button" variant="outline" onClick={() => onOpen("cong-thuc")}>
+          <BookOpen aria-hidden /> Công thức món
+        </Button>
+      ) : null}
     </div>
   )
   if (!data.items.length) {
@@ -300,7 +316,7 @@ function StockSummary({
       </section>
       {data.salesDeducted ? null : (
         <Notice>
-          <strong>Chưa trừ hàng đã bán.</strong> Hàng thật có thể ít hơn, nhìn kệ trước khi đặt thêm.
+          <strong>Chưa trừ đủ hàng đã bán.</strong> Hàng thật có thể ít hơn, nhìn kệ trước khi đặt thêm.
         </Notice>
       )}
       <section className={`${CARD} p-3`}>

@@ -57,7 +57,8 @@ async function truncateFixtureTables(): Promise<void> {
   await databasePool.execute('DELETE FROM staff_notifications')
   // Migration 0084: bảng lưu trữ của "Xóa hẳn" trỏ về venues và users.
   // Migration 0088: sổ kho trỏ về venues, memberships và users. 0100: mức VAT của món trỏ về cả món lẫn mặt hàng.
-  for (const table of ['menu_variant_vat', 'stock_count_lines', 'stock_counts', 'stock_document_lines', 'stock_documents', 'stock_items']) {
+  // 0102: công thức cũng vậy.
+  for (const table of ['menu_variant_vat', 'stock_recipe_lines', 'stock_recipes', 'stock_venue_settings', 'stock_count_lines', 'stock_counts', 'stock_document_lines', 'stock_documents', 'stock_items']) {
     await databasePool.execute(`DELETE FROM ${table}`)
   }
   await databasePool.execute('DELETE FROM purged_entry_rows')

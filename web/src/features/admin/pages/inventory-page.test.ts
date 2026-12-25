@@ -25,8 +25,8 @@ const text = (element: ReactElement) =>
 const OVERVIEW: CombinedInventory = {
   salesDeducted: false,
   venues: [
-    { venueId: 1, venueName: "21GAM" },
-    { venueId: 11, venueName: "MID9" },
+    { venueId: 1, venueName: "21GAM", salesDeducted: false },
+    { venueId: 11, venueName: "MID9", salesDeducted: true },
   ],
   rows: [
     {
@@ -135,7 +135,7 @@ it("chỉ có cột của quán máy chủ trả về, và nói rõ chưa trừ 
   const output = page()
   expect(output).toContain("MID9")
   expect(output).not.toContain("Blank")
-  expect(output).toContain("Chưa trừ hàng đã bán")
+  expect(output).toContain("Chưa trừ đủ hàng đã bán ở 21GAM.")
   expect(output).toContain("cao hơn thực tế")
 })
 

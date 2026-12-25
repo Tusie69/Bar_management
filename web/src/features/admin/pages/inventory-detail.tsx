@@ -23,9 +23,11 @@ import {
   type StockCountEntry,
   type StockItem,
   type StockMovementEntry,
+  type StockSalesEntry,
 } from "@/features/inventory/inventory-data"
 import { fmtAuditTime } from "../audit-format"
 import {
+  estimateCaution,
   findCount,
   signedQuantity,
   varianceAmountVnd,
@@ -131,7 +133,8 @@ export function InventoryItemDetail({
   if (!query.data) return <ReportProblem error={query.error} onRetry={() => void query.refetch()} />
 
   const { detail, canWrite } = query.data
-  const { item, entries, salesDeducted } = detail
+  const { item, entries } = detail
+  const caution = estimateCaution(item.salesCheck, item.missingRecipes ?? [])
   const writer = canWrite && context ? context : null
   /** Ghi không được thì luôn đọc lại: có thể máy khác vừa sửa, hoặc mạng rớt sau khi máy chủ đã lưu. */
   const failed = async (error: unknown) => {
@@ -153,11 +156,7 @@ export function InventoryItemDetail({
   return (
     <div className="grid min-w-0 gap-4">
       <ItemFacts item={item} />
-      {salesDeducted ? null : (
-        <p className="adm-supporting">
-          Chưa trừ hàng đã bán, nên số đáng lẽ còn có thể cao hơn thực tế và đếm ít hơn sổ là bình thường.
-        </p>
-      )}
+      {caution ? <p className="adm-supporting break-words">{caution}</p> : null}
       {notice || query.isError ? (
         <div role="alert" className="grid gap-2 rounded-xl bg-[var(--adm-tint-amber)] p-3">
           {notice ? <p className="adm-body">{notice}</p> : null}
@@ -179,14 +178,17 @@ export function InventoryItemDetail({
           <ul className="grid gap-2">
             {entries.map((entry, index) => (
               <li
-                key={entry.type === "COUNT" ? `count-${entry.lineId}` : `${entry.type}-${entry.id}-${index}`}
+                key={
+                  entry.type === "COUNT"
+                    ? `count-${entry.lineId}`
+                    : `${entry.type}-${entry.type === "SALES" ? entry.at : entry.id}-${index}`
+                }
                 className="grid min-w-0 gap-2 rounded-xl border border-[var(--adm-border)] p-3"
               >
                 {entry.type === "COUNT" ? (
                   <CountEntry
                     entry={entry}
                     item={item}
-                    salesDeducted={salesDeducted}
                     actions={
                       writer ? (
                         <CountActions
@@ -206,6 +208,8 @@ export function InventoryItemDetail({
                       ) : null
                     }
                   />
+                ) : entry.type === "SALES" ? (
+                  <SalesEntry entry={entry} unitName={item.unitName} />
                 ) : (
                   <MovementEntry entry={entry} unitName={item.unitName} />
                 )}
@@ -255,6 +259,25 @@ function EntryHead({ title, at, by, quantity }: { title: string; at: string; by:
   )
 }
 
+function SalesEntry({ entry, unitName }: { entry: StockSalesEntry; unitName: string }) {
+  return (
+    <>
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="adm-label">Dùng cho món đã bán</p>
+          <p className="adm-caption">Tính theo công thức, đến {fmtAuditTime(entry.at)}</p>
+        </div>
+        <p className="adm-label shrink-0 tabular-nums">
+          {signedQuantity(entry.quantity)} {unitName.toLowerCase()}
+        </p>
+      </div>
+      <p className="adm-supporting break-words">
+        {entry.dishes.map((dish) => `${dish.name} × ${dish.made}: ${formatQuantity(dish.quantity)}`).join(" · ")}
+      </p>
+    </>
+  )
+}
+
 function MovementEntry({ entry, unitName }: { entry: StockMovementEntry; unitName: string }) {
   const notes = [
     entry.supplierName,
@@ -275,17 +298,7 @@ function MovementEntry({ entry, unitName }: { entry: StockMovementEntry; unitNam
   )
 }
 
-function CountEntry({
-  entry,
-  item,
-  salesDeducted,
-  actions,
-}: {
-  entry: StockCountEntry
-  item: StockItem
-  salesDeducted: boolean
-  actions: ReactNode
-}) {
+function CountEntry({ entry, item, actions }: { entry: StockCountEntry; item: StockItem; actions: ReactNode }) {
   const variance = entry.variance ?? null
   const expected = entry.expected ?? null
   return (
@@ -306,7 +319,7 @@ function CountEntry({
             <span>Ước {moneyOrDash(varianceAmountVnd(variance, item.lastUnitPriceVnd))}</span>
             {entry.needsReview ? <Badge className={AMBER}>Cần xem</Badge> : null}
           </p>
-          <p className="adm-supporting">{varianceHint(variance, salesDeducted)}</p>
+          <p className="adm-supporting">{varianceHint(entry)}</p>
         </>
       )}
       {entry.reviewedAt ? (

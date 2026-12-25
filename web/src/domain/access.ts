@@ -82,6 +82,7 @@ export type Permission =
   | "stock.variance.read"
   // Migration 0100: khai mức VAT cho hàng và món; tách khỏi quyền sửa mặt hàng của thủ kho.
   | "stock.vat.manage"
+  | "stock.recipe.manage"
   // Q47 (migration 0101): Kế toán xem và xuất số liệu của quán mình.
   | "accounting.read"
 
@@ -174,6 +175,7 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "stock.item.manage": [...M, S],
   "stock.variance.read": M,
   "stock.vat.manage": M,
+  "stock.recipe.manage": M,
   "accounting.read": [...M, AC],
 }
 
@@ -238,6 +240,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "stock.item.manage": "Thêm, sửa mặt hàng trong kho",
   "stock.variance.read": "Xem tồn ước tính và số lệch",
   "stock.vat.manage": "Khai mức VAT cho hàng và món",
+  "stock.recipe.manage": "Khai công thức món, bật trừ hàng đã bán",
   "accounting.read": "Xem và xuất số liệu kế toán",
 }
 
@@ -323,7 +326,14 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
   },
   {
     title: "Kho",
-    items: ["stock.read", "stock.write", "stock.item.manage", "stock.variance.read", "stock.vat.manage"],
+    items: [
+      "stock.read",
+      "stock.write",
+      "stock.item.manage",
+      "stock.variance.read",
+      "stock.vat.manage",
+      "stock.recipe.manage",
+    ],
   },
   { title: "Kế toán", items: ["accounting.read"] },
 ]

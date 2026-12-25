@@ -73,7 +73,7 @@ async function readItems(scope: VenueScope, executor: QueryExecutor) {
 }
 
 /** Mọi biến thể chưa bỏ khỏi thực đơn, kể cả món đang tạm ngừng bán: tới lúc bán lại thì mức đã khai sẵn. */
-async function readMenu(scope: VenueScope, executor: QueryExecutor) {
+export async function readMenu(scope: VenueScope, executor: QueryExecutor) {
   const [rows] = await executor.execute<MenuRow[]>(
     `SELECT mv.id AS variant_id, mi.name AS item_name, mv.display_name AS variant_name, mv.unit_code, mc.name AS category_name,
             (mc.is_active = 1 AND mv.is_sellable = 1 AND mi.source_status = 'VERIFIED') AS is_sold,

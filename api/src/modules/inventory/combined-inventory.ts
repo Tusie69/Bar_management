@@ -14,7 +14,7 @@ export interface VenueInventoryItem {
   openVariances: number
 }
 
-export interface VenueInventory { venueId: number; venueName: string; items: VenueInventoryItem[] }
+export interface VenueInventory { venueId: number; venueName: string; salesDeducted: boolean; items: VenueInventoryItem[] }
 
 export interface CombinedInventoryRow {
   code: string
@@ -53,7 +53,9 @@ export function combineInventories(venues: readonly VenueInventory[]) {
   }).sort((a, b) => a.category.localeCompare(b.category, 'vi') || a.name.localeCompare(b.name, 'vi'))
   const cells = rows.flatMap((row) => row.venues)
   return {
-    venues: venues.map(({ venueId, venueName }) => ({ venueId, venueName })),
+    /** `true` chỉ khi mọi quán đang hiện đều trừ đủ hàng đã bán. */
+    salesDeducted: venues.length > 0 && venues.every((venue) => venue.salesDeducted),
+    venues: venues.map(({ venueId, venueName, salesDeducted }) => ({ venueId, venueName, salesDeducted })),
     rows,
     lowCount: cells.filter((cell) => cell.level === 'LOW' || cell.level === 'OUT').length,
     uncountedCount: cells.filter((cell) => cell.level === 'UNKNOWN').length,
