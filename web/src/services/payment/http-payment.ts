@@ -324,6 +324,7 @@ export const httpPaymentApi: PaymentApi = {
       items: items.map((item) => ({
         ...toSummary(item),
         businessDate: item.businessDate,
+        ...(item.note ? { note: item.note } : {}),
         ...(item.endedAt ? { status: "CLOSED_UNPAID" as const, closedAt: hhmm(item.endedAt) } : {}),
       })),
     }

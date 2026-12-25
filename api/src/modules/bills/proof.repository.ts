@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
-import { assertPayable, lockBill, logPaymentAction } from './payment.repository.js'
+import { logPaymentAction } from './payment-log.js'
+import { assertPayable, lockBill } from './payment.repository.js'
 import type { ProofImage } from './proof-image.js'
 
 const MAX_PROOFS_PER_BILL = 5

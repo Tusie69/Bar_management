@@ -100,6 +100,39 @@ export function TextField({
   )
 }
 
+export function SelectField({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: string
+  options: readonly { value: string; label: string }[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <select
+        id={id}
+        value={value}
+        className="h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base text-foreground"
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">Chọn…</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
 export function MoneyField({
   id,
   label,

@@ -9,19 +9,19 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
-import { getAdminAccessLevel, hasPermission, listRoles } from '../../auth/auth.service.js'
+import { hasPermission } from '../../auth/auth.service.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
-import { applicationNow } from '../../time/application-clock.js'
-import { businessDateAt } from '../bookings/business-date.js'
 import { tableCodesSql } from '../reports/report-sql.js'
 import { socialLabelSql, socialVisitSql } from '../tables/social-table.js'
-import { getVenueShift } from '../venues/venue-shift.js'
 import type { PaymentMethod, ReceivingAccount } from './bill.model.js'
 import { openCashShiftId } from './cash-drawer.repository.js'
+import { cancelDebtOfBill } from './debt.repository.js'
 import { requirePaymentFeature } from './payment-features.js'
+import { logPaymentAction } from './payment-log.js'
+import { bumpVenue, lockBill, type LockedBillRow } from './payment.repository.js'
 import { inTransaction } from './transaction.js'
-import { bumpVenue, lockBill, logPaymentAction, type LockedBillRow } from './payment.repository.js'
+import { currentBusinessDate, isManager } from './void-window.js'
 
 export type RefundMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD' | 'DEBT_CANCEL'
 
@@ -47,16 +47,6 @@ export interface BillVoidView {
 
 const iso = (value: Date | string) => (value instanceof Date ? value : new Date(`${value}Z`)).toISOString()
 const dateOnly = (value: Date | string) => (value instanceof Date ? value.toISOString() : value).slice(0, 10)
-
-/** Chủ quán, hoặc Admin có quyền sửa. Admin chỉ xem và mọi vai trong ca thì không. */
-export async function isManager(actor: AuthenticatedActor): Promise<boolean> {
-  if ((await listRoles(actor)).includes('OWNER')) return true
-  return await getAdminAccessLevel(actor) === 'WRITE'
-}
-
-export async function currentBusinessDate(actor: AuthenticatedActor): Promise<string> {
-  return businessDateAt(applicationNow(), await getVenueShift(actor))
-}
 
 /**
  * Thời hạn huỷ — PO chưa chốt (Q38). Tạm thời: bill của ca đang chạy thì người có quyền huỷ được; bill ca cũ chỉ Chủ quán
@@ -112,6 +102,7 @@ export async function voidLockedBill(
     throw new AppError(409, 'BILL_NOT_PAID', 'Chỉ huỷ được bill đã thu tiền.', { status: bill.status })
   }
   assertRefundMethod(payment.method, input.refundMethod)
+  if (payment.method === 'CREDIT') await cancelDebtOfBill(connection, actor, Number(payment.id))
 
   const [places] = await connection.execute<(RowDataPacket & { label: string | null })[]>(
     // Khách đứng ghi số thứ tự, không ghi tên khách: dòng này còn đi vào nhật ký.

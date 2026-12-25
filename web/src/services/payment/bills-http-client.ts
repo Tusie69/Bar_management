@@ -234,7 +234,7 @@ export async function fetchOpenBills(businessDate: string): Promise<BillList> {
 
 export interface OutstandingBills {
   totalCount: number
-  items: (BillListItem & { businessDate: string; endedAt: string | null })[]
+  items: (BillListItem & { businessDate: string; endedAt: string | null; note?: string | null })[]
 }
 
 /** Khoản chưa thu của ca trước và của lượt đã đóng, mọi ngày. */

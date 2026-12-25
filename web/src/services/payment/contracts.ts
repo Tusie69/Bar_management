@@ -69,6 +69,8 @@ export interface ClosedUnpaidSummary extends PayBillSummary {
   businessDate: string
   /** Không có khi lượt của ca trước vẫn đang giữ bàn. */
   closedAt?: string
+  /** Đợt 3: ghi chú khi khách bỏ đi mà không ai đứng ra. */
+  note?: string
 }
 
 export interface ClosedUnpaidList {

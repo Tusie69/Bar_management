@@ -307,7 +307,7 @@ export async function businessReport(actor: AuthenticatedActor, range: ReportRan
 
 /* ------------------------------ đối soát cuối ngày ------------------------------ */
 
-export type PaymentMethod = 'CASH' | 'BANK_TRANSFER'
+export type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CREDIT'
 
 export interface ReconciliationMethodRow {
   method: PaymentMethod
@@ -431,6 +431,8 @@ export interface DailyReconciliation {
   /** Tiền thu trong giờ của ca này nhưng thuộc doanh thu ca trước. */
   collectedForEarlierShifts: ReconciliationCrossShift
   voids: ReconciliationVoids
+  /** Khách trả nợ cũ trong ca này: tiền thật thu được, nhưng không phải doanh thu của ca. */
+  debtRepayments: { method: string; count: number; amountVnd: number }[]
   /** Các lần mở két của ca này; rỗng khi quán không dùng két. */
   cashShifts: CashShiftView[]
 }
@@ -530,7 +532,9 @@ interface CrossShiftRow extends RowDataPacket {
   cash: string | number | null
 }
 
-const PAYMENT_METHODS: readonly PaymentMethod[] = ['CASH', 'BANK_TRANSFER']
+const PAYMENT_METHODS: readonly PaymentMethod[] = ['CASH', 'BANK_TRANSFER', 'CREDIT']
+/** Luôn có dòng dù bằng 0; cách trả khác chỉ hiện khi ca đó có phát sinh. */
+const ALWAYS_LISTED: readonly PaymentMethod[] = ['CASH', 'BANK_TRANSFER']
 
 /** Số bill còn treo liệt kê tối đa; nhiều hơn thế thì vấn đề không phải danh sách. */
 const OPEN_BILL_LIMIT = 50
@@ -705,12 +709,23 @@ async function readReconciliation(
 
   const voids = await readVoids(connection, scope)
   const cashShifts = await listCashShifts(actor, businessDate, connection)
+  const [repaymentRows] = await connection.execute<(RowDataPacket & {
+    method: string
+    payments: number | string
+    amount: number | string
+  })[]>(
+    `SELECT method, COUNT(*) AS payments, SUM(amount_vnd) AS amount FROM customer_debt_payments
+      WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND voided_at IS NULL
+      GROUP BY method ORDER BY method`,
+    scope,
+  )
 
   const billState = (status: string) => billStates.find((row) => row.status === status)
   const paymentState = (status: string) => paymentStates.find((row) => row.status === status)
 
   const expectedVnd = readMoney(billState('PAID')?.total, 'expected')
-  const byMethod = PAYMENT_METHODS.map((method) => {
+  const byMethod = PAYMENT_METHODS.filter((method) =>
+    ALWAYS_LISTED.includes(method) || methodRows.some((row) => row.method === method)).map((method) => {
     const row = methodRows.find((candidate) => candidate.method === method)
     return {
       method,
@@ -822,6 +837,9 @@ async function readReconciliation(
     lateCaptured: crossShift(lateRows[0], 'late'),
     collectedForEarlierShifts: crossShift(forEarlierRows[0], 'forEarlier'),
     voids,
+    debtRepayments: repaymentRows.map((row) => ({
+      method: row.method, count: readCount(row.payments), amountVnd: readMoney(row.amount, 'debtRepayments'),
+    })),
     cashShifts,
   }
 }

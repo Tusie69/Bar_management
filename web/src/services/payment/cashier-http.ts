@@ -9,12 +9,14 @@ export interface PaymentFeatures {
   transferProof: boolean
   voidPaid: boolean
   cashDrawer: boolean
+  credit: boolean
 }
 
 export const PAYMENT_FEATURES_OFF: PaymentFeatures = {
   transferProof: false,
   voidPaid: false,
   cashDrawer: false,
+  credit: false,
 }
 
 export async function fetchPaymentFeatures(): Promise<PaymentFeatures> {
@@ -165,6 +167,8 @@ export interface CashShift {
   cashInVnd: number
   /** Phần của `cashInVnd` thu cho bill của ca trước. */
   cashInForEarlierVnd: number
+  /** Khách trả nợ cũ bằng tiền mặt. */
+  debtRepaidVnd: number
   refundVnd: number
   overpaidReturnedVnd: number
   expenseVnd: number
@@ -216,3 +220,127 @@ export const countCashShift = (
 
 export const receiveCashShift = ({ shiftId }: { shiftId: number }, key: string) =>
   postShift(`/${shiftId}/receive`, {}, key)
+
+/* ----------------------------------- ghi nợ ---------------------------------- */
+
+export interface DebtPayment {
+  id: number
+  method: PaymentMethod
+  amountVnd: number
+  businessDate: string
+  collectedBy: string
+  collectedAt: string
+  voided: { by: string; at: string; reason: string } | null
+}
+
+export interface Debt {
+  id: number
+  billCode: string
+  businessDate: string
+  customerName: string
+  phoneLast3: string
+  /** Cùng số điện thoại thì cùng khoá. */
+  customerKey: string
+  referrerId: number
+  referrerLabel: string
+  amountVnd: number
+  repaidVnd: number
+  remainingVnd: number
+  status: "OPEN" | "PAID" | "CANCELLED"
+  recordedBy: string
+  recordedAt: string
+  overLimitVnd: number | null
+  approvedBy: string | null
+  approvalReason: string | null
+  payments: DebtPayment[]
+}
+
+export interface DebtStaff {
+  referrerId: number
+  label: string
+  isActive: boolean
+  /** `null` = chưa khai, chưa đứng ra được. */
+  limitVnd: number | null
+  outstandingVnd: number
+  overLimit: boolean
+}
+
+export interface DebtRequest {
+  id: number
+  billId: number
+  billCode: string
+  referrerId: number
+  referrerLabel: string
+  amountVnd: number
+  reason: string
+  status: "PENDING" | "APPROVED"
+  requestedBy: string
+  requestedAt: string
+}
+
+export interface DebtBook {
+  canApprove: boolean
+  staff: DebtStaff[]
+  debts: Debt[]
+  requests: DebtRequest[]
+}
+
+export async function fetchDebtBook(): Promise<DebtBook> {
+  return requireHttp().get("/debts")
+}
+
+export async function payByCredit(
+  {
+    billId,
+    ...credit
+  }: { billId: number; referrerId: number; customerName: string; phoneNumber: string; overLimitReason?: string },
+  idempotencyKey: string,
+): Promise<void> {
+  await requireHttp().post(`/bills/${billId}/payments`, { method: "CREDIT", credit, idempotencyKey })
+}
+
+export async function setDebtLimit(input: { referrerId: number; limitVnd: number | null }): Promise<void> {
+  await requireHttp().put(`/debts/limits/${input.referrerId}`, { limitVnd: input.limitVnd })
+}
+
+export async function requestDebtApproval(input: {
+  billId: number
+  referrerId: number
+  reason: string
+}): Promise<void> {
+  await requireHttp().post("/debts/requests", input)
+}
+
+export async function decideDebtRequest({
+  requestId,
+  ...decision
+}: {
+  requestId: number
+  approve: boolean
+  reason: string
+}): Promise<void> {
+  await requireHttp().post(`/debts/requests/${requestId}/decide`, decision)
+}
+
+export async function setUnpaidNote(input: { visitId: number; note: string | null }): Promise<void> {
+  await requireHttp().put(`/debts/unpaid-notes/${input.visitId}`, { note: input.note })
+}
+
+export async function repayDebt(
+  { debtId, ...input }: { debtId: number; method: PaymentMethod; amountVnd: number; observedTransfer?: boolean },
+  idempotencyKey: string,
+): Promise<Debt> {
+  return (await requireHttp().post<{ debt: Debt }>(`/debts/${debtId}/payments`, { ...input, idempotencyKey })).debt
+}
+
+export async function voidDebtPayment(
+  { debtId, paymentId, reason }: { debtId: number; paymentId: number; reason: string },
+  idempotencyKey: string,
+): Promise<Debt> {
+  const path = `/debts/${debtId}/payments/${paymentId}/void`
+  return (await requireHttp().post<{ debt: Debt }>(path, { reason, idempotencyKey })).debt
+}
+
+export async function revealDebtPhone(debtId: number): Promise<string> {
+  return (await requireHttp().post<{ phoneNumber: string }>(`/debts/${debtId}/phone:reveal`, {})).phoneNumber
+}

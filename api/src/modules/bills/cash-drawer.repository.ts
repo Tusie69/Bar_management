@@ -1,7 +1,8 @@
 /**
  * Đợt 3, Việc 3 (Q57) — két tiền mặt của quán.
  *
- * Tiền phải có = tiền đầu ca + tiền mặt đã thu − tiền mặt đã hoàn − tiền thừa trả khách − chi từ két.
+ * Tiền phải có = tiền đầu ca + tiền mặt đã thu + khách trả nợ bằng tiền mặt − tiền mặt đã hoàn − tiền thừa trả khách
+ * − chi từ két.
  *
  * Mỗi khoản tiền mặt ghi mã lần mở két ngay lúc phát sinh (`openCashShiftId`). Không suy ra từ giờ hay từ ngày của bill:
  * khoản thu sau 05:00 cho ca trước vẫn nằm trong két đang mở, chỉ là hiện riêng một dòng.
@@ -14,12 +15,10 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
-import { businessDateAt } from '../bookings/business-date.js'
-import { applicationNow } from '../../time/application-clock.js'
-import { getVenueShift } from '../venues/venue-shift.js'
 import { readPaymentFeatures, requirePaymentFeature } from './payment-features.js'
-import { logPaymentAction } from './payment.repository.js'
+import { logPaymentAction } from './payment-log.js'
 import { inTransaction } from './transaction.js'
+import { currentBusinessDate } from './void-window.js'
 
 /** Nhóm chi từ két. Thêm nhóm thì thêm dòng ở đây; không đổi mã đã dùng vì Kế toán đọc theo mã. */
 export const EXPENSE_CATEGORIES = {
@@ -57,6 +56,8 @@ export interface CashShiftView {
   cashInVnd: number
   /** Phần của `cashInVnd` thu cho bill của ca trước, hiện riêng như trang Đối soát. */
   cashInForEarlierVnd: number
+  /** Khách trả nợ cũ bằng tiền mặt; không phải doanh thu của ca này. */
+  debtRepaidVnd: number
   refundVnd: number
   overpaidReturnedVnd: number
   expenseVnd: number
@@ -128,6 +129,7 @@ interface ShiftRow extends RowDataPacket {
   cash_in_earlier: number | string
   overpaid: number | string
   refunded: number | string
+  debt_repaid: number | string
 }
 
 /** Các két khớp điều kiện, kèm từng khoản cộng trừ. `condition` do chính module này viết, không nhận từ ngoài. */
@@ -144,7 +146,9 @@ async function readShifts(
             ${cash("IF(p.method = 'CASH' AND p.business_date < s.business_date, p.amount_vnd, 0)")} AS cash_in_earlier,
             ${cash('p.overpaid_vnd')} AS overpaid,
             (SELECT IFNULL(SUM(vo.refund_amount_vnd), 0) FROM bill_voids AS vo
-              WHERE vo.venue_id = s.venue_id AND vo.cash_shift_id = s.id AND vo.refund_method = 'CASH') AS refunded
+              WHERE vo.venue_id = s.venue_id AND vo.cash_shift_id = s.id AND vo.refund_method = 'CASH') AS refunded,
+            (SELECT IFNULL(SUM(dp.amount_vnd), 0) FROM customer_debt_payments AS dp
+              WHERE dp.venue_id = s.venue_id AND dp.cash_shift_id = s.id AND dp.voided_at IS NULL) AS debt_repaid
        FROM cash_shifts AS s
        JOIN users AS uo ON uo.id = s.opened_by_user_id
        LEFT JOIN users AS uc ON uc.id = s.counted_by_user_id
@@ -159,10 +163,11 @@ async function readShifts(
     const expenseVnd = expenses.reduce((sum, item) => sum + (item.voided ? 0 : item.amountVnd), 0)
     const openingVnd = Number(row.opening_vnd)
     const cashInVnd = Number(row.cash_in)
+    const debtRepaidVnd = Number(row.debt_repaid)
     const refundVnd = Number(row.refunded)
     const overpaidReturnedVnd = Number(row.overpaid)
     const expectedVnd = row.expected_vnd === null
-      ? openingVnd + cashInVnd - refundVnd - overpaidReturnedVnd - expenseVnd
+      ? openingVnd + cashInVnd + debtRepaidVnd - refundVnd - overpaidReturnedVnd - expenseVnd
       : Number(row.expected_vnd)
     const countedVnd = row.counted_vnd === null ? null : Number(row.counted_vnd)
     views.push({
@@ -174,6 +179,7 @@ async function readShifts(
       openedAt: iso(row.opened_at)!,
       cashInVnd,
       cashInForEarlierVnd: Number(row.cash_in_earlier),
+      debtRepaidVnd,
       refundVnd,
       overpaidReturnedVnd,
       expenseVnd,
@@ -226,11 +232,9 @@ async function readExpenses(
   }))
 }
 
-const businessDateNow = async (actor: AuthenticatedActor) => businessDateAt(applicationNow(), await getVenueShift(actor))
-
 export async function getCashDrawer(actor: AuthenticatedActor): Promise<CashDrawerView> {
   await requirePaymentFeature(actor, 'cashDrawer')
-  const businessDate = await businessDateNow(actor)
+  const businessDate = await currentBusinessDate(actor)
   const [open, awaitingReceipt, [last], [outside]] = await Promise.all([
     readShifts(databasePool, actor, "s.status = 'OPEN'"),
     readShifts(databasePool, actor, "s.status = 'COUNTED'"),
@@ -240,10 +244,16 @@ export async function getCashDrawer(actor: AuthenticatedActor): Promise<CashDraw
       [actor.organizationId, actor.venueId],
     ),
     databasePool.execute<(RowDataPacket & { payments: number | string; amount: number | string })[]>(
-      `SELECT COUNT(*) AS payments, IFNULL(SUM(amount_vnd), 0) AS amount FROM bill_payments
-        WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND method = 'CASH' AND status = 'CAPTURED'
-          AND cash_shift_id IS NULL`,
-      [actor.organizationId, actor.venueId, businessDate],
+      `SELECT COUNT(*) AS payments, IFNULL(SUM(amount_vnd), 0) AS amount FROM (
+         SELECT amount_vnd FROM bill_payments
+          WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND method = 'CASH' AND status = 'CAPTURED'
+            AND cash_shift_id IS NULL
+         UNION ALL
+         SELECT amount_vnd FROM customer_debt_payments
+          WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND method = 'CASH' AND voided_at IS NULL
+            AND cash_shift_id IS NULL
+       ) AS outside_drawer`,
+      [actor.organizationId, actor.venueId, businessDate, actor.organizationId, actor.venueId, businessDate],
     ),
   ])
   return {
@@ -292,7 +302,7 @@ export async function openCashShift(
   actor: AuthenticatedActor, input: { openingVnd: number; idempotencyKey: string }, transaction?: PoolConnection,
 ): Promise<CashShiftView> {
   await requirePaymentFeature(actor, 'cashDrawer')
-  const businessDate = await businessDateNow(actor)
+  const businessDate = await currentBusinessDate(actor)
   return inTransaction(transaction, async (connection) => {
     let id: number
     try {

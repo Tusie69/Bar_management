@@ -1,4 +1,5 @@
 import {
+  type LucideIcon,
   AlertTriangle,
   Banknote,
   Camera,
@@ -44,6 +45,13 @@ import { billPlaceName } from "@/domain/social"
 export const ENABLE_BANK_TRANSFER_CHECK = false
 
 const LOCKED_METHODS = ["Ghi nợ", "Thẻ", "Tách bill", "Giảm giá", "Voucher", "Hóa đơn điện tử"] as const
+
+export interface ExtraMethod {
+  label: (typeof LOCKED_METHODS)[number]
+  hint: string
+  icon: LucideIcon
+  onSelect: () => void
+}
 
 export interface PaymentErrorState {
   kind: "net" | "dup" | "conflict" | "other"
@@ -140,9 +148,12 @@ export function MethodActionPane({
   isOffline = false,
   onSelectMethod,
   onToList,
+  extraMethods = [],
 }: {
   bill: PayBill
   lastMethod: PaymentMethod | null
+  /** Đợt 3: cách trả quán đã bật thêm (ghi nợ, thẻ). */
+  extraMethods?: readonly ExtraMethod[]
   isOffline?: boolean
   onSelectMethod: (method: PaymentMethod) => void
   onToList?: () => void
@@ -202,6 +213,24 @@ export function MethodActionPane({
             {lastMethod === "TRANSFER" ? <span className="pay-mrow-sel">Đang chọn</span> : <span />}
             <ChevronRight className="pay-i pay-chev" aria-hidden />
           </button>
+
+          {extraMethods.map((method) => (
+            <button
+              key={method.label}
+              type="button"
+              disabled={isClosed || isOffline}
+              className="pay-mrow"
+              onClick={method.onSelect}
+            >
+              <method.icon className="pay-i lg pay-mrow-ic" aria-hidden />
+              <span className="pay-mrow-t">
+                <b>{method.label}</b>
+                <span className="pay-d">{method.hint}</span>
+              </span>
+              <span />
+              <ChevronRight className="pay-i pay-chev" aria-hidden />
+            </button>
+          ))}
         </div>
 
         <p className="pay-hint">
@@ -211,7 +240,7 @@ export function MethodActionPane({
 
         <div className="pay-later" aria-label="Đang phát triển">
           <span>Đang phát triển:</span>
-          {LOCKED_METHODS.map((tag) => (
+          {LOCKED_METHODS.filter((tag) => !extraMethods.some((method) => method.label === tag)).map((tag) => (
             <button key={tag} type="button" disabled title="Đang phát triển" className="pay-tag-lock">
               <Lock className="pay-i xs" aria-hidden />
               {tag}

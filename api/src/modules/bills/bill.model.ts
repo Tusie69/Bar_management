@@ -206,6 +206,11 @@ export const PAYMENT_METHOD_OPTIONS: readonly PaymentMethodOption[] = [
   },
 ] as const
 
+/** Quán đã bật Ghi nợ thì mở thẻ đó; chưa bật thì giữ đúng trạng thái khoá như trên. */
+export const paymentMethodOptions = (features: { credit: boolean }): readonly PaymentMethodOption[] =>
+  PAYMENT_METHOD_OPTIONS.map((option): PaymentMethodOption =>
+    option.method === 'CREDIT' && features.credit ? { method: 'CREDIT', available: true, label: option.label } : option)
+
 export interface BillView extends BillAmounts, BillVisitContext {
   id: number
   billCode: string
@@ -323,6 +328,8 @@ export interface BillListView {
 
 /** Khoản chưa thu của ca trước hoặc của lượt đã đóng. */
 export interface OutstandingBillItem extends BillListItem {
+  /** Đợt 3: ghi chú của người trực khi khách bỏ đi mà không ai đứng ra. */
+  note: string | null
   businessDate: string
   /** `null` khi lượt của ca trước vẫn đang giữ bàn. */
   endedAt: string | null
@@ -408,7 +415,18 @@ export interface CapturePaymentInput {
   tenderedAmountVnd?: number
   /** Chỉ với `BANK_TRANSFER`; vắng = tài khoản chính. */
   account?: ReceivingAccount
+  /** Bắt buộc với `CREDIT`: nhân viên đứng ra và khách nợ. */
+  credit?: CreditInput
   idempotencyKey: string
+}
+
+/** Phần nợ gửi kèm khi thu một bill bằng `CREDIT`. */
+export interface CreditInput {
+  referrerId: number
+  customerName: string
+  phoneNumber: string
+  /** Chủ quán hoặc Admin có quyền sửa tự ghi vượt định mức. */
+  overLimitReason?: string
 }
 
 export interface ConfirmPaymentInput {

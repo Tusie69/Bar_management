@@ -7,10 +7,14 @@ import {
   PAYMENT_FEATURES_OFF,
   type CashDrawer as CashDrawerData,
   type CashShift,
+  type Debt,
+  type DebtBook,
   type SettledBills as SettledBillsData,
 } from "@/services/payment"
 import { CashDrawer, drawerLines } from "./cash-drawer"
-import { SettledBills } from "./settled-bills"
+import { overLimitVnd } from "./credit-dialog"
+import { Debts, groupByCustomer } from "./debts"
+import { refundOptions, SettledBills } from "./settled-bills"
 import { availableTools } from "./tools"
 
 const render = (component: () => React.ReactNode, data: [readonly unknown[], unknown][]) => {
@@ -103,10 +107,11 @@ describe("két tiền mặt", () => {
     openedAt: "2026-12-26T12:00:00.000Z",
     cashInVnd: 500_000,
     cashInForEarlierVnd: 200_000,
+    debtRepaidVnd: 50_000,
     refundVnd: 100_000,
     overpaidReturnedVnd: 40_000,
     expenseVnd: 60_000,
-    expectedVnd: 1_300_000,
+    expectedVnd: 1_350_000,
     countedVnd: null,
     differenceVnd: null,
     differenceReason: null,
@@ -160,5 +165,93 @@ describe("két tiền mặt", () => {
       ],
     })
     for (const text of ["Chờ nhận bàn giao", "Thiếu", "20.000đ", "Lý do lệch: Thối nhầm"]) expect(html).toContain(text)
+  })
+})
+
+describe("công nợ", () => {
+  it("huỷ bill ghi nợ chỉ có cách xoá nợ", () => {
+    expect(refundOptions("CREDIT").map((option) => option.value)).toEqual(["DEBT_CANCEL"])
+    expect(refundOptions("CASH").map((option) => option.value)).toEqual(["CASH", "BANK_TRANSFER"])
+  })
+
+  const debt = (id: number, patch: Partial<Debt> = {}): Debt => ({
+    id,
+    billCode: `B-${id}`,
+    businessDate: "2026-12-26",
+    customerName: "Khách Thử",
+    phoneLast3: "123",
+    customerKey: "1-1",
+    referrerId: 5,
+    referrerLabel: "Công - LT",
+    amountVnd: 110_000,
+    repaidVnd: 0,
+    remainingVnd: 110_000,
+    status: "OPEN",
+    recordedBy: "Hà",
+    recordedAt: "2026-12-26T14:00:00.000Z",
+    overLimitVnd: null,
+    approvedBy: null,
+    approvalReason: null,
+    payments: [],
+    ...patch,
+  })
+  const book = (patch: Partial<DebtBook> = {}) =>
+    render(Debts, [
+      [["debt-book"], { canApprove: false, staff: [], debts: [], requests: [], ...patch } satisfies DebtBook],
+    ])
+
+  it("vượt định mức tính trên tổng nợ còn lại; chưa khai thì coi như 0", () => {
+    expect(overLimitVnd({ limitVnd: 200_000, outstandingVnd: 90_000 }, 110_000)).toBe(0)
+    expect(overLimitVnd({ limitVnd: 200_000, outstandingVnd: 110_000 }, 110_000)).toBe(20_000)
+    expect(overLimitVnd({ limitVnd: null, outstandingVnd: 0 }, 1)).toBe(1)
+  })
+
+  it("gom theo khách cùng số điện thoại, cộng phần còn nợ", () => {
+    const groups = groupByCustomer([
+      debt(1),
+      debt(2, { remainingVnd: 40_000 }),
+      debt(3, { customerKey: "1-3", remainingVnd: 500_000 }),
+    ])
+    expect(groups.map((group) => [group.key, group.remainingVnd, group.debts.length])).toEqual([
+      ["1-3", 500_000, 1],
+      ["1-1", 150_000, 2],
+    ])
+  })
+
+  it("khoản đã xong ẩn mặc định; nhân viên vượt định mức chỉ được hiện ra, nói rõ không trừ lương", () => {
+    const html = book({
+      debts: [debt(1), debt(2, { status: "PAID", remainingVnd: 0, billCode: "B-DA-TRA" })],
+      staff: [
+        {
+          referrerId: 5,
+          label: "Công - LT",
+          isActive: true,
+          limitVnd: 50_000,
+          outstandingVnd: 110_000,
+          overLimit: true,
+        },
+      ],
+    })
+    for (const text of ["Còn 110.000đ", "Vượt định mức", "không tự trừ lương"]) expect(html).toContain(text)
+    expect(html).not.toContain("B-DA-TRA")
+  })
+
+  it("chỉ người duyệt được mới thấy nút Duyệt", () => {
+    const requests: DebtBook["requests"] = [
+      {
+        id: 1,
+        billId: 9,
+        billCode: "B-9",
+        referrerId: 5,
+        referrerLabel: "Công - LT",
+        amountVnd: 110_000,
+        reason: "Khách quen",
+        status: "PENDING",
+        requestedBy: "Hà",
+        requestedAt: "2026-12-26T14:00:00.000Z",
+      },
+    ]
+    expect(book({ requests })).not.toContain("Từ chối")
+    expect(book({ requests, canApprove: true })).toContain("Từ chối")
   })
 })

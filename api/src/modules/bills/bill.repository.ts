@@ -55,7 +55,7 @@ import {
   BILL_FEATURES_IN_DEVELOPMENT,
   type BillLineState,
   type BillVisitContext,
-  PAYMENT_METHOD_OPTIONS,
+  paymentMethodOptions,
   type BillActor,
   type BillBlocker,
   type BillChargeView,
@@ -70,6 +70,7 @@ import {
   type CloseBillInput,
   type OutstandingBillsView,
 } from './bill.model.js'
+import { readPaymentFeatures } from './payment-features.js'
 
 type Queryable = Pool | PoolConnection
 
@@ -1030,12 +1031,13 @@ export async function readBillView(
     [actor.venueId, billId],
   )
 
-  const [context, orderCount, qrConfig, backupConfig, settledPayment] = await Promise.all([
+  const [context, orderCount, qrConfig, backupConfig, settledPayment, features] = await Promise.all([
     readVisitContext(connection, actor, visitId),
     countOrders(connection, actor, visitId),
     readQrConfiguration(connection, actor),
     readBackupQrConfiguration(connection, actor),
     readSettledPayment(connection, actor, billId),
+    readPaymentFeatures(actor, connection),
   ])
   const totalVnd = readMoney(row.total_vnd, 'total_vnd')
   const backupQr = row.status === 'AWAITING_PAYMENT' ? qrFor(backupConfig, row.bill_code, totalVnd) : null
@@ -1112,7 +1114,7 @@ export async function readBillView(
     needsRecalculation: Number(row.needs_recalculation) === 1,
     // Chuyển khoản chỉ dùng được khi hoá đơn có QR. Thiếu cấu hình thì thẻ bị
     // khoá kèm lý do, và Tiền mặt vẫn chạy (TN-09-K4).
-    paymentMethods: PAYMENT_METHOD_OPTIONS.map((option) =>
+    paymentMethods: paymentMethodOptions(features).map((option) =>
       option.method === 'BANK_TRANSFER' && row.qr_payload === null
         ? {
             ...option,
@@ -1189,6 +1191,7 @@ export async function getSessionBills(
 /* --------------------------- Màn 1: Phiên đang mở ------------------------- */
 
 interface ListRow extends RowDataPacket {
+  unpaid_note: string | null
   visit_id: number | string
   started_at: Date | string
   visit_version: number | string
@@ -1272,6 +1275,7 @@ export async function listOutstandingBills(actor: AuthenticatedActor): Promise<O
       ...await toListItem(actor, row),
       businessDate: businessDateString(row.business_date),
       endedAt: row.ended_at === null ? null : isoDateTime(row.ended_at),
+      note: row.unpaid_note,
     })
   }
   return { totalCount: Number(rows[0]?.outstanding_count ?? 0), items }
@@ -1286,8 +1290,9 @@ async function readListRows(actor: AuthenticatedActor, condition: string, values
             b.subtotal_vnd, b.vat_vnd, b.pre_round_total_vnd, b.rounding_adjustment_vnd, b.total_vnd,
             unpaid.bill_count AS unpaid_bill_count,
             unpaid.total_vnd AS unpaid_total_vnd,
-            unpaid.item_count AS unpaid_item_count
+            unpaid.item_count AS unpaid_item_count, vn.note AS unpaid_note
        FROM visits v
+       LEFT JOIN visit_unpaid_notes AS vn ON vn.venue_id = v.venue_id AND vn.visit_id = v.id
        JOIN venues ve ON ve.organization_id = v.organization_id AND ve.id = v.venue_id
        LEFT JOIN (
               SELECT venue_id, visit_id,

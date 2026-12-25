@@ -455,6 +455,12 @@ function ReconciliationBody({
 
       {data.voids && data.voids.items.length > 0 ? <VoidsSection data={data} voids={data.voids} /> : null}
 
+      {data.debtRepayments && data.debtRepayments.length > 0 ? (
+        <p className="adm-card adm-body p-4 sm:p-5">
+          {`Khách trả nợ cũ trong ca này: ${data.debtRepayments.map((row) => `${METHOD_TEXT[row.method].toLowerCase()} ${money(row.amountVnd)}`).join(", ")}. Khoản này không nằm trong "đã thu" vì doanh thu đã tính ở ngày của bill.`}
+        </p>
+      ) : null}
+
       {data.cashShifts && data.cashShifts.length > 0 ? <CashShiftsSection shifts={data.cashShifts} /> : null}
 
       {data.unbilledVisits.length > 0 ? (

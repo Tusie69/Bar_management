@@ -31,7 +31,9 @@ import { AppError } from '../../errors/app-error.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
 import { billNeedsRecalculation, qrFor, readBillView, reissueBill } from './bill.repository.js'
 import { openCashShiftId } from './cash-drawer.repository.js'
+import { clearCredit, insertDebt, prepareCredit } from './debt.repository.js'
 import { readPaymentFeatures } from './payment-features.js'
+import { logPaymentAction } from './payment-log.js'
 import {
   missingQrSettings,
   readBackupQrConfiguration,
@@ -388,34 +390,6 @@ async function logPayment(
   await logPaymentAction(connection, actor, { action, entityType: 'bill_payment', entityId: paymentId, changes, idempotencyKey })
 }
 
-/**
- * Một dòng nhật ký cho một thao tác tiền. `changes` KHÔNG mang dòng món, chuỗi QR hay thông tin khách: nhật ký đọc được
- * qua `audit.read` và xuất ra CSV; chuỗi QR mang số tài khoản nhận tiền.
- */
-export async function logPaymentAction(
-  connection: PoolConnection,
-  actor: AuthenticatedActor,
-  entry: {
-    action: string
-    entityType: string
-    entityId: number
-    changes: Record<string, unknown>
-    idempotencyKey?: string
-  },
-): Promise<void> {
-  await connection.execute(
-    `INSERT INTO operation_log
-       (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
-        idempotency_key, action, entity_type, entity_id, entity_version_before, entity_version_after,
-        changes, reason_code, is_undoable)
-     VALUES (?, ?, 'USER', ?, ?, ?, ?, ?, ?, ?, NULL, 1, CAST(? AS JSON), 'MANUAL', 0)`,
-    [
-      actor.organizationId, actor.venueId, actor.userId, actor.membershipId, actor.authSessionId ?? null,
-      entry.idempotencyKey ?? null, entry.action, entry.entityType, entry.entityId, JSON.stringify([entry.changes]),
-    ],
-  )
-}
-
 export async function bumpVenue(connection: PoolConnection, actor: AuthenticatedActor): Promise<void> {
   await connection.execute(
     `UPDATE venues SET change_seq = change_seq + 1, version = version + 1, updated_at = UTC_TIMESTAMP(3)
@@ -446,15 +420,18 @@ export async function capturePayment(
   try {
     if (ownsTransaction) await connection.beginTransaction()
 
-    // Ghi nợ bị từ chối ở API, ở route và ở CHECK của database — ba lớp cùng
-    // nói một điều, nên bật nó sau này là một migration và một dòng, không phải
-    // đi tìm xem còn chỗ nào khác quên (CH-05).
-    if (input.method === 'CREDIT') {
+    // Quán chưa bật ghi nợ thì trả đúng câu như trước đợt 3 (CH-05). Đọc bằng kết nối khác: xem `lockBill`.
+    if (input.method === 'CREDIT' && !(await readPaymentFeatures(actor)).credit) {
       throw new AppError(422, 'PAYMENT_METHOD_NOT_AVAILABLE', 'Ghi nợ đang phát triển.', {
         status: 'IN_DEVELOPMENT',
         feature: 'CREDIT',
       })
     }
+
+    if (input.method === 'CREDIT' && !input.credit) {
+      throw new AppError(422, 'DEBT_DETAILS_REQUIRED', 'Ghi nợ phải có người đứng ra, tên khách và số điện thoại.')
+    }
+    const credit = input.credit ? await prepareCredit(actor, input.credit) : null
 
     const bill = await lockBill(connection, actor, input.billId)
     await assertPayable(connection, actor, bill)
@@ -512,7 +489,8 @@ export async function capturePayment(
       }
     }
 
-    const capturedNow = input.method === 'CASH'
+    const capturedNow = input.method !== 'BANK_TRANSFER'
+    const clearance = credit ? await clearCredit(connection, actor, Number(bill.id), amountVnd, credit) : null
 
     // TN-08-K6: đang ở khối "Chờ nhận tiền" mà Thu ngân đổi sang Tiền mặt thì
     // đổi được. Dòng PENDING của mã QR phải được đóng lại, nếu không nó nằm
@@ -554,8 +532,8 @@ export async function capturePayment(
            (organization_id, venue_id, bill_id, business_date, method, status, amount_vnd,
             tendered_amount_vnd, confirmation_mode, qr_provider, qr_payload, qr_payload_sha256,
             qr_transfer_note, receiving_account, cash_shift_id, collected_by_user_id, confirmed_by_user_id, confirmed_at,
-            idempotency_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ?, ${capturedNow ? 'UTC_TIMESTAMP(3)' : 'NULL'}, ?)`,
+            credit_referrer_id, idempotency_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ?, ${capturedNow ? 'UTC_TIMESTAMP(3)' : 'NULL'}, ?, ?)`,
         [
           actor.organizationId, actor.venueId, Number(bill.id), businessDate, input.method,
           capturedNow ? 'CAPTURED' : 'PENDING', amountVnd,
@@ -568,6 +546,7 @@ export async function capturePayment(
           cashShiftId,
           actor.userId,
           capturedNow ? actor.userId : null,
+          clearance?.referrerId ?? null,
           input.idempotencyKey,
         ],
       )
@@ -588,6 +567,10 @@ export async function capturePayment(
       throw error
     }
 
+    if (credit && clearance) {
+      await insertDebt(connection, actor, { billId: Number(bill.id), paymentId, businessDate, amountVnd }, credit, clearance)
+    }
+
     let settlement: SettlementView | null = null
     if (capturedNow) {
       settlement = await finalizeBill(connection, actor, Number(bill.id), Number(bill.visit_id), bill.bill_code)
@@ -605,6 +588,8 @@ export async function capturePayment(
         method: input.method,
         amountVnd,
         ...(account ? { receivingAccount: account } : {}),
+        ...(clearance ? { staff: clearance.label } : {}),
+        ...(clearance?.overLimitVnd ? { overLimitVnd: clearance.overLimitVnd, approvalReason: clearance.approvalReason } : {}),
         ...(input.method === 'CASH'
           ? {
               tenderedAmountVnd: input.tenderedAmountVnd,

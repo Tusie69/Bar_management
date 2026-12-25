@@ -5,7 +5,7 @@
  * một tỷ lệ chưa tính được phải hiện thành gạch ngang, không phải `0%`, và một
  * khoản lệch phải mang dấu. Gom vào đây để hai màn không trôi khỏi nhau.
  */
-import type { ReconciliationMismatchReason } from "@/services/contracts"
+import type { ReconciliationMethod, ReconciliationMismatchReason } from "@/services/contracts"
 import { addDays, fmtBusinessDate, fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { formatCompactVnd, formatVnd } from "@/services/payment"
 
@@ -131,9 +131,10 @@ export const RECONCILIATION_HEALTH_TEXT: Record<ReconciliationHealth, string> = 
   offset: "Có bill lệch nhưng tổng bù nhau",
 }
 
-export const PAYMENT_METHOD_LABEL: Record<"CASH" | "BANK_TRANSFER", string> = {
+export const PAYMENT_METHOD_LABEL: Record<ReconciliationMethod, string> = {
   CASH: "Tiền mặt",
   BANK_TRANSFER: "Chuyển khoản",
+  CREDIT: "Ghi nợ (chưa có tiền)",
 }
 
 export const MISMATCH_REASON_TEXT: Record<ReconciliationMismatchReason, string> = {

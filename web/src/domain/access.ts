@@ -68,6 +68,8 @@ export type Permission =
   | "payment.void"
   // Đợt 3 (migration 0096): tiền đầu ca, chi từ két, đếm két, nhận bàn giao.
   | "cash_drawer.manage"
+  // Đợt 3 (migration 0097): định mức nợ của từng nhân viên.
+  | "debt.limit.manage"
   | "preparation.bar.read"
   | "preparation.bar.transition"
   | "preparation.kitchen.read"
@@ -159,6 +161,7 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "payment.collect": [...M, C],
   "payment.void": M,
   "cash_drawer.manage": [...M, C],
+  "debt.limit.manage": M,
   "preparation.bar.read": [...M, B],
   "preparation.bar.transition": [...M, B],
   "preparation.kitchen.read": [...M, K],
@@ -225,6 +228,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "payment.collect": "Thu tiền, in bill",
   "payment.void": "Huỷ bill đã thu, hoàn tiền",
   "cash_drawer.manage": "Mở két, chi từ két, đếm két",
+  "debt.limit.manage": "Khai định mức nợ nhân viên",
   "preparation.bar.read": "Xem hàng đợi Bar",
   "preparation.bar.transition": "Xử lý phiếu Bar",
   "preparation.kitchen.read": "Xem hàng đợi Bếp",
@@ -309,7 +313,7 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
   },
   // Nhóm này hiện chỉ để đối chiếu phân quyền sáu cấp. Chưa có màn hình nào
   // trong web đọc ba permission đó vì module order chưa tồn tại.
-  { title: "Gọi món & thanh toán", items: ["order.create", "order.read", "payment.collect", "payment.void", "cash_drawer.manage"] },
+  { title: "Gọi món & thanh toán", items: ["order.create", "order.read", "payment.collect", "payment.void", "cash_drawer.manage", "debt.limit.manage"] },
   {
     title: "Chế biến",
     items: [

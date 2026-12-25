@@ -19,7 +19,11 @@ import {
 import { Choice, Loaded, Notice, Panel, reasonOk, SubmitButton, TextField } from "./parts"
 import { useMoneyAction } from "./use-money-action"
 
-const REFUND_OPTIONS = (["CASH", "BANK_TRANSFER"] as const).map((value) => ({ value, label: REFUND_TEXT[value] }))
+/** Bill ghi nợ chưa có tiền để trả lại: chỉ xoá khoản nợ. */
+export function refundOptions(method: SettledBill["method"]): { value: RefundMethod; label: string }[] {
+  const allowed: RefundMethod[] = method === "CREDIT" ? ["DEBT_CANCEL"] : ["CASH", "BANK_TRANSFER"]
+  return allowed.map((value) => ({ value, label: REFUND_TEXT[value] }))
+}
 
 export function SettledBills() {
   const [date, setDate] = useState<string | null>(null)
@@ -107,7 +111,8 @@ export function SettledBills() {
 }
 
 function VoidDialog({ bill, date, onClose }: { bill: SettledBill; date: string; onClose: () => void }) {
-  const [refundMethod, setRefundMethod] = useState<RefundMethod | null>(null)
+  const options = refundOptions(bill.method)
+  const [refundMethod, setRefundMethod] = useState<RefundMethod | null>(options.length === 1 ? options[0].value : null)
   const [reason, setReason] = useState("")
   const action = useMoneyAction(
     (input: { refundMethod: RefundMethod; reason: string }, key) => voidBill(bill.billId, input, key),
@@ -127,7 +132,7 @@ function VoidDialog({ bill, date, onClose }: { bill: SettledBill; date: string; 
             {`${bill.tableLabel} · ${fmtBusinessDate(date)} · đã thu ${formatVnd(bill.totalVnd)} bằng ${METHOD_TEXT[bill.method].toLowerCase()}. Huỷ rồi không mở lại được.`}
           </DialogDescription>
         </DialogHeader>
-        <Choice label="Cách hoàn tiền" options={REFUND_OPTIONS} value={refundMethod} onChange={setRefundMethod} />
+        <Choice label="Cách hoàn tiền" options={options} value={refundMethod} onChange={setRefundMethod} />
         <TextField id="void-reason" label="Lý do huỷ" value={reason} onChange={setReason} />
         {action.error ? <Notice alert>{action.error}</Notice> : null}
         <div className="flex flex-wrap justify-end gap-2">
@@ -140,7 +145,7 @@ function VoidDialog({ bill, date, onClose }: { bill: SettledBill; date: string; 
             disabled={refundMethod === null || !reasonOk(reason)}
             onClick={() => refundMethod && action.submit({ refundMethod, reason: reason.trim() })}
           >
-            {`Huỷ bill, hoàn ${formatVnd(bill.totalVnd)}`}
+            {refundMethod === "DEBT_CANCEL" ? "Huỷ bill, xoá nợ" : `Huỷ bill, hoàn ${formatVnd(bill.totalVnd)}`}
           </SubmitButton>
         </div>
       </DialogContent>

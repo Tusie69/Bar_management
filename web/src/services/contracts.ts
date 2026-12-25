@@ -14,6 +14,7 @@ import type { AutoCounts } from "@/domain/auto-counts"
 import type { PurgeEntryInput } from "@/domain/entry-purge"
 import type { GuestMix, GuestMixTotals } from "@/domain/guest-mix"
 import type { BusinessDate } from "@/lib/time"
+import type { PaymentMethod } from "@/services/payment/bills-http-client"
 import type { CashShift } from "@/services/payment/cashier-http"
 import type {
   BookingSourceCode,
@@ -373,7 +374,7 @@ export interface BusinessReportView {
   bySource: BusinessReportSource[]
 }
 
-export type ReconciliationMethod = "CASH" | "BANK_TRANSFER"
+export type ReconciliationMethod = PaymentMethod
 
 export interface ReconciliationMethodRow {
   method: ReconciliationMethod
@@ -490,6 +491,8 @@ export interface ReconciliationView {
     /** Tiền mặt của ca lệch bao nhiêu so với dòng tiền mặt "đã thu" vì huỷ bill. */
     cashEffectVnd: number
   }
+  /** Đợt 3: khách trả nợ cũ trong ca này; không phải doanh thu của ca. */
+  debtRepayments?: { method: PaymentMethod; count: number; amountVnd: number }[]
   /** Đợt 3: các lần mở két của ca này. Vắng ở máy chủ cũ, rỗng khi quán không dùng két. */
   cashShifts?: CashShift[]
 }

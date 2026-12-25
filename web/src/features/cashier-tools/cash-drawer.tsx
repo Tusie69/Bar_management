@@ -98,6 +98,7 @@ export function drawerLines(shift: CashShift) {
     ...(shift.cashInForEarlierVnd
       ? [{ label: "Tiền mặt thu cho bill ca trước", amountVnd: shift.cashInForEarlierVnd }]
       : []),
+    ...(shift.debtRepaidVnd ? [{ label: "Khách trả nợ cũ bằng tiền mặt", amountVnd: shift.debtRepaidVnd }] : []),
     ...(shift.refundVnd ? [{ label: "Hoàn tiền mặt cho khách", amountVnd: -shift.refundVnd }] : []),
     ...(shift.overpaidReturnedVnd
       ? [{ label: "Trả lại phần khách chuyển thừa", amountVnd: -shift.overpaidReturnedVnd }]

@@ -39,6 +39,11 @@ const FEATURES: readonly { key: keyof PaymentFeatures; label: string; hint: stri
     label: "Tiền đầu ca và đếm két",
     hint: "Thu ngân nhập tiền đầu ca, ghi khoản chi từ két, đếm cuối ca. Lệch thì phải ghi lý do, không chặn đóng ca.",
   },
+  {
+    key: "credit",
+    label: "Ghi nợ",
+    hint: "Khách nợ phải có một nhân viên đứng ra và còn định mức. Khai định mức ở trang Thu ngân, mục Công nợ.",
+  },
 ]
 
 export function PaymentFeaturesSection({ allowed, canEdit }: { allowed: boolean; canEdit: boolean }) {

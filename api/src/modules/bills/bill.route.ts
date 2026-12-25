@@ -26,11 +26,13 @@ import {
   idempotent,
   requireBodyIdempotencyKey,
 } from '../../middleware/idempotency.js'
+import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
 import { publishCommittedFloorChange } from '../tables/floor-change-stream.js'
 import {
   BILL_FEATURES_IN_DEVELOPMENT,
   type CapturePaymentInput,
   type CloseBillInput,
+  type CreditInput,
   type PaymentMethod,
   type ReceivingAccount,
 } from './bill.model.js'
@@ -240,6 +242,20 @@ function refundMethod(value: unknown): RefundMethod {
   return value as RefundMethod
 }
 
+function creditInput(value: unknown): CreditInput {
+  const { referrerId, customerName, phoneNumber, overLimitReason } = objectBody(value)
+  const name = typeof customerName === 'string' ? customerName.replace(/\s+/g, ' ').trim() : ''
+  if (!name || name.length > 120) throw new AppError(422, 'INVALID_CUSTOMER_NAME', 'Nhập tên khách nợ, tối đa 120 ký tự.')
+  assertNoteHasNoPhoneNumber(name)
+  if (typeof phoneNumber !== 'string') throw new AppError(422, 'INVALID_PHONE_NUMBER', 'Nhập số điện thoại khách nợ.')
+  return {
+    referrerId: positiveInteger(referrerId, 'INVALID_REFERRER_ID', 'Chọn nhân viên đứng ra.'),
+    customerName: name,
+    phoneNumber,
+    ...(overLimitReason === undefined ? {} : { overLimitReason: reasonText(overLimitReason, 'INVALID_DEBT_REASON') }),
+  }
+}
+
 function receivingAccount(value: unknown): ReceivingAccount {
   if (value === undefined) return 'PRIMARY'
   if (value !== 'PRIMARY' && value !== 'BACKUP') {
@@ -254,9 +270,8 @@ function receivingAccount(value: unknown): ReceivingAccount {
  * Tiền mặt: một bước, về `CAPTURED` ngay và Phiên đóng. Chuyển khoản: dừng ở
  * `PENDING` kèm chuỗi QR, chờ `/confirm`.
  *
- * Ghi nợ bị từ chối ở đây bằng `422 PAYMENT_METHOD_NOT_AVAILABLE` kèm
- * `status: "IN_DEVELOPMENT"` — và cũng bị từ chối ở repository và ở CHECK của
- * database. Ba lớp cùng nói một điều (CH-05).
+ * Ghi nợ: một bước, cần `credit` (người đứng ra, tên khách, số điện thoại). Quán chưa bật thì repository trả
+ * `422 PAYMENT_METHOD_NOT_AVAILABLE` như trước, và database chỉ nhận dòng CREDIT có người đứng ra.
  */
 billRouter.post(
   '/:billId/payments',
@@ -280,6 +295,7 @@ billRouter.post(
       )
     }
     if (method === 'BANK_TRANSFER') input.account = receivingAccount(body.account)
+    if (method === 'CREDIT' && body.credit !== undefined) input.credit = creditInput(body.credit)
 
     const result = await capturePayment(actor, input, idempotencyTransaction(response))
     afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
