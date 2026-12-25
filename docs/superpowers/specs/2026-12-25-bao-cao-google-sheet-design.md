@@ -52,6 +52,8 @@ Nhập iPOS; nạp số cũ từ file mẫu; phiếu thu chi, đếm tiền mặ
 | Booking | Khách của lượt đặt trước còn lại |
 | Walkin | Khách không đặt trước, gồm khách từ danh sách chờ *(đề xuất)* |
 | Khách sớm, Khách muộn | Theo giờ vào thật so với mốc của quán: Blank 21:30, MID9 22:30, 21GAM 21:30. Vào đúng mốc tính là muộn. Không dùng số lễ tân gõ tay ở ô Đếm khách, để hai cột luôn cộng đúng tổng *(đề xuất)* |
+| Khách quen (O), Khách lạ (N) | Số khách của lượt có booking được Lễ tân chọn O / N. Walk-in và booking không chọn thì không vào cột nào, nên O + N nhỏ hơn Tổng khách. Chưa booking nào chọn thì để trống |
+| Khách Á, Khách Âu, Khách Nga | Theo nhóm Lễ tân nhập; cộng lại bằng Khách Foreigner. Khách nhập "Chưa rõ" vẫn nằm trong Foreigner và được báo ở Kiểm tra |
 | Khách local, Khách Foreigner | Theo nhóm khách lễ tân nhập; Foreigner gồm Nga, Âu, Á và chưa rõ |
 | Doanh thu Foreigner | Tiền bill × tỉ lệ khách nước ngoài của lượt đó, làm tròn đồng *(đề xuất)* |
 | Khách mời, Review, Note | Nhập tay. Khách mời là số "trong đó", không cộng vào tổng nguồn khách |
@@ -104,3 +106,9 @@ năng này trong Cài đặt thì cột tự có số từ ngày đó.
 ## Để người làm quyết định
 Cách gọi API Google (thư viện hay gọi thẳng), cấu trúc module, dạng file cấu hình, cách dựng công thức `Tổng hợp`, màu sắc.
 Nên theo mẫu dịch vụ sao lưu trong `deploy/systemd` và dùng lại luật đếm của `api/src/modules/reports`.
+
+## Bổ sung 25/12/2026 (anh Hưng)
+- Thêm cột Khách quen (O), Khách lạ (N), Khách Á, Khách Âu, Khách Nga vào tab tháng và Tổng hợp. Các tab đã có được chèn cột
+  một lần bằng tay; tab tháng mới tự có đủ cột.
+- Tab `Quy tắc đếm` giải thích luật đếm theo thao tác của Lễ tân và có cột cho quản lý xác nhận. Hệ thống không ghi vào tab này:
+  đổi luật đếm trong code thì phải sửa cả tab.

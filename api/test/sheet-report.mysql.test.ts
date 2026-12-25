@@ -16,6 +16,8 @@ interface VisitInput {
   guests: number
   origin?: 'RESERVATION' | 'WALK_IN' | 'WAITLIST'
   sources?: string[]
+  /** O / N của các booking trong `sources`. */
+  classification?: 'RETURNING' | 'NEW' | 'UNCLASSIFIED'
   /** Giờ UTC; 14:30 là 21:30 giờ Việt Nam. */
   startedAt?: string
   /** [Việt, Nga, Âu, Á, chưa rõ]. */
@@ -25,7 +27,7 @@ interface VisitInput {
 }
 
 async function visit({
-  guests, origin = 'WALK_IN', sources = [], startedAt = `${businessDate} 13:00:00`, mix, error = false, venueId = actor.venueId,
+  guests, origin = 'WALK_IN', sources = [], classification = 'UNCLASSIFIED', startedAt = `${businessDate} 13:00:00`, mix, error = false, venueId = actor.venueId,
 }: VisitInput): Promise<number> {
   const [created] = await databasePool.execute<ResultSetHeader>(
     `INSERT INTO visits (organization_id, venue_id, origin, guest_count, started_at, business_date, created_by_user_id,
@@ -39,11 +41,13 @@ async function visit({
   for (const [index, code] of sources.entries()) {
     await databasePool.execute(
       `INSERT INTO reservations (organization_id, venue_id, source_id, contact_name, party_size, expected_at,
-         business_date, status, created_by_user_id, visit_id, checked_in_at, checked_in_by_user_id, created_at)
-       SELECT ?, ?, id, 'Khách đặt', ?, ?, ?, 'CHECKED_IN', ?, ?, ?, ?, ?
+         business_date, status, created_by_user_id, visit_id, checked_in_at, checked_in_by_user_id, created_at,
+         customer_classification, guest_type)
+       SELECT ?, ?, id, 'Khách đặt', ?, ?, ?, 'CHECKED_IN', ?, ?, ?, ?, ?, ?, ?
        FROM booking_sources WHERE organization_id = ? AND code = ?`,
       [actor.organizationId, venueId, guests, startedAt, businessDate, userId, created.insertId, startedAt, userId,
-        `${businessDate} 10:0${index}:00`, actor.organizationId, code],
+        `${businessDate} 10:0${index}:00`, classification,
+        { RETURNING: 'REGULAR', NEW: 'NEW', UNCLASSIFIED: null }[classification], actor.organizationId, code],
     )
   }
   return created.insertId
@@ -143,8 +147,33 @@ mysqlDescribe('Báo cáo Google Sheet (gam21_platform_it_test only)', () => {
     await bill(mixed, 'PAID', 100_000)
     await bill(foreign, 'PAID', 50_000)
     expect(await today()).toMatchObject({
-      localGuests: 2, foreignGuests: 3, foreignRevenue: 116_667, check: '7 khách chưa phân loại',
+      localGuests: 2, foreignGuests: 3, foreignRevenue: 116_667,
+      check: '1 khách nước ngoài chưa rõ Á/Âu/Nga; 7 khách chưa phân loại',
     })
+  })
+
+  it('khách quen / khách lạ đếm người theo O / N của booking đã tới; walk-in và booking không chọn thì không tính', async () => {
+    await visit({ guests: 4, origin: 'RESERVATION', sources: ['HOTLINE'], classification: 'RETURNING' })
+    await visit({ guests: 3, origin: 'RESERVATION', sources: ['HOTLINE', 'HOTLINE'], classification: 'NEW' })
+    await visit({ guests: 2, origin: 'RESERVATION', sources: ['HOTLINE'] })
+    await visit({ guests: 5 })
+    await visit({ guests: 9, origin: 'RESERVATION', sources: ['HOTLINE'], classification: 'NEW', error: true })
+    expect(await today()).toMatchObject({ guests: 14, returningGuests: 4, newGuests: 3 })
+  })
+
+  it('chưa booking nào chọn O / N thì hai cột để trống', async () => {
+    await visit({ guests: 5 })
+    expect(await today()).toMatchObject({ returningGuests: null, newGuests: null })
+  })
+
+  it('Á, Âu, Nga cộng lại bằng Foreigner; khách nhập "Chưa rõ" thì có cảnh báo', async () => {
+    await visit({ guests: 10, mix: [4, 1, 2, 3, 0] })
+    expect(await today()).toMatchObject({ foreignGuests: 6, russianGuests: 1, europeanGuests: 2, asianGuests: 3 })
+    expect((await today()).check).not.toContain('chưa rõ')
+    await visit({ guests: 2, mix: [0, 0, 0, 0, 2] })
+    const row = await today()
+    expect(row).toMatchObject({ foreignGuests: 8, russianGuests: 1, europeanGuests: 2, asianGuests: 3 })
+    expect(row.check).toContain('2 khách nước ngoài chưa rõ Á/Âu/Nga')
   })
 
   it('quán tắt đếm theo nhóm: ba cột nhóm khách để trống, không cảnh báo', async () => {

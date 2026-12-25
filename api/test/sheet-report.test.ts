@@ -13,8 +13,9 @@ import { defaultMonths, syncReport, type SyncInput } from '../src/modules/sheet-
 const day = (businessDate: string, values: Partial<DailyRow> = {}): DailyRow => ({
   businessDate, revenue: null, bills: null, marketingBills: null, marketingRevenue: null, shareholderBills: null,
   shareholderRevenue: null, staffBills: null, staffRevenue: null, guests: null, bookingGuests: null, walkInGuests: null,
-  shareholderGuests: null, staffGuests: null, earlyGuests: null, lateGuests: null, localGuests: null,
-  foreignGuests: null, foreignRevenue: null, check: '', ...values,
+  shareholderGuests: null, staffGuests: null, earlyGuests: null, lateGuests: null, returningGuests: null,
+  newGuests: null, localGuests: null, foreignGuests: null, asianGuests: null, europeanGuests: null, russianGuests: null,
+  foreignRevenue: null, check: '', ...values,
 })
 const headers = COLUMNS.map((column) => column.header)
 
@@ -114,9 +115,9 @@ describe('bố cục', () => {
 
   it('Doanh thu Local ở cột Tổng chỉ cộng các quán đã phân loại khách', () => {
     const requests = JSON.stringify(summaryMonthRequests(1, 1, '2026-12', VENUES))
-    expect(requests).toContain('=IF(ISNUMBER(D22);D3-D22;\\"\\")')
-    expect(requests).toContain('=IF(COUNT(B25:D25)=0;\\"\\";SUM(B25:D25))')
-    expect(requests).not.toContain('E3-E22')
+    expect(requests).toContain('=IF(ISNUMBER(D27);D3-D27;\\"\\")')
+    expect(requests).toContain('=IF(COUNT(B30:D30)=0;\\"\\";SUM(B30:D30))')
+    expect(requests).not.toContain('E3-E27')
   })
 
   it('chưa có doanh thu thì các ô trung bình và tỉ trọng để trống, không hiện 0', () => {
@@ -127,7 +128,9 @@ describe('bố cục', () => {
 
   it('không bao giờ ghi vào Khách mời, Review, Note', () => {
     const ranges = valueRanges('T', [headers], [day('2026-12-01')]).map((item) => item.range)
-    for (const manual of ['N', 'U', 'V']) expect(ranges.some((range) => range.startsWith(`'T'!${manual}2`))).toBe(false)
+    const manualColumns = ['Khách mời', 'Review', 'Note'].map((header) => columnLetter(headers.indexOf(header)))
+    expect(manualColumns).toEqual(['N', 'Z', 'AA'])
+    for (const manual of manualColumns) expect(ranges.some((range) => range.startsWith(`'T'!${manual}2`))).toBe(false)
     expect(ranges).toHaveLength(COLUMNS.length - 3)
   })
 
