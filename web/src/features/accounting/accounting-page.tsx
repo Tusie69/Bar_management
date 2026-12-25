@@ -252,6 +252,7 @@ function BillLines({ billId }: { billId: number }) {
     <LoadGate query={useBillLines(billId)}>
       {({ lines }) => (
         <ul className="grid max-w-xl gap-1 py-1">
+          {lines.length ? null : <li>Bill này không có dòng món nào.</li>}
           {lines.map((line, index) => (
             <li key={index} className="flex justify-between gap-4">
               <span className="min-w-0 break-words whitespace-normal">
