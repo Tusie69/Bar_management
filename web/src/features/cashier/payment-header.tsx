@@ -21,6 +21,7 @@ import { api, clock } from "@/services"
 import { isPaymentAvailable, paymentApi } from "@/services/payment"
 import { PaymentNotificationBell } from "@/features/payment/payment-notifications"
 import { buildNotificationTargetPath } from "@/features/payment/payment-notification-target"
+import { WorkAreaMenuItems } from "@/features/work-areas/work-area-menu"
 import { useCan, useSession } from "@/state/session"
 import { useUi } from "@/state/ui"
 import { usePaymentShell } from "./payment-shell-context"
@@ -65,11 +66,7 @@ export function PaymentHeader({
       <div className="pay-hdr-l">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`Tài khoản: ${displayName}`}
-              className="pay-hdr-hi"
-            >
+            <button type="button" aria-label={`Tài khoản: ${displayName}`} className="pay-hdr-hi">
               <span aria-hidden className="pay-av">
                 {initials(displayName)}
               </span>
@@ -102,6 +99,7 @@ export function PaymentHeader({
               </>
             ) : null}
             <DropdownMenuSeparator />
+            <WorkAreaMenuItems disabled={navigationLocked} />
             {api.mode === "mock" ? (
               <DropdownMenuRadioGroup
                 value={String(user.id)}
@@ -132,7 +130,11 @@ export function PaymentHeader({
               className="h-11 cursor-pointer"
               onSelect={() => setTheme(theme === "dark" ? "light" : "dark")}
             >
-              {theme === "dark" ? <Sun className="mr-2 size-4" aria-hidden /> : <Moon className="mr-2 size-4" aria-hidden />}
+              {theme === "dark" ? (
+                <Sun className="mr-2 size-4" aria-hidden />
+              ) : (
+                <Moon className="mr-2 size-4" aria-hidden />
+              )}
               Giao diện {theme === "dark" ? "sáng" : "tối"}
             </DropdownMenuItem>
           </DropdownMenuContent>

@@ -8,6 +8,7 @@
  */
 import { useMemo } from "react"
 import { roleCan, type Permission } from "@/domain/access"
+import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import { api } from "@/services"
 import { useSession } from "@/state/session"
 import {
@@ -42,6 +43,9 @@ export function useWaiterSession(): WaiterSession {
   const authStatus = useSession((state) => state.authStatus)
   const mockDisplayName = useSession((state) => state.user.displayName)
 
+  // Người thay ca: vai khác vào được khu Phục vụ khi đã được tích đủ quyền.
+  const covering = useWorkAreas().extra.includes("waiter")
+
   const http = api.mode === "http"
   const can = useMemo(
     () =>
@@ -54,7 +58,7 @@ export function useWaiterSession(): WaiterSession {
   return {
     can,
     displayName: http ? (principal?.displayName ?? "Đã đăng nhập") : mockDisplayName,
-    allowed: canEnterWaiter(role, portal),
+    allowed: covering || canEnterWaiter(role, portal),
     loading: http && authStatus === "loading",
     canReadOrders: can(WAITER_READ_PERMISSION),
     canCreateOrders: can(WAITER_ORDER_PERMISSION),

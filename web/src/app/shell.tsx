@@ -59,6 +59,8 @@ import { initials } from "@/lib/text"
 import { cn } from "@/lib/utils"
 import { api, clock, demo } from "@/services"
 import { useCan, useSession } from "@/state/session"
+import { WorkAreaMenuItems } from "@/features/work-areas/work-area-menu"
+import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import { useUi } from "@/state/ui"
 import { useShiftAlerts } from "@/features/floor/alerts"
 import { useFloorModel } from "@/features/floor/use-floor-model"
@@ -113,6 +115,8 @@ function Wordmark() {
 function AppSidebar() {
   const user = useSession((s) => s.user)
   const permissions = useSession((s) => s.permissions)
+  // Người thay ca đứng ở màn Lễ tân không có trang cấu hình quán.
+  const covering = useWorkAreas().extra.includes("floor")
   const overview = useOverview()
   const { setOpenMobile } = useSidebar()
   const location = useLocation()
@@ -132,6 +136,7 @@ function AppSidebar() {
               {NAV.filter(
                 (n) =>
                   n.available !== false &&
+                  !(covering && n.to === "/settings") &&
                   (user.role !== "RECEPTIONIST" || n.to === "/floor") &&
                   (!n.permission ||
                     (api.mode === "http" ? permissions.includes(n.permission) : roleCan(user.role, n.permission))),
@@ -725,9 +730,12 @@ function AccountMenu({ greeting }: { greeting: boolean }) {
             ))}
           </DropdownMenuRadioGroup>
         ) : (
-          <DropdownMenuItem className="h-11 cursor-pointer" onSelect={() => void logout()}>
-            <LogOut className="mr-2 size-4" /> Đăng xuất
-          </DropdownMenuItem>
+          <>
+            <WorkAreaMenuItems />
+            <DropdownMenuItem className="h-11 cursor-pointer" onSelect={() => void logout()}>
+              <LogOut className="mr-2 size-4" /> Đăng xuất
+            </DropdownMenuItem>
+          </>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem className="h-11 sm:hidden" onSelect={() => setTheme(theme === "dark" ? "light" : "dark")}>

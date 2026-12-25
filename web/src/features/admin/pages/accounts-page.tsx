@@ -60,6 +60,7 @@ import {
   roleLabel,
 } from "../accounts-model"
 import { groupPayload, groupStates } from "../permission-groups"
+import { CoverJobsSection } from "./accounts-cover-jobs"
 import { AdminVenuesCard, PurgeAccountDialog } from "./accounts-multi-venue"
 import { useAdminSession } from "../use-admin-session"
 import { CreateAccountForm } from "./accounts-create-form"
@@ -134,7 +135,9 @@ export default function AdminAccountsPage() {
   const rows = filterAccounts(accounts.data?.accounts ?? [], filterKey, search)
   const counts = filterCounts(accounts.data?.accounts ?? [])
   // 19/12/2026: chủ hệ thống đọc từ chính dòng của mình trong danh sách.
-  const systemOwner = (accounts.data?.accounts ?? []).some((item) => item.id === actorUserId && item.systemOwner === true)
+  const systemOwner = (accounts.data?.accounts ?? []).some(
+    (item) => item.id === actorUserId && item.systemOwner === true,
+  )
   const actor = { userId: actorUserId, role: actorRole, readOnly, systemOwner }
 
   // Chọn sẵn tài khoản đầu tiên để panel bên phải không trống khi mở màn.
@@ -622,7 +625,10 @@ export default function AdminAccountsPage() {
             actor={actor}
           />
           {/* 19/12/2026: Admin Edit / Read-Only tích được nhiều quán, chỉ SuperAdmin chỉnh. */}
-          {selected && actorRole === "OWNER" && selected.roles.includes("ADMIN") && !selected.roles.includes("OWNER") ? (
+          {selected &&
+          actorRole === "OWNER" &&
+          selected.roles.includes("ADMIN") &&
+          !selected.roles.includes("OWNER") ? (
             <AdminVenuesCard
               key={`${selected.id}:${selected.version}`}
               account={selected}
@@ -777,7 +783,11 @@ function PermissionPanel({
     )
   }
 
-  const states = groupStates(query.data?.permissions ?? [])
+  // Áp nháp trước khi tính ô tích: phần Làm thay ca và các nhóm bên dưới dùng chung một số mã quyền.
+  const permissions = query.data?.permissions ?? []
+  const states = groupStates(
+    permissions.map((permission) => ({ ...permission, enabled: draft[permission.code] ?? permission.enabled })),
+  )
   // SuperAdmin luôn có toàn quyền; bảng quyền chỉ sửa cho Admin và nhân viên.
   const editable = superAdmin && canManage && canActOn(actor, account) && !account.roles.includes("OWNER")
   const dirty = Object.keys(draft).length > 0
@@ -812,54 +822,63 @@ function PermissionPanel({
           {query.error instanceof Error ? query.error.message : "Không tải được quyền của tài khoản."}
         </p>
       ) : (
-        <ul className="grid gap-2">
-          {states.map((state) => {
-            const checked = state.group.codes.some((code) => code in draft)
-              ? state.group.codes.every((code) => draft[code] ?? state.checked)
-              : state.checked
-            const disabled = !editable || state.unsupported || !state.editable || save.isPending
-            const checkboxId = `perm-${account.id}-${state.group.key}`
-            const rowClass = disabled
-              ? "border-[var(--adm-border-subtle)] bg-[var(--adm-surface-sunken)]/55"
-              : checked
-                ? "border-[var(--adm-action)]/35 bg-[var(--adm-tint-blue)]/40"
-                : "border-[var(--adm-border)] bg-[var(--adm-surface)] hover:border-[var(--adm-border-strong)]"
-            return (
-              <li key={state.group.key}>
-                <label
-                  htmlFor={checkboxId}
-                  className={`flex items-start gap-3 rounded-xl border px-3.5 py-3 transition-colors ${disabled ? "cursor-not-allowed" : "cursor-pointer"} ${rowClass}`}
-                >
-                  <Checkbox
-                    id={checkboxId}
-                    checked={checked}
-                    disabled={disabled}
-                    onCheckedChange={(next) =>
-                      setDraft((current) => ({ ...current, ...groupPayload(state, next === true) }))
-                    }
-                    className="mt-0.5"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span
-                      className={`adm-body block font-medium ${disabled ? "text-[var(--adm-text-muted)]" : "text-[var(--adm-text)]"}`}
-                    >
-                      {state.group.label}
+        <>
+          {account.roles.some((role) => role === "OWNER" || role === "ADMIN") ? null : (
+            <CoverJobsSection
+              idPrefix={`cover-${account.id}`}
+              permissions={permissions}
+              draft={draft}
+              onDraft={setDraft}
+              disabled={!editable || save.isPending}
+            />
+          )}
+          <ul className="grid gap-2">
+            {states.map((state) => {
+              const checked = state.checked
+              const disabled = !editable || state.unsupported || !state.editable || save.isPending
+              const checkboxId = `perm-${account.id}-${state.group.key}`
+              const rowClass = disabled
+                ? "border-[var(--adm-border-subtle)] bg-[var(--adm-surface-sunken)]/55"
+                : checked
+                  ? "border-[var(--adm-action)]/35 bg-[var(--adm-tint-blue)]/40"
+                  : "border-[var(--adm-border)] bg-[var(--adm-surface)] hover:border-[var(--adm-border-strong)]"
+              return (
+                <li key={state.group.key}>
+                  <label
+                    htmlFor={checkboxId}
+                    className={`flex items-start gap-3 rounded-xl border px-3.5 py-3 transition-colors ${disabled ? "cursor-not-allowed" : "cursor-pointer"} ${rowClass}`}
+                  >
+                    <Checkbox
+                      id={checkboxId}
+                      checked={checked}
+                      disabled={disabled}
+                      onCheckedChange={(next) =>
+                        setDraft((current) => ({ ...current, ...groupPayload(state, next === true) }))
+                      }
+                      className="mt-0.5"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={`adm-body block font-medium ${disabled ? "text-[var(--adm-text-muted)]" : "text-[var(--adm-text)]"}`}
+                      >
+                        {state.group.label}
+                      </span>
+                      {state.unsupported ? (
+                        <span className="adm-caption mt-0.5 block">Chưa hỗ trợ — {state.group.unsupportedNote}</span>
+                      ) : state.outOfCeiling ? (
+                        <span className="adm-caption mt-0.5 block">Không cấp được cho loại tài khoản này.</span>
+                      ) : !state.editable ? (
+                        <span className="adm-caption mt-0.5 block">Quyền này không tắt được.</span>
+                      ) : !state.checked ? (
+                        <span className="adm-caption mt-0.5 block">Vai trò chưa có — tick để cấp thêm.</span>
+                      ) : null}
                     </span>
-                    {state.unsupported ? (
-                      <span className="adm-caption mt-0.5 block">Chưa hỗ trợ — {state.group.unsupportedNote}</span>
-                    ) : state.outOfCeiling ? (
-                      <span className="adm-caption mt-0.5 block">Không cấp được cho loại tài khoản này.</span>
-                    ) : !state.editable ? (
-                      <span className="adm-caption mt-0.5 block">Quyền này không tắt được.</span>
-                    ) : !state.checked ? (
-                      <span className="adm-caption mt-0.5 block">Vai trò chưa có — tick để cấp thêm.</span>
-                    ) : null}
-                  </span>
-                </label>
-              </li>
-            )
-          })}
-        </ul>
+                  </label>
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
 
       <p className="adm-supporting rounded-xl border border-[var(--adm-border-subtle)] bg-[var(--adm-surface-sunken)]/70 p-3 text-[var(--adm-text-muted)]">

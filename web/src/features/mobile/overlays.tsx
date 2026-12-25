@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   AlertTriangle,
   CalendarPlus,
   Check,
@@ -49,6 +50,8 @@ import { cn } from "@/lib/utils"
 import { api } from "@/services"
 import { useSession } from "@/state/session"
 import { NAV } from "@/app/nav"
+import { switchableAreas, WORK_AREA } from "@/domain/work-areas"
+import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import type { Alert } from "../floor/alerts"
 import { useMobileActions } from "./actions"
 import { useM, type Confirm } from "./context"
@@ -399,7 +402,20 @@ export function AccountSheet({
         ]
       : []),
   ]
-  const morePages: typeof pages = more.map((n) => ({ to: n.to, label: n.label, icon: n.icon }))
+  // Người thay ca chuyển khu vực ở đây; "Thu tiền" đã có trong danh sách trên.
+  const access = useWorkAreas()
+  const covering = access.extra.includes("floor")
+  const areas = switchableAreas(access, "floor").filter(
+    (area) => area !== "payment" || !more.some((n) => n.to === "/payment"),
+  )
+  const morePages: typeof pages = [
+    ...more.map((n) => ({ to: n.to, label: n.label, icon: n.icon })),
+    ...areas.map((area) => ({
+      to: WORK_AREA[area].path,
+      label: `Chuyển sang ${WORK_AREA[area].label}`,
+      icon: ArrowLeftRight,
+    })),
+  ]
   const pageRow = (item: (typeof pages)[number]) => (
     <MenuRow
       key={item.to}
@@ -420,6 +436,7 @@ export function AccountSheet({
   const settingsNav = NAV.find((n) => n.to === "/settings")
   const canOpenVenueSettings =
     !isReceptionist &&
+    !covering &&
     !!settingsNav &&
     settingsNav.available !== false &&
     (!settingsNav.permission || allows(settingsNav.permission))

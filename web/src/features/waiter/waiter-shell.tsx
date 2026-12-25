@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useWaiterCatalogQuery } from "./use-waiter-floor"
+import { WorkAreaMenuItems } from "@/features/work-areas/work-area-menu"
 import { api } from "@/services"
 import { useSession } from "@/state/session"
 import { useWaiterSession } from "./use-waiter-session"
@@ -65,6 +66,7 @@ export function WaiterShell() {
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuLabel className="truncate">{session.displayName}</DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <WorkAreaMenuItems />
               <DropdownMenuItem disabled={api.mode !== "http"} onSelect={() => void logout()}>
                 <LogOut className="size-4" aria-hidden="true" /> Đăng xuất
               </DropdownMenuItem>

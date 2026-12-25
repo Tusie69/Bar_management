@@ -226,6 +226,44 @@ mysqlDescribe('TU-34 · quyền riêng từng tài khoản', () => {
     expect((me.body as { permissions: string[] }).permissions).toContain('report.read')
   })
 
+  // Màn tài khoản không tạo được hai vai này, nên dựng bằng cách đổi vai của một nhân viên có sẵn.
+  it.each(['BAR', 'KITCHEN'])('SuperAdmin cấp được quyền thay ca cho %s, Admin thì không', async (roleCode) => {
+    const created = await createStaff(owner, `tu34_${roleCode.toLowerCase()}`)
+    await databasePool.execute(
+      `UPDATE membership_roles mr
+         JOIN memberships m ON m.id = mr.membership_id
+         JOIN roles r ON r.code = ?
+         SET mr.role_id = r.id
+       WHERE m.user_id = ?`,
+      [roleCode, created.account.id],
+    )
+    expect(view(await permissionsOf(owner, created.account.id), 'payment.collect')).toMatchObject({
+      grantedByRole: false, enabled: false, grantable: true,
+    })
+    const path = `/api/v1/accounts/${created.account.id}/permissions`
+    const body = { version: created.account.version, permissions: { 'payment.collect': true } }
+    const saved = await post(owner, path, body)
+    expect(saved.status).toBe(200)
+    expect(view(await permissionsOf(owner, created.account.id), 'payment.collect').enabled).toBe(true)
+
+    const denied = await post(owner, path, {
+      version: created.account.version + 1, permissions: { 'venue.configure': true },
+    })
+    expect(denied.status).toBe(400)
+    const madeAdmin = await post(owner, '/api/v1/accounts', {
+      username: 'tu34_thayca_admin', displayName: 'Admin', roleCode: 'ADMIN', accessLevel: 'WRITE',
+    })
+    expect(madeAdmin.status).toBe(201)
+    const temporary = (madeAdmin.body as { temporaryPassword: string }).temporaryPassword
+    await post(await signIn('tu34_thayca_admin', temporary, 'admin'), '/api/v1/accounts/me/password', {
+      currentPassword: temporary, newPassword: 'TU34-ThayCa-Admin-01',
+    })
+    const admin = await signIn('tu34_thayca_admin', 'TU34-ThayCa-Admin-01', 'admin')
+    const refused = await post(admin, path, { ...body, version: created.account.version + 1 })
+    expect(refused.status).toBe(403)
+    expect(refused.body).toMatchObject({ error: { code: 'PERMISSION_MANAGEMENT_DENIED' } })
+  })
+
   it('không cấp được việc của riêng SuperAdmin cho ai', async () => {
     const staff = await createStaff(owner, 'tu34_ceiling')
     for (const code of ['venue.configure', 'customer.anonymize']) {

@@ -6,6 +6,16 @@ export function fixedPreparationStation(role: RoleCode): "BAR" | "KITCHEN" | nul
   return role === "BAR" ? "BAR" : role === "KITCHEN" ? "KITCHEN" : null
 }
 
+/** Trạm duy nhất mà phiên đọc được, hoặc null khi được chọn giữa hai trạm. */
+export function availablePreparationStation(
+  role: RoleCode,
+  canBar: boolean,
+  canKitchen: boolean,
+): "BAR" | "KITCHEN" | null {
+  if (canBar && canKitchen) return null
+  return fixedPreparationStation(role) ?? (canKitchen ? "KITCHEN" : canBar ? "BAR" : null)
+}
+
 export function outstandingPreparationCount(
   tickets: ReadonlyArray<{ status: PreparationTicketStatus }> | undefined,
 ): number {
