@@ -53,6 +53,7 @@ import { useAction } from "@/hooks/use-action"
 import { useAvailability, useBusinessShift, useNow, useVenueSettings } from "@/hooks/use-data"
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
 import { NOTE_PHONE_ERROR, isPlausibleVnPhone, noteHasPhoneNumber } from "@/lib/text"
+import { BottleEventReminder } from "@/features/bottle-events/bottle-event-reminder"
 import { addDays, businessDateOf, fmtBusinessDate, fmtDayMonth, shiftHour, type BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
@@ -332,6 +333,7 @@ function BookingBody() {
       <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto px-5 py-5">
         {step === 0 ? (
           <div className="grid gap-6">
+            <BottleEventReminder date={date} />
             <section className="grid gap-2">
               <SectionTitle>Ngày</SectionTitle>
               <div className="flex flex-wrap gap-2">

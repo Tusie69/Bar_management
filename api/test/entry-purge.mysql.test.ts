@@ -792,7 +792,8 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
     }).toEqual({
       reservations: ['booking_call_logs.reservation_id', 'reservation_referrers.reservation_id', 'table_holds.reservation_id',
         'table_turns.reservation_id', 'waitlist_entries.reservation_id'],
-      visits: ['bills.visit_id', 'booking_call_logs.visit_id', 'preparation_ready_events.visit_id',
+      // `bottle_waivers`: chỉ ghi được khi lượt đã có đơn, mà lượt đã có đơn thì không xóa hẳn được.
+      visits: ['bills.visit_id', 'booking_call_logs.visit_id', 'bottle_waivers.visit_id', 'preparation_ready_events.visit_id',
         'preparation_ready_notifications.visit_id', 'preparation_tickets.visit_id', 'reservations.visit_id',
         'sales_order_cancellations.visit_id', 'sales_orders.visit_id', 'staff_notifications.visit_id',
         'table_allocations.visit_id', 'table_holds.converted_visit_id', 'table_turns.visit_id',

@@ -20,6 +20,8 @@ import {
   type PreviewBill,
   type SessionBills,
 } from "@/services/payment"
+import { useVisitBottles } from "@/features/bottle-events/bottle-event-api"
+import { BottleWaiverForm } from "@/features/bottle-events/bottle-waiver-form"
 import "@/features/payment/css/waiter.css"
 import { useWaiterCatalogQuery } from "./use-waiter-floor"
 import {
@@ -912,6 +914,11 @@ export function WaiterInvoiceWorkspace({
   })
   const catalogQuery = useWaiterCatalogQuery(barOnly)
 
+  // Q27: ngày sự kiện mà bàn chưa đủ chai thì phải ghi lý do trước khi xem tạm tính hay xuất hóa đơn.
+  const shortage = useVisitBottles(Boolean(visitId)).data?.find(
+    (status) => status.visitId === Number(visitId) && status.short && !status.waived,
+  )
+
   const sessionBills = sessionBillsQuery.data
   const waitingBarCatalog = barOnly && catalogQuery.isLoading
   const outOfBarScope = Boolean(
@@ -948,6 +955,7 @@ export function WaiterInvoiceWorkspace({
 
   const handleIssueInvoice = async () => {
     if (!sessionBills) return
+    if (shortage) return onNotify("error", "Bàn chưa đủ rượu chai. Ghi lý do trước khi xuất hóa đơn.")
     await submitIssueInvoice({
       api,
       visitId: sessionBills.visitId,
@@ -1006,6 +1014,10 @@ export function WaiterInvoiceWorkspace({
         ) : null}
       </div>
 
+      {shortage && !outOfBarScope && view !== "invoice" && canIssueNewInvoice(sessionBills) ? (
+        <BottleWaiverForm key={visitId} status={shortage} />
+      ) : null}
+
       {sessionBillsQuery.isPending || waitingBarCatalog ? (
         <div className="pay-split" aria-busy="true">
           <div className="pay-card pay-sk-stack">
@@ -1051,7 +1063,7 @@ export function WaiterInvoiceWorkspace({
             </span>
           </span>
         </div>
-      ) : view === "preview" ? (
+      ) : view === "preview" && shortage ? null : view === "preview" ? (
         previewQuery.isPending ? (
           <div className="pay-card pay-sk-stack" aria-busy="true">
             <div className="pay-sk" style={{ height: 32, width: "50%" }} />

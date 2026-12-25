@@ -45,6 +45,13 @@ vi.mock("@/hooks/use-data", () => ({
   useUpdateVenueSection: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
   useSetSocialEnabled: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
 }))
+vi.mock("@/features/bottle-events/bottle-event-api", () => ({
+  useBottleEvents: () => ({
+    data: [{ id: 1, version: 1, businessDate: "2026-12-31", name: "Đêm nhạc", minBottles: 2, categoryCodes: ["BEER"] }],
+  }),
+  useBottleWaivers: () => ({ data: [] }),
+  useChangeBottleEvent: () => ({ mutate: vi.fn(), isPending: false }),
+}))
 vi.mock("@/hooks/use-action", () => ({ reportError: vi.fn() }))
 vi.mock("@/services", () => ({ api: { mode: "http", updateVenueSettings: vi.fn() } }))
 vi.mock("@/state/session", () => ({
@@ -176,6 +183,19 @@ describe("404 — VAT", () => {
     mockState.settingsResult.data = { ...VIEW, vatRateBasisPoints: 1000 }
     mockState.canManage = false
     expect(html()).not.toContain("Lưu VAT")
+  })
+})
+
+describe("Q27 — ngày sự kiện gọi rượu chai", () => {
+  it("hiện ngày đã khai; chỉ người sửa được cấu hình mới có nút thêm, sửa, xoá", () => {
+    expect(html()).toContain("Đêm nhạc")
+    expect(html()).toContain("Thêm ngày sự kiện")
+    mockState.readOnly = true
+    expect(html()).toContain("Đêm nhạc")
+    expect(html()).not.toContain("Thêm ngày sự kiện")
+    mockState.readOnly = false
+    mockState.canManage = false
+    expect(html()).not.toContain("Đêm nhạc")
   })
 })
 

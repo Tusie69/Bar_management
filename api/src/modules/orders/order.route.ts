@@ -10,6 +10,7 @@ import {
   idempotent,
   requireBodyIdempotencyKey,
 } from '../../middleware/idempotency.js'
+import { assertBottleMinimum } from '../bottle-events/bottle-event.repository.js'
 import { publishCommittedFloorChange } from '../tables/floor-change-stream.js'
 import { clearVisitOrdering, markVisitOrdering } from '../tables/waiter-visit-phase.repository.js'
 import { acknowledgeStaffNotification, listStaffNotifications } from './staff-notification.repository.js'
@@ -245,6 +246,8 @@ waiterOrderRouter.get(
   async (request, response) => {
     const visitId = positiveInteger(request.params.visitId, 'INVALID_VISIT_ID', 'visitId phải là số nguyên dương.')
     response.setHeader('Cache-Control', 'private, no-store')
+    // Q27: ngày sự kiện mà bàn chưa đủ chai thì phải có lý do đã ghi.
+    await assertBottleMinimum(requireAuthenticatedActor(request), visitId)
     response.json({ bill: await getVisitBill(requireAuthenticatedActor(request), visitId) })
   },
 )

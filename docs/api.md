@@ -1876,6 +1876,23 @@ returned as `orderCancellation` in `GET /settings`. While it is on:
 - A request whose item was paid, or whose visit closed, cannot be approved; it can be rejected. The queue reports it as
   `blockedReason: "PAID" | "VISIT_CLOSED"`, next to `decidableCount` and `canDecideReadyWaste`.
 
+#### Bottle minimum on event days (Q27, 25/12/2026)
+
+There is no service charge or surcharge. On a declared event day a walk-in or booked visit has to order a minimum number of bottles.
+A venue that declares no day behaves exactly as before, so declaring a day is the per-venue switch.
+
+- `GET /bottle-events`: days from the current business date on, for any signed-in user of the venue (reception shows a reminder).
+- `POST /bottle-events`, `PUT /bottle-events/:id` (`version`), `DELETE /bottle-events/:id?version=`: `venue.settings.manage`.
+  Body `{ businessDate, name, minBottles, categoryCodes }`. One event per business date; past dates are read-only.
+- `GET /bottle-events/visits` (`order.read`): open visits of an event day with `requiredBottles`, `orderedBottles`, `short`, `waived`.
+- `GET /waiter/visits/:visitId/bill` answers 409 `BOTTLE_MINIMUM_NOT_MET` (same fields in `details`) while a visit is short.
+- `POST /bottle-events/visits/:visitId/waivers` `{ reason, idempotencyKey }` (`order.read`) lets it through. A waiver stops counting when
+  the visit has fewer bottles than when it was written, or the minimum was raised. Admins read them at `GET /bottle-events/waivers`.
+
+Counting: per visit, so merged tables share one minimum; by the visit's own business date (05:00 cut-off); net quantity of `BOTTLE`
+variants in the chosen categories or their children. Standing Social guests are not covered until they get a real table.
+Nothing is ever added to a bill. `POST /bills` does not check the minimum; the waiter screens do.
+
 ### Per-line state the screen reads
 
 Each line now carries `lineVersion`, `cancelledQuantity`, `netQuantity`, `netTotalVnd`, `preparationStatus`,

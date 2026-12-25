@@ -109,6 +109,9 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   USER_PASSWORD_RESET: { type: 'account', label: 'Đặt lại mật khẩu' },
   USER_PASSWORD_CHANGED: { type: 'account', label: 'Đổi mật khẩu' },
 
+  // Q27: cho xem tạm tính dù bàn chưa đủ số chai của ngày sự kiện. Lý do nằm ở `bottle_waivers`.
+  BOTTLE_MINIMUM_WAIVED: { type: null, label: 'Cho qua số chai tối thiểu' },
+
   // Việc 505: kho. Biên bản chưa có nhóm lọc cho kho, nên đọc ở "Tất cả".
   STOCK_ITEM_CREATED: { type: null, label: 'Thêm mặt hàng kho' },
   STOCK_ITEM_UPDATED: { type: null, label: 'Sửa mặt hàng kho' },
