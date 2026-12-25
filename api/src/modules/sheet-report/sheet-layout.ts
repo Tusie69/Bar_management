@@ -214,8 +214,9 @@ const FOREIGN_REVENUE = 'Doanh thu Foreigner'
 const PER_DAY = 'Doanh thu TB/Ngày'
 const LOCAL_REVENUE = 'Doanh thu Local (gồm khách chưa phân loại)'
 const BASE_LABEL: Record<Base, string> = { revenue: REVENUE, bills: BILLS, guests: GUESTS }
-const divide = (top: string, bottom: string) => (row: (label: string) => string): string =>
-  `=IFERROR(${row(top)}/${row(bottom)};"")`
+/** Google Sheets coi ô "" là 0 khi chia, nên phải tự giữ ô trống: chưa có số thì không được hiện 0. */
+const quotient = (top: string, bottom: string): string => `=IF(ISNUMBER(${top});IFERROR(${top}/${bottom};"");"")`
+const divide = (top: string, bottom: string) => (row: (label: string) => string): string => quotient(row(top), row(bottom))
 
 const METRICS: readonly Metric[] = [
   { label: REVENUE, header: 'Doanh thu' },
@@ -294,16 +295,16 @@ export function summaryMonthRequests(
     const revenueCell = (column: number): string => inColumn(column)(REVENUE)
     const venueCells = venues.map((venue, offset) => {
       const column = startColumn + offset
-      if (metric.label === PER_DAY) return `=IFERROR(${revenueCell(column)}/${daysOf(venue)};"")`
+      if (metric.label === PER_DAY) return quotient(revenueCell(column), daysOf(venue))
       if (metric.formula) return metric.formula(inColumn(column))
       return `=${quoted(tabName(month, venue))}!${letterOf(metric.header ?? '')}${TOTAL_ROW}`
     })
     const range = `${columnLetter(startColumn)}${sheetRow}:${columnLetter(totalColumn - 1)}${sheetRow}`
     const total = metric.label === PER_DAY
-      ? `=IFERROR(${revenueCell(totalColumn)}/MAX(${venues.map(daysOf).join(';')});"")`
+      ? quotient(revenueCell(totalColumn), `MAX(${venues.map(daysOf).join(';')})`)
       : metric.header || metric.sumVenues ? `=IF(COUNT(${range})=0;"";SUM(${range}))` : metric.formula?.(inColumn(totalColumn)) ?? ''
     const share = metric.base
-      ? `=IFERROR(${columnLetter(totalColumn)}${sheetRow}/${inColumn(totalColumn)(BASE_LABEL[metric.base])};"")` : ''
+      ? quotient(`${columnLetter(totalColumn)}${sheetRow}`, inColumn(totalColumn)(BASE_LABEL[metric.base])) : ''
     return [
       ...[...venueCells, total].map((value) => cellData(value, number)),
       cellData(share, { numberFormat: { type: 'PERCENT', pattern: '0.0%' } }),

@@ -116,7 +116,13 @@ describe('bố cục', () => {
     const requests = JSON.stringify(summaryMonthRequests(1, 1, '2026-12', VENUES))
     expect(requests).toContain('=IF(ISNUMBER(D22);D3-D22;\\"\\")')
     expect(requests).toContain('=IF(COUNT(B25:D25)=0;\\"\\";SUM(B25:D25))')
-    expect(requests).not.toContain('ISNUMBER(E22)')
+    expect(requests).not.toContain('E3-E22')
+  })
+
+  it('chưa có doanh thu thì các ô trung bình và tỉ trọng để trống, không hiện 0', () => {
+    const requests = JSON.stringify(summaryMonthRequests(1, 1, '2026-12', VENUES))
+    expect(requests).toContain('=IF(ISNUMBER(B3);IFERROR(B3/B5;\\"\\");\\"\\")')
+    expect(requests).not.toContain('"=IFERROR(')
   })
 
   it('không bao giờ ghi vào Khách mời, Review, Note', () => {
