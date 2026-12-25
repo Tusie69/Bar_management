@@ -5,7 +5,16 @@
  */
 
 export type RoleCode =
-  "OWNER" | "ADMIN" | "RECEPTIONIST" | "CUSTOMER_CARE" | "CASHIER" | "WAITER" | "BAR" | "KITCHEN" | "WAREHOUSE"
+  | "OWNER"
+  | "ADMIN"
+  | "RECEPTIONIST"
+  | "CUSTOMER_CARE"
+  | "CASHIER"
+  | "WAITER"
+  | "BAR"
+  | "KITCHEN"
+  | "WAREHOUSE"
+  | "ACCOUNTANT"
 export type TableKind = "TABLE" | "BAR_SEAT"
 export type TableStatus = "ACTIVE" | "OUT_OF_SERVICE" | "RETIRED"
 export type CustomerStatus = "ACTIVE" | "MERGED" | "ANONYMIZED"
@@ -84,6 +93,7 @@ export const ROLE_LABEL: Record<RoleCode, string> = {
   BAR: "Quầy Bar",
   KITCHEN: "Bếp",
   WAREHOUSE: "Thủ kho",
+  ACCOUNTANT: "Kế toán",
 }
 
 export const SOURCE_LABEL: Record<BookingSourceCode, string> = {

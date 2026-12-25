@@ -21,6 +21,7 @@ export const PORTAL_INSTALL_LABELS: Readonly<Record<AuthPortal, string>> = {
   waiter: "Phục Vụ",
   preparation: "Chế Biến",
   warehouse: "Kho",
+  accountant: "Kế Toán",
   admin: "Quản Trị",
   "customer-care": "Chăm Sóc KH",
 }

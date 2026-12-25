@@ -26,6 +26,7 @@ import { waiterOrderRouter } from './modules/orders/order.route.js'
 import { orderCancellationRouter } from './modules/orders/order-cancellation.route.js'
 import { preparationRouter } from './modules/preparation/preparation.route.js'
 import { reportRouter } from './modules/reports/report.route.js'
+import { accountingRouter } from './modules/accounting/accounting.route.js'
 import { inventoryRouter } from './modules/inventory/inventory.route.js'
 import { devRouter } from './modules/dev/dev-clock.route.js'
 import { devClockEnabled } from './time/application-clock.js'
@@ -75,6 +76,7 @@ app.use('/api/v1/bills', billRouter)
 app.use('/api/v1/preparation', preparationRouter)
 app.use('/api/v1/reports', reportRouter)
 app.use('/api/v1/inventory', inventoryRouter)
+app.use('/api/v1/accounting', accountingRouter)
 // TU-42: chỉ bản Dev có /api/v1/dev/*. Production không gắn router → 404.
 if (devClockEnabled()) app.use('/api/v1/dev', devRouter)
 

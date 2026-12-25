@@ -1,0 +1,153 @@
+/**
+ * MỌI cột của khu Kế toán nằm ở file này, dùng chung cho bảng trên màn hình và file Excel.
+ *
+ * Quán chưa có mẫu của kế toán nên đây là bộ cột phổ biến. Khi có mẫu thật: đổi tên, đổi thứ tự, thêm hoặc bỏ dòng ở đây
+ * là cả hai nơi đổi theo.
+ */
+import type { AccountingBill, ReceiptLine, Reconciliation, RevenueDay } from "./accounting-data"
+import type { CellKind, CellValue, Sheet } from "./xlsx"
+
+export interface Column<Row> {
+  header: string
+  kind: CellKind
+  value: (row: Row) => CellValue
+}
+
+const METHOD_LABEL: Readonly<Record<string, string>> = { CASH: "Tiền mặt", BANK_TRANSFER: "Chuyển khoản" }
+/** Hình thức mới chưa có tên thì hiện mã của nó, không giấu đi. */
+export const methodLabel = (method: string | null) => (method === null ? null : (METHOD_LABEL[method] ?? method))
+
+const BILL_STATUS: Readonly<Record<string, string>> = {
+  PAID: "Đã thu",
+  AWAITING_PAYMENT: "Chưa thu",
+  VOIDED: "Đã hủy",
+  SUPERSEDED: "Đã thay bằng bill khác",
+}
+export const billStatusLabel = (status: string) => BILL_STATUS[status] ?? status
+
+export const revenueColumns = (methods: readonly string[]): Column<RevenueDay>[] => [
+  { header: "Ngày", kind: "date", value: (row) => row.businessDate },
+  { header: "Số bill", kind: "number", value: (row) => row.paidBills },
+  { header: "Trước VAT", kind: "money", value: (row) => row.subtotalVnd },
+  { header: "VAT", kind: "money", value: (row) => row.vatVnd },
+  { header: "Làm tròn", kind: "money", value: (row) => row.roundingVnd },
+  { header: "Doanh thu", kind: "money", value: (row) => row.totalVnd },
+  ...methods.map((method): Column<RevenueDay> => ({
+    header: methodLabel(method)!,
+    kind: "money",
+    value: (row) => row.methods[method] ?? 0,
+  })),
+]
+
+export const BILL_COLUMNS: readonly Column<AccountingBill>[] = [
+  { header: "Ngày", kind: "date", value: (row) => row.businessDate },
+  { header: "Số bill", kind: "text", value: (row) => row.billCode },
+  { header: "Bàn", kind: "text", value: (row) => row.tables },
+  { header: "Trạng thái", kind: "text", value: (row) => billStatusLabel(row.status) },
+  { header: "Trước VAT", kind: "money", value: (row) => row.subtotalVnd },
+  { header: "VAT (%)", kind: "number", value: (row) => row.vatRateBasisPoints / 100 },
+  { header: "Tiền VAT", kind: "money", value: (row) => row.vatVnd },
+  { header: "Làm tròn", kind: "money", value: (row) => row.roundingVnd },
+  { header: "Tổng tiền", kind: "money", value: (row) => row.totalVnd },
+  { header: "Hình thức", kind: "text", value: (row) => methodLabel(row.method) },
+  { header: "Giờ thu", kind: "datetime", value: (row) => row.paidAt },
+  { header: "Người thu", kind: "text", value: (row) => row.paidBy },
+  { header: "Giờ xuất bill", kind: "datetime", value: (row) => row.closedAt },
+  { header: "Người xuất", kind: "text", value: (row) => row.closedBy },
+]
+
+export const RECEIPT_COLUMNS: readonly Column<ReceiptLine>[] = [
+  { header: "Ngày", kind: "date", value: (row) => row.businessDate },
+  { header: "Số phiếu", kind: "number", value: (row) => row.documentId },
+  { header: "Nhà cung cấp", kind: "text", value: (row) => row.supplierName },
+  { header: "Mã hàng", kind: "text", value: (row) => row.itemCode },
+  { header: "Tên hàng", kind: "text", value: (row) => row.itemName },
+  { header: "Nhóm", kind: "text", value: (row) => row.category },
+  { header: "Đơn vị", kind: "text", value: (row) => row.unitName },
+  { header: "Số lượng", kind: "number", value: (row) => row.quantity },
+  { header: "Thành tiền trước VAT", kind: "money", value: (row) => row.amountVnd },
+  { header: "Người nhập", kind: "text", value: (row) => row.createdBy },
+  { header: "Giờ nhập", kind: "datetime", value: (row) => row.createdAt },
+  {
+    header: "Ghi chú",
+    kind: "text",
+    value: (row) => (row.isVoided ? `Đã hủy${row.voidReason ? `: ${row.voidReason}` : ""}` : null),
+  },
+]
+
+export const RECONCILIATION_SUMMARY: readonly {
+  label: string
+  value: (row: Reconciliation) => number
+}[] = [
+  { label: "Phải thu (bill đã thu)", value: (row) => row.expectedVnd },
+  { label: "Đã thu (giao dịch)", value: (row) => row.collectedVnd },
+  { label: "Lệch", value: (row) => row.differenceVnd },
+  { label: "Bill chưa thu", value: (row) => row.outstandingVnd },
+  { label: "Món chưa lên bill (ước tính)", value: (row) => row.unbilledVnd },
+  { label: "Bill đã hủy", value: (row) => row.voidedVnd },
+]
+export const METHOD_COLUMNS: readonly Column<Reconciliation["byMethod"][number]>[] = [
+  { header: "Hình thức", kind: "text", value: (row) => methodLabel(row.method) },
+  { header: "Số giao dịch", kind: "number", value: (row) => row.capturedCount },
+  { header: "Đã thu", kind: "money", value: (row) => row.capturedVnd },
+]
+export const CASHIER_COLUMNS: readonly Column<Reconciliation["byCashier"][number]>[] = [
+  { header: "Thu ngân", kind: "text", value: (row) => row.displayName },
+  { header: "Hình thức", kind: "text", value: (row) => methodLabel(row.method) },
+  { header: "Số giao dịch", kind: "number", value: (row) => row.capturedCount },
+  { header: "Đã thu", kind: "money", value: (row) => row.capturedVnd },
+]
+const MISMATCH_REASON: Readonly<Record<string, string>> = {
+  MISSING_PAYMENT: "Ghi đã thu nhưng không có giao dịch",
+  BILL_NOT_PAID: "Có giao dịch nhưng bill chưa ghi đã thu",
+  DATE_MISMATCH: "Giao dịch ghi ở ngày khác",
+  AMOUNT_MISMATCH: "Số tiền giao dịch khác bill",
+}
+export const MISMATCH_COLUMNS: readonly Column<Reconciliation["mismatches"][number]>[] = [
+  { header: "Số bill", kind: "text", value: (row) => row.billCode },
+  { header: "Lý do", kind: "text", value: (row) => MISMATCH_REASON[row.reason] ?? row.reason },
+  { header: "Phải thu", kind: "money", value: (row) => row.expectedVnd },
+  { header: "Đã thu", kind: "money", value: (row) => row.collectedVnd },
+  { header: "Lệch", kind: "money", value: (row) => row.differenceVnd },
+]
+export const OPEN_BILL_COLUMNS: readonly Column<Reconciliation["openBills"][number]>[] = [
+  { header: "Số bill", kind: "text", value: (row) => row.billCode },
+  { header: "Bàn", kind: "text", value: (row) => row.socialLabel ?? row.tableCodes.join(", ") },
+  { header: "Giờ xuất bill", kind: "datetime", value: (row) => row.closedAt },
+  { header: "Tổng tiền", kind: "money", value: (row) => row.totalVnd },
+]
+
+export function toSheet<Row>(
+  name: string,
+  columns: readonly Column<Row>[],
+  rows: readonly Row[],
+  total?: readonly CellValue[],
+): Sheet {
+  return { name, columns, rows: rows.map((row) => columns.map((column) => column.value(row))), total }
+}
+
+/** Dòng tổng: cộng mọi cột số, ô đầu ghi "Tổng". */
+export function totalRow<Row>(columns: readonly Column<Row>[], rows: readonly Row[]): CellValue[] {
+  return columns.map((column, index) => {
+    if (index === 0) return "Tổng"
+    if (column.kind !== "money" && column.kind !== "number") return null
+    return rows.reduce((sum, row) => sum + Number(column.value(row) ?? 0), 0)
+  })
+}
+
+export function reconciliationSheets(data: Reconciliation): Sheet[] {
+  return [
+    toSheet(
+      "Tổng hợp",
+      [
+        { header: "Khoản", kind: "text", value: (row: (typeof RECONCILIATION_SUMMARY)[number]) => row.label },
+        { header: "Số tiền", kind: "money", value: (row) => row.value(data) },
+      ],
+      RECONCILIATION_SUMMARY,
+    ),
+    toSheet("Theo hình thức", METHOD_COLUMNS, data.byMethod),
+    toSheet("Theo thu ngân", CASHIER_COLUMNS, data.byCashier),
+    toSheet("Bill lệch", MISMATCH_COLUMNS, data.mismatches),
+    toSheet("Bill chưa thu", OPEN_BILL_COLUMNS, data.openBills),
+  ]
+}

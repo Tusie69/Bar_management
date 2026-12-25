@@ -26,6 +26,8 @@ describe("portal-bound login routes", () => {
     ["/login/phucvu", "waiter"],
     ["/kho", "warehouse"],
     ["/warehouse/login", "warehouse"],
+    ["/ketoan", "accountant"],
+    ["/accountant/login", "accountant"],
   ] as const)("maps %s to %s", (path, portal) => {
     expect(portalFromPath(path)).toBe(portal)
   })

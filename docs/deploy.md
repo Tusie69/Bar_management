@@ -1155,3 +1155,14 @@ Migration `0100_stock_item_vat.sql` chỉ thêm chỗ khai và quyền `stock.va
 1. Chạy migration trước, rồi đưa API và web lên. Code cũ chạy bình thường trên database mới.
 2. Muốn Kế toán hoặc Thủ kho tự khai: Admin tick “Khai VAT hàng và món” cho đúng người ở `/admin/accounts`.
 3. Mở Tổng kho → **Mức VAT**, chọn quán, bấm **Chưa có mức** để xem món còn phải điền.
+
+## 18. Mở tài khoản Kế toán
+
+Migration `0101_accountant_role.sql` thêm vai Kế toán, quyền `accounting.read` và cổng `/ketoan`.
+
+1. Chạy migration trước, rồi đưa API và web lên.
+2. Ở `/admin/accounts` của **đúng quán**, tạo một tài khoản vai Kế toán. Mỗi quán một người, tài khoản không thấy quán khác.
+3. Mặc định người này chỉ xem và xuất. Cần khai mức VAT thì tick “Khai VAT hàng và món”.
+4. Gửi [huong-dan-ke-toan.md](huong-dan-ke-toan.md).
+
+Nếu phải lùi code: phiên Kế toán đang mở sẽ không dùng được với bản cũ, các vai khác không bị ảnh hưởng.

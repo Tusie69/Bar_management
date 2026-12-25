@@ -107,6 +107,8 @@ hai role cộng với `access_level` — không tạo ba role riêng chỉ vì n
 | 5   | Thu ngân          | `CASHIER`             | `/thungan`     |
 | 6   | Phục vụ           | `WAITER`              | `/phucvu`      |
 
+Ngoài sáu cấp, mỗi quán có thêm Thủ kho (`WAREHOUSE`, `/kho`) và Kế toán (`ACCOUNTANT`, `/ketoan`, migration 0101). Kế toán mặc định chỉ có `accounting.read` và `stock.read`, không có quyền ghi nào.
+
 `CUSTOMER_CARE` vẫn tồn tại cùng toàn bộ membership của nó tại cổng `/customer-care`. Biên bản không nhắc tới vai trò
 này, và "không nhắc tới" không phải là "bỏ đi".
 
@@ -2328,3 +2330,18 @@ Ba lệnh `POST /items`, `/documents`, `/counts` bắt buộc có `Idempotency-K
 `source` của món: `STOCK_ITEM`, `OWN`, hoặc `VENUE` khi chưa ai khai (kể cả khi đã nối nhưng mặt hàng còn trống mức). Mức không bao giờ được tính bình quân từ nguyên liệu. `usedByBills: false` nghĩa là bill **chưa** dùng các mức này. `POST /items` và `PUT /items/:id` nhận thêm `vatRateBasisPoints` tùy chọn; không gửi thì giữ mức cũ, gửi mức khác mà thiếu `stock.vat.manage` thì 403.
 
 Lỗi khác: `INVALID_VAT_RATE`, `STOCK_CODE_TAKEN`, `STOCK_UNIT_IN_USE` (hàng đã có số thì không đổi được dung tích), `STOCK_ITEM_UNAVAILABLE`, `STOCK_TENTHS_NOT_ALLOWED`, `STOCK_DOCUMENT_ALREADY_VOIDED`, `STOCK_COUNT_ALREADY_VOIDED`, `VERSION_CONFLICT`.
+
+## Kế toán (Q47, Q48)
+
+Tiền tố `/api/v1/accounting`. Chỉ có `GET`, tất cả cần `accounting.read`, và quán luôn lấy từ phiên đăng nhập. Khoảng ngày tính theo ngày kinh doanh, tối đa 92 ngày; ngày sai trả 422. Không câu trả lời nào có tên hay số điện thoại khách.
+
+| Endpoint | Trả về |
+| --- | --- |
+| `GET /today` | Ngày kinh doanh hiện tại của quán |
+| `GET /revenue?from&to` | Từng ngày có bill đã thu: trước VAT, VAT, làm tròn, doanh thu, tiền theo hình thức |
+| `GET /bills?from&to` | Mọi bill, kể cả chưa thu và đã hủy |
+| `GET /bills/:id` | Các món trên một bill |
+| `GET /receipts?from&to` | Từng dòng của phiếu nhập kho, thành tiền trước VAT; phiếu đã hủy có `isVoided` |
+| `GET /reconciliation?date` | Cùng số với `GET /reports/reconciliation`; tên khách khu Social được thay bằng "Khu Social" |
+
+Quyền này tách khỏi `report.read` vì `report.read` còn mở danh sách lượt khách và hồ sơ khách trùng. File Excel do web tạo từ chính các câu trả lời trên; bộ cột nằm ở `web/src/features/accounting/columns.ts`.

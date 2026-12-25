@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { venues } from "@/config/admin-hub"
 import { newIdempotencyKey } from "@/services"
+import { WorkAreaButton } from "@/features/work-areas/work-area-menu"
 import { useCan, useSession } from "@/state/session"
 import {
   DOCUMENT_KIND_LABEL,
@@ -182,6 +183,7 @@ function KeeperHome({
           <h1 className="truncate text-lg font-bold">Kho{venueName ? ` · ${venueName}` : ""}</h1>
           <p className="truncate text-xs text-muted-foreground">{person}</p>
         </div>
+        <WorkAreaButton />
         <Button
           type="button"
           variant="outline"
