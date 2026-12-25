@@ -27,4 +27,7 @@ export const READ_ONLY_ADMIN_PERMISSIONS: readonly string[] = [
   'order.read',
   'preparation.bar.read',
   'preparation.kitchen.read',
+  // Việc 505: xem kho và số lệch, không lập phiếu hay đếm.
+  'stock.read',
+  'stock.variance.read',
 ]

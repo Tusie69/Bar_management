@@ -218,8 +218,6 @@ export default function AdminAccountsPage() {
                   key={filter.key}
                   type="button"
                   variant="outline"
-                  disabled={filter.unsupported}
-                  title={filter.unsupported ? "Vai trò Kho chưa có trong hệ thống phân quyền." : undefined}
                   aria-pressed={active}
                   onClick={() => setFilterKey(filter.key)}
                   className={

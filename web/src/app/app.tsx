@@ -34,6 +34,7 @@ const SettingsPage = lazy(() => import("@/features/settings/settings-page"))
 // Phone (< 768px) gets its own app: Mobile V1. Desktop/Tablet keep AppShell.
 const MobileApp = lazy(() => import("@/features/mobile/mobile-app"))
 const PreparationPage = lazy(() => import("@/features/preparation/preparation-page"))
+const KeeperPage = lazy(() => import("@/features/inventory/keeper-page"))
 const CancellationQueuePage = lazy(() => import("@/features/orders/cancellation-queue-page"))
 const CashierShell = lazy(() => import("@/features/cashier/cashier-shell"))
 const PaymentPage = lazy(() => import("@/features/payment/payment-page"))
@@ -79,6 +80,7 @@ function Root() {
   // món. Cổng preparation vẫn về `/chebien` như trước.
   if (role === "BAR" && portal === "waiter") return <Navigate to={WAITER_HOME_PATH} replace />
   if (role === "BAR" || role === "KITCHEN") return <Navigate to="/chebien" replace />
+  if (role === "WAREHOUSE") return <Navigate to="/kho" replace />
   if (role === "CASHIER") return page(<CashierShell />)
   if (role === "RECEPTIONIST" && !receptionistCanOpen(location.pathname)) return <Navigate to="/floor" replace />
   return shouldUseMobileShell(role, mobile) ? page(<MobileApp />) : <AppShell />
@@ -99,6 +101,12 @@ function CashierRouteGuard() {
     if (!onPayment) return <Navigate to="/payment" replace />
   }
   return <Outlet />
+}
+
+/** Việc 505: khu vực của thủ kho. Admin xem kho ở /admin/inventory, vai khác về khu vực của mình. */
+function KeeperRoute() {
+  const role = useSession((state) => state.user.role)
+  return role === "WAREHOUSE" ? page(<KeeperPage />) : <Navigate to="/" replace />
 }
 
 // Phone opens the role home (Tiếp đón / Tổng quan). Deep links keep their route.
@@ -133,6 +141,7 @@ const router = createBrowserRouter(
           element: <CashierRouteGuard />,
           children: [
             { path: "/chebien", element: page(<PreparationPage />) },
+            { path: "/kho", element: <KeeperRoute /> },
             // Module Phục vụ 5: hàng chờ phê duyệt hủy món. Route riêng ở gốc, cùng lý do
             // thứ tự như /chebien: nó không thuộc khung của Lễ tân và cũng không thuộc
             // khu vực Phục vụ — người mở nó là người có quyền phê duyệt.

@@ -50,6 +50,7 @@ const DETAIL_KEY_LABELS: Readonly<Record<string, string>> = {
   policy: "Chính sách",
   ticketStatus: "Trạng thái phiếu",
   lineNo: "Dòng",
+  setting: "Nội dung",
 }
 
 const DETAIL_VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -60,6 +61,7 @@ const DETAIL_VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     cashier: "Thu ngân",
     waiter: "Phục vụ",
     preparation: "Chế biến",
+    warehouse: "Kho",
   },
   result: {
     SUCCESS: "Thành công",
@@ -74,6 +76,7 @@ const DETAIL_VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     WAITER: "Phục vụ",
     BAR: "Bar",
     KITCHEN: "Bếp",
+    WAREHOUSE: "Thủ kho",
     CUSTOMER_CARE: "CSKH",
   },
   accessLevel: {

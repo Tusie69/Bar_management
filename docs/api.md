@@ -2286,3 +2286,36 @@ answers whether the bill has been settled, which is the only thing the system ac
 Still hard-coded on the screen: the receiving bank's display name ("Techcombank"). The venue settings
 hold `bank_bin`, `account_number` and `account_name` but no bank label, so wiring it needs a new
 setting rather than a new field in a response.
+
+## Kho từng quán và Tổng kho (việc 505)
+
+Tiền tố `/api/v1/inventory`. Quán luôn lấy từ phiên đăng nhập; body có `venueId` hoặc trường lạ bị trả 400. Mọi câu trả lời là `Cache-Control: private, no-store`. Module này chỉ đọc bảng của đơn và phiếu chế biến, không ghi vào đó.
+
+| Endpoint | Quyền | Ghi chú |
+| --- | --- | --- |
+| `GET /items` | `stock.read` | Danh sách hàng, nhãn mức tồn, hàng cần đếm, số phiếu Bar/Bếp chưa xong |
+| `GET /items/:id` | `stock.read` | Một mặt hàng kèm tối đa 200 phiếu và lần đếm mới nhất |
+| `GET /history` | `stock.read` | 50 phiếu, 50 lần đếm gần nhất (kể cả đã hủy) và nhà cung cấp đã dùng |
+| `POST /items` | `stock.item.manage` | Bỏ trống `code` thì sinh từ tên |
+| `PUT /items/:id` | `stock.item.manage` | Có `version`; ẩn hàng bằng `isActive: false` |
+| `POST /documents` | `stock.write` | `kind`: `RECEIPT`, `WASTE`, `OTHER_OUT` |
+| `POST /documents/:id/void` | `stock.write` | `{version, reason}` |
+| `POST /counts` | `stock.write` | `{lines: [{itemId, fullUnits, openTenths}], note?}` |
+| `POST /counts/:id/void` | `stock.write` và `stock.variance.read` | Thủ kho không tự hủy được lần đếm |
+| `POST /count-lines/:id/review` | `stock.write` và `stock.variance.read` | `{varianceSeen, note?}`; số vừa đổi thì trả `VERSION_CONFLICT` |
+| `GET /overview?scope=all` | `stock.read` và `stock.variance.read` | Gộp theo mã hàng. Ở cổng chung, quán mà tài khoản không có quyền bị bỏ qua |
+
+Ba lệnh `POST /items`, `/documents`, `/counts` bắt buộc có `Idempotency-Key`.
+
+**Ai thấy gì.** Không có `stock.variance.read` thì câu trả lời không chứa `estimate`, `openVariances`, `expected`, `variance`, `needsReview`, `reviewedAt`, `reviewNote`. Thủ kho chỉ nhận nhãn `level`: `UNKNOWN` (chưa đếm đầu kỳ), `OUT`, `LOW`, `OK`.
+
+**Số lượng** tính theo đơn vị đếm (chai, lon), tối đa ba số lẻ. Trong database là số nguyên phần nghìn của đơn vị gốc.
+
+**Cách tính.** Đáng lẽ còn = lần đếm trước + nhập − hao và xuất khác. Lệch = đếm được − đáng lẽ còn. Tính lại mỗi lần xem, bỏ qua phiếu và lần đếm đã hủy. `salesDeducted` hiện là `false`: đợt 1 chưa trừ hàng đã bán, nên đếm ít hơn sổ là bình thường và chỉ trường hợp đếm nhiều hơn sổ mới vào diện cần xem.
+
+**Phiếu của hàng vừa đếm.** Nếu mặt hàng đã được đếm trong ngày kinh doanh này hoặc trong 24 giờ qua, `POST /documents` trả 409 `STOCK_TIMING_REQUIRED` với `details.items[] = {itemId, itemName, lastCountId, countedAt}` và không ghi gì. Gửi lại dòng đó kèm `lastCountId` và `timing`:
+
+- `BEFORE_LAST_COUNT`: hàng đã có mặt lúc đếm, không cộng thêm lần nữa.
+- `AFTER_LAST_COUNT`: cộng vào tồn sau lần đếm.
+
+Lỗi khác: `STOCK_CODE_TAKEN`, `STOCK_UNIT_IN_USE` (hàng đã có số thì không đổi được dung tích), `STOCK_ITEM_UNAVAILABLE`, `STOCK_TENTHS_NOT_ALLOWED`, `STOCK_DOCUMENT_ALREADY_VOIDED`, `STOCK_COUNT_ALREADY_VOIDED`, `VERSION_CONFLICT`.

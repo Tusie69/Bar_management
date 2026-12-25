@@ -312,7 +312,7 @@ mysqlDescribe('TU-32 — sáu cấp tài khoản', () => {
       const roles = (response.body as { roles: { code: string }[] }).roles.map((role) => role.code)
       expect(roles).not.toContain('ADMIN')
       expect(roles).not.toContain('OWNER')
-      expect(roles.sort()).toEqual(['BAR', 'CASHIER', 'CUSTOMER_CARE', 'KITCHEN', 'RECEPTIONIST', 'WAITER'])
+      expect(roles.sort()).toEqual(['BAR', 'CASHIER', 'CUSTOMER_CARE', 'KITCHEN', 'RECEPTIONIST', 'WAITER', 'WAREHOUSE'])
     })
   })
 

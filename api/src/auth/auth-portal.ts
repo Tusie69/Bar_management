@@ -10,7 +10,7 @@
  * `web/src/domain/auth-portal.ts`. API chỉ nhận mã portal tiếng Anh, nên một
  * URL alias không bao giờ cấp thêm quyền.
  */
-export const AUTH_PORTALS = ['admin', 'receptionist', 'customer-care', 'cashier', 'waiter', 'preparation'] as const
+export const AUTH_PORTALS = ['admin', 'receptionist', 'customer-care', 'cashier', 'waiter', 'preparation', 'warehouse'] as const
 
 export type AuthPortal = typeof AUTH_PORTALS[number]
 
@@ -36,6 +36,8 @@ export const PORTAL_ROLE_CODES: Readonly<Record<AuthPortal, readonly string[]>> 
   // cấp — chứ không nhận thêm gì từ WAITER.
   waiter: ['WAITER', 'BAR'],
   preparation: ['BAR', 'KITCHEN'],
+  // Việc 505: thủ kho của từng quán (migration 0088).
+  warehouse: ['WAREHOUSE'],
 }
 
 export function isAuthPortal(value: unknown): value is AuthPortal {
@@ -79,5 +81,5 @@ export function portalRoleMatchSql(portalColumn: string): { sql: string; paramet
  * nên không ai tạo được hai vai này (25/12/2026).
  */
 export const STAFF_ACCOUNT_ROLES: ReadonlySet<string> = new Set([
-  'RECEPTIONIST', 'CUSTOMER_CARE', 'CASHIER', 'WAITER', 'BAR', 'KITCHEN',
+  'RECEPTIONIST', 'CUSTOMER_CARE', 'CASHIER', 'WAITER', 'BAR', 'KITCHEN', 'WAREHOUSE',
 ])

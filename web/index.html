@@ -23,10 +23,17 @@
           thungan: "Thu Ngân",
           phucvu: "Phục Vụ",
           chebien: "Chế Biến",
+          kho: "Kho",
           admin: "Quản Trị",
           "customer-care": "Chăm Sóc KH",
         }
-        var aliases = { receptionist: "letan", cashier: "thungan", waiter: "phucvu", preparation: "chebien" }
+        var aliases = {
+          receptionist: "letan",
+          cashier: "thungan",
+          waiter: "phucvu",
+          preparation: "chebien",
+          warehouse: "kho",
+        }
         var parts = location.pathname.split("/").filter(Boolean)
         var slug = parts[0] === "login" ? parts[1] : parts[0]
         slug = aliases[slug] || slug

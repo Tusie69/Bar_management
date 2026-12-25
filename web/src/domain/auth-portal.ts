@@ -1,8 +1,17 @@
-export const AUTH_PORTALS = ["admin", "receptionist", "customer-care", "cashier", "waiter", "preparation"] as const
+export const AUTH_PORTALS = [
+  "admin",
+  "receptionist",
+  "customer-care",
+  "cashier",
+  "waiter",
+  "preparation",
+  "warehouse",
+] as const
 
 export type AuthPortal = (typeof AUTH_PORTALS)[number]
 
-export type PortalRole = "OWNER" | "ADMIN" | "RECEPTIONIST" | "CUSTOMER_CARE" | "CASHIER" | "WAITER" | "BAR" | "KITCHEN"
+export type PortalRole =
+  "OWNER" | "ADMIN" | "RECEPTIONIST" | "CUSTOMER_CARE" | "CASHIER" | "WAITER" | "BAR" | "KITCHEN" | "WAREHOUSE"
 
 export const DEFAULT_AUTH_PORTAL: AuthPortal = "receptionist"
 
@@ -22,6 +31,7 @@ export const PORTAL_SLUGS: Readonly<Record<AuthPortal, string>> = {
   cashier: "thungan",
   waiter: "phucvu",
   preparation: "chebien",
+  warehouse: "kho",
   // Biên bản 15/11 không nhắc tới cổng chăm sóc khách hàng, nên nó giữ URL cũ
   // thay vì được đặt một tên tiếng Việt chưa ai chốt.
   "customer-care": "customer-care",
@@ -43,6 +53,8 @@ const PORTAL_ALIASES: Readonly<Record<string, AuthPortal>> = {
   waiter: "waiter",
   chebien: "preparation",
   preparation: "preparation",
+  kho: "warehouse",
+  warehouse: "warehouse",
   "customer-care": "customer-care",
 }
 
@@ -50,7 +62,6 @@ const UNAVAILABLE_PORTALS: Readonly<Record<string, string>> = {
   "super-admin": "SuperAdmin",
   "admin-read-only": "Admin chỉ xem",
   bar: "Quầy bar",
-  warehouse: "Kho",
 }
 
 /**
@@ -82,6 +93,8 @@ export const PORTAL_CONFIG: Record<AuthPortal, { label: string; roles: readonly 
   // auth-portal.ts và WAITER_ROLES ở features/waiter/waiter-access.ts.
   waiter: { label: "Phục vụ", roles: ["WAITER", "BAR"], home: "/phucvu" },
   preparation: { label: "Chế biến", roles: ["BAR", "KITCHEN"], home: "/chebien" },
+  // Việc 505: thủ kho của từng quán.
+  warehouse: { label: "Kho", roles: ["WAREHOUSE"], home: "/kho" },
 }
 
 export function isAuthPortal(value: unknown): value is AuthPortal {
@@ -132,7 +145,7 @@ export function resolvePortalLoginDestination(
 
 /**
  * Cổng đã có URL nhưng chưa có vai trò trong hệ thống. Trả về nhãn để hiện
- * trang "đang xây dựng" thay vì ném người dùng về cổng lễ tân, vì gõ /warehouse
+ * trang "đang xây dựng" thay vì ném người dùng về cổng lễ tân, vì gõ /super-admin
  * rồi thấy form đăng nhập lễ tân là một cách hiểu sai rất dễ xảy ra.
  */
 export function unavailablePortalFromPath(pathname: string): string | null {

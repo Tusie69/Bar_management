@@ -161,6 +161,12 @@ function describeTarget(row: AuditRow): string {
       return `Yêu cầu hủy món #${id}`
     case 'menu_item':
       return `Món #${id}`
+    case 'stock_item':
+      return `Mặt hàng kho #${id}`
+    case 'stock_document':
+      return `Phiếu kho #${id}`
+    case 'stock_count':
+      return `Lần đếm kho #${id}`
     case 'venue':
       return 'Cấu hình quán'
     default:

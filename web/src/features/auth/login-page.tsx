@@ -23,6 +23,7 @@ const PORTAL_NOTE: Record<AuthPortal, string> = {
   "customer-care": "Mỗi vai trò đăng nhập ở cổng riêng. Tài khoản của vai khác không đăng nhập được tại cổng này.",
   preparation:
     "Tài khoản Bar và Bếp dùng chung cổng đăng nhập, nhưng mỗi tài khoản chỉ thấy và xử lý đúng quầy đã được cấp quyền.",
+  warehouse: "Cổng dành cho thủ kho. Tài khoản của vai khác không đăng nhập được tại cổng này.",
 }
 
 function keepFocusedFieldVisible(event: FocusEvent<HTMLInputElement>) {

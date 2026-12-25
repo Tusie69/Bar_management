@@ -16,6 +16,7 @@
     "auth:system-owner": "tsx src/auth/set-system-owner.ts",
     "auth:reset-password": "tsx src/auth/reset-superadmin-password.ts",
     "menu:import": "tsx scripts/import-menu-catalog.ts",
+    "stock:import": "tsx scripts/import-stock-items.ts",
     "report:sheet": "tsx src/modules/sheet-report/sheet-report.cli.ts",
     "venue:provision": "tsx scripts/provision-venue.ts",
     "menu:verify": "tsx scripts/verify-menu-catalog.ts",

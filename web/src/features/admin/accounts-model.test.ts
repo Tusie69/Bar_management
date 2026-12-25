@@ -79,9 +79,9 @@ describe("tìm kiếm và lọc", () => {
     expect(counts.warehouse).toBe(0)
   })
 
-  it("giữ ô Kho của prototype ở trạng thái chưa hỗ trợ thay vì tạo vai trò mới", () => {
+  it("ô Kho lọc đúng vai thủ kho", () => {
     const warehouse = ACCOUNT_FILTERS.find((filter) => filter.key === "warehouse")!
-    expect(warehouse.unsupported).toBe(true)
+    expect(warehouse.roles).toEqual(["WAREHOUSE"])
   })
 })
 
@@ -189,6 +189,8 @@ describe("nhóm quyền của tài khoản", () => {
       "Cấu hình vận hành",
       "Sửa VAT, tài khoản nhận tiền, bill, gọi món",
       "Xem nhật ký thao tác",
+      "Xem Tổng kho và số lệch",
+      "Ghi phiếu kho và sửa mặt hàng",
     ])
   })
 
