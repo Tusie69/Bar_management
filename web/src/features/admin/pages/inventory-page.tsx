@@ -42,6 +42,7 @@ import {
   type VenueContext,
 } from "./inventory-venue-api"
 import { Kpi, ReportProblem } from "./reports-page"
+import { VarianceView } from "./variance-view"
 
 const NO_FILTER: StockFilter = { search: "", category: "", only: "ALL" }
 const FOCUS_OPTIONS: readonly { value: StockFilter["only"]; label: string }[] = [
@@ -55,6 +56,7 @@ const RED = "border-transparent bg-[var(--adm-tint-red)] text-[var(--admin-state
 
 const VIEWS = [
   ["STOCK", "Tồn kho"],
+  ["VARIANCES", "Lệch kho"],
   ["RECIPES", "Công thức món"],
   ["VAT", "Mức VAT"],
 ] as const
@@ -85,6 +87,7 @@ export default function InventoryPage() {
         ))}
       </div>
       {view === "STOCK" ? <StockOverview /> : null}
+      {view === "VARIANCES" ? <VarianceView /> : null}
       {view === "RECIPES" ? (
         <VenueSection key="RECIPES" label="Công thức món">
           {(context, venueId) => (

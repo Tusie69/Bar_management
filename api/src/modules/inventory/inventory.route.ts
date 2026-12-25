@@ -13,7 +13,7 @@ import {
   parseCount, parseDocument, parseReview, parseStockItem, parseStockItemUpdate, parseVoid, positiveId,
 } from './inventory.model.js'
 import {
-  createStockDocument, createStockItem, getStockItem, listStockHistory, listStockItems, readVenueInventory, reviewStockVariance,
+  createStockDocument, createStockItem, getStockItem, listStockHistory, listStockItems, readVenueInventory, readVenueVariances, reviewStockVariance,
   submitStockCount, updateStockItem, vatDenied, voidStockEntry,
 } from './inventory.repository.js'
 import { parseRecipeEntries, parseSalesDeduction, readRecipeCatalog, saveRecipes, setSalesDeduction } from './recipe.repository.js'
@@ -140,4 +140,12 @@ async function visibleActors(request: Request, actor: AuthenticatedActor): Promi
 inventoryRouter.get('/overview', ...read, requirePermission(VARIANCE), async (request, response) => {
   const actors = await visibleActors(request, requireAuthenticatedActor(request))
   response.json(combineInventories(await Promise.all(actors.map(readVenueInventory))))
+})
+
+inventoryRouter.get('/variances', ...read, requirePermission(VARIANCE), async (request, response) => {
+  const days = Number(request.query.days ?? 30)
+  if (!Number.isInteger(days) || days < 1 || days > 366) throw new AppError(422, 'INVALID_DAYS', 'Số ngày phải từ 1 đến 366.')
+  const actors = await visibleActors(request, requireAuthenticatedActor(request))
+  const venues = await Promise.all(actors.map((candidate) => readVenueVariances(candidate, days)))
+  response.json({ days, venues: venues.map(({ venue }) => venue), rows: venues.flatMap(({ rows }) => rows) })
 })

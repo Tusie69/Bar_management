@@ -1174,7 +1174,7 @@ Migration `0102_stock_recipes.sql` thêm bảng công thức, mốc bắt đầu
 1. Chạy migration trước, rồi đưa API và web lên. Code cũ chạy bình thường trên database mới.
 2. Mở Tổng kho → **Công thức món**, chọn quán. Khai món bán nhiều trước; món không dùng hàng trong kho thì bấm **Không dùng hàng trong kho**.
 3. Khi mọi món đang bán đều có công thức, bấm **Bắt đầu trừ** lúc quán chưa mở cửa, rồi đếm toàn bộ hàng ngay sau đó.
-4. Sau lần đếm kế tiếp, lấy hai ba chai và so số lệch với cách tính tay.
+4. Sau lần đếm kế tiếp, mở Tổng kho → **Lệch kho**, lấy hai ba dòng đầu và so với cách tính tay.
 
 Món lên thực đơn sau này phải được khai công thức. Chưa khai mà đã bán thì app báo “Chưa kết luận được” cho tới khi khai.
 

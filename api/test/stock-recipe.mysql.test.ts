@@ -279,6 +279,40 @@ mysqlDescribe('Công thức món và trừ hàng đã bán (MySQL)', () => {
     expect((await save([{ ...entry(ginTonic.variantId, null, 5), venueId: otherVenueId }])).status).toBe(400)
   })
 
+  it('màn Lệch kho: xếp loại từng lần đếm, giữ hàng đã ẩn, thủ kho không xem được', async () => {
+    interface Variances {
+      venues: { venueId: number; olderOpen: number }[]
+      rows: { lineId: number; variance: number; status: string; isActive: boolean; lastUnitPriceVnd: number | null }[]
+    }
+    const variances = async (days = 30) => get<Variances>(`/variances?days=${days}`)
+    await saved(entry(ginTonic.variantId, null, 70))
+    await count(0, 10)
+    await count(10, 9)
+    await deductFrom(15)
+    await count(20, 9)
+    await count(30, 8)
+    await count(40, 7, 9)
+    await count(50, 8, 5)
+    await order(55, fries, 1)
+    await count(60, 5)
+    const { venues, rows: lines } = await variances()
+    expect(venues).toMatchObject([{ venueId: actor.venueId, olderOpen: 0 }])
+    // Lần đếm khớp sổ và lần đầu kỳ không nằm trong danh sách.
+    expect(lines.map((row) => [row.variance, row.status])).toEqual([
+      [-1, 'INCONCLUSIVE'], [-1, 'OPEN'], [-0.1, 'SMALL'], [0.6, 'OPEN'], [-3.5, 'INCONCLUSIVE'],
+    ])
+    expect((await send(admin, 'post', `/count-lines/${lines[1]!.lineId}/review`, { varianceSeen: -1, note: null })).status).toBe(200)
+    await databasePool.execute('UPDATE stock_items SET is_active = 0 WHERE id = ?', [ginId])
+    expect((await variances()).rows[1]).toMatchObject({ status: 'REVIEWED', isActive: false, lastUnitPriceVnd: null })
+    await databasePool.execute('UPDATE stock_counts SET business_date = business_date - INTERVAL 40 DAY')
+    expect(await variances()).toMatchObject({ venues: [{ olderOpen: 1 }], rows: [] })
+    expect((await variances(90)).rows).toHaveLength(5)
+    for (const days of ['0', '367', 'abc', '1.5']) {
+      expect((await admin.agent.get(`/api/v1/inventory/variances?days=${days}`)).status).toBe(422)
+    }
+    expect((await keeper.agent.get('/api/v1/inventory/variances')).status).toBe(403)
+  })
+
   it('hàng đã nằm trong công thức thì không đổi được dung tích', async () => {
     await saved(entry(ginTonic.variantId, null, 50))
     const [rows] = await databasePool.query<RowDataPacket[]>('SELECT code, version FROM stock_items WHERE id = ?', [ginId])

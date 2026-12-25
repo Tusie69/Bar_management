@@ -49,8 +49,10 @@ export const venueNameOf = (venueId: number): string =>
  * Quán tài khoản đã đăng nhập được nhưng máy chủ không đưa vào bảng: phiên ở đó vừa hết, hoặc thiếu quyền kho. Tổng khi
  * đó thiếu hẳn một quán, nên phải nói ra.
  */
-export const absentVenueNames = (data: CombinedInventory, sessionVenueIds: readonly number[]): string[] =>
-  sessionVenueIds.filter((id) => !data.venues.some((venue) => venue.venueId === id)).map(venueNameOf)
+export const absentVenueNames = (
+  data: Pick<CombinedInventory, "venues">,
+  sessionVenueIds: readonly number[],
+): string[] => sessionVenueIds.filter((id) => !data.venues.some((venue) => venue.venueId === id)).map(venueNameOf)
 
 /** Vì sao máy chủ không cho tổng. Web không tự cộng: một tổng thiếu trông y như một tổng đúng. */
 export function missingTotalReason(row: CombinedInventoryRow): string | null {

@@ -194,6 +194,44 @@ export interface CombinedInventory {
   sameNameCodes: string[][]
 }
 
+/**
+ * `INCONCLUSIVE`: đếm thiếu nhưng chưa trừ đủ hàng đã bán. `SMALL`: nhỏ hơn mức người đếm phân biệt được bằng mắt.
+ */
+export type VarianceStatus = "OPEN" | "REVIEWED" | "INCONCLUSIVE" | "SMALL"
+
+/** Một lần đếm khác sổ. */
+export interface StockVariance {
+  venueId: number
+  itemId: number
+  lineId: number
+  code: string
+  name: string
+  category: string
+  unitName: string
+  isActive: boolean
+  countedAt: string
+  countedBy: string
+  counted: number
+  expected: number
+  variance: number
+  lastUnitPriceVnd: number | null
+  salesCheck: SalesCheck
+  missingRecipes: string[]
+  status: VarianceStatus
+}
+
+export interface StockVarianceList {
+  days: number
+  venues: {
+    venueId: number
+    venueName: string
+    salesDeducted: boolean
+    /** Số lần cần xem đã cũ hơn khoảng đang chọn. */
+    olderOpen: number
+  }[]
+  rows: StockVariance[]
+}
+
 const KEY = "inventory"
 
 function client() {
@@ -218,6 +256,9 @@ export const useStockHistory = () => useInventoryQuery<StockHistory>("/history")
 
 /** Gộp mọi quán tài khoản này xem được; chạy ngoài hub thì chỉ có quán hiện tại. */
 export const useInventoryOverview = () => useInventoryQuery<CombinedInventory>("/overview?scope=all")
+
+export const useStockVariances = (days: number) =>
+  useInventoryQuery<StockVarianceList>(`/variances?scope=all&days=${days}`)
 
 export type InventoryWrite =
   | { type: "item.create"; body: StockItemInput }

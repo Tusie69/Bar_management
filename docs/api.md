@@ -2310,6 +2310,7 @@ Tiền tố `/api/v1/inventory`. Quán luôn lấy từ phiên đăng nhập; bo
 | `GET /recipes` | `stock.read` và một trong `stock.recipe.manage`, `stock.variance.read` | Công thức đang dùng của từng món, mốc bắt đầu trừ. `soldQuantity` (30 ngày) chỉ có khi có `stock.variance.read` |
 | `PUT /recipes` | `stock.recipe.manage` | `{entries: [...]}`, tối đa 200 món, lưu cả loạt hoặc không món nào |
 | `PUT /sales-deduction` | `stock.recipe.manage` | `{enabled, version}`; `version` là `settingsVersion` đang thấy, chưa đặt lần nào thì 0 |
+| `GET /variances?scope=all&days` | `stock.read` và `stock.variance.read` | Mọi lần đếm khác sổ trong `days` ngày kinh doanh (1 đến 366, mặc định 30), gồm cả hàng đã ẩn. Quán được gộp như `/overview` |
 | `GET /overview?scope=all` | `stock.read` và `stock.variance.read` | Gộp theo mã hàng. Ở cổng chung, quán mà tài khoản không có quyền bị bỏ qua |
 
 Ba lệnh `POST /items`, `/documents`, `/counts` bắt buộc có `Idempotency-Key`.
@@ -2327,6 +2328,7 @@ Ba lệnh `POST /items`, `/documents`, `/counts` bắt buộc có `Idempotency-K
 - `salesCheck` của mỗi lần đếm, và của mặt hàng từ lần đếm gần nhất: `OFF` (chưa trừ), `PARTIAL` (bắt đầu trừ ở giữa hai lần đếm), `MISSING` (có món đã bán chưa có công thức, nêu ở `missingRecipes`), `FULL`. Chỉ `FULL` mới báo đếm thiếu. Đếm thừa luôn báo.
 - Khi đã trừ, lệch dưới 0,2 đơn vị (hàng đếm phần mười) hoặc dưới 1 đơn vị (hàng đếm nguyên) không bị báo, vì nhỏ hơn mức mắt thường đếm được.
 - `salesDeducted` của danh sách là `true` khi mọi hàng đã đếm đều `FULL`; ở `/overview` có thêm cờ này cho từng quán.
+- `status` ở `/variances`: `OPEN` (cần xem), `REVIEWED` (đã có người xem đúng số này), `INCONCLUSIVE` (đếm thiếu mà `salesCheck` chưa `FULL`), `SMALL` (dưới mức báo). `olderOpen` là số lần cần xem cũ hơn khoảng đang hỏi. Tiền không có trong câu trả lời: web lấy `variance × lastUnitPriceVnd`, trước VAT.
 - `GET /items/:id` có thêm dòng `SALES`: hàng đã dùng cho món bán giữa hai lần đếm, kèm từng món.
 
 **Phiếu của hàng vừa đếm.** Nếu mặt hàng đã được đếm trong ngày kinh doanh này hoặc trong 24 giờ qua, `POST /documents` trả 409 `STOCK_TIMING_REQUIRED` với `details.items[] = {itemId, itemName, lastCountId, countedAt}` và không ghi gì. Gửi lại dòng đó kèm `lastCountId` và `timing`:

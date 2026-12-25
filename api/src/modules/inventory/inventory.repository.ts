@@ -148,26 +148,39 @@ async function today(scope: Scope): Promise<string> {
   return getBusinessDate(applicationNow(), await getVenueShift(scope))
 }
 
-export async function listStockItems(actor: AuthenticatedActor, showVariance: boolean) {
-  const [rows, ledger, sales, date, [tickets]] = await Promise.all([
+/** Sổ của mọi mặt hàng trong quán, kể cả hàng đã ẩn. */
+async function readVenueLedgers(actor: AuthenticatedActor, showVariance: boolean) {
+  const [rows, ledger, sales, date] = await Promise.all([
     readItemRows(actor, databasePool), readLedger(actor, databasePool), readVenueSales(actor, databasePool), today(actor),
+  ])
+  const counts = groupByItem(ledger.counts)
+  const movements = groupByItem(ledger.movements)
+  const ledgers = rows.map((row) => {
+    const itemCounts = counts.get(Number(row.id)) ?? []
+    return { counts: itemCounts, ...itemView(row, itemCounts, movements.get(Number(row.id)) ?? [], sales, date, showVariance) }
+  })
+  return {
+    date, ledgers,
+    /** Chỉ `true` khi mọi hàng đã đếm đều trừ đủ. Còn thiếu một công thức thì vẫn phải báo là tồn có thể cao hơn thật. */
+    salesDeducted: sales.from !== null
+      && ledgers.every(({ view, currentCheck }) => !view.isActive || view.lastCount === null || currentCheck === 'FULL'),
+  }
+}
+
+export async function listStockItems(actor: AuthenticatedActor, showVariance: boolean) {
+  const [{ date, ledgers, salesDeducted }, [tickets]] = await Promise.all([
+    readVenueLedgers(actor, showVariance),
     databasePool.execute<(RowDataPacket & { total: string })[]>(
       `SELECT COUNT(*) AS total FROM preparation_tickets
         WHERE organization_id = ? AND venue_id = ? AND status IN ('SUBMITTED','ACCEPTED','PREPARING')
           AND item_count > cancelled_item_count`, [actor.organizationId, actor.venueId]),
   ])
-  const counts = groupByItem(ledger.counts)
-  const movements = groupByItem(ledger.movements)
-  const views = rows.map((row) => itemView(
-    row, counts.get(Number(row.id)) ?? [], movements.get(Number(row.id)) ?? [], sales, date, showVariance))
   return {
     businessDate: date,
-    /** Chỉ `true` khi mọi hàng đã đếm đều trừ đủ. Còn thiếu một công thức thì vẫn phải báo là tồn có thể cao hơn thật. */
-    salesDeducted: sales.from !== null
-      && views.every(({ view, currentCheck }) => !view.isActive || view.lastCount === null || currentCheck === 'FULL'),
+    salesDeducted,
     /** Bar/Bếp còn phiếu chưa xong: đếm lúc này dễ lệch. Chỉ cảnh báo. */
     unfinishedTickets: Number(tickets[0]?.total ?? 0),
-    items: views.map(({ view }) => view),
+    items: ledgers.map(({ view }) => view),
   }
 }
 
@@ -566,5 +579,51 @@ export async function readVenueInventory(actor: AuthenticatedActor): Promise<Ven
     venueId: actor.venueId, venueName: venues[0]?.name ?? '', salesDeducted,
     items: items.filter((item) => item.isActive)
       .map((item) => ({ ...item, estimate: item.estimate ?? null, openVariances: item.openVariances ?? 0 })),
+  }
+}
+
+/**
+ * OPEN: cần hỏi lại. REVIEWED: đã có người xem đúng số này. INCONCLUSIVE: đếm thiếu nhưng chưa trừ đủ hàng đã bán.
+ * SMALL: nhỏ hơn mức người đếm phân biệt được.
+ */
+export type VarianceStatus = 'OPEN' | 'REVIEWED' | 'INCONCLUSIVE' | 'SMALL'
+
+/**
+ * Mọi lần đếm khác sổ của một quán trong `days` ngày kinh doanh gần nhất. Gồm cả hàng đã ẩn: ẩn một mặt hàng không được
+ * làm mất số lệch của nó. Người gọi phải đã kiểm `stock.variance.read` tại chính quán đó.
+ */
+export async function readVenueVariances(actor: AuthenticatedActor, days: number) {
+  const [[venues], { date, ledgers, salesDeducted }] = await Promise.all([
+    databasePool.execute<(RowDataPacket & { name: string })[]>(
+      'SELECT name FROM venues WHERE organization_id = ? AND id = ?', [actor.organizationId, actor.venueId]),
+    readVenueLedgers(actor, true),
+  ])
+  const first = new Date(Date.parse(`${date}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString().slice(0, 10)
+  let olderOpen = 0
+  const rows = ledgers.flatMap(({ view, counts, variances, checks, open }) => counts.flatMap((count) => {
+    const lineId = Number(count.line_id)
+    const line = variances.get(lineId)
+    const milli = line?.varianceMilli ?? null
+    if (!line || milli === null || milli === 0) return []
+    if (count.business_date < first) {
+      if (open.has(lineId)) olderOpen += 1
+      return []
+    }
+    const check = checks.get(lineId) ?? { check: 'OFF' as const, missing: [] }
+    const reviewed = count.reviewed_at !== null && Number(count.reviewed_variance_milli) === milli
+    const status: VarianceStatus = open.has(lineId) ? 'OPEN'
+      : reviewed ? 'REVIEWED'
+        : milli < 0 && check.check !== 'FULL' ? 'INCONCLUSIVE' : 'SMALL'
+    const units = (value: number) => unitsFromMilli(value, view.unitContent)
+    return [{
+      venueId: actor.venueId, itemId: view.id, lineId, code: view.code, name: view.name, category: view.category,
+      unitName: view.unitName, isActive: view.isActive, countedAt: iso(count.counted_at), countedBy: count.counted_by,
+      counted: units(Number(count.quantity_milli)), expected: units(line.expectedMilli ?? 0), variance: units(milli),
+      lastUnitPriceVnd: view.lastUnitPriceVnd, salesCheck: check.check, missingRecipes: check.missing, status,
+    }]
+  }))
+  return {
+    venue: { venueId: actor.venueId, venueName: venues[0]?.name ?? '', salesDeducted, olderOpen },
+    rows,
   }
 }
