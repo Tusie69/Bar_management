@@ -6,12 +6,15 @@ import type { Permission } from "@/domain/access"
 import {
   PAYMENT_FEATURES_OFF,
   type CashDrawer as CashDrawerData,
+  type BillGroup,
   type CashShift,
+  type GroupBill,
   type Debt,
   type DebtBook,
   type SettledBills as SettledBillsData,
 } from "@/services/payment"
 import { CashDrawer, drawerLines } from "./cash-drawer"
+import { GroupCollect, GroupReceipt } from "./group-collect"
 import { overLimitVnd } from "./credit-dialog"
 import { Debts, groupByCustomer } from "./debts"
 import { refundOptions, SettledBills } from "./settled-bills"
@@ -253,5 +256,43 @@ describe("công nợ", () => {
     ]
     expect(book({ requests })).not.toContain("Từ chối")
     expect(book({ requests, canApprove: true })).toContain("Từ chối")
+  })
+})
+
+describe("thu chung nhiều bàn", () => {
+  const groupBill = (billId: number, tableLabel: string, totalVnd: number): GroupBill => ({
+    billId,
+    billCode: `B-${billId}`,
+    visitId: billId,
+    tableLabel,
+    businessDate: "2026-12-26",
+    totalVnd,
+  })
+  const bills = [groupBill(1, "A1", 110_000), groupBill(2, "Khách đứng 3", 221_000)]
+
+  it("danh sách ghi rõ bill thuộc bàn nào và chưa chọn thì chưa thu được", () => {
+    const html = render(GroupCollect, [[["group-candidates"], bills]])
+    for (const text of ["A1", "Khách đứng 3", "110.000đ", "221.000đ", "0 bill · 0đ"]) expect(html).toContain(text)
+    expect(html).toMatch(/disabled=""[^>]*>Thu chung</)
+  })
+
+  it("bill tổng ghi từng bill, tổng, tiền đưa và tiền thối", () => {
+    const group: BillGroup = {
+      id: 1,
+      businessDate: "2026-12-26",
+      method: "CASH",
+      receivingAccount: null,
+      totalVnd: 331_000,
+      tenderedVnd: 400_000,
+      changeVnd: 69_000,
+      overpaidVnd: 0,
+      collectedBy: "Hà",
+      collectedAt: "2026-12-26T14:00:00.000Z",
+      bills,
+      void: null,
+    }
+    const html = render(() => <GroupReceipt group={group} />, [])
+    for (const text of ["A1", "Khách đứng 3", "Tổng 2 bill", "331.000đ", "400.000đ", "69.000đ", "Hà"])
+      expect(html).toContain(text)
   })
 })

@@ -34,7 +34,6 @@ import {
   type CloseBillInput,
   type CreditInput,
   type PaymentMethod,
-  type ReceivingAccount,
 } from './bill.model.js'
 import {
   closeBill, getBill, getSessionBills, listOpenBills, listOutstandingBills, previewBill,
@@ -43,8 +42,8 @@ import { capturePayment, confirmPayment, getPayment, recalculateBill } from './p
 import { readPaymentFeatures } from './payment-features.js'
 import { parseProofImage } from './proof-image.js'
 import { addTransferProof, listTransferProofs, readTransferProof } from './proof.repository.js'
-import { objectBody, positiveInteger, reasonText } from './request-values.js'
-import { listSettledBills, voidPaidBill, type RefundMethod } from './void.repository.js'
+import { objectBody, positiveInteger, reasonText, receivingAccount, refundMethod } from './request-values.js'
+import { listSettledBills, voidPaidBill } from './void.repository.js'
 
 export const billRouter: Router = Router()
 
@@ -233,15 +232,6 @@ function paymentMethod(value: unknown): PaymentMethod {
   return value as PaymentMethod
 }
 
-const REFUND_METHODS = new Set<RefundMethod>(['CASH', 'BANK_TRANSFER', 'CARD', 'DEBT_CANCEL'])
-
-function refundMethod(value: unknown): RefundMethod {
-  if (typeof value !== 'string' || !REFUND_METHODS.has(value as RefundMethod)) {
-    throw new AppError(400, 'INVALID_REFUND_METHOD', 'Chọn cách hoàn tiền cho khách.')
-  }
-  return value as RefundMethod
-}
-
 function creditInput(value: unknown): CreditInput {
   const { referrerId, customerName, phoneNumber, overLimitReason } = objectBody(value)
   const name = typeof customerName === 'string' ? customerName.replace(/\s+/g, ' ').trim() : ''
@@ -254,14 +244,6 @@ function creditInput(value: unknown): CreditInput {
     phoneNumber,
     ...(overLimitReason === undefined ? {} : { overLimitReason: reasonText(overLimitReason, 'INVALID_DEBT_REASON') }),
   }
-}
-
-function receivingAccount(value: unknown): ReceivingAccount {
-  if (value === undefined) return 'PRIMARY'
-  if (value !== 'PRIMARY' && value !== 'BACKUP') {
-    throw new AppError(400, 'INVALID_RECEIVING_ACCOUNT', 'Tài khoản nhận tiền phải là PRIMARY hoặc BACKUP.')
-  }
-  return value
 }
 
 /**

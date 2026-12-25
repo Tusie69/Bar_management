@@ -1,6 +1,8 @@
 /** Đọc giá trị người dùng gửi lên, dùng chung cho các route thu tiền. Chỉ kiểm hình dạng, không kiểm luật nghiệp vụ. */
 import { AppError } from '../../errors/app-error.js'
 import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
+import type { ReceivingAccount } from './bill.model.js'
+import type { RefundMethod } from './void.repository.js'
 
 export function positiveInteger(value: unknown, code: string, message: string): number {
   if (typeof value === 'number') {
@@ -34,6 +36,23 @@ const MAX_AMOUNT_VND = 4_950_000_000_000
 export function moneyValue(value: unknown, code: string, min: 0 | 1 = 1): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > MAX_AMOUNT_VND) {
     throw new AppError(422, code, 'Số tiền phải là số nguyên, đơn vị đồng.')
+  }
+  return value
+}
+
+const REFUND_METHODS = new Set<RefundMethod>(['CASH', 'BANK_TRANSFER', 'CARD', 'DEBT_CANCEL'])
+
+export function refundMethod(value: unknown): RefundMethod {
+  if (typeof value !== 'string' || !REFUND_METHODS.has(value as RefundMethod)) {
+    throw new AppError(400, 'INVALID_REFUND_METHOD', 'Chọn cách hoàn tiền cho khách.')
+  }
+  return value as RefundMethod
+}
+
+export function receivingAccount(value: unknown): ReceivingAccount {
+  if (value === undefined) return 'PRIMARY'
+  if (value !== 'PRIMARY' && value !== 'BACKUP') {
+    throw new AppError(400, 'INVALID_RECEIVING_ACCOUNT', 'Tài khoản nhận tiền phải là PRIMARY hoặc BACKUP.')
   }
   return value
 }

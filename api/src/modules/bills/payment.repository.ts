@@ -90,6 +90,16 @@ export interface LockedBillRow extends RowDataPacket {
   version: number | string
 }
 
+/** Bill → lượt khách. `visit_id` của bill không bao giờ đổi, nên đọc bằng kết nối khác được (xem `lockBill`). */
+export async function billOwners(actor: AuthenticatedActor, billIds: readonly number[]): Promise<Map<number, number>> {
+  const [rows] = await committedReadPool.execute<(RowDataPacket & { id: number | string; visit_id: number | string })[]>(
+    `SELECT id, visit_id FROM bills
+      WHERE organization_id = ? AND venue_id = ? AND id IN (${billIds.map(() => '?').join(', ')})`,
+    [actor.organizationId, actor.venueId, ...billIds],
+  )
+  return new Map(rows.map((row) => [Number(row.id), Number(row.visit_id)]))
+}
+
 /**
  * Khoá lượt khách rồi mới khoá bill; phải là lệnh đọc ĐẦU TIÊN của transaction thu tiền.
  *
@@ -103,15 +113,12 @@ export async function lockBill(
   actor: AuthenticatedActor,
   billId: number,
 ): Promise<LockedBillRow> {
-  // `visit_id` của bill không bao giờ đổi. Không có bill thì câu khoá bên dưới trả 404.
-  const [owners] = await committedReadPool.execute<(RowDataPacket & { visit_id: number })[]>(
-    'SELECT visit_id FROM bills WHERE organization_id = ? AND venue_id = ? AND id = ?',
-    [actor.organizationId, actor.venueId, billId],
-  )
-  if (owners[0]) {
+  // Không có bill thì câu khoá bên dưới trả 404.
+  const visitId = (await billOwners(actor, [billId])).get(billId)
+  if (visitId !== undefined) {
     await connection.execute(
       'SELECT id FROM visits WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE',
-      [actor.organizationId, actor.venueId, owners[0].visit_id],
+      [actor.organizationId, actor.venueId, visitId],
     )
   }
   const [rows] = await connection.execute<LockedBillRow[]>(
@@ -167,7 +174,7 @@ function isoDateTime(value: Date | string): string {
   return (value instanceof Date ? value : new Date(`${value}Z`)).toISOString()
 }
 
-function readMoney(value: unknown, field: string): number {
+export function readMoney(value: unknown, field: string): number {
   const parsed = typeof value === 'number' ? value : Number(value)
   if (!Number.isSafeInteger(parsed) || parsed < 0) {
     throw new AppError(500, 'BILL_AMOUNT_UNREADABLE', 'Không đọc được số tiền của bill.', { field })
@@ -212,7 +219,7 @@ export async function assertPayable(
 }
 
 /** Món vừa bị huỷ sau khi xuất bill thì số tiền trên bill đã sai: không thu, bắt tính lại trước. */
-async function assertBillIsCurrent(
+export async function assertBillIsCurrent(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   bill: LockedBillRow,
@@ -631,7 +638,7 @@ export async function capturePayment(
  * Trả `null` khi Phiên chưa đóng: màn hình đọc `settlement` để biết có hiện
  * "bàn đã về Trống" hay không.
  */
-async function finalizeBill(
+export async function finalizeBill(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   billId: number,

@@ -7,12 +7,18 @@ import { useNavigate, useParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { CashDrawer } from "./cash-drawer"
 import { Debts } from "./debts"
+import { GroupCollect } from "./group-collect"
 import { Notice, Panel } from "./parts"
 import { SettledBills } from "./settled-bills"
 import type { CashierTool } from "./tools"
 import { useCashierTools } from "./use-cashier-tools"
 
-const COMPONENTS: Record<CashierTool["key"], ComponentType> = { bills: SettledBills, drawer: CashDrawer, debts: Debts }
+const COMPONENTS: Record<CashierTool["key"], ComponentType> = {
+  group: GroupCollect,
+  bills: SettledBills,
+  drawer: CashDrawer,
+  debts: Debts,
+}
 
 export function CashierToolsPage({ basePath, backTo }: { basePath: string; backTo?: string }) {
   const navigate = useNavigate()

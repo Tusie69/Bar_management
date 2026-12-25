@@ -44,6 +44,11 @@ const FEATURES: readonly { key: keyof PaymentFeatures; label: string; hint: stri
     label: "Ghi nợ",
     hint: "Khách nợ phải có một nhân viên đứng ra và còn định mức. Khai định mức ở trang Thu ngân, mục Công nợ.",
   },
+  {
+    key: "groupCollect",
+    label: "Thu chung nhiều bàn",
+    hint: "Chọn nhiều bill của các bàn không ghép rồi thu một lần. Mỗi bill giữ nguyên mã và số tiền.",
+  },
 ]
 
 export function PaymentFeaturesSection({ allowed, canEdit }: { allowed: boolean; canEdit: boolean }) {

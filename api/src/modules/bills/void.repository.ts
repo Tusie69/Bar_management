@@ -21,7 +21,7 @@ import { requirePaymentFeature } from './payment-features.js'
 import { logPaymentAction } from './payment-log.js'
 import { bumpVenue, lockBill, type LockedBillRow } from './payment.repository.js'
 import { inTransaction } from './transaction.js'
-import { currentBusinessDate, isManager } from './void-window.js'
+import { assertWithinVoidWindow, currentBusinessDate, isManager } from './void-window.js'
 
 export type RefundMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD' | 'DEBT_CANCEL'
 
@@ -48,18 +48,6 @@ export interface BillVoidView {
 const iso = (value: Date | string) => (value instanceof Date ? value : new Date(`${value}Z`)).toISOString()
 const dateOnly = (value: Date | string) => (value instanceof Date ? value.toISOString() : value).slice(0, 10)
 
-/**
- * Thời hạn huỷ — PO chưa chốt (Q38). Tạm thời: bill của ca đang chạy thì người có quyền huỷ được; bill ca cũ chỉ Chủ quán
- * hoặc Admin có quyền sửa. Đổi luật thì chỉ sửa hàm này.
- */
-async function assertWithinVoidWindow(actor: AuthenticatedActor, billDate: string, currentDate: string): Promise<void> {
-  if (billDate >= currentDate || await isManager(actor)) return
-  throw new AppError(
-    403, 'VOID_EARLIER_SHIFT_FORBIDDEN', 'Bill của ca trước chỉ Chủ quán hoặc Admin có quyền sửa mới huỷ được.',
-    { billBusinessDate: billDate, currentBusinessDate: currentDate },
-  )
-}
-
 export async function voidPaidBill(
   actor: AuthenticatedActor, input: VoidBillInput, transaction?: PoolConnection,
 ): Promise<BillVoidView> {
@@ -69,9 +57,23 @@ export async function voidPaidBill(
   return inTransaction(transaction, async (connection) => {
     const bill = await lockBill(connection, actor, input.billId)
     await assertWithinVoidWindow(actor, dateOnly(bill.business_date), currentDate)
+    await assertNotGrouped(connection, actor, input.billId)
     await voidLockedBill(connection, actor, bill, input, currentDate)
     await bumpVenue(connection, actor)
     return (await readVoid(connection, actor, input.billId))!
+  })
+}
+
+/** Bill thu chung thì khách đã trả một lần cho cả nhóm: chỉ huỷ được cả lần thu. */
+async function assertNotGrouped(connection: PoolConnection, actor: AuthenticatedActor, billId: number): Promise<void> {
+  const [rows] = await connection.execute<(RowDataPacket & { collection_group_id: number | string })[]>(
+    `SELECT collection_group_id FROM bill_payments
+      WHERE venue_id = ? AND bill_id = ? AND status = 'CAPTURED' AND collection_group_id IS NOT NULL`,
+    [actor.venueId, billId],
+  )
+  if (!rows[0]) return
+  throw new AppError(409, 'BILL_IN_GROUP', 'Bill này thu chung với bill khác. Huỷ cả lần thu chung.', {
+    groupId: Number(rows[0].collection_group_id),
   })
 }
 
@@ -217,6 +219,8 @@ export interface SettledBillItem {
   receivingAccount: ReceivingAccount | null
   paidAt: string
   paidBy: string
+  /** Có khi bill được thu chung với bill khác. */
+  groupId: number | null
   /** Có khi bill đã bị huỷ. */
   void: BillVoidView | null
 }
@@ -240,8 +244,10 @@ export async function listSettledBills(actor: AuthenticatedActor, businessDate?:
     confirmed_at: Date | string
     paid_by: string
     place: string | null
+    collection_group_id: number | string | null
   })[]>(
     `SELECT b.id AS bill_id, b.bill_code, b.visit_id, b.total_vnd, p.method, p.receiving_account, p.confirmed_at,
+            p.collection_group_id,
             pu.display_name AS paid_by,
             COALESCE(${socialLabelSql('v.venue_id', 'v.id')}, vo.table_label, ${tableCodesSql('v')}) AS place,
             vo.table_label, vo.refund_method, vo.refund_amount_vnd, vo.reason, vo.business_date, vu.display_name, vo.voided_at
@@ -270,6 +276,7 @@ export async function listSettledBills(actor: AuthenticatedActor, businessDate?:
       receivingAccount: row.receiving_account,
       paidAt: iso(row.confirmed_at),
       paidBy: row.paid_by,
+      groupId: row.collection_group_id === null ? null : Number(row.collection_group_id),
       void: row.voided_at === null ? null : voidView(row),
     })),
   }

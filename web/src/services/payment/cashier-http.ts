@@ -3,13 +3,14 @@
  * có máy chủ nên coi như tắt hết.
  */
 import { httpClient } from "@/services"
-import { requireHttp, type PaymentMethod, type ReceivingAccount } from "./bills-http-client"
+import { requireHttp, type BillQr, type PaymentMethod, type ReceivingAccount } from "./bills-http-client"
 
 export interface PaymentFeatures {
   transferProof: boolean
   voidPaid: boolean
   cashDrawer: boolean
   credit: boolean
+  groupCollect: boolean
 }
 
 export const PAYMENT_FEATURES_OFF: PaymentFeatures = {
@@ -17,6 +18,7 @@ export const PAYMENT_FEATURES_OFF: PaymentFeatures = {
   voidPaid: false,
   cashDrawer: false,
   credit: false,
+  groupCollect: false,
 }
 
 export async function fetchPaymentFeatures(): Promise<PaymentFeatures> {
@@ -122,6 +124,8 @@ export interface SettledBill {
   receivingAccount: ReceivingAccount | null
   paidAt: string
   paidBy: string
+  /** Có khi bill thu chung với bill khác; chỉ huỷ được cả lần thu. */
+  groupId?: number | null
   void: BillVoid | null
 }
 
@@ -343,4 +347,75 @@ export async function voidDebtPayment(
 
 export async function revealDebtPhone(debtId: number): Promise<string> {
   return (await requireHttp().post<{ phoneNumber: string }>(`/debts/${debtId}/phone:reveal`, {})).phoneNumber
+}
+
+/* ------------------------------ thu chung nhiều bàn ----------------------------- */
+
+export type GroupMethod = Exclude<PaymentMethod, "CREDIT">
+
+export interface GroupBill {
+  billId: number
+  billCode: string
+  visitId: number
+  tableLabel: string
+  businessDate: string
+  totalVnd: number
+}
+
+export interface GroupPreview {
+  totalVnd: number
+  bills: GroupBill[]
+  qr: BillQr | null
+  backupQr: BillQr | null
+}
+
+export interface BillGroup {
+  id: number
+  businessDate: string
+  method: GroupMethod
+  receivingAccount: ReceivingAccount | null
+  totalVnd: number
+  tenderedVnd: number | null
+  changeVnd: number
+  overpaidVnd: number
+  collectedBy: string
+  collectedAt: string
+  bills: GroupBill[]
+  void: { by: string; at: string; reason: string; refundMethod: RefundMethod } | null
+}
+
+export interface CollectGroupInput {
+  billIds: number[]
+  /** Tổng người thu đang nhìn; khác tổng thật thì máy chủ từ chối. */
+  expectedTotalVnd: number
+  method: GroupMethod
+  tenderedAmountVnd?: number
+  account?: ReceivingAccount
+  observedTransfer?: boolean
+  receivedAmountVnd?: number
+  proofSkipReason?: string
+}
+
+export async function fetchGroupCandidates(): Promise<GroupBill[]> {
+  return (await requireHttp().get<{ bills: GroupBill[] }>("/bill-groups/candidates")).bills
+}
+
+export async function fetchGroupPreview(billIds: readonly number[]): Promise<GroupPreview> {
+  return requireHttp().get(`/bill-groups/preview?billIds=${billIds.join(",")}`)
+}
+
+export async function fetchBillGroup(groupId: number): Promise<BillGroup> {
+  return (await requireHttp().get<{ group: BillGroup }>(`/bill-groups/${groupId}`)).group
+}
+
+export async function collectGroup(input: CollectGroupInput, idempotencyKey: string): Promise<BillGroup> {
+  return (await requireHttp().post<{ group: BillGroup }>("/bill-groups", { ...input, idempotencyKey })).group
+}
+
+export async function voidBillGroup(
+  { groupId, ...input }: { groupId: number; refundMethod: RefundMethod; reason: string },
+  idempotencyKey: string,
+): Promise<BillGroup> {
+  return (await requireHttp().post<{ group: BillGroup }>(`/bill-groups/${groupId}/void`, { ...input, idempotencyKey }))
+    .group
 }
