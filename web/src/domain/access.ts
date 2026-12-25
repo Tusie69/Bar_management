@@ -313,7 +313,10 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
   },
   // Nhóm này hiện chỉ để đối chiếu phân quyền sáu cấp. Chưa có màn hình nào
   // trong web đọc ba permission đó vì module order chưa tồn tại.
-  { title: "Gọi món & thanh toán", items: ["order.create", "order.read", "payment.collect", "payment.void", "cash_drawer.manage", "debt.limit.manage"] },
+  {
+    title: "Gọi món & thanh toán",
+    items: ["order.create", "order.read", "payment.collect", "payment.void", "cash_drawer.manage", "debt.limit.manage"],
+  },
   {
     title: "Chế biến",
     items: [

@@ -170,7 +170,7 @@ export function PaymentHeader({
             onClick={() => navigate("/payment/desk")}
           >
             <Wallet className="pay-i sm" aria-hidden />
-            Sổ thu ngân
+            <span className="sr-only sm:not-sr-only">Sổ thu ngân</span>
           </button>
         ) : null}
         {canViewAny ? (

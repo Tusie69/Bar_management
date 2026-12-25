@@ -2069,7 +2069,7 @@ trades 17:00-05:00.
 | GET | `/bills/outstanding` | `payment.collect` | `{totalCount,items[]}`: money the current shift's Screen 1 does not show, i.e. visits of earlier business dates still open (`endedAt: null`) and closed visits still owing. At most 100 items |
 | GET | `/bills/:billId` | `order.read` | The closed bill, its lines and its ledger |
 | GET | `/bills/session/:visitId` | `order.read` | Every bill of one visit, plus the items not on any bill yet |
-| POST | `/bills/:billId/void` | `payment.collect` | `501 BILL_VOID_NOT_AVAILABLE`, `status: "IN_DEVELOPMENT"` |
+| POST | `/bills/:billId/void` | `payment.void` | Huỷ bill đã thu, xem "Đợt 3". Quán chưa bật thì `501 BILL_VOID_NOT_AVAILABLE` |
 
 `GET /bills/session/:visitId` exists because of V12. A cashier facing a table that has already paid one invoice
 and is still drinking needs *both* facts at once: which bills are settled, and whether anything is still
@@ -2125,7 +2125,7 @@ using it is the part nobody wants — so this week follows the permissions that 
 | `VISIT_ALREADY_PAID` / `VISIT_ALREADY_CLOSED` | 409 | The visit is past charging |
 | `VISIT_NOT_SEATED` | 409 | No open `USAGE` allocation |
 | `BILL_NOT_FOUND` | 404 | Also for a bill in another venue — a 403 would confirm it exists |
-| `BILL_VOID_NOT_AVAILABLE` | 501 | Voiding is `IN_DEVELOPMENT`, pending HU-43 |
+| `BILL_VOID_NOT_AVAILABLE` | 501 | Quán chưa bật `voidPaid` |
 
 A pending cancellation blocks closing. `net_quantity` has not been reduced yet, so closing now charges the guest for
 an item that is about to be cancelled — and the only way back is voiding a paid bill, which is the thing HU-43 has
@@ -2247,9 +2247,27 @@ Two things in the sections above have **not** moved to v1.1, because the decisio
   `payment.collect`, so a waiter gets 403. The permission code is open question O16 (Hưng → anh Luân);
   naming one here and renaming it later means revoking a permission from someone mid-shift.
 - **Voiding a paid bill.** v1.1 makes TN-14 a Sprint 5 MUST with a request-and-approve flow and a
-  turn decrement. `POST /bills/:id/void` still answers `501 BILL_VOID_NOT_AVAILABLE`. Open question O6
+  turn decrement. Đợt 3 đã làm phần huỷ, theo từng quán (xem "Đợt 3" dưới đây). Open question O6
   (where a reopened visit goes when the table already seated the next party) has to be answered first,
   or two visits end up on one table.
+
+### Đợt 3: các tính năng thu tiền theo từng quán
+
+Sáu công tắc nằm trong `venue_settings`, khoá `payment_features`, đổi bằng `PUT /settings/payment-features`. Tất cả
+**mặc định tắt**. Gọi API của tính năng chưa bật thì `409 PAYMENT_FEATURE_DISABLED` (riêng huỷ bill giữ `501` cũ).
+Mọi lệnh ghi tiền cần `idempotencyKey` trong thân.
+
+| Công tắc | Method, path | Quyền | Ghi chú |
+|---|---|---|---|
+| `transferProof` | POST `/bills/:id/proofs`; GET `/bills/:id/proofs`, `/bills/:id/proofs/:proofId` | `payment.collect`; xem `order.read` | Ảnh lưu trong MySQL. Không chụp được thì gửi `proofSkipReason` |
+| `voidPaid` | POST `/bills/:id/void` | `payment.void` | `refundMethod` (`CASH`, `BANK_TRANSFER`), `reason`. Ca cũ: chỉ Chủ quán và Admin có quyền sửa |
+| `cashDrawer` | GET `/cash-drawer`; POST `/cash-drawer/shifts`, `…/:id/expenses`, `…/expenses/:id/void`, `…/:id/count`, `…/:id/receive` | `cash_drawer.manage` | Đếm lệch phải có lý do. Người nhận khác người đếm |
+| `credit` | GET `/debts`; PUT `/debts/limits/:referrerId`; POST `/debts/requests`, `…/:id/decide`, `/debts/:id/payments`, `…/void` | `payment.collect`; định mức và duyệt vượt: `debt.limit.manage` | Không tự trừ lương |
+| `groupCollect` | GET `/bill-groups/candidates`, `/bill-groups/preview`, `/bill-groups/:id`; POST `/bill-groups`, `/bill-groups/:id/void` | `payment.collect`; huỷ: `payment.void` | Tối đa 30 bill. Bill trong nhóm chỉ huỷ được cả nhóm (`409 BILL_IN_GROUP`) |
+| `card` | dùng chung các API thu tiền, `method: "CARD"` | `payment.collect` | `cardReference` 4–40 ký tự. Chuỗi 13–19 chữ số bị từ chối: không nhận số thẻ |
+
+Tiền ghi nợ tính vào doanh thu của ngày xuất bill; lúc khách trả nợ không cộng thêm. Tiền hoàn trừ vào két của ca
+đang mở, còn doanh thu giảm ở ngày của bill.
 
 ### The browser side: one adapter, no second source of truth
 

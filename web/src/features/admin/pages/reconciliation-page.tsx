@@ -336,8 +336,9 @@ function ReconciliationBody({
           </Table>
         </div>
         <p className="adm-caption">
-          Tiền mặt trong két phải bằng "đã thu" của dòng tiền mặt. "Khách đưa" trừ "thối lại" cũng ra đúng con số đó —
-          hai cột này để dò khi két lệch.
+          {data.cashShifts && data.cashShifts.length > 0
+            ? 'Tiền phải có trong két xem ở bảng "Két tiền mặt", đã tính tiền đầu ca, khoản chi và tiền hoàn. "Khách đưa" trừ "thối lại" bằng "đã thu" của dòng tiền mặt.'
+            : 'Tiền mặt trong két phải bằng "đã thu" của dòng tiền mặt. "Khách đưa" trừ "thối lại" cũng ra đúng con số đó — hai cột này để dò khi két lệch.'}
         </p>
         {data.lateCaptured.count > 0 ? (
           <p className="adm-body">

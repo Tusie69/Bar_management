@@ -295,8 +295,16 @@ function CollectForm({ preview, onDone }: { preview: GroupPreview; onDone: (grou
           ) : null}
           {qr ? (
             // `pay-root`: ô QR và ô lưu ảnh dùng chung kiểu với màn thu từng bill.
-            <div className="pay-root grid justify-items-start gap-3">
-              <BillQrBox qr={qr} label={`Mã QR chuyển khoản ${formatVnd(totalVnd)}, nội dung ${qr.transferNote}`} />
+            // Bỏ nền và chiều cao của nó: ở đây chỉ là một mảng trong thẻ, không phải cả trang.
+            <div
+              className="pay-root grid justify-items-start gap-3"
+              style={{ background: "transparent", minHeight: 0 }}
+            >
+              <BillQrBox
+                qr={qr}
+                size={250}
+                label={`Mã QR chuyển khoản ${formatVnd(totalVnd)}, nội dung ${qr.transferNote}`}
+              />
               <Notice>{`Nội dung: ${qr.transferNote}. Khách quét mã này, không quét mã in trên từng bill.`}</Notice>
               <label className="flex min-h-11 items-center gap-2 text-sm">
                 <input type="checkbox" checked={observed} onChange={(event) => setObserved(event.target.checked)} />
