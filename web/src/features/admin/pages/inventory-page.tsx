@@ -19,8 +19,16 @@ import {
   type CombinedInventoryRow,
 } from "@/features/inventory/inventory-data"
 import { httpClient } from "@/services"
+import { useSession } from "@/state/session"
 import { InventoryDetailDialog } from "./inventory-detail"
-import { categoriesOf, filterRows, missingTotalReason, sameNameGroups, type StockFilter } from "./inventory-model"
+import {
+  absentVenueNames,
+  categoriesOf,
+  filterRows,
+  missingTotalReason,
+  sameNameGroups,
+  type StockFilter,
+} from "./inventory-model"
 import { Kpi, ReportProblem } from "./reports-page"
 
 const NO_FILTER: StockFilter = { search: "", category: "", only: "ALL" }
@@ -70,6 +78,10 @@ export default function InventoryPage() {
 function InventoryBody({ data }: { data: CombinedInventory }) {
   const [filter, setFilter] = useState<StockFilter>(NO_FILTER)
   const [selected, setSelected] = useState<{ code: string; venueId: number } | null>(null)
+  const absent = absentVenueNames(
+    data,
+    useSession((state) => state.venueIds),
+  )
   const categories = useMemo(() => categoriesOf(data.rows), [data.rows])
   const rows = useMemo(() => filterRows(data.rows, filter), [data.rows, filter])
   const selectedRow = selected ? data.rows.find((row) => row.code === selected.code) : undefined
@@ -80,6 +92,12 @@ function InventoryBody({ data }: { data: CombinedInventory }) {
   }
   return (
     <>
+      {absent.length > 0 ? (
+        <p role="alert" className="adm-body rounded-xl bg-[var(--adm-tint-amber)] p-3">
+          <strong>Số dưới đây chưa gồm {absent.join(", ")}.</strong> Phiên đăng nhập ở đó đã hết hoặc tài khoản không có
+          quyền xem kho. Hãy đăng xuất rồi đăng nhập lại để xem đủ.
+        </p>
+      ) : null}
       <dl className="grid gap-px overflow-hidden rounded-xl border border-[var(--adm-border)] bg-[var(--adm-border)] sm:grid-cols-3">
         <Kpi
           label="Sắp hết hoặc hết"

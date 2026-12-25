@@ -25,7 +25,14 @@ import {
   type StockMovementEntry,
 } from "@/features/inventory/inventory-data"
 import { fmtAuditTime } from "../audit-format"
-import { findCount, signedQuantity, varianceAmountVnd, varianceHint, writeErrorMessage } from "./inventory-model"
+import {
+  findCount,
+  signedQuantity,
+  varianceAmountVnd,
+  varianceHint,
+  venueNameOf,
+  writeErrorMessage,
+} from "./inventory-model"
 import { INVENTORY_KEY, useVenueContext, useVenueHistory, useVenueItem } from "./inventory-queries"
 import { reviewVariance, voidCount, type VenueContext } from "./inventory-venue-api"
 import { money, moneyOrDash } from "./reports-model"
@@ -50,13 +57,14 @@ export function InventoryDetailDialog({
 }) {
   const cell = row.venues.find((candidate) => candidate.venueId === venueId)
   const stocked = venues.filter((venue) => row.venues.some((candidate) => candidate.venueId === venue.venueId))
-  const venueName = venues.find((venue) => venue.venueId === venueId)?.venueName ?? ""
+  const venueName = venues.find((venue) => venue.venueId === venueId)?.venueName
+  const venueLabel = venueName ?? venueNameOf(venueId)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="admin-portal adm-dialog max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto border-[var(--adm-border)] p-4 sm:max-w-2xl sm:p-6">
         <DialogHeader className="min-w-0 pr-10 text-left">
           <DialogTitle className="adm-h2 break-words">
-            {row.name} · {venueName}
+            {row.name} · {venueLabel}
           </DialogTitle>
           <DialogDescription className="adm-supporting break-words">
             Mã {row.code} · {row.category}
@@ -82,11 +90,15 @@ export function InventoryDetailDialog({
           <InventoryItemDetail
             key={`${venueId}-${cell.itemId}`}
             venueId={venueId}
-            venueName={venueName}
+            venueName={venueLabel}
             itemId={cell.itemId}
           />
         ) : (
-          <p className="adm-body">Mặt hàng này không còn trong kho của {venueName}.</p>
+          <p className="adm-body">
+            {venueName
+              ? `Mặt hàng này không còn trong kho của ${venueName}.`
+              : `Không còn xem được kho của ${venueLabel}. Hãy đăng xuất rồi đăng nhập lại.`}
+          </p>
         )}
       </DialogContent>
     </Dialog>

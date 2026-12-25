@@ -116,6 +116,7 @@ const detail = (canWrite: boolean) => {
 }
 
 beforeEach(() => {
+  state.venueIds = [1]
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } } })
   client.setQueryData(["inventory", 1, "/overview?scope=all"], OVERVIEW)
 })
@@ -135,6 +136,18 @@ it("chỉ có cột của quán máy chủ trả về, và nói rõ chưa trừ 
   expect(output).not.toContain("Blank")
   expect(output).toContain("Chưa trừ hàng đã bán")
   expect(output).toContain("cao hơn thực tế")
+})
+
+it("quán đăng nhập được mà không có trong bảng thì nêu tên, không để tổng thiếu trông như đủ", () => {
+  state.venueIds = [1, 11, 12]
+  const output = page()
+  expect(output).toContain("Số dưới đây chưa gồm Blank")
+  expect(output).toContain('role="alert"')
+})
+
+it("đủ quán thì không cảnh báo thiếu", () => {
+  state.venueIds = [1, 11]
+  expect(page()).not.toContain("chưa gồm")
 })
 
 it("khác dung tích thì nêu ra và không có tổng tự cộng", () => {

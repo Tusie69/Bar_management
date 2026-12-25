@@ -6,6 +6,7 @@ import {
   type StockCount,
   type StockHistory,
 } from "@/features/inventory/inventory-data"
+import { venues } from "@/config/admin-hub"
 import { foldVietnamese } from "@/lib/text"
 import { ApiError } from "@/services/contracts"
 
@@ -38,6 +39,16 @@ export function filterRows(rows: readonly CombinedInventoryRow[], filter: StockF
 
 export const categoriesOf = (rows: readonly CombinedInventoryRow[]): string[] =>
   [...new Set(rows.map((row) => row.category))].sort((a, b) => a.localeCompare(b, "vi"))
+
+export const venueNameOf = (venueId: number): string =>
+  venues.find((venue) => venue.id === venueId)?.name ?? `Quán ${venueId}`
+
+/**
+ * Quán tài khoản đã đăng nhập được nhưng máy chủ không đưa vào bảng: phiên ở đó vừa hết, hoặc thiếu quyền kho. Tổng khi
+ * đó thiếu hẳn một quán, nên phải nói ra.
+ */
+export const absentVenueNames = (data: CombinedInventory, sessionVenueIds: readonly number[]): string[] =>
+  sessionVenueIds.filter((id) => !data.venues.some((venue) => venue.venueId === id)).map(venueNameOf)
 
 /** Vì sao máy chủ không cho tổng. Web không tự cộng: một tổng thiếu trông y như một tổng đúng. */
 export function missingTotalReason(row: CombinedInventoryRow): string | null {
