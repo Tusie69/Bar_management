@@ -56,3 +56,18 @@ export function receivingAccount(value: unknown): ReceivingAccount {
   }
   return value
 }
+
+/**
+ * Mã giao dịch in trên phiếu của máy thẻ. Từ chối mọi chuỗi có từ 13 đến 19 chữ số (kể cả khi viết cách ra): đó là độ dài
+ * của số thẻ, và hệ thống không được giữ số thẻ.
+ */
+export function cardReference(value: unknown): string {
+  const reference = typeof value === 'string' ? value.trim().toUpperCase() : ''
+  if (/\d(?:[ ./-]*\d){12,18}/.test(reference)) {
+    throw new AppError(422, 'CARD_NUMBER_NOT_ALLOWED', 'Không nhập số thẻ. Chỉ nhập mã giao dịch in trên phiếu của máy thẻ.')
+  }
+  if (!/^[A-Z0-9][A-Z0-9 ./-]{3,39}$/.test(reference)) {
+    throw new AppError(422, 'INVALID_CARD_REFERENCE', 'Nhập mã giao dịch in trên phiếu của máy thẻ, từ 4 đến 40 chữ và số.')
+  }
+  return reference
+}

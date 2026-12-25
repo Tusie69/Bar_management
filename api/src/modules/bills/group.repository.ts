@@ -31,7 +31,7 @@ import { inTransaction } from './transaction.js'
 import { assertWithinVoidWindow, currentBusinessDate } from './void-window.js'
 import { voidLockedBill, type RefundMethod } from './void.repository.js'
 
-export type GroupMethod = 'CASH' | 'BANK_TRANSFER'
+export type GroupMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD'
 
 /** Đủ cho mọi nhóm khách thật; chặn một yêu cầu khoá cả quán. */
 export const MAX_GROUP_BILLS = 30
@@ -62,6 +62,7 @@ export interface BillGroupView {
   tenderedVnd: number | null
   changeVnd: number
   overpaidVnd: number
+  cardReference: string | null
   collectedBy: string
   collectedAt: string
   bills: GroupBillView[]
@@ -78,6 +79,8 @@ export interface CollectGroupInput {
   observedTransfer?: boolean
   receivedAmountVnd?: number
   proofSkipReason?: string
+  /** Bắt buộc với `CARD`; ghi vào từng lần thu của nhóm. */
+  cardReference?: string
   idempotencyKey: string
 }
 
@@ -157,6 +160,7 @@ export async function collectGroup(
 ): Promise<{ group: BillGroupView; releasedTables: string[] }> {
   // Đọc cấu hình bằng kết nối khác: lệnh đọc đầu tiên của transaction phải là khoá lượt khách (xem `lockBill`).
   await requirePaymentFeature(actor, 'groupCollect')
+  if (input.method === 'CARD') await requirePaymentFeature(actor, 'card')
   const businessDate = await currentBusinessDate(actor)
   if (input.method === 'BANK_TRANSFER' && input.observedTransfer !== true) {
     throw new AppError(422, 'TRANSFER_NOT_OBSERVED', 'Phải xác nhận đã thấy tiền về trước khi ghi nhận thanh toán.')
@@ -189,7 +193,7 @@ export async function collectGroup(
           amountVnd: totalVnd, tenderedAmountVnd: input.tenderedAmountVnd, shortfallVnd: totalVnd - input.tenderedAmountVnd,
         })
       }
-    } else {
+    } else if (input.method === 'BANK_TRANSFER') {
       const config = account === 'BACKUP'
         ? await readBackupQrConfiguration(connection, actor)
         : await readQrConfiguration(connection, actor)
@@ -232,15 +236,16 @@ export async function collectGroup(
         `INSERT INTO bill_payments
            (organization_id, venue_id, bill_id, business_date, method, status, amount_vnd, tendered_amount_vnd,
             confirmation_mode, qr_provider, qr_payload, qr_payload_sha256, qr_transfer_note, receiving_account,
-            overpaid_vnd, proof_skip_reason, cash_shift_id, collection_group_id,
+            overpaid_vnd, proof_skip_reason, card_reference, cash_shift_id, collection_group_id,
             collected_by_user_id, confirmed_by_user_id, confirmed_at, idempotency_key)
-         VALUES (?, ?, ?, ?, ?, 'CAPTURED', ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
+         VALUES (?, ?, ?, ?, ?, 'CAPTURED', ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
         [
           actor.organizationId, actor.venueId, billId, businessDateString(bill.business_date), input.method, amountVnd,
           input.method === 'CASH' ? amountVnd : null,
           payload === null ? null : 'VIETQR_DYNAMIC', payload,
           payload === null ? null : createHash('sha256').update(payload).digest('hex'), transferNote, account,
           overpaidHere ? overpaidVnd : null, proofSkipReason,
+          input.method === 'CARD' ? input.cardReference! : null,
           input.method === 'CASH' || overpaidHere ? cashShiftId : null, groupId,
           actor.userId, actor.userId, input.idempotencyKey,
         ],
@@ -253,6 +258,7 @@ export async function collectGroup(
         changes: {
           type: 'bill_payment_captured', billId, billCode: bill.bill_code, method: input.method, amountVnd,
           collectionGroupId: groupId, groupTotalVnd: totalVnd, groupBillCount: bills.length,
+          ...(input.method === 'CARD' ? { cardReference: input.cardReference } : {}),
           ...(account ? { receivingAccount: account, observedTransfer: true } : {}),
           ...(overpaidHere ? { overpaidVnd } : {}),
           ...(proofSkipReason ? { proofSkipReason } : {}),
@@ -321,12 +327,13 @@ async function readGroup(
   const [rows] = await executor.execute<(GroupBillRow & {
     receiving_account: ReceivingAccount | null
     overpaid_vnd: number | string | null
+    card_reference: string | null
     voided_at: Date | string | null
     voided_by: string
     reason: string
     refund_method: RefundMethod
   })[]>(
-    `SELECT b.id, b.bill_code, b.visit_id, b.business_date, b.total_vnd, p.receiving_account, p.overpaid_vnd,
+    `SELECT b.id, b.bill_code, b.visit_id, b.business_date, b.total_vnd, p.receiving_account, p.overpaid_vnd, p.card_reference,
             COALESCE(vo.table_label, ${placeSql}) AS place, vo.voided_at, vu.display_name AS voided_by, vo.reason, vo.refund_method
        FROM bill_payments AS p
        JOIN bills AS b ON b.venue_id = p.venue_id AND b.id = p.bill_id
@@ -346,6 +353,7 @@ async function readGroup(
     tenderedVnd: group.tendered_vnd === null ? null : Number(group.tendered_vnd),
     changeVnd: Number(group.change_vnd),
     overpaidVnd: Number(first.overpaid_vnd ?? 0),
+    cardReference: first.card_reference,
     collectedBy: group.collected_by,
     collectedAt: iso(group.collected_at),
     bills: rows.map(toBill),

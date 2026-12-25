@@ -29,7 +29,7 @@ export type BillStatus = "AWAITING_PAYMENT" | "PAID" | "VOIDED" | "SUPERSEDED"
 
 export type BillChargeCode = "ITEM_SUBTOTAL" | "VAT" | "FINAL_ROUNDING"
 
-export type PaymentMethod = "CASH" | "BANK_TRANSFER" | "CREDIT"
+export type PaymentMethod = "CASH" | "BANK_TRANSFER" | "CREDIT" | "CARD"
 
 export type BillBlockerCode = "BILL_EMPTY" | "ORDER_CANCELLATION_PENDING" | "BILL_ALREADY_OPEN" | "VISIT_ALREADY_PAID"
 
@@ -150,6 +150,7 @@ export interface SettledPayment {
   overpaidVnd: number
   proofCount: number
   proofSkipReason: string | null
+  cardReference?: string | null
 }
 
 export interface Bill extends BillAmounts, BillVisitContext {

@@ -928,11 +928,6 @@ function actorOf(userId: unknown, displayName: string | null): BillActor | null 
   return { userId: Number(userId), displayName }
 }
 
-/**
- * `connection` cho phép đọc lại bill NGAY TRONG transaction vừa tạo nó, nên
- * response mang đúng trạng thái sẽ được commit — không phải trạng thái cũ đọc
- * từ pool ở ngoài.
- */
 /** Bill đã thu bằng cách nào, vào tài khoản nào. Số tài khoản đọc từ chính mã QR đã lưu và đã che. */
 async function readSettledPayment(
   connection: Queryable, actor: AuthenticatedActor, billId: number,
@@ -945,8 +940,9 @@ async function readSettledPayment(
     overpaid_vnd: number | string | null
     proof_skip_reason: string | null
     proof_count: number | string
+    card_reference: string | null
   })[]>(
-    `SELECT p.id, p.method, p.receiving_account, p.qr_payload, p.overpaid_vnd, p.proof_skip_reason,
+    `SELECT p.id, p.method, p.receiving_account, p.qr_payload, p.overpaid_vnd, p.proof_skip_reason, p.card_reference,
             (SELECT COUNT(*) FROM bill_transfer_proofs pr WHERE pr.venue_id = p.venue_id AND pr.bill_id = p.bill_id) AS proof_count
        FROM bill_payments p WHERE p.venue_id = ? AND p.bill_id = ? AND p.status = 'CAPTURED'`,
     [actor.venueId, billId],
@@ -963,9 +959,15 @@ async function readSettledPayment(
     overpaidVnd: Number(row.overpaid_vnd ?? 0),
     proofCount: Number(row.proof_count),
     proofSkipReason: row.proof_skip_reason,
+    cardReference: row.card_reference,
   }
 }
 
+/**
+ * `connection` cho phép đọc lại bill NGAY TRONG transaction vừa tạo nó, nên
+ * response mang đúng trạng thái sẽ được commit — không phải trạng thái cũ đọc
+ * từ pool ở ngoài.
+ */
 export async function readBillView(
   connection: Queryable,
   actor: AuthenticatedActor,

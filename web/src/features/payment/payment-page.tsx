@@ -1,5 +1,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { AlertTriangle, Check, ChevronLeft, Clock, Info, Link2, Lock, NotebookPen, Send, X } from "lucide-react"
+import {
+  AlertTriangle,
+  Check,
+  ChevronLeft,
+  Clock,
+  CreditCard,
+  Info,
+  Link2,
+  Lock,
+  NotebookPen,
+  Send,
+  X,
+} from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router"
 import type { RoleCode } from "@/domain/enums"
@@ -22,6 +34,7 @@ import {
   type SessionBills,
   type TransferOptions,
 } from "@/services/payment"
+import { CardDialog } from "@/features/cashier-tools/card-dialog"
 import { CreditDialog } from "@/features/cashier-tools/credit-dialog"
 import { useCan, useSession } from "@/state/session"
 import { usePaymentShell } from "@/features/cashier/payment-shell-context"
@@ -32,6 +45,7 @@ import {
   QrActionPane,
   SuccessView,
   lateCollectionText,
+  type ExtraMethod,
   type PaymentErrorState,
 } from "./pay-actions"
 import { usePaymentFeatures } from "./use-payment-features"
@@ -285,7 +299,7 @@ export function PaymentFlowWorkspace({
   const [lastMethod, setLastMethod] = useState<PaymentMethod | null>(null)
   const [busy, setBusy] = useState(false)
   const [payError, setPayError] = useState<PaymentErrorState | null>(null)
-  const [creditOpen, setCreditOpen] = useState(false)
+  const [extraOpen, setExtraOpen] = useState<"credit" | "card" | null>(null)
   const [receipt, setReceipt] = useState<Receipt | null>(null)
   const [feedback, setFeedback] = useState<{
     navKey: string
@@ -734,9 +748,33 @@ export function PaymentFlowWorkspace({
     })
   }
 
+  const ExtraDialog = extraOpen === "card" ? CardDialog : CreditDialog
+  const extraMethods: ExtraMethod[] = [
+    ...(features.card
+      ? [
+          {
+            label: "Thẻ" as const,
+            hint: "Quẹt trên máy của ngân hàng rồi ghi mã giao dịch.",
+            icon: CreditCard,
+            onSelect: () => setExtraOpen("card"),
+          },
+        ]
+      : []),
+    ...(features.credit
+      ? [
+          {
+            label: "Ghi nợ" as const,
+            hint: "Có một nhân viên đứng ra, trong định mức.",
+            icon: NotebookPen,
+            onSelect: () => setExtraOpen("credit"),
+          },
+        ]
+      : []),
+  ]
+
   /** Cách trả một bước (ghi nợ, thẻ): xong thì về bill, nói rõ đã ghi gì. */
   const handleExtraPaid = async (bill: PayBill, text: string) => {
-    setCreditOpen(false)
+    setExtraOpen(null)
     await invalidatePaymentQueries()
     showFeedback("success", text)
     goToStep(bill.visitId, "detail", { billCode: bill.billCode })
@@ -1265,18 +1303,7 @@ export function PaymentFlowWorkspace({
                       goToStep(selectedBill.visitId, m === "CASH" ? "cash" : "qr", { billCode: selectedBill.billCode })
                     }}
                     onToList={() => navigate(homePath)}
-                    extraMethods={
-                      selectedBill.billId !== undefined && features.credit
-                        ? [
-                            {
-                              label: "Ghi nợ",
-                              hint: "Có một nhân viên đứng ra, trong định mức.",
-                              icon: NotebookPen,
-                              onSelect: () => setCreditOpen(true),
-                            },
-                          ]
-                        : []
-                    }
+                    extraMethods={selectedBill.billId === undefined ? [] : extraMethods}
                   />
                 ) : step === "cash" ? (
                   <CashActionPane
@@ -1305,10 +1332,10 @@ export function PaymentFlowWorkspace({
           ) : null}
         </>
       ) : null}
-      {creditOpen && step === "method" && selectedBill?.billId !== undefined ? (
-        <CreditDialog
+      {extraOpen !== null && step === "method" && selectedBill?.billId !== undefined ? (
+        <ExtraDialog
           bill={{ ...selectedBill, billId: selectedBill.billId }}
-          onClose={() => setCreditOpen(false)}
+          onClose={() => setExtraOpen(null)}
           onDone={(text) => void handleExtraPaid(selectedBill, text)}
         />
       ) : null}

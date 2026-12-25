@@ -12,7 +12,7 @@ import {
   collectGroup, getBillGroup, listGroupCandidates, MAX_GROUP_BILLS, previewGroup, voidGroup,
   type CollectGroupInput, type GroupMethod,
 } from './group.repository.js'
-import { moneyValue, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod } from './request-values.js'
+import { cardReference, moneyValue, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod } from './request-values.js'
 
 export const billGroupRouter: Router = Router()
 
@@ -27,8 +27,8 @@ function billIds(value: unknown): number[] {
 const groupId = (value: unknown) => positiveInteger(value, 'INVALID_GROUP_ID', 'Mã lần thu chung không hợp lệ.')
 
 function groupMethod(value: unknown): GroupMethod {
-  if (value !== 'CASH' && value !== 'BANK_TRANSFER') {
-    throw new AppError(400, 'INVALID_PAYMENT_METHOD', 'Thu chung chỉ nhận tiền mặt hoặc chuyển khoản.')
+  if (value !== 'CASH' && value !== 'BANK_TRANSFER' && value !== 'CARD') {
+    throw new AppError(400, 'INVALID_PAYMENT_METHOD', 'Thu chung chỉ nhận tiền mặt, chuyển khoản hoặc thẻ.')
   }
   return value
 }
@@ -73,6 +73,7 @@ billGroupRouter.post(
       idempotencyKey: body.idempotencyKey as string,
     }
     if (input.method === 'CASH') input.tenderedAmountVnd = moneyValue(body.tenderedAmountVnd, 'INVALID_TENDERED_AMOUNT', 1)
+    if (input.method === 'CARD') input.cardReference = cardReference(body.cardReference)
     if (input.method === 'BANK_TRANSFER') {
       input.account = receivingAccount(body.account)
       input.observedTransfer = body.observedTransfer === true

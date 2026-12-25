@@ -11,6 +11,7 @@ export interface PaymentFeatures {
   cashDrawer: boolean
   credit: boolean
   groupCollect: boolean
+  card: boolean
 }
 
 export const PAYMENT_FEATURES_OFF: PaymentFeatures = {
@@ -19,6 +20,7 @@ export const PAYMENT_FEATURES_OFF: PaymentFeatures = {
   cashDrawer: false,
   credit: false,
   groupCollect: false,
+  card: false,
 }
 
 export async function fetchPaymentFeatures(): Promise<PaymentFeatures> {
@@ -95,6 +97,7 @@ export const METHOD_TEXT: Record<PaymentMethod, string> = {
   CASH: "Tiền mặt",
   BANK_TRANSFER: "Chuyển khoản",
   CREDIT: "Ghi nợ",
+  CARD: "Thẻ",
 }
 
 export const REFUND_TEXT: Record<RefundMethod, string> = {
@@ -124,6 +127,7 @@ export interface SettledBill {
   receivingAccount: ReceivingAccount | null
   paidAt: string
   paidBy: string
+  cardReference?: string | null
   /** Có khi bill thu chung với bill khác; chỉ huỷ được cả lần thu. */
   groupId?: number | null
   void: BillVoid | null
@@ -230,6 +234,7 @@ export const receiveCashShift = ({ shiftId }: { shiftId: number }, key: string) 
 export interface DebtPayment {
   id: number
   method: PaymentMethod
+  cardReference?: string | null
   amountVnd: number
   businessDate: string
   collectedBy: string
@@ -303,6 +308,13 @@ export async function payByCredit(
   await requireHttp().post(`/bills/${billId}/payments`, { method: "CREDIT", credit, idempotencyKey })
 }
 
+export async function payByCard(
+  { billId, cardReference }: { billId: number; cardReference: string },
+  idempotencyKey: string,
+): Promise<void> {
+  await requireHttp().post(`/bills/${billId}/payments`, { method: "CARD", cardReference, idempotencyKey })
+}
+
 export async function setDebtLimit(input: { referrerId: number; limitVnd: number | null }): Promise<void> {
   await requireHttp().put(`/debts/limits/${input.referrerId}`, { limitVnd: input.limitVnd })
 }
@@ -331,7 +343,10 @@ export async function setUnpaidNote(input: { visitId: number; note: string | nul
 }
 
 export async function repayDebt(
-  { debtId, ...input }: { debtId: number; method: PaymentMethod; amountVnd: number; observedTransfer?: boolean },
+  {
+    debtId,
+    ...input
+  }: { debtId: number; method: PaymentMethod; amountVnd: number; observedTransfer?: boolean; cardReference?: string },
   idempotencyKey: string,
 ): Promise<Debt> {
   return (await requireHttp().post<{ debt: Debt }>(`/debts/${debtId}/payments`, { ...input, idempotencyKey })).debt
@@ -378,6 +393,7 @@ export interface BillGroup {
   tenderedVnd: number | null
   changeVnd: number
   overpaidVnd: number
+  cardReference?: string | null
   collectedBy: string
   collectedAt: string
   bills: GroupBill[]
@@ -394,6 +410,7 @@ export interface CollectGroupInput {
   observedTransfer?: boolean
   receivedAmountVnd?: number
   proofSkipReason?: string
+  cardReference?: string
 }
 
 export async function fetchGroupCandidates(): Promise<GroupBill[]> {

@@ -14,6 +14,7 @@ import {
   type SettledBills as SettledBillsData,
 } from "@/services/payment"
 import { CashDrawer, drawerLines } from "./cash-drawer"
+import { cardReferenceIssue } from "./card-dialog"
 import { GroupCollect, GroupReceipt } from "./group-collect"
 import { overLimitVnd } from "./credit-dialog"
 import { Debts, groupByCustomer } from "./debts"
@@ -175,6 +176,7 @@ describe("công nợ", () => {
   it("huỷ bill ghi nợ chỉ có cách xoá nợ", () => {
     expect(refundOptions("CREDIT").map((option) => option.value)).toEqual(["DEBT_CANCEL"])
     expect(refundOptions("CASH").map((option) => option.value)).toEqual(["CASH", "BANK_TRANSFER"])
+    expect(refundOptions("CARD").map((option) => option.value)).toEqual(["CARD", "CASH", "BANK_TRANSFER"])
   })
 
   const debt = (id: number, patch: Partial<Debt> = {}): Debt => ({
@@ -294,5 +296,14 @@ describe("thu chung nhiều bàn", () => {
     const html = render(() => <GroupReceipt group={group} />, [])
     for (const text of ["A1", "Khách đứng 3", "Tổng 2 bill", "331.000đ", "400.000đ", "69.000đ", "Hà"])
       expect(html).toContain(text)
+  })
+})
+
+describe("quẹt thẻ", () => {
+  it("nhận mã giao dịch trên phiếu, không nhận chuỗi dài như số thẻ", () => {
+    for (const value of ["FTX-009123", "012345678901", " abcd "]) expect(cardReferenceIssue(value)).toBeNull()
+    for (const value of ["0000000000000000", "0000 0000 0000 0000", "THE 0000-0000-0000-0"])
+      expect(cardReferenceIssue(value)).toContain("số thẻ")
+    for (const value of ["", "123", "mã số"]) expect(cardReferenceIssue(value)).toContain("mã giao dịch")
   })
 })

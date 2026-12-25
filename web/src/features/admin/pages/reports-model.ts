@@ -134,6 +134,7 @@ export const RECONCILIATION_HEALTH_TEXT: Record<ReconciliationHealth, string> = 
 export const PAYMENT_METHOD_LABEL: Record<ReconciliationMethod, string> = {
   CASH: "Tiền mặt",
   BANK_TRANSFER: "Chuyển khoản",
+  CARD: "Thẻ",
   CREDIT: "Ghi nợ (chưa có tiền)",
 }
 

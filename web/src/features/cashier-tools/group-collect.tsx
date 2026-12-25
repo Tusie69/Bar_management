@@ -24,6 +24,7 @@ import {
   type GroupPreview,
   type ReceivingAccount,
 } from "@/services/payment"
+import { CardReferenceField, cardReferenceIssue } from "./card-dialog"
 import { Choice, Loaded, MoneyField, MoneyLines, Notice, Panel, SubmitButton } from "./parts"
 import { useMoneyAction } from "./use-money-action"
 
@@ -168,7 +169,7 @@ export function GroupReceipt({ group }: { group: BillGroup }) {
         ]}
       />
       <Notice>
-        {`${METHOD_TEXT[group.method]}${group.receivingAccount === "BACKUP" ? " (tài khoản dự phòng)" : ""} · ${fmtTime(new Date(group.collectedAt))} · ${group.collectedBy}`}
+        {`${METHOD_TEXT[group.method]}${group.receivingAccount === "BACKUP" ? " (tài khoản dự phòng)" : ""}${group.cardReference ? ` ${group.cardReference}` : ""} · ${fmtTime(new Date(group.collectedAt))} · ${group.collectedBy}`}
       </Notice>
     </div>
   )
@@ -202,7 +203,7 @@ function Collect({
   )
 }
 
-const METHOD_OPTIONS = (["CASH", "BANK_TRANSFER"] as const).map((value) => ({ value, label: METHOD_TEXT[value] }))
+const METHODS: readonly GroupMethod[] = ["CASH", "BANK_TRANSFER", "CARD"]
 const ACCOUNT_OPTIONS: { value: ReceivingAccount; label: string }[] = [
   { value: "PRIMARY", label: "Tài khoản chính" },
   { value: "BACKUP", label: "Tài khoản dự phòng" },
@@ -213,6 +214,7 @@ function CollectForm({ preview, onDone }: { preview: GroupPreview; onDone: (grou
   const [method, setMethod] = useState<GroupMethod>("CASH")
   const [tenderedVnd, setTenderedVnd] = useState<number | null>(null)
   const [account, setAccount] = useState<ReceivingAccount>(preview.qr || !preview.backupQr ? "PRIMARY" : "BACKUP")
+  const [cardReference, setCardReference] = useState("")
   const [observed, setObserved] = useState(false)
   const [proof, setProof] = useState(EMPTY_TRANSFER_PROOF)
   const action = useMoneyAction(collectGroup, (group) => {
@@ -230,13 +232,15 @@ function CollectForm({ preview, onDone }: { preview: GroupPreview; onDone: (grou
         : changeVnd < 0
           ? `Còn thiếu ${formatVnd(-changeVnd)}.`
           : null
-      : !qr
-        ? "Quán chưa khai tài khoản nhận tiền. Hãy thu tiền mặt."
-        : !observed
-          ? "Tích khi đã thấy tiền về tài khoản."
-          : withProof
-            ? transferProofIssue(proof, totalVnd, features.transferProof)
-            : null
+      : method === "CARD"
+        ? cardReferenceIssue(cardReference)
+        : !qr
+          ? "Quán chưa khai tài khoản nhận tiền. Hãy thu tiền mặt."
+          : !observed
+            ? "Tích khi đã thấy tiền về tài khoản."
+            : withProof
+              ? transferProofIssue(proof, totalVnd, features.transferProof)
+              : null
 
   const submit = () =>
     action.submit({
@@ -245,7 +249,9 @@ function CollectForm({ preview, onDone }: { preview: GroupPreview; onDone: (grou
       method,
       ...(method === "CASH"
         ? { tenderedAmountVnd: tenderedVnd ?? 0 }
-        : { account, observedTransfer: observed, ...(withProof ? transferProofOptions(proof) : {}) }),
+        : method === "CARD"
+          ? { cardReference: cardReference.trim() }
+          : { account, observedTransfer: observed, ...(withProof ? transferProofOptions(proof) : {}) }),
     })
 
   return (
@@ -261,7 +267,15 @@ function CollectForm({ preview, onDone }: { preview: GroupPreview; onDone: (grou
         Khách cần trả
         <span className="text-2xl tabular-nums">{formatVnd(totalVnd)}</span>
       </p>
-      <Choice label="Khách trả bằng" options={METHOD_OPTIONS} value={method} onChange={setMethod} />
+      <Choice
+        label="Khách trả bằng"
+        options={METHODS.filter((value) => value !== "CARD" || features.card).map((value) => ({
+          value,
+          label: METHOD_TEXT[value],
+        }))}
+        value={method}
+        onChange={setMethod}
+      />
       {method === "CASH" ? (
         <>
           <MoneyField id="group-tendered" label="Khách đưa" value={tenderedVnd} onChange={setTenderedVnd} />
@@ -272,6 +286,8 @@ function CollectForm({ preview, onDone }: { preview: GroupPreview; onDone: (grou
             {changeVnd > 0 ? <span className="font-semibold">{`Tiền thối ${formatVnd(changeVnd)}`}</span> : null}
           </div>
         </>
+      ) : method === "CARD" ? (
+        <CardReferenceField id="group-card" value={cardReference} onChange={setCardReference} />
       ) : (
         <>
           {preview.qr && preview.backupQr ? (

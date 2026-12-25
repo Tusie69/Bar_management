@@ -24,7 +24,7 @@ import { logPaymentAction } from './payment-log.js'
 import { inTransaction } from './transaction.js'
 import { currentBusinessDate, isManager } from './void-window.js'
 
-export type DebtPaymentMethod = 'CASH' | 'BANK_TRANSFER'
+export type DebtPaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD'
 export type DebtStatus = 'OPEN' | 'PAID' | 'CANCELLED'
 
 const iso = (value: Date | string) => (value instanceof Date ? value : new Date(`${value}Z`)).toISOString()
@@ -155,6 +155,8 @@ export async function cancelDebtOfBill(connection: PoolConnection, actor: Authen
 export interface DebtPaymentView {
   id: number
   method: string
+  /** Mã giao dịch khi trả bằng thẻ. */
+  cardReference: string | null
   amountVnd: number
   businessDate: string
   collectedBy: string
@@ -296,6 +298,7 @@ async function readDebts(
     id: number | string
     debt_id: number | string
     method: string
+    card_reference: string | null
     amount_vnd: number | string
     business_date: Date | string
     collected_by: string
@@ -304,7 +307,7 @@ async function readDebts(
     voided_at: Date | string | null
     void_reason: string | null
   })[]>(
-    `SELECT p.id, p.debt_id, p.method, p.amount_vnd, p.business_date, uc.display_name AS collected_by, p.collected_at,
+    `SELECT p.id, p.debt_id, p.method, p.card_reference, p.amount_vnd, p.business_date, uc.display_name AS collected_by, p.collected_at,
             uv.display_name AS voided_by, p.voided_at, p.void_reason
        FROM customer_debt_payments AS p
        JOIN users AS uc ON uc.id = p.collected_by_user_id
@@ -333,6 +336,7 @@ async function readDebts(
     payments: payments.filter((payment) => String(payment.debt_id) === String(row.id)).map((payment) => ({
       id: Number(payment.id),
       method: payment.method,
+      cardReference: payment.card_reference,
       amountVnd: Number(payment.amount_vnd),
       businessDate: dateOnly(payment.business_date),
       collectedBy: payment.collected_by,
@@ -504,10 +508,19 @@ const readDebt = async (connection: PoolConnection, actor: AuthenticatedActor, d
 
 export async function repayDebt(
   actor: AuthenticatedActor,
-  input: { debtId: number; method: DebtPaymentMethod; amountVnd: number; observedTransfer: boolean; idempotencyKey: string },
+  input: {
+    debtId: number
+    method: DebtPaymentMethod
+    amountVnd: number
+    observedTransfer: boolean
+    /** Bắt buộc với `CARD`. */
+    cardReference?: string
+    idempotencyKey: string
+  },
   transaction?: PoolConnection,
 ): Promise<DebtView> {
   await requirePaymentFeature(actor, 'credit')
+  if (input.method === 'CARD') await requirePaymentFeature(actor, 'card')
   if (input.method === 'BANK_TRANSFER' && !input.observedTransfer) {
     throw new AppError(422, 'TRANSFER_NOT_OBSERVED', 'Phải xác nhận đã thấy tiền về trước khi ghi nhận trả nợ.')
   }
@@ -522,9 +535,13 @@ export async function repayDebt(
     const cashShiftId = input.method === 'CASH' ? await openCashShiftId(connection, actor) : null
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO customer_debt_payments
-         (organization_id, venue_id, debt_id, business_date, method, amount_vnd, cash_shift_id, collected_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [actor.organizationId, actor.venueId, input.debtId, businessDate, input.method, input.amountVnd, cashShiftId, actor.userId],
+         (organization_id, venue_id, debt_id, business_date, method, amount_vnd, cash_shift_id, collected_by_user_id,
+          card_reference)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        actor.organizationId, actor.venueId, input.debtId, businessDate, input.method, input.amountVnd, cashShiftId, actor.userId,
+        input.method === 'CARD' ? input.cardReference! : null,
+      ],
     )
     await saveRepaid(connection, actor, input.debtId, debt, debt.repaidVnd + input.amountVnd)
     await logPaymentAction(connection, actor, {

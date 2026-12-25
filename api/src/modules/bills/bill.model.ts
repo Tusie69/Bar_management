@@ -19,7 +19,7 @@ export type BillStatus = 'AWAITING_PAYMENT' | 'PAID' | 'VOIDED' | 'SUPERSEDED'
 
 export type BillChargeCode = 'ITEM_SUBTOTAL' | 'VAT' | 'FINAL_ROUNDING'
 
-export type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CREDIT'
+export type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CREDIT' | 'CARD'
 
 /**
  * Lý do một Phiên chưa chốt bill được, trả về ở `preview.blockers` để màn hình
@@ -207,9 +207,11 @@ export const PAYMENT_METHOD_OPTIONS: readonly PaymentMethodOption[] = [
 ] as const
 
 /** Quán đã bật Ghi nợ thì mở thẻ đó; chưa bật thì giữ đúng trạng thái khoá như trên. */
-export const paymentMethodOptions = (features: { credit: boolean }): readonly PaymentMethodOption[] =>
-  PAYMENT_METHOD_OPTIONS.map((option): PaymentMethodOption =>
-    option.method === 'CREDIT' && features.credit ? { method: 'CREDIT', available: true, label: option.label } : option)
+export const paymentMethodOptions = (features: { credit: boolean; card: boolean }): readonly PaymentMethodOption[] => [
+  ...PAYMENT_METHOD_OPTIONS.map((option): PaymentMethodOption =>
+    option.method === 'CREDIT' && features.credit ? { method: 'CREDIT', available: true, label: option.label } : option),
+  ...(features.card ? [{ method: 'CARD', available: true, label: 'Thẻ' } as const] : []),
+]
 
 export interface BillView extends BillAmounts, BillVisitContext {
   id: number
@@ -260,6 +262,7 @@ export interface SettledPaymentView {
   /** Khách chuyển thừa, đã trả lại bằng tiền mặt. */
   overpaidVnd: number
   proofCount: number
+  cardReference: string | null
   proofSkipReason: string | null
 }
 
@@ -417,6 +420,8 @@ export interface CapturePaymentInput {
   account?: ReceivingAccount
   /** Bắt buộc với `CREDIT`: nhân viên đứng ra và khách nợ. */
   credit?: CreditInput
+  /** Bắt buộc với `CARD`: mã giao dịch in trên phiếu của máy thẻ. Không bao giờ là số thẻ. */
+  cardReference?: string
   idempotencyKey: string
 }
 

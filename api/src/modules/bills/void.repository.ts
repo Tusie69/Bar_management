@@ -156,9 +156,11 @@ export async function voidLockedBill(
   })
 }
 
-/** Hoàn tiền mặt hoặc chuyển khoản được cho mọi lần thu bằng tiền; bill ghi nợ thì chỉ xoá nợ. */
+/** Hoàn tiền mặt hoặc chuyển khoản được cho mọi lần thu bằng tiền; hoàn trên máy thẻ chỉ khi khách đã quẹt thẻ; bill ghi nợ thì chỉ xoá nợ. */
 function assertRefundMethod(paid: PaymentMethod, refund: RefundMethod): void {
-  const allowed: RefundMethod[] = paid === 'CREDIT' ? ['DEBT_CANCEL'] : ['CASH', 'BANK_TRANSFER']
+  const allowed: RefundMethod[] = paid === 'CREDIT'
+    ? ['DEBT_CANCEL']
+    : ['CASH', 'BANK_TRANSFER', ...(paid === 'CARD' ? ['CARD' as const] : [])]
   if (!allowed.includes(refund)) {
     throw new AppError(422, 'REFUND_METHOD_NOT_ALLOWED', 'Cách hoàn tiền này không dùng được cho bill đã chọn.', {
       paymentMethod: paid, allowed,
@@ -217,6 +219,8 @@ export interface SettledBillItem {
   totalVnd: number
   method: PaymentMethod
   receivingAccount: ReceivingAccount | null
+  /** Mã giao dịch của máy thẻ. */
+  cardReference: string | null
   paidAt: string
   paidBy: string
   /** Có khi bill được thu chung với bill khác. */
@@ -241,13 +245,14 @@ export async function listSettledBills(actor: AuthenticatedActor, businessDate?:
     total_vnd: number | string
     method: PaymentMethod
     receiving_account: ReceivingAccount | null
+    card_reference: string | null
     confirmed_at: Date | string
     paid_by: string
     place: string | null
     collection_group_id: number | string | null
   })[]>(
     `SELECT b.id AS bill_id, b.bill_code, b.visit_id, b.total_vnd, p.method, p.receiving_account, p.confirmed_at,
-            p.collection_group_id,
+            p.card_reference, p.collection_group_id,
             pu.display_name AS paid_by,
             COALESCE(${socialLabelSql('v.venue_id', 'v.id')}, vo.table_label, ${tableCodesSql('v')}) AS place,
             vo.table_label, vo.refund_method, vo.refund_amount_vnd, vo.reason, vo.business_date, vu.display_name, vo.voided_at
@@ -274,6 +279,7 @@ export async function listSettledBills(actor: AuthenticatedActor, businessDate?:
       totalVnd: Number(row.total_vnd),
       method: row.method,
       receivingAccount: row.receiving_account,
+      cardReference: row.card_reference,
       paidAt: iso(row.confirmed_at),
       paidBy: row.paid_by,
       groupId: row.collection_group_id === null ? null : Number(row.collection_group_id),

@@ -24,6 +24,8 @@ import {
 } from "@/services/payment"
 import { fetchOutstandingBills } from "@/services/payment/bills-http-client"
 import { useCan } from "@/state/session"
+import { usePaymentFeatures } from "@/features/payment/use-payment-features"
+import { CardReferenceField, cardReferenceIssue } from "./card-dialog"
 import { debtBookKey } from "./credit-dialog"
 import { Choice, Loaded, MoneyField, Notice, Panel, reasonOk, SubmitButton, TextField } from "./parts"
 import { moneyErrorText, useMoneyAction } from "./use-money-action"
@@ -243,7 +245,7 @@ function RepaymentRow({ debtId, payment, canCollect }: { debtId: number; payment
     <div className="grid gap-2 pl-3 text-xs text-muted-foreground">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className={payment.voided ? "line-through" : undefined}>
-          {`Trả ${formatVnd(payment.amountVnd)} bằng ${METHOD_TEXT[payment.method].toLowerCase()}, ${fmtBusinessDate(payment.businessDate)} ${fmtTime(new Date(payment.collectedAt))}, ${payment.collectedBy} thu`}
+          {`Trả ${formatVnd(payment.amountVnd)} bằng ${METHOD_TEXT[payment.method].toLowerCase()}${payment.cardReference ? ` ${payment.cardReference}` : ""}, ${fmtBusinessDate(payment.businessDate)} ${fmtTime(new Date(payment.collectedAt))}, ${payment.collectedBy} thu`}
         </span>
         {payment.voided ? <span>{`Đã bỏ: ${payment.voided.reason} (${payment.voided.by})`}</span> : null}
         {canCollect && !payment.voided && reason === null ? (
@@ -281,11 +283,13 @@ function RepaymentRow({ debtId, payment, canCollect }: { debtId: number; payment
   )
 }
 
-const REPAY_OPTIONS = (["CASH", "BANK_TRANSFER"] as const).map((value) => ({ value, label: METHOD_TEXT[value] }))
+const REPAY_METHODS = ["CASH", "BANK_TRANSFER", "CARD"] as const
 
 function RepayDialog({ debt, onClose }: { debt: Debt; onClose: () => void }) {
   const [amountVnd, setAmountVnd] = useState<number | null>(debt.remainingVnd)
-  const [method, setMethod] = useState<(typeof REPAY_OPTIONS)[number]["value"]>("CASH")
+  const [method, setMethod] = useState<(typeof REPAY_METHODS)[number]>("CASH")
+  const [cardReference, setCardReference] = useState("")
+  const features = usePaymentFeatures()
   const [observed, setObserved] = useState(false)
   const action = useMoneyAction(repayDebt, (result) => {
     toast.success(result.status === "PAID" ? "Đã trả đủ." : `Đã thu. Còn nợ ${formatVnd(result.remainingVnd)}.`)
@@ -306,12 +310,23 @@ function RepayDialog({ debt, onClose }: { debt: Debt; onClose: () => void }) {
           onChange={setAmountVnd}
           hint={tooMuch ? "Nhiều hơn số còn nợ." : "Trả một phần cũng được."}
         />
-        <Choice label="Khách trả bằng" options={REPAY_OPTIONS} value={method} onChange={setMethod} />
+        <Choice
+          label="Khách trả bằng"
+          options={REPAY_METHODS.filter((value) => value !== "CARD" || features.card).map((value) => ({
+            value,
+            label: METHOD_TEXT[value],
+          }))}
+          value={method}
+          onChange={setMethod}
+        />
         {method === "BANK_TRANSFER" ? (
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" checked={observed} onChange={(event) => setObserved(event.target.checked)} />
             Tôi đã thấy tiền về tài khoản quán.
           </label>
+        ) : null}
+        {method === "CARD" ? (
+          <CardReferenceField id="repay-card" value={cardReference} onChange={setCardReference} />
         ) : null}
         {action.error ? <Notice alert>{action.error}</Notice> : null}
         <div className="flex flex-wrap justify-end gap-2">
@@ -320,7 +335,12 @@ function RepayDialog({ debt, onClose }: { debt: Debt; onClose: () => void }) {
           </Button>
           <SubmitButton
             busy={action.busy}
-            disabled={!amountVnd || tooMuch || (method === "BANK_TRANSFER" && !observed)}
+            disabled={
+              !amountVnd ||
+              tooMuch ||
+              (method === "BANK_TRANSFER" && !observed) ||
+              (method === "CARD" && cardReferenceIssue(cardReference) !== null)
+            }
             onClick={() =>
               amountVnd &&
               action.submit({
@@ -328,6 +348,7 @@ function RepayDialog({ debt, onClose }: { debt: Debt; onClose: () => void }) {
                 method,
                 amountVnd,
                 ...(method === "BANK_TRANSFER" ? { observedTransfer: observed } : {}),
+                ...(method === "CARD" ? { cardReference: cardReference.trim() } : {}),
               })
             }
           >

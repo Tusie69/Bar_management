@@ -32,7 +32,7 @@ import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
 import { billNeedsRecalculation, qrFor, readBillView, reissueBill } from './bill.repository.js'
 import { openCashShiftId } from './cash-drawer.repository.js'
 import { clearCredit, insertDebt, prepareCredit } from './debt.repository.js'
-import { readPaymentFeatures } from './payment-features.js'
+import { readPaymentFeatures, requirePaymentFeature } from './payment-features.js'
 import { logPaymentAction } from './payment-log.js'
 import {
   missingQrSettings,
@@ -435,6 +435,10 @@ export async function capturePayment(
       })
     }
 
+    if (input.method === 'CARD') {
+      await requirePaymentFeature(actor, 'card')
+      if (!input.cardReference) throw new AppError(422, 'INVALID_CARD_REFERENCE', 'Nhập mã giao dịch in trên phiếu của máy thẻ.')
+    }
     if (input.method === 'CREDIT' && !input.credit) {
       throw new AppError(422, 'DEBT_DETAILS_REQUIRED', 'Ghi nợ phải có người đứng ra, tên khách và số điện thoại.')
     }
@@ -539,8 +543,8 @@ export async function capturePayment(
            (organization_id, venue_id, bill_id, business_date, method, status, amount_vnd,
             tendered_amount_vnd, confirmation_mode, qr_provider, qr_payload, qr_payload_sha256,
             qr_transfer_note, receiving_account, cash_shift_id, collected_by_user_id, confirmed_by_user_id, confirmed_at,
-            credit_referrer_id, idempotency_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ?, ${capturedNow ? 'UTC_TIMESTAMP(3)' : 'NULL'}, ?, ?)`,
+            credit_referrer_id, card_reference, idempotency_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ?, ${capturedNow ? 'UTC_TIMESTAMP(3)' : 'NULL'}, ?, ?, ?)`,
         [
           actor.organizationId, actor.venueId, Number(bill.id), businessDate, input.method,
           capturedNow ? 'CAPTURED' : 'PENDING', amountVnd,
@@ -554,6 +558,7 @@ export async function capturePayment(
           actor.userId,
           capturedNow ? actor.userId : null,
           clearance?.referrerId ?? null,
+          input.method === 'CARD' ? input.cardReference! : null,
           input.idempotencyKey,
         ],
       )
@@ -595,6 +600,7 @@ export async function capturePayment(
         method: input.method,
         amountVnd,
         ...(account ? { receivingAccount: account } : {}),
+        ...(input.method === 'CARD' ? { cardReference: input.cardReference } : {}),
         ...(clearance ? { staff: clearance.label } : {}),
         ...(clearance?.overLimitVnd ? { overLimitVnd: clearance.overLimitVnd, approvalReason: clearance.approvalReason } : {}),
         ...(input.method === 'CASH'

@@ -10,14 +10,14 @@ import {
   decideDebtRequest, getDebtBook, repayDebt, requestDebtApproval, revealDebtPhone, setDebtLimit, setUnpaidNote,
   voidDebtPayment, type DebtPaymentMethod,
 } from './debt.repository.js'
-import { moneyValue, objectBody, positiveInteger, reasonText } from './request-values.js'
+import { cardReference, moneyValue, objectBody, positiveInteger, reasonText } from './request-values.js'
 
 export const debtRouter: Router = Router()
 
 const id = (value: unknown) => positiveInteger(value, 'INVALID_ID', 'Mã gửi lên không hợp lệ.')
 
 function repaymentMethod(value: unknown): DebtPaymentMethod {
-  if (value !== 'CASH' && value !== 'BANK_TRANSFER') {
+  if (value !== 'CASH' && value !== 'BANK_TRANSFER' && value !== 'CARD') {
     throw new AppError(400, 'INVALID_PAYMENT_METHOD', 'Phương thức thanh toán không hợp lệ.')
   }
   return value
@@ -85,9 +85,11 @@ const money = (route: string) => [
 
 debtRouter.post('/:debtId/payments', ...money('POST /debts/:id/payments'), async (request, response) => {
   const body = objectBody(request.body)
+  const method = repaymentMethod(body.method)
   response.status(201).json({ debt: await repayDebt(requireAuthenticatedActor(request), {
     debtId: id(request.params.debtId),
-    method: repaymentMethod(body.method),
+    method,
+    ...(method === 'CARD' ? { cardReference: cardReference(body.cardReference) } : {}),
     amountVnd: moneyValue(body.amountVnd, 'INVALID_REPAYMENT_AMOUNT'),
     observedTransfer: body.observedTransfer === true,
     idempotencyKey: body.idempotencyKey as string,

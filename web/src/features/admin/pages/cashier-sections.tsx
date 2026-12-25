@@ -49,6 +49,11 @@ const FEATURES: readonly { key: keyof PaymentFeatures; label: string; hint: stri
     label: "Thu chung nhiều bàn",
     hint: "Chọn nhiều bill của các bàn không ghép rồi thu một lần. Mỗi bill giữ nguyên mã và số tiền.",
   },
+  {
+    key: "card",
+    label: "Quẹt thẻ",
+    hint: "Chỉ bật ở quán có máy quẹt thẻ. Thu ngân ghi mã giao dịch trên phiếu, không nhập số thẻ.",
+  },
 ]
 
 export function PaymentFeaturesSection({ allowed, canEdit }: { allowed: boolean; canEdit: boolean }) {

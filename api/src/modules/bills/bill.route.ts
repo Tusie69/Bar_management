@@ -42,7 +42,7 @@ import { capturePayment, confirmPayment, getPayment, recalculateBill } from './p
 import { readPaymentFeatures } from './payment-features.js'
 import { parseProofImage } from './proof-image.js'
 import { addTransferProof, listTransferProofs, readTransferProof } from './proof.repository.js'
-import { objectBody, positiveInteger, reasonText, receivingAccount, refundMethod } from './request-values.js'
+import { cardReference, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod } from './request-values.js'
 import { listSettledBills, voidPaidBill } from './void.repository.js'
 
 export const billRouter: Router = Router()
@@ -223,7 +223,7 @@ billRouter.get(
 
 /* --------------------------- TU-46: thanh toán --------------------------- */
 
-const PAYMENT_METHODS = new Set<PaymentMethod>(['CASH', 'BANK_TRANSFER', 'CREDIT'])
+const PAYMENT_METHODS = new Set<PaymentMethod>(['CASH', 'BANK_TRANSFER', 'CREDIT', 'CARD'])
 
 function paymentMethod(value: unknown): PaymentMethod {
   if (typeof value !== 'string' || !PAYMENT_METHODS.has(value as PaymentMethod)) {
@@ -278,6 +278,7 @@ billRouter.post(
     }
     if (method === 'BANK_TRANSFER') input.account = receivingAccount(body.account)
     if (method === 'CREDIT' && body.credit !== undefined) input.credit = creditInput(body.credit)
+    if (method === 'CARD') input.cardReference = cardReference(body.cardReference)
 
     const result = await capturePayment(actor, input, idempotencyTransaction(response))
     afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))

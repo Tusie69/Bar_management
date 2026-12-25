@@ -16,6 +16,7 @@ const LABELS = {
   cashDrawer: 'Tiền đầu ca và đếm két',
   credit: 'Ghi nợ',
   groupCollect: 'Thu chung nhiều bàn',
+  card: 'Quẹt thẻ',
 } as const
 
 export type PaymentFeature = keyof typeof LABELS

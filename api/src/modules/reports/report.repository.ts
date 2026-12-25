@@ -307,7 +307,7 @@ export async function businessReport(actor: AuthenticatedActor, range: ReportRan
 
 /* ------------------------------ đối soát cuối ngày ------------------------------ */
 
-export type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CREDIT'
+export type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD' | 'CREDIT'
 
 export interface ReconciliationMethodRow {
   method: PaymentMethod
@@ -532,7 +532,7 @@ interface CrossShiftRow extends RowDataPacket {
   cash: string | number | null
 }
 
-const PAYMENT_METHODS: readonly PaymentMethod[] = ['CASH', 'BANK_TRANSFER', 'CREDIT']
+const PAYMENT_METHODS: readonly PaymentMethod[] = ['CASH', 'BANK_TRANSFER', 'CARD', 'CREDIT']
 /** Luôn có dòng dù bằng 0; cách trả khác chỉ hiện khi ca đó có phát sinh. */
 const ALWAYS_LISTED: readonly PaymentMethod[] = ['CASH', 'BANK_TRANSFER']
 

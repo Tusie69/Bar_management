@@ -24,7 +24,12 @@ import { useMoneyAction } from "./use-money-action"
 
 /** Bill ghi nợ chưa có tiền để trả lại: chỉ xoá khoản nợ. */
 export function refundOptions(method: SettledBill["method"]): { value: RefundMethod; label: string }[] {
-  const allowed: RefundMethod[] = method === "CREDIT" ? ["DEBT_CANCEL"] : ["CASH", "BANK_TRANSFER"]
+  const allowed: RefundMethod[] =
+    method === "CREDIT"
+      ? ["DEBT_CANCEL"]
+      : method === "CARD"
+        ? ["CARD", "CASH", "BANK_TRANSFER"]
+        : ["CASH", "BANK_TRANSFER"]
   return allowed.map((value) => ({ value, label: REFUND_TEXT[value] }))
 }
 
@@ -75,7 +80,7 @@ export function SettledBills() {
                         <TableCell className="font-mono text-sm font-medium">{bill.billCode}</TableCell>
                         <TableCell>{bill.tableLabel}</TableCell>
                         <TableCell>
-                          {`${METHOD_TEXT[bill.method]}${bill.receivingAccount === "BACKUP" ? " (tài khoản dự phòng)" : ""}`}
+                          {`${METHOD_TEXT[bill.method]}${bill.receivingAccount === "BACKUP" ? " (tài khoản dự phòng)" : ""}${bill.cardReference ? ` ${bill.cardReference}` : ""}`}
                           <span className="block text-xs text-muted-foreground">
                             {`${fmtTime(new Date(bill.paidAt))} · ${bill.paidBy}`}
                           </span>

@@ -211,10 +211,21 @@ export function TransferProofGallery({ billId }: { billId: number }) {
   return <ProofThumbnails billId={billId} proofIds={proofs.data.map((proof) => proof.id)} />
 }
 
-/** Bill đã thu bằng chuyển khoản: tiền vào tài khoản nào, có ảnh không. */
+/** Bill đã thu bằng cách nào: tài khoản nhận và ảnh chuyển khoản, mã giao dịch thẻ, hoặc ghi nợ. */
 export function SettledPaymentNote({ bill }: { bill: PayBill }) {
   const [open, setOpen] = useState(false)
   const payment = bill.settledPayment
+  if (payment?.method === "CARD" || payment?.method === "CREDIT") {
+    return (
+      <p className="pay-bn pay-bn-closed mb-4">
+        <Info className="pay-i" aria-hidden />
+        <span>
+          <b>{`Bill ${bill.billCode} ${payment.method === "CARD" ? "đã thu bằng thẻ" : "đã ghi nợ"}`}</b>
+          {payment.cardReference ? `Mã giao dịch ${payment.cardReference}` : null}
+        </span>
+      </p>
+    )
+  }
   if (!payment || payment.method !== "BANK_TRANSFER" || payment.receivingAccount === null) return null
   const facts = [
     payment.receivingAccount === "BACKUP" ? "Tài khoản dự phòng" : "Tài khoản chính",
