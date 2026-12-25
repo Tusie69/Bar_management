@@ -1092,3 +1092,46 @@ sudo nginx -t && sudo systemctl restart 21gam-api 21gam-api@mid9 21gam-api@blank
   của từng quán, tắt site quản trị, bỏ `ADMIN_ORIGIN`
   rồi chạy lại lệnh kiểm tra, khởi động và nạp nginx ở trên. Người dùng đăng nhập
   lại ở từng quán. Không cần thay đổi schema.
+
+## 15. Báo cáo tự cập nhật lên Google Sheet
+
+Một tác vụ riêng đọc database rồi ghi số tổng của 21GAM, MID9 và Blank vào một file Google Sheet, 15 phút một lần.
+Ai mở được file đều thấy cả ba quán. Quy tắc từng cột:
+[thiết kế](superpowers/specs/2026-12-25-bao-cao-google-sheet-design.md).
+
+1. **Google Cloud** (<https://console.cloud.google.com>): tạo một project, bật **Google Sheets API**, tạo một
+   **service account** (không cần gán vai trò nào), rồi tạo khoá JSON cho nó. Khoá này là mật khẩu: không gửi qua chat,
+   không commit.
+2. **File Google Sheet**: bấm Chia sẻ, thêm email của service account (dạng `...@....iam.gserviceaccount.com`) với quyền
+   **Người chỉnh sửa**. Không cần tạo tab: lần chạy đầu tự dựng.
+3. **VPS**: chép khoá lên máy (ví dụ bằng `scp` vào `/tmp/google-sheets.json`), rồi:
+
+   ```bash
+   sudo install -o root -g gam21 -m 640 /tmp/google-sheets.json /etc/21gam/google-sheets.json
+   rm /tmp/google-sheets.json
+   sudo install -o root -g gam21 -m 640 /srv/21gam/deploy/env/sheet-report.env.example /etc/21gam/sheet-report.env
+   sudo nano /etc/21gam/sheet-report.env   # điền SHEET_REPORT_ID, SHEET_REPORT_KEY_FILE=/etc/21gam/google-sheets.json
+   sudo cp /srv/21gam/deploy/systemd/21gam-sheet-report.* /etc/systemd/system/
+   sudo systemctl daemon-reload
+   ```
+
+4. **Nạp từ đầu**, một lần, trước khi bật lịch (để các tháng nằm đúng thứ tự trong Tổng hợp):
+
+   ```bash
+   sudo -u gam21 bash -c 'set -a; . /etc/21gam/sheet-report.env; cd /srv/21gam/api && node dist/modules/sheet-report/sheet-report.cli.js --all'
+   ```
+
+   So doanh thu, số bill, số khách của vài ngày với trang Báo cáo của Admin. Khớp rồi mới bật lịch:
+
+   ```bash
+   sudo systemctl enable --now 21gam-sheet-report.timer
+   systemctl list-timers 21gam-sheet-report.timer
+   ```
+
+Mỗi lần chạy ghi lại cả tháng hiện tại, và cả tháng trước cho đến hết ngày 5. Sửa bill cũ hơn thì chạy tay lệnh ở bước 4
+với `--from YYYY-MM-DD --to YYYY-MM-DD` thay cho `--all`.
+
+Ô "Cập nhật lúc" trong tab Tổng hợp chuyển đỏ là đã hơn 1 giờ không cập nhật trọn vẹn: xem
+`journalctl -u 21gam-sheet-report -n 30`. Lỗi hay gặp: HTTP 403 (chưa chia sẻ file cho service account), "không thấy cột"
+(có người đổi tên cột tự động; đặt lại tên cũ), "không còn là ngày" (có người chèn hoặc sắp xếp dòng).
+Tắt hẳn: `sudo systemctl disable --now 21gam-sheet-report.timer`.

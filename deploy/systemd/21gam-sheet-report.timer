@@ -1,0 +1,10 @@
+[Unit]
+Description=Cập nhật báo cáo Google Sheet 15 phút một lần
+
+[Timer]
+# Lần chạy 05:07 là số chốt ca: ca đóng lúc 05:00, chừa vài phút cho API đóng các lượt khách còn mở.
+OnCalendar=*:07/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target

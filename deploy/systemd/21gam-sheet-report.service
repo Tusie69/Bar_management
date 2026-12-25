@@ -1,0 +1,29 @@
+# Một lần cập nhật báo cáo Google Sheet. Chạy theo 21gam-sheet-report.timer, không enable trực tiếp.
+# Tác vụ chỉ đọc database; hỏng ở đây không ảnh hưởng API bán hàng. Cài đặt: docs/deploy.md mục 15.
+
+[Unit]
+Description=21GAM cập nhật báo cáo Google Sheet
+After=mysql.service network-online.target
+Requires=mysql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=gam21
+Group=gam21
+# dotenv đọc /srv/21gam/api/.env (database) từ thư mục này.
+WorkingDirectory=/srv/21gam/api
+EnvironmentFile=/etc/21gam/sheet-report.env
+ExecStart=/usr/bin/node dist/modules/sheet-report/sheet-report.cli.js
+TimeoutStartSec=300
+Nice=10
+SyslogIdentifier=21gam-sheet-report
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=true
+LockPersonality=true
