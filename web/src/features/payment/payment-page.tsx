@@ -1040,7 +1040,7 @@ export function PaymentFlowWorkspace({
             </div>
           ) : null}
 
-          {isWaiter && step !== "success" ? (
+          {isWaiter && !canCollect && step !== "success" ? (
             <div role="note" className="pay-rb">
               <AlertTriangle className="pay-i" aria-hidden />
               <span className="pay-rb-t">

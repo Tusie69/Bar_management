@@ -134,8 +134,8 @@ class Venue {
   async group(guestName: string): Promise<number> {
     return ok<{ visitId: number }>(await this.as('reception', 'post', '/social/groups', { partySize: 2, guestName })).visitId
   }
-  send(visitId: number, items: Partial<Record<'BAR' | 'KITCHEN', number>>, key?: string) {
-    return this.as('waiter', 'post', '/waiter/orders', {
+  send(visitId: number, items: Partial<Record<'BAR' | 'KITCHEN', number>>, key?: string, role: RoleName = 'waiter') {
+    return this.as(role, 'post', '/waiter/orders', {
       visitId,
       lines: Object.entries(items).map(([station, quantity]) => ({ ...this.menu[station as 'BAR' | 'KITCHEN'], priceVersion: 1, quantity })),
     }, key)
@@ -156,8 +156,8 @@ class Venue {
     }
   }
   /** Quầy đi hết ba bước cho mọi phiếu đang chờ, trả về số phiếu đã làm. */
-  async cook(role: 'bar' | 'kitchen'): Promise<number> {
-    const station = role.toUpperCase()
+  async cook(name: 'bar' | 'kitchen', role: RoleName = name): Promise<number> {
+    const station = name.toUpperCase()
     const { tickets } = ok<{ tickets: { ticketId: number; version: number; status: string }[] }>(
       await this.as(role, 'get', `/preparation/${station}/tickets`), 200)
     const open = tickets.filter((ticket) => ticket.status === 'SUBMITTED')
@@ -169,8 +169,8 @@ class Venue {
     }
     return open.length
   }
-  async bill(visitId: number): Promise<Bill> {
-    return ok<{ bill: Bill }>(await this.as('cashier', 'post', '/bills', { visitId })).bill
+  async bill(visitId: number, role: RoleName = 'cashier'): Promise<Bill> {
+    return ok<{ bill: Bill }>(await this.as(role, 'post', '/bills', { visitId })).bill
   }
   payCash(bill: Bill, role: RoleName = 'cashier', key?: string) {
     return this.as(role, 'post', `/bills/${bill.id}/payments`, { method: 'CASH', tenderedAmountVnd: bill.totalVnd }, key)
@@ -286,6 +286,30 @@ mysqlDescribe('Đợt 1 — kịch bản liên nhóm trên ba quán (MySQL)', ()
         expectedVnd: 108_000, collectedVnd: 108_000, differenceVnd: 0, mismatchCount: 0, openBillCount: 0, receivableVnd: 108_000, unbilledVisits: [],
       })
       await venue.seat(0)
+    })
+
+    it('[A4] một Lễ tân được tích đủ quyền làm trọn ca thay Phục vụ, Pha chế, Bếp và Thu ngân', async () => {
+      const v = at()
+      const visitId = await v.seat(0)
+      expect((await v.send(visitId, { BAR: 1 }, undefined, 'reception')).status).toBe(403)
+
+      // Đúng bộ mã mà nút "Tích đủ quyền trong ca" gửi lên: quyền gốc của bốn vai kia.
+      const codes = await rows<{ code: string }>(
+        `SELECT DISTINCT p.code FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+           JOIN permissions p ON p.id = rp.permission_id
+          WHERE r.code IN ('WAITER', 'BAR', 'KITCHEN', 'CASHIER')`)
+      const { accounts } = ok<{ accounts: { id: number; username: string; version: number }[] }>(
+        await v.as('owner', 'get', '/accounts'), 200)
+      const reception = accounts.find((account) => account.username === `v${v.id}_reception`)!
+      ok(await v.as('owner', 'post', `/accounts/${reception.id}/permissions`, {
+        version: reception.version, permissions: Object.fromEntries(codes.map(({ code }) => [code, true])),
+      }), 200)
+
+      ok(await v.send(visitId, { BAR: 1, KITCHEN: 1 }, undefined, 'reception'))
+      expect(await v.cook('bar', 'reception')).toBe(1)
+      expect(await v.cook('kitchen', 'reception')).toBe(1)
+      const bill = await v.bill(visitId, 'reception')
+      expect(ok<Payment>(await v.payCash(bill, 'reception')).payment.status).toBe('CAPTURED')
     })
 
     it('[A3] tạm tính trả tiền món trước VAT để màn Phục vụ hiển thị', async () => {

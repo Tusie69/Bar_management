@@ -17,7 +17,7 @@ export interface Confirm {
   guests?: StoredGuests
   /** `guests` chỉ có khi hộp có phần số khách. */
   run: (guests?: EditedGuests) => Promise<unknown>
-  /** Lối phụ "Xóa hẳn (nhập nhầm)"; vắng = không được phép hoặc không phải lượt của ngày đang chạy. */
+  /** Lối phụ "Xóa hẳn (nhập nhầm)"; vắng = không được phép (quyền hoặc ngày, xem `canPurgeOnDate`). */
   purge?: () => void
 }
 

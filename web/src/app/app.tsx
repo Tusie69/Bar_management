@@ -20,6 +20,8 @@ import { receptionistCanOpen, shouldUseMobileShell } from "./shell-mode"
 import { incidents } from "@/services/incident/recorder"
 import { useSession } from "@/state/session"
 import { WAITER_HOME_PATH } from "@/features/waiter/waiter-access"
+import { useWorkAreas } from "@/features/work-areas/use-work-areas"
+import { workAreaOfPath } from "@/domain/work-areas"
 import { isPaymentAvailable } from "@/services/payment"
 
 const OverviewPage = lazy(() => import("@/features/overview/overview-page"))
@@ -59,6 +61,14 @@ function Root() {
   const location = useLocation()
   const role = useSession((state) => state.user.role)
   const portal = useSession((state) => state.portal)
+  const { extra } = useWorkAreas()
+  // Người thay ca: khu vực được mở nhờ quyền tích thêm thì vào thẳng, trước mọi
+  // luật chuyển hướng theo vai ở dưới. Chưa tích gì thì `extra` rỗng.
+  const area = workAreaOfPath(location.pathname)
+  if (area === "payment" && extra.includes(area)) return page(<CashierShell />)
+  if (area === "floor" && extra.includes(area)) {
+    return shouldUseMobileShell(role, mobile) ? page(<MobileApp />) : <AppShell />
+  }
   // Module Phục vụ 1: Phục vụ có khu vực riêng và không dùng màn Điều phối.
   // `waiterRoute` đã bắt mọi URL dưới /phucvu, nên tới được đây nghĩa là tài
   // khoản Phục vụ đang ở một URL của vai khác — đưa họ về đúng khu vực của mình
@@ -84,7 +94,9 @@ function Root() {
 function CashierRouteGuard() {
   const role = useSession((state) => state.user.role)
   const location = useLocation()
-  if (role === "CASHIER") {
+  const { extra } = useWorkAreas()
+  const area = workAreaOfPath(location.pathname)
+  if (role === "CASHIER" && !(area && extra.includes(area))) {
     const onPayment = location.pathname === "/payment" || location.pathname.startsWith("/payment/")
     if (!onPayment) return <Navigate to="/payment" replace />
   }

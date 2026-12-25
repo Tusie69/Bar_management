@@ -40,7 +40,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     key: "discount",
     label: "Duyệt giảm giá, hủy món",
     codes: [],
-    unsupportedNote: "Chưa có module gọi món và thanh toán, nên chưa có quyền này để cấp.",
+    unsupportedNote: "Luật giảm giá chưa chốt. Hủy món đi cùng việc Phục vụ và Thu ngân ở phần Làm thay ca.",
   },
   { key: "accounts", label: "Quản lý tài khoản nhân viên", codes: ["user.manage"] },
   { key: "venue", label: "Cấu hình vận hành", codes: ["venue.configure"] },

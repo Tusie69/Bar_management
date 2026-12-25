@@ -2,6 +2,7 @@ import { useCallback } from "react"
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router"
 import { isPaymentAvailable } from "@/services/payment"
 import { useSession } from "@/state/session"
+import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import { WaiterInvoiceWorkspace } from "@/features/waiter/waiter-invoice-views"
 import {
   isMoneyViewParam,
@@ -20,6 +21,7 @@ export default function WaiterPaymentPage() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const role = useSession((s) => s.user.role)
+  const covering = useWorkAreas().extra.includes("waiter")
 
   const rawView = searchParams.get("view") ?? searchParams.get("step")
   const billCode = searchParams.get("bill")
@@ -36,7 +38,7 @@ export default function WaiterPaymentPage() {
     [navigate, visitId],
   )
 
-  if (!isPaymentAvailable || !visitId || !isWaiterBillRole(role)) {
+  if (!isPaymentAvailable || !visitId || !(covering || isWaiterBillRole(role))) {
     return <Navigate to="/phucvu" replace />
   }
 
@@ -54,7 +56,7 @@ export default function WaiterPaymentPage() {
       backLabel="Sơ đồ bàn"
       onBack={() => navigate("/phucvu")}
       onNavigateView={handleNavigateView}
-      barOnly={role === "BAR"}
+      barOnly={role === "BAR" && !covering}
     />
   )
 }

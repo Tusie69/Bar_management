@@ -7,7 +7,7 @@ import type {
   TableView,
   WaitlistEntryView,
 } from "@/domain/models"
-import { PURGE_ENTRY_TEXT, type PurgeTarget } from "@/domain/entry-purge"
+import { canPurgeOnDate, PURGE_ENTRY_TEXT, type PurgeTarget } from "@/domain/entry-purge"
 import type { EditedGuests, StoredGuests } from "@/domain/guest-mix"
 import { validateBookingCheckInDate } from "@/domain/booking-rules"
 import { useAction } from "@/hooks/use-action"
@@ -346,17 +346,24 @@ export function useMobileActions() {
       },
     })
 
-  const endVisit = (claim: ClaimView) =>
+  /** 25/12/2026: hộp Nhả bàn luôn kèm lựa chọn "Xóa hẳn"; khách còn ngồi từ ngày trước thì chỉ Nhả bàn. */
+  const endVisit = (claim: ClaimView) => {
+    const stale = claim.tableIds.some((id) => m.model.states.get(id)?.staleFromPreviousDay)
     m.ask({
       title: `Nhả ${tableText(claim.tableIds, m.model)}?`,
       body: "Lượt ghé kết thúc, bàn chuyển sang trống.",
       label: "Nhả bàn",
       run: () => run(() => api.endVisit(claim.visitId!, claim.version)),
+      purge:
+        claim.visitId === null || stale
+          ? undefined
+          : purge({ kind: "visit", id: claim.visitId, version: claim.version }, m.model.floor?.businessDate),
     })
+  }
 
-  /** Mở hộp hỏi lại trước khi xóa hẳn; `undefined` khi thiếu quyền hoặc lượt không thuộc ngày đang chạy. */
+  /** Mở hộp hỏi lại trước khi xóa hẳn; `undefined` khi thiếu quyền hoặc ngày không cho phép. */
   const purge = (target: PurgeTarget, businessDate: BusinessDate | undefined): (() => void) | undefined => {
-    if (!canNow("booking.purge") || businessDate !== m.today) return undefined
+    if (!canNow("booking.purge") || !canPurgeOnDate(target.kind, businessDate, m.today)) return undefined
     const input = { id: target.id, version: target.version }
     return () =>
       m.ask({

@@ -98,6 +98,15 @@ describe("một dòng trong bảng", () => {
     expect(portalPath(accounts[3])).toBe("/letan")
     expect(portalPath(accounts[6])).toBe("/thungan")
     expect(portalPath(accounts[7])).toBe("/phucvu")
+    for (const [role, label] of [
+      ["BAR", "Bartender"],
+      ["KITCHEN", "Bếp"],
+    ]) {
+      const account = { ...accounts[7], roles: [role] }
+      expect(portalPath(account)).toBe("/chebien")
+      expect(roleLabel(account)).toBe(label)
+      expect(filterAccounts([account], role === "BAR" ? "bar" : "kitchen", "")).toHaveLength(1)
+    }
   })
 
   it("trạng thái phân biệt hoạt động, chỉ xem và đã khóa", () => {

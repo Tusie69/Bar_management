@@ -4019,8 +4019,9 @@ export class MockGamApi implements GamApi, DemoControls {
     const db = this.db
     const instead = seated ? "Hãy dùng Trả bàn." : "Hãy dùng Hủy booking."
     if (seated?.endedAt) this.refusePurge("Khách này đã trả bàn nên không xóa hẳn được.")
-    if ([r, seated].some((row) => row && row.businessDate !== businessDateOf(this.now)))
-      this.refusePurge(`Chỉ xóa hẳn được lượt của ngày đang chạy. ${instead}`)
+    const today = businessDateOf(this.now)
+    if ((seated && seated.businessDate !== today) || (r && (seated ? r.businessDate !== today : r.businessDate < today)))
+      this.refusePurge(`Không xóa hẳn được lượt của ngày đã qua. ${instead}`)
     // Lượt khách cũ của booking đã hủy check-in vẫn giữ tên; chỉ nhật ký còn nối về booking.
     const reverted = db.ops
       .filter((op) => r && op.action === "RESERVATION_CHECKIN_REVERTED" && op.entityId === r.id)

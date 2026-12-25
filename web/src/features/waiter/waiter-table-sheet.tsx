@@ -34,6 +34,7 @@ import { SplitDialog } from "../floor/floor-dialogs"
 import { isPaymentAvailable } from "@/services/payment"
 import { useSession } from "@/state/session"
 import { isBarGuestSession } from "./waiter-invoice-model"
+import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import {
   WAITER_PHASE_LABEL,
   waiterPaymentPath,
@@ -141,7 +142,9 @@ export function WaiterTableSheetBody({
   const { capability } = view
   const tone = capability.visitPhase === null ? null : WAITER_PHASE_TONE[capability.visitPhase]
   const [billOpen, setBillOpen] = useState(false)
-  const storeIsBarRole = useSession((state) => state.user.role === "BAR")
+  // Bartender được tích thêm việc Phục vụ thì làm như Phục vụ, không bị giới hạn ở khách quầy.
+  const coversWaiter = useWorkAreas().extra.includes("waiter")
+  const storeIsBarRole = useSession((state) => state.user.role === "BAR") && !coversWaiter
   const isBarRole = isBarRoleProp ?? storeIsBarRole
   const sessionTables = view.currentTableIds.map((id) => byId.get(id)).filter((t): t is TableView => Boolean(t))
   const canOpenSessionBill =
