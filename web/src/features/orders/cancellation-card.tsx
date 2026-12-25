@@ -16,6 +16,7 @@ import type { CancellationQueueEntry } from "@/features/waiter-menu/waiter-order
 import { CancellationApproveDialog } from "./cancellation-approve-dialog"
 import { useFocusFallbackOnUnmount } from "./cancellation-focus"
 import { visitPlaceName } from "@/domain/social"
+import { CANCELLATION_BLOCKED_LABEL, WASTE_DECISION_DENIED } from "./ready-cancel-text"
 
 function timeLabel(value: string): string {
   const date = new Date(value)
@@ -27,6 +28,7 @@ export function CancellationCard({
   entry,
   note,
   busy,
+  canDecideWaste = true,
   fallbackFocusRef,
   onNoteChange,
   onDecide,
@@ -34,6 +36,8 @@ export function CancellationCard({
   entry: CancellationQueueEntry
   note: string
   busy: boolean
+  /** Q35: người xem có được quyết định món đã làm xong không. */
+  canDecideWaste?: boolean
   fallbackFocusRef?: RefObject<HTMLElement | null>
   onNoteChange: (value: string) => void
   onDecide: (decision: "approve" | "reject") => void | Promise<unknown>
@@ -78,8 +82,15 @@ export function CancellationCard({
         <p className="text-xs text-muted-foreground">Ghi chú quyết định: {entry.decisionNote}</p>
       ) : null}
 
-      {entry.status === "PENDING" ? (
+      {entry.status === "PENDING" && waste && !canDecideWaste ? (
+        <p className="text-sm text-muted-foreground">{WASTE_DECISION_DENIED}</p>
+      ) : entry.status === "PENDING" ? (
         <div className="grid gap-2">
+          {entry.blockedReason ? (
+            <p role="alert" className="text-sm text-destructive">
+              {CANCELLATION_BLOCKED_LABEL[entry.blockedReason]}
+            </p>
+          ) : null}
           <Input
             value={note}
             maxLength={200}
@@ -101,7 +112,7 @@ export function CancellationCard({
               ref={approveButtonRef}
               type="button"
               variant={waste ? "destructive" : "default"}
-              disabled={busy}
+              disabled={busy || Boolean(entry.blockedReason)}
               onClick={() => setConfirmOpen(true)}
             >
               <Check className="size-4" aria-hidden /> {waste ? "Duyệt ghi hao" : "Duyệt hủy"}

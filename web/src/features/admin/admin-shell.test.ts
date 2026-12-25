@@ -47,12 +47,13 @@ const READ_PERMISSIONS: Permission[] = [
 const can = (granted: readonly Permission[]) => (permission: Permission) => granted.includes(permission)
 
 describe("sidebar quản trị", () => {
-  it("có đúng 11 mục, đúng tên và đúng thứ tự", () => {
+  it("có đúng 12 mục, đúng tên và đúng thứ tự", () => {
     expect(ADMIN_PAGES.map((page) => page.label)).toEqual([
       "Tổng quan",
       "Báo cáo",
       "Đối soát",
       "Tổng kho",
+      "Duyệt hủy món",
       "Khách hàng",
       "Sổ lượt",
       "Tài khoản",

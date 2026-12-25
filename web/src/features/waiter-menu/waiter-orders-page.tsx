@@ -9,7 +9,7 @@
  * đã nghe. Phần bị hủy nằm riêng khỏi tổng lúc gửi đơn, vì cả hai con số đều
  * cần đọc được: khách đã gọi bao nhiêu, và còn phải trả bao nhiêu.
  *
- * Hủy có hiệu lực ngay. Món đã làm xong cần xác nhận ghi hao.
+ * Hủy có hiệu lực ngay. Món đã làm xong cần xác nhận ghi hao; quán bật duyệt thì người không có quyền chỉ gửi được yêu cầu.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, ArrowLeft, ChevronDown, ReceiptText, RefreshCw } from "lucide-react"
@@ -34,6 +34,7 @@ import {
   type WaiterOrderSummary,
 } from "./waiter-order-api"
 import { visitPlaceText } from "@/domain/social"
+import { announceCancellation, useWasteNeedsApproval } from "@/features/orders/ready-cancel"
 
 function submittedAtLabel(value: string): string {
   const date = new Date(value)
@@ -55,6 +56,7 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
   const canRequestCancel = useCan("order.cancel.request")
   const canRequestWaste = canRequestCancel
   const canApprove = useCan("order.cancel.approve")
+  const wasteNeedsApproval = useWasteNeedsApproval()
   const validVisitId = Number.isSafeInteger(visitId) && visitId > 0
   const queryClient = useQueryClient()
   const [cancelTarget, setCancelTarget] = useState<{ line: WaiterOrderLine; orderId: number } | null>(null)
@@ -119,7 +121,8 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
         ...(input.draft.acknowledgeWaste ? { acknowledgeWaste: true } : {}),
         idempotencyKey: newIdempotencyKey(),
       }),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      announceCancellation(result.status === "PENDING")
       setCancelTarget(null)
       setActionError(null)
       refresh()
@@ -229,6 +232,7 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
               canAdjust={canAdjust}
               canRequestCancel={canRequestCancel}
               canRequestWaste={canRequestWaste}
+              wasteNeedsApproval={wasteNeedsApproval}
               busy={adjust.isPending || requestCancel.isPending}
               onAdjust={(line, quantity) => adjust.mutate({ line, orderId: order.orderId, quantity })}
               onRequestCancel={(line) => {
@@ -265,6 +269,7 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
             : null
         }
         submitting={requestCancel.isPending}
+        wasteNeedsApproval={wasteNeedsApproval}
         errorMessage={actionError}
         onCancel={() => setCancelTarget(null)}
         onSubmit={(draft) => {
@@ -288,6 +293,7 @@ function OrderCard({
   canAdjust,
   canRequestCancel,
   canRequestWaste,
+  wasteNeedsApproval,
   busy,
   onAdjust,
   onRequestCancel,
@@ -296,6 +302,7 @@ function OrderCard({
   canAdjust: boolean
   canRequestCancel: boolean
   canRequestWaste: boolean
+  wasteNeedsApproval: boolean
   busy: boolean
   onAdjust: (line: WaiterOrderLine, quantity: number) => void
   onRequestCancel: (line: WaiterOrderLine) => void
@@ -353,6 +360,7 @@ function OrderCard({
                 canAdjust={canAdjust}
                 canRequestCancel={canRequestCancel}
                 canRequestWaste={canRequestWaste}
+                wasteNeedsApproval={wasteNeedsApproval}
                 busy={busy}
                 onAdjust={onAdjust}
                 onRequestCancel={onRequestCancel}

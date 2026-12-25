@@ -18,7 +18,8 @@ import { InstallIdentitySync } from "./install-identity"
 import { AppShell } from "./shell"
 import { receptionistCanOpen, shouldUseMobileShell } from "./shell-mode"
 import { incidents } from "@/services/incident/recorder"
-import { useSession } from "@/state/session"
+import { useCan, useSession } from "@/state/session"
+import { CANCELLATION_QUEUE_PATH, useReadyCancelAlert } from "@/features/orders/ready-cancel"
 import { WAITER_HOME_PATH } from "@/features/waiter/waiter-access"
 import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import { workAreaOfPath } from "@/domain/work-areas"
@@ -96,7 +97,9 @@ function CashierRouteGuard() {
   const location = useLocation()
   const { extra } = useWorkAreas()
   const area = workAreaOfPath(location.pathname)
-  if (role === "CASHIER" && !(area && extra.includes(area))) {
+  // Q35: Thu ngân được tích quyền duyệt hủy món đã làm xong thì mở được đúng màn duyệt.
+  const approves = useCan("order.cancel.ready") && location.pathname === CANCELLATION_QUEUE_PATH
+  if (role === "CASHIER" && !approves && !(area && extra.includes(area))) {
     const onPayment = location.pathname === "/payment" || location.pathname.startsWith("/payment/")
     if (!onPayment) return <Navigate to="/payment" replace />
   }
@@ -145,7 +148,7 @@ const router = createBrowserRouter(
             // Module Phục vụ 5: hàng chờ phê duyệt hủy món. Route riêng ở gốc, cùng lý do
             // thứ tự như /chebien: nó không thuộc khung của Lễ tân và cũng không thuộc
             // khu vực Phục vụ — người mở nó là người có quyền phê duyệt.
-            { path: "/duyet-huy-mon", element: page(<CancellationQueuePage />) },
+            { path: CANCELLATION_QUEUE_PATH, element: page(<CancellationQueuePage />) },
             // TU-39: Trang Quản trị có shell, sidebar và registry riêng. Nó đứng trước
             // route "/" vì route đó bắt mọi URL còn lại và sẽ nuốt /admin.
             adminRoute,
@@ -179,9 +182,16 @@ const router = createBrowserRouter(
   { basename: hubBase || "/" },
 )
 
+/** Trang quản trị chung ba quán chỉ có `/admin`, nên người đang ở đó mở bản nằm trong khung quản trị. */
+function openPath(path: string, adminPath: string) {
+  const inAdmin = Boolean(hub) || router.state.location.pathname.startsWith("/admin")
+  void router.navigate(inAdmin ? adminPath : path)
+}
+
 function GlobalLayer() {
   useRealtimeSync()
   useVenueFeatureSync()
+  useReadyCancelAlert(openPath)
   return (
     <>
       <ConflictDialog />

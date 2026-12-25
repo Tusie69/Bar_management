@@ -208,7 +208,7 @@ describe("AdminAccountsPage & dialogs", () => {
     expect(html).toContain('role="checkbox"')
     expect(html).not.toContain("<select")
     expect(html).toContain("Xem báo cáo doanh thu")
-    expect(html).toContain("Duyệt giảm giá, hủy món")
+    expect(html).toContain("Duyệt hủy món đã làm xong")
     expect(html).toContain("Chưa hỗ trợ")
     expect(html).toContain("Lưu thay đổi quyền")
   })

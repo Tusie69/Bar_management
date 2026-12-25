@@ -17,6 +17,8 @@ export interface PermissionGroup {
   label: string
   /** Permission thật; rỗng = chưa triển khai. */
   codes: readonly string[]
+  /** Mã bị gỡ khi bỏ tích, nếu không phải cả nhóm: mã còn lại là quyền gốc của một vai khác. */
+  revokeCodes?: readonly string[]
   /** Giải thích khi nhóm chưa dùng được. */
   unsupportedNote?: string
 }
@@ -38,9 +40,17 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   },
   {
     key: "discount",
-    label: "Duyệt giảm giá, hủy món",
+    label: "Duyệt giảm giá",
     codes: [],
-    unsupportedNote: "Luật giảm giá chưa chốt. Hủy món đi cùng việc Phục vụ và Thu ngân ở phần Làm thay ca.",
+    unsupportedNote: "Luật giảm giá chưa chốt.",
+  },
+  {
+    // Q35 (25/12/2026). Người duyệt cần cả hai quyền của migration 0040. Thu ngân vốn có quyền thứ nhất, nên bỏ tích chỉ
+    // gỡ quyền thứ hai. Không nằm trong "Tích đủ quyền trong ca": đây là quyết định của quản lý.
+    key: "ready-cancel",
+    label: "Duyệt hủy món đã làm xong",
+    codes: ["order.cancel.approve", "order.cancel.ready"],
+    revokeCodes: ["order.cancel.ready"],
   },
   { key: "accounts", label: "Quản lý tài khoản nhân viên", codes: ["user.manage"] },
   { key: "venue", label: "Cấu hình vận hành", codes: ["venue.configure"] },
@@ -89,5 +99,7 @@ export function groupStates(permissions: readonly AccountPermissionView[]): Grou
 
 /** Payload gửi lên server khi bấm một nhóm: chỉ các mã nằm trong trần vai trò. */
 export function groupPayload(state: GroupState, enabled: boolean): Record<string, boolean> {
-  return Object.fromEntries(state.availableCodes.map((code) => [code, enabled]))
+  const revoke = state.group.revokeCodes
+  const codes = enabled || !revoke ? state.availableCodes : state.availableCodes.filter((code) => revoke.includes(code))
+  return Object.fromEntries(codes.map((code) => [code, enabled]))
 }

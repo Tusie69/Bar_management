@@ -273,3 +273,23 @@ describe("thẻ hủy cả đơn và hộp xác nhận duyệt", () => {
     expect(tracker.isLocked()).toBe(false)
   })
 })
+
+describe("Q35 — duyệt hủy món đã làm xong", () => {
+  const entry = { ...groupItem().entries[0]!, groupId: null, policy: "READY_WASTE" as const }
+  const card = (props: Partial<Parameters<typeof CancellationCard>[0]>) =>
+    renderToStaticMarkup(
+      <CancellationCard entry={entry} note="" busy={false} onNoteChange={noop} onDecide={noop} {...props} />,
+    )
+
+  it("người không có quyền duyệt chỉ đọc được, không có nút", () => {
+    const html = card({ canDecideWaste: false })
+    expect(html).toContain("Chờ người có quyền duyệt")
+    expect(html).not.toContain("<button")
+  })
+
+  it("món đã thu tiền: nói rõ và khóa nút duyệt, vẫn từ chối được", () => {
+    const html = card({ entry: { ...entry, blockedReason: "PAID" } })
+    expect(html).toContain("đã thu tiền")
+    expect(html.match(/<button[^>]*disabled=""/g)).toHaveLength(1)
+  })
+})

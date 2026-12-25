@@ -712,6 +712,7 @@ export interface VenueSectionUpdates {
   features: VenueFeatures
   invoice: { address: string }
   ordering: VenueOrdering
+  "order-cancellation": { readyNeedsApproval: boolean }
   /** Vắng `accountNumber` = giữ số đang lưu; máy chủ bắt nhập lại khi đổi ngân hàng. */
   "payment-account": {
     bankBin: string
@@ -1045,7 +1046,7 @@ export const REST_ENDPOINTS = {
   mergeDuplicateCustomers: "POST /customers/duplicates/merge",
   dismissDuplicateCustomers: "POST /customers/duplicates/dismiss",
   settings: "GET, PUT /settings; PUT /settings/auto-counts",
-  venueSection: "PUT /settings/vat|features|payment-account|invoice|ordering; GET /settings/ordering-categories; GET /settings/payment-account",
+  venueSection: "PUT /settings/vat|features|payment-account|invoice|ordering|order-cancellation; GET /settings/ordering-categories; GET /settings/payment-account",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",
   removeAccount: "POST /accounts/:id/remove",

@@ -1861,6 +1861,21 @@ New permissions, and who holds them:
 A waiter who can approve their own cancellation turns "needs approval" into one extra tap, so WAITER does not get it.
 Writing off a drink that was already poured is a manager's call, so `order.cancel.ready` stops at ADMIN/OWNER.
 
+#### Finished items need an approver (Q35, 25/12/2026)
+
+Per-venue switch, **off by default**: `PUT /settings/order-cancellation` `{ "readyNeedsApproval": boolean }` (`venue.settings.manage`),
+returned as `orderCancellation` in `GET /settings`. While it is on:
+
+- An approver of finished items holds **both** `order.cancel.approve` and `order.cancel.ready`: OWNER and ADMIN with write access by
+  default. Anyone else can be ticked on the Accounts page. CASHIER has only the first one, so it is not an approver.
+- A `direct: true` cancellation that wastes anything (ticket `READY`/`COLLECTED`, or units already done) by a non-approver stays
+  `PENDING`. The item is still charged until someone decides. Approvers, and unfinished items, are applied at once as before.
+- Whole-order cancellation splits in two: unfinished lines are cancelled at once, lines with waste wait as one group. The response
+  carries `pendingQuantity`.
+- Permission is re-checked with the waste computed at decision time, because an item can become ready while the request waits.
+- A request whose item was paid, or whose visit closed, cannot be approved; it can be rejected. The queue reports it as
+  `blockedReason: "PAID" | "VISIT_CLOSED"`, next to `decidableCount` and `canDecideReadyWaste`.
+
 ### Per-line state the screen reads
 
 Each line now carries `lineVersion`, `cancelledQuantity`, `netQuantity`, `netTotalVnd`, `preparationStatus`,

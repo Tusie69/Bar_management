@@ -225,7 +225,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "order.line.adjust": "Sửa số lượng món khi quầy chưa nhận phiếu",
   "order.cancel.request": "Gửi yêu cầu hủy món",
   "order.cancel.approve": "Phê duyệt hoặc từ chối yêu cầu hủy món",
-  "order.cancel.ready": "Yêu cầu hủy món đã làm xong (ghi hao)",
+  "order.cancel.ready": "Hủy và duyệt hủy món đã làm xong (ghi hao)",
   "stock.read": "Xem kho",
   "stock.write": "Nhập hàng, ghi hao, đếm hàng",
   "stock.item.manage": "Thêm, sửa mặt hàng trong kho",
