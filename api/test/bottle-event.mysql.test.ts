@@ -192,6 +192,10 @@ mysqlDescribe('Q27 — ngày sự kiện phải gọi rượu chai', () => {
     expect((await statuses()).visits).toMatchObject([{ visitId }])
     await databasePool.execute('UPDATE table_allocations SET shared_table = 0 WHERE visit_id = ?', [second.visitId])
     expect((await statuses()).visits).toHaveLength(2)
+    // Bàn đã trả tiền thì không nhắc gọi thêm chai nữa.
+    await databasePool.execute('UPDATE visits SET paid_marked_at = UTC_TIMESTAMP(3), paid_marked_by_user_id = ? WHERE id = ?', [actor.userId, second.visitId])
+    expect((await statuses()).visits).toMatchObject([{ visitId }])
+    await databasePool.execute('UPDATE visits SET paid_marked_at = NULL, paid_marked_by_user_id = NULL WHERE id = ?', [second.visitId])
     // Lượt mở từ ca hôm trước không dính sự kiện hôm nay.
     await databasePool.execute('UPDATE visits SET business_date = business_date - INTERVAL 1 DAY WHERE id = ?', [second.visitId])
     expect((await statuses()).visits).toMatchObject([{ visitId, short: false }])

@@ -1015,7 +1015,9 @@ export function WaiterInvoiceWorkspace({
       </div>
 
       {shortage && !outOfBarScope && view !== "invoice" && canIssueNewInvoice(sessionBills) ? (
-        <BottleWaiverForm key={visitId} status={shortage} />
+        <div className="mb-3">
+          <BottleWaiverForm key={visitId} status={shortage} />
+        </div>
       ) : null}
 
       {sessionBillsQuery.isPending || waitingBarCatalog ? (

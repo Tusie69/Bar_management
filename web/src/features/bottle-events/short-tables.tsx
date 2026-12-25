@@ -33,7 +33,7 @@ export function ShortTables({ places, onOpen }: { places: readonly ShortPlace[];
   return (
     <section
       aria-label={`${short.length} bàn chưa gọi đủ rượu chai`}
-      className="flex shrink-0 items-center gap-2 overflow-x-auto px-3 py-1"
+      className="flex shrink-0 items-center gap-2 overflow-x-auto scrollbar-none px-3 py-1"
     >
       <span className="flex shrink-0 items-center gap-1 text-xs font-medium">
         <Wine className="size-4" aria-hidden /> Chưa đủ chai

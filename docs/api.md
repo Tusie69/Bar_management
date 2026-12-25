@@ -1886,7 +1886,7 @@ A venue that declares no day behaves exactly as before, so declaring a day is th
 - `GET /bottle-events`: days from the current business date on, for any signed-in user of the venue (reception shows a reminder).
 - `POST /bottle-events`, `PUT /bottle-events/:id` (`version`), `DELETE /bottle-events/:id?version=`: `venue.settings.manage`.
   Body `{ businessDate, name, minBottles, categoryCodes }`. One event per business date; past dates are read-only.
-- `GET /bottle-events/visits` (`order.read`): open visits of an event day with `requiredBottles`, `orderedBottles`, `short`, `waived`.
+- `GET /bottle-events/visits` (`order.read`): open, unpaid visits of an event day with `requiredBottles`, `orderedBottles`, `short`, `waived`.
 - `GET /waiter/visits/:visitId/bill` answers 409 `BOTTLE_MINIMUM_NOT_MET` (same fields in `details`) while a visit is short.
 - `POST /bottle-events/visits/:visitId/waivers` `{ reason, idempotencyKey }` (`order.read`) lets it through. A waiver stops counting when
   the visit has fewer bottles than when it was written, or the minimum was raised. Admins read them at `GET /bottle-events/waivers`.

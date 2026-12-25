@@ -197,7 +197,7 @@ export async function deleteBottleEvent(actor: AuthenticatedActor, id: number, v
   })
 }
 
-/** Lượt khách đang mở của quán vào ngày có sự kiện; `visitId` thì chỉ lượt đó. Không có sự kiện thì rỗng. */
+/** Lượt khách đang mở, chưa trả tiền, vào ngày có sự kiện; `visitId` thì chỉ lượt đó. Không có sự kiện thì rỗng. */
 export async function listVisitBottleStatus(
   actor: AuthenticatedActor, visitId?: number, executor: QueryExecutor = databasePool,
 ): Promise<VisitBottleStatus[]> {
@@ -219,7 +219,7 @@ export async function listVisitBottleStatus(
        JOIN bottle_events e ON e.venue_id = v.venue_id AND e.business_date = v.business_date
        LEFT JOIN bottle_waivers w ON w.id = (
          SELECT MAX(x.id) FROM bottle_waivers x WHERE x.venue_id = v.venue_id AND x.visit_id = v.id)
-      WHERE v.organization_id = ? AND v.venue_id = ? AND ${visitId === undefined ? 'v.ended_at IS NULL' : 'v.id = ?'}
+      WHERE v.organization_id = ? AND v.venue_id = ? AND ${visitId === undefined ? 'v.ended_at IS NULL AND v.paid_marked_at IS NULL' : 'v.id = ?'}
         AND NOT ${socialVisitSql('v')}
       ORDER BY v.id`,
     [actor.organizationId, actor.venueId, ...(visitId === undefined ? [] : [visitId])],
