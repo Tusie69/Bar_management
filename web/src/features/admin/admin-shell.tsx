@@ -8,6 +8,7 @@
 import {
   BarChart3,
   BookOpenText,
+  Boxes,
   Bug,
   ClipboardCheck,
   KeyRound,
@@ -17,10 +18,10 @@ import {
   Scale,
   Settings,
   ShieldCheck,
+  type LucideIcon,
   UserRoundCog,
   Users,
   X,
-  type LucideIcon,
 } from "lucide-react"
 import { createContext, type RefObject, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { NavLink, Outlet, useLocation } from "react-router"
@@ -46,6 +47,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   overview: LayoutDashboard,
   reports: BarChart3,
   reconciliation: Scale,
+  inventory: Boxes,
   customers: Users,
   visits: BookOpenText,
   accounts: ShieldCheck,
