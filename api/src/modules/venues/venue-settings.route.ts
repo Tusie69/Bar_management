@@ -3,7 +3,10 @@ import { Router } from 'express'
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
-import { parsePaymentAccount, readPaymentAccount, updatePaymentAccount } from '../bills/payment-account.js'
+import {
+  parseBackupAccount, parsePaymentAccount, readBackupAccount, readPaymentAccount, updateBackupAccount, updatePaymentAccount,
+} from '../bills/payment-account.js'
+import { parsePaymentFeatures, readPaymentFeatures, updatePaymentFeatures } from '../bills/payment-features.js'
 import { setSocialEnabled } from '../social/social.repository.js'
 import { parseAutoCountsUpdate, updateAutoCounts } from './auto-counts.js'
 import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
@@ -202,6 +205,22 @@ configRoute('/features', parseFeaturesUpdate, updateVenueFeatures)
 configRoute('/invoice', parseInvoiceUpdate, updateVenueInvoice)
 configRoute('/ordering', parseOrderingUpdate, updateVenueOrdering)
 configRoute('/payment-account', parsePaymentAccount, updatePaymentAccount)
+configRoute('/backup-payment-account', parseBackupAccount, updateBackupAccount)
+configRoute('/payment-features', parsePaymentFeatures, updatePaymentFeatures)
+
+/** Đợt 3: mọi vai đọc được để màn thu tiền biết có hiện tính năng mới hay không; chỉ là công tắc, không có gì riêng tư. */
+settingsRouter.get('/payment-features', requireAuthentication, async (request, response) => {
+  response.set('Cache-Control', 'no-store').json(await readPaymentFeatures(requireAuthenticatedActor(request)))
+})
+
+settingsRouter.get(
+  '/backup-payment-account',
+  requireAuthentication,
+  requirePermission('venue.settings.manage'),
+  async (request, response) => {
+    response.set('Cache-Control', 'no-store').json(await readBackupAccount(requireAuthenticatedActor(request)))
+  },
+)
 
 settingsRouter.get(
   '/ordering-categories',

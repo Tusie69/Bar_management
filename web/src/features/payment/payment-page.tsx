@@ -20,6 +20,7 @@ import {
   type PreviewBill,
   type Receipt,
   type SessionBills,
+  type TransferOptions,
 } from "@/services/payment"
 import { useCan, useSession } from "@/state/session"
 import { usePaymentShell } from "@/features/cashier/payment-shell-context"
@@ -32,6 +33,8 @@ import {
   lateCollectionText,
   type PaymentErrorState,
 } from "./pay-actions"
+import { usePaymentFeatures } from "./use-payment-features"
+import { SettledPaymentNote } from "./transfer-proofs"
 import { PaymentFloorMap } from "./payment-floor-map"
 import { isOutcomeUnknown, submitPaymentConfirm, type IdempotencySlot } from "./payment-submit"
 
@@ -253,6 +256,7 @@ export function PaymentFlowWorkspace({
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const queryClient = useQueryClient()
+  const features = usePaymentFeatures()
   const payShell = usePaymentShell()
   const sessionUser = useSession((s) => s.user)
   const sessionCanCollect = useCan("payment.collect")
@@ -697,13 +701,14 @@ export function PaymentFlowWorkspace({
     showFeedback("success", `Đã gửi yêu cầu huỷ thanh toán cho bill ${billCode}.`)
   }
 
-  const handleConfirm = async (method: PaymentMethod, givenVnd = 0) => {
+  const handleConfirm = async (method: PaymentMethod, givenVnd = 0, transfer?: TransferOptions) => {
     await submitPaymentConfirm({
       api: activeApi,
       bill: selectedBill,
       canCollect,
       method,
       givenVnd,
+      transfer,
       busy,
       inFlightRef,
       idempotencyKeyRef,
@@ -1195,6 +1200,7 @@ export function PaymentFlowWorkspace({
                   onRecalculate={() => void handleRecalculate()}
                 />
               ) : null}
+              {step === "detail" ? <SettledPaymentNote bill={selectedBill} /> : null}
               <div
                 className={cn(
                   "pay-split",
@@ -1260,12 +1266,13 @@ export function PaymentFlowWorkspace({
                   />
                 ) : step === "qr" ? (
                   <QrActionPane
+                    features={features}
                     bill={selectedBill}
                     busy={busy}
                     error={payError}
                     isOffline={isOffline}
                     onCheckTransfer={() => activeApi.checkTransfer(selectedBill.visitId)}
-                    onConfirmManual={() => void handleConfirm("TRANSFER")}
+                    onConfirmManual={(transfer) => void handleConfirm("TRANSFER", 0, transfer)}
                     onSwitchToCash={() => goToStep(selectedBill.visitId, "cash", { billCode: selectedBill.billCode })}
                     onToList={() => navigate(homePath)}
                   />

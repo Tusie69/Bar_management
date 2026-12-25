@@ -26,17 +26,21 @@ import {
   idempotent,
   requireBodyIdempotencyKey,
 } from '../../middleware/idempotency.js'
+import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
 import { publishCommittedFloorChange } from '../tables/floor-change-stream.js'
 import {
   BILL_FEATURES_IN_DEVELOPMENT,
   type CapturePaymentInput,
   type CloseBillInput,
   type PaymentMethod,
+  type ReceivingAccount,
 } from './bill.model.js'
 import {
   closeBill, getBill, getSessionBills, listOpenBills, listOutstandingBills, previewBill,
 } from './bill.repository.js'
 import { capturePayment, confirmPayment, getPayment, recalculateBill } from './payment.repository.js'
+import { parseProofImage } from './proof-image.js'
+import { addTransferProof, listTransferProofs, readTransferProof } from './proof.repository.js'
 
 export const billRouter: Router = Router()
 
@@ -56,6 +60,14 @@ function objectBody(value: unknown): Record<string, unknown> {
     throw new AppError(400, 'INVALID_BODY', 'Nội dung yêu cầu không hợp lệ.')
   }
   return value as Record<string, unknown>
+}
+
+/** Lý do gõ tay: 3–200 ký tự, không có số điện thoại. */
+function reasonText(value: unknown, code: string): string {
+  const reason = typeof value === 'string' ? value.trim() : ''
+  if (reason.length < 3 || reason.length > 200) throw new AppError(422, code, 'Ghi lý do từ 3 đến 200 ký tự.')
+  assertNoteHasNoPhoneNumber(reason)
+  return reason
 }
 
 const businessDatePattern = /^\d{4}-\d{2}-\d{2}$/
@@ -229,6 +241,14 @@ function paymentMethod(value: unknown): PaymentMethod {
   return value as PaymentMethod
 }
 
+function receivingAccount(value: unknown): ReceivingAccount {
+  if (value === undefined) return 'PRIMARY'
+  if (value !== 'PRIMARY' && value !== 'BACKUP') {
+    throw new AppError(400, 'INVALID_RECEIVING_ACCOUNT', 'Tài khoản nhận tiền phải là PRIMARY hoặc BACKUP.')
+  }
+  return value
+}
+
 /**
  * Tạo giao dịch thanh toán.
  *
@@ -260,6 +280,7 @@ billRouter.post(
         'Số tiền khách đưa không hợp lệ.',
       )
     }
+    if (method === 'BANK_TRANSFER') input.account = receivingAccount(body.account)
 
     const result = await capturePayment(actor, input, idempotencyTransaction(response))
     afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
@@ -294,12 +315,54 @@ billRouter.post(
           'paymentId phải là số nguyên dương.',
         ),
         observedTransfer: body.observedTransfer === true,
+        ...(body.receivedAmountVnd === undefined ? {} : {
+          receivedAmountVnd: positiveInteger(
+            body.receivedAmountVnd, 'INVALID_RECEIVED_AMOUNT', 'Số tiền đã nhận không hợp lệ.',
+          ),
+        }),
+        ...(body.proofSkipReason === undefined ? {} : {
+          proofSkipReason: reasonText(body.proofSkipReason, 'INVALID_PROOF_SKIP_REASON'),
+        }),
         idempotencyKey: body.idempotencyKey as string,
       },
       idempotencyTransaction(response),
     )
     afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
     response.json(result)
+  },
+)
+
+/** Đợt 3 — ảnh chuyển khoản. Người xem được bill của quán thì xem được ảnh; chỉ người thu tiền thêm được. */
+billRouter.get('/:billId/proofs', requireAuthentication, requirePermission('order.read'), async (request, response) => {
+  const billId = positiveInteger(request.params.billId, 'INVALID_BILL_ID', 'billId phải là số nguyên dương.')
+  response.setHeader('Cache-Control', 'private, no-store')
+  response.json({ proofs: await listTransferProofs(requireAuthenticatedActor(request), billId) })
+})
+
+billRouter.get(
+  '/:billId/proofs/:proofId',
+  requireAuthentication,
+  requirePermission('order.read'),
+  async (request, response) => {
+    const billId = positiveInteger(request.params.billId, 'INVALID_BILL_ID', 'billId phải là số nguyên dương.')
+    const proofId = positiveInteger(request.params.proofId, 'INVALID_PROOF_ID', 'proofId phải là số nguyên dương.')
+    const { contentType, bytes } = await readTransferProof(requireAuthenticatedActor(request), billId, proofId)
+    response.setHeader('Cache-Control', 'private, no-store')
+    // Trả trong JSON chứ không phải một đường dẫn ảnh: không ai mở hay gửi lại được ảnh khi chỉ có địa chỉ.
+    response.json({ proof: { contentType, dataBase64: bytes.toString('base64') } })
+  },
+)
+
+billRouter.post(
+  '/:billId/proofs',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('payment.collect'),
+  async (request, response) => {
+    const billId = positiveInteger(request.params.billId, 'INVALID_BILL_ID', 'billId phải là số nguyên dương.')
+    const image = parseProofImage(objectBody(request.body).dataBase64)
+    response.setHeader('Cache-Control', 'private, no-store')
+    response.status(201).json({ proofs: await addTransferProof(requireAuthenticatedActor(request), billId, image) })
   },
 )
 

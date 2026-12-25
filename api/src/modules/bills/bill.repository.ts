@@ -42,7 +42,7 @@ import {
   type GroupedBillLine,
 } from './bill-grouping.js'
 import { readVenueInvoice } from '../venues/venue-invoice.js'
-import { readQrConfiguration, savedQrBeneficiary } from './qr-config.js'
+import { readBackupQrConfiguration, readQrConfiguration, savedQrBeneficiary, type QrConfiguration } from './qr-config.js'
 import { buildVietQrPayload, normalizeBeneficiaryName } from './vietqr.js'
 import {
   MAX_BILL_LINES,
@@ -64,6 +64,7 @@ import {
   type BillListView,
   type SessionBillsView,
   type BillPreviewView,
+  type SettledPaymentView,
   type BillStatus,
   type BillView,
   type CloseBillInput,
@@ -525,7 +526,7 @@ function isDuplicateKey(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ER_DUP_ENTRY'
 }
 
-interface BillQr {
+export interface BillQr {
   provider: string
   payload: string
   sha256: string
@@ -546,7 +547,11 @@ async function buildBillQr(
   billCode: string,
   totalVnd: number,
 ): Promise<BillQr | null> {
-  const config = await readQrConfiguration(connection, actor)
+  return qrFor(await readQrConfiguration(connection, actor), billCode, totalVnd)
+}
+
+/** Mã QR của một tài khoản cho đúng mã bill và số tiền; `null` khi tài khoản chưa khai hoặc khai sai dạng. */
+export function qrFor(config: QrConfiguration | null, billCode: string, totalVnd: number): BillQr | null {
   if (!config) return null
   const transferNote = buildTransferNote(config.venueShortName, billCode)
   try {
@@ -927,6 +932,39 @@ function actorOf(userId: unknown, displayName: string | null): BillActor | null 
  * response mang đúng trạng thái sẽ được commit — không phải trạng thái cũ đọc
  * từ pool ở ngoài.
  */
+/** Bill đã thu bằng cách nào, vào tài khoản nào. Số tài khoản đọc từ chính mã QR đã lưu và đã che. */
+async function readSettledPayment(
+  connection: Queryable, actor: AuthenticatedActor, billId: number,
+): Promise<SettledPaymentView | null> {
+  const [rows] = await connection.execute<(RowDataPacket & {
+    id: number | string
+    method: SettledPaymentView['method']
+    receiving_account: SettledPaymentView['receivingAccount']
+    qr_payload: string | null
+    overpaid_vnd: number | string | null
+    proof_skip_reason: string | null
+    proof_count: number | string
+  })[]>(
+    `SELECT p.id, p.method, p.receiving_account, p.qr_payload, p.overpaid_vnd, p.proof_skip_reason,
+            (SELECT COUNT(*) FROM bill_transfer_proofs pr WHERE pr.venue_id = p.venue_id AND pr.bill_id = p.bill_id) AS proof_count
+       FROM bill_payments p WHERE p.venue_id = ? AND p.bill_id = ? AND p.status = 'CAPTURED'`,
+    [actor.venueId, billId],
+  )
+  const row = rows[0]
+  if (!row) return null
+  const account = row.qr_payload === null ? null : savedQrBeneficiary(row.qr_payload).beneficiary
+  return {
+    paymentId: Number(row.id),
+    method: row.method,
+    receivingAccount: row.receiving_account,
+    accountNumberMasked: account?.accountNumber ?? null,
+    accountName: account?.accountName ?? null,
+    overpaidVnd: Number(row.overpaid_vnd ?? 0),
+    proofCount: Number(row.proof_count),
+    proofSkipReason: row.proof_skip_reason,
+  }
+}
+
 export async function readBillView(
   connection: Queryable,
   actor: AuthenticatedActor,
@@ -992,11 +1030,15 @@ export async function readBillView(
     [actor.venueId, billId],
   )
 
-  const [context, orderCount, qrConfig] = await Promise.all([
+  const [context, orderCount, qrConfig, backupConfig, settledPayment] = await Promise.all([
     readVisitContext(connection, actor, visitId),
     countOrders(connection, actor, visitId),
     readQrConfiguration(connection, actor),
+    readBackupQrConfiguration(connection, actor),
+    readSettledPayment(connection, actor, billId),
   ])
+  const totalVnd = readMoney(row.total_vnd, 'total_vnd')
+  const backupQr = row.status === 'AWAITING_PAYMENT' ? qrFor(backupConfig, row.bill_code, totalVnd) : null
 
   return {
     id: Number(row.id),
@@ -1057,8 +1099,16 @@ export async function readBillView(
           payload: row.qr_payload,
           transferNote: row.qr_transfer_note ?? '',
           ...savedQrBeneficiary(row.qr_payload, qrConfig),
-          amountVnd: readMoney(row.total_vnd, 'total_vnd'),
+          amountVnd: totalVnd,
         },
+    backupQr: backupQr && {
+      provider: backupQr.provider,
+      payload: backupQr.payload,
+      transferNote: backupQr.transferNote,
+      ...savedQrBeneficiary(backupQr.payload, backupConfig),
+      amountVnd: totalVnd,
+    },
+    settledPayment,
     needsRecalculation: Number(row.needs_recalculation) === 1,
     // Chuyển khoản chỉ dùng được khi hoá đơn có QR. Thiếu cấu hình thì thẻ bị
     // khoá kèm lý do, và Tiền mặt vẫn chạy (TN-09-K4).

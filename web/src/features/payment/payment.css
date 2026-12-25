@@ -30,7 +30,13 @@
   min-height: 100%;
   background: var(--background);
   color: var(--foreground);
-  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family:
+    "Roboto",
+    "Segoe UI",
+    -apple-system,
+    BlinkMacSystemFont,
+    system-ui,
+    sans-serif;
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -1735,7 +1741,9 @@
   background: var(--surface-1);
   text-align: left;
   cursor: pointer;
-  transition: background-color 140ms var(--ease-pay), border-color 140ms var(--ease-pay);
+  transition:
+    background-color 140ms var(--ease-pay),
+    border-color 140ms var(--ease-pay);
 }
 
 .pay-root .pay-bill-item:hover {
@@ -1837,6 +1845,71 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
+}
+
+.pay-root .pay-text-in {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-field);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-1);
+  color: var(--ink-strong);
+  font: inherit;
+  font-size: 16px;
+}
+
+.pay-root .pay-text-in:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* Đợt 3 — ảnh chuyển khoản */
+.pay-root .pay-proof {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.pay-root .pay-proof-pick {
+  cursor: pointer;
+}
+
+.pay-root .pay-proof-pick:has(+ input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.pay-root .pay-proof-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pay-root .pay-proof-img {
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-2);
+  cursor: zoom-in;
+}
+
+.pay-root .pay-proof-img img {
+  display: block;
+  width: 72px;
+  height: 96px;
+  object-fit: cover;
+}
+
+.pay-root .pay-proof-img.large {
+  cursor: zoom-out;
+}
+
+.pay-root .pay-proof-img.large img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 70vh;
 }
 
 .pay-root .pay-cash-in {

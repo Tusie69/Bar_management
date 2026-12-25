@@ -11,6 +11,8 @@
  * - Money values are always integer VND (never floating point).
  */
 
+import type { ReceivingAccount, SettledPayment } from "./bills-http-client"
+
 export type VisitPayStatus = "SERVING" | "AWAITING_PAYMENT" | "PAID" | "CLOSED_UNPAID"
 export type BillPayStatus = "UNPAID" | "PAID"
 export type PayLineState = "SERVED" | "MAKING" | "CANCELLED"
@@ -105,7 +107,18 @@ export interface PayBillQr {
   isDemo: boolean
 }
 
+/** Phần thêm của lần thu chuyển khoản (đợt 3). Vắng hết thì thu như trước. */
+export interface TransferOptions {
+  account?: ReceivingAccount
+  /** Số tiền thật thấy trên tài khoản, khi khách chuyển thừa. */
+  receivedAmountVnd?: number
+  proofSkipReason?: string
+}
+
 export interface PayBill {
+  /** Đợt 3: QR vào tài khoản dự phòng; `null` hoặc vắng khi quán chưa khai. */
+  backupQr?: PayBillQr | null
+  settledPayment?: SettledPayment | null
   /** Số bill trên máy chủ; vắng ở bản mô phỏng và ở tờ chưa xuất. */
   billId?: number
   /** Tên quán in trên màn hình, mẫu in và biên nhận. */
@@ -256,6 +269,9 @@ export interface Receipt {
   clusterCode?: string
   method: PaymentMethod
   manual: boolean
+  backupAccount?: true
+  /** Phần khách chuyển thừa, phải trả lại bằng tiền mặt. */
+  overpaidVnd?: number
   givenVnd: number
   changeVnd: number
   preRoundVnd: number
@@ -299,6 +315,7 @@ export interface PaymentApi {
     version: number,
     idempotencyKey: string,
     billCode?: string,
+    options?: TransferOptions,
   ): Promise<Receipt>
   listNotifications(): Promise<PaymentNotification[]>
   checkTransfer(visitId: string): Promise<{ found: boolean }>

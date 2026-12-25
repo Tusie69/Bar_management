@@ -16,6 +16,7 @@
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
+import { readConfigObject } from '../venues/venue-config.js'
 import { maskAccountNumber, normalizeBeneficiaryName, readVietQrBeneficiary, type VietQrBeneficiary } from './vietqr.js'
 
 type Queryable = Pool | PoolConnection
@@ -122,10 +123,11 @@ export async function readQrConfiguration(
  * là tài khoản quán đã bỏ. Cả hai đều không được để khách chuyển tiền vào.
  */
 export function savedQrBeneficiary(
-  payload: string, config: QrConfiguration | null,
+  payload: string, ...configs: (QrConfiguration | null)[]
 ): { beneficiary: VietQrBeneficiary; isDemo: boolean } {
   const saved = readVietQrBeneficiary(payload)
-  const isCurrent = config !== null && saved?.bankBin === config.bankBin && saved.accountNumber === config.accountNumber
+  const current = configs.find((config) =>
+    config !== null && saved?.bankBin === config.bankBin && saved.accountNumber === config.accountNumber)
   return {
     beneficiary: {
       bankBin: saved?.bankBin ?? '',
@@ -133,7 +135,28 @@ export function savedQrBeneficiary(
       accountNumber: saved ? maskAccountNumber(saved.accountNumber) : '',
       accountName: normalizeBeneficiaryName(saved?.accountName ?? ''),
     },
-    isDemo: !isCurrent || config.isDemo,
+    isDemo: !current || current.isDemo,
+  }
+}
+
+/** Tài khoản dự phòng (đợt 3): dùng khi tài khoản chính lỗi. Lưu trọn trong một khoá; chưa khai thì `null`. */
+export const SETTING_BACKUP_ACCOUNT = 'payment_backup_account'
+
+export async function readBackupQrConfiguration(
+  connection: Queryable, actor: Pick<AuthenticatedActor, 'organizationId' | 'venueId'>,
+): Promise<QrConfiguration | null> {
+  const stored = await readConfigObject(actor, SETTING_BACKUP_ACCOUNT, connection)
+  const { bankBin, accountNumber, accountName } = stored
+  if (typeof bankBin !== 'string' || typeof accountNumber !== 'string' || typeof accountName !== 'string') return null
+  const [rows] = await connection.execute<(RowDataPacket & { code: string; short_name: unknown })[]>(
+    `SELECT v.code, s.\`value\` AS short_name FROM venues AS v
+     LEFT JOIN venue_settings AS s ON s.organization_id = v.organization_id AND s.venue_id = v.id AND s.\`key\` = ?
+     WHERE v.organization_id = ? AND v.id = ?`,
+    [SETTING_VENUE_SHORT_NAME, actor.organizationId, actor.venueId],
+  )
+  return {
+    bankBin, accountNumber, accountName, isDemo: stored.isDemo !== false,
+    venueShortName: settingString(rows[0]?.short_name) ?? rows[0]?.code ?? '',
   }
 }
 

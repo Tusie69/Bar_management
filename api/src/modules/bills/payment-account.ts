@@ -8,9 +8,9 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
-import { changeVenueConfig, configBody, type ConfigChange, type QueryExecutor, type VenueScope } from '../venues/venue-config.js'
+import { changeVenueConfig, configBody, saveConfigObject, type ConfigChange, type QueryExecutor, type VenueScope } from '../venues/venue-config.js'
 import {
-  settingString, SETTING_ACCOUNT_NAME, SETTING_ACCOUNT_NUMBER, SETTING_BANK_BIN, SETTING_IS_DEMO, SETTING_VENUE_SHORT_NAME,
+  readBackupQrConfiguration, settingString, SETTING_BACKUP_ACCOUNT, SETTING_ACCOUNT_NAME, SETTING_ACCOUNT_NUMBER, SETTING_BANK_BIN, SETTING_IS_DEMO, SETTING_VENUE_SHORT_NAME,
 } from './qr-config.js'
 import { normalizeBeneficiaryName } from './vietqr.js'
 
@@ -136,4 +136,71 @@ async function saveSetting(connection: PoolConnection, scope: VenueScope, key: s
      ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)`,
     [scope.organizationId, scope.venueId, key, JSON.stringify(value)],
   )
+}
+
+/* ------------------------- tài khoản dự phòng (đợt 3) ------------------------ */
+
+export interface BackupAccountView {
+  bankBin: string
+  accountNumberMasked: string
+  accountName: string
+  isDemo: boolean
+}
+
+/** `null` = bỏ tài khoản dự phòng. */
+export type BackupAccountInput = Omit<PaymentAccountInput, 'venueShortName'> | null
+
+export async function readBackupAccount(scope: VenueScope): Promise<{ account: BackupAccountView | null }> {
+  const stored = await readBackupQrConfiguration(databasePool, scope)
+  return {
+    account: stored && {
+      bankBin: stored.bankBin, accountNumberMasked: masked(stored.accountNumber)!,
+      accountName: stored.accountName, isDemo: stored.isDemo,
+    },
+  }
+}
+
+/** Thân của `PUT /settings/backup-payment-account`: `{ account: null }` hoặc `{ account: { … } }`. */
+export function parseBackupAccount(value: unknown): BackupAccountInput {
+  const { account } = configBody(
+    value, ['account'], () => new AppError(400, 'INVALID_PAYMENT_ACCOUNT', 'Thông tin tài khoản dự phòng không hợp lệ.'),
+  )
+  if (account === null) return null
+  // Dùng chung mọi luật kiểm của tài khoản chính; tên viết tắt của quán là một, không khai lại ở đây.
+  const parsed = parsePaymentAccount(
+    typeof account === 'object' && !('venueShortName' in account) ? { ...account, venueShortName: 'X' } : null,
+  )
+  return {
+    bankBin: parsed.bankBin, accountName: parsed.accountName, isDemo: parsed.isDemo,
+    ...(parsed.accountNumber === undefined ? {} : { accountNumber: parsed.accountNumber }),
+  }
+}
+
+export async function updateBackupAccount(actor: AuthenticatedActor, input: BackupAccountInput): Promise<void> {
+  await changeVenueConfig(actor, async (connection) => {
+    const before = await readBackupQrConfiguration(connection, actor)
+    const describe = (account: { bankBin: string; accountNumber: string; accountName: string; isDemo: boolean }) =>
+      `${account.bankBin} ${masked(account.accountNumber)} ${account.accountName}${account.isDemo ? ' (DEMO)' : ''}`
+    if (input === null) {
+      if (!before) return []
+      await saveConfigObject(actor, SETTING_BACKUP_ACCOUNT, {}, connection)
+      return [{
+        type: SETTING_BACKUP_ACCOUNT, before: describe(before), value: null,
+        setting: `Tài khoản dự phòng: ${describe(before)} → bỏ`,
+      }]
+    }
+    const accountNumber = input.accountNumber ?? (input.bankBin === before?.bankBin ? before.accountNumber : null)
+    if (accountNumber === null) {
+      throw new AppError(400, 'ACCOUNT_NUMBER_REQUIRED', 'Nhập số tài khoản khi khai lần đầu hoặc khi đổi ngân hàng.')
+    }
+    const after = { ...input, accountNumber }
+    if (before && (['bankBin', 'accountNumber', 'accountName', 'isDemo'] as const).every((key) => before[key] === after[key])) {
+      return []
+    }
+    await saveConfigObject(actor, SETTING_BACKUP_ACCOUNT, after, connection)
+    return [{
+      type: SETTING_BACKUP_ACCOUNT, before: before && describe(before), value: describe(after),
+      setting: `Tài khoản dự phòng: ${before ? describe(before) : 'chưa khai'} → ${describe(after)}`,
+    }]
+  })
 }
