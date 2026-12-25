@@ -1135,3 +1135,15 @@ với `--from YYYY-MM-DD --to YYYY-MM-DD` thay cho `--all`.
 `journalctl -u 21gam-sheet-report -n 30`. Lỗi hay gặp: HTTP 403 (chưa chia sẻ file cho service account), "không thấy cột"
 (có người đổi tên cột tự động; đặt lại tên cũ), "không còn là ngày" (có người chèn hoặc sắp xếp dòng).
 Tắt hẳn: `sudo systemctl disable --now 21gam-sheet-report.timer`.
+
+## 16. Bật kho cho một quán
+
+Migration `0088_inventory_ledger.sql` thêm bảng kho, vai Thủ kho, bốn quyền `stock.*` và cổng đăng nhập `/kho`. Nó không sửa đơn, bill hay phiếu Bar/Bếp đang có.
+
+1. Sao lưu, chạy migration, rồi đưa API và web lên như mục 10. Khi máy chủ có nhiều quán thì cả ba quán cùng có bảng; quán chưa tạo tài khoản Thủ kho thì chưa ai dùng.
+2. Ở `/admin/accounts` của **đúng quán chạy thử**, tạo tài khoản vai Thủ kho.
+3. Nạp danh mục hàng: chạy thử trước, đọc lại tên quán mà lệnh in ra, rồi mới ghi thật. Xem [stock-items-import.md](stock-items-import.md).
+4. Thủ kho đăng nhập `/kho` và đếm toàn bộ hàng một lần. Đây là số đầu kỳ; hàng chưa đếm hiện "Chưa đếm đầu kỳ".
+5. Admin mở `/admin/inventory`. Lấy vài mặt hàng, tính tay số đầu + nhập − hao và so với màn hình.
+
+Nếu phải lùi: đưa code về bản trước. Bảng kho nằm yên, không ảnh hưởng bán hàng. Phiên Thủ kho đang mở sẽ không dùng được với bản code cũ.
