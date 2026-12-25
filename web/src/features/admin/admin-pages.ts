@@ -75,6 +75,15 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Đối chiếu tiền phải thu với tiền đã thu, theo hình thức và theo người thu.",
   },
   {
+    // Đợt 3: huỷ bill đã thu, két tiền mặt, công nợ. Thu ngân mở cùng các mục này ở /payment/desk.
+    path: "cashier",
+    label: "Thu ngân",
+    title: "Sổ thu ngân",
+    permission: "report.read",
+    status: "integrated",
+    note: "Bill đã thu và huỷ bill, két tiền mặt, công nợ khách. Từng mục bật ở trang Cấu hình.",
+  },
+  {
     // Việc 505: xem gộp tồn kho các quán. Từng quán vẫn giữ sổ riêng ở /kho.
     path: "inventory",
     label: "Tổng kho",

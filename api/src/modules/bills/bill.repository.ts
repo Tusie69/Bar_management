@@ -42,7 +42,7 @@ import {
   type GroupedBillLine,
 } from './bill-grouping.js'
 import { readVenueInvoice } from '../venues/venue-invoice.js'
-import { readQrConfiguration, savedQrBeneficiary } from './qr-config.js'
+import { readBackupQrConfiguration, readQrConfiguration, savedQrBeneficiary, type QrConfiguration } from './qr-config.js'
 import { buildVietQrPayload, normalizeBeneficiaryName } from './vietqr.js'
 import {
   MAX_BILL_LINES,
@@ -55,7 +55,7 @@ import {
   BILL_FEATURES_IN_DEVELOPMENT,
   type BillLineState,
   type BillVisitContext,
-  PAYMENT_METHOD_OPTIONS,
+  paymentMethodOptions,
   type BillActor,
   type BillBlocker,
   type BillChargeView,
@@ -64,11 +64,13 @@ import {
   type BillListView,
   type SessionBillsView,
   type BillPreviewView,
+  type SettledPaymentView,
   type BillStatus,
   type BillView,
   type CloseBillInput,
   type OutstandingBillsView,
 } from './bill.model.js'
+import { readPaymentFeatures } from './payment-features.js'
 
 type Queryable = Pool | PoolConnection
 
@@ -525,7 +527,7 @@ function isDuplicateKey(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ER_DUP_ENTRY'
 }
 
-interface BillQr {
+export interface BillQr {
   provider: string
   payload: string
   sha256: string
@@ -546,7 +548,11 @@ async function buildBillQr(
   billCode: string,
   totalVnd: number,
 ): Promise<BillQr | null> {
-  const config = await readQrConfiguration(connection, actor)
+  return qrFor(await readQrConfiguration(connection, actor), billCode, totalVnd)
+}
+
+/** Mã QR của một tài khoản cho đúng mã bill và số tiền; `null` khi tài khoản chưa khai hoặc khai sai dạng. */
+export function qrFor(config: QrConfiguration | null, billCode: string, totalVnd: number): BillQr | null {
   if (!config) return null
   const transferNote = buildTransferNote(config.venueShortName, billCode)
   try {
@@ -922,6 +928,41 @@ function actorOf(userId: unknown, displayName: string | null): BillActor | null 
   return { userId: Number(userId), displayName }
 }
 
+/** Bill đã thu bằng cách nào, vào tài khoản nào. Số tài khoản đọc từ chính mã QR đã lưu và đã che. */
+async function readSettledPayment(
+  connection: Queryable, actor: AuthenticatedActor, billId: number,
+): Promise<SettledPaymentView | null> {
+  const [rows] = await connection.execute<(RowDataPacket & {
+    id: number | string
+    method: SettledPaymentView['method']
+    receiving_account: SettledPaymentView['receivingAccount']
+    qr_payload: string | null
+    overpaid_vnd: number | string | null
+    proof_skip_reason: string | null
+    proof_count: number | string
+    card_reference: string | null
+  })[]>(
+    `SELECT p.id, p.method, p.receiving_account, p.qr_payload, p.overpaid_vnd, p.proof_skip_reason, p.card_reference,
+            (SELECT COUNT(*) FROM bill_transfer_proofs pr WHERE pr.venue_id = p.venue_id AND pr.bill_id = p.bill_id) AS proof_count
+       FROM bill_payments p WHERE p.venue_id = ? AND p.bill_id = ? AND p.status = 'CAPTURED'`,
+    [actor.venueId, billId],
+  )
+  const row = rows[0]
+  if (!row) return null
+  const account = row.qr_payload === null ? null : savedQrBeneficiary(row.qr_payload).beneficiary
+  return {
+    paymentId: Number(row.id),
+    method: row.method,
+    receivingAccount: row.receiving_account,
+    accountNumberMasked: account?.accountNumber ?? null,
+    accountName: account?.accountName ?? null,
+    overpaidVnd: Number(row.overpaid_vnd ?? 0),
+    proofCount: Number(row.proof_count),
+    proofSkipReason: row.proof_skip_reason,
+    cardReference: row.card_reference,
+  }
+}
+
 /**
  * `connection` cho phép đọc lại bill NGAY TRONG transaction vừa tạo nó, nên
  * response mang đúng trạng thái sẽ được commit — không phải trạng thái cũ đọc
@@ -992,11 +1033,16 @@ export async function readBillView(
     [actor.venueId, billId],
   )
 
-  const [context, orderCount, qrConfig] = await Promise.all([
+  const [context, orderCount, qrConfig, backupConfig, settledPayment, features] = await Promise.all([
     readVisitContext(connection, actor, visitId),
     countOrders(connection, actor, visitId),
     readQrConfiguration(connection, actor),
+    readBackupQrConfiguration(connection, actor),
+    readSettledPayment(connection, actor, billId),
+    readPaymentFeatures(actor, connection),
   ])
+  const totalVnd = readMoney(row.total_vnd, 'total_vnd')
+  const backupQr = row.status === 'AWAITING_PAYMENT' ? qrFor(backupConfig, row.bill_code, totalVnd) : null
 
   return {
     id: Number(row.id),
@@ -1057,12 +1103,20 @@ export async function readBillView(
           payload: row.qr_payload,
           transferNote: row.qr_transfer_note ?? '',
           ...savedQrBeneficiary(row.qr_payload, qrConfig),
-          amountVnd: readMoney(row.total_vnd, 'total_vnd'),
+          amountVnd: totalVnd,
         },
+    backupQr: backupQr && {
+      provider: backupQr.provider,
+      payload: backupQr.payload,
+      transferNote: backupQr.transferNote,
+      ...savedQrBeneficiary(backupQr.payload, backupConfig),
+      amountVnd: totalVnd,
+    },
+    settledPayment,
     needsRecalculation: Number(row.needs_recalculation) === 1,
     // Chuyển khoản chỉ dùng được khi hoá đơn có QR. Thiếu cấu hình thì thẻ bị
     // khoá kèm lý do, và Tiền mặt vẫn chạy (TN-09-K4).
-    paymentMethods: PAYMENT_METHOD_OPTIONS.map((option) =>
+    paymentMethods: paymentMethodOptions(features).map((option) =>
       option.method === 'BANK_TRANSFER' && row.qr_payload === null
         ? {
             ...option,
@@ -1139,6 +1193,7 @@ export async function getSessionBills(
 /* --------------------------- Màn 1: Phiên đang mở ------------------------- */
 
 interface ListRow extends RowDataPacket {
+  unpaid_note: string | null
   visit_id: number | string
   started_at: Date | string
   visit_version: number | string
@@ -1222,6 +1277,7 @@ export async function listOutstandingBills(actor: AuthenticatedActor): Promise<O
       ...await toListItem(actor, row),
       businessDate: businessDateString(row.business_date),
       endedAt: row.ended_at === null ? null : isoDateTime(row.ended_at),
+      note: row.unpaid_note,
     })
   }
   return { totalCount: Number(rows[0]?.outstanding_count ?? 0), items }
@@ -1236,8 +1292,9 @@ async function readListRows(actor: AuthenticatedActor, condition: string, values
             b.subtotal_vnd, b.vat_vnd, b.pre_round_total_vnd, b.rounding_adjustment_vnd, b.total_vnd,
             unpaid.bill_count AS unpaid_bill_count,
             unpaid.total_vnd AS unpaid_total_vnd,
-            unpaid.item_count AS unpaid_item_count
+            unpaid.item_count AS unpaid_item_count, vn.note AS unpaid_note
        FROM visits v
+       LEFT JOIN visit_unpaid_notes AS vn ON vn.venue_id = v.venue_id AND vn.visit_id = v.id
        JOIN venues ve ON ve.organization_id = v.organization_id AND ve.id = v.venue_id
        LEFT JOIN (
               SELECT venue_id, visit_id,

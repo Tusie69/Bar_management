@@ -15,6 +15,8 @@ const mockState = vi.hoisted(() => ({
   principal: { venueId: 1 },
   readOnly: false,
   account: undefined as unknown,
+  paymentFeatures: {} as Record<string, boolean>,
+  backupAccount: null as unknown,
   canConfigure: true,
   canManage: true,
   settingsResult: {
@@ -34,6 +36,12 @@ vi.hoisted(() => {
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useMutation: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
+  useQuery: ({ queryKey }: { queryKey: readonly string[] }) => ({
+    isPending: false,
+    isError: false,
+    data: queryKey[0] === "payment-features" ? mockState.paymentFeatures : mockState.backupAccount,
+  }),
 }))
 vi.mock("@/hooks/use-data", () => ({
   qk: { settings: ["settings"], catalog: ["catalog"] },
@@ -78,6 +86,8 @@ const html = (element: ReactElement = createElement(AdminSettingsPage)) => rende
 beforeEach(() => {
   mockState.principal.venueId = 1
   mockState.account = undefined
+  mockState.paymentFeatures = { transferProof: false }
+  mockState.backupAccount = null
   mockState.readOnly = false
   mockState.canConfigure = true
   mockState.canManage = true
@@ -246,6 +256,32 @@ describe("402 — tài khoản nhận tiền", () => {
     mockState.account = account
     mockState.canManage = false
     expect(html()).not.toContain("Tài khoản nhận tiền")
+  })
+})
+
+describe("Đợt 3 — thu tiền", () => {
+  it("công tắc mặc định tắt và theo giá trị máy chủ", () => {
+    const toggle = () => html().match(/<button[^>]*id="adm-payment-transferProof"[^>]*>/)?.[0]
+    expect(toggle()).toContain('aria-checked="false"')
+    mockState.paymentFeatures = { transferProof: true }
+    expect(toggle()).toContain('aria-checked="true"')
+  })
+  it("tài khoản dự phòng: số chỉ hiện dạng che; chưa khai thì không có nút bỏ", () => {
+    expect(html()).not.toContain("Bỏ tài khoản dự phòng")
+    mockState.backupAccount = {
+      bankBin: "970407",
+      accountNumberMasked: "•••7777",
+      accountName: "DU PHONG",
+      isDemo: false,
+    }
+    const output = html()
+    expect(output).toMatch(/id="adm-backup-accountNumber"[^>]*placeholder="•••7777"[^>]*value=""/)
+    expect(output).toContain("Bỏ tài khoản dự phòng")
+  })
+  it("thiếu quyền thì không hiện hai mục này", () => {
+    mockState.canManage = false
+    expect(html()).not.toContain("Tài khoản dự phòng")
+    expect(html()).not.toContain("Tính năng thu tiền")
   })
 })
 

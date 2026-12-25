@@ -29,9 +29,14 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
-import { billNeedsRecalculation, readBillView, reissueBill } from './bill.repository.js'
+import { billNeedsRecalculation, qrFor, readBillView, reissueBill } from './bill.repository.js'
+import { openCashShiftId } from './cash-drawer.repository.js'
+import { clearCredit, insertDebt, prepareCredit } from './debt.repository.js'
+import { readPaymentFeatures, requirePaymentFeature } from './payment-features.js'
+import { logPaymentAction } from './payment-log.js'
 import {
   missingQrSettings,
+  readBackupQrConfiguration,
   readQrConfiguration,
   savedQrBeneficiary,
   type QrConfiguration,
@@ -73,7 +78,7 @@ async function requireQrConfiguration(
 
 /* --------------------------------- đọc bill ------------------------------- */
 
-interface LockedBillRow extends RowDataPacket {
+export interface LockedBillRow extends RowDataPacket {
   id: number | string
   visit_id: number | string
   business_date: Date | string
@@ -85,6 +90,16 @@ interface LockedBillRow extends RowDataPacket {
   version: number | string
 }
 
+/** Bill → lượt khách. `visit_id` của bill không bao giờ đổi, nên đọc bằng kết nối khác được (xem `lockBill`). */
+export async function billOwners(actor: AuthenticatedActor, billIds: readonly number[]): Promise<Map<number, number>> {
+  const [rows] = await committedReadPool.execute<(RowDataPacket & { id: number | string; visit_id: number | string })[]>(
+    `SELECT id, visit_id FROM bills
+      WHERE organization_id = ? AND venue_id = ? AND id IN (${billIds.map(() => '?').join(', ')})`,
+    [actor.organizationId, actor.venueId, ...billIds],
+  )
+  return new Map(rows.map((row) => [Number(row.id), Number(row.visit_id)]))
+}
+
 /**
  * Khoá lượt khách rồi mới khoá bill; phải là lệnh đọc ĐẦU TIÊN của transaction thu tiền.
  *
@@ -93,20 +108,17 @@ interface LockedBillRow extends RowDataPacket {
  * thường đầu tiên, tức là sau khoá này, nên `finalizeBill` thấy cả đơn vừa commit trong lúc chờ khoá. Vì vậy mã lượt khách
  * đọc bằng kết nối khác. Không dùng `FOR SHARE` ở `finalizeBill`: nó khoá cả khoảng trống chỉ mục của lượt khách khác.
  */
-async function lockBill(
+export async function lockBill(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   billId: number,
 ): Promise<LockedBillRow> {
-  // `visit_id` của bill không bao giờ đổi. Không có bill thì câu khoá bên dưới trả 404.
-  const [owners] = await committedReadPool.execute<(RowDataPacket & { visit_id: number })[]>(
-    'SELECT visit_id FROM bills WHERE organization_id = ? AND venue_id = ? AND id = ?',
-    [actor.organizationId, actor.venueId, billId],
-  )
-  if (owners[0]) {
+  // Không có bill thì câu khoá bên dưới trả 404.
+  const visitId = (await billOwners(actor, [billId])).get(billId)
+  if (visitId !== undefined) {
     await connection.execute(
       'SELECT id FROM visits WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE',
-      [actor.organizationId, actor.venueId, owners[0].visit_id],
+      [actor.organizationId, actor.venueId, visitId],
     )
   }
   const [rows] = await connection.execute<LockedBillRow[]>(
@@ -162,7 +174,7 @@ function isoDateTime(value: Date | string): string {
   return (value instanceof Date ? value : new Date(`${value}Z`)).toISOString()
 }
 
-function readMoney(value: unknown, field: string): number {
+export function readMoney(value: unknown, field: string): number {
   const parsed = typeof value === 'number' ? value : Number(value)
   if (!Number.isSafeInteger(parsed) || parsed < 0) {
     throw new AppError(500, 'BILL_AMOUNT_UNREADABLE', 'Không đọc được số tiền của bill.', { field })
@@ -180,7 +192,7 @@ function isDuplicateKey(error: unknown): boolean {
  * `BILL_ALREADY_PAID` mang theo ai thu lúc nào, vì màn hình phải nói được câu
  * đó. Một "409 Conflict" trống khiến nhân viên bấm lại ba lần rồi gọi điện.
  */
-async function assertPayable(
+export async function assertPayable(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   bill: LockedBillRow,
@@ -207,7 +219,7 @@ async function assertPayable(
 }
 
 /** Món vừa bị huỷ sau khi xuất bill thì số tiền trên bill đã sai: không thu, bắt tính lại trước. */
-async function assertBillIsCurrent(
+export async function assertBillIsCurrent(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   bill: LockedBillRow,
@@ -312,13 +324,17 @@ interface PaymentRow extends RowDataPacket {
   confirmed_by_user_id: number | string | null
   confirmed_by_display_name: string | null
   confirmed_at: Date | string | null
+  receiving_account: PaymentView['receivingAccount']
+  overpaid_vnd: number | string | null
+  proof_skip_reason: string | null
   version: number | string
 }
 
 const paymentSelect = `SELECT p.id, p.bill_id, p.method, p.status, p.amount_vnd, p.tendered_amount_vnd,
        p.change_amount_vnd, p.confirmation_mode, p.qr_provider, p.qr_payload, p.qr_transfer_note,
        p.collected_by_user_id, cu.display_name AS collected_by_display_name,
-       p.confirmed_by_user_id, fu.display_name AS confirmed_by_display_name, p.confirmed_at, p.version
+       p.confirmed_by_user_id, fu.display_name AS confirmed_by_display_name, p.confirmed_at,
+       p.receiving_account, p.overpaid_vnd, p.proof_skip_reason, p.version
      FROM bill_payments p
      JOIN users cu ON cu.id = p.collected_by_user_id
      LEFT JOIN users fu ON fu.id = p.confirmed_by_user_id`
@@ -327,7 +343,7 @@ async function readPaymentView(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   paymentId: number,
-  qr: QrConfiguration | null,
+  ...accounts: (QrConfiguration | null)[]
 ): Promise<PaymentView> {
   const [rows] = await connection.execute<PaymentRow[]>(
     `${paymentSelect} WHERE p.venue_id = ? AND p.id = ?`,
@@ -350,13 +366,16 @@ async function readPaymentView(
       ? null
       : { userId: Number(row.confirmed_by_user_id), displayName: row.confirmed_by_display_name },
     confirmedAt: row.confirmed_at === null ? null : isoDateTime(row.confirmed_at),
-    qr: row.qr_payload === null || qr === null
+    receivingAccount: row.receiving_account,
+    overpaidVnd: Number(row.overpaid_vnd ?? 0),
+    proofSkipReason: row.proof_skip_reason,
+    qr: row.qr_payload === null || accounts.every((account) => account === null)
       ? null
       : {
           provider: row.qr_provider ?? 'VIETQR_DYNAMIC',
           payload: row.qr_payload,
           transferNote: row.qr_transfer_note ?? '',
-          ...savedQrBeneficiary(row.qr_payload, qr),
+          ...savedQrBeneficiary(row.qr_payload, ...accounts),
           amountVnd: readMoney(row.amount_vnd, 'amount_vnd'),
         },
     // Chừa chỗ cho webhook, không giả lập nó (CH-02).
@@ -375,23 +394,10 @@ async function logPayment(
   changes: Record<string, unknown>,
   idempotencyKey: string,
 ): Promise<void> {
-  // `changes` KHÔNG mang dòng món, ghi chú hay chuỗi QR. Nhật ký đọc được qua
-  // `audit.read` và xuất ra CSV; chuỗi QR mang số tài khoản nhận tiền, và ghi
-  // chú là ô gõ tự do đã có lần mang theo số điện thoại khách.
-  await connection.execute(
-    `INSERT INTO operation_log
-       (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,
-        idempotency_key, action, entity_type, entity_id, entity_version_before, entity_version_after,
-        changes, reason_code, is_undoable)
-     VALUES (?, ?, 'USER', ?, ?, ?, ?, ?, 'bill_payment', ?, NULL, 1, CAST(? AS JSON), 'MANUAL', 0)`,
-    [
-      actor.organizationId, actor.venueId, actor.userId, actor.membershipId, actor.authSessionId ?? null,
-      idempotencyKey, action, paymentId, JSON.stringify([changes]),
-    ],
-  )
+  await logPaymentAction(connection, actor, { action, entityType: 'bill_payment', entityId: paymentId, changes, idempotencyKey })
 }
 
-async function bumpVenue(connection: PoolConnection, actor: AuthenticatedActor): Promise<void> {
+export async function bumpVenue(connection: PoolConnection, actor: AuthenticatedActor): Promise<void> {
   await connection.execute(
     `UPDATE venues SET change_seq = change_seq + 1, version = version + 1, updated_at = UTC_TIMESTAMP(3)
       WHERE organization_id = ? AND id = ?`,
@@ -421,15 +427,22 @@ export async function capturePayment(
   try {
     if (ownsTransaction) await connection.beginTransaction()
 
-    // Ghi nợ bị từ chối ở API, ở route và ở CHECK của database — ba lớp cùng
-    // nói một điều, nên bật nó sau này là một migration và một dòng, không phải
-    // đi tìm xem còn chỗ nào khác quên (CH-05).
-    if (input.method === 'CREDIT') {
+    // Quán chưa bật ghi nợ thì trả đúng câu như trước đợt 3 (CH-05). Đọc bằng kết nối khác: xem `lockBill`.
+    if (input.method === 'CREDIT' && !(await readPaymentFeatures(actor)).credit) {
       throw new AppError(422, 'PAYMENT_METHOD_NOT_AVAILABLE', 'Ghi nợ đang phát triển.', {
         status: 'IN_DEVELOPMENT',
         feature: 'CREDIT',
       })
     }
+
+    if (input.method === 'CARD') {
+      await requirePaymentFeature(actor, 'card')
+      if (!input.cardReference) throw new AppError(422, 'INVALID_CARD_REFERENCE', 'Nhập mã giao dịch in trên phiếu của máy thẻ.')
+    }
+    if (input.method === 'CREDIT' && !input.credit) {
+      throw new AppError(422, 'DEBT_DETAILS_REQUIRED', 'Ghi nợ phải có người đứng ra, tên khách và số điện thoại.')
+    }
+    const credit = input.credit ? await prepareCredit(actor, input.credit) : null
 
     const bill = await lockBill(connection, actor, input.billId)
     await assertPayable(connection, actor, bill)
@@ -443,8 +456,19 @@ export async function capturePayment(
     let qr: QrConfiguration | null = null
     let qrPayload: string | null = null
     let transferNote: string | null = null
+    const account = input.method === 'BANK_TRANSFER' ? input.account ?? 'PRIMARY' : null
 
-    if (input.method === 'BANK_TRANSFER') {
+    if (account === 'BACKUP') {
+      qr = await readBackupQrConfiguration(connection, actor)
+      const backup = qrFor(qr, bill.bill_code, amountVnd)
+      if (!backup) {
+        throw new AppError(409, 'BACKUP_ACCOUNT_NOT_CONFIGURED', 'Quán chưa khai tài khoản dự phòng. Hãy thu tiền mặt.')
+      }
+      qrPayload = backup.payload
+      transferNote = backup.transferNote
+    }
+
+    if (account === 'PRIMARY') {
       // v1.1: chuỗi QR đã được sinh và lưu LÚC XUẤT HOÁ ĐƠN. Giao dịch chép lại
       // đúng chuỗi đó thay vì dựng một chuỗi mới — khách đã quét cái trên tờ
       // hoá đơn, và đối soát phải đọc đúng cái khách quét.
@@ -476,7 +500,8 @@ export async function capturePayment(
       }
     }
 
-    const capturedNow = input.method === 'CASH'
+    const capturedNow = input.method !== 'BANK_TRANSFER'
+    const clearance = credit ? await clearCredit(connection, actor, Number(bill.id), amountVnd, credit) : null
 
     // TN-08-K6: đang ở khối "Chờ nhận tiền" mà Thu ngân đổi sang Tiền mặt thì
     // đổi được. Dòng PENDING của mã QR phải được đóng lại, nếu không nó nằm
@@ -485,8 +510,9 @@ export async function capturePayment(
       `UPDATE bill_payments
           SET status = 'CANCELLED', failure_code = 'METHOD_SWITCHED',
               updated_at = UTC_TIMESTAMP(3), version = version + 1
-        WHERE venue_id = ? AND bill_id = ? AND status = 'PENDING' AND method <> ?`,
-      [actor.venueId, Number(bill.id), input.method],
+        WHERE venue_id = ? AND bill_id = ? AND status = 'PENDING'
+          AND (method <> ? OR COALESCE(receiving_account, 'PRIMARY') <> ?)`,
+      [actor.venueId, Number(bill.id), input.method, account ?? 'PRIMARY'],
     )
 
     // Bấm "Chuyển khoản" lần nữa trên cùng một bill — mạng chập, trình duyệt
@@ -509,14 +535,16 @@ export async function capturePayment(
       }
     }
 
+    const cashShiftId = input.method === 'CASH' ? await openCashShiftId(connection, actor) : null
     let paymentId: number
     try {
       const [result] = await connection.execute<ResultSetHeader>(
         `INSERT INTO bill_payments
            (organization_id, venue_id, bill_id, business_date, method, status, amount_vnd,
             tendered_amount_vnd, confirmation_mode, qr_provider, qr_payload, qr_payload_sha256,
-            qr_transfer_note, collected_by_user_id, confirmed_by_user_id, confirmed_at, idempotency_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ${capturedNow ? 'UTC_TIMESTAMP(3)' : 'NULL'}, ?)`,
+            qr_transfer_note, receiving_account, cash_shift_id, collected_by_user_id, confirmed_by_user_id, confirmed_at,
+            credit_referrer_id, card_reference, idempotency_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ?, ${capturedNow ? 'UTC_TIMESTAMP(3)' : 'NULL'}, ?, ?, ?)`,
         [
           actor.organizationId, actor.venueId, Number(bill.id), businessDate, input.method,
           capturedNow ? 'CAPTURED' : 'PENDING', amountVnd,
@@ -525,8 +553,12 @@ export async function capturePayment(
           qrPayload,
           qrPayload === null ? null : createHash('sha256').update(qrPayload).digest('hex'),
           transferNote,
+          account,
+          cashShiftId,
           actor.userId,
           capturedNow ? actor.userId : null,
+          clearance?.referrerId ?? null,
+          input.method === 'CARD' ? input.cardReference! : null,
           input.idempotencyKey,
         ],
       )
@@ -547,6 +579,10 @@ export async function capturePayment(
       throw error
     }
 
+    if (credit && clearance) {
+      await insertDebt(connection, actor, { billId: Number(bill.id), paymentId, businessDate, amountVnd }, credit, clearance)
+    }
+
     let settlement: SettlementView | null = null
     if (capturedNow) {
       settlement = await finalizeBill(connection, actor, Number(bill.id), Number(bill.visit_id), bill.bill_code)
@@ -563,6 +599,10 @@ export async function capturePayment(
         billCode: bill.bill_code,
         method: input.method,
         amountVnd,
+        ...(account ? { receivingAccount: account } : {}),
+        ...(input.method === 'CARD' ? { cardReference: input.cardReference } : {}),
+        ...(clearance ? { staff: clearance.label } : {}),
+        ...(clearance?.overLimitVnd ? { overLimitVnd: clearance.overLimitVnd, approvalReason: clearance.approvalReason } : {}),
         ...(input.method === 'CASH'
           ? {
               tenderedAmountVnd: input.tenderedAmountVnd,
@@ -604,7 +644,7 @@ export async function capturePayment(
  * Trả `null` khi Phiên chưa đóng: màn hình đọc `settlement` để biết có hiện
  * "bàn đã về Trống" hay không.
  */
-async function finalizeBill(
+export async function finalizeBill(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   billId: number,
@@ -645,6 +685,43 @@ async function finalizeBill(
   return settleVisit(connection, actor, visitId, billCode)
 }
 
+async function readAccounts(connection: PoolConnection, actor: AuthenticatedActor): Promise<(QrConfiguration | null)[]> {
+  return [
+    await readQrConfiguration(connection, actor).catch(() => null),
+    await readBackupQrConfiguration(connection, actor).catch(() => null),
+  ]
+}
+
+/** Khách chuyển thiếu thì chưa đóng bill (Q59); chuyển thừa thì trả về phần phải trả lại bằng tiền mặt. */
+export function overpaidOf(amountVnd: number, receivedAmountVnd: number | undefined): number {
+  const received = receivedAmountVnd ?? amountVnd
+  if (received < amountVnd) {
+    throw new AppError(422, 'TRANSFER_AMOUNT_INSUFFICIENT', 'Khách chuyển chưa đủ tiền. Chờ khách trả đủ rồi mới xác nhận.', {
+      amountVnd, receivedAmountVnd: received, shortfallVnd: amountVnd - received,
+    })
+  }
+  return received - amountVnd
+}
+
+/**
+ * Quán bật "Bắt buộc ảnh chuyển khoản" thì phải có ảnh ở ít nhất một bill, hoặc ghi lý do không chụp được.
+ * Trả về lý do để lưu; `null` khi đã có ảnh hoặc quán không bắt buộc.
+ */
+export async function requireTransferProof(
+  connection: PoolConnection, actor: AuthenticatedActor, billIds: readonly number[], reason: string | undefined,
+): Promise<string | null> {
+  const skipReason = reason?.trim() || null
+  const [proofs] = await connection.execute<RowDataPacket[]>(
+    `SELECT id FROM bill_transfer_proofs WHERE venue_id = ? AND bill_id IN (${billIds.map(() => '?').join(', ')}) LIMIT 1`,
+    [actor.venueId, ...billIds],
+  )
+  if (proofs.length) return null
+  if (skipReason === null && (await readPaymentFeatures(actor, connection)).transferProof) {
+    throw new AppError(422, 'TRANSFER_PROOF_REQUIRED', 'Lưu ảnh chuyển khoản trước, hoặc ghi lý do không chụp được.')
+  }
+  return skipReason
+}
+
 /**
  * Xác nhận TAY một giao dịch chuyển khoản (TN-09).
  *
@@ -678,8 +755,9 @@ export async function confirmPayment(
       status: string
       method: PaymentMethod
       amount_vnd: number | string
+      receiving_account: string | null
     })[]>(
-      `SELECT id, status, method, amount_vnd FROM bill_payments
+      `SELECT id, status, method, amount_vnd, receiving_account FROM bill_payments
         WHERE venue_id = ? AND bill_id = ? AND id = ? FOR UPDATE`,
       [actor.venueId, input.billId, input.paymentId],
     )
@@ -692,14 +770,21 @@ export async function confirmPayment(
     }
 
     await assertBillIsCurrent(connection, actor, bill)
+    const amountVnd = readMoney(payment.amount_vnd, 'amount_vnd')
+    const overpaidVnd = overpaidOf(amountVnd, input.receivedAmountVnd)
+    const proofSkipReason = await requireTransferProof(connection, actor, [input.billId], input.proofSkipReason)
+
+    // Trả lại tiền thừa bằng tiền mặt thì trừ ở két đang mở.
+    const cashShiftId = overpaidVnd ? await openCashShiftId(connection, actor) : null
 
     try {
       await connection.execute(
         `UPDATE bill_payments
             SET status = 'CAPTURED', confirmed_by_user_id = ?, confirmed_at = UTC_TIMESTAMP(3),
-                confirmation_mode = 'MANUAL', updated_at = UTC_TIMESTAMP(3), version = version + 1
+                confirmation_mode = 'MANUAL', overpaid_vnd = ?, proof_skip_reason = ?, cash_shift_id = ?,
+                updated_at = UTC_TIMESTAMP(3), version = version + 1
           WHERE venue_id = ? AND id = ? AND status = 'PENDING'`,
-        [actor.userId, actor.venueId, input.paymentId],
+        [actor.userId, overpaidVnd || null, proofSkipReason, cashShiftId, actor.venueId, input.paymentId],
       )
     } catch (error) {
       if (isDuplicateKey(error)) {
@@ -719,14 +804,16 @@ export async function confirmPayment(
       billId: input.billId,
       billCode: bill.bill_code,
       method: payment.method,
-      amountVnd: readMoney(payment.amount_vnd, 'amount_vnd'),
+      amountVnd,
       confirmationMode: 'MANUAL',
       observedTransfer: true,
+      receivingAccount: payment.receiving_account ?? 'PRIMARY',
+      ...(overpaidVnd ? { overpaidVnd } : {}),
+      ...(proofSkipReason ? { proofSkipReason } : {}),
     }, input.idempotencyKey)
     await bumpVenue(connection, actor)
 
-    const qr = await readQrConfiguration(connection, actor).catch(() => null)
-    const view = await readPaymentView(connection, actor, input.paymentId, qr)
+    const view = await readPaymentView(connection, actor, input.paymentId, ...await readAccounts(connection, actor))
     const billView = await readBillView(connection, actor, input.billId)
     if (ownsTransaction) await connection.commit()
     return { payment: view, bill: billView, settlement }
@@ -826,8 +913,7 @@ export async function getPayment(
       [actor.venueId, billId, paymentId],
     )
     if (!rows[0]) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Không tìm thấy giao dịch thanh toán.')
-    const qr = await readQrConfiguration(connection, actor).catch(() => null)
-    return await readPaymentView(connection, actor, paymentId, qr)
+    return await readPaymentView(connection, actor, paymentId, ...await readAccounts(connection, actor))
   } finally {
     connection.release()
   }

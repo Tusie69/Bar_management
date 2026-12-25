@@ -81,13 +81,21 @@ async function truncateFixtureTables(): Promise<void> {
   // xoá trước `sales_order_lines` và trước `visits`. Ledger và dòng bill trỏ về
   // `bills`, nên chúng đi trước nó.
   // TU-46: giao dịch trỏ về `bills` và về `users`, nên nó đi trước cả hai.
+  for (const table of ['customer_debt_payments', 'customer_debts', 'debt_limit_requests', 'staff_debt_limits', 'visit_unpaid_notes']) {
+    await databasePool.execute(`DELETE FROM ${table}`)
+  }
+  await databasePool.execute('DELETE FROM bill_transfer_proofs')
+  await databasePool.execute('DELETE FROM bill_voids')
   await databasePool.execute('DELETE FROM bill_payments')
+  await databasePool.execute('DELETE FROM bill_collection_groups')
   await databasePool.execute('DELETE FROM bill_charge_lines')
   // V12 (0050): nguồn dòng trỏ về cả `bill_lines` và `sales_order_lines`, nên
   // nó phải đi trước cả hai.
   await databasePool.execute('DELETE FROM bill_line_sources')
   await databasePool.execute('DELETE FROM bill_lines')
   await databasePool.execute('DELETE FROM bills')
+  await databasePool.execute('DELETE FROM cash_drawer_expenses')
+  await databasePool.execute('DELETE FROM cash_shifts')
   await databasePool.execute('DELETE FROM venue_settings')
   await databasePool.execute('DELETE FROM preparation_ready_notifications')
   await databasePool.execute('DELETE FROM preparation_print_retry_events')

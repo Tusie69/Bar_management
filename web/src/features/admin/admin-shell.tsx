@@ -21,6 +21,7 @@ import {
   CircleX,
   type LucideIcon,
   UserRoundCog,
+  Wallet,
   Users,
   X,
 } from "lucide-react"
@@ -48,6 +49,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   overview: LayoutDashboard,
   reports: BarChart3,
   reconciliation: Scale,
+  cashier: Wallet,
   inventory: Boxes,
   cancellations: CircleX,
   customers: Users,
