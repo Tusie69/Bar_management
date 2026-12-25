@@ -471,6 +471,24 @@ export interface ReconciliationView {
   earlierOpen: ReconciliationEarlierOpen[]
   lateCaptured: ReconciliationCrossShift
   collectedForEarlierShifts: ReconciliationCrossShift
+  /** Đợt 3: bill đã thu rồi huỷ. Vắng ở máy chủ cũ. */
+  voids?: {
+    items: {
+      billId: number
+      billCode: string
+      billBusinessDate: string
+      refundBusinessDate: string
+      tableLabel: string
+      paymentMethod: string
+      refundMethod: string
+      amountVnd: number
+      reason: string
+      voidedBy: string
+      voidedAt: Date
+    }[]
+    /** Tiền mặt của ca lệch bao nhiêu so với dòng tiền mặt "đã thu" vì huỷ bill. */
+    cashEffectVnd: number
+  }
 }
 
 export interface AuditPageView {

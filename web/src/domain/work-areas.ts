@@ -127,6 +127,8 @@ export const COVER_JOBS: readonly CoverJob[] = [
   { key: "bar", label: "Pha chế: nhận và làm phiếu quầy", codes: permissionsOf("BAR") },
   { key: "kitchen", label: "Bếp: nhận và làm phiếu bếp", codes: permissionsOf("KITCHEN") },
   { key: "cashier", label: "Thu ngân: xuất bill và thu tiền", codes: permissionsOf("CASHIER") },
+  // Tách riêng vì không phải Thu ngân nào cũng được huỷ bill đã thu (Q38).
+  { key: "payment-void", label: "Huỷ bill đã thu, hoàn tiền", codes: ["payment.void"] },
 ]
 
 export interface CoverPermission {

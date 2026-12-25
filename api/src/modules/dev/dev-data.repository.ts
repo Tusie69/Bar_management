@@ -58,7 +58,7 @@ export const DEV_WIPE_TABLES = [
   // với `sales_orders` và `visits`. Tài khoản nhận tiền cho QR thì không: nó
   // nằm trong `venue_settings`, tức là cấu hình, nên reset Dev giữ nguyên.
   'bill_charge_lines', 'bill_line_sources', 'bill_lines', 'bill_payments',
-  'bill_transfer_proofs', 'bills',
+  'bill_transfer_proofs', 'bill_voids', 'bills',
   'booking_call_logs', 'customer_duplicate_dismissals', 'customers', 'idempotency_keys', 'incident_log', 'operation_log',
   'preparation_line_progress', 'preparation_line_progress_events', 'preparation_print_outbox',
   'preparation_print_retry_events', 'preparation_ready_acknowledgements', 'preparation_ready_audiences',

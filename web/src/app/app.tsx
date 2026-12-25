@@ -38,6 +38,7 @@ const KeeperPage = lazy(() => import("@/features/inventory/keeper-page"))
 const CancellationQueuePage = lazy(() => import("@/features/orders/cancellation-queue-page"))
 const CashierShell = lazy(() => import("@/features/cashier/cashier-shell"))
 const PaymentPage = lazy(() => import("@/features/payment/payment-page"))
+const PaymentDeskPage = lazy(() => import("@/features/cashier-tools/payment-desk-page"))
 const PaymentCancelPage = lazy(() => import("@/features/payment-cancel/payment-cancel-page"))
 
 const queryClient = new QueryClient({
@@ -133,6 +134,12 @@ function PaymentRouteElement() {
   return <Navigate to="/floor" replace />
 }
 
+/** Đợt 3 — Sổ thu ngân. Đứng trước `payment/:visitId`; đường dẫn tĩnh luôn thắng đường dẫn có tham số. */
+function PaymentDeskRoute() {
+  if (!isPaymentAvailable) return <Navigate to="/payment" replace />
+  return page(<PaymentDeskPage />)
+}
+
 const router = createBrowserRouter(
   hub
     ? [adminRoute, { path: "*", element: <Navigate to="/admin" replace /> }]
@@ -161,6 +168,8 @@ const router = createBrowserRouter(
                 { path: "overview", element: page(<OverviewPage />) },
                 { path: "floor", element: <FloorPage /> },
                 { path: "payment", element: <PaymentRouteElement /> },
+                { path: "payment/desk", element: <PaymentDeskRoute /> },
+                { path: "payment/desk/:tool", element: <PaymentDeskRoute /> },
                 { path: "payment/:visitId", element: <PaymentRouteElement /> },
                 { path: "payment/:visitId/:step", element: <PaymentRouteElement /> },
                 { path: "cancel-payment", element: page(<PaymentCancelPage />) },

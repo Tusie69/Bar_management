@@ -21,6 +21,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { buildBillTotals } from '../bills/bill-total.js'
+import { tableCodesSql } from './report-sql.js'
 import { socialLabelSql } from '../tables/social-table.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import { businessDayEndInstant } from '../visits/business-day.worker.js'
@@ -428,6 +429,30 @@ export interface DailyReconciliation {
   lateCaptured: ReconciliationCrossShift
   /** Tiền thu trong giờ của ca này nhưng thuộc doanh thu ca trước. */
   collectedForEarlierShifts: ReconciliationCrossShift
+  voids: ReconciliationVoids
+}
+
+export interface ReconciliationVoids {
+  /** Bill của ca này đã bị huỷ, và bill ca trước bị huỷ trong ca này. Không khoản nào còn nằm trong "đã thu". */
+  items: {
+    billId: number
+    billCode: string
+    billBusinessDate: BusinessDate
+    /** Ca trả tiền lại cho khách. */
+    refundBusinessDate: BusinessDate
+    tableLabel: string
+    paymentMethod: string
+    refundMethod: string
+    amountVnd: number
+    reason: string
+    voidedBy: string
+    voidedAt: string
+  }[]
+  /**
+   * Phần tiền mặt của ca này không thấy ở dòng tiền mặt "đã thu": cộng tiền mặt từng thu của bill đã huỷ, trừ tiền mặt đã
+   * trả lại khách trong ca. Thu và hoàn cùng bằng tiền mặt trong một ca thì bằng 0.
+   */
+  cashEffectVnd: number
 }
 
 interface MethodRow extends RowDataPacket {
@@ -506,17 +531,6 @@ const PAYMENT_METHODS: readonly PaymentMethod[] = ['CASH', 'BANK_TRANSFER']
 
 /** Số bill còn treo liệt kê tối đa; nhiều hơn thế thì vấn đề không phải danh sách. */
 const OPEN_BILL_LIMIT = 50
-
-/** Bàn đang ngồi; lượt đã đóng thì là các bàn từng ngồi. Cùng luật với `readSeating` của bill. */
-function tableCodesSql(visit: string): string {
-  return `(SELECT GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.code SEPARATOR ',')
-     FROM table_allocations AS ta
-     JOIN dining_tables AS dt ON dt.venue_id = ta.venue_id AND dt.id = ta.table_id
-     WHERE ta.venue_id = ${visit}.venue_id AND ta.visit_id = ${visit}.id AND ta.kind = 'USAGE'
-       AND (ta.released_at IS NULL OR NOT EXISTS (SELECT 1 FROM table_allocations AS open_ta
-         WHERE open_ta.venue_id = ta.venue_id AND open_ta.visit_id = ta.visit_id
-           AND open_ta.kind = 'USAGE' AND open_ta.released_at IS NULL)))`
-}
 
 /** Phần của dòng món `l` chưa nằm trên bill nào còn hiệu lực. Cùng luật với `readBillableOrderLines` của bill. */
 const unbilledQuantity = `(CAST(l.net_quantity AS SIGNED) - (SELECT IFNULL(SUM(s.quantity), 0) FROM bill_line_sources AS s
@@ -686,6 +700,8 @@ async function readReconciliation(
     [...scope, shiftStart, shiftEnd],
   )
 
+  const voids = await readVoids(connection, scope)
+
   const billState = (status: string) => billStates.find((row) => row.status === status)
   const paymentState = (status: string) => paymentStates.find((row) => row.status === status)
 
@@ -801,5 +817,55 @@ async function readReconciliation(
     earlierOpen: [...earlier.values()].sort((a, b) => b.businessDate.localeCompare(a.businessDate)),
     lateCaptured: crossShift(lateRows[0], 'late'),
     collectedForEarlierShifts: crossShift(forEarlierRows[0], 'forEarlier'),
+    voids,
   }
+}
+
+async function readVoids(connection: PoolConnection, scope: (string | number)[]): Promise<ReconciliationVoids> {
+  const businessDate = scope[2] as BusinessDate
+  const [rows] = await connection.execute<(RowDataPacket & {
+    bill_id: number | string
+    bill_code: string
+    bill_date: Date | string
+    refund_date: Date | string
+    paid_date: Date | string
+    table_label: string
+    method: string
+    refund_method: string
+    refund_amount_vnd: number | string
+    reason: string
+    display_name: string
+    voided_at: Date | string
+  })[]>(
+    `SELECT vo.bill_id, b.bill_code, b.business_date AS bill_date, vo.business_date AS refund_date,
+            p.business_date AS paid_date, vo.table_label, p.method, vo.refund_method, vo.refund_amount_vnd, vo.reason,
+            u.display_name, vo.voided_at
+       FROM bill_voids AS vo
+       JOIN bills AS b ON b.venue_id = vo.venue_id AND b.id = vo.bill_id
+       JOIN bill_payments AS p ON p.venue_id = vo.venue_id AND p.id = vo.payment_id
+       JOIN users AS u ON u.id = vo.voided_by_user_id
+      WHERE vo.organization_id = ? AND vo.venue_id = ? AND (vo.business_date = ? OR b.business_date = ?)
+      ORDER BY vo.id`,
+    [...scope, businessDate],
+  )
+  let cashEffectVnd = 0
+  const items = rows.map((row) => {
+    const amountVnd = readMoney(row.refund_amount_vnd, 'void')
+    if (row.method === 'CASH' && dateOnly(row.paid_date) === businessDate) cashEffectVnd += amountVnd
+    if (row.refund_method === 'CASH' && dateOnly(row.refund_date) === businessDate) cashEffectVnd -= amountVnd
+    return {
+      billId: Number(row.bill_id),
+      billCode: row.bill_code,
+      billBusinessDate: dateOnly(row.bill_date),
+      refundBusinessDate: dateOnly(row.refund_date),
+      tableLabel: row.table_label,
+      paymentMethod: row.method,
+      refundMethod: row.refund_method,
+      amountVnd,
+      reason: row.reason,
+      voidedBy: row.display_name,
+      voidedAt: isoDateTime(row.voided_at),
+    }
+  })
+  return { items, cashEffectVnd }
 }

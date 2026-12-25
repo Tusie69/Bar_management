@@ -32,6 +32,7 @@ const ADMIN_PAGE_COMPONENTS: Partial<Record<string, ComponentType>> = {
   overview: lazy(() => import("@/features/shift-overview")), // NA-33 — 01 Tổng quan ca
   reports: lazy(() => import("./pages/reports-page")), // 02 Báo cáo kinh doanh (GET /reports/business)
   reconciliation: lazy(() => import("./pages/reconciliation-page")), // 03 Đối soát (GET /reports/reconciliation)
+  cashier: lazy(() => import("@/features/cashier-tools/cashier-tools-page")), // Đợt 3 — Sổ thu ngân
   inventory: lazy(() => import("./pages/inventory-page")), // 505 — Tổng kho (GET /inventory/overview)
   customers: lazy(() => import("./pages/customers-page")), // Danh sách + hồ sơ khách
   visits: lazy(() => import("@/features/turns")), // NA-34 — 08 Sổ lượt tới quán

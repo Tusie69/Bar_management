@@ -1,0 +1,149 @@
+/** Đợt 3, Việc 2 — bill đã thu của một ca và huỷ bill đã thu. */
+import { useQuery } from "@tanstack/react-query"
+import { useState } from "react"
+import { toast } from "sonner"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { fmtBusinessDate, fmtTime } from "@/lib/time"
+import {
+  fetchSettledBills,
+  formatVnd,
+  METHOD_TEXT,
+  REFUND_TEXT,
+  voidBill,
+  type RefundMethod,
+  type SettledBill,
+} from "@/services/payment"
+import { Choice, Loaded, Notice, Panel, reasonOk, SubmitButton, TextField } from "./parts"
+import { useMoneyAction } from "./use-money-action"
+
+const REFUND_OPTIONS = (["CASH", "BANK_TRANSFER"] as const).map((value) => ({ value, label: REFUND_TEXT[value] }))
+
+export function SettledBills() {
+  const [date, setDate] = useState<string | null>(null)
+  const [target, setTarget] = useState<SettledBill | null>(null)
+  const query = useQuery({ queryKey: ["settled-bills", date], queryFn: () => fetchSettledBills(date ?? undefined) })
+  const shownDate = date ?? query.data?.businessDate ?? ""
+
+  return (
+    <Panel
+      title="Bill đã thu"
+      description="Huỷ bill thì trả lại tiền cho khách. Món quay về danh sách chưa thu của lượt cũ, không gắn lại vào bàn."
+      actions={
+        <TextField
+          id="settled-date"
+          label="Ngày của ca"
+          type="date"
+          value={shownDate}
+          onChange={(value) => setDate(value || null)}
+        />
+      }
+    >
+      <Loaded query={query}>
+        {(data) => (
+          <>
+            {data.items.length === 0 ? <Notice>Chưa có bill nào đã thu trong ca này.</Notice> : null}
+            {data.items.length > 0 && !data.canVoid && data.businessDate < data.currentBusinessDate ? (
+              <Notice>Bill của ca trước chỉ Chủ quán hoặc Admin có quyền sửa mới huỷ được.</Notice>
+            ) : null}
+            {data.items.length > 0 ? (
+              <div className="min-w-0 overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Bill</TableHead>
+                      <TableHead>Bàn / nhóm</TableHead>
+                      <TableHead>Đã thu</TableHead>
+                      <TableHead className="text-right">Số tiền</TableHead>
+                      <TableHead className="text-right">
+                        <span className="sr-only">Thao tác</span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.items.map((bill) => (
+                      <TableRow key={bill.billId}>
+                        <TableCell className="font-mono text-sm font-medium">{bill.billCode}</TableCell>
+                        <TableCell>{bill.tableLabel}</TableCell>
+                        <TableCell>
+                          {`${METHOD_TEXT[bill.method]}${bill.receivingAccount === "BACKUP" ? " (tài khoản dự phòng)" : ""}`}
+                          <span className="block text-xs text-muted-foreground">
+                            {`${fmtTime(new Date(bill.paidAt))} · ${bill.paidBy}`}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right font-semibold tabular-nums">
+                          {formatVnd(bill.totalVnd)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {bill.void ? (
+                            <span className="grid justify-items-end gap-0.5">
+                              <Badge variant="outline">Đã huỷ</Badge>
+                              <span className="text-xs whitespace-normal text-muted-foreground">
+                                {`${REFUND_TEXT[bill.void.refundMethod]}, ${fmtTime(new Date(bill.void.voidedAt))} · ${bill.void.voidedBy}. ${bill.void.reason}`}
+                              </span>
+                            </span>
+                          ) : data.canVoid ? (
+                            <Button type="button" variant="outline" className="h-11" onClick={() => setTarget(bill)}>
+                              Huỷ bill
+                            </Button>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : null}
+          </>
+        )}
+      </Loaded>
+      {target ? (
+        <VoidDialog key={target.billId} bill={target} date={shownDate} onClose={() => setTarget(null)} />
+      ) : null}
+    </Panel>
+  )
+}
+
+function VoidDialog({ bill, date, onClose }: { bill: SettledBill; date: string; onClose: () => void }) {
+  const [refundMethod, setRefundMethod] = useState<RefundMethod | null>(null)
+  const [reason, setReason] = useState("")
+  const action = useMoneyAction(
+    (input: { refundMethod: RefundMethod; reason: string }, key) => voidBill(bill.billId, input, key),
+    (result) => {
+      toast.success(
+        `Đã huỷ bill ${result.billCode}. ${REFUND_TEXT[result.refundMethod]}: ${formatVnd(result.refundAmountVnd)}.`,
+      )
+      onClose()
+    },
+  )
+  return (
+    <Dialog open onOpenChange={(open) => (open || action.busy ? undefined : onClose())}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{`Huỷ bill ${bill.billCode}`}</DialogTitle>
+          <DialogDescription>
+            {`${bill.tableLabel} · ${fmtBusinessDate(date)} · đã thu ${formatVnd(bill.totalVnd)} bằng ${METHOD_TEXT[bill.method].toLowerCase()}. Huỷ rồi không mở lại được.`}
+          </DialogDescription>
+        </DialogHeader>
+        <Choice label="Cách hoàn tiền" options={REFUND_OPTIONS} value={refundMethod} onChange={setRefundMethod} />
+        <TextField id="void-reason" label="Lý do huỷ" value={reason} onChange={setReason} />
+        {action.error ? <Notice alert>{action.error}</Notice> : null}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" className="h-11" disabled={action.busy} onClick={onClose}>
+            Giữ bill
+          </Button>
+          <SubmitButton
+            destructive
+            busy={action.busy}
+            disabled={refundMethod === null || !reasonOk(reason)}
+            onClick={() => refundMethod && action.submit({ refundMethod, reason: reason.trim() })}
+          >
+            {`Huỷ bill, hoàn ${formatVnd(bill.totalVnd)}`}
+          </SubmitButton>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -18,7 +18,7 @@
 import { Router } from 'express'
 
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
-import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
+import { requireAuthentication, requireCsrfProtection, requireAnyPermission, requirePermission } from '../../auth/auth.middleware.js'
 import { AppError } from '../../errors/app-error.js'
 import {
   afterIdempotencyCommit,
@@ -39,8 +39,10 @@ import {
   closeBill, getBill, getSessionBills, listOpenBills, listOutstandingBills, previewBill,
 } from './bill.repository.js'
 import { capturePayment, confirmPayment, getPayment, recalculateBill } from './payment.repository.js'
+import { readPaymentFeatures } from './payment-features.js'
 import { parseProofImage } from './proof-image.js'
 import { addTransferProof, listTransferProofs, readTransferProof } from './proof.repository.js'
+import { listSettledBills, voidPaidBill, type RefundMethod } from './void.repository.js'
 
 export const billRouter: Router = Router()
 
@@ -199,6 +201,20 @@ billRouter.get(
   },
 )
 
+/** Bill đã thu và đã huỷ của một ngày kinh doanh; vắng `businessDate` = ca đang chạy. */
+billRouter.get(
+  '/settled',
+  requireAuthentication,
+  requireAnyPermission('payment.collect', 'payment.void'),
+  async (request, response) => {
+    const { businessDate } = request.query
+    response.setHeader('Cache-Control', 'private, no-store')
+    response.json(await listSettledBills(
+      requireAuthenticatedActor(request), businessDate === undefined ? undefined : businessDateParam(businessDate),
+    ))
+  },
+)
+
 /** Món bị huỷ sau khi xuất bill: thay bill chưa thu bằng bill mới đúng số tiền (404). */
 billRouter.post(
   '/:billId/recalculate',
@@ -239,6 +255,15 @@ function paymentMethod(value: unknown): PaymentMethod {
     throw new AppError(400, 'INVALID_PAYMENT_METHOD', 'Phương thức thanh toán không hợp lệ.')
   }
   return value as PaymentMethod
+}
+
+const REFUND_METHODS = new Set<RefundMethod>(['CASH', 'BANK_TRANSFER', 'CARD', 'DEBT_CANCEL'])
+
+function refundMethod(value: unknown): RefundMethod {
+  if (typeof value !== 'string' || !REFUND_METHODS.has(value as RefundMethod)) {
+    throw new AppError(400, 'INVALID_REFUND_METHOD', 'Chọn cách hoàn tiền cho khách.')
+  }
+  return value as RefundMethod
 }
 
 function receivingAccount(value: unknown): ReceivingAccount {
@@ -390,29 +415,38 @@ billRouter.get(
 )
 
 /**
- * Hủy một bill — CHƯA LÀM, và endpoint này tồn tại để nói đúng điều đó.
+ * Huỷ bill đã thu và hoàn tiền (đợt 3, Việc 2).
  *
- * TN-14 ghi "Thu ngân không tự hủy thanh toán", và luật hủy một bill đã thanh
- * toán chờ kết quả họp HU-43. Một endpoint trả 501 với `status:
- * "IN_DEVELOPMENT"` thì màn hình dựng được nhãn "Đang phát triển" từ dữ liệu
- * thật, và không ai kịp "tạm làm" một luật chưa ai chốt. Có test canh để nó
- * không bao giờ đổi trạng thái gì (`bill-void.mysql.test.ts`).
+ * Quán chưa bật tính năng thì trả đúng câu 501 như trước đợt 3 và không đổi gì (có test canh ở `bill-close`).
  */
 billRouter.post(
   '/:billId/void',
   requireAuthentication,
   requireCsrfProtection,
-  requirePermission('payment.collect'),
-  (request) => {
+  requireAnyPermission('payment.void', 'payment.collect'),
+  async (request, _response, next) => {
     positiveInteger(request.params.billId, 'INVALID_BILL_ID', 'billId phải là số nguyên dương.')
-    throw new AppError(
-      501,
-      'BILL_VOID_NOT_AVAILABLE',
-      'Hủy bill đang phát triển. Chờ kết quả họp HU-43.',
-      {
+    if (!(await readPaymentFeatures(requireAuthenticatedActor(request))).voidPaid) {
+      throw new AppError(501, 'BILL_VOID_NOT_AVAILABLE', 'Quán chưa bật tính năng huỷ bill đã thu.', {
         status: 'IN_DEVELOPMENT',
         feature: BILL_FEATURES_IN_DEVELOPMENT.find((flag) => flag.feature === 'VOID_PAID_BILL')?.feature,
-      },
-    )
+      })
+    }
+    next()
+  },
+  requirePermission('payment.void'),
+  requireBodyIdempotencyKey('idempotencyKey'),
+  idempotent('POST /bills/:id/void'),
+  async (request, response) => {
+    const body = objectBody(request.body)
+    const actor = requireAuthenticatedActor(request)
+    const result = await voidPaidBill(actor, {
+      billId: positiveInteger(request.params.billId, 'INVALID_BILL_ID', 'billId phải là số nguyên dương.'),
+      refundMethod: refundMethod(body.refundMethod),
+      reason: reasonText(body.reason, 'INVALID_VOID_REASON'),
+      idempotencyKey: body.idempotencyKey as string,
+    }, idempotencyTransaction(response))
+    afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
+    response.json({ void: result })
   },
 )

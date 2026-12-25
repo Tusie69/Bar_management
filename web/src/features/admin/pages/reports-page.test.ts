@@ -347,6 +347,37 @@ describe("Đối soát cuối ngày", () => {
     expect(output).not.toContain("Mọi bill đã thu đều có giao dịch")
   })
 
+  it("Đợt 3: bill đã thu rồi huỷ hiện đủ bàn, cách hoàn, người hoàn và phần két lệch", () => {
+    expect(reconciliation()).not.toContain("Bill đã thu rồi huỷ")
+    mockState.result = {
+      ...mockState.result,
+      data: {
+        ...RECONCILIATION,
+        voids: {
+          items: [
+            {
+              billId: 9,
+              billCode: "B261126-0009",
+              billBusinessDate: "2026-11-26",
+              refundBusinessDate: "2026-11-27",
+              tableLabel: "A5",
+              paymentMethod: "BANK_TRANSFER",
+              refundMethod: "CASH",
+              amountVnd: 77_000,
+              reason: "Thu nhầm bàn",
+              voidedBy: "Lan",
+              voidedAt: new Date("2026-11-27T14:00:00Z"),
+            },
+          ],
+          cashEffectVnd: -77_000,
+        },
+      } satisfies ReconciliationView,
+    }
+    const output = reconciliation()
+    for (const text of ["B261126-0009", "A5", "Hoàn tiền mặt", "Lan. Thu nhầm bàn", "ít hơn"])
+      expect(output).toContain(text)
+  })
+
   it("chuyển khoản không có khái niệm khách đưa / thối lại", () => {
     const output = reconciliation()
     expect(output).toContain("Tiền mặt")

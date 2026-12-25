@@ -29,6 +29,11 @@ const FEATURES: readonly { key: keyof PaymentFeatures; label: string; hint: stri
     label: "Bắt buộc ảnh chuyển khoản",
     hint: "Thu ngân lưu ảnh vào bill trước khi xác nhận. Không chụp được thì phải ghi lý do.",
   },
+  {
+    key: "voidPaid",
+    label: "Huỷ bill đã thu",
+    hint: "Chỉ người được tích quyền huỷ. Bắt buộc lý do và cách hoàn tiền. Bill ca trước chỉ Chủ quán, Admin huỷ được.",
+  },
 ]
 
 export function PaymentFeaturesSection({ allowed, canEdit }: { allowed: boolean; canEdit: boolean }) {

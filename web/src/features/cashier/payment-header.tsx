@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { ChevronDown, LayoutDashboard, LogOut, Moon, Sun } from "lucide-react"
+import { ChevronDown, LayoutDashboard, LogOut, Moon, Sun, Wallet } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router"
 import {
@@ -22,6 +22,7 @@ import { isPaymentAvailable, paymentApi } from "@/services/payment"
 import { PaymentNotificationBell } from "@/features/payment/payment-notifications"
 import { buildNotificationTargetPath } from "@/features/payment/payment-notification-target"
 import { WorkAreaMenuItems } from "@/features/work-areas/work-area-menu"
+import { useCashierTools } from "@/features/cashier-tools/use-cashier-tools"
 import { useCan, useSession } from "@/state/session"
 import { useUi } from "@/state/ui"
 import { usePaymentShell } from "./payment-shell-context"
@@ -40,6 +41,7 @@ export function PaymentHeader({
   const navigate = useNavigate()
   const isMobile = useIsMobile()
   const payShell = usePaymentShell()
+  const tools = useCashierTools()
 
   const now = useNow(30_000)
   const shift = useBusinessShift()
@@ -99,6 +101,15 @@ export function PaymentHeader({
               </>
             ) : null}
             <DropdownMenuSeparator />
+            {tools.length > 0 ? (
+              <DropdownMenuItem
+                className="h-11 cursor-pointer"
+                disabled={navigationLocked}
+                onSelect={() => navigate("/payment/desk")}
+              >
+                <Wallet className="mr-2 size-4" aria-hidden /> Sổ thu ngân
+              </DropdownMenuItem>
+            ) : null}
             <WorkAreaMenuItems disabled={navigationLocked} />
             {api.mode === "mock" ? (
               <DropdownMenuRadioGroup
@@ -151,6 +162,17 @@ export function PaymentHeader({
 
       <div className="pay-hdr-r">
         {rightSlot}
+        {tools.length > 0 ? (
+          <button
+            type="button"
+            className="pay-btn pay-btn-s"
+            disabled={navigationLocked}
+            onClick={() => navigate("/payment/desk")}
+          >
+            <Wallet className="pay-i sm" aria-hidden />
+            Sổ thu ngân
+          </button>
+        ) : null}
         {canViewAny ? (
           <PaymentNotificationBell
             notifications={notifications}

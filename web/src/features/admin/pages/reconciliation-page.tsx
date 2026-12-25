@@ -24,6 +24,8 @@ import { useBusinessDate } from "@/hooks/use-data"
 import { addDays, fmtBusinessDate } from "@/lib/time"
 import { api } from "@/services"
 import type { ReconciliationView } from "@/services/contracts"
+import { METHOD_TEXT, REFUND_TEXT, type RefundMethod } from "@/services/payment/cashier-http"
+import type { PaymentMethod } from "@/services/payment/bills-http-client"
 import { Kpi, ReportProblem } from "./reports-page"
 import {
   count,
@@ -85,6 +87,60 @@ export default function AdminReconciliationPage() {
         <ReconciliationBody data={result.data} onSelectDate={setDate} />
       )}
     </div>
+  )
+}
+
+/** Đợt 3 — bill đã thu rồi huỷ. Doanh thu trừ ở ngày của bill; tiền hoàn ra khỏi két của ca đã hoàn. */
+function VoidsSection({ data, voids }: { data: ReconciliationView; voids: NonNullable<ReconciliationView["voids"]> }) {
+  const otherDate = (date: string, text: string) =>
+    date === data.businessDate ? "" : ` (${text} ${fmtBusinessDate(date)})`
+  return (
+    <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-voids">
+      <div className="grid gap-1">
+        <h3 id="adm-recon-voids" className="adm-h3">
+          Bill đã thu rồi huỷ
+        </h3>
+        <p className="adm-supporting">Các bill này không còn nằm trong "đã thu" và doanh thu.</p>
+      </div>
+      <div className="min-w-0 overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Mã bill</TableHead>
+              <TableHead>Bàn / nhóm</TableHead>
+              <TableHead>Đã thu bằng</TableHead>
+              <TableHead>Hoàn</TableHead>
+              <TableHead>Người hoàn, lý do</TableHead>
+              <TableHead className="text-right">Số tiền</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {voids.items.map((item) => (
+              <TableRow key={item.billId}>
+                <TableCell className="font-mono text-sm font-medium">
+                  {item.billCode}
+                  {otherDate(item.billBusinessDate, "bill ngày")}
+                </TableCell>
+                <TableCell>{item.tableLabel}</TableCell>
+                <TableCell>{METHOD_TEXT[item.paymentMethod as PaymentMethod]}</TableCell>
+                <TableCell>
+                  {REFUND_TEXT[item.refundMethod as RefundMethod]}
+                  {otherDate(item.refundBusinessDate, "ca")}
+                </TableCell>
+                <TableCell className="whitespace-normal">{`${item.voidedBy}. ${item.reason}`}</TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">{money(item.amountVnd)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      {voids.cashEffectVnd !== 0 ? (
+        <p className="adm-body">
+          Vì các bill này, tiền mặt trong két của ca {voids.cashEffectVnd > 0 ? "nhiều hơn" : "ít hơn"} dòng tiền mặt
+          "đã thu" {money(Math.abs(voids.cashEffectVnd))}.
+        </p>
+      ) : null}
+    </section>
   )
 }
 
@@ -345,6 +401,8 @@ function ReconciliationBody({
           </div>
         )}
       </section>
+
+      {data.voids && data.voids.items.length > 0 ? <VoidsSection data={data} voids={data.voids} /> : null}
 
       {data.unbilledVisits.length > 0 ? (
         <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-unbilled">
