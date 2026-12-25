@@ -42,9 +42,13 @@ beforeEach(() => {
 })
 
 describe("nút Xóa hẳn (nhập nhầm)", () => {
-  it("chỉ hiện khi có quyền và lượt thuộc ngày đang chạy", () => {
+  it("booking hiện từ ngày đang chạy trở đi, khách đang ngồi chỉ ngày đang chạy, thiếu quyền thì ẩn", () => {
     expect(draw("2026-12-22")).toContain("Xóa hẳn (nhập nhầm)")
-    expect(draw("2026-12-23")).toBe("")
+    expect(draw("2026-12-23")).toContain("Xóa hẳn (nhập nhầm)")
+    expect(draw("2026-12-21")).toBe("")
+    expect(draw("2026-12-22", "visit")).toContain("Xóa hẳn (nhập nhầm)")
+    expect(draw("2026-12-23", "visit")).toBe("")
+    expect(draw("2026-12-21", "visit")).toBe("")
     env.allowed = false
     expect(draw("2026-12-22")).toBe("")
   })

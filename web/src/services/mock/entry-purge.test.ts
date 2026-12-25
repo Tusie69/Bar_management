@@ -125,6 +125,13 @@ describe("xóa hẳn lượt nhập nhầm (mock)", () => {
     expect(sizes()).toEqual(kept)
   })
 
+  it("booking của ngày sau: xóa hẳn được", async () => {
+    const before = sizes()
+    const r = await book({ date: addDays(bd, 1), phone: "0912345678" })
+    await api.purgeBooking({ id: r.id, version: r.version })
+    expect(sizes()).toEqual(before)
+  })
+
   it("từ chối khi đã thanh toán, đã trả bàn, khác ngày, sai phiên bản hoặc thiếu quyền", async () => {
     const v = await walkIn()
     await expect(api.purgeVisit({ id: v.id, version: v.version + 1 })).rejects.toMatchObject({
@@ -144,10 +151,11 @@ describe("xóa hẳn lượt nhập nhầm (mock)", () => {
       code: "ENTRY_NOT_PURGEABLE",
     })
     const tomorrow = await book({ date: addDays(bd, 1) })
+    tomorrow.businessDate = addDays(bd, -1)
     await expect(api.purgeBooking({ id: tomorrow.id, version: tomorrow.version })).rejects.toMatchObject({
       status: 409,
       code: "ENTRY_NOT_PURGEABLE",
-      message: "Chỉ xóa hẳn được lượt của ngày đang chạy. Hãy dùng Hủy booking.",
+      message: "Không xóa hẳn được lượt của ngày đã qua. Hãy dùng Hủy booking.",
     })
     api.setSession({ ...DEMO_USERS[0], role: "WAITER" })
     await expect(api.purgeBooking({ id: tomorrow.id, version: tomorrow.version })).rejects.toMatchObject({ status: 403 })

@@ -6,7 +6,7 @@
  */
 import { Trash2 } from "lucide-react"
 import { useState } from "react"
-import { PURGE_ENTRY_TEXT, type PurgeTarget } from "@/domain/entry-purge"
+import { canPurgeOnDate, PURGE_ENTRY_TEXT, type PurgeTarget } from "@/domain/entry-purge"
 import { useAction } from "@/hooks/use-action"
 import { useBusinessDate } from "@/hooks/use-data"
 import type { BusinessDate } from "@/lib/time"
@@ -23,7 +23,7 @@ export function PurgeEntryButton({
   className,
 }: {
   target: PurgeTarget
-  /** Ngày kinh doanh của lượt; nút chỉ hiện với lượt của ngày đang chạy. */
+  /** Ngày kinh doanh của lượt; xem `canPurgeOnDate`. */
   businessDate: BusinessDate | undefined
   onPurged: () => void
   className?: string
@@ -32,7 +32,7 @@ export function PurgeEntryButton({
   const allowed = useCan("booking.purge")
   const today = useBusinessDate()
   const [open, setOpen] = useState(false)
-  if (!allowed || businessDate !== today) return null
+  if (!allowed || !canPurgeOnDate(target.kind, businessDate, today)) return null
   const input = { id: target.id, version: target.version }
   return (
     <>

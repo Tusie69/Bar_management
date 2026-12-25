@@ -624,16 +624,26 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
       await expectRefused(async () => reception(`/bookings/${booking.id}/purge`, { version: 99 }), 409, 'VERSION_CONFLICT')
     })
 
-    it('đã trả bàn, đã hủy hoặc không phải ngày đang chạy → 409 ENTRY_NOT_PURGEABLE', async () => {
+    it('đã trả bàn, đã hủy hoặc thuộc ngày đã qua → 409 ENTRY_NOT_PURGEABLE', async () => {
       const visitId = await walkIn()
       bodyOf(await reception(`/visits/${visitId}/close`, { mode: 'MANUAL', reason: 'GUEST_LEFT', version: 1 }), 200)
       await expectRefused(() => purgeVisit(visitId), 409, 'ENTRY_NOT_PURGEABLE')
       const booking = await book({ tableIds: [secondTableId] })
       await databasePool.execute("UPDATE reservations SET business_date = '2030-10-23' WHERE id = ?", [booking.id])
-      await expectRefused(() => purgeBooking(booking.id), 409, 'ENTRY_NOT_PURGEABLE', /ngày đang chạy.*Hủy booking/)
+      await expectRefused(() => purgeBooking(booking.id), 409, 'ENTRY_NOT_PURGEABLE', /ngày đã qua.*Hủy booking/)
       await databasePool.execute('UPDATE reservations SET business_date = ? WHERE id = ?', [businessDate, booking.id])
       bodyOf(await reception(`/bookings/${booking.id}/cancel`, { version: booking.version }), 200)
       await expectRefused(() => purgeBooking(booking.id), 409, 'ENTRY_NOT_PURGEABLE')
+    })
+
+    it('booking của ngày sau: xóa hẳn được, bản lưu trữ ghi đúng ngày của booking (25/12/2026)', async () => {
+      const before = await tableCounts()
+      const booking = await book({ businessDate: '2030-10-25', expectedAt: '2030-10-25T21:00:00+07:00' })
+      bodyOf(await purgeBooking(booking.id), 200)
+      expect(await tableCounts()).toEqual(before)
+      expect(await leaks(guestName)).toEqual([])
+      expect((await rows("SELECT DATE_FORMAT(business_date, '%Y-%m-%d') AS d FROM purged_entries"))[0]!.d).toBe('2030-10-25')
+      expect((await archivedRows('reservations')).map((row) => row.contact_name)).toEqual([guestName])
     })
 
     it('quán khác → 404; Phục vụ và thiếu CSRF → 403', async () => {

@@ -449,8 +449,10 @@ async function purgeLockedEntry(
 
   // Từ đây mọi dòng gốc đã khoá: các câu đọc thường thấy đúng dữ liệu mới nhất và không ai thêm được dòng con.
   const today = getBusinessDate(now, await getVenueShift(actor, connection))
-  if ([...(reservation ? [reservation] : []), ...visits].some((row) => calendarDate(row.business_date) !== today)) {
-    throw notPurgeable(`Chỉ xóa hẳn được lượt của ngày đang chạy. ${instead}`)
+  // 25/12/2026 (a Hưng): booking chưa check-in xóa được cả khi đặt cho ngày sau. Ngày đã qua thì không: báo cáo đã chốt.
+  const entryDate = reservation ? calendarDate(reservation.business_date) : today
+  if ((seated ? entryDate !== today : entryDate < today) || visits.some((row) => calendarDate(row.business_date) !== today)) {
+    throw notPurgeable(`Không xóa hẳn được lượt của ngày đã qua. ${instead}`)
   }
   let hasSales = visits.some((visit) => visit.paid_marked_at !== null)
   for (const table of SALES_TABLES) hasSales ||= (await childIds(connection, actor, table, [['visit_id', visitIds]])).length > 0
@@ -505,7 +507,7 @@ async function purgeLockedEntry(
   const changeSequence = await nextVenueChangeSequence(connection, actor)
   const tableCodes = tables.map((table) => table.code)
   const archive = await openArchive(connection, actor, {
-    reservationId: reservation ? Number(reservation.id) : null, visitId, businessDate: today, tableCodes,
+    reservationId: reservation ? Number(reservation.id) : null, visitId, businessDate: entryDate, tableCodes,
   })
 
   await archiveByIds(connection, actor, archive, 'booking_call_logs', callIds)

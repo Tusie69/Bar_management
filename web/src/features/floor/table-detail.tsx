@@ -559,6 +559,15 @@ function SeatedSection({
           </>
         }
         confirmLabel="Nhả bàn"
+        secondary={
+          claim.visitId !== null && !stale ? (
+            <PurgeEntryButton
+              target={{ kind: "visit", id: claim.visitId, version: claim.version }}
+              businessDate={model.floor?.businessDate}
+              onPurged={() => ui.selectTable(null)}
+            />
+          ) : null
+        }
         onConfirm={async () => {
           // Keep the table detail open. After the floor query refreshes, its claim
           // may now point at the next reserved session (for example session 2).
