@@ -163,14 +163,15 @@ export function PaymentHeader({
       <div className="pay-hdr-r">
         {rightSlot}
         {tools.length > 0 ? (
+          // Điện thoại không đủ chỗ: vào từ menu tài khoản.
           <button
             type="button"
-            className="pay-btn pay-btn-s"
+            className="pay-btn pay-btn-s max-sm:hidden!"
             disabled={navigationLocked}
             onClick={() => navigate("/payment/desk")}
           >
             <Wallet className="pay-i sm" aria-hidden />
-            <span className="sr-only sm:not-sr-only">Sổ thu ngân</span>
+            Sổ thu ngân
           </button>
         ) : null}
         {canViewAny ? (
