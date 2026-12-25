@@ -63,7 +63,8 @@ export const DEV_WIPE_TABLES = [
   'preparation_print_retry_events', 'preparation_ready_acknowledgements', 'preparation_ready_audiences',
   'preparation_ready_events', 'preparation_ready_notifications', 'preparation_ticket_events', 'preparation_tickets',
   'purged_entries', 'purged_entry_rows', 'reception_guest_counts', 'reservation_referrers', 'reservations', 'sales_order_cancellations', 'sales_order_line_changes',
-  'sales_order_lines', 'sales_orders', 'staff_notifications', 'table_allocations', 'table_group_members', 'table_group_day_plans',
+  'sales_order_lines', 'sales_orders', 'staff_notifications',
+  'stock_count_lines', 'stock_counts', 'stock_document_lines', 'stock_documents', 'table_allocations', 'table_group_members', 'table_group_day_plans',
   'table_groups', 'table_holds', 'table_turns', 'visits', 'waitlist_contact_attempts', 'waitlist_entries',
   'waitlist_table_preferences',
 ] as const
@@ -71,7 +72,7 @@ export const DEV_WIPE_TABLES = [
 export const DEV_KEEP_TABLES = [
   'auth_sessions', 'booking_referrers', 'booking_sources', 'dining_tables', 'floors', 'membership_roles', 'memberships',
   'menu_categories', 'menu_item_variants', 'menu_items', 'menu_variant_prices', 'organizations', 'permissions',
-  'preparation_print_capabilities', 'role_permissions', 'roles', 'schema_migrations', 'table_adjacencies',
+  'preparation_print_capabilities', 'role_permissions', 'roles', 'schema_migrations', 'stock_items', 'table_adjacencies',
   'table_combination_members', 'table_combinations', 'user_permission_overrides', 'users', 'venue_settings',
   'venues', 'zones',
 ] as const

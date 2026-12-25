@@ -74,6 +74,7 @@ const DETAIL_VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     WAITER: "Phục vụ",
     BAR: "Bar",
     KITCHEN: "Bếp",
+    WAREHOUSE: "Thủ kho",
     CUSTOMER_CARE: "CSKH",
   },
   accessLevel: {

@@ -19,11 +19,12 @@ export const ADMIN_ROLE_LABEL: Readonly<Record<string, string>> = {
   CASHIER: "Thu ngân",
   WAITER: "Phục vụ",
   CUSTOMER_CARE: "CSKH",
+  WAREHOUSE: "Thủ kho",
 }
 
 /** Vai trò chính của một tài khoản: vai trò có quyền cao nhất. */
 export function primaryRole(account: AccountSummary): string {
-  const order = ["OWNER", "ADMIN", "RECEPTIONIST", "CASHIER", "WAITER", "CUSTOMER_CARE"]
+  const order = ["OWNER", "ADMIN", "RECEPTIONIST", "CASHIER", "WAITER", "CUSTOMER_CARE", "WAREHOUSE"]
   return order.find((role) => account.roles.includes(role)) ?? account.roles[0] ?? ""
 }
 
@@ -46,6 +47,8 @@ export function portalPath(account: AccountSummary): string {
       return "/phucvu"
     case "CUSTOMER_CARE":
       return "/customer-care"
+    case "WAREHOUSE":
+      return "/kho"
     default:
       return "—"
   }
@@ -70,8 +73,6 @@ export interface AccountFilter {
   key: string
   label: string
   roles: readonly string[]
-  /** Vai trò có trong prototype nhưng chưa có trong RBAC 6 cấp. */
-  unsupported?: boolean
 }
 
 export const ACCOUNT_FILTERS: readonly AccountFilter[] = [
@@ -80,10 +81,7 @@ export const ACCOUNT_FILTERS: readonly AccountFilter[] = [
   { key: "receptionist", label: "Lễ tân", roles: ["RECEPTIONIST"] },
   { key: "waiter", label: "Phục vụ", roles: ["WAITER"] },
   { key: "cashier", label: "Thu ngân", roles: ["CASHIER"] },
-  // Prototype có ô "Kho". RBAC sáu cấp (biên bản 15/11) không có vai trò này,
-  // và TU-34 không được tự tạo vai trò hay cổng mới, nên ô này hiện ở trạng
-  // thái chưa hỗ trợ thay vì bị bỏ đi — để lần rà soát sau còn thấy nó.
-  { key: "warehouse", label: "Kho", roles: ["WAREHOUSE"], unsupported: true },
+  { key: "warehouse", label: "Kho", roles: ["WAREHOUSE"] },
 ]
 
 export function matchesSearch(account: AccountSummary, search: string): boolean {

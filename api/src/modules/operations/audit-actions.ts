@@ -109,6 +109,15 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   USER_PASSWORD_RESET: { type: 'account', label: 'Đặt lại mật khẩu' },
   USER_PASSWORD_CHANGED: { type: 'account', label: 'Đổi mật khẩu' },
 
+  // Việc 505: kho. Biên bản chưa có nhóm lọc cho kho, nên đọc ở "Tất cả".
+  STOCK_ITEM_CREATED: { type: null, label: 'Thêm mặt hàng kho' },
+  STOCK_ITEM_UPDATED: { type: null, label: 'Sửa mặt hàng kho' },
+  STOCK_DOCUMENT_CREATED: { type: null, label: 'Lập phiếu kho' },
+  STOCK_DOCUMENT_VOIDED: { type: null, label: 'Hủy phiếu kho' },
+  STOCK_COUNT_SUBMITTED: { type: null, label: 'Gửi lần đếm kho' },
+  STOCK_COUNT_VOIDED: { type: null, label: 'Hủy lần đếm kho' },
+  STOCK_VARIANCE_REVIEWED: { type: null, label: 'Đã xem số lệch kho' },
+
   // TU-42: chỉ có trên bản Dev. Không thuộc nhóm lọc nào — đọc ở "Tất cả".
   DEV_CLOCK_CHANGED: { type: null, label: 'Đổi giờ giả lập (Dev)' },
   // TU-43: chỉ có trên bản Dev.

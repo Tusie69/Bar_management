@@ -75,6 +75,11 @@ export type Permission =
   | "order.cancel.request"
   | "order.cancel.approve"
   | "order.cancel.ready"
+  // Việc 505 (migration 0088): kho từng quán. Số lệch và tồn ước tính chỉ Admin thấy, máy chủ không gửi cho thủ kho.
+  | "stock.read"
+  | "stock.write"
+  | "stock.item.manage"
+  | "stock.variance.read"
 
 const O: RoleCode = "OWNER"
 const A: RoleCode = "ADMIN"
@@ -85,6 +90,7 @@ const C: RoleCode = "CASHIER"
 const W: RoleCode = "WAITER"
 const B: RoleCode = "BAR"
 const K: RoleCode = "KITCHEN"
+const S: RoleCode = "WAREHOUSE"
 
 export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "reservation.create": [...M, R],
@@ -158,6 +164,10 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "order.cancel.approve": [...M, C],
   // Bo mot ly da pha la quyet dinh cua quan ly.
   "order.cancel.ready": M,
+  "stock.read": [...M, S],
+  "stock.write": [...M, S],
+  "stock.item.manage": [...M, S],
+  "stock.variance.read": M,
 }
 
 export const PERMISSION_LABEL: Record<Permission, string> = {
@@ -216,6 +226,10 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "order.cancel.request": "Gửi yêu cầu hủy món",
   "order.cancel.approve": "Phê duyệt hoặc từ chối yêu cầu hủy món",
   "order.cancel.ready": "Yêu cầu hủy món đã làm xong (ghi hao)",
+  "stock.read": "Xem kho",
+  "stock.write": "Nhập hàng, ghi hao, đếm hàng",
+  "stock.item.manage": "Thêm, sửa mặt hàng trong kho",
+  "stock.variance.read": "Xem tồn ước tính và số lệch",
 }
 
 export function roleCan(role: RoleCode, permission: Permission): boolean {
@@ -298,4 +312,5 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "preparation.print.retry",
     ],
   },
+  { title: "Kho", items: ["stock.read", "stock.write", "stock.item.manage", "stock.variance.read"] },
 ]

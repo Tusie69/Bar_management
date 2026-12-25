@@ -34,16 +34,25 @@ function permissionsOf(role: RoleCode): Permission[] {
  * ADMIN READ_ONLY: backend lọc bỏ permission ghi. Danh sách đọc dưới đây là
  * các permission mà một trang admin có thể dựa vào.
  */
-const READ_PERMISSIONS: Permission[] = ["customer.view_masked", "audit.read", "report.read", "user.read", "order.read"]
+const READ_PERMISSIONS: Permission[] = [
+  "customer.view_masked",
+  "audit.read",
+  "report.read",
+  "user.read",
+  "order.read",
+  "stock.read",
+  "stock.variance.read",
+]
 
 const can = (granted: readonly Permission[]) => (permission: Permission) => granted.includes(permission)
 
 describe("sidebar quản trị", () => {
-  it("có đúng 10 mục, đúng tên và đúng thứ tự Figma", () => {
+  it("có đúng 11 mục, đúng tên và đúng thứ tự", () => {
     expect(ADMIN_PAGES.map((page) => page.label)).toEqual([
       "Tổng quan",
       "Báo cáo",
       "Đối soát",
+      "Tổng kho",
       "Khách hàng",
       "Sổ lượt",
       "Tài khoản",
@@ -138,8 +147,8 @@ describe("cấp tài khoản ở chân sidebar", () => {
 })
 
 describe("menu theo quyền thật của phiên", () => {
-  it("OWNER thấy cả 10 mục", () => {
-    expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(10)
+  it("OWNER thấy cả 11 mục", () => {
+    expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(11)
   })
 
   it("ADMIN thấy Cấu hình nhờ venue.settings.manage, dù venue.configure vẫn chỉ của OWNER", () => {
@@ -156,6 +165,7 @@ describe("menu theo quyền thật của phiên", () => {
       "Tổng quan",
       "Báo cáo",
       "Đối soát",
+      "Tổng kho",
       "Khách hàng",
       "Sổ lượt",
       "Tài khoản",

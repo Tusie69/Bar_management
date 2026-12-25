@@ -21,7 +21,7 @@ import { notifySessionsRevoked } from './session-lifecycle.js'
 import { realNow } from '../time/application-clock.js'
 
 /** Vai trò mà ADMIN được phép buộc đăng xuất. OWNER và ADMIN không nằm trong. */
-const STAFF_ROLES = new Set(['RECEPTIONIST', 'CUSTOMER_CARE', 'CASHIER', 'WAITER'])
+const STAFF_ROLES = new Set(['RECEPTIONIST', 'CUSTOMER_CARE', 'CASHIER', 'WAITER', 'WAREHOUSE'])
 
 export interface ActiveSessionView {
   sessionId: number

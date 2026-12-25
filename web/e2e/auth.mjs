@@ -285,8 +285,8 @@ try {
     if (overflow) throw new Error(`Portal login overflows at ${viewport.width}px`)
   }
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(`${base}/warehouse/login`, { waitUntil: "domcontentloaded" })
-  await expectText("Cổng Kho đang xây dựng")
+  await page.goto(`${base}/super-admin/login`, { waitUntil: "domcontentloaded" })
+  await expectText("Cổng SuperAdmin đang xây dựng")
   await page.setViewportSize({ width: 1280, height: 800 })
 
   await page.goto(base, { waitUntil: "domcontentloaded" })

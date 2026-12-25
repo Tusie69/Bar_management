@@ -75,6 +75,15 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Đối chiếu tiền phải thu với tiền đã thu, theo hình thức và theo người thu.",
   },
   {
+    // Việc 505: xem gộp tồn kho các quán. Từng quán vẫn giữ sổ riêng ở /kho.
+    path: "inventory",
+    label: "Tổng kho",
+    title: "Tổng kho",
+    permission: "stock.variance.read",
+    status: "integrated",
+    note: "Tồn kho từng quán, hàng sắp hết và những lần đếm bị lệch.",
+  },
+  {
     path: "customers",
     label: "Khách hàng",
     title: "Khách hàng",

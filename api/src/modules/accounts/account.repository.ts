@@ -17,7 +17,7 @@ const DISPLAY_NAME_MAX = 120
 // quản lý được tài khoản Phục vụ giống Lễ tân và Thu ngân. Thiếu nó ở đây thì
 // `listAssignableRoles` không trả về WAITER và không ai tạo được tài khoản
 // Phục vụ, kể cả OWNER.
-const STAFF_ROLES = new Set(['RECEPTIONIST', 'CUSTOMER_CARE', 'CASHIER', 'WAITER'])
+const STAFF_ROLES = new Set(['RECEPTIONIST', 'CUSTOMER_CARE', 'CASHIER', 'WAITER', 'WAREHOUSE'])
 
 export type AccountStatus = 'ACTIVE' | 'DISABLED'
 export type AdminAccessLevel = 'WRITE' | 'READ_ONLY'

@@ -24,18 +24,19 @@ describe("portal-bound login routes", () => {
     // Không có hậu tố /login cũng nhận ra cổng.
     ["/letan", "receptionist"],
     ["/login/phucvu", "waiter"],
+    ["/kho", "warehouse"],
+    ["/warehouse/login", "warehouse"],
   ] as const)("maps %s to %s", (path, portal) => {
     expect(portalFromPath(path)).toBe(portal)
   })
 
   it("does not derive a portal from an unrelated or unsupported URL", () => {
     expect(portalFromPath("/floor")).toBeNull()
-    expect(portalFromPath("/warehouse/login")).toBeNull()
+    expect(portalFromPath("/super-admin/login")).toBeNull()
     expect(portalFromPath("")).toBeNull()
   })
 
   it.each([
-    ["/warehouse/login", "Kho"],
     ["/login/bar", "Quầy bar"],
     ["/super-admin", "SuperAdmin"],
   ])("routes unsupported %s to an under-construction portal", (path, label) => {

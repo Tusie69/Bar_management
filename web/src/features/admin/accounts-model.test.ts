@@ -79,9 +79,9 @@ describe("tìm kiếm và lọc", () => {
     expect(counts.warehouse).toBe(0)
   })
 
-  it("giữ ô Kho của prototype ở trạng thái chưa hỗ trợ thay vì tạo vai trò mới", () => {
+  it("ô Kho lọc đúng vai thủ kho", () => {
     const warehouse = ACCOUNT_FILTERS.find((filter) => filter.key === "warehouse")!
-    expect(warehouse.unsupported).toBe(true)
+    expect(warehouse.roles).toEqual(["WAREHOUSE"])
   })
 })
 
@@ -180,6 +180,8 @@ describe("nhóm quyền của tài khoản", () => {
       "Cấu hình vận hành",
       "Sửa VAT, tài khoản nhận tiền, bill, gọi món",
       "Xem nhật ký thao tác",
+      "Xem Tổng kho và số lệch",
+      "Ghi phiếu kho và sửa mặt hàng",
     ])
   })
 
@@ -189,14 +191,13 @@ describe("nhóm quyền của tài khoản", () => {
     { role: false, on: false, ceiling: true },
     { role: false, on: false, ceiling: false },
   ])("nhóm hồ sơ khách tuân theo quyền hiệu dụng và trần: %j", (state) => {
-    const history = groupStates(views([["customer.history.manage", state]]))
-      .find((item) => item.group.key === "customer-history")!
+    const history = groupStates(views([["customer.history.manage", state]])).find(
+      (item) => item.group.key === "customer-history",
+    )!
     expect(history.checked).toBe(state.on)
     expect(history.editable).toBe(state.ceiling)
     expect(history.outOfCeiling).toBe(!state.ceiling)
-    expect(groupPayload(history, !state.on)).toEqual(
-      state.ceiling ? { "customer.history.manage": !state.on } : {},
-    )
+    expect(groupPayload(history, !state.on)).toEqual(state.ceiling ? { "customer.history.manage": !state.on } : {})
   })
 
   it("checkbox phản ánh quyền hiệu dụng chứ không phải quyền vai trò", () => {

@@ -134,7 +134,9 @@ export default function AdminAccountsPage() {
   const rows = filterAccounts(accounts.data?.accounts ?? [], filterKey, search)
   const counts = filterCounts(accounts.data?.accounts ?? [])
   // 19/12/2026: chủ hệ thống đọc từ chính dòng của mình trong danh sách.
-  const systemOwner = (accounts.data?.accounts ?? []).some((item) => item.id === actorUserId && item.systemOwner === true)
+  const systemOwner = (accounts.data?.accounts ?? []).some(
+    (item) => item.id === actorUserId && item.systemOwner === true,
+  )
   const actor = { userId: actorUserId, role: actorRole, readOnly, systemOwner }
 
   // Chọn sẵn tài khoản đầu tiên để panel bên phải không trống khi mở màn.
@@ -215,8 +217,6 @@ export default function AdminAccountsPage() {
                   key={filter.key}
                   type="button"
                   variant="outline"
-                  disabled={filter.unsupported}
-                  title={filter.unsupported ? "Vai trò Kho chưa có trong hệ thống phân quyền." : undefined}
                   aria-pressed={active}
                   onClick={() => setFilterKey(filter.key)}
                   className={
@@ -622,7 +622,10 @@ export default function AdminAccountsPage() {
             actor={actor}
           />
           {/* 19/12/2026: Admin Edit / Read-Only tích được nhiều quán, chỉ SuperAdmin chỉnh. */}
-          {selected && actorRole === "OWNER" && selected.roles.includes("ADMIN") && !selected.roles.includes("OWNER") ? (
+          {selected &&
+          actorRole === "OWNER" &&
+          selected.roles.includes("ADMIN") &&
+          !selected.roles.includes("OWNER") ? (
             <AdminVenuesCard
               key={`${selected.id}:${selected.version}`}
               account={selected}
