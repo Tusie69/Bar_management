@@ -1,0 +1,160 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { createElement, type ReactElement } from "react"
+import { renderToString } from "react-dom/server"
+import { beforeEach, expect, it, vi } from "vitest"
+import type { CombinedInventory, StockItemDetail } from "@/features/inventory/inventory-data"
+
+const state = vi.hoisted(() => {
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined })
+  return {
+    principal: { id: 7, venueId: 1 },
+    venueIds: [1],
+    permissions: [] as string[],
+  }
+})
+vi.mock("@/state/session", () => ({ useSession: (select: (value: typeof state) => unknown) => select(state) }))
+vi.mock("@/services", () => ({ api: { mode: "http" }, httpClient: {} }))
+
+import { InventoryItemDetail } from "./inventory-detail"
+import InventoryPage from "./inventory-page"
+
+let client: QueryClient
+const text = (element: ReactElement) =>
+  renderToString(createElement(QueryClientProvider, { client }, element)).replaceAll("<!-- -->", "")
+
+const OVERVIEW: CombinedInventory = {
+  salesDeducted: false,
+  venues: [
+    { venueId: 1, venueName: "21GAM" },
+    { venueId: 11, venueName: "MID9" },
+  ],
+  rows: [
+    {
+      code: "GIN",
+      name: "Gin Bombay",
+      category: "Rượu",
+      unitName: "Chai",
+      venues: [{ venueId: 1, itemId: 5, estimate: null, level: "UNKNOWN", openVariances: 0 }],
+      total: null,
+      unitConflict: false,
+    },
+    {
+      code: "RUM",
+      name: "Rum",
+      category: "Rượu",
+      unitName: "Chai",
+      venues: [
+        { venueId: 1, itemId: 6, estimate: 8.2, level: "OK", openVariances: 1 },
+        { venueId: 11, itemId: 9, estimate: 7.4, level: "LOW", openVariances: 0 },
+      ],
+      total: null,
+      unitConflict: true,
+    },
+  ],
+  lowCount: 1,
+  uncountedCount: 1,
+  openVariances: 1,
+  sameNameCodes: [],
+}
+
+const DETAIL: StockItemDetail = {
+  salesDeducted: false,
+  item: {
+    id: 6,
+    code: "RUM",
+    name: "Rum",
+    category: "Rượu",
+    baseUnit: "ML",
+    unitName: "Chai",
+    unitContent: 700,
+    countsTenths: true,
+    countCycle: "SHIFT",
+    minQuantity: 2,
+    isActive: true,
+    version: 1,
+    level: "OK",
+    due: false,
+    lastCount: { id: 3, countedAt: "2026-12-24T18:00:00.000Z" },
+    lastUnitPriceVnd: 400_000,
+    estimate: 8.2,
+    openVariances: 1,
+  },
+  entries: [
+    {
+      type: "COUNT",
+      id: 3,
+      lineId: 31,
+      at: "2026-12-24T18:00:00.000Z",
+      by: "An",
+      quantity: 8.2,
+      expected: 7.2,
+      variance: 1,
+      needsReview: true,
+      reviewedAt: null,
+      reviewNote: null,
+    },
+    {
+      type: "COUNT",
+      id: 2,
+      lineId: 21,
+      at: "2026-12-23T18:00:00.000Z",
+      by: "An",
+      quantity: 7.2,
+      expected: null,
+      variance: null,
+      needsReview: false,
+      reviewedAt: null,
+      reviewNote: null,
+    },
+  ],
+}
+
+const page = () => text(createElement(InventoryPage))
+const detail = (canWrite: boolean) => {
+  client.setQueryData(["inventory", "venue", 1, "item", 6], { detail: DETAIL, canWrite })
+  return text(createElement(InventoryItemDetail, { venueId: 1, venueName: "21GAM", itemId: 6 }))
+}
+
+beforeEach(() => {
+  client = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } } })
+  client.setQueryData(["inventory", 1, "/overview?scope=all"], OVERVIEW)
+})
+
+it("chưa đếm thì nói chưa đếm, quán không có hàng thì gạch ngang, không cái nào thành 0", () => {
+  const body = page().split("<tbody")[1]
+  const gin = body.slice(0, body.indexOf("</tr>"))
+  expect(gin).toContain("Chưa đếm đầu kỳ")
+  expect(gin).toContain("—")
+  expect(gin).toContain("Chưa đếm đủ")
+  expect(gin).not.toMatch(/>0</)
+})
+
+it("chỉ có cột của quán máy chủ trả về, và nói rõ chưa trừ hàng bán", () => {
+  const output = page()
+  expect(output).toContain("MID9")
+  expect(output).not.toContain("Blank")
+  expect(output).toContain("Chưa trừ hàng đã bán")
+  expect(output).toContain("cao hơn thực tế")
+})
+
+it("khác dung tích thì nêu ra và không có tổng tự cộng", () => {
+  const output = page()
+  expect(output).toContain("Khác dung tích")
+  expect(output).not.toContain("15,6")
+})
+
+it("chi tiết hiện số lệch, tiền ước và nút ghi khi có quyền", () => {
+  const output = detail(true)
+  expect(output).toContain("+1")
+  expect(output).toContain("400.000đ")
+  expect(output).toContain("Đánh dấu đã xem")
+  expect(output).toContain("Hủy lần đếm")
+  expect(output).toContain("Lần đếm đầu kỳ")
+})
+
+it("Admin chỉ xem vẫn đọc đủ số nhưng không có nút ghi", () => {
+  const output = detail(false)
+  expect(output).toContain("Cần xem")
+  expect(output).not.toContain("Đánh dấu đã xem")
+  expect(output).not.toContain("Hủy lần đếm")
+})
