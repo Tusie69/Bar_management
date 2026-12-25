@@ -1147,3 +1147,35 @@ Migration `0088_inventory_ledger.sql` thêm bảng kho, vai Thủ kho, bốn quy
 5. Admin mở `/admin/inventory`. Lấy vài mặt hàng, tính tay số đầu + nhập − hao và so với màn hình.
 
 Nếu phải lùi: đưa code về bản trước. Bảng kho nằm yên, không ảnh hưởng bán hàng. Phiên Thủ kho đang mở sẽ không dùng được với bản code cũ.
+
+## 17. Khai mức VAT theo hàng và món
+
+Migration `0100_stock_item_vat.sql` chỉ thêm chỗ khai và quyền `stock.vat.manage` (Chủ quán, Admin). Nó không đổi mức VAT của quán nào và không điền sẵn mức cho món nào. Bill vẫn tính theo mức chung ở trang Cấu hình.
+
+1. Chạy migration trước, rồi đưa API và web lên. Code cũ chạy bình thường trên database mới.
+2. Muốn Kế toán hoặc Thủ kho tự khai: Admin tick “Khai VAT hàng và món” cho đúng người ở `/admin/accounts`.
+3. Mở Tổng kho → **Mức VAT**, chọn quán, bấm **Chưa có mức** để xem món còn phải điền.
+
+## 18. Mở tài khoản Kế toán
+
+Migration `0101_accountant_role.sql` thêm vai Kế toán, quyền `accounting.read` và cổng `/ketoan`.
+
+1. Chạy migration trước, rồi đưa API và web lên.
+2. Ở `/admin/accounts` của **đúng quán**, tạo một tài khoản vai Kế toán. Mỗi quán một người, tài khoản không thấy quán khác.
+3. Mặc định người này chỉ xem và xuất. Cần khai mức VAT thì tick “Khai VAT hàng và món”.
+4. Gửi [huong-dan-ke-toan.md](huong-dan-ke-toan.md).
+
+Nếu phải lùi code: phiên Kế toán đang mở sẽ không dùng được với bản cũ, các vai khác không bị ảnh hưởng.
+
+## 19. Trừ hàng đã bán
+
+Migration `0102_stock_recipes.sql` thêm bảng công thức, mốc bắt đầu trừ và quyền `stock.recipe.manage` (Chủ quán, Admin). Chạy xong thì số tồn của mọi quán vẫn như cũ, vì chưa quán nào bật.
+
+1. Chạy migration trước, rồi đưa API và web lên. Code cũ chạy bình thường trên database mới.
+2. Mở Tổng kho → **Công thức món**, chọn quán. Khai món bán nhiều trước; món không dùng hàng trong kho thì bấm **Không dùng hàng trong kho**.
+3. Khi mọi món đang bán đều có công thức, bấm **Bắt đầu trừ** lúc quán chưa mở cửa, rồi đếm toàn bộ hàng ngay sau đó.
+4. Sau lần đếm kế tiếp, mở Tổng kho → **Lệch kho**, lấy hai ba dòng đầu và so với cách tính tay.
+
+Món lên thực đơn sau này phải được khai công thức. Chưa khai mà đã bán thì app báo “Chưa kết luận được” cho tới khi khai.
+
+Nếu phải tắt: bấm **Ngừng trừ**. Công thức vẫn còn; bật lại thì tính từ lúc bật lại.

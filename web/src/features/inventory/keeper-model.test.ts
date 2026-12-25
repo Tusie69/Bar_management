@@ -39,6 +39,7 @@ const item = (over: Partial<StockItem>): StockItem => ({
   countsTenths: true,
   countCycle: "SHIFT",
   minQuantity: 2,
+  vatRateBasisPoints: null,
   isActive: true,
   version: 3,
   level: "OK",
@@ -295,6 +296,7 @@ describe("mặt hàng", () => {
         countsTenths: true,
         countCycle: "WEEK",
         minQuantity: 1.5,
+        vatRateBasisPoints: null,
       },
     })
   })
@@ -312,7 +314,11 @@ describe("mặt hàng", () => {
         countsTenths: true,
         countCycle: "SHIFT",
         minQuantity: 2,
+        vatRateBasisPoints: null,
       },
+    })
+    expect(buildItem(itemDraftOf(item({ vatRateBasisPoints: 850 })))).toMatchObject({
+      body: { vatRateBasisPoints: 850 },
     })
     expect(itemDraftOf(item({ minQuantity: 1.5 })).minQuantity).toBe("1,5")
     expect(buildItem(itemDraftOf(item({ minQuantity: 1234.5, unitContent: 20_000 })))).toMatchObject({
@@ -321,7 +327,14 @@ describe("mặt hàng", () => {
   })
 
   it("báo từng ô sai", () => {
-    const wrong = { ...emptyItemDraft(), unitName: "", unitContent: "0", minQuantity: "x", code: "gin bombay" }
+    const wrong = {
+      ...emptyItemDraft(),
+      unitName: "",
+      unitContent: "0",
+      minQuantity: "x",
+      code: "gin bombay",
+      vat: "5",
+    }
     expect(Object.keys((buildItem(wrong) as { errors: object }).errors).sort()).toEqual([
       "category",
       "code",
@@ -329,6 +342,7 @@ describe("mặt hàng", () => {
       "name",
       "unitContent",
       "unitName",
+      "vat",
     ])
   })
 })

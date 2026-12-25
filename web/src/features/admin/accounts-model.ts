@@ -22,11 +22,23 @@ export const ADMIN_ROLE_LABEL: Readonly<Record<string, string>> = {
   KITCHEN: "Bếp",
   CUSTOMER_CARE: "CSKH",
   WAREHOUSE: "Thủ kho",
+  ACCOUNTANT: "Kế toán",
 }
 
 /** Vai trò chính của một tài khoản: vai trò có quyền cao nhất. */
 export function primaryRole(account: AccountSummary): string {
-  const order = ["OWNER", "ADMIN", "RECEPTIONIST", "CASHIER", "WAITER", "BAR", "KITCHEN", "CUSTOMER_CARE", "WAREHOUSE"]
+  const order = [
+    "OWNER",
+    "ADMIN",
+    "RECEPTIONIST",
+    "CASHIER",
+    "WAITER",
+    "BAR",
+    "KITCHEN",
+    "CUSTOMER_CARE",
+    "WAREHOUSE",
+    "ACCOUNTANT",
+  ]
   return order.find((role) => account.roles.includes(role)) ?? account.roles[0] ?? ""
 }
 
@@ -55,6 +67,8 @@ export function portalPath(account: AccountSummary): string {
       return "/customer-care"
     case "WAREHOUSE":
       return "/kho"
+    case "ACCOUNTANT":
+      return "/ketoan"
     default:
       return "—"
   }
@@ -90,6 +104,7 @@ export const ACCOUNT_FILTERS: readonly AccountFilter[] = [
   { key: "kitchen", label: "Bếp", roles: ["KITCHEN"] },
   { key: "cashier", label: "Thu ngân", roles: ["CASHIER"] },
   { key: "warehouse", label: "Kho", roles: ["WAREHOUSE"] },
+  { key: "accountant", label: "Kế toán", roles: ["ACCOUNTANT"] },
 ]
 
 export function matchesSearch(account: AccountSummary, search: string): boolean {

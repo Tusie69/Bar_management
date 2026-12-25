@@ -14,6 +14,7 @@ import type {
   StockItemInput,
   StockTimingRequired,
 } from "./inventory-data"
+import { parseVat, vatInputText } from "./vat-model"
 
 const MAX_UNITS = 100_000
 const MAX_LINES = 300
@@ -272,6 +273,7 @@ export interface ItemDraft {
   countsTenths: boolean
   countCycle: CountCycle
   minQuantity: string
+  vat: string
 }
 export type ItemErrors = Partial<Record<keyof ItemDraft, string>>
 
@@ -285,6 +287,7 @@ export const emptyItemDraft = (): ItemDraft => ({
   countsTenths: true,
   countCycle: "WEEK",
   minQuantity: "",
+  vat: "",
 })
 
 export const itemDraftOf = (item: StockItem): ItemDraft => ({
@@ -297,6 +300,7 @@ export const itemDraftOf = (item: StockItem): ItemDraft => ({
   countsTenths: item.countsTenths,
   countCycle: item.countCycle,
   minQuantity: item.minQuantity === null ? "" : String(item.minQuantity).replace(".", ","),
+  vat: vatInputText(item.vatRateBasisPoints),
 })
 
 export function buildItem(draft: ItemDraft): Built<StockItemInput, ItemErrors> {
@@ -307,12 +311,14 @@ export function buildItem(draft: ItemDraft): Built<StockItemInput, ItemErrors> {
   const unitName = clean(draft.unitName)
   const content = parseWhole(draft.unitContent)
   const min = draft.minQuantity.trim() ? parseQuantity(draft.minQuantity, { allowZero: true }) : null
+  const vat = parseVat(draft.vat)
   if (code && !/^[A-Z0-9][A-Z0-9-]{0,39}$/.test(code)) errors.code = "Chỉ dùng chữ không dấu, số và dấu gạch."
   if (!name) errors.name = "Ghi tên hàng."
   if (!category) errors.category = "Ghi nhóm hàng."
   if (!unitName) errors.unitName = "Ghi đơn vị đếm."
   if (content === null || content < 1 || content > 1_000_000) errors.unitContent = "Ghi số nguyên từ 1 đến 1.000.000."
   if (min && !min.ok) errors.minQuantity = min.error
+  if (!vat.ok) errors.vat = vat.error
   if (Object.keys(errors).length || content === null) return { ok: false, errors }
   return {
     ok: true,
@@ -326,6 +332,7 @@ export function buildItem(draft: ItemDraft): Built<StockItemInput, ItemErrors> {
       countsTenths: draft.countsTenths,
       countCycle: draft.countCycle,
       minQuantity: min?.ok ? min.value : null,
+      vatRateBasisPoints: vat.ok ? vat.value : null,
     },
   }
 }

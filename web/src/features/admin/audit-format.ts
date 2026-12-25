@@ -62,6 +62,7 @@ const DETAIL_VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     waiter: "Phục vụ",
     preparation: "Chế biến",
     warehouse: "Kho",
+    accountant: "Kế toán",
   },
   result: {
     SUCCESS: "Thành công",
@@ -77,6 +78,7 @@ const DETAIL_VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     BAR: "Bar",
     KITCHEN: "Bếp",
     WAREHOUSE: "Thủ kho",
+    ACCOUNTANT: "Kế toán",
     CUSTOMER_CARE: "CSKH",
   },
   accessLevel: {

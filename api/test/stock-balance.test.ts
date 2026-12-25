@@ -82,7 +82,7 @@ describe('đơn vị, mức cảnh báo và nhịp đếm', () => {
 
 describe('gộp các quán', () => {
   const venue = (venueId: number, code: string, name: string, estimate: number | null, unitContent = 700): VenueInventory => ({
-    venueId, venueName: `Quán ${venueId}`,
+    venueId, venueName: `Quán ${venueId}`, salesDeducted: venueId === 1,
     items: [{
       id: venueId, code, name, category: 'Gin', baseUnit: 'ML', unitName: 'Chai', unitContent, level: 'OK', estimate, openVariances: 1,
     }],
@@ -94,6 +94,12 @@ describe('gộp các quán', () => {
     expect(result.rows[0]).toMatchObject({ code: 'GIN-BOMBAY', total: 15.6, unitConflict: false })
     expect(result.rows[0]!.venues.map((cell) => [cell.venueId, cell.estimate])).toEqual([[1, 8.2], [11, 7.4]])
     expect(result.openVariances).toBe(2)
+  })
+
+  it('một quán chưa trừ hàng đã bán thì cả bảng phải nói là chưa trừ', () => {
+    expect(combineInventories([venue(1, 'A', 'A', 8)]).salesDeducted).toBe(true)
+    expect(combineInventories([venue(1, 'A', 'A', 8), venue(11, 'A', 'A', 2)]).salesDeducted).toBe(false)
+    expect(combineInventories([]).salesDeducted).toBe(false)
   })
 
   it('quán chưa đếm hoặc khác dung tích thì không ra tổng', () => {

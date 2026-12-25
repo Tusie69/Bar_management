@@ -6,12 +6,22 @@ export const AUTH_PORTALS = [
   "waiter",
   "preparation",
   "warehouse",
+  "accountant",
 ] as const
 
 export type AuthPortal = (typeof AUTH_PORTALS)[number]
 
 export type PortalRole =
-  "OWNER" | "ADMIN" | "RECEPTIONIST" | "CUSTOMER_CARE" | "CASHIER" | "WAITER" | "BAR" | "KITCHEN" | "WAREHOUSE"
+  | "OWNER"
+  | "ADMIN"
+  | "RECEPTIONIST"
+  | "CUSTOMER_CARE"
+  | "CASHIER"
+  | "WAITER"
+  | "BAR"
+  | "KITCHEN"
+  | "WAREHOUSE"
+  | "ACCOUNTANT"
 
 export const DEFAULT_AUTH_PORTAL: AuthPortal = "receptionist"
 
@@ -32,6 +42,7 @@ export const PORTAL_SLUGS: Readonly<Record<AuthPortal, string>> = {
   waiter: "phucvu",
   preparation: "chebien",
   warehouse: "kho",
+  accountant: "ketoan",
   // Biên bản 15/11 không nhắc tới cổng chăm sóc khách hàng, nên nó giữ URL cũ
   // thay vì được đặt một tên tiếng Việt chưa ai chốt.
   "customer-care": "customer-care",
@@ -55,6 +66,8 @@ const PORTAL_ALIASES: Readonly<Record<string, AuthPortal>> = {
   preparation: "preparation",
   kho: "warehouse",
   warehouse: "warehouse",
+  ketoan: "accountant",
+  accountant: "accountant",
   "customer-care": "customer-care",
 }
 
@@ -95,6 +108,8 @@ export const PORTAL_CONFIG: Record<AuthPortal, { label: string; roles: readonly 
   preparation: { label: "Chế biến", roles: ["BAR", "KITCHEN"], home: "/chebien" },
   // Việc 505: thủ kho của từng quán.
   warehouse: { label: "Kho", roles: ["WAREHOUSE"], home: "/kho" },
+  // Q47: kế toán của từng quán, chỉ xem và xuất.
+  accountant: { label: "Kế toán", roles: ["ACCOUNTANT"], home: "/ketoan" },
 }
 
 export function isAuthPortal(value: unknown): value is AuthPortal {

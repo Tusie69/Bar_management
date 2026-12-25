@@ -59,8 +59,9 @@ async function truncateFixtureTables(): Promise<void> {
   await databasePool.execute('DELETE FROM bottle_waivers')
   await databasePool.execute('DELETE FROM bottle_events')
   // Migration 0084: bảng lưu trữ của "Xóa hẳn" trỏ về venues và users.
-  // Migration 0088: sổ kho trỏ về venues, memberships và users.
-  for (const table of ['stock_count_lines', 'stock_counts', 'stock_document_lines', 'stock_documents', 'stock_items']) {
+  // Migration 0088: sổ kho trỏ về venues, memberships và users. 0100: mức VAT của món trỏ về cả món lẫn mặt hàng.
+  // 0102: công thức cũng vậy.
+  for (const table of ['menu_variant_vat', 'stock_recipe_lines', 'stock_recipes', 'stock_venue_settings', 'stock_count_lines', 'stock_counts', 'stock_document_lines', 'stock_documents', 'stock_items']) {
     await databasePool.execute(`DELETE FROM ${table}`)
   }
   await databasePool.execute('DELETE FROM purged_entry_rows')
@@ -198,7 +199,7 @@ export async function login(username = 'integration_reception') {
 /** Test-only login at an explicit portal using the fixture credential. */
 export async function loginAtPortal(
   username: string,
-  portal: 'admin' | 'receptionist' | 'customer-care' | 'cashier' | 'waiter' | 'preparation' | 'warehouse',
+  portal: 'admin' | 'receptionist' | 'customer-care' | 'cashier' | 'waiter' | 'preparation' | 'warehouse' | 'accountant',
 ): Promise<import('supertest').Response> {
   return request(app).post('/api/v1/auth/login').set('Origin', env.webOrigin).send({ username, password, portal })
 }

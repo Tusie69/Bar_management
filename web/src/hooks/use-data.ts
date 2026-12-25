@@ -23,7 +23,7 @@ import { applyVenueFeatures } from "@/domain/venue-features"
 import type { ReferrerInput, ReferrerUpdate, VenueSectionUpdates } from "@/services/contracts"
 import { businessDateOf, FALLBACK_BUSINESS_SHIFT, shiftHour, type BusinessDate, type BusinessShift } from "@/lib/time"
 import { api, clock } from "@/services"
-import { useSession } from "@/state/session"
+import { useCan, useSession } from "@/state/session"
 import { sessionEndMessage } from "@/domain/session-end"
 
 export const qk = {
@@ -540,6 +540,14 @@ export function useRealtimeSync() {
   const userId = useSession((s) => s.user.id)
   const role = useSession((s) => s.user.role)
   const expire = useSession((s) => s.expire)
+  // Khớp `GET /tables/stream`. Kế toán và Thủ kho không có quyền nào trong bốn quyền này: mở kênh thì chỉ nhận 403 rồi
+  // cứ nối lại mãi.
+  const seesFloor = [
+    useCan("customer.view_masked"),
+    useCan("order.read"),
+    useCan("preparation.bar.read"),
+    useCan("preparation.kitchen.read"),
+  ].includes(true)
 
   useEffect(() => {
     if (role === "CASHIER") {
@@ -548,6 +556,7 @@ export function useRealtimeSync() {
   }, [role])
 
   useEffect(() => {
+    if (!seesFloor) return
     const off = api.subscribe(
       (event) => {
         qc.invalidateQueries()
@@ -560,10 +569,8 @@ export function useRealtimeSync() {
       },
       (code) => expire(sessionEndMessage(code), code),
     )
-    const offClock = clock.subscribe(() => qc.invalidateQueries())
-    return () => {
-      off()
-      offClock()
-    }
-  }, [expire, qc, userId])
+    return off
+  }, [expire, qc, seesFloor, userId])
+
+  useEffect(() => clock.subscribe(() => qc.invalidateQueries()), [qc])
 }

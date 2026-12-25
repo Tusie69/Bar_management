@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { FieldLabel } from "@/components/ui/field"
 import { Switch } from "@/components/ui/switch"
 import { newIdempotencyKey } from "@/services"
+import { useCan } from "@/state/session"
 import { useStockItems, type BaseUnit, type CountCycle, type StockItem } from "./inventory-data"
 import { buildItem, createKeyKeeper, emptyItemDraft, itemDraftOf, searchItems, type ItemDraft } from "./keeper-model"
 import { CARD, focusFirstError, itemSubtitle } from "./keeper-format"
@@ -139,10 +140,11 @@ function ItemForm({
   const [checked, setChecked] = useState(false)
   const [failure, setFailure] = useState<{ message: string; conflict: boolean } | null>(null)
   const form = useRef<HTMLFormElement>(null)
+  const canSetVat = useCan("stock.vat.manage")
   const built = buildItem(draft)
   const errors = checked && !built.ok ? built.errors : {}
   const edit = (change: Partial<ItemDraft>) => setDraft((current) => ({ ...current, ...change }))
-  const text = (key: "code" | "name" | "category" | "unitName" | "unitContent" | "minQuantity") => ({
+  const text = (key: "code" | "name" | "category" | "unitName" | "unitContent" | "minQuantity" | "vat") => ({
     value: draft[key],
     error: errors[key],
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => edit({ [key]: event.target.value }),
@@ -214,6 +216,14 @@ function ItemForm({
           inputMode="decimal"
           hint="Để trống thì chỉ báo khi hết."
           {...text("minQuantity")}
+        />
+        <TextField
+          label="Mức VAT (%)"
+          inputMode="decimal"
+          maxLength={5}
+          disabled={!canSetVat}
+          hint={`Để trống thì theo mức chung của quán.${canSetVat ? "" : " Chỉ người được cấp quyền khai VAT mới sửa được."}`}
+          {...text("vat")}
         />
         <TextField
           label="Mã hàng"

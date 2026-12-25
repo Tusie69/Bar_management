@@ -107,6 +107,8 @@ hai role cộng với `access_level` — không tạo ba role riêng chỉ vì n
 | 5   | Thu ngân          | `CASHIER`             | `/thungan`     |
 | 6   | Phục vụ           | `WAITER`              | `/phucvu`      |
 
+Ngoài sáu cấp, mỗi quán có thêm Thủ kho (`WAREHOUSE`, `/kho`) và Kế toán (`ACCOUNTANT`, `/ketoan`, migration 0101). Kế toán mặc định chỉ có `accounting.read` và `stock.read`, không có quyền ghi nào.
+
 `CUSTOMER_CARE` vẫn tồn tại cùng toàn bộ membership của nó tại cổng `/customer-care`. Biên bản không nhắc tới vai trò
 này, và "không nhắc tới" không phải là "bỏ đi".
 
@@ -2337,19 +2339,57 @@ Tiền tố `/api/v1/inventory`. Quán luôn lấy từ phiên đăng nhập; bo
 | `POST /counts` | `stock.write` | `{lines: [{itemId, fullUnits, openTenths}], note?}` |
 | `POST /counts/:id/void` | `stock.write` và `stock.variance.read` | Thủ kho không tự hủy được lần đếm |
 | `POST /count-lines/:id/review` | `stock.write` và `stock.variance.read` | `{varianceSeen, note?}`; số vừa đổi thì trả `VERSION_CONFLICT` |
+| `GET /vat` | `stock.read` | Mức chung của quán, mức từng mặt hàng, và từng món bán kèm mức đang áp dụng cùng nguồn của nó |
+| `PUT /vat` | `stock.vat.manage` | `{entries: [...]}`, tối đa 500 dòng, lưu cả loạt hoặc không dòng nào |
+| `GET /recipes` | `stock.read` và một trong `stock.recipe.manage`, `stock.variance.read` | Công thức đang dùng của từng món, mốc bắt đầu trừ. `soldQuantity` (30 ngày) chỉ có khi có `stock.variance.read` |
+| `PUT /recipes` | `stock.recipe.manage` | `{entries: [...]}`, tối đa 200 món, lưu cả loạt hoặc không món nào |
+| `PUT /sales-deduction` | `stock.recipe.manage` | `{enabled, version}`; `version` là `settingsVersion` đang thấy, chưa đặt lần nào thì 0 |
+| `GET /variances?scope=all&days` | `stock.read` và `stock.variance.read` | Mọi lần đếm khác sổ trong `days` ngày kinh doanh (1 đến 366, mặc định 30), gồm cả hàng đã ẩn. Quán được gộp như `/overview` |
 | `GET /overview?scope=all` | `stock.read` và `stock.variance.read` | Gộp theo mã hàng. Ở cổng chung, quán mà tài khoản không có quyền bị bỏ qua |
 
 Ba lệnh `POST /items`, `/documents`, `/counts` bắt buộc có `Idempotency-Key`.
 
-**Ai thấy gì.** Không có `stock.variance.read` thì câu trả lời không chứa `estimate`, `openVariances`, `expected`, `variance`, `needsReview`, `reviewedAt`, `reviewNote`. Thủ kho chỉ nhận nhãn `level`: `UNKNOWN` (chưa đếm đầu kỳ), `OUT`, `LOW`, `OK`.
+**Ai thấy gì.** Không có `stock.variance.read` thì câu trả lời không chứa `estimate`, `openVariances`, `expected`, `variance`, `needsReview`, `reviewedAt`, `reviewNote`, `salesCheck`, `missingRecipes` và các dòng `SALES`. Thủ kho chỉ nhận nhãn `level`: `UNKNOWN` (chưa đếm đầu kỳ), `OUT`, `LOW`, `OK`.
 
 **Số lượng** tính theo đơn vị đếm (chai, lon), tối đa ba số lẻ. Trong database là số nguyên phần nghìn của đơn vị gốc.
 
-**Cách tính.** Đáng lẽ còn = lần đếm trước + nhập − hao và xuất khác. Lệch = đếm được − đáng lẽ còn. Tính lại mỗi lần xem, bỏ qua phiếu và lần đếm đã hủy. `salesDeducted` hiện là `false`: đợt 1 chưa trừ hàng đã bán, nên đếm ít hơn sổ là bình thường và chỉ trường hợp đếm nhiều hơn sổ mới vào diện cần xem.
+**Cách tính.** Đáng lẽ còn = lần đếm trước + nhập − hao và xuất khác − (món đã làm × công thức). Lệch = đếm được − đáng lẽ còn. Tính lại mỗi lần xem, bỏ qua phiếu và lần đếm đã hủy.
+
+**Trừ hàng đã bán.** Mặc định tắt ở mọi quán. Bật là ghi mốc hiện tại; đơn gửi trước mốc không bị trừ. Món đã làm = `net_quantity` của dòng đơn + `waste_quantity` của yêu cầu hủy đã duyệt, tính vào lúc gửi đơn. Vì vậy món hủy trước khi làm không trừ, làm xong rồi mới hủy thì có trừ.
+
+- Một dòng của `PUT /recipes`: `{variantId, recipeId, mode, lines: [{itemId, quantity}]}`. `quantity` theo ml, g hoặc cái cho một phần bán ra, tối đa ba số lẻ. `lines` rỗng = món không dùng hàng trong kho. `recipeId` là công thức đang thấy, `null` nếu chưa có.
+- Công thức khai lần đầu áp dụng cho cả phần đã bán. Sửa với `mode: "NOW"` thì số cũ giữ nguyên; `"CORRECTION"` thì tính lại các phần đã bán theo công thức vừa thay.
+- `salesCheck` của mỗi lần đếm, và của mặt hàng từ lần đếm gần nhất: `OFF` (chưa trừ), `PARTIAL` (bắt đầu trừ ở giữa hai lần đếm), `MISSING` (có món đã bán chưa có công thức, nêu ở `missingRecipes`), `FULL`. Chỉ `FULL` mới báo đếm thiếu. Đếm thừa luôn báo.
+- Khi đã trừ, lệch dưới 0,2 đơn vị (hàng đếm phần mười) hoặc dưới 1 đơn vị (hàng đếm nguyên) không bị báo, vì nhỏ hơn mức mắt thường đếm được.
+- `salesDeducted` của danh sách là `true` khi mọi hàng đã đếm đều `FULL`; ở `/overview` có thêm cờ này cho từng quán.
+- `status` ở `/variances`: `OPEN` (cần xem), `REVIEWED` (đã có người xem đúng số này), `INCONCLUSIVE` (đếm thiếu mà `salesCheck` chưa `FULL`), `SMALL` (dưới mức báo). `olderOpen` là số lần cần xem cũ hơn khoảng đang hỏi. Tiền không có trong câu trả lời: web lấy `variance × lastUnitPriceVnd`, trước VAT.
+- `GET /items/:id` có thêm dòng `SALES`: hàng đã dùng cho món bán giữa hai lần đếm, kèm từng món.
 
 **Phiếu của hàng vừa đếm.** Nếu mặt hàng đã được đếm trong ngày kinh doanh này hoặc trong 24 giờ qua, `POST /documents` trả 409 `STOCK_TIMING_REQUIRED` với `details.items[] = {itemId, itemName, lastCountId, countedAt}` và không ghi gì. Gửi lại dòng đó kèm `lastCountId` và `timing`:
 
 - `BEFORE_LAST_COUNT`: hàng đã có mặt lúc đếm, không cộng thêm lần nữa.
 - `AFTER_LAST_COUNT`: cộng vào tồn sau lần đếm.
 
-Lỗi khác: `STOCK_CODE_TAKEN`, `STOCK_UNIT_IN_USE` (hàng đã có số thì không đổi được dung tích), `STOCK_ITEM_UNAVAILABLE`, `STOCK_TENTHS_NOT_ALLOWED`, `STOCK_DOCUMENT_ALREADY_VOIDED`, `STOCK_COUNT_ALREADY_VOIDED`, `VERSION_CONFLICT`.
+**Mức VAT (Q25, Q54).** Đơn vị là điểm cơ bản, `800` = 8%; nhận từ 800 đến 1000, `null` = theo mức chung của quán. Hai loại dòng của `PUT /vat`:
+
+- `{type: "ITEM", itemId, version, vatRateBasisPoints}` khai cho mặt hàng.
+- `{type: "MENU", variantId, version, stockItemId, vatRateBasisPoints}` khai cho một biến thể món bán. Có `stockItemId` thì món theo mức của mặt hàng đó và `vatRateBasisPoints` phải là `null`. Món chưa khai lần nào có `version` là 0.
+
+`source` của món: `STOCK_ITEM`, `OWN`, hoặc `VENUE` khi chưa ai khai (kể cả khi đã nối nhưng mặt hàng còn trống mức). Mức không bao giờ được tính bình quân từ nguyên liệu. `usedByBills: false` nghĩa là bill **chưa** dùng các mức này. `POST /items` và `PUT /items/:id` nhận thêm `vatRateBasisPoints` tùy chọn; không gửi thì giữ mức cũ, gửi mức khác mà thiếu `stock.vat.manage` thì 403.
+
+Lỗi khác: `INVALID_VAT_RATE`, `STOCK_CODE_TAKEN`, `STOCK_UNIT_IN_USE` (hàng đã có số hoặc nằm trong công thức thì không đổi được dung tích), `STOCK_ITEM_UNAVAILABLE`, `STOCK_TENTHS_NOT_ALLOWED`, `STOCK_DOCUMENT_ALREADY_VOIDED`, `STOCK_COUNT_ALREADY_VOIDED`, `VERSION_CONFLICT`.
+
+## Kế toán (Q47, Q48)
+
+Tiền tố `/api/v1/accounting`. Chỉ có `GET`, tất cả cần `accounting.read`, và quán luôn lấy từ phiên đăng nhập. Khoảng ngày tính theo ngày kinh doanh, tối đa 92 ngày; ngày sai trả 422. Không câu trả lời nào có tên hay số điện thoại khách.
+
+| Endpoint | Trả về |
+| --- | --- |
+| `GET /today` | Ngày kinh doanh hiện tại của quán |
+| `GET /revenue?from&to` | Từng ngày có bill đã thu: trước VAT, VAT, làm tròn, doanh thu, tiền theo hình thức |
+| `GET /bills?from&to` | Mọi bill, kể cả chưa thu và đã hủy |
+| `GET /bills/:id` | Các món trên một bill |
+| `GET /receipts?from&to` | Từng dòng của phiếu nhập kho, thành tiền trước VAT; phiếu đã hủy có `isVoided` |
+| `GET /reconciliation?date` | Cùng số với `GET /reports/reconciliation`; tên khách khu Social được thay bằng "Khu Social" |
+
+Quyền này tách khỏi `report.read` vì `report.read` còn mở danh sách lượt khách và hồ sơ khách trùng. File Excel do web tạo từ chính các câu trả lời trên; bộ cột nằm ở `web/src/features/accounting/columns.ts`.

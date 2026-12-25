@@ -19,6 +19,8 @@ const STAFF: [RoleCode, AuthPortal][] = [
   ["BAR", "preparation"],
   ["BAR", "waiter"],
   ["KITCHEN", "preparation"],
+  ["WAREHOUSE", "warehouse"],
+  ["ACCOUNTANT", "accountant"],
 ]
 const ALL = COVER_JOBS.map((job) => job.key)
 const codesOf = (key: string) => COVER_JOBS.find((job) => job.key === key)!.codes
@@ -42,7 +44,20 @@ describe("khu vực của người thay ca", () => {
   it.each(STAFF)("%s ở cổng %s mở được mọi khu vực khi tích đủ quyền trong ca", (role, portal) => {
     const draft = toggleCoverJobs(viewsFor(role), {}, ALL, true)
     const access = workAreaAccess(role, portal, (code) => draft[code] ?? roleCan(role, code))
-    expect(new Set([access.home, ...access.extra]).size + (role === "BAR" && portal === "waiter" ? 1 : 0)).toBe(4)
+    expect(new Set([access.home, ...access.extra]).size + (role === "BAR" && portal === "waiter" ? 1 : 0)).toBe(
+      // Bốn khu vực trong ca, cộng khu vực riêng của Thủ kho và Kế toán.
+      role === "WAREHOUSE" || role === "ACCOUNTANT" ? 5 : 4,
+    )
+  })
+
+  it("tích quyền Kho hoặc Kế toán thì mở đúng khu vực đó cho vai khác", () => {
+    const extraWith = (...codes: string[]) =>
+      workAreaAccess("CASHIER", "cashier", (code) => codes.includes(code) || roleCan("CASHIER", code)).extra
+    expect(extraWith("accounting.read")).toEqual(["accounting"])
+    expect(extraWith("stock.read")).toEqual([])
+    expect(extraWith("stock.read", "stock.write")).toEqual(["stock"])
+    expect(workAreaOfPath("/kho")).toBe("stock")
+    expect(workAreaOfPath("/ketoan")).toBe("accounting")
   })
 
   it("Chủ quán và Admin giữ cách điều hướng cũ", () => {
@@ -67,6 +82,9 @@ describe("tích quyền làm thay", () => {
       "venue.configure",
       "report.read",
       "audit.read",
+      "accounting.read",
+      "stock.vat.manage",
+      "stock.recipe.manage",
     ])
       expect(codes.has(code), code).toBe(false)
   })

@@ -13,7 +13,7 @@ const BORDER = { top: line, left: line, bottom: line, right: line }
 
 const workbook = new ExcelJS.Workbook()
 const sheet = workbook.addWorksheet(STOCK_SHEET, { views: [{ state: 'frozen', ySplit: STOCK_HEADER_ROW, xSplit: 1 }] })
-const widths = [34, 24, 18, 14, 14, 16, 14, 14, 16]
+const widths = [34, 24, 18, 14, 14, 16, 14, 14, 16, 12]
 STOCK_COLUMNS.forEach((_, index) => { sheet.getColumn(index + 1).width = widths[index]! })
 
 sheet.getCell('A1').value = 'DANH MỤC HÀNG TRONG KHO'
@@ -27,7 +27,7 @@ header.values = [...STOCK_COLUMNS]
 header.height = 34
 STOCK_COLUMNS.forEach((_, index) => {
   const cell = header.getCell(index + 1)
-  const optional = index === 1 || index === 8
+  const optional = index === 1 || index === 8 || index === 9
   cell.fill = solid(optional ? 'FF7F7F7F' : 'FF1F4E78')
   cell.font = { ...FONT, bold: true, color: { argb: 'FFFFFFFF' } }
   cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }
@@ -59,6 +59,11 @@ const validations: Record<string, ExcelJS.DataValidation> = {
     type: 'decimal', operator: 'between', formulae: [0, 100_000], allowBlank: true, showInputMessage: true, promptTitle: 'Có thể để trống',
     prompt: 'Tính theo đơn vị đếm. Còn 3 chai là phải mua thì ghi 3.', showErrorMessage: true, errorTitle: 'Giá trị không đúng',
     error: 'Ghi một số không âm, không kèm chữ.',
+  },
+  J: {
+    type: 'decimal', operator: 'between', formulae: [8, 10], allowBlank: true, showInputMessage: true, promptTitle: 'Có thể để trống',
+    prompt: 'Chỉ ghi số: 8 là 8%. Để trống thì theo mức chung của quán.', showErrorMessage: true, errorTitle: 'Giá trị không đúng',
+    error: 'Ghi một số từ 8 đến 10, không kèm dấu %.',
   },
 }
 for (let rowNumber = STOCK_HEADER_ROW + 1; rowNumber <= LAST_ROW; rowNumber += 1) {
@@ -98,6 +103,7 @@ const guideRows: [string, string][] = [
   ['Đếm phần mười', 'Bắt buộc. Có: chai đang mở được ước 0,1 đến 0,9 (hợp với rượu, siro). Không: chỉ đếm số nguyên (hợp với lon, bia chai).'],
   ['Nhịp đếm', 'Bắt buộc. Mỗi ca cho hàng đắt, Mỗi tuần cho phần còn lại.'],
   ['Mức tối thiểu', 'Có thể để trống. Tính theo đơn vị đếm: ghi 3 thì khi còn 3 chai trở xuống, app báo “Sắp hết”.'],
+  ['VAT (%)', 'Có thể để trống. Chỉ ghi khi Kế toán đã chốt mức của mặt hàng: ghi 8 hoặc 10. Để trống thì theo mức chung của quán. Người nạp file cần quyền khai mức VAT.'],
   ['Dòng ví dụ', 'Xóa cả dòng 6 trước khi gửi. Còn dòng này thì file bị từ chối.'],
   ['Khi file có lỗi', 'Hệ thống báo hết lỗi theo số dòng Excel và không nạp dòng nào. Sửa xong gửi lại là được.'],
 ]

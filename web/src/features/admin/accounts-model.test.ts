@@ -82,6 +82,7 @@ describe("tìm kiếm và lọc", () => {
   it("ô Kho lọc đúng vai thủ kho", () => {
     const warehouse = ACCOUNT_FILTERS.find((filter) => filter.key === "warehouse")!
     expect(warehouse.roles).toEqual(["WAREHOUSE"])
+    expect(ACCOUNT_FILTERS.find((filter) => filter.key === "accountant")!.roles).toEqual(["ACCOUNTANT"])
   })
 })
 
@@ -191,7 +192,11 @@ describe("nhóm quyền của tài khoản", () => {
       "Sửa VAT, tài khoản nhận tiền, bill, gọi món",
       "Xem nhật ký thao tác",
       "Xem Tổng kho và số lệch",
+      "Xem kho và mức VAT",
       "Ghi phiếu kho và sửa mặt hàng",
+      "Khai VAT hàng và món",
+      "Khai công thức món, trừ hàng đã bán",
+      "Xem khu Kế toán",
     ])
   })
 
