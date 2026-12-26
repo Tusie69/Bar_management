@@ -13,7 +13,12 @@ export interface Column<Row> {
   value: (row: Row) => CellValue
 }
 
-const METHOD_LABEL: Readonly<Record<string, string>> = { CASH: "Tiền mặt", BANK_TRANSFER: "Chuyển khoản" }
+const METHOD_LABEL: Readonly<Record<string, string>> = {
+  CASH: "Tiền mặt",
+  BANK_TRANSFER: "Chuyển khoản",
+  CARD: "Thẻ",
+  CREDIT: "Ghi nợ (chưa có tiền)",
+}
 /** Hình thức mới chưa có tên thì hiện mã của nó, không giấu đi. */
 export const methodLabel = (method: string | null) => (method === null ? null : (METHOD_LABEL[method] ?? method))
 

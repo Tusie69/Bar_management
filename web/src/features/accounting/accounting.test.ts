@@ -39,6 +39,8 @@ describe("cột", () => {
     const rows = [day({}), day({ paidBills: 1, totalVnd: 70_000, methods: { CARD_X: 70_000 } })]
     expect(totalRow(columns, rows)).toEqual(["Tổng", 3, 600_000, 60_000, 0, 400_000, 330_000, 70_000])
     expect(methodLabel(null)).toBeNull()
+    expect(methodLabel("CARD")).toBe("Thẻ")
+    expect(methodLabel("CREDIT")).toBe("Ghi nợ (chưa có tiền)")
   })
 
   it("tên cột không trùng nhau", () => {
