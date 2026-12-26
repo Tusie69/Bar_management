@@ -150,6 +150,11 @@ export interface WaiterOrderDetail extends WaiterOrderSummary {
   tickets: PreparationTicketView[]
 }
 
+/** Phản hồi của lần gửi đơn. `billRequestCleared`: đơn này vừa bỏ báo tính tiền của bàn, máy gửi đơn phải nói cho nhân viên biết. */
+export interface PlacedWaiterOrder extends WaiterOrderDetail {
+  billRequestCleared: boolean
+}
+
 export interface WaiterOrderListView {
   visitId: number
   tableCodes: string[]

@@ -1838,6 +1838,30 @@ is not where that should surface. The note still reaches the bar: it lives on th
 "Giảm giá / hủy món" means something else; the row reads under "Tất cả" rather than being filed under a group that
 misnames it. Each order also advances `venues.change_seq` once, for the realtime cursor.
 
+### Bill request ("báo tính tiền", 26/12/2026)
+
+Requires migration `0103_visit_bill_request.sql`. A waiter tells the cashier that a party wants to pay; nothing is
+invoiced and no money moves.
+
+| Method | Path | Permission | Response |
+| --- | --- | --- | --- |
+| PUT | `/waiter/visits/:visitId/bill-request` | `order.create` | `{billRequested: true}` |
+| DELETE | `/waiter/visits/:visitId/bill-request` | `order.create` | `{billRequested: false}` |
+
+Both require Origin/CSRF protection and take no body. PUT is refused with `404 VISIT_NOT_FOUND`, `409 VISIT_CLOSED`,
+`409 VISIT_ALREADY_PAID`, `409 VISIT_HAS_NO_ITEMS` (nothing with `net_quantity > 0`) or `409 BOTTLE_MINIMUM_NOT_MET`
+(same `details` as the provisional bill: on an event day, a waiver has to be written first).
+
+- The first request wins: pressing again, on any device, keeps the original person and time, because the cashier serves
+  the longest-waiting table first. Anyone who may order for the table may also withdraw someone else's request, and
+  withdrawing one that is not there is a silent no-op.
+- It belongs to the visit, so moving or merging tables keeps it. It disappears when the visit is paid.
+- A new order clears it in the same transaction, because the party is staying. `POST /waiter/orders` then answers
+  `order.billRequestCleared: true` so the waiter's device can say so; a rejected order leaves the request untouched.
+- `GET /tables/service` carries `billRequest: {requestedAt, byName} | null` on every table and Social group. `byName`
+  is the employee. It is deliberately **not** a `waiterPhase` value: devices still running an older web build have no
+  colour for an unknown phase.
+
 ## Waiter order tracking and adjustment (Module 5)
 
 Requires migration `0040_order_adjustment_and_cancellation.sql`. Four endpoints on top of Module 3's order list:

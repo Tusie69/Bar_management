@@ -33,6 +33,7 @@ import type {
   FloorTableProjection,
 } from './floor-projection.repository.js'
 import type { SocialGroupView } from '../social/social.repository.js'
+import type { VisitBillRequest } from './visit-bill-request.js'
 import type { WaiterVisitPhase } from './waiter-visit-phase.js'
 
 /**
@@ -107,6 +108,11 @@ export interface WaiterFloorTable {
    * để phân biệt trống / có khách / ngừng phục vụ.
    */
   waiterPhase: WaiterVisitPhase | null
+  /**
+   * 26/12/2026: ai đã báo tính tiền và lúc nào; `null` khi chưa báo hoặc bàn không có khách. Đứng riêng chứ không thành một
+   * giá trị của `waiterPhase`: máy còn chạy bản web cũ không có màu cho giá trị lạ.
+   */
+  billRequest: VisitBillRequest | null
   staleFromPreviousDay: boolean
   seatedTurnCount: number
   claimOwner: FloorTableProjection['claimOwner']
@@ -154,7 +160,9 @@ export interface WaiterFloorGroup {
  * Nhóm khách đứng ở khu Social. Ngoại lệ thứ hai, theo quyết định sản phẩm 22/12/2026: các nhóm không có số bàn nên
  * Phục vụ gọi nhau bằng TÊN khách. Chỉ tên; không SĐT, không khách theo tệp.
  */
-export type WaiterSocialGroup = Omit<SocialGroupView, 'guestMix' | 'phoneLast3'>
+export type WaiterSocialGroup = Omit<SocialGroupView, 'guestMix' | 'phoneLast3'> & {
+  billRequest: VisitBillRequest | null
+}
 
 export interface WaiterSocialView {
   tableId: number
@@ -232,10 +240,13 @@ function toWaiterClaim(claim: FloorClaimProjection | null): WaiterFloorClaim | n
  * Một Phiên không có mặt trong `phases` được chiếu thành `ARRIVED`. Đó là giá
  * trị an toàn nhất khi thiếu số liệu: "khách vừa ngồi xuống, chưa gọi gì" làm
  * Phục vụ đi tới hỏi bàn, còn đoán nhầm thành "Đang dùng" thì không ai ra cả.
+ *
+ * `billRequests` là bản đồ `visitId → báo tính tiền`, truyền vào cùng lý do.
  */
 export function toWaiterFloorProjection(
   projection: FloorProjection,
   phases: ReadonlyMap<number, WaiterVisitPhase> = new Map(),
+  billRequests: ReadonlyMap<number, VisitBillRequest> = new Map(),
 ): WaiterFloorProjection {
   const seatedGroups = new Set(projection.tables.filter(isSeated).map((table) => table.claim?.groupId))
   const groups = projection.groups.filter((group) => group.origin === 'LAYOUT' || seatedGroups.has(group.id))
@@ -257,6 +268,7 @@ export function toWaiterFloorProjection(
         displayState:
           table.displayState === 'OUT_OF_SERVICE' ? ('OUT_OF_SERVICE' as const) : seated ? ('IN_USE' as const) : ('EMPTY' as const),
         waiterPhase: visitId === null ? null : (phases.get(visitId) ?? 'ARRIVED'),
+        billRequest: visitId === null ? null : (billRequests.get(visitId) ?? null),
         staleFromPreviousDay: table.staleFromPreviousDay,
         seatedTurnCount: table.seatedTurnCount,
         claimOwner: hidden ? null : table.claimOwner,
@@ -311,6 +323,7 @@ export function toWaiterFloorProjection(
         partySize: group.partySize,
         startedAt: group.startedAt,
         payment: group.payment,
+        billRequest: billRequests.get(group.visitId) ?? null,
       })),
     },
   }
@@ -370,18 +383,19 @@ export const WAITER_NEUTRAL_KEYS: readonly { key: string; value: unknown }[] = [
 ]
 
 /**
- * Mã các Phiên đang hiện trên sơ đồ, để đi hỏi số đơn và số phiếu.
+ * Mã các Phiên đang hiện trên sơ đồ, để đi hỏi số đơn, số phiếu và báo tính tiền: khách ngồi bàn và nhóm khách đứng.
  *
  * Đọc từ chính phép chiếu đã dựng thay vì truy vấn lại theo ngày kinh doanh:
  * hai điều kiện khác nhau là hai câu trả lời có thể lệch nhau trong cùng một
  * lần tải màn hình.
  */
-export function seatedVisitIds(projection: FloorProjection): number[] {
+export function waiterVisitIds(projection: FloorProjection): number[] {
   const ids = new Set<number>()
   for (const table of projection.tables) {
     if (!isSeated(table)) continue
     const visitId = table.claim?.visitId ?? null
     if (visitId !== null) ids.add(visitId)
   }
+  for (const group of projection.social?.groups ?? []) ids.add(group.visitId)
   return [...ids]
 }

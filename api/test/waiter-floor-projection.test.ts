@@ -16,6 +16,7 @@ import type {
 import {
   WAITER_FORBIDDEN_KEYS,
   toWaiterFloorProjection,
+  waiterVisitIds,
 } from '../src/modules/tables/waiter-floor-projection.js'
 
 const GUEST_NAME = 'Nguyễn Văn Khách'
@@ -209,7 +210,7 @@ describe('toWaiterFloorProjection — dữ liệu khách không rời máy chủ
         }],
       },
     }))
-    expect(result.social).toEqual({ ...view, groups: [shared] })
+    expect(result.social).toEqual({ ...view, groups: [{ ...shared, billRequest: null }] })
     expect(toWaiterFloorProjection(projection()).social).toBeNull()
   })
 
@@ -391,6 +392,49 @@ function bookedTable(
 ) {
   return table({ tableId, tableCode, displayState, claim: sessions[0]?.claim ?? null, activeVisit: null, sessions })
 }
+
+describe('toWaiterFloorProjection — báo tính tiền', () => {
+  const request = { requestedAt: '2026-11-20T14:40:00.000Z', byName: 'Lan' }
+
+  it('đi theo lượt khách: mọi ô của bàn ghép cùng mang, bàn khác và bàn trống là null', () => {
+    const shared = claim({ visitId: 9001 })
+    const view = toWaiterFloorProjection(
+      projection({ tables: [
+        table({ tableId: 1, tableCode: 'A1', claim: shared }),
+        table({ tableId: 2, tableCode: 'A2', claim: shared }),
+        table({ tableId: 3, tableCode: 'A3', claim: claim({ visitId: 9002 }) }),
+        table({ tableId: 4, tableCode: 'A4', claim: null, displayState: 'EMPTY' }),
+      ] }),
+      new Map(),
+      new Map([[9001, request]]),
+    )
+    expect(view.tables.map((entry) => entry.billRequest)).toEqual([request, request, null, null])
+  })
+
+  it('nhóm khách đứng mang báo của lượt mình, và cũng được hỏi số liệu', () => {
+    const source = projection({
+      social: {
+        tableId: 99, groupCount: 1, guestCount: 4,
+        groups: [{
+          visitId: 9100, version: 2, socialNo: 1, label: 'Anh Nam', guestName: 'Anh Nam', partySize: 4, phoneLast3: null,
+          startedAt: '2026-11-20T16:10:00.000Z', payment: 'OPEN',
+          guestMix: { local: 4, russian: 0, european: 0, asian: 0, foreignUnknown: 0 },
+        }],
+      },
+    })
+    expect(waiterVisitIds(source)).toEqual([9001, 9100])
+    const view = toWaiterFloorProjection(source, new Map(), new Map([[9100, request]]))
+    expect(view.social!.groups[0]!.billRequest).toEqual(request)
+    expect(view.tables[0]!.billRequest).toBeNull()
+  })
+
+  it('không truyền báo thì mọi bàn là null và payload vẫn sạch khoá cấm', () => {
+    const plain = toWaiterFloorProjection(projection())
+    expect(plain.tables[0]!.billRequest).toBeNull()
+    const keys = allKeys(toWaiterFloorProjection(projection(), new Map(), new Map([[9001, request]])))
+    for (const forbidden of WAITER_FORBIDDEN_KEYS) expect([...keys]).not.toContain(forbidden)
+  })
+})
 
 describe('toWaiterFloorProjection — giờ đặt của bàn (nextBookingAt)', () => {
   const BOOKING = '2026-11-20T14:30:00.000Z'

@@ -4,6 +4,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { socialLabelSql } from '../tables/social-table.js'
+import { clearBillRequest } from '../tables/visit-bill-request.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { currentPricePredicate, menuSourcePredicate } from '../menu/menu-catalog-sql.js'
 import type { MenuUnitCode } from '../menu/menu.model.js'
@@ -11,6 +12,7 @@ import type {
   CancellationPolicy,
   MenuPriceChange,
   MenuUnavailableVariant,
+  PlacedWaiterOrder,
   PreparationStation,
   PreparationStatus,
   PreparationTicketView,
@@ -655,7 +657,7 @@ export async function createWaiterOrder(
   actor: AuthenticatedActor,
   input: WaiterOrderInput,
   transaction?: PoolConnection,
-): Promise<WaiterOrderDetail> {
+): Promise<PlacedWaiterOrder> {
   const connection = transaction ?? await databasePool.getConnection()
   const ownsTransaction = transaction === undefined
   try {
@@ -664,9 +666,11 @@ export async function createWaiterOrder(
     const catalog = await readCatalogRows(connection, actor, input.lines.map((line) => line.variantId))
     const resolved = resolveLines(input.lines, catalog)
     const orderId = await insertOrder(connection, actor, visit, input, resolved)
+    // Bàn gọi thêm nghĩa là khách chưa về: báo tính tiền cũ mất cùng lúc với đơn mới, và đơn bị từ chối thì báo còn nguyên.
+    const billRequestCleared = await clearBillRequest(connection, actor, input.visitId)
     const detail = await readOrderDetail(connection, actor, orderId)
     if (ownsTransaction) await connection.commit()
-    return detail
+    return { ...detail, billRequestCleared }
   } catch (error) {
     // Một món hết hàng, một giá vừa đổi hay một Phiên vừa đóng đều làm CẢ đơn
     // bị bỏ. Gửi một phần đơn nghĩa là Bar làm ba món trong khi nhân viên tin
