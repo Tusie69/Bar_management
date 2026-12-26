@@ -54,6 +54,11 @@ const FEATURES: readonly { key: keyof PaymentFeatures; label: string; hint: stri
     label: "Quẹt thẻ",
     hint: "Chỉ bật ở quán có máy quẹt thẻ. Thu ngân ghi mã giao dịch trên phiếu, không nhập số thẻ.",
   },
+  {
+    key: "quickCollect",
+    label: "Thu nhanh một màn",
+    hint: "Chạm bàn là mở màn thu, giữ nút 0,8 giây để ghi nhận tiền. Tiền ghi rồi không hoàn tác được, nên bật luôn Huỷ bill đã thu.",
+  },
 ]
 
 export function PaymentFeaturesSection({ allowed, canEdit }: { allowed: boolean; canEdit: boolean }) {

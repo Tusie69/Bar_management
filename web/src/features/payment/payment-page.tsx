@@ -51,10 +51,14 @@ import {
   type ExtraMethod,
   type PaymentErrorState,
 } from "./pay-actions"
+import { QuickCollectScreen } from "@/features/quick-collect/quick-collect-screen"
+import { RecalculateBanner } from "./recalculate-banner"
 import { usePaymentFeatures } from "./use-payment-features"
 import { SettledPaymentNote } from "./transfer-proofs"
 import { PaymentFloorMap } from "./payment-floor-map"
 import { isOutcomeUnknown, submitPaymentConfirm, type IdempotencySlot } from "./payment-submit"
+
+export { RecalculateBanner }
 
 export type PaymentStep = "list" | "detail" | "preview" | "method" | "cash" | "qr" | "success"
 
@@ -166,32 +170,6 @@ export function previewToPayBill(
     ...(meta?.requestedAt ? { requestedAt: meta.requestedAt } : {}),
     roundCount,
   }
-}
-
-/** Món trên bill vừa bị huỷ: số tiền cũ sai, phải xuất lại bill rồi mới thu. */
-export function RecalculateBanner({
-  billCode,
-  busy,
-  onRecalculate,
-}: {
-  billCode: string
-  busy: boolean
-  onRecalculate: () => void
-}) {
-  return (
-    <div role="alert" className="pay-bn pay-bn-warn mb-4">
-      <AlertTriangle className="pay-i" aria-hidden />
-      <span>
-        <b>{`Món trên bill ${billCode} vừa thay đổi`}</b>
-        Có món đã huỷ sau khi xuất hóa đơn nên số tiền này không còn đúng. Tính lại rồi hãy thu.
-        <span className="pay-bn-act">
-          <button type="button" disabled={busy} onClick={onRecalculate} className="pay-btn pay-btn-p">
-            {busy ? "Đang tính lại…" : "Tính lại bill"}
-          </button>
-        </span>
-      </span>
-    </div>
-  )
 }
 
 /** Khoản chưa thu của ca trước hoặc của lượt đã đóng. Danh sách của ca đang chạy không có những lượt này. */
@@ -307,7 +285,9 @@ export function PaymentFlowWorkspace({
   const [busy, setBusy] = useState(false)
   const [payError, setPayError] = useState<PaymentErrorState | null>(null)
   const [extraOpen, setExtraOpen] = useState<"credit" | "card" | null>(null)
-  const [receipt, setReceipt] = useState<Receipt | null>(null)
+  const [ownReceipt, setReceipt] = useState<Receipt | null>(null)
+  // Biên nhận mở từ dòng báo của màn thu nhanh đi theo địa chỉ, vì màn thu lúc đó đã đóng.
+  const receipt = (location.state as { receipt?: Receipt } | null)?.receipt ?? ownReceipt
   const [feedback, setFeedback] = useState<{
     navKey: string
     kind: "success" | "info" | "error"
@@ -587,7 +567,7 @@ export function PaymentFlowWorkspace({
 
   const handleSessionPick = (session: PayBillSummary | string) => {
     const id = typeof session === "string" ? session : session.visitId
-    if (selectedId === id) {
+    if (features.quickCollect || selectedId === id) {
       pendingMapScrollRef.current = null
       goToStep(id, "detail")
       return
@@ -798,7 +778,19 @@ export function PaymentFlowWorkspace({
     }
   }
 
-  const requiresIssuedBillStep = step === "method" || step === "cash" || step === "qr"
+  /*
+   * Thu nhanh một màn thay bốn bước Chi tiết, Phương thức, Tiền mặt, Chuyển khoản. Phiên đã thu xong, hay một tờ đã thu
+   * được mở lại, vẫn dùng màn cũ. Đang ghi nhận dở thì không đổi màn dù máy chủ vừa báo đã thu.
+   */
+  const askedBill = sessionBills?.bills.find((bill) => bill.billCode === requestedBillCode)
+  const quickCollect =
+    features.quickCollect &&
+    canCollect &&
+    homePath !== "/phucvu" &&
+    (step === "detail" || step === "method" || step === "cash" || step === "qr") &&
+    (busy || !(isSessionConfirmedClosed(sessionBills) || (askedBill && isBillPaid(askedBill))))
+
+  const requiresIssuedBillStep = !quickCollect && (step === "method" || step === "cash" || step === "qr")
   const needsPrebillRedirect = Boolean(
     sessionBills &&
     requiresIssuedBillStep &&
@@ -919,7 +911,20 @@ export function PaymentFlowWorkspace({
     ? previewQuery.isError
     : Boolean(sessionBills && sessionBills.bills.length === 0 && previewQuery.isError)
 
-  const workspaceBody = (
+  const workspaceBody = quickCollect ? (
+    <QuickCollectScreen
+      key={visitIdParam}
+      visitId={visitIdParam!}
+      api={activeApi}
+      features={features}
+      offline={isOffline}
+      onRefresh={invalidatePaymentQueries}
+      onBusy={setBusy}
+      onExit={() => navigate(homePath)}
+      onPreview={(billCode) => goToStep(visitIdParam!, "preview", billCode ? { billCode, kind: "invoice" } : undefined)}
+      onReceipt={(rc) => navigate(`${homePath}/${rc.visitId}/success`, { state: { receipt: rc } })}
+    />
+  ) : (
     <>
       {/* S1: Home (Cần thu + Đang phục vụ + floor map) */}
       {step === "list" ? (

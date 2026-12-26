@@ -81,7 +81,7 @@ function ClosedBillBanner({ status, onToList }: { status: PayBill["status"]; onT
   )
 }
 
-function PaymentErrorBanner({
+export function PaymentErrorBanner({
   error,
   context,
   onToList,
@@ -904,8 +904,8 @@ export function SuccessView({
           <p className="pay-hint">
             <Info className="pay-i sm" aria-hidden />
             <span>
-              Bấm nhầm? Thu ngân chỉ gửi yêu cầu huỷ từ chi tiết bill đã thu; Lễ tân, Admin Edit, SuperAdmin mới huỷ trực
-              tiếp (TN-14).
+              Bấm nhầm? Thu ngân chỉ gửi yêu cầu huỷ từ chi tiết bill đã thu; Lễ tân, Admin Edit, SuperAdmin mới huỷ
+              trực tiếp (TN-14).
             </span>
           </p>
         ) : null}

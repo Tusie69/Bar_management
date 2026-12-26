@@ -37,7 +37,8 @@ mysqlDescribe('Đợt 3 — Việc 1: ảnh chuyển khoản và tài khoản d�
     post(cashier, `/bills/${bill.id}/payments/${payment.id}/confirm`, { observedTransfer: true, idempotencyKey: key(), ...body })
 
   it('mặc định tắt: xác nhận chuyển khoản không cần ảnh, như trước', async () => {
-    expect((await get(cashier, '/settings/payment-features')).body).toMatchObject({ transferProof: false })
+    expect((await get(cashier, '/settings/payment-features')).body)
+      .toMatchObject({ transferProof: false, quickCollect: false })
     const bill = await issuedBill()
     expect((await confirm(bill, await start(bill))).status).toBe(200)
     expect((await readBillView(databasePool, actor, bill.id)).settledPayment)
@@ -48,11 +49,15 @@ mysqlDescribe('Đợt 3 — Việc 1: ảnh chuyển khoản và tài khoản d�
     expect((await put(cashier, '/settings/payment-features', { transferProof: true })).status).toBe(403)
     expect((await put(owner, '/settings/payment-features', { transferProof: 1 })).status).toBe(400)
     expect((await put(owner, '/settings/payment-features', { khac: true })).status).toBe(400)
+    await ok(put(owner, '/settings/payment-features', { quickCollect: true }))
     await ok(put(owner, '/settings/payment-features', { transferProof: true }))
-    expect((await get(cashier, '/settings/payment-features')).body).toMatchObject({ transferProof: true })
+    expect((await get(cashier, '/settings/payment-features')).body)
+      .toMatchObject({ transferProof: true, quickCollect: true })
     expect(await rows("SELECT 1 FROM venue_settings WHERE `key` = 'payment_features' AND venue_id <> ?", [actor.venueId])).toEqual([])
-    const [log] = await rows<{ changes: unknown }>("SELECT changes FROM operation_log WHERE action = 'VENUE_SETTINGS_UPDATED'")
-    expect(JSON.stringify(log!.changes)).toContain('Bắt buộc ảnh chuyển khoản: Tắt → Bật')
+    const logs = await rows<{ changes: unknown }>("SELECT changes FROM operation_log WHERE action = 'VENUE_SETTINGS_UPDATED'")
+    expect(logs).toHaveLength(2)
+    expect(JSON.stringify(logs)).toContain('Thu nhanh một màn: Tắt → Bật')
+    expect(JSON.stringify(logs)).toContain('Bắt buộc ảnh chuyển khoản: Tắt → Bật')
   })
 
   it('đã bật: thiếu ảnh thì chưa xác nhận được; có ảnh hoặc có lý do thì được', async () => {

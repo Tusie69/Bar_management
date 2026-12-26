@@ -12,6 +12,8 @@ export interface PaymentFeatures {
   credit: boolean
   groupCollect: boolean
   card: boolean
+  /** Thu nhanh một màn. */
+  quickCollect: boolean
 }
 
 export const PAYMENT_FEATURES_OFF: PaymentFeatures = {
@@ -21,6 +23,7 @@ export const PAYMENT_FEATURES_OFF: PaymentFeatures = {
   credit: false,
   groupCollect: false,
   card: false,
+  quickCollect: false,
 }
 
 export async function fetchPaymentFeatures(): Promise<PaymentFeatures> {

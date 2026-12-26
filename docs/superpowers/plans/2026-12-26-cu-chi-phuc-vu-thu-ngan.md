@@ -230,9 +230,9 @@ export const COLLECT_HOLD_MS = 800
 export function HoldButton(props: { label: string; lock: string | null; busy: boolean; onHold(): void }): ReactNode
 ```
 
-- [ ] Test nút giữ: 799 ms nhả → không gọi; 800 ms → gọi đúng một lần, giữ tiếp không gọi thêm; trượt ra ngoài, `pointercancel`, ngón thứ hai, mất focus, trang bị ẩn → không gọi; giữ Enter hoặc Space 800 ms → gọi; bấm một lần bằng trình đọc màn hình → hiện Thu / Thôi; đổi nhãn (đổi số tiền) khi đang giữ → hủy.
-- [ ] Test luật: chưa tải xong → `null`; tổng đổi → bỏ số tiền đã chọn; thiếu ảnh chuyển khoản khi quán bắt → khóa; không có món → "Chưa có món"; "Khác" ẩn khi quán không bật thẻ và ghi nợ.
-- [ ] Đỏ, cài, xanh, commit.
+- [x] Test nút giữ: 799 ms nhả → không gọi; 800 ms → gọi đúng một lần, giữ tiếp không gọi thêm; trượt ra ngoài, `pointercancel`, ngón thứ hai, mất focus, trang bị ẩn → không gọi; giữ Enter hoặc Space 800 ms → gọi; bấm một lần bằng trình đọc màn hình → hiện Thu / Thôi; đổi nhãn (đổi số tiền) khi đang giữ → hủy.
+- [x] Test luật: chưa tải xong → `null`; tổng đổi → bỏ số tiền đã chọn; thiếu ảnh chuyển khoản khi quán bắt → khóa; không có món → "Chưa có món"; "Khác" ẩn khi quán không bật thẻ và ghi nợ.
+- [x] Đỏ, cài, xanh, commit.
 
 ### Task 9: Màn thu một màn
 
@@ -240,8 +240,8 @@ export function HoldButton(props: { label: string; lock: string | null; busy: bo
 
 **Interfaces — Consumes:** Task 8, `submitPaymentConfirm`, `transferProofIssue`, `transferProofOptions`, `quickCashAmounts`, `CardDialog`, `CreditDialog`. **Produces:** `MoneyPanel` (chọn cách trả, số khách đưa, nút giữ) cho Task 11; `useCollect(visitId)` trả `{ issue, collect, busy, problem }`.
 
-- [ ] Test: công tắc tắt → cây giao diện như cũ; bật → `/payment/:visitId`, `/payment/:visitId/cash`, `/payment/:visitId/qr` mở màn mới đúng bàn, `preview` và `success` giữ màn cũ; bàn chưa có hóa đơn: giữ → xuất rồi thu, đúng thứ tự, đúng tổng; xuất trả `BILL_TOTAL_CHANGED` → không thu, hiện số mới; mất mạng sau khi xuất → giữ lại dùng cùng mã; chạm Chuyển khoản → xuất ngay; còn tờ khác → tự sang tờ kế; bill cần tính lại → chỉ có nút Tính lại bill, nút giữ khóa; bill ca trước chưa thu mở cùng màn này; có `orderingBy` hoặc còn đơn chờ → nhắc "Đang có người gọi thêm món cho bàn này", không khóa; "6 món ▾" mở danh sách món, Xem tạm tính, Xuất hóa đơn trước; hết → về chỗ vừa mở và "Đã thu 620.000đ · A1 + A2 · thối 380.000đ" kèm Xem biên nhận.
-- [ ] Đỏ, cài, xanh, commit.
+- [x] Test: công tắc tắt → cây giao diện như cũ; bật → `/payment/:visitId`, `/payment/:visitId/cash`, `/payment/:visitId/qr` mở màn mới đúng bàn, `preview` và `success` giữ màn cũ; bàn chưa có hóa đơn: giữ → xuất rồi thu, đúng thứ tự, đúng tổng; xuất trả `BILL_TOTAL_CHANGED` → không thu, hiện số mới; mất mạng sau khi xuất → giữ lại dùng cùng mã; chạm Chuyển khoản → xuất ngay; còn tờ khác → tự sang tờ kế; bill cần tính lại → chỉ có nút Tính lại bill, nút giữ khóa; bill ca trước chưa thu mở cùng màn này; có `orderingBy` hoặc còn đơn chờ → nhắc "Đang có người gọi thêm món cho bàn này", không khóa; "6 món ▾" mở danh sách món, Xem tạm tính, Xuất hóa đơn trước; hết → về chỗ vừa mở và "Đã thu 620.000đ · A1 + A2 · thối 380.000đ" kèm Xem biên nhận.
+- [x] Đỏ, cài, xanh, commit.
 
 ### Task 10: Sơ đồ Thu ngân dùng chung
 
