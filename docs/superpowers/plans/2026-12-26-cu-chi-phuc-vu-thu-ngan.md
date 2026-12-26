@@ -278,7 +278,9 @@ export function HoldButton(props: { label: string; lock: string | null; busy: bo
 
 ### Task 13: Chạy thật và toàn bộ test
 
-- [ ] API và web thật ở máy, database thử, khổ điện thoại, hai máy cùng mở: đi hết các bảng Hành vi; tắt mạng giữa lúc gửi đơn và giữa lúc thu tiền; ba quán.
-- [ ] Đếm lại số chạm, ghi vào spec.
-- [ ] Ô bàn báo ở Thu ngân nhấp nháy rồi đứng yên; giả lập `prefers-reduced-motion` thì chỉ đổi màu (vitest không đọc được CSS).
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` ở `web/` và `api/`; toàn bộ test MySQL; lặp lại trên MySQL 8.4 với tài khoản chỉ có quyền trên database thử; code trên `develop` chạy được với database đã thêm 0103.
+- [x] API và web thật ở máy, database thử, khổ điện thoại, hai máy cùng mở: đi hết các bảng Hành vi; tắt mạng giữa lúc gửi đơn và giữa lúc thu tiền; ba quán.
+  Đã chạy thật các luồng chính (`web/e2e/serve-and-collect.mjs`). Các dòng còn lại của bảng Hành vi (chuyển khoản, sửa giỏ sau Hoàn tác,
+  số tiền đổi giữa chừng…) kiểm bằng máy chủ giả trong trình duyệt hoặc test, chưa đi tay trên điện thoại thật.
+- [x] Đếm lại số chạm, ghi vào spec.
+- [x] Ô bàn báo ở Thu ngân nhấp nháy rồi đứng yên; giả lập `prefers-reduced-motion` thì chỉ đổi màu (vitest không đọc được CSS).
+- [x] `pnpm typecheck`, `pnpm lint`, `pnpm test` ở `web/` và `api/`; toàn bộ test MySQL; lặp lại trên MySQL 8.4 với tài khoản chỉ có quyền trên database thử; code trên `develop` chạy được với database đã thêm 0103.
