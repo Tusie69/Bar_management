@@ -1179,3 +1179,53 @@ Migration `0102_stock_recipes.sql` thêm bảng công thức, mốc bắt đầu
 Món lên thực đơn sau này phải được khai công thức. Chưa khai mà đã bán thì app báo “Chưa kết luận được” cho tới khi khai.
 
 Nếu phải tắt: bấm **Ngừng trừ**. Công thức vẫn còn; bật lại thì tính từ lúc bật lại.
+
+## 20. Báo cáo cuối ca tự gửi vào nhóm Zalo
+
+Một tác vụ riêng gửi mỗi quán một tin mỗi ngày qua Zalo Bot. Mặc định tắt. Quy tắc:
+[thiết kế](superpowers/specs/2026-12-26-bao-cao-zalo-design.md).
+
+Migration `0104_zalo_report_deliveries.sql` chỉ thêm một bảng mới. Chạy migration trước, rồi làm các bước dưới.
+
+1. **Đặt Bot Token lên VPS.** Mã này là mật khẩu: không gửi qua chat, không commit. Lệnh dưới không hiện mã khi dán và
+   không để lại mã trong lịch sử lệnh:
+
+   ```bash
+   read -rsp 'Bot Token: ' T; echo; printf '%s' "$T" | sudo tee /etc/21gam/zalo-bot-token >/dev/null; unset T
+   sudo chown root:gam21 /etc/21gam/zalo-bot-token && sudo chmod 640 /etc/21gam/zalo-bot-token
+   sudo install -o root -g gam21 -m 640 /srv/21gam/deploy/env/zalo-report.env.example /etc/21gam/zalo-report.env
+   sudo nano /etc/21gam/zalo-report.env   # điền ZALO_REPORT_TOKEN_FILE=/etc/21gam/zalo-bot-token
+   ```
+
+2. **Mời bot vào nhóm của từng quán**: Zalo Bot Creator → chọn bot → “Mời Bot vào nhóm” → gửi link vào nhóm; trưởng nhóm
+   bấm link rồi **Xác nhận**. Gỡ bot khỏi nhóm thử trước, gói miễn phí có giới hạn số nhóm.
+
+3. **Lấy mã nhóm.** Chạy lệnh dưới, rồi trong từng nhóm tag bot (hoặc trả lời một tin của bot) và nhắn tên quán:
+
+   ```bash
+   zalo() { sudo -u gam21 bash -c 'set -a; . /etc/21gam/zalo-report.env; cd /srv/21gam/api && node dist/modules/zalo-report/zalo-report.cli.js "$@"' _ "$@"; }
+   zalo --find-chat
+   ```
+
+   Điền các mã vào `ZALO_REPORT_CHATS`. Kiểm lại từng mã đúng quán: khai nhầm là gửi doanh thu sang nhóm quán khác.
+
+4. **Xem trước rồi gửi thử một quán:**
+
+   ```bash
+   zalo --preview                            # in tin của ca vừa chốt cho ba quán, không gửi
+   zalo --resend YYYY-MM-DD --venue 11       # gửi thật một ngày của một quán
+   ```
+
+   So từng số với trang Báo cáo và Đối soát của Admin. Khớp rồi mới bật lịch:
+
+   ```bash
+   sudo cp /srv/21gam/deploy/systemd/21gam-zalo-report.* /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now 21gam-zalo-report.timer
+   ```
+
+Không thấy tin: `journalctl -u 21gam-zalo-report -n 30`. Trong ngày, lỗi tạm thời tự thử lại 10 phút một lần, tới 3 giờ 50
+phút sau giờ gửi. `ZALO_401`: sai Bot Token. `ZALO_410`, `ZALO_422`: sai mã nhóm hoặc bot đã bị gỡ khỏi nhóm. `ZALO_429`: hết
+hạn mức tin của tháng. Sửa xong thì gửi lại bằng `--resend`. `NO_REPLY`: không rõ Zalo đã nhận chưa, lần sau tự gửi thêm một
+tin ghi “(Gửi lại)”.
+Tắt hẳn: `sudo systemctl disable --now 21gam-zalo-report.timer`.

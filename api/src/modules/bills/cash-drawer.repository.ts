@@ -13,6 +13,7 @@
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
+import type { VenueScope } from '../venues/venue-config.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { readPaymentFeatures, requirePaymentFeature } from './payment-features.js'
@@ -134,7 +135,7 @@ interface ShiftRow extends RowDataPacket {
 
 /** Các két khớp điều kiện, kèm từng khoản cộng trừ. `condition` do chính module này viết, không nhận từ ngoài. */
 async function readShifts(
-  connection: Queryable, actor: AuthenticatedActor, condition: string, values: (string | number)[] = [],
+  connection: Queryable, actor: VenueScope, condition: string, values: (string | number)[] = [],
 ): Promise<CashShiftView[]> {
   const cash = (expression: string) => `(SELECT IFNULL(SUM(${expression}), 0) FROM bill_payments AS p
       WHERE p.venue_id = s.venue_id AND p.cash_shift_id = s.id AND p.status IN ('CAPTURED', 'REFUNDED'))`
@@ -199,7 +200,7 @@ async function readShifts(
 }
 
 async function readExpenses(
-  connection: Queryable, actor: AuthenticatedActor, cashShiftId: number,
+  connection: Queryable, actor: VenueScope, cashShiftId: number,
 ): Promise<CashExpenseView[]> {
   const [rows] = await connection.execute<(RowDataPacket & {
     id: number | string
@@ -268,7 +269,7 @@ export async function getCashDrawer(actor: AuthenticatedActor): Promise<CashDraw
 
 /** Mọi lần mở két của một ngày kinh doanh; trang Đối soát đọc cùng ảnh chụp dữ liệu của nó. */
 export const listCashShifts = (
-  actor: AuthenticatedActor, businessDate: string, connection: Queryable = databasePool,
+  actor: VenueScope, businessDate: string, connection: Queryable = databasePool,
 ): Promise<CashShiftView[]> => readShifts(connection, actor, 's.business_date = ?', [businessDate])
 
 const readShift = async (connection: Queryable, actor: AuthenticatedActor, id: number) =>

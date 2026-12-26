@@ -57,6 +57,8 @@ async function truncateFixtureTables(): Promise<void> {
   await databasePool.execute('DELETE FROM staff_notifications')
   // Migration 0091: ngày sự kiện và lý do trỏ về venues, visits và users.
   await databasePool.execute('DELETE FROM bottle_waivers')
+  // 0104: sổ gửi báo cáo Zalo trỏ về venues.
+  await databasePool.execute('DELETE FROM zalo_report_deliveries')
   await databasePool.execute('DELETE FROM bottle_events')
   // Migration 0084: bảng lưu trữ của "Xóa hẳn" trỏ về venues và users.
   // Migration 0088: sổ kho trỏ về venues, memberships và users. 0100: mức VAT của món trỏ về cả món lẫn mặt hàng.

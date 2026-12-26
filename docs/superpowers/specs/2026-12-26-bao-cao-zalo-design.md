@@ -1,7 +1,7 @@
 # Tự gửi báo cáo cuối ca vào nhóm Zalo: thiết kế
 
-> 26/12/2026. **Chờ duyệt.** Người dùng đã chọn Zalo Bot; đã gửi thử thành công một tin vào nhóm thử ngày 26/12/2026.
-> Điểm ghi *(đề xuất)* là lựa chọn của Claude, chưa được xác nhận riêng.
+> 26/12/2026. Người dùng đã duyệt ngày 26/12/2026. Người dùng đã chọn Zalo Bot; đã gửi thử thành công một tin vào nhóm thử ngày 26/12/2026.
+> Điểm ghi *(đề xuất)* là lựa chọn của Claude, được duyệt cùng cả bản; riêng nhóm nhận và giờ gửi còn chờ quản lý.
 
 ## Vì sao
 Yêu cầu gốc: sau mỗi ca, hệ thống tự tổng hợp chi tiêu/doanh thu và gửi vào nhóm Zalo theo mẫu chuẩn, không ai phải gõ

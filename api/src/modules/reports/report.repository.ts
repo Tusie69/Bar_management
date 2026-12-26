@@ -18,6 +18,7 @@
  */
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
+import type { VenueScope } from '../venues/venue-config.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { listCashShifts, type CashShiftView } from '../bills/cash-drawer.repository.js'
@@ -549,7 +550,7 @@ const unbilledQuantity = `(CAST(l.net_quantity AS SIGNED) - (SELECT IFNULL(SUM(s
  * hoặc biến mất khỏi cả hai phía, và người đối soát đi tìm một lỗi không có thật.
  */
 export async function dailyReconciliation(
-  actor: AuthenticatedActor,
+  actor: VenueScope,
   businessDate: BusinessDate,
 ): Promise<DailyReconciliation> {
   const connection = await databasePool.getConnection()
@@ -587,7 +588,7 @@ function splitCodes(value: string | null): string[] {
 
 async function readReconciliation(
   connection: PoolConnection,
-  actor: AuthenticatedActor,
+  actor: VenueScope,
   businessDate: BusinessDate,
 ): Promise<DailyReconciliation> {
   const scope = [actor.organizationId, actor.venueId, businessDate]

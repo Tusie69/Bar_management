@@ -1,0 +1,29 @@
+# Một lần xét gửi báo cáo cuối ca vào nhóm Zalo. Chạy theo 21gam-zalo-report.timer, không enable trực tiếp.
+# Hỏng ở đây không ảnh hưởng API bán hàng. Cài đặt: docs/deploy.md mục 20.
+
+[Unit]
+Description=21GAM gửi báo cáo cuối ca vào Zalo
+After=mysql.service network-online.target
+Requires=mysql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=gam21
+Group=gam21
+# dotenv đọc /srv/21gam/api/.env (database) từ thư mục này.
+WorkingDirectory=/srv/21gam/api
+EnvironmentFile=/etc/21gam/zalo-report.env
+ExecStart=/usr/bin/node dist/modules/zalo-report/zalo-report.cli.js
+TimeoutStartSec=180
+Nice=10
+SyslogIdentifier=21gam-zalo-report
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=true
+LockPersonality=true

@@ -68,7 +68,7 @@ export const DEV_WIPE_TABLES = [
   'sales_order_lines', 'sales_orders', 'staff_notifications',
   'stock_count_lines', 'stock_counts', 'stock_document_lines', 'stock_documents', 'table_allocations', 'table_group_members', 'table_group_day_plans',
   'table_groups', 'table_holds', 'table_turns', 'visit_unpaid_notes', 'visits', 'waitlist_contact_attempts', 'waitlist_entries',
-  'waitlist_table_preferences',
+  'waitlist_table_preferences', 'zalo_report_deliveries',
 ] as const
 
 export const DEV_KEEP_TABLES = [

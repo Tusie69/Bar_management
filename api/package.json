@@ -18,6 +18,7 @@
     "menu:import": "tsx scripts/import-menu-catalog.ts",
     "stock:import": "tsx scripts/import-stock-items.ts",
     "report:sheet": "tsx src/modules/sheet-report/sheet-report.cli.ts",
+    "report:zalo": "tsx src/modules/zalo-report/zalo-report.cli.ts",
     "venue:provision": "tsx scripts/provision-venue.ts",
     "menu:verify": "tsx scripts/verify-menu-catalog.ts",
     "dev:accounts": "tsx src/modules/dev/dev-accounts.cli.ts",
