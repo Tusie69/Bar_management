@@ -7,11 +7,12 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
+import type { BillListItem, BillView, SessionBillsView } from '../src/modules/bills/bill.model.js'
 import { requestBill, withdrawBillRequest } from '../src/modules/tables/visit-bill-request.repository.js'
 import { requestOrderCancellation } from '../src/modules/orders/order-adjustment.repository.js'
 import { mergeVisitTables, moveVisit } from '../src/modules/visits/visit.repository.js'
 import {
-  addTable, errorCode, get, issuedBill, key, mysqlDescribe, ok, openVisit, order, post, put, resetCashierFixture, rows,
+  addTable, enable, errorCode, get, issuedBill, key, mysqlDescribe, ok, openVisit, order, post, put, resetCashierFixture, rows,
   today, type Session,
 } from './support/cashier-fixture.js'
 import {
@@ -25,10 +26,11 @@ interface FloorView {
 mysqlDescribe('Báo tính tiền (MySQL)', () => {
   let lan: Session
   let nam: Session
+  let cashier: Session
 
   beforeAll(initializeFixture)
   beforeEach(async () => {
-    await resetCashierFixture()
+    cashier = (await resetCashierFixture()).cashier
     await seedFixtureAccount(9871, 'bao_lan', 'WAITER')
     await seedFixtureAccount(9872, 'bao_nam', 'BAR')
     lan = await signInAtPortal('bao_lan', 'waiter')
@@ -195,6 +197,61 @@ mysqlDescribe('Báo tính tiền (MySQL)', () => {
     await ok(post(lan, `/bottle-events/visits/${visitId}/waivers`, { reason: 'Khách quen, quản lý đồng ý', idempotencyKey: key() }))
     await ok(ask(visitId))
     expect((await shown()).billRequest?.byName).toBe('bao_lan')
+  })
+
+  const listed = async (visitId: number) =>
+    (await ok<{ items: BillListItem[] }>(get(cashier, `/bills?businessDate=${today()}`))).items
+      .find((item) => item.visitId === visitId)!
+  const session = async (visitId: number) =>
+    (await ok<{ session: SessionBillsView }>(get(cashier, `/bills/session/${visitId}`))).session
+
+  it('Thu ngân thấy ai báo và ai đang gọi món, ở cả danh sách và màn của bàn', async () => {
+    const visitId = await openVisit()
+    await order(visitId)
+    expect(await listed(visitId)).toMatchObject({ billRequest: null, orderingBy: null })
+
+    await ok(ask(visitId))
+    await ok(put(nam, `/waiter/visits/${visitId}/ordering`, {}))
+    const { billRequest } = await shown()
+    for (const view of [await listed(visitId), await session(visitId)]) {
+      expect(view).toMatchObject({ billRequest, orderingBy: 'bao_nam' })
+    }
+
+    // Máy của Nam tắt ngang: dấu gọi món hết hạn sau 3 phút, báo tính tiền thì không.
+    await databasePool.execute(
+      'UPDATE visits SET ordering_since = UTC_TIMESTAMP(3) - INTERVAL 181 SECOND WHERE id = ?', [visitId])
+    for (const view of [await listed(visitId), await session(visitId)]) {
+      expect(view).toMatchObject({ billRequest, orderingBy: null })
+    }
+  })
+
+  it('trả đủ tiền thì báo mất; hủy bill đã thu xong không thấy báo cũ', async () => {
+    await enable('voidPaid')
+    const visitId = await openVisit()
+    await order(visitId)
+    await ok(ask(visitId))
+    const bill = (await ok<{ bill: BillView }>(post(cashier, '/bills', { visitId, idempotencyKey: key() }))).bill
+    // Xuất hóa đơn chưa phải là thu tiền: bàn vẫn đang chờ Thu ngân ra.
+    expect((await listed(visitId)).billRequest?.byName).toBe('bao_lan')
+    await ok(post(cashier, `/bills/${bill.id}/payments`, {
+      method: 'CASH', tenderedAmountVnd: bill.totalVnd, idempotencyKey: key(),
+    }))
+    const [paid] = await rows<{ bill_requested_at: Date | null; bill_requested_by_user_id: number | null }>(
+      'SELECT bill_requested_at, bill_requested_by_user_id FROM visits WHERE id = ?', [visitId])
+    expect(paid).toMatchObject({ bill_requested_at: null, bill_requested_by_user_id: null })
+    expect((await session(visitId)).billRequest).toBeNull()
+  })
+
+  it('lượt đã đóng khi còn nợ không còn mang báo', async () => {
+    const visitId = await openVisit()
+    await order(visitId)
+    await ok(ask(visitId))
+    await databasePool.execute(
+      "UPDATE visits SET ended_at = UTC_TIMESTAMP(3), ended_by_user_id = ?, end_reason = 'GUEST_LEFT' WHERE id = ?",
+      [actor.userId, visitId])
+    expect(await session(visitId)).toMatchObject({ status: 'CLOSED_UNPAID', billRequest: null, orderingBy: null })
+    const { items } = await ok<{ items: BillListItem[] }>(get(cashier, '/bills/outstanding'))
+    expect(items.find((item) => item.visitId === visitId)?.billRequest).toBeNull()
   })
 
   it('nhóm khách đứng ở MID9 cũng báo được và hiện trong danh sách nhóm', async () => {

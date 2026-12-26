@@ -270,7 +270,7 @@ async function settleVisit(
     // Tăng `version` để nút Hoàn tác trả bàn không mở lại một lượt đã thu.
     await connection.execute(
       `UPDATE visits SET paid_marked_at = UTC_TIMESTAMP(3), paid_marked_by_user_id = ?,
-              updated_at = UTC_TIMESTAMP(3), version = version + 1
+              bill_requested_at = NULL, bill_requested_by_user_id = NULL, updated_at = UTC_TIMESTAMP(3), version = version + 1
         WHERE organization_id = ? AND venue_id = ? AND id = ?`,
       [actor.userId, actor.organizationId, actor.venueId, visitId],
     )
@@ -279,7 +279,7 @@ async function settleVisit(
 
   await connection.execute(
     `UPDATE visits SET paid_marked_at = UTC_TIMESTAMP(3), paid_marked_by_user_id = ?,
-            updated_at = UTC_TIMESTAMP(3)
+            bill_requested_at = NULL, bill_requested_by_user_id = NULL, updated_at = UTC_TIMESTAMP(3)
       WHERE organization_id = ? AND venue_id = ? AND id = ?`,
     [actor.userId, actor.organizationId, actor.venueId, visitId],
   )
