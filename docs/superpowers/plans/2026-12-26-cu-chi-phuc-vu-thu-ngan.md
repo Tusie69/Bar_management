@@ -65,9 +65,9 @@ toWaiterFloorProjection(projection, phases?, billRequests?: ReadonlyMap<number, 
 ```
 `PUT`, `DELETE /api/v1/waiter/visits/:visitId/bill-request` → `{ billRequested: boolean }`, quyền `order.create`.
 
-- [ ] Test MySQL: báo xong đọc lại đúng người và giờ; báo lần hai (kể cả người khác) giữ người đầu, trả `false`; người khác bỏ báo được; quán khác → 404 `VISIT_NOT_FOUND`; chưa có món hoặc món đã hủy hết → 409 `VISIT_HAS_NO_ITEMS`; đã trả → 409 `VISIT_ALREADY_PAID`; đã đóng → 409 `VISIT_CLOSED`; ngày sự kiện thiếu chai → 409 `BOTTLE_MINIMUM_NOT_MET`, ghi lý do xong thì báo được; hai máy báo cùng lúc → đúng một `true`; đơn mới xóa báo và trả `billRequestCleared: true`, đơn bị từ chối thì báo còn nguyên; đổi bàn, ghép bàn thì báo còn nguyên.
-- [ ] Test thuần: bàn, nhóm khách đứng mang `billRequest`; quét `WAITER_FORBIDDEN_KEYS` vẫn sạch; bàn trống là `null`.
-- [ ] Chạy thấy đỏ, cài, chạy lại thấy xanh, commit.
+- [x] Test MySQL: báo xong đọc lại đúng người và giờ; báo lần hai (kể cả người khác) giữ người đầu, trả `false`; người khác bỏ báo được; quán khác → 404 `VISIT_NOT_FOUND`; chưa có món hoặc món đã hủy hết → 409 `VISIT_HAS_NO_ITEMS`; đã trả → 409 `VISIT_ALREADY_PAID`; đã đóng → 409 `VISIT_CLOSED`; ngày sự kiện thiếu chai → 409 `BOTTLE_MINIMUM_NOT_MET`, ghi lý do xong thì báo được; hai máy báo cùng lúc → đúng một `true`; đơn mới xóa báo và trả `billRequestCleared: true`, đơn bị từ chối thì báo còn nguyên; đổi bàn, ghép bàn thì báo còn nguyên.
+- [x] Test thuần: bàn, nhóm khách đứng mang `billRequest`; quét `WAITER_FORBIDDEN_KEYS` vẫn sạch; bàn trống là `null`.
+- [x] Chạy thấy đỏ, cài, chạy lại thấy xanh, commit.
 
 ### Task 2: Máy chủ cho Thu ngân thấy báo
 
@@ -75,8 +75,8 @@ toWaiterFloorProjection(projection, phases?, billRequests?: ReadonlyMap<number, 
 
 **Interfaces — Produces:** `BillListItem` và `SessionBillsView` thêm `billRequest: VisitBillRequest | null` và `orderingBy: string | null` (chỉ khi dấu gọi món còn hạn `ORDERING_PRESENCE_TTL_MS`, so bằng giờ database).
 
-- [ ] Test MySQL: hai endpoint trả đúng báo và người đang gọi món; dấu quá 3 phút → `null`; trả đủ tiền thì xóa báo, huỷ bill đã thu xong không thấy báo cũ; lượt đã đóng không mang báo.
-- [ ] Đỏ, cài, xanh, commit.
+- [x] Test MySQL: hai endpoint trả đúng báo và người đang gọi món; dấu quá 3 phút → `null`; trả đủ tiền thì xóa báo, huỷ bill đã thu xong không thấy báo cũ; lượt đã đóng không mang báo.
+- [x] Đỏ, cài, xanh, commit.
 
 ### Task 3: Nút Báo tính tiền trên máy Phục vụ
 
@@ -91,9 +91,9 @@ export function BillRequestControl(props: { visitId: number; place: string; requ
 export const BILL_REQUEST_TONE: FloorCellTone                                           // short: "đã báo"
 ```
 
-- [ ] Test: chưa có món hoặc đã trả → không có nút; đã báo → chữ "Đã báo lúc 21:40 · Lan" và nút "Bỏ báo"; thiếu chai chưa có lý do → hiện ô lý do thay vì báo; ô bàn đã báo dùng tông "đã báo", bàn khác giữ tông cũ; màn tạm tính không còn câu "Báo Thu ngân xuất hóa đơn khi khách muốn trả."; adapter đọc `billRequest` của bàn và nhóm khách đứng, máy chủ cũ không gửi thì không lỗi.
-- [ ] Bấm báo: gọi ngay, `showFloorUndo("Đã báo Thu ngân: <bàn>", { onUndo })` 6 giây. Lỗi: "Chưa báo được Thu ngân. Thử lại", ô bàn không đổi.
-- [ ] Đỏ, cài, xanh, commit.
+- [x] Test: chưa có món hoặc đã trả → không có nút; đã báo → chữ "Đã báo lúc 21:40 · Lan" và nút "Bỏ báo"; thiếu chai chưa có lý do → hiện ô lý do thay vì báo; ô bàn đã báo dùng tông "đã báo", bàn khác giữ tông cũ; màn tạm tính không còn câu "Báo Thu ngân xuất hóa đơn khi khách muốn trả."; adapter đọc `billRequest` của bàn và nhóm khách đứng, máy chủ cũ không gửi thì không lỗi.
+- [x] Bấm báo: gọi ngay, `showFloorUndo("Đã báo Thu ngân: <bàn>", { onUndo })` 6 giây. Lỗi: "Chưa báo được Thu ngân. Thử lại", ô bàn không đổi.
+- [x] Đỏ, cài, xanh, commit.
 
 ### Task 4: Thu ngân thấy bàn báo
 
@@ -109,8 +109,8 @@ export function useBillRequestSound(): { enabled: boolean; setEnabled(next: bool
 export function billRequestNotifications(sessions): PaymentNotification[]
 ```
 
-- [ ] Test: thứ tự danh sách; dòng chữ; `requestedAt` cũ vẫn ra "Đã đưa hóa đơn", bàn chỉ báo thì **không**; lần tải đầu có ba báo → không kêu, có chấm đỏ; báo thứ tư → kêu một tiếng; bỏ báo rồi báo lại → kêu lại; tắt tiếng thì chỉ còn chấm đỏ; ô bàn có lớp nhấp nháy, `prefers-reduced-motion` thì chỉ đổi màu.
-- [ ] Đỏ, cài, xanh, commit.
+- [x] Test: thứ tự danh sách; dòng chữ; `requestedAt` cũ vẫn ra "Đã đưa hóa đơn", bàn chỉ báo thì **không**; lần tải đầu có ba báo → không kêu, có chấm đỏ; báo thứ tư → kêu một tiếng; bỏ báo rồi báo lại → kêu lại; tắt tiếng thì chỉ còn chấm đỏ; ô bàn có lớp nhấp nháy, `prefers-reduced-motion` thì chỉ đổi màu.
+- [x] Đỏ, cài, xanh, commit.
 
 ---
 
@@ -153,7 +153,7 @@ export function mergeLines(cart: Cart, lines: readonly CartLine[], submitKey: st
 
 `sendOutcome`: "unknown" khi status 0, 5xx, 401, 429, dưới 400, `IDEMPOTENCY_IN_PROGRESS`, `CSRF_TOKEN_INVALID`, hoặc không phải `ApiError`; còn lại "refused". `orderable: false` khi mã là `VISIT_NOT_FOUND`, `VISIT_CLOSED`, `VISIT_NOT_ORDERABLE`, `VISIT_NOT_SEATED`.
 
-- [ ] Test (đồng hồ giả, `send` giả):
+- [x] Test (đồng hồ giả, `send` giả):
   - 5 giây sau mới gọi `send`; Hoàn tác ở giây 4,9 trả đủ món và `send` không bao giờ được gọi; Hoàn tác sau khi đã gửi trả `null`.
   - Thêm đơn khác thì đơn trước gửi ngay. `flush({ visitId })` chỉ gửi bàn đó.
   - Mất mạng → `unknown`, giữ nguyên `key` và `payload`; gửi lại dùng đúng mã đó; máy chủ trả đơn cũ → một `onSent`.
@@ -164,7 +164,7 @@ export function mergeLines(cart: Cart, lines: readonly CartLine[], submitKey: st
   - Đồng hồ lùi (`now() < pressedAt`) → `stale`.
   - `settled`: chờ đơn đang gửi xong; còn `unknown`/`stale`/`refused` → `false`.
   - `mergeLines`: cùng món cùng ghi chú thì cộng; quá 99 phần hoặc 50 dòng thì phần dư nằm trong `overflow`, không mất im lặng.
-- [ ] Đỏ, cài, xanh, commit.
+- [x] Đỏ, cài, xanh, commit.
 
 ### Task 6: Gửi đơn qua đơn chờ gửi
 
