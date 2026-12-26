@@ -94,6 +94,18 @@ describe("nút giữ", () => {
     expect(states).toEqual([true, false])
   })
 
+  it("máy khựng rồi đồng hồ nổ dồn: chỉ tính một nhịp, kịp nhận cú nhả tay", () => {
+    const due: (() => void)[] = []
+    const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => due.push(run)) as never)
+    const { hold, onHold } = setup()
+    hold.press("pointer-1")
+    due.shift()!()
+    hold.cancel()
+    while (due.length) due.shift()!()
+    timer.mockRestore()
+    expect(onHold).not.toHaveBeenCalled()
+  })
+
   it("đủ 800 ms thì chạy đúng một lần, giữ tiếp không chạy thêm", () => {
     const { hold, onHold } = setup()
     hold.press("pointer-1")

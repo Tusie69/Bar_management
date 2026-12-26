@@ -290,6 +290,19 @@ const cases = {
     await t.press(500)
     await t.press(1_200, { slideOff: true })
     expect(t.state.requests).toEqual([])
+    // Máy khựng hơn 0,8 giây giữa lúc chạm, ngón tay đã nhả từ sớm: vẫn là một cú chạm ngắn.
+    const spot = await t.hold.boundingBox()
+    await t.page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2)
+    await t.page.mouse.down()
+    await t.page.waitForTimeout(150)
+    const stall = t.page.evaluate(() => {
+      const end = performance.now() + 1_000
+      while (performance.now() < end);
+    })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    await Promise.all([t.page.mouse.up(), stall])
+    await t.page.waitForTimeout(300)
+    expect(t.state.requests, "máy khựng không được biến cú chạm thành khoản thu").toEqual([])
     await t.press(1_100)
     await atHome(t.page)
     await expect(t.page.getByText("Đã thu 620.000đ · A1 + A2 · thối 380.000đ")).toBeVisible()

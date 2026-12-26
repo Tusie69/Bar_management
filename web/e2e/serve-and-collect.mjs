@@ -285,6 +285,22 @@ try {
     const askTaps = waiter.taps()
     await expect(cashier.page.locator(".pay-sess-ask")).toContainText("báo tính tiền")
     await cashier.page.screenshot({ path: `${output}/2-thu-ngan-thay-bao.png`, fullPage: true })
+    // Ô vừa báo nhấp nháy; máy bật "giảm chuyển động" thì đứng yên, chỉ còn màu.
+    const blink = cashier.page.locator('[data-testid="flash-highlight"] rect').first()
+    const motion = () =>
+      blink.evaluate((el) => {
+        const { animationName, animationDuration, animationIterationCount } = getComputedStyle(el)
+        return { animationName, seconds: parseFloat(animationDuration), times: animationIterationCount }
+      })
+    const moving = await motion()
+    assert(
+      moving.animationName !== "none" && moving.seconds > 0.1,
+      `ô vừa báo phải nhấp nháy: ${JSON.stringify(moving)}`,
+    )
+    await cashier.page.emulateMedia({ reducedMotion: "reduce" })
+    const reduced = await motion()
+    assert(reduced.seconds < 0.001 && reduced.times === "1", `giảm chuyển động: ${JSON.stringify(reduced)}`)
+    await cashier.page.emulateMedia({ reducedMotion: null })
     console.log(`PASS ${venueId}: báo tính tiền ${askTaps} chạm, Thu ngân thấy ngay`)
 
     // 4. Thu một bàn: chạm bàn, Vừa đủ, giữ nút.
