@@ -270,6 +270,22 @@
   font-weight: 700;
 }
 
+.pay-root .pay-ntf-sound {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pay-root .pay-ntf-sound input {
+  width: 18px;
+  height: 18px;
+}
+
 .pay-root .pay-ntf-pop ul {
   list-style: none;
   margin: 0;
@@ -881,6 +897,28 @@
   font-size: 13px;
 }
 
+.pay-root .pay-sess-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #5f4700;
+}
+
+.pay-root .pay-sess-ask::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 9999px;
+  background: var(--destructive);
+}
+
+.dark .pay-root .pay-sess-ask {
+  color: #ffe38a;
+}
+
 .pay-root .pay-sess-hint {
   font-size: 12px;
   font-weight: 600;
@@ -1130,6 +1168,31 @@
   background: var(--st-pending);
   border-color: var(--st-pending-ink);
   color: oklch(0.22 0.04 75);
+}
+
+/* Cùng màu với ô "đã báo" của Phục vụ (waiter-phase.ts). Nhấp nháy vài giây rồi đứng yên. */
+.pay-root .pay-ft-ask,
+.pay-root .pay-lg-ask {
+  background: #fff3bf;
+  border-color: #9a7200;
+  color: #5f4700;
+}
+
+.pay-root .pay-ft-ask {
+  animation: pay-ask 700ms ease-in-out 6;
+}
+
+@keyframes pay-ask {
+  50% {
+    background: #9a7200;
+    color: #fff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pay-root .pay-ft-ask {
+    animation: none;
+  }
 }
 
 .dark .pay-root .pay-ft-pend {

@@ -37,7 +37,9 @@ import {
 import { CardDialog } from "@/features/cashier-tools/card-dialog"
 import { CreditDialog } from "@/features/cashier-tools/credit-dialog"
 import { useCan, useSession } from "@/state/session"
+import { billRequestLine, requestedMs } from "@/features/cashier/bill-request-alert"
 import { usePaymentShell } from "@/features/cashier/payment-shell-context"
+import { useNow } from "@/hooks/use-data"
 import { paymentCancelFlowConnected } from "@/services/connected"
 import { BillRoundsCard, DetailActionPane, ProvisionalPreviewView } from "./bill-pane"
 import {
@@ -226,12 +228,15 @@ export function ClosedUnpaidSection({ list, onOpen }: { list: ClosedUnpaidList; 
   )
 }
 
-export function partitionOpenSessions<T extends Pick<PayBillSummary, "status" | "unpaidBillCount">>(
+/** Cần thu: bàn đã báo tính tiền đứng trước, chờ lâu nhất trên cùng; rồi tới bàn đã xuất hóa đơn. */
+export function partitionOpenSessions<T extends Pick<PayBillSummary, "status" | "unpaidBillCount" | "billRequest">>(
   sessions: readonly T[],
 ): { pending: T[]; serving: T[] } {
-  const pending: T[] = []
+  const asking = sessions.filter((s) => s.billRequest).sort((a, b) => requestedMs(a) - requestedMs(b))
+  const pending: T[] = [...asking]
   const serving: T[] = []
   for (const s of sessions) {
+    if (s.billRequest) continue
     if (s.status === "AWAITING_PAYMENT") {
       pending.push(s)
     } else {
@@ -269,6 +274,7 @@ export function PaymentFlowWorkspace({
   const online = useOnlineStatus()
   const isOffline = isOfflineOverride ?? !online
 
+  const now = useNow(30_000)
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -891,6 +897,7 @@ export function PaymentFlowWorkspace({
               </span>
             ) : null}
           </span>
+          {s.billRequest ? <span className="pay-sess-ask">{billRequestLine(s.billRequest, now)}</span> : null}
           <span className="pay-sess-meta">{`mở ${s.openedAt} · PV ${s.waiterName}`}</span>
           {isSel ? <span className="pay-sess-hint">Chạm lần nữa để mở chi tiết</span> : null}
         </span>

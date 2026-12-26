@@ -68,6 +68,10 @@ export interface PayBillSummary {
   issuedBy?: string
   unpaidBillCount?: number
   version: number
+  /** Phục vụ báo tính tiền. KHÁC `requestedAt`, vốn là giờ đã đưa hóa đơn. */
+  billRequest?: VisitBillRequest
+  /** Tên người đang mở Gọi món cho bàn này. */
+  orderingBy?: string
 }
 
 /** Khoản chưa thu của ca trước hoặc của lượt đã đóng. */
@@ -211,6 +215,8 @@ export interface SessionBills {
   version: number
   /** Vắng khi chưa ai báo tính tiền, hoặc máy chủ cũ. */
   billRequest?: VisitBillRequest
+  /** Tên người đang mở Gọi món cho bàn này. */
+  orderingBy?: string
 }
 
 export type CancelRequestStatus = "PENDING" | "APPROVED" | "REJECTED"

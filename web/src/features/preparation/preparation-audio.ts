@@ -8,9 +8,8 @@ const highWaterKey = (venueId: number | null, station: PreparationStation) =>
 const playedKey = (venueId: number | null, station: PreparationStation) =>
   `preparation-audio-played:${venueId ?? "none"}:${station}`
 
-function playPreparationBeep() {
-  const AudioContextClass = window.AudioContext
-  const context = new AudioContextClass()
+/** Một tiếng "bíp" ngắn trên bộ phát có sẵn. */
+export function beep(context: AudioContext): OscillatorNode {
   const oscillator = context.createOscillator()
   const gain = context.createGain()
   oscillator.frequency.value = 880
@@ -21,7 +20,13 @@ function playPreparationBeep() {
   gain.connect(context.destination)
   oscillator.start()
   oscillator.stop(context.currentTime + 0.24)
-  oscillator.addEventListener("ended", () => void context.close())
+  return oscillator
+}
+
+function playPreparationBeep() {
+  const AudioContextClass = window.AudioContext
+  const context = new AudioContextClass()
+  beep(context).addEventListener("ended", () => void context.close())
 }
 
 async function playOnceAcrossTabs(venueId: number | null, station: PreparationStation, ticketId: number) {

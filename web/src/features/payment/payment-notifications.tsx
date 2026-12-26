@@ -18,6 +18,7 @@ export function PaymentNotificationBell({
   unread,
   navigationLocked = false,
   defaultOpen = false,
+  sound,
   onOpen,
   onSelectVisit,
 }: {
@@ -25,6 +26,8 @@ export function PaymentNotificationBell({
   unread: boolean
   navigationLocked?: boolean
   defaultOpen?: boolean
+  /** Tiếng báo khi có bàn báo tính tiền; vắng thì không có dòng bật tắt. */
+  sound?: { enabled: boolean; setEnabled(next: boolean): void }
   onOpen: () => void
   onSelectVisit?: (visitId: string, notification?: PaymentNotification) => void
 }) {
@@ -101,6 +104,16 @@ export function PaymentNotificationBell({
               ))}
             </ul>
           )}
+          {sound ? (
+            <label className="pay-ntf-sound">
+              <input
+                type="checkbox"
+                checked={sound.enabled}
+                onChange={(event) => sound.setEnabled(event.target.checked)}
+              />
+              Kêu khi có bàn báo tính tiền
+            </label>
+          ) : null}
         </div>
       ) : null}
     </span>

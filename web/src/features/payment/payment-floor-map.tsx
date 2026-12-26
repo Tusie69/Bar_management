@@ -266,6 +266,10 @@ export function PaymentFloorMap({
               Chờ thanh toán
             </span>
             <span>
+              <i className="pay-lg-sw pay-lg-ask" />
+              Đã báo tính tiền
+            </span>
+            <span>
               <i className="pay-lg-sw" style={{ borderColor: "var(--cluster)" }} />
               Cụm bàn ghép
             </span>
@@ -473,10 +477,10 @@ export function PaymentFloorMap({
                       onClick={() => onSelectSession(session.visitId)}
                       className={cn(
                         baseCls,
-                        isPending ? "pay-ft-pend" : "pay-ft-on",
+                        session.billRequest ? "pay-ft-ask" : isPending ? "pay-ft-pend" : "pay-ft-on",
                         isSelected && "pay-ft-sel",
                       )}
-                      aria-label={`${spot.code}, ${isPending ? "chờ thanh toán" : "đang dùng"}, ${hasLines ? formatVnd(session.dueVnd) : "chưa có dữ liệu món"}${session.clusterCode ? `, cụm ${session.clusterCode}` : ""}`}
+                      aria-label={`${spot.code}, ${session.billRequest ? "đã báo tính tiền" : isPending ? "chờ thanh toán" : "đang dùng"}, ${hasLines ? formatVnd(session.dueVnd) : "chưa có dữ liệu món"}${session.clusterCode ? `, cụm ${session.clusterCode}` : ""}`}
                     >
                       <b>{spot.label}</b>
                       {showAmount ? <small>{formatCompactVnd(session.dueVnd)}</small> : null}

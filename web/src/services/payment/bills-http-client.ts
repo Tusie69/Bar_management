@@ -187,7 +187,7 @@ export interface Bill extends BillAmounts, BillVisitContext {
   version: number
 }
 
-export interface BillListItem extends BillAmounts, BillVisitContext {
+export interface BillListItem extends BillAmounts, BillVisitContext, VisitSignals {
   billId: number | null
   billCode: string | null
   shortCode: string | null

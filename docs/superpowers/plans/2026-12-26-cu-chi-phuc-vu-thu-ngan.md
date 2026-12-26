@@ -280,4 +280,5 @@ export function HoldButton(props: { label: string; lock: string | null; busy: bo
 
 - [ ] API và web thật ở máy, database thử, khổ điện thoại, hai máy cùng mở: đi hết các bảng Hành vi; tắt mạng giữa lúc gửi đơn và giữa lúc thu tiền; ba quán.
 - [ ] Đếm lại số chạm, ghi vào spec.
+- [ ] Ô bàn báo ở Thu ngân nhấp nháy rồi đứng yên; giả lập `prefers-reduced-motion` thì chỉ đổi màu (vitest không đọc được CSS).
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` ở `web/` và `api/`; toàn bộ test MySQL; lặp lại trên MySQL 8.4 với tài khoản chỉ có quyền trên database thử; code trên `develop` chạy được với database đã thêm 0103.

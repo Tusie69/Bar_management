@@ -1537,6 +1537,8 @@ export interface SeededPaymentBillInput {
   status: "SERVING" | "AWAITING_PAYMENT"
   pendingAt?: string
   requestedAt?: string
+  /** Phục vụ báo tính tiền: "HH:mm" và tên. */
+  billRequest?: { at: string; byName: string }
   waiterName: string
   lines: {
     orderRound: number
@@ -1633,6 +1635,7 @@ export function seedPaymentBills(): SeededPaymentBillInput[] {
     {
       tableSignature: paymentTableSignature(["A2"]),
       status: "SERVING",
+      billRequest: { at: "21:40", byName: "Minh" },
       waiterName: "Minh",
       lines: [
         item(1, "20:14", "Minh", 2, "Tiger Crystal", "Chai 330ml", 42_800),

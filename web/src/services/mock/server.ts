@@ -176,6 +176,7 @@ import type {
   PayBill,
   PayBillCancelHistoryEntry,
   PayBillSummary,
+  VisitBillRequest,
   PayLine,
   PaymentAuditAction,
   PaymentAuditEntry,
@@ -248,6 +249,7 @@ interface PaymentVisitMeta {
   nextBillSeq: number
   requestedAt?: string
   requestedAtDate?: Date
+  billRequest?: VisitBillRequest
   waiterName: string
   versionOffset: number
   closedTables?: string[]
@@ -1564,9 +1566,11 @@ export class MockGamApi implements GamApi, DemoControls {
    */
   async getWaiterFloor(businessDate: BusinessDate) {
     await this.latency("q")
+    const floor = this.floorWithSocial(this.now, businessDate)
+    const tables = floor.tables.map((table) => ({ ...table, billRequest: this.billRequestOf(table.claim?.visitId) }))
     return {
       catalog: catalog(this.db),
-      floor: redactFloorForWaiter(this.floorWithSocial(this.now, businessDate)),
+      floor: redactFloorForWaiter({ ...floor, tables }),
     }
   }
 
@@ -5152,6 +5156,14 @@ export class MockGamApi implements GamApi, DemoControls {
           ...(seed.requestedAt
             ? { requestedAt: seed.requestedAt, requestedAtDate: atBusinessTime(visit.businessDate, seed.requestedAt) }
             : {}),
+          ...(seed.billRequest
+            ? {
+                billRequest: {
+                  requestedAt: atBusinessTime(visit.businessDate, seed.billRequest.at).toISOString(),
+                  byName: seed.billRequest.byName,
+                },
+              }
+            : {}),
           waiterName: seed.waiterName,
           versionOffset: 0,
         })
@@ -5514,6 +5526,8 @@ export class MockGamApi implements GamApi, DemoControls {
         ...(l.note ? { note: l.note } : {}),
       })
     }
+    // Như máy chủ: gọi thêm món thì báo tính tiền tự bỏ.
+    delete meta.billRequest
     meta.versionOffset += 1
     const tableInfo = this.resolveVisitTableInfo(visit, meta)
     this.seq += 1
@@ -5537,6 +5551,12 @@ export class MockGamApi implements GamApi, DemoControls {
       bills: meta.bills.map((r) => this.buildIssuedPayBill(visit, meta, r, tableInfo)),
       version: this.paymentVersion(visit, meta),
     }
+  }
+
+  /** Báo tính tiền của một lượt khách, cho sơ đồ Phục vụ của bản mô phỏng. */
+  private billRequestOf(visitId: number | null | undefined) {
+    const request = visitId ? this.paymentMeta.get(visitId)?.billRequest : undefined
+    return request ? { requestedAt: new Date(request.requestedAt), byName: request.byName } : null
   }
 
   async listPaymentOpen(): Promise<PayBillSummary[]> {
@@ -5578,6 +5598,7 @@ export class MockGamApi implements GamApi, DemoControls {
         dueVnd,
         hasOrderLines,
         version: this.paymentVersion(visit, meta),
+        ...(meta.billRequest ? { billRequest: meta.billRequest } : {}),
       })
     }
     return sortOpenBills(open)
@@ -5693,6 +5714,7 @@ export class MockGamApi implements GamApi, DemoControls {
       unbilledLineCount: this.countActiveUnbilledLines(meta),
       bills: meta.bills.map((r) => this.buildIssuedPayBill(visit, meta, r, tableInfo)),
       version: this.paymentVersion(visit, meta),
+      ...(meta.billRequest ? { billRequest: meta.billRequest } : {}),
     }
   }
 
