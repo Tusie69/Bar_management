@@ -73,30 +73,23 @@ mysqlDescribe('Báo cáo Zalo (gam21_platform_it_test only)', () => {
   beforeEach(async () => { await resetFixture(); sequence = 0 })
   afterAll(async () => { await clearFixture(); await databasePool.end() })
 
-  it('số trong tin bằng trang Đối soát; chi đã bỏ không tính', async () => {
+  it('số trong tin bằng trang Đối soát và cộng khớp nhau', async () => {
     const first = await visit(4, [2, 1, 0, 1, 0])
     await bill(first, 'PAID', 400_000)
     await bill(first, 'PAID', 300_000, 'CARD')
     await bill(first, 'PAID', 100_000, 'CASH', 90_000)
     await bill(await visit(3, null), 'AWAITING_PAYMENT', 250_000)
-    const [shift] = await databasePool.execute<ResultSetHeader>(
-      'INSERT INTO cash_shifts (organization_id, venue_id, business_date, opening_vnd, opened_by_user_id) VALUES (?, ?, ?, 0, ?)',
-      [actor.organizationId, actor.venueId, businessDate, userId])
-    for (const [amount, voided] of [[50_000, false], [20_000, false], [999_000, true]] as const) {
-      await databasePool.execute(
-        `INSERT INTO cash_drawer_expenses (organization_id, venue_id, cash_shift_id, business_date, category_code, amount_vnd,
-           reason, recorded_by_user_id, voided_by_user_id, voided_at, void_reason) VALUES (?, ?, ?, ?, 'OTHER', ?, 'thử', ?, ?, ?, ?)`,
-        [actor.organizationId, actor.venueId, shift.insertId, businessDate, amount, userId,
-          voided ? userId : null, voided ? new Date() : null, voided ? 'ghi nhầm' : null])
-    }
     const report = await loadShiftReport(scope, businessDate)
     expect(report).toMatchObject({
-      revenueVnd: 800_000, bills: 3, drawerExpenseVnd: 70_000, guests: 7, localGuests: 2, foreignGuests: 2,
-      methods: [{ method: 'CASH', amountVnd: 490_000 }, { method: 'CARD', amountVnd: 300_000 }],
+      daily: { revenue: 800_000, bills: 3, marketingBills: 3, guests: 7, localGuests: 2, foreignGuests: 2, foreignRevenue: 400_000 },
       unpaid: { count: 1, amountVnd: 250_000 }, mismatchedBills: 1,
     })
     const money = await dailyReconciliation(scope, businessDate)
-    expect([report?.revenueVnd, report?.bills, report?.unpaid.amountVnd]).toEqual([money.expectedVnd, money.paidBills, money.outstandingVnd])
+    expect([report?.daily.revenue, report?.daily.bills, report?.unpaid.amountVnd]).toEqual([money.expectedVnd, money.paidBills, money.outstandingVnd])
+    const { bot, sent } = fakeBot()
+    await sendReports(bot, config, [home], businessDate)
+    expect(sent[0]?.text).toContain('Doanh thu Foreigner: 400.000đ\nChi tiêu TB Foreigner: 200.000đ')
+    expect(sent[0]?.text).toContain('Doanh thu Local (gồm khách chưa phân loại): 400.000đ')
   })
 
   it('quán nghỉ thì không gửi; mỗi quán vào đúng nhóm của mình; chạy lại không gửi thêm', async () => {
@@ -107,7 +100,7 @@ mysqlDescribe('Báo cáo Zalo (gam21_platform_it_test only)', () => {
     expect(sent.map((item) => item.chatId)).toEqual(['nhom-home'])
     await visit(5, null, otherVenueId)
     await sendReports(bot, config, [home, other], businessDate)
-    expect(sent.map((item) => [item.chatId, item.text.split('\n')[0]!.slice(-5), item.text.includes('Khách: 5')]))
+    expect(sent.map((item) => [item.chatId, item.text.split('\n')[0]!.slice(-5), item.text.includes('Tổng khách thực tế: 5')]))
       .toEqual([['nhom-home', ' HOME', false], ['nhom-other', 'OTHER', true]])
   })
 

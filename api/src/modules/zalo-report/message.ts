@@ -1,18 +1,45 @@
-import type { PaymentMethod } from '../reports/report.repository.js'
 import type { ShiftReport } from './shift-report.js'
 
 /** Giới hạn của `sendMessage`. */
 const ZALO_TEXT_LIMIT = 2000
-const METHOD_LABELS: Record<PaymentMethod, string> = {
-  CASH: 'Tiền mặt', BANK_TRANSFER: 'CK', CARD: 'Thẻ', CREDIT: 'Ghi nợ',
-}
+/** Không có dữ liệu, khác với số 0. */
+const NO_DATA = '–'
 
 const number = (value: number) => value.toLocaleString('vi-VN')
 const vnd = (value: number) => `${number(value)}đ`
+const countOf = (value: number | null) => value === null ? NO_DATA : number(value)
+const moneyOf = (value: number | null) => value === null ? NO_DATA : vnd(value)
+const averageOf = (total: number | null, guests: number | null) =>
+  total === null || !guests ? NO_DATA : vnd(Math.round(total / guests))
 
-function guestLine(report: ShiftReport): string {
-  if (report.localGuests === null || report.foreignGuests === null) return `Khách: ${number(report.guests)}`
-  return `Khách: ${number(report.guests)} (Việt ${number(report.localGuests)}, nước ngoài ${number(report.foreignGuests)})`
+/** Đúng tên dòng và thứ tự trong mẫu quán đưa ngày 26/12/2026. */
+function formLines({ daily }: ShiftReport): string[] {
+  const localRevenue = daily.revenue === null ? null : daily.revenue - (daily.foreignRevenue ?? 0)
+  const rows: [string, string][] = [
+    // 0đ đọc như quán không bán được gì, trong khi thường là quán thu ngoài app.
+    ['Tổng doanh thu', daily.revenue === null ? 'Chưa có bill trên app' : vnd(daily.revenue)],
+    ['Tổng khách thực tế', countOf(daily.guests)],
+    ['Tổng Bill thực tế', countOf(daily.bills)],
+    ['Chi tiêu TB/Khách hàng', averageOf(daily.revenue, daily.guests)],
+    ['Bill MKT (wk/hl/page)', countOf(daily.marketingBills)],
+    ['Doanh thu MKT (wk/hl/page)', moneyOf(daily.marketingRevenue)],
+    ['Bill CĐT', countOf(daily.shareholderBills)],
+    ['Doanh thu CĐT', moneyOf(daily.shareholderRevenue)],
+    ['Bill NV', countOf(daily.staffBills)],
+    ['Doanh thu NV', moneyOf(daily.staffRevenue)],
+    ['Khách sớm', countOf(daily.earlyGuests)],
+    ['Khách muộn', countOf(daily.lateGuests)],
+    ['Khách quen (O)', countOf(daily.returningGuests)],
+    ['Khách lạ (N)', countOf(daily.newGuests)],
+    ['Khách Foreigner', countOf(daily.foreignGuests)],
+    ['Doanh thu Foreigner', moneyOf(daily.foreignRevenue)],
+    ['Chi tiêu TB Foreigner', averageOf(daily.foreignRevenue, daily.foreignGuests)],
+    ['Khách local', countOf(daily.localGuests)],
+    ['Doanh thu Local (gồm khách chưa phân loại)', moneyOf(localRevenue)],
+    // App không có số này; người đọc nhập tay ở Google Sheet.
+    ['Review', NO_DATA],
+  ]
+  return rows.map(([label, value]) => `${label}: ${value}`)
 }
 
 function notes(report: ShiftReport): string[] {
@@ -30,18 +57,8 @@ function notes(report: ShiftReport): string[] {
 export function buildMessage(
   venueName: string, report: ShiftReport, options: { resend: boolean; sheetLink: string | null },
 ): string {
-  const [, month = '', day = ''] = report.businessDate.split('-')
-  const lines = [`${options.resend ? '(Gửi lại) ' : ''}BÁO CÁO CA ${day}/${month} - ${venueName}`]
-  // 0đ đọc như quán không bán được gì, trong khi thường là quán thu ngoài app.
-  lines.push(report.bills
-    ? `Doanh thu: ${vnd(report.revenueVnd)} (${number(report.bills)} bill)`
-    : 'Doanh thu: Chưa có bill trên app')
-  if (report.methods.length) {
-    lines.push(report.methods.map((row) => `${METHOD_LABELS[row.method]} ${number(row.amountVnd)}`).join(' | '))
-  }
-  if (report.debtRepaidVnd) lines.push(`Khách trả nợ cũ: ${vnd(report.debtRepaidVnd)} (không tính vào doanh thu)`)
-  if (report.drawerExpenseVnd !== null) lines.push(`Chi từ két: ${vnd(report.drawerExpenseVnd)}`)
-  lines.push(guestLine(report))
+  const [, month = '', day = ''] = report.daily.businessDate.split('-')
+  const lines = [`${options.resend ? '(Gửi lại) ' : ''}BÁO CÁO CA ${day}/${month} - ${venueName}`, ...formLines(report)]
   const warnings = notes(report)
   if (warnings.length) lines.push(`Lưu ý: ${warnings.join('; ')}`)
   if (options.sheetLink) lines.push(`Chi tiết: ${options.sheetLink}`)
