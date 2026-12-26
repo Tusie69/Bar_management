@@ -68,7 +68,7 @@ import { WalkInSheet } from "@/features/floor/walk-in-sheet"
 import { PaymentShellFrame } from "@/features/cashier/cashier-shell"
 import { BookingSheet } from "@/features/reservations/booking-sheet"
 import { ReservationDetailSheet } from "@/features/reservations/reservation-detail"
-import { NAV } from "./nav"
+import { NAV, navVisible } from "./nav"
 
 export function AppShell() {
   // v2: on Điều phối the booking / walk-in forms live inline in the right column (quick-form.tsx).
@@ -115,6 +115,7 @@ function Wordmark() {
 function AppSidebar() {
   const user = useSession((s) => s.user)
   const permissions = useSession((s) => s.permissions)
+  const portal = useSession((s) => s.portal)
   // Người thay ca đứng ở màn Lễ tân không có trang cấu hình quán.
   const covering = useWorkAreas().extra.includes("floor")
   const overview = useOverview()
@@ -135,11 +136,13 @@ function AppSidebar() {
             <SidebarMenu className="gap-1">
               {NAV.filter(
                 (n) =>
-                  n.available !== false &&
                   !(covering && n.to === "/settings") &&
                   (user.role !== "RECEPTIONIST" || n.to === "/floor") &&
-                  (!n.permission ||
-                    (api.mode === "http" ? permissions.includes(n.permission) : roleCan(user.role, n.permission))),
+                  navVisible(n, {
+                    role: user.role,
+                    portal,
+                    can: (p) => (api.mode === "http" ? permissions.includes(p) : roleCan(user.role, p)),
+                  }),
               ).map((item) => (
                 <SidebarMenuItem key={item.to}>
                   <SidebarMenuButton

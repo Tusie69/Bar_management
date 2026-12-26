@@ -38,6 +38,7 @@ import { CardDialog } from "@/features/cashier-tools/card-dialog"
 import { CreditDialog } from "@/features/cashier-tools/credit-dialog"
 import { useCan, useSession } from "@/state/session"
 import { usePaymentShell } from "@/features/cashier/payment-shell-context"
+import { paymentCancelFlowConnected } from "@/services/connected"
 import { BillRoundsCard, DetailActionPane, ProvisionalPreviewView } from "./bill-pane"
 import {
   CashActionPane,
@@ -1275,7 +1276,7 @@ export function PaymentFlowWorkspace({
                     unbilledLineCount={sessionBills?.unbilledLineCount}
                     cancelRequests={cancelRequestsQuery.data}
                     canCollect={canCollect}
-                    canRequestCancel={isCashier && canCollect}
+                    canRequestCancel={isCashier && canCollect && paymentCancelFlowConnected}
                     isWaiter={isWaiter}
                     busy={busy}
                     onPreview={handlePreview}

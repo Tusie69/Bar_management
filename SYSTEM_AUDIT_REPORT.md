@@ -2,7 +2,7 @@
 
 Ngày 26/12/2026 · nhánh `feat/tong-kho` tại `6a78d2f` · Chỉ kiểm tra, **không sửa code**, không commit, không push.
 
-> **Cập nhật 26/12/2026:** P1-01 và P2-04 đã sửa. Báo cáo kiểm bản `6a78d2f`, **trước khi gộp đợt 3** (Thu ngân, Kế toán, Kho). Đợt 3 đã thêm hủy bill đã thu và hoàn tiền, nên P1-03 và các mục về thu ngân, kho cần kiểm lại trên bản mới.
+> **Cập nhật 26/12/2026:** P1-01, P1-02, P2-03 và P2-04 đã sửa. Báo cáo kiểm bản `6a78d2f`, **trước khi gộp đợt 3** (Thu ngân, Kế toán, Kho). Đợt 3 đã thêm hủy bill đã thu và hoàn tiền, nên P1-03 và các mục về thu ngân, kho cần kiểm lại trên bản mới.
 
 ## Tóm tắt
 
@@ -120,6 +120,8 @@ Không có.
 
 #### P1-02 · "Lịch bàn" để trống các bàn đang có booking [Xác nhận]
 
+> **Đã sửa 26/12/2026 bằng cách ẩn.** Bản nối máy chủ không còn Lịch bàn, tab Thời gian (máy tính và điện thoại), "Lịch sử tối nay" trong chi tiết bàn và "Nhật ký booking". Khi có API lịch sử thì bật lại trong `web/src/services/connected.ts`.
+
 - **Màn:** `/reservations` → Lịch bàn (Admin, máy tính).
 - **Code:** [reservations-page.tsx:525](web/src/features/reservations/reservations-page.tsx:525), [http-api.ts:796](web/src/services/http/http-api.ts:796)
 - **Tái hiện:** Có booking ở A0 lúc 21:00, A1 lúc 20:45 → mở Lịch bàn.
@@ -132,6 +134,8 @@ Không có.
 - **Test sau khi sửa:** `timeline-rows.test.ts`; đối chiếu sơ đồ, danh sách, lịch và DB.
 
 #### P1-03 · Không có cách hủy một khoản đã thu nhầm [Xác nhận trên màn Lễ tân/Admin; phần Thu ngân: Từ code]
+
+> **Cập nhật 26/12/2026:** đã ẩn menu Duyệt huỷ thanh toán, nút Gửi yêu cầu huỷ và lời nhắn "Bấm nhầm?" của luồng cũ chưa nối. Đợt 3 có chức năng huỷ bill ở Sổ thu ngân → Bill đã thu, mặc định tắt theo quán; chưa kiểm lại chức năng này.
 
 - **Màn:** `/cancel-payment`; lời nhắn "Bấm nhầm? Thu ngân chỉ gửi yêu cầu huỷ…" sau khi thu tiền.
 - **Code:** [http-payment.ts:443](web/src/services/payment/http-payment.ts:443) đến dòng 451, [bill.route.ts:346](api/src/modules/bills/bill.route.ts:346) trả 501
@@ -165,6 +169,8 @@ Không có.
 - **Test:** Đo mép phải của nút từ 768 đến 1024px.
 
 #### P2-03 · Menu dẫn tới màn chưa có chức năng [Xác nhận]
+
+> **Đã sửa 26/12/2026.** Báo cáo trong menu mở thẳng `/admin/reports`. Tab Thời gian đã ẩn.
 - **Màn / code:** Tab "Thời gian" ở `/floor` ([floor-timeline.tsx:68](web/src/features/floor/floor-timeline.tsx:68)); `/reports` ([reports-page.tsx:21](web/src/features/reports/reports-page.tsx:21))
 - **Tái hiện:** Bấm tab Thời gian; bấm Báo cáo trong menu Admin.
 - **Mong đợi / thực tế:** Có nội dung / chỉ có "Chưa hỗ trợ…, backend v1". Trong khi `/admin/reports` đã có báo cáo thật.

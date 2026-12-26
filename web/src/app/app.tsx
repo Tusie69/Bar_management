@@ -8,6 +8,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { FloorPage } from "@/features/floor/floor-page"
 import { AuthBoundary } from "@/features/auth/auth-boundary"
+import { canEnterAdmin } from "@/features/admin/admin-access"
 import { adminRoute } from "@/features/admin/admin-routes"
 import { waiterLegacyRoute, waiterRoute } from "@/features/waiter/waiter-routes"
 import { useRealtimeSync, useVenueFeatureSync } from "@/hooks/use-data"
@@ -15,6 +16,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { DevClock } from "@/components/dev-clock"
 import { NoticeCapture, startIncidentCapture } from "./incident-capture"
 import { InstallIdentitySync } from "./install-identity"
+import { REPORTS_PATH } from "./nav"
 import { AppShell } from "./shell"
 import { receptionistCanOpen, shouldUseMobileShell } from "./shell-mode"
 import { incidents } from "@/services/incident/recorder"
@@ -23,6 +25,7 @@ import { CANCELLATION_QUEUE_PATH, useReadyCancelAlert } from "@/features/orders/
 import { WAITER_HOME_PATH } from "@/features/waiter/waiter-access"
 import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import { workAreaOfPath } from "@/domain/work-areas"
+import { legacyReportsConnected, paymentCancelFlowConnected } from "@/services/connected"
 import { isPaymentAvailable } from "@/services/payment"
 
 const OverviewPage = lazy(() => import("@/features/overview/overview-page"))
@@ -128,6 +131,19 @@ function HomeRoute() {
   return useIsMobile() ? null : <Navigate to="/floor" replace />
 }
 
+/** Link cũ `/reports`: bản nối máy chủ đưa sang báo cáo thật, ai không vào được trang quản trị thì về sơ đồ. */
+function ReportsRoute() {
+  const role = useSession((state) => state.user.role)
+  const portal = useSession((state) => state.portal)
+  if (legacyReportsConnected) return page(<ReportsPage />)
+  return <Navigate to={canEnterAdmin(role, portal) ? REPORTS_PATH : "/floor"} replace />
+}
+
+/** Màn duyệt huỷ cũ chưa có API. Máy chủ thật huỷ bill ở Sổ thu ngân. */
+function PaymentCancelRoute() {
+  return paymentCancelFlowConnected ? page(<PaymentCancelPage />) : <Navigate to="/floor" replace />
+}
+
 function PaymentRouteElement() {
   const role = useSession((state) => state.user.role)
   if (isPaymentAvailable) return page(<PaymentPage />)
@@ -195,12 +211,12 @@ const router = createBrowserRouter(
                 { path: "payment/desk/:tool", element: <PaymentDeskRoute /> },
                 { path: "payment/:visitId", element: <PaymentRouteElement /> },
                 { path: "payment/:visitId/:step", element: <PaymentRouteElement /> },
-                { path: "cancel-payment", element: page(<PaymentCancelPage />) },
+                { path: "cancel-payment", element: <PaymentCancelRoute /> },
                 { path: "reservations", element: page(<ReservationsPage />) },
                 { path: "waitlist", element: page(<WaitlistPage />) },
                 { path: "guests", element: page(<GuestsPage />) },
                 { path: "shareholders", element: page(<ShareholdersPage />) },
-                { path: "reports", element: page(<ReportsPage />) },
+                { path: "reports", element: <ReportsRoute /> },
                 { path: "settings", element: page(<SettingsPage />) },
                 { path: "*", element: <Navigate to="/floor" replace /> },
               ],

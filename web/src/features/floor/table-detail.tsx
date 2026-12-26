@@ -93,6 +93,7 @@ import { SpareButton } from "./spare-button"
 import { CapacityWarning } from "./capacity-warning"
 import { GuestCountDialog } from "./floor-dialogs"
 import { claimCallTarget } from "@/domain/call-target"
+import { tableHistoryConnected } from "@/services/connected"
 import { CallCustomerControl } from "../bookings/call-customer"
 import { CallHistory } from "../bookings/call-history"
 import type { FloorModel } from "./use-floor-model"
@@ -112,7 +113,7 @@ export function TableDetail({ tableId, model, onBack }: { tableId: number; model
   const fs = model.states.get(tableId)
   const now = useNow(1000)
   const bd = model.floor?.businessDate ?? ""
-  const history = useTableHistory(tableId, bd)
+  const history = useTableHistory(tableHistoryConnected ? tableId : null, bd)
   const waitlist = useWaitlist(bd)
   // Chốt 05/12/2026: bàn ngưng phục vụ là việc của sàn, không phải cấu hình quán, nên Lễ tân
   // cũng mở lại được. Quyền riêng `table.service_status` (migration 0053), không phải
@@ -255,54 +256,56 @@ export function TableDetail({ tableId, model, onBack }: { tableId: number; model
             <Note icon={Ban}>Ngưng phục vụ. {canSetService ? "Mở lại ở menu ⋯." : "Chủ quán mở lại được."}</Note>
           ) : null}
 
-          <section className="grid gap-2.5">
-            <SectionTitle>Lịch sử tối nay</SectionTitle>
-            {history.isLoading ? (
-              <Skeleton className="h-16" />
-            ) : history.data && history.data.length ? (
-              <ol className="grid gap-3">
-                {history.data.map((h) => {
-                  const Icon =
-                    h.kind === "USAGE" ? Armchair : h.holdKind === "WAITLIST_OFFER" ? Hourglass : CalendarClock
-                  const tone = h.kind === "USAGE" ? "seated" : "reserved"
-                  return (
-                    <li key={h.allocationId} className="flex gap-3">
-                      <span
-                        className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full"
-                        style={
-                          h.releasedAt
-                            ? undefined
-                            : { color: `var(--st-${tone}-ink)`, background: `var(--st-${tone}-tint)` }
-                        }
-                      >
-                        <Icon className={cn("size-3.5", h.releasedAt && "text-subtle")} aria-hidden />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5 text-sm">
-                          <span className="tnum text-muted-foreground">{fmtTime(h.startsAt)}</span>
-                          {h.symbolNo ? <GroupSymbolIcon no={h.symbolNo} size={11} /> : null}
-                          <span className={cn("truncate", h.releasedAt && "text-muted-foreground")}>
-                            {h.name}
-                            {h.partySize ? ` · ${h.partySize}` : ""}
-                          </span>
+          {tableHistoryConnected ? (
+            <section className="grid gap-2.5">
+              <SectionTitle>Lịch sử tối nay</SectionTitle>
+              {history.isLoading ? (
+                <Skeleton className="h-16" />
+              ) : history.data && history.data.length ? (
+                <ol className="grid gap-3">
+                  {history.data.map((h) => {
+                    const Icon =
+                      h.kind === "USAGE" ? Armchair : h.holdKind === "WAITLIST_OFFER" ? Hourglass : CalendarClock
+                    const tone = h.kind === "USAGE" ? "seated" : "reserved"
+                    return (
+                      <li key={h.allocationId} className="flex gap-3">
+                        <span
+                          className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full"
+                          style={
+                            h.releasedAt
+                              ? undefined
+                              : { color: `var(--st-${tone}-ink)`, background: `var(--st-${tone}-tint)` }
+                          }
+                        >
+                          <Icon className={cn("size-3.5", h.releasedAt && "text-subtle")} aria-hidden />
                         </span>
-                        {h.releasedAt ? (
-                          <span className="block text-xs text-subtle">
-                            <span className="tnum">{fmtTime(h.releasedAt)}</span> ·{" "}
-                            {RELEASE_REASON_LABEL[h.releaseReason as AllocationReleaseReason] ?? h.releaseReason}
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5 text-sm">
+                            <span className="tnum text-muted-foreground">{fmtTime(h.startsAt)}</span>
+                            {h.symbolNo ? <GroupSymbolIcon no={h.symbolNo} size={11} /> : null}
+                            <span className={cn("truncate", h.releasedAt && "text-muted-foreground")}>
+                              {h.name}
+                              {h.partySize ? ` · ${h.partySize}` : ""}
+                            </span>
                           </span>
-                        ) : null}
-                      </span>
-                    </li>
-                  )
-                })}
-              </ol>
-            ) : (
-              <p className="flex items-center gap-2 text-sm text-subtle">
-                <History className="size-4" aria-hidden /> Chưa có lượt nào trong ca
-              </p>
-            )}
-          </section>
+                          {h.releasedAt ? (
+                            <span className="block text-xs text-subtle">
+                              <span className="tnum">{fmtTime(h.releasedAt)}</span> ·{" "}
+                              {RELEASE_REASON_LABEL[h.releaseReason as AllocationReleaseReason] ?? h.releaseReason}
+                            </span>
+                          ) : null}
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ol>
+              ) : (
+                <p className="flex items-center gap-2 text-sm text-subtle">
+                  <History className="size-4" aria-hidden /> Chưa có lượt nào trong ca
+                </p>
+              )}
+            </section>
+          ) : null}
         </div>
       </div>
       <ConfirmAction

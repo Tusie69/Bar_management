@@ -29,6 +29,7 @@ import {
 } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { useUi, type FloorView } from "@/state/ui"
+import { tableHistoryConnected } from "@/services/connected"
 
 export function DateField({
   value,
@@ -108,7 +109,7 @@ export function TimeField({
 
 const VIEWS: { id: FloorView; label: string; icon: LucideIcon }[] = [
   { id: "list", label: "Danh sách", icon: List },
-  { id: "timeline", label: "Thời gian", icon: Clock },
+  ...(tableHistoryConnected ? [{ id: "timeline" as const, label: "Thời gian", icon: Clock }] : []),
   { id: "map", label: "Sơ đồ", icon: MapIcon },
 ]
 

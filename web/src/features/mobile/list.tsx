@@ -16,6 +16,7 @@ import {
 } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { isApiError } from "@/services"
+import { tableHistoryConnected } from "@/services/connected"
 import { useCan } from "@/state/session"
 import { ZaloBookingExport } from "../reservations/zalo-booking-export"
 import { useM } from "./context"
@@ -79,15 +80,17 @@ export function ListScreen() {
         <div className="flex flex-col gap-2 pt-2 pb-2.5">
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
-              <Seg
-                label="Kiểu xem"
-                value={mode}
-                onChange={setMode}
-                opts={[
-                  ["list", "Danh sách"],
-                  ["timeline", "Thời gian"],
-                ]}
-              />
+              {tableHistoryConnected ? (
+                <Seg
+                  label="Kiểu xem"
+                  value={mode}
+                  onChange={setMode}
+                  opts={[
+                    ["list", "Danh sách"],
+                    ["timeline", "Thời gian"],
+                  ]}
+                />
+              ) : null}
             </div>
             <ZaloBookingExport businessDate={bd} enabled={canExport}>
               {({ copy, loading }) => (

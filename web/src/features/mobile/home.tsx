@@ -6,6 +6,7 @@ import { useOverview } from "@/hooks/use-data"
 import { initials } from "@/lib/text"
 import { fmtBusinessDate, fmtTime, MS } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { NAV, navVisible, REPORTS_PATH } from "@/app/nav"
 import { isApiError } from "@/services"
 import { useSession } from "@/state/session"
 import { useM } from "./context"
@@ -210,6 +211,7 @@ function ReceptionBody() {
 
 function OwnerBody() {
   const m = useM()
+  const portal = useSession((s) => s.portal)
   const navigate = useNavigate()
   const overviewQuery = useOverview()
   const o = overviewQuery.data
@@ -267,11 +269,12 @@ function OwnerBody() {
     { label: "Sắp đến", value: g.upcoming.length },
     { label: "Chưa có bàn", value: o.reservationsUnassigned, alert: o.reservationsUnassigned > 0 },
   ]
+  const canReport = NAV.some((n) => n.to === REPORTS_PATH && navVisible(n, { role: m.role, portal, can: m.can }))
   const quick = [
     { label: "Sơ đồ", icon: MapIcon, go: () => m.go("map") },
     { label: "Booking", icon: List, go: () => m.go("list") },
     { label: "Đơn chờ", icon: ListOrdered, go: () => m.go("wait") },
-    { label: "Báo cáo", icon: ChartColumn, go: () => navigate("/reports") },
+    ...(canReport ? [{ label: "Báo cáo", icon: ChartColumn, go: () => navigate(REPORTS_PATH) }] : []),
   ]
 
   return (
@@ -418,7 +421,7 @@ function OwnerBody() {
 
       <section className="flex flex-col gap-2.5">
         <h2 className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-tx-strong">Truy cập nhanh</h2>
-        <div className="grid grid-cols-4 gap-2">
+        <div className={cn("grid gap-2", canReport ? "grid-cols-4" : "grid-cols-3")}>
           {quick.map((q) => (
             <button
               key={q.label}

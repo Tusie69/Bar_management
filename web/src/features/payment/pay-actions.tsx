@@ -40,6 +40,7 @@ import {
 } from "./transfer-proofs"
 import { BillQrBox } from "./bill-pane"
 import { billPlaceName } from "@/domain/social"
+import { paymentCancelFlowConnected } from "@/services/connected"
 
 /** VM-12 / O5: single constant to flip when bank transaction check API goes live. */
 export const ENABLE_BANK_TRANSFER_CHECK = false
@@ -899,13 +900,15 @@ export function SuccessView({
           </div>
         </div>
 
-        <p className="pay-hint">
-          <Info className="pay-i sm" aria-hidden />
-          <span>
-            Bấm nhầm? Thu ngân chỉ gửi yêu cầu huỷ từ chi tiết bill đã thu; Lễ tân, Admin Edit, SuperAdmin mới huỷ trực
-            tiếp (TN-14).
-          </span>
-        </p>
+        {paymentCancelFlowConnected ? (
+          <p className="pay-hint">
+            <Info className="pay-i sm" aria-hidden />
+            <span>
+              Bấm nhầm? Thu ngân chỉ gửi yêu cầu huỷ từ chi tiết bill đã thu; Lễ tân, Admin Edit, SuperAdmin mới huỷ trực
+              tiếp (TN-14).
+            </span>
+          </p>
+        ) : null}
       </div>
     </section>
   )

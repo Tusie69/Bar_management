@@ -75,6 +75,7 @@ import { isPlausibleVnPhone, NOTE_PHONE_ERROR, noteHasPhoneNumber } from "@/lib/
 import { atBusinessTime, businessDateOf, fmtBusinessDate, fmtTime, shiftHour, venueParts } from "@/lib/time"
 import { api } from "@/services"
 import { useUi } from "@/state/ui"
+import { operationLogConnected } from "@/services/connected"
 import { CapacityWarning } from "../floor/capacity-warning"
 import { GuestCountDialog } from "../floor/floor-dialogs"
 import { CallCustomerControl } from "../bookings/call-customer"
@@ -409,30 +410,32 @@ function Detail({ r }: { r: ReservationView }) {
           </div>
         ) : null}
 
-        <section className="mt-6 grid gap-2">
-          <SectionTitle>Nhật ký booking</SectionTitle>
-          {history.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Chưa có thao tác trong phiên này.</p>
-          ) : (
-            <ol className="grid gap-1.5 text-sm">
-              {history.map((h) => (
-                <li key={h.id} className="grid grid-cols-[3.25rem_1fr] gap-2">
-                  <span className="tnum text-xs text-subtle">{fmtTime(h.occurredAt)}</span>
-                  <span>
-                    <span className="font-medium">{h.actionLabel}</span> ·{" "}
-                    <span className="text-muted-foreground">
-                      {h.actorName}
-                      {h.deviceLabel ? ` (${h.deviceLabel})` : ""}
+        {operationLogConnected ? (
+          <section className="mt-6 grid gap-2">
+            <SectionTitle>Nhật ký booking</SectionTitle>
+            {history.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Chưa có thao tác trong phiên này.</p>
+            ) : (
+              <ol className="grid gap-1.5 text-sm">
+                {history.map((h) => (
+                  <li key={h.id} className="grid grid-cols-[3.25rem_1fr] gap-2">
+                    <span className="tnum text-xs text-subtle">{fmtTime(h.occurredAt)}</span>
+                    <span>
+                      <span className="font-medium">{h.actionLabel}</span> ·{" "}
+                      <span className="text-muted-foreground">
+                        {h.actorName}
+                        {h.deviceLabel ? ` (${h.deviceLabel})` : ""}
+                      </span>
                     </span>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-          <p className="text-xs text-subtle">
-            Trạng thái: {RESERVATION_STATUS_LABEL[r.status]}. Mọi thay đổi được ghi vào operation_log.
-          </p>
-        </section>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <p className="text-xs text-subtle">
+              Trạng thái: {RESERVATION_STATUS_LABEL[r.status]}. Mọi thay đổi được ghi vào operation_log.
+            </p>
+          </section>
+        ) : null}
       </div>
 
       <GuestCountDialog

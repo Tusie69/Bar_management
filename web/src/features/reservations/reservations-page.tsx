@@ -52,6 +52,7 @@ import { cn } from "@/lib/utils"
 import { api, isApiError } from "@/services"
 import { useCan } from "@/state/session"
 import { useUi } from "@/state/ui"
+import { tableHistoryConnected } from "@/services/connected"
 import { toast } from "sonner"
 import { GuestCountDialog } from "../floor/floor-dialogs"
 import { DateField } from "../floor/floor-toolbar"
@@ -168,20 +169,22 @@ export default function ReservationsPage() {
                 </Button>
               )}
             </ZaloBookingExport>
-            <ToggleGroup
-              type="single"
-              spacing={0}
-              value={view}
-              onValueChange={(v) => v && setView(v as "list" | "timeline")}
-              aria-label="Kiểu xem"
-            >
-              <ToggleGroupItem value="list" className="min-h-11 gap-1.5 px-3 xl:h-9 xl:min-h-9">
-                <LayoutList className="size-4" /> Danh sách
-              </ToggleGroupItem>
-              <ToggleGroupItem value="timeline" className="min-h-11 gap-1.5 px-3 xl:h-9 xl:min-h-9">
-                <SquareGanttChart className="size-4" /> Lịch<span className="hidden sm:inline"> bàn</span>
-              </ToggleGroupItem>
-            </ToggleGroup>
+            {tableHistoryConnected ? (
+              <ToggleGroup
+                type="single"
+                spacing={0}
+                value={view}
+                onValueChange={(v) => v && setView(v as "list" | "timeline")}
+                aria-label="Kiểu xem"
+              >
+                <ToggleGroupItem value="list" className="min-h-11 gap-1.5 px-3 xl:h-9 xl:min-h-9">
+                  <LayoutList className="size-4" /> Danh sách
+                </ToggleGroupItem>
+                <ToggleGroupItem value="timeline" className="min-h-11 gap-1.5 px-3 xl:h-9 xl:min-h-9">
+                  <SquareGanttChart className="size-4" /> Lịch<span className="hidden sm:inline"> bàn</span>
+                </ToggleGroupItem>
+              </ToggleGroup>
+            ) : null}
             <GuardedButton
               permission="reservation.create"
               aria-label="Đặt bàn mới"

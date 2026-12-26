@@ -49,7 +49,7 @@ import { fmtTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
 import { useSession } from "@/state/session"
-import { NAV } from "@/app/nav"
+import { NAV, navVisible, REPORTS_PATH } from "@/app/nav"
 import { switchableAreas, WORK_AREA } from "@/domain/work-areas"
 import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import type { Alert } from "../floor/alerts"
@@ -377,7 +377,7 @@ export function AccountSheet({
   onOpenAlert: (alert: Alert) => void
   focusAfterClose: () => boolean
 }) {
-  const { user, users, theme, setUser, setTheme, principal, permissions, logout } = useSession()
+  const { user, users, theme, setUser, setTheme, principal, permissions, portal, logout } = useSession()
   const navigate = useNavigate()
   const [loggingOut, setLoggingOut] = useState(false)
   const isReceptionist = user.role === "RECEPTIONIST"
@@ -386,8 +386,8 @@ export function AccountSheet({
     api.mode === "http" ? permissions.includes(permission) : roleCan(user.role, permission)
   // NA-53: `/guests` có mục riêng bên dưới (tên và mô tả nói đúng việc nó làm,
   // và nó phụ thuộc một quyền), nên bỏ khỏi danh sách "mở trang đầy đủ" chung.
-  const more = NAV.filter((n) => ["/payment", "/reports"].includes(n.to)).filter(
-    (n) => n.available !== false && (!n.permission || allows(n.permission)),
+  const more = NAV.filter((n) => ["/payment", REPORTS_PATH].includes(n.to)).filter((n) =>
+    navVisible(n, { role: user.role, portal, can: allows }),
   )
   // Chỉ hiện khi tài khoản tra cứu được. Không có quyền mà vẫn hiện thì bấm vào
   // chỉ gặp một màn báo "không được tra cứu khách" — một nút dẫn tới ngõ cụt.
