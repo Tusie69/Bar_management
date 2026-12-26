@@ -1,6 +1,7 @@
 # Phục vụ và Thu ngân: ít chạm hơn, dùng cử chỉ như Lễ tân
 
-Ngày 26/12/2026. Trạng thái: **chờ chủ dự án duyệt**. Chưa có dòng code nào được sửa.
+Ngày 26/12/2026. Trạng thái: **chủ dự án đã duyệt 26/12/2026**, làm cả năm bước trên nhánh riêng, chưa đưa lên máy
+chủ.
 
 ## Vì sao
 
