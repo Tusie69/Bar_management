@@ -53,7 +53,7 @@ mysqlDescribe('Báo tính tiền (MySQL)', () => {
     expect((await shown()).billRequest).toBeNull()
     const phase = (await shown()).waiterPhase
 
-    expect(await ok(ask(visitId))).toEqual({ billRequested: true })
+    expect(await ok(ask(visitId))).toEqual({ billRequested: true, changed: true })
 
     const table = await shown()
     expect(table.billRequest?.byName).toBe('bao_lan')
@@ -66,7 +66,8 @@ mysqlDescribe('Báo tính tiền (MySQL)', () => {
     await order(visitId)
     await ok(ask(visitId))
     const before = await changeSeq()
-    await ok(ask(visitId, nam))
+    // `changed: false`: máy của Nam không được mời Hoàn tác báo của Lan.
+    expect(await ok(ask(visitId, nam))).toEqual({ billRequested: true, changed: false })
     expect((await shown()).billRequest?.byName).toBe('bao_lan')
     expect(await changeSeq()).toBe(before)
   })
@@ -77,6 +78,7 @@ mysqlDescribe('Báo tính tiền (MySQL)', () => {
     const before = await changeSeq()
     const answers = await Promise.all([ask(visitId), ask(visitId, nam), ask(visitId)])
     expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200])
+    expect(answers.filter((answer) => (answer.body as { changed: boolean }).changed)).toHaveLength(1)
     expect(await changeSeq()).toBe(before + 1)
   })
 

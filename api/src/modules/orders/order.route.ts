@@ -222,8 +222,10 @@ waiterOrderRouter.put(
   async (request, response) => {
     const visitId = positiveInteger(request.params.visitId, 'INVALID_VISIT_ID', 'visitId phải là số nguyên dương.')
     const actor = requireAuthenticatedActor(request)
-    if (await requestBill(actor, visitId)) await publishCommittedFloorChange(actor.organizationId, actor.venueId)
-    response.json({ billRequested: true })
+    // `changed: false` là đã có người báo trước: máy vừa bấm không được mời Hoàn tác báo của người đó.
+    const changed = await requestBill(actor, visitId)
+    if (changed) await publishCommittedFloorChange(actor.organizationId, actor.venueId)
+    response.json({ billRequested: true, changed })
   },
 )
 

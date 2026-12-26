@@ -10,12 +10,15 @@ import { socialSummary, visitPlaceText, type SocialGroupView, type SocialView } 
 import { fmtTime } from "@/lib/time"
 import { SocialGroupLine } from "../social/social-group-line"
 import { waiterServedDuration } from "./waiter-access"
+import { BILL_REQUEST_TONE } from "./waiter-phase"
 import type { WaiterSheetView } from "./waiter-table-sheet"
 
 /** Bảng thao tác của một nhóm: như bàn đang phục vụ, nhưng không có gì để đổi, ghép hay tách. */
 export function buildSocialSheetView(group: SocialGroupView, serverNow: Date, canOrder: boolean): WaiterSheetView {
+  const place = visitPlaceText({ socialLabel: group.label })
   return {
-    title: visitPlaceText({ socialLabel: group.label }),
+    title: place,
+    place,
     tableCodes: [],
     zoneName: "Khu Social",
     capability: {
@@ -34,6 +37,7 @@ export function buildSocialSheetView(group: SocialGroupView, serverNow: Date, ca
     groupId: null,
     visitVersion: group.version,
     currentTableIds: [],
+    billRequest: group.billRequest ?? null,
   }
 }
 
@@ -49,8 +53,20 @@ export function WaiterSocialList({ social, onPick }: { social: SocialView; onPic
             className="flex min-h-16 w-full items-center gap-3 py-2 text-left"
             onClick={() => onPick(group.visitId)}
           >
-            <span className="min-w-0 flex-1">
+            <span className="grid min-w-0 flex-1 gap-1">
               <SocialGroupLine group={group} />
+              {group.billRequest ? (
+                <span
+                  className="w-fit rounded-full border px-2 py-0.5 text-xs font-semibold"
+                  style={{
+                    borderColor: BILL_REQUEST_TONE.color,
+                    background: BILL_REQUEST_TONE.tint,
+                    color: BILL_REQUEST_TONE.ink,
+                  }}
+                >
+                  {`${BILL_REQUEST_TONE.label} lúc ${fmtTime(group.billRequest.requestedAt)}`}
+                </span>
+              ) : null}
             </span>
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </button>

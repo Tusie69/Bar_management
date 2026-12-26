@@ -18,10 +18,18 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import type { FloorTableState, WaiterVisitPhase } from "@/domain/models"
 import { useMediaQuery } from "@/hooks/use-media"
 import { cn } from "@/lib/utils"
-import { WAITER_PHASE_HINT, WAITER_PHASE_ORDER, WAITER_PHASE_TONE, waiterPhaseCounts } from "./waiter-phase"
+import {
+  BILL_REQUEST_HINT,
+  BILL_REQUEST_TONE,
+  WAITER_PHASE_HINT,
+  WAITER_PHASE_ORDER,
+  WAITER_PHASE_TONE,
+  waiterBillRequestCount,
+  waiterPhaseCounts,
+  type WaiterPhaseTone,
+} from "./waiter-phase"
 
-function PhaseRow({ phase, count }: { phase: WaiterVisitPhase; count: number }) {
-  const tone = WAITER_PHASE_TONE[phase]
+function ToneRow({ tone, hint, count }: { tone: WaiterPhaseTone; hint: string; count: number }) {
   return (
     <li className="flex items-start gap-2.5">
       <span
@@ -34,7 +42,7 @@ function PhaseRow({ phase, count }: { phase: WaiterVisitPhase; count: number }) 
           <span className="text-xs font-semibold text-foreground">{tone.label}</span>
           <span className="tnum shrink-0 text-xs font-bold text-foreground">{count}</span>
         </div>
-        <p className="text-xs leading-snug text-muted-foreground">{WAITER_PHASE_HINT[phase]}</p>
+        <p className="text-xs leading-snug text-muted-foreground">{hint}</p>
       </div>
     </li>
   )
@@ -46,9 +54,12 @@ function PhaseRow({ phase, count }: { phase: WaiterVisitPhase; count: number }) 
  */
 export function WaiterStatusLegendBody({
   counts,
+  billRequested = 0,
   onClose,
 }: {
   counts: Record<WaiterVisitPhase, number>
+  /** Số lượt khách đã báo tính tiền. */
+  billRequested?: number
   onClose?: () => void
 }) {
   return (
@@ -57,8 +68,9 @@ export function WaiterStatusLegendBody({
         <h3 className="mb-2 font-semibold text-foreground">Màu ô bàn · trạng thái · số bàn</h3>
         <ul className="grid gap-2">
           {WAITER_PHASE_ORDER.map((phase) => (
-            <PhaseRow key={phase} phase={phase} count={counts[phase]} />
+            <ToneRow key={phase} tone={WAITER_PHASE_TONE[phase]} hint={WAITER_PHASE_HINT[phase]} count={counts[phase]} />
           ))}
+          <ToneRow tone={BILL_REQUEST_TONE} hint={BILL_REQUEST_HINT} count={billRequested} />
         </ul>
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
           Ô bàn trắng là bàn trống. Bàn khách đã đặt mà chưa tới cũng hiện trắng — việc đặt bàn là của Lễ tân.
@@ -142,6 +154,7 @@ export function WaiterStatusLegend({ states, className }: WaiterStatusLegendProp
   const triggerRef = useRef<HTMLButtonElement>(null)
   const isDesktop = useMediaQuery("(min-width: 640px)")
   const counts = waiterPhaseCounts(states)
+  const billRequested = waiterBillRequestCount(states)
 
   const close = () => {
     setOpen(false)
@@ -174,7 +187,7 @@ export function WaiterStatusLegend({ states, className }: WaiterStatusLegendProp
             </SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-6">
-            <WaiterStatusLegendBody counts={counts} onClose={close} />
+            <WaiterStatusLegendBody counts={counts} billRequested={billRequested} onClose={close} />
           </div>
         </SheetContent>
       </Sheet>
@@ -185,7 +198,7 @@ export function WaiterStatusLegend({ states, className }: WaiterStatusLegendProp
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent role="dialog" aria-label="Chú giải sơ đồ" align="end" className="w-80">
-        <WaiterStatusLegendBody counts={counts} onClose={close} />
+        <WaiterStatusLegendBody counts={counts} billRequested={billRequested} onClose={close} />
       </PopoverContent>
     </Popover>
   )

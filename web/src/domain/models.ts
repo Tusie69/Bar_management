@@ -393,6 +393,12 @@ export interface ReferrerView {
   version: number
 }
 
+/** Bàn đã báo Thu ngân là muốn trả tiền: ai báo, lúc nào. Tên ở đây là của nhân viên. */
+export interface BillRequestView {
+  requestedAt: Date
+  byName: string
+}
+
 export interface FloorTableState {
   tableId: number
   seatedTurnCount?: number
@@ -417,6 +423,8 @@ export interface FloorTableState {
    * Chỉ giờ, không tên hay mã booking. Vắng ở màn Lễ tân nên các luật theo giờ đặt không chạy ở đó.
    */
   nextBookingAt?: Date | null
+  /** Chỉ có trong phép chiếu của Phục vụ: bàn đã báo tính tiền. Vắng ở máy chủ cũ và ở màn Lễ tân. */
+  billRequest?: BillRequestView | null
 }
 
 /** One row of table_allocations, resolved for display (history + timeline). */

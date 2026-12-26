@@ -28,7 +28,8 @@ import { useInRouterContext, useNavigate } from "react-router"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import type { FloorTableState, TableView } from "@/domain/models"
+import type { BillRequestView, FloorTableState, TableView } from "@/domain/models"
+import { useVisitShortage } from "@/features/bottle-events/bottle-event-api"
 import { fmtTime } from "@/lib/time"
 import { SplitDialog } from "../floor/floor-dialogs"
 import { isPaymentAvailable } from "@/services/payment"
@@ -42,14 +43,17 @@ import {
   waiterTableCapability,
   type WaiterTableCapability,
 } from "./waiter-access"
+import { BillRequestControl, canRequestBill } from "./bill-request-control"
 import { WaiterBillSheet } from "./waiter-bill-sheet"
 import { useVisitItems, WaiterOrderedItems } from "./waiter-ordered-items"
-import { WAITER_PHASE_TONE } from "./waiter-phase"
+import { BILL_REQUEST_TONE, showsBillRequest, WAITER_PHASE_TONE, type WaiterPhaseTone } from "./waiter-phase"
 import { waiterCurrentTables } from "./waiter-rearrange"
 
 export interface WaiterSheetView {
   /** "A1" hoặc "Cụm G01" — tên mà Phục vụ gọi trên sàn. */
   title: string
+  /** "A1 + A2" hoặc "Social · Nam": tên chỗ ngồi trong các dòng báo. */
+  place: string
   /** Mã các ô bàn thuộc Phiên, luôn hiện riêng từng ô theo quy tắc sơ đồ. */
   tableCodes: string[]
   zoneName: string
@@ -63,6 +67,8 @@ export interface WaiterSheetView {
   groupId: number | null
   visitVersion: number | null
   currentTableIds: number[]
+  /** Bàn đã báo tính tiền; `null` khi chưa, hoặc khi báo không còn nghĩa (đã trả). */
+  billRequest: BillRequestView | null
 }
 
 /**
@@ -88,9 +94,11 @@ export function buildWaiterSheetView(input: {
   const groupCode = claim?.groupDisplayCode ?? null
   const ownCode = byId.get(tableId)?.code ?? `#${tableId}`
   const startsAt = capability.phase === "serving" || capability.phase === "payment" ? (claim?.startsAt ?? null) : null
+  const tableCodes = currentTableIds.map((id) => byId.get(id)?.code ?? `#${id}`)
   return {
     title: groupCode && currentTableIds.length > 1 ? `Cụm ${groupCode}` : ownCode,
-    tableCodes: currentTableIds.map((id) => byId.get(id)?.code ?? `#${id}`),
+    place: tableCodes.join(" + ") || ownCode,
+    tableCodes,
     zoneName,
     capability,
     guestCount: claim && capability.phase !== "empty" ? claim.partySize : null,
@@ -100,7 +108,19 @@ export function buildWaiterSheetView(input: {
     groupId: currentTableIds.length > 1 ? (claim?.groupId ?? null) : null,
     visitVersion: claim?.version ?? null,
     currentTableIds,
+    billRequest: capability.phase === "serving" && state && showsBillRequest(state) ? (state.billRequest ?? null) : null,
   }
+}
+
+function ToneChip({ tone }: { tone: WaiterPhaseTone }) {
+  return (
+    <span
+      className="rounded-full border px-2.5 py-1 text-xs font-semibold"
+      style={{ borderColor: tone.color, background: tone.tint, color: tone.ink }}
+    >
+      {tone.label}
+    </span>
+  )
 }
 
 export interface WaiterTableSheetBodyProps {
@@ -117,6 +137,8 @@ export interface WaiterTableSheetBodyProps {
   onMove(): void
   onMerge(): void
   onSplit(keepTableIds: number[]): Promise<unknown>
+  /** Vừa báo tính tiền xong. */
+  onBillRequested?: () => void
 }
 
 /**
@@ -137,6 +159,7 @@ export function WaiterTableSheetBody({
   onMove,
   onMerge,
   onSplit,
+  onBillRequested,
 }: WaiterTableSheetBodyProps) {
   const [splitOpen, setSplitOpen] = useState(false)
   const { capability } = view
@@ -155,6 +178,7 @@ export function WaiterTableSheetBody({
   // thứ hai — chỉ là cùng một câu trả lời đọc ở hai chỗ.
   const visitItems = useVisitItems(capability.visitId)
   const hasOrders = (visitItems.data?.items.length ?? 0) > 0
+  const shortage = useVisitShortage(capability.visitId)
 
   return (
     <div className="grid gap-4" data-waiter-phase={capability.phase}>
@@ -164,15 +188,12 @@ export function WaiterTableSheetBody({
             Khối MÀU, không phải badge xám: trạng thái là thứ đầu tiên Phục vụ
             đọc khi mở bảng này, và nó phải là cùng một màu với ô bàn vừa chạm
             — hai màu khác nhau cho cùng một bàn là hai thông tin phải đối
-            chiếu bằng mắt.
+            chiếu bằng mắt. Bàn đã báo tính tiền thì ô bàn mang màu của báo, nên
+            nhãn đó đứng trước.
           */}
+          {view.billRequest ? <ToneChip tone={BILL_REQUEST_TONE} /> : null}
           {tone ? (
-            <span
-              className="rounded-full border px-2.5 py-1 text-xs font-semibold"
-              style={{ borderColor: tone.color, background: tone.tint, color: tone.ink }}
-            >
-              {tone.label}
-            </span>
+            <ToneChip tone={tone} />
           ) : (
             <Badge variant="secondary">{WAITER_PHASE_LABEL[capability.phase]}</Badge>
           )}
@@ -223,6 +244,17 @@ export function WaiterTableSheetBody({
         >
           <UtensilsCrossed className="size-5" aria-hidden="true" /> Gọi món
         </Button>
+
+        {canRequestBill(view, hasOrders) && capability.visitId !== null ? (
+          <BillRequestControl
+            visitId={capability.visitId}
+            place={view.place}
+            request={view.billRequest}
+            shortage={shortage}
+            disabled={pending}
+            onRequested={onBillRequested}
+          />
+        ) : null}
 
         {/*
           PV-18: chỉ hiện khi bàn ĐÃ CÓ ĐƠN. Một nút "In bill tạm tính" trên
@@ -337,7 +369,7 @@ export function WaiterTableSheet({ open, onClose, side, ...body }: WaiterTableSh
           </SheetDescription>
         </SheetHeader>
         <div className="px-4 pb-6">
-          <WaiterTableSheetBody {...body} />
+          <WaiterTableSheetBody onBillRequested={onClose} {...body} />
         </div>
       </SheetContent>
     </Sheet>

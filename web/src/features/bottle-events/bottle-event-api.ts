@@ -114,6 +114,12 @@ export function useVisitBottles(enabled = true) {
   })
 }
 
+/** Lượt khách này còn thiếu chai mà chưa ai ghi lý do; `null` khi đủ, đã có lý do, hoặc hôm nay không có sự kiện. */
+export function useVisitShortage(visitId: number | null): VisitBottleStatus | null {
+  const { data } = useVisitBottles(visitId !== null)
+  return data?.find((status) => status.visitId === visitId && status.short && !status.waived) ?? null
+}
+
 export function useWaiveBottles(visitId: number) {
   const client = useQueryClient()
   return useMutation({

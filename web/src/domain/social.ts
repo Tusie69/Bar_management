@@ -4,6 +4,7 @@
  * Bản sao phía client của `api/src/modules/social`: đổi nhãn khách lẻ ở đó thì đổi cả ở đây.
  */
 import { guestCountText, type GuestMix } from "./guest-mix"
+import type { BillRequestView } from "./models"
 
 export type SocialPayment = "NONE" | "OPEN" | "PAID"
 
@@ -20,6 +21,8 @@ export interface SocialGroupView {
   /** Hai trường dưới vắng mặt trong dữ liệu của Phục vụ. */
   guestMix?: GuestMix | null
   phoneLast3?: string | null
+  /** Ngược lại, chỉ dữ liệu của Phục vụ mới có: nhóm đã báo tính tiền. */
+  billRequest?: BillRequestView | null
 }
 
 export interface SocialView {

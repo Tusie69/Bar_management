@@ -39,6 +39,12 @@ export function canIssueNewInvoice(sessionBills: SessionBills | undefined): bool
   return sessionBills.unbilledLineCount > 0
 }
 
+/** Khách còn gì để trả không: món chưa lên hóa đơn, hoặc hóa đơn chưa thu. Lượt đã đóng thì không tính. */
+export function owesMoney(sessionBills: SessionBills): boolean {
+  if (sessionBills.status === "PAID" || sessionBills.status === "CLOSED_UNPAID") return false
+  return sessionBills.unbilledLineCount > 0 || sessionBills.bills.some((bill) => bill.billStatus !== "PAID")
+}
+
 export function selectInvoiceBill(sessionBills: SessionBills | undefined, billCode?: string | null): PayBill | null {
   if (!sessionBills || sessionBills.bills.length === 0) return null
   if (billCode) {

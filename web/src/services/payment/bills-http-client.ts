@@ -353,7 +353,13 @@ export async function fetchPayment(billId: number, paymentId: number): Promise<P
 
 /* --------------------- NA-45: mọi hoá đơn của một Phiên -------------------- */
 
-export interface SessionBills extends BillVisitContext {
+/** Báo tính tiền và người đang gọi món của một lượt khách. Vắng ở máy chủ cũ. */
+export interface VisitSignals {
+  billRequest?: { requestedAt: string; byName: string } | null
+  orderingBy?: string | null
+}
+
+export interface SessionBills extends BillVisitContext, VisitSignals {
   visitId: number
   status: "SERVING" | "AWAITING_PAYMENT" | "PAID" | "CLOSED_UNPAID"
   unbilledLineCount: number

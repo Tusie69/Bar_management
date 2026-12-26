@@ -206,6 +206,7 @@ function toSessionBills(session: HttpSessionBills): SessionBills {
     unbilledLineCount: session.unbilledLineCount,
     bills: session.bills.map((bill) => toPayBill(bill, session.status)),
     version: session.version,
+    ...(session.billRequest ? { billRequest: session.billRequest } : {}),
   }
 }
 

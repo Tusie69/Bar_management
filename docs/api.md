@@ -1845,7 +1845,7 @@ invoiced and no money moves.
 
 | Method | Path | Permission | Response |
 | --- | --- | --- | --- |
-| PUT | `/waiter/visits/:visitId/bill-request` | `order.create` | `{billRequested: true}` |
+| PUT | `/waiter/visits/:visitId/bill-request` | `order.create` | `{billRequested: true, changed}` |
 | DELETE | `/waiter/visits/:visitId/bill-request` | `order.create` | `{billRequested: false}` |
 
 Both require Origin/CSRF protection and take no body. PUT is refused with `404 VISIT_NOT_FOUND`, `409 VISIT_CLOSED`,
@@ -1853,7 +1853,7 @@ Both require Origin/CSRF protection and take no body. PUT is refused with `404 V
 (same `details` as the provisional bill: on an event day, a waiver has to be written first).
 
 - The first request wins: pressing again, on any device, keeps the original person and time, because the cashier serves
-  the longest-waiting table first. Anyone who may order for the table may also withdraw someone else's request, and
+  the longest-waiting table first. `changed: false` says someone had already asked, so that device offers no undo. Anyone who may order for the table may also withdraw someone else's request, and
   withdrawing one that is not there is a silent no-op.
 - It belongs to the visit, so moving or merging tables keeps it. It disappears when the visit is paid.
 - A new order clears it in the same transaction, because the party is staying. `POST /waiter/orders` then answers

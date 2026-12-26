@@ -74,9 +74,18 @@ function redactTableState(table: FloorTableState): FloorTableState {
   const seated = table.state === "seated"
   const nextBookingAt = mockNextBookingAt(table)
   if (!seated && table.state !== "oos" && table.state !== "spare") {
-    return { ...table, state: "free", claim: null, sessions: [], waiterPhase: null, nextBookingAt }
+    return { ...table, state: "free", claim: null, sessions: [], waiterPhase: null, nextBookingAt, billRequest: null }
   }
-  if (!seated) return { ...table, claim: redactClaim(table.claim), sessions: [], waiterPhase: null, nextBookingAt }
+  if (!seated) {
+    return {
+      ...table,
+      claim: redactClaim(table.claim),
+      sessions: [],
+      waiterPhase: null,
+      nextBookingAt,
+      billRequest: null,
+    }
+  }
   return {
     ...table,
     claim: redactClaim(table.claim),

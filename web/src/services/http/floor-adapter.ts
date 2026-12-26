@@ -1,5 +1,6 @@
 import type { BookingSourceCode, VisitOrigin } from "@/domain/enums"
 import type {
+  BillRequestView,
   Catalog,
   ClaimView,
   FloorState,
@@ -166,6 +167,8 @@ export interface BackendFloorTableProjection {
    * khoá kết thúc bằng `At` thành Date. Vắng ở `GET /tables`.
    */
   nextBookingAt?: Date | null
+  /** Chỉ `GET /tables/service`: ai báo tính tiền và lúc nào. Máy chủ cũ không gửi. */
+  billRequest?: BillRequestView | null
 }
 
 export interface BackendFloorProjection {
@@ -618,6 +621,7 @@ export function mapFloorProjection(payload: BackendFloorProjection, catalog: Cat
       staleFromPreviousDay: Boolean(table.staleFromPreviousDay),
       ...(table.waiterPhase === undefined ? {} : { waiterPhase: table.waiterPhase }),
       ...(table.nextBookingAt === undefined ? {} : { nextBookingAt: table.nextBookingAt }),
+      ...(table.billRequest === undefined ? {} : { billRequest: table.billRequest }),
     }
   })
   return {

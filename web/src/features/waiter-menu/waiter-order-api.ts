@@ -178,7 +178,7 @@ export interface ReadyNotification {
   itemCount?: number
 }
 
-function requireHttp(): NonNullable<typeof httpClient> {
+export function requireHttp(): NonNullable<typeof httpClient> {
   if (!httpClient) {
     throw new ApiError(
       501,

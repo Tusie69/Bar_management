@@ -39,6 +39,12 @@ export interface PayLine {
   roundBy?: string
 }
 
+/** Phục vụ đã báo tính tiền cho lượt khách này. `requestedAt` là mốc ISO, không phải giờ để hiện. */
+export interface VisitBillRequest {
+  requestedAt: string
+  byName: string
+}
+
 export interface PayBillSummary {
   visitId: string
   billCode: string
@@ -203,6 +209,8 @@ export interface SessionBills {
   unbilledLineCount: number
   bills: PayBill[]
   version: number
+  /** Vắng khi chưa ai báo tính tiền, hoặc máy chủ cũ. */
+  billRequest?: VisitBillRequest
 }
 
 export type CancelRequestStatus = "PENDING" | "APPROVED" | "REJECTED"
