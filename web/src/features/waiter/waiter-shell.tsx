@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useWaiterCatalogQuery } from "./use-waiter-floor"
 import { WorkAreaMenuItems } from "@/features/work-areas/work-area-menu"
+import { OrderOutboxBar } from "@/features/waiter-menu/order-outbox-bar"
 import { api } from "@/services"
 import { useSession } from "@/state/session"
 import { useWaiterSession } from "./use-waiter-session"
@@ -74,6 +75,7 @@ export function WaiterShell() {
           </DropdownMenu>
         </div>
       </header>
+      <OrderOutboxBar />
       <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden">
         <Outlet />
       </main>

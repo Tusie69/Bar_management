@@ -15,7 +15,7 @@ import { renderToString } from "react-dom/server"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it } from "vitest"
 import type { ClaimView, FloorTableState, TableView } from "@/domain/models"
-import { WAITER_PAYMENT_NOTICE } from "./waiter-access"
+import { canOrderByDoubleTap, WAITER_PAYMENT_NOTICE } from "./waiter-access"
 import { PreparationQueue } from "@/features/preparation/preparation-queue"
 import { WaiterQueueButton } from "./waiter-page"
 import { buildWaiterSheetView, WaiterTableSheetBody, type WaiterTableSheetBodyProps } from "./waiter-table-sheet"
@@ -353,5 +353,15 @@ describe("panel chi tiết bàn — bàn ghép", () => {
     const html = render(tableState(), { canRearrange: false })
     expect(html).not.toContain("Đổi / Ghép / Tách bàn")
     expect(html).not.toContain(">Đổi bàn<")
+  })
+})
+
+describe("chạm đúp vào Gọi món", () => {
+  it("bàn có khách: đúng Phiên của bàn; bàn đã trả, bàn trống, người không gọi món được: không", () => {
+    expect(canOrderByDoubleTap(tableState(), true)).toBe(9001)
+    expect(canOrderByDoubleTap(tableState(), false)).toBeNull()
+    expect(canOrderByDoubleTap(tableState({ claim: claim({ paid: true }) }), true)).toBeNull()
+    expect(canOrderByDoubleTap(tableState({ state: "free", claim: null }), true)).toBeNull()
+    expect(canOrderByDoubleTap(undefined, true)).toBeNull()
   })
 })

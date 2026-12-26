@@ -74,9 +74,18 @@ function redactTableState(table: FloorTableState): FloorTableState {
   const seated = table.state === "seated"
   const nextBookingAt = mockNextBookingAt(table)
   if (!seated && table.state !== "oos" && table.state !== "spare") {
-    return { ...table, state: "free", claim: null, sessions: [], waiterPhase: null, nextBookingAt }
+    return { ...table, state: "free", claim: null, sessions: [], waiterPhase: null, nextBookingAt, billRequest: null }
   }
-  if (!seated) return { ...table, claim: redactClaim(table.claim), sessions: [], waiterPhase: null, nextBookingAt }
+  if (!seated) {
+    return {
+      ...table,
+      claim: redactClaim(table.claim),
+      sessions: [],
+      waiterPhase: null,
+      nextBookingAt,
+      billRequest: null,
+    }
+  }
   return {
     ...table,
     claim: redactClaim(table.claim),
@@ -94,7 +103,9 @@ function redactTableState(table: FloorTableState): FloorTableState {
 function mockNextBookingAt(table: FloorTableState): Date | null {
   if (table.state === "seated") return null
   const times = table.sessions
-    ? table.sessions.filter((session) => session.kind !== "visit").map((session) => session.claim?.startsAt ?? session.arrivalAt)
+    ? table.sessions
+        .filter((session) => session.kind !== "visit")
+        .map((session) => session.claim?.startsAt ?? session.arrivalAt)
     : table.claim && table.claim.kind !== "visit"
       ? [table.claim.startsAt]
       : []

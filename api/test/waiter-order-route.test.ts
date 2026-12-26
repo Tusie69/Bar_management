@@ -85,7 +85,7 @@ function postOrder(body: unknown) {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(hasPermission).mockResolvedValue(true)
-  vi.mocked(createWaiterOrder).mockResolvedValue(order)
+  vi.mocked(createWaiterOrder).mockResolvedValue({ ...order, billRequestCleared: false })
 })
 
 describe('POST /waiter/orders', () => {
@@ -170,6 +170,23 @@ describe('POST /waiter/orders', () => {
     })
     const [, input] = vi.mocked(createWaiterOrder).mock.calls[0]!
     expect(Object.keys(input.lines[0]!).sort()).toEqual(['priceId', 'priceVersion', 'quantity', 'variantId'])
+  })
+})
+
+describe('báo tính tiền', () => {
+  it('đơn mới trả cho máy gửi biết nó vừa bỏ báo tính tiền của bàn', async () => {
+    vi.mocked(createWaiterOrder).mockResolvedValue({ ...order, billRequestCleared: true })
+    const response = await postOrder({ visitId: 5, idempotencyKey: key, lines: [line] })
+    expect(response.body).toMatchObject({ order: { orderId: 55, billRequestCleared: true } })
+  })
+
+  it('cần order.create cho cả báo và bỏ báo, từ chối mã lượt khách sai', async () => {
+    vi.mocked(hasPermission).mockResolvedValue(false)
+    expect((await request(app).put('/waiter/visits/5/bill-request')).status).toBe(403)
+    expect((await request(app).delete('/waiter/visits/5/bill-request')).status).toBe(403)
+    expect(hasPermission).toHaveBeenCalledWith(actor, 'order.create')
+    vi.mocked(hasPermission).mockResolvedValue(true)
+    expect((await request(app).put('/waiter/visits/abc/bill-request')).status).toBe(400)
   })
 })
 

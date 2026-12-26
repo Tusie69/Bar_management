@@ -3,25 +3,11 @@
  *
  * Ba điều quan trọng hơn vẻ ngoài của màn này:
  *
- * 1. Nút "Gửi đơn" bị khóa trong lúc đang gửi và mở ra một bước xác nhận. Một
- *    nút gửi bấm được hai lần là hai lần khách nhận món.
- * 2. Lỗi KHÔNG xóa giỏ. Câu lỗi hiện ngay trong giỏ, bên trên nút gửi, và mọi
- *    dòng vẫn còn đó để sửa.
- * 3. Giỏ chỉ trống sau khi máy chủ trả về đơn. Màn này không bao giờ tự nói
- *    "đã gửi" trước khi có đơn thật.
+ * 1. Bấm Gửi là gửi, không hỏi lại: có 5 giây Hoàn tác (`order-outbox.ts`). Bấm hai lần vẫn là một đơn.
+ * 2. Máy chủ từ chối thì món về lại giỏ. Câu lỗi hiện ngay trong giỏ, bên trên nút gửi.
+ * 3. Màn này không bao giờ tự nói "đã gửi": câu đó chỉ hiện khi có đơn thật.
  */
-import { AlertCircle, Check, Send, ShoppingCart, Trash2, X } from "lucide-react"
-import { useState } from "react"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+import { AlertCircle, Send, ShoppingCart, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -43,18 +29,37 @@ function lineLabel(line: CartLine, prefix?: string, suffix?: string): string {
   return [prefix, base, suffix].filter(Boolean).join(" ")
 }
 
-/** Thanh giỏ dính đáy màn. Không có dòng nào thì không có thanh nào. */
-export function CartBar({ itemCount, totalVnd, onOpen }: { itemCount: number; totalVnd: number; onOpen: () => void }) {
+/** Thanh dính đáy màn: Giỏ để xem và sửa, Gửi để gửi luôn. Chưa có món thì không có thanh nào. */
+export function CartBar({
+  itemCount,
+  totalVnd,
+  sendDisabled = false,
+  onOpen,
+  onSend,
+}: {
+  itemCount: number
+  totalVnd: number
+  sendDisabled?: boolean
+  onOpen: () => void
+  onSend: () => void
+}) {
   if (itemCount === 0) return null
   return (
     <div className="sticky bottom-0 z-20 border-t border-border bg-background/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-5">
-      <div className="mx-auto w-full max-w-7xl">
-        <Button type="button" className="h-13 w-full justify-between text-base" onClick={onOpen}>
-          <span className="inline-flex items-center gap-2">
-            <ShoppingCart className="size-5" aria-hidden />
-            Giỏ gọi món · {itemCount} món
-          </span>
-          <span className="tnum font-semibold">{formatVnd(totalVnd)}</span>
+      <div className="mx-auto grid w-full max-w-7xl grid-cols-[auto_1fr] gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-13 text-base"
+          aria-label={`Giỏ gọi món · ${itemCount} món`}
+          onClick={onOpen}
+        >
+          <ShoppingCart className="size-5" aria-hidden />
+          Giỏ · {itemCount}
+        </Button>
+        <Button type="button" className="h-13 text-base" disabled={sendDisabled} onClick={onSend}>
+          <Send className="size-5" aria-hidden />
+          <span className="tnum">Gửi · {formatVnd(totalVnd)}</span>
         </Button>
       </div>
     </div>
@@ -67,7 +72,6 @@ export function CartSheet({
   cart,
   itemCount,
   totalVnd,
-  submitting,
   errorMessage,
   tableLabel,
   onQuantityChange,
@@ -81,7 +85,6 @@ export function CartSheet({
   cart: Cart
   itemCount: number
   totalVnd: number
-  submitting: boolean
   errorMessage: string | null
   tableLabel: string
   onQuantityChange: (cartLineId: string, quantity: number) => void
@@ -91,7 +94,6 @@ export function CartSheet({
   /** Tổng tiền vượt trần hoặc có dòng mang giá không dùng được. */
   exceedsMoneyLimit?: boolean
 }) {
-  const [confirming, setConfirming] = useState(false)
   const stations = cartStations(cart)
 
   return (
@@ -141,45 +143,13 @@ export function CartSheet({
           <Button
             type="button"
             className="h-13 w-full text-base"
-            disabled={submitting || cart.lines.length === 0 || exceedsMoneyLimit}
-            onClick={() => setConfirming(true)}
+            disabled={cart.lines.length === 0 || exceedsMoneyLimit}
+            onClick={onSubmit}
           >
-            {submitting ? (
-              "Đang gửi đơn…"
-            ) : (
-              <>
-                <Send className="size-5" aria-hidden /> Gửi đơn
-              </>
-            )}
+            <Send className="size-5" aria-hidden /> Gửi đơn
           </Button>
         </div>
       </SheetContent>
-
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Gửi đơn tới {stations.map((s) => STATION_LABEL[s]).join(" và ")}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {itemCount} món cho {tableLabel}, tổng {formatVnd(totalVnd)}. Gửi nhầm thì hủy
-              món trong Đơn của bàn, khi món chưa thu tiền.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              <X className="size-4" aria-hidden /> Xem lại giỏ
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={submitting}
-              onClick={() => {
-                setConfirming(false)
-                onSubmit()
-              }}
-            >
-              <Send className="size-4" aria-hidden /> Gửi đơn
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </Sheet>
   )
 }
@@ -251,52 +221,5 @@ export function CartLineList({
         </li>
       ))}
     </ul>
-  )
-}
-
-/** Hiện sau mỗi lần gửi thành công. Số đơn là số mà Bar đọc được trên phiếu. */
-/**
- * Thông báo "đã lên đơn", thu về MỘT DÒNG (mockup P9).
- *
- * Bản cũ chiếm ba dòng để nói số món, hai quầy nhận và tổng tiền. Màn này là
- * màn gọi món: chỗ đó thuộc về danh sách món, và mọi chi tiết của đơn vừa gửi
- * nằm sau nút "Xem" — một cú bấm cho người cần, không phải ba dòng cho mọi
- * người.
- */
-export function OrderSentBanner({
-  tableLabel,
-  submittedAtLabel,
-  onView,
-  onDismiss,
-}: {
-  /** "A3" hoặc "B11 + B12". */
-  tableLabel: string
-  /** Giờ gửi, dạng HH:MM. */
-  submittedAtLabel: string
-  onView: () => void
-  onDismiss: () => void
-}) {
-  return (
-    <div
-      role="status"
-      className="flex items-center gap-2 rounded-xl border px-3 py-2 text-sm"
-      style={{ borderColor: "var(--st-seated)", background: "var(--st-seated-tint)" }}
-    >
-      <Check className="size-4 shrink-0" style={{ color: "var(--st-seated-ink)" }} aria-hidden />
-      <span className="min-w-0 flex-1 truncate">{`Đã lên đơn cho ${tableLabel} · ${submittedAtLabel}`}</span>
-      <Button type="button" variant="outline" className="min-h-11 shrink-0 px-3" onClick={onView}>
-        Xem
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="shrink-0"
-        aria-label="Đóng thông báo đã lên đơn"
-        onClick={onDismiss}
-      >
-        <X className="size-4" aria-hidden />
-      </Button>
-    </div>
   )
 }

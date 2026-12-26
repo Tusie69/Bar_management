@@ -41,7 +41,7 @@ export function toPaymentError(err: unknown): PaymentErrorState {
       }
     }
     // BILL_NOT_PAYABLE: máy khác vừa tính lại, bill này đã được thay bằng bill mới.
-    if (["VERSION_CONFLICT", "BILL_LINES_CHANGED", "BILL_NOT_PAYABLE"].includes(err.code)) {
+    if (["VERSION_CONFLICT", "BILL_LINES_CHANGED", "BILL_NOT_PAYABLE", "BILL_TOTAL_CHANGED"].includes(err.code)) {
       return { kind: "conflict", message: err.message }
     }
     return { kind: "other", message: err.message }

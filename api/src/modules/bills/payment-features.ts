@@ -17,6 +17,7 @@ const LABELS = {
   credit: 'Ghi nợ',
   groupCollect: 'Thu chung nhiều bàn',
   card: 'Quẹt thẻ',
+  quickCollect: 'Thu nhanh một màn',
 } as const
 
 export type PaymentFeature = keyof typeof LABELS

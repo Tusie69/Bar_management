@@ -1838,6 +1838,30 @@ is not where that should surface. The note still reaches the bar: it lives on th
 "Giảm giá / hủy món" means something else; the row reads under "Tất cả" rather than being filed under a group that
 misnames it. Each order also advances `venues.change_seq` once, for the realtime cursor.
 
+### Bill request ("báo tính tiền", 26/12/2026)
+
+Requires migration `0103_visit_bill_request.sql`. A waiter tells the cashier that a party wants to pay; nothing is
+invoiced and no money moves.
+
+| Method | Path | Permission | Response |
+| --- | --- | --- | --- |
+| PUT | `/waiter/visits/:visitId/bill-request` | `order.create` | `{billRequested: true, changed}` |
+| DELETE | `/waiter/visits/:visitId/bill-request` | `order.create` | `{billRequested: false}` |
+
+Both require Origin/CSRF protection and take no body. PUT is refused with `404 VISIT_NOT_FOUND`, `409 VISIT_CLOSED`,
+`409 VISIT_ALREADY_PAID`, `409 VISIT_HAS_NO_ITEMS` (nothing with `net_quantity > 0`) or `409 BOTTLE_MINIMUM_NOT_MET`
+(same `details` as the provisional bill: on an event day, a waiver has to be written first).
+
+- The first request wins: pressing again, on any device, keeps the original person and time, because the cashier serves
+  the longest-waiting table first. `changed: false` says someone had already asked, so that device offers no undo. Anyone who may order for the table may also withdraw someone else's request, and
+  withdrawing one that is not there is a silent no-op.
+- It belongs to the visit, so moving or merging tables keeps it. It disappears when the visit is paid.
+- A new order clears it in the same transaction, because the party is staying. `POST /waiter/orders` then answers
+  `order.billRequestCleared: true` so the waiter's device can say so; a rejected order leaves the request untouched.
+- `GET /tables/service` carries `billRequest: {requestedAt, byName} | null` on every table and Social group. `byName`
+  is the employee. It is deliberately **not** a `waiterPhase` value: devices still running an older web build have no
+  colour for an unknown phase.
+
 ## Waiter order tracking and adjustment (Module 5)
 
 Requires migration `0040_order_adjustment_and_cancellation.sql`. Four endpoints on top of Module 3's order list:
@@ -2130,6 +2154,9 @@ of anything not yet invoiced), and the `BillAmounts` fields describe the *oldest
 settles first. Without the aggregate a visit with two unpaid bills would appear as two cards for one table, which
 is what the mockup forbids.
 
+Since 26/12/2026 each row, and `GET /bills/session/:visitId`, also carries `billRequest: {requestedAt, byName} | null`
+and `orderingBy: string | null` (the employee who is taking an order right now). Both are employee names, never guests.
+
 A bill keeps its `tableCodes` after the visit ends. Seating is read from the open `USAGE` allocations, and when
 none are open any more it falls back to that visit's released ones; a reprinted receipt saying "Bàn —" is a
 receipt nobody can reconcile.
@@ -2289,7 +2316,7 @@ Two things in the sections above have **not** moved to v1.1, because the decisio
 
 ### Đợt 3: các tính năng thu tiền theo từng quán
 
-Sáu công tắc nằm trong `venue_settings`, khoá `payment_features`, đổi bằng `PUT /settings/payment-features`. Tất cả
+Bảy công tắc nằm trong `venue_settings`, khoá `payment_features`, đổi bằng `PUT /settings/payment-features`. Tất cả
 **mặc định tắt**. Gọi API của tính năng chưa bật thì `409 PAYMENT_FEATURE_DISABLED` (riêng huỷ bill giữ `501` cũ).
 Mọi lệnh ghi tiền cần `idempotencyKey` trong thân.
 
@@ -2300,6 +2327,7 @@ Mọi lệnh ghi tiền cần `idempotencyKey` trong thân.
 | `cashDrawer` | GET `/cash-drawer`; POST `/cash-drawer/shifts`, `…/:id/expenses`, `…/expenses/:id/void`, `…/:id/count`, `…/:id/receive` | `cash_drawer.manage` | Đếm lệch phải có lý do. Người nhận khác người đếm |
 | `credit` | GET `/debts`; PUT `/debts/limits/:referrerId`; POST `/debts/requests`, `…/:id/decide`, `/debts/:id/payments`, `…/void` | `payment.collect`; định mức và duyệt vượt: `debt.limit.manage` | Không tự trừ lương |
 | `groupCollect` | GET `/bill-groups/candidates`, `/bill-groups/preview`, `/bill-groups/:id`; POST `/bill-groups`, `/bill-groups/:id/void` | `payment.collect`; huỷ: `payment.void` | Tối đa 30 bill. Bill trong nhóm chỉ huỷ được cả nhóm (`409 BILL_IN_GROUP`) |
+| `quickCollect` | không có API riêng | `payment.collect` | 26/12/2026, "Thu nhanh một màn": chỉ đổi màn hình Thu ngân. Các API thu tiền giữ nguyên |
 | `card` | dùng chung các API thu tiền, `method: "CARD"` | `payment.collect` | `cardReference` 4–40 ký tự. Chuỗi 13–19 chữ số bị từ chối: không nhận số thẻ |
 
 Tiền ghi nợ tính vào doanh thu của ngày xuất bill; lúc khách trả nợ không cộng thêm. Tiền hoàn trừ vào két của ca

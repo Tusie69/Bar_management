@@ -1,4 +1,7 @@
-/** Bàn chưa đủ chai vào ngày sự kiện: cảnh báo, và ô lý do để vẫn xem tạm tính. Không thêm tiền vào bill. */
+/**
+ * Bàn chưa đủ chai vào ngày sự kiện: cảnh báo, và ô lý do để vẫn xem tạm tính hoặc báo tính tiền. Không thêm tiền vào
+ * bill.
+ */
 import { Wine } from "lucide-react"
 import { useId, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
@@ -8,7 +11,22 @@ import { reportError } from "@/hooks/use-action"
 import { newIdempotencyKey } from "@/services"
 import { useWaiveBottles, WAIVER_REASON_MAX, type VisitBottleStatus } from "./bottle-event-api"
 
-export function BottleWaiverForm({ status }: { status: VisitBottleStatus }) {
+const PURPOSE = {
+  preview: { body: "xem tạm tính", submit: "Ghi lý do và xem tạm tính" },
+  request: { body: "báo tính tiền", submit: "Ghi lý do và báo tính tiền" },
+} as const
+
+export function BottleWaiverForm({
+  status,
+  purpose = "preview",
+  onSaved,
+}: {
+  status: VisitBottleStatus
+  /** Việc đang bị giữ lại vì thiếu chai; chữ trên nút phải nói đúng việc đó. */
+  purpose?: keyof typeof PURPOSE
+  /** Gọi sau khi lý do đã được lưu. */
+  onSaved?: () => void
+}) {
   const id = useId()
   const [reason, setReason] = useState("")
   // Một khóa cho mỗi nội dung: bấm hai lần chỉ ghi một lý do, sửa lý do thì là lần gửi khác.
@@ -22,7 +40,7 @@ export function BottleWaiverForm({ status }: { status: VisitBottleStatus }) {
         event.preventDefault()
         if (!text || waive.isPending) return
         if (sent.current?.reason !== text) sent.current = { reason: text, key: newIdempotencyKey() }
-        waive.mutate(sent.current, { onError: reportError })
+        waive.mutate(sent.current, { onError: reportError, onSuccess: () => onSaved?.() })
       }}
     >
       <p role="alert" className="flex items-start gap-2">
@@ -31,8 +49,7 @@ export function BottleWaiverForm({ status }: { status: VisitBottleStatus }) {
           <strong className="block">
             Chưa đủ rượu chai: {status.orderedBottles}/{status.requiredBottles} chai
           </strong>
-          Hôm nay có sự kiện “{status.eventName}”. Mời khách gọi thêm, hoặc ghi lý do để xem tạm tính. Bill không cộng
-          thêm tiền.
+          {`Hôm nay có sự kiện “${status.eventName}”. Mời khách gọi thêm, hoặc ghi lý do để ${PURPOSE[purpose].body}. Bill không cộng thêm tiền.`}
         </span>
       </p>
       <div className="grid gap-1.5">
@@ -45,7 +62,7 @@ export function BottleWaiverForm({ status }: { status: VisitBottleStatus }) {
         />
       </div>
       <Button type="submit" className="h-11" disabled={!text || waive.isPending}>
-        {waive.isPending ? "Đang lưu…" : "Ghi lý do và xem tạm tính"}
+        {waive.isPending ? "Đang lưu…" : PURPOSE[purpose].submit}
       </Button>
     </form>
   )

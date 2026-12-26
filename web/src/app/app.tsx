@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react"
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router"
 import { hub, hubBase } from "@/config/admin-hub"
 import { ConfirmDialog, ConflictDialog, OverrideDialog } from "@/components/dialogs"
@@ -19,6 +19,7 @@ import { InstallIdentitySync } from "./install-identity"
 import { REPORTS_PATH } from "./nav"
 import { AppShell } from "./shell"
 import { receptionistCanOpen, shouldUseMobileShell } from "./shell-mode"
+import { api } from "@/services"
 import { incidents } from "@/services/incident/recorder"
 import { useCan, useSession } from "@/state/session"
 import { CANCELLATION_QUEUE_PATH, useReadyCancelAlert } from "@/features/orders/ready-cancel"
@@ -28,6 +29,7 @@ import { workAreaOfPath } from "@/domain/work-areas"
 import { legacyReportsConnected, paymentCancelFlowConnected } from "@/services/connected"
 import { isPaymentAvailable } from "@/services/payment"
 
+const OrderOutboxHost = lazy(() => import("@/features/waiter-menu/order-outbox-host"))
 const OverviewPage = lazy(() => import("@/features/overview/overview-page"))
 const ReservationsPage = lazy(() => import("@/features/reservations/reservations-page"))
 const WaitlistPage = lazy(() => import("@/features/waitlist/waitlist-page"))
@@ -246,6 +248,20 @@ function GlobalLayer() {
   )
 }
 
+const readPath = () => router.state.location.pathname
+
+/** Đơn chờ gửi của người gọi món, sống qua mọi lần đổi màn. */
+function OrderOutboxLayer() {
+  const canOrder = useCan("order.create")
+  const path = useSyncExternalStore(router.subscribe, readPath)
+  if (!canOrder || api.mode !== "http" || hub) return null
+  return (
+    <Suspense fallback={null}>
+      <OrderOutboxHost path={path} navigate={(to) => void router.navigate(to)} />
+    </Suspense>
+  )
+}
+
 function AppToaster() {
   const isPhone = useIsMobile()
   const [onPayment, setOnPayment] = useState(() => {
@@ -309,6 +325,7 @@ export function App() {
         <AuthBoundary>
           <GlobalLayer />
           <RouterProvider router={router} />
+          <OrderOutboxLayer />
         </AuthBoundary>
         {/* TU-42 (PR #21): chỉ hiện ở bản Dev (APP_ENV=dev + HTTP). Nhánh NA-45
             rẽ trước khi TU-42 vào develop, nên nó không có dòng này — merge mà

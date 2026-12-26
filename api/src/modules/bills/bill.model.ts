@@ -15,6 +15,8 @@
  * canh đúng danh sách này.
  */
 
+import type { VisitBillRequest } from '../tables/visit-bill-request.js'
+
 export type BillStatus = 'AWAITING_PAYMENT' | 'PAID' | 'VOIDED' | 'SUPERSEDED'
 
 export type BillChargeCode = 'ITEM_SUBTOTAL' | 'VAT' | 'FINAL_ROUNDING'
@@ -139,6 +141,14 @@ export interface BillVisitContext {
   openedAt: string
   /** Số đợt gọi món của Phiên. */
   roundCount: number
+}
+
+/** 26/12/2026: hai điều Thu ngân cần biết trước khi thu một bàn. Chỉ có ở lượt đang mở. */
+export interface VisitSignals {
+  /** Phục vụ đã báo tính tiền: ai, lúc nào. */
+  billRequest: VisitBillRequest | null
+  /** Tên nhân viên đang mở màn Gọi món của bàn; `null` khi dấu đã quá hạn. */
+  orderingBy: string | null
 }
 
 export interface BillAmounts {
@@ -267,7 +277,7 @@ export interface SettledPaymentView {
 }
 
 /** Một hàng của Màn 1 (Phiên đang mở). Không mang dòng món — màn đó chỉ cần tổng. */
-export interface BillListItem extends BillAmounts, BillVisitContext {
+export interface BillListItem extends BillAmounts, BillVisitContext, VisitSignals {
   billId: number | null
   billCode: string | null
   shortCode: string | null
@@ -306,7 +316,7 @@ export interface BillListItem extends BillAmounts, BillVisitContext {
  * đóng Phiên. Đọc từng bill một rồi tự ghép ở trình duyệt sẽ cho ra một bức
  * tranh chắp vá giữa hai lần gọi.
  */
-export interface SessionBillsView extends BillVisitContext {
+export interface SessionBillsView extends BillVisitContext, VisitSignals {
   visitId: number
   /** Trạng thái Phiên nhìn từ phía thu tiền. */
   status: 'SERVING' | 'AWAITING_PAYMENT' | 'PAID' | 'CLOSED_UNPAID'

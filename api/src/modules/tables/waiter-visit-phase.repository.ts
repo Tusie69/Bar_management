@@ -14,6 +14,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { sqlBoolean } from '../../database/row-value.js'
 import { AppError } from '../../errors/app-error.js'
+import { toBillRequest, type VisitBillRequest } from './visit-bill-request.js'
 import type { WaiterVisitActivity } from './waiter-visit-phase.js'
 
 interface VisitActivityRow extends RowDataPacket {
@@ -23,6 +24,13 @@ interface VisitActivityRow extends RowDataPacket {
   ordering_since: Date | string | null
   order_count: number
   pending_ticket_count: number
+  bill_requested_at: Date | string | null
+  bill_requested_by: string | null
+}
+
+/** Số liệu của luật trạng thái, kèm báo tính tiền. Báo đứng riêng vì nó KHÔNG đổi trạng thái lượt khách. */
+export interface WaiterVisitState extends WaiterVisitActivity {
+  billRequest: VisitBillRequest | null
 }
 
 function toDate(value: Date | string | null): Date | null {
@@ -43,7 +51,7 @@ function toDate(value: Date | string | null): Date | null {
 export async function readWaiterVisitActivity(
   actor: AuthenticatedActor,
   visitIds: readonly number[],
-): Promise<WaiterVisitActivity[]> {
+): Promise<WaiterVisitState[]> {
   const ids = [...new Set(visitIds)].filter((id) => Number.isSafeInteger(id) && id > 0)
   if (ids.length === 0) return []
   const placeholders = ids.map(() => '?').join(', ')
@@ -76,14 +84,17 @@ export async function readWaiterVisitActivity(
               WHERE o.venue_id = v.venue_id AND o.visit_id = v.id) AS order_count,
             (SELECT COUNT(*) FROM preparation_tickets AS t
               WHERE t.venue_id = v.venue_id AND t.visit_id = v.id AND t.status <> 'COLLECTED')
-              AS pending_ticket_count
+              AS pending_ticket_count,
+            v.bill_requested_at, requester.display_name AS bill_requested_by
        FROM visits AS v
+       LEFT JOIN users AS requester ON requester.id = v.bill_requested_by_user_id
       WHERE v.organization_id = ? AND v.venue_id = ? AND v.id IN (${placeholders})`,
     [actor.organizationId, actor.venueId, ...ids],
   )
   return rows.map((row) => ({
     visitId: Number(row.visit_id),
     paid: sqlBoolean(row.paid),
+    billRequest: sqlBoolean(row.paid) ? null : toBillRequest(row.bill_requested_at, row.bill_requested_by),
     awaitingPayment: sqlBoolean(row.awaiting_payment),
     orderCount: Number(row.order_count),
     pendingTicketCount: Number(row.pending_ticket_count),
@@ -109,7 +120,7 @@ interface VenueSequenceRow extends RowDataPacket {
  * nội bộ của module đặt bàn, và xuất nó ra chỉ để dùng ở đây sẽ nối hai module
  * không liên quan bằng một sợi dây mà lần refactor nào cũng vướng.
  */
-async function bumpVenueChangeSequence(connection: PoolConnection, actor: AuthenticatedActor): Promise<void> {
+export async function bumpVenueChangeSequence(connection: PoolConnection, actor: AuthenticatedActor): Promise<void> {
   const [rows] = await connection.execute<VenueSequenceRow[]>(
     'SELECT change_seq FROM venues WHERE organization_id = ? AND id = ? FOR UPDATE',
     [actor.organizationId, actor.venueId],

@@ -25,6 +25,7 @@ import { WorkAreaMenuItems } from "@/features/work-areas/work-area-menu"
 import { useCashierTools } from "@/features/cashier-tools/use-cashier-tools"
 import { useCan, useSession } from "@/state/session"
 import { useUi } from "@/state/ui"
+import { billRequestNotifications, useBillRequestAlert, useBillRequestSound } from "./bill-request-alert"
 import { usePaymentShell } from "./payment-shell-context"
 
 export function PaymentHeader({
@@ -59,7 +60,20 @@ export function PaymentHeader({
     enabled: isPaymentAvailable && canViewAny,
   })
 
-  const notifications = ntfQuery.data ?? []
+  // Cùng khóa với danh sách phiên: đang thu một bàn thì danh sách kia ngủ, chuông vẫn phải biết bàn khác báo.
+  const openQuery = useQuery({
+    queryKey: ["payment-open"],
+    queryFn: () => paymentApi.listOpen(),
+    enabled: isPaymentAvailable && canCollect,
+    refetchInterval: 15_000,
+  })
+  const sound = useBillRequestSound()
+  useBillRequestAlert(canCollect ? openQuery.data : undefined, sound.enabled)
+
+  const notifications = [
+    ...(canCollect ? billRequestNotifications(openQuery.data ?? []) : []),
+    ...(ntfQuery.data ?? []),
+  ]
   const hasUnreadNtf = notifications.some((n) => !seenNtfIds.has(n.id))
   const navigationLocked = Boolean(payShell?.pendingPayment)
 
@@ -179,6 +193,7 @@ export function PaymentHeader({
             notifications={notifications}
             unread={hasUnreadNtf}
             navigationLocked={navigationLocked}
+            sound={canCollect ? sound : undefined}
             onOpen={() => setSeenNtfIds((prev) => new Set([...prev, ...notifications.map((n) => n.id)]))}
             onSelectVisit={(visitId, notification) => {
               if (payShell?.pendingPayment) return

@@ -178,7 +178,7 @@ export interface ReadyNotification {
   itemCount?: number
 }
 
-function requireHttp(): NonNullable<typeof httpClient> {
+export function requireHttp(): NonNullable<typeof httpClient> {
   if (!httpClient) {
     throw new ApiError(
       501,
@@ -196,10 +196,15 @@ function requireHttp(): NonNullable<typeof httpClient> {
  * header `Idempotency-Key` để lớp HTTP chung và máy chủ nhìn thấy cùng một mã;
  * máy chủ từ chối nếu hai chỗ lệch nhau.
  */
-export async function submitWaiterOrder(payload: CartPayload): Promise<WaiterOrderDetail> {
-  const response = await requireHttp().post<{ order: WaiterOrderDetail }>("/waiter/orders", payload, {
-    idempotencyKey: payload.idempotencyKey,
-  })
+export async function submitWaiterOrder(
+  payload: CartPayload,
+  { keepalive = false }: { keepalive?: boolean } = {},
+): Promise<WaiterOrderDetail & { billRequestCleared?: boolean }> {
+  const response = await requireHttp().post<{ order: WaiterOrderDetail & { billRequestCleared?: boolean } }>(
+    "/waiter/orders",
+    payload,
+    { idempotencyKey: payload.idempotencyKey, ...(keepalive ? { keepalive } : {}) },
+  )
   return response.order
 }
 

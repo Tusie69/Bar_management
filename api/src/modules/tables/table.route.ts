@@ -16,7 +16,7 @@ import { AppError } from '../../errors/app-error.js'
 import { afterIdempotencyCommit, idempotent, idempotencyTransaction } from '../../middleware/idempotency.js'
 import { resolveRequestBusinessDate } from '../bookings/business-date.js'
 import { getFloorProjection } from './floor-projection.repository.js'
-import { seatedVisitIds, toWaiterFloorProjection } from './waiter-floor-projection.js'
+import { toWaiterFloorProjection, waiterVisitIds } from './waiter-floor-projection.js'
 import { readWaiterVisitActivity } from './waiter-visit-phase.repository.js'
 import { waiterVisitPhases } from './waiter-visit-phase.js'
 import { publishFloorChange, subscribeToFloorChanges } from './floor-change-stream.js'
@@ -99,9 +99,11 @@ tableRouter.get(
     // Số đơn và số phiếu chỉ cần cho những Phiên ĐANG hiện trên sơ đồ, nên
     // câu hỏi thứ hai đi theo kết quả của câu thứ nhất. Sơ đồ không có bàn nào
     // có khách thì không có truy vấn nào chạy.
-    const activity = await readWaiterVisitActivity(actor, seatedVisitIds(projection))
+    const activity = await readWaiterVisitActivity(actor, waiterVisitIds(projection))
     const phases = waiterVisitPhases(activity, new Date(projection.serverNow))
-    response.json(toWaiterFloorProjection(projection, phases))
+    const billRequests = new Map(activity.flatMap((visit) =>
+      visit.billRequest === null ? [] : [[visit.visitId, visit.billRequest] as const]))
+    response.json(toWaiterFloorProjection(projection, phases, billRequests))
   },
 )
 

@@ -270,6 +270,22 @@
   font-weight: 700;
 }
 
+.pay-root .pay-ntf-sound {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pay-root .pay-ntf-sound input {
+  width: 18px;
+  height: 18px;
+}
+
 .pay-root .pay-ntf-pop ul {
   list-style: none;
   margin: 0;
@@ -881,6 +897,28 @@
   font-size: 13px;
 }
 
+.pay-root .pay-sess-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #5f4700;
+}
+
+.pay-root .pay-sess-ask::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 9999px;
+  background: var(--destructive);
+}
+
+.dark .pay-root .pay-sess-ask {
+  color: #ffe38a;
+}
+
 .pay-root .pay-sess-hint {
   font-size: 12px;
   font-weight: 600;
@@ -1130,6 +1168,31 @@
   background: var(--st-pending);
   border-color: var(--st-pending-ink);
   color: oklch(0.22 0.04 75);
+}
+
+/* Cùng màu với ô "đã báo" của Phục vụ (waiter-phase.ts). Nhấp nháy vài giây rồi đứng yên. */
+.pay-root .pay-ft-ask,
+.pay-root .pay-lg-ask {
+  background: #fff3bf;
+  border-color: #9a7200;
+  color: #5f4700;
+}
+
+.pay-root .pay-ft-ask {
+  animation: pay-ask 700ms ease-in-out 6;
+}
+
+@keyframes pay-ask {
+  50% {
+    background: #9a7200;
+    color: #fff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pay-root .pay-ft-ask {
+    animation: none;
+  }
 }
 
 .dark .pay-root .pay-ft-pend {
@@ -3100,5 +3163,257 @@
   [data-gm] .pay-root.pay-root.pay-root .pay-fpanel.mv .pay-fsz {
     animation-duration: 600ms !important;
     animation-iteration-count: 1 !important;
+  }
+}
+
+/* Thu nhanh một màn */
+.pay-root .qc {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 14px;
+}
+
+.pay-root .qc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pay-root .qc-head h1 {
+  min-width: 0;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.pay-root .qc-due {
+  display: grid;
+  gap: 4px;
+}
+
+.pay-root .qc-due-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pay-root .qc-empty {
+  font-size: 20px;
+}
+
+.pay-root .qc-warn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-ctl);
+  background: var(--st-pending-tint);
+  color: var(--st-pending-ink);
+  font-weight: 600;
+}
+
+.pay-root .qc-detail {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pay-root .qc-lines {
+  display: grid;
+  gap: 8px;
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+
+.pay-root .qc-lines li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.pay-root .qc-lines small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.pay-root .qc-body,
+.pay-root .qc-transfer {
+  display: grid;
+  gap: 12px;
+}
+
+.pay-root .qc-transfer {
+  justify-items: center;
+}
+
+.pay-root .qc-note {
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.pay-root .qc-methods {
+  display: flex;
+  width: 100%;
+}
+
+.pay-root .qc-methods button {
+  flex: 1;
+  min-height: 48px;
+  padding: 0 6px;
+}
+
+.pay-root .qc-cash {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pay-root .qc-chip {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  width: 100%;
+  min-height: 60px;
+  padding: 4px 2px;
+  line-height: 1.25;
+}
+
+.pay-root .qc-chip b {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-root .qc-chip small {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-root .qc-other {
+  grid-column: 1 / -1;
+  min-height: 48px;
+}
+
+.pay-root .qc-extras,
+.pay-root .qc-ask {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pay-root .qc-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: grid;
+  gap: 10px;
+  margin: 0 -14px -14px;
+  padding: 12px 14px max(14px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--r-panel) var(--r-panel);
+  background: var(--surface-1);
+}
+
+.pay-root .qc-change {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.pay-root .qc-change b {
+  font-size: 24px;
+}
+
+.pay-root .qc-change.short {
+  color: var(--destructive-ink);
+}
+
+.pay-root .qc-hold {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.pay-root .qc-hold-text {
+  position: relative;
+}
+
+.pay-root .qc-hold-fill {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.28);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+/* Vạch đầy dần đúng bằng thời gian phải giữ (COLLECT_HOLD_MS). */
+.pay-root .qc-hold.holding .qc-hold-fill {
+  transform: scaleX(1);
+  transition: transform 800ms linear;
+}
+
+/* Sơ đồ Thu ngân và Thu chung */
+.pay-root .qc-floor {
+  overflow: hidden;
+}
+
+.pay-root .qc-floor-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pay-root .qc-floor-map {
+  height: min(68dvh, 640px);
+}
+
+.pay-root .qc-group {
+  display: grid;
+  gap: 8px;
+  max-height: 32dvh;
+  overflow-y: auto;
+}
+
+.pay-root .qc-group li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pay-root .qc-bar {
+  position: sticky;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--surface-1);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.16);
+}
+
+.pay-root .qc-bar > span {
+  display: flex;
+  gap: 8px;
+}
+
+@container pay (min-width: 900px) {
+  .pay-root .pay-lg > .qc-bar {
+    grid-column: 1 / -1;
   }
 }

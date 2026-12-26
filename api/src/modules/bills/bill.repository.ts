@@ -33,6 +33,8 @@ import { createHash } from 'node:crypto'
 import { businessDateAt } from '../bookings/business-date.js'
 import { groupDisplayCode } from '../tables/floor-projection.repository.js'
 import { socialLabel, socialVisitSql, unpaidVisitSql } from '../tables/social-table.js'
+import { toBillRequest } from '../tables/visit-bill-request.js'
+import { ORDERING_PRESENCE_TTL_MS } from '../tables/waiter-visit-phase.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import { billShortCode, buildBillCode, businessDateString, buildTransferNote } from './bill-code.js'
 import {
@@ -69,6 +71,7 @@ import {
   type BillView,
   type CloseBillInput,
   type OutstandingBillsView,
+  type VisitSignals,
 } from './bill.model.js'
 import { readPaymentFeatures } from './payment-features.js'
 
@@ -394,6 +397,24 @@ async function readVisitContext(
     roundCount: Number(row.round_count),
   }
 }
+
+/** Hạn của dấu "đang gọi món" so bằng giờ database, cùng chiếc đồng hồ đã ghi nó. */
+const VISIT_SIGNAL_COLUMNS = `v.bill_requested_at, requester.display_name AS bill_requested_by,
+  IF(v.ordering_since > UTC_TIMESTAMP(3) - INTERVAL ${ORDERING_PRESENCE_TTL_MS / 1000} SECOND, orderer.display_name, NULL) AS ordering_by`
+const VISIT_SIGNAL_JOINS = `LEFT JOIN users requester ON requester.id = v.bill_requested_by_user_id
+  LEFT JOIN users orderer ON orderer.id = v.ordering_by_user_id`
+
+interface VisitSignalRow {
+  ended_at: Date | string | null
+  bill_requested_at: Date | string | null
+  bill_requested_by: string | null
+  ordering_by: string | null
+}
+
+/** Lượt đã đóng thì không còn ai chờ ở bàn: cả hai đều trống. */
+const toVisitSignals = (row: VisitSignalRow): VisitSignals => row.ended_at === null
+  ? { billRequest: toBillRequest(row.bill_requested_at, row.bill_requested_by), orderingBy: row.ordering_by }
+  : { billRequest: null, orderingBy: null }
 
 /**
  * Trạng thái chế biến của một dòng món.
@@ -1157,8 +1178,13 @@ export async function getSessionBills(
   visitId: number,
 ): Promise<SessionBillsView> {
   const visit = await readVisit(databasePool, actor, visitId, false)
-  const [context, unbilled, billRows] = await Promise.all([
+  const [context, signals, unbilled, billRows] = await Promise.all([
     readVisitContext(databasePool, actor, visitId),
+    databasePool.execute<(RowDataPacket & VisitSignalRow)[]>(
+      `SELECT v.ended_at, ${VISIT_SIGNAL_COLUMNS} FROM visits v ${VISIT_SIGNAL_JOINS}
+        WHERE v.organization_id = ? AND v.venue_id = ? AND v.id = ?`,
+      [actor.organizationId, actor.venueId, visitId],
+    ).then(([rows]) => toVisitSignals(rows[0]!)),
     readBillableLines(databasePool, actor, visitId),
     databasePool.execute<(RowDataPacket & { id: number | string })[]>(
       `SELECT id FROM bills WHERE venue_id = ? AND visit_id = ? AND status <> 'VOIDED' ORDER BY revision`,
@@ -1182,6 +1208,7 @@ export async function getSessionBills(
   return {
     visitId,
     ...context,
+    ...signals,
     status,
     unbilledLineCount: unbilled.length,
     unbilledLines: unbilled.map(toLineView),
@@ -1192,7 +1219,7 @@ export async function getSessionBills(
 
 /* --------------------------- Màn 1: Phiên đang mở ------------------------- */
 
-interface ListRow extends RowDataPacket {
+interface ListRow extends RowDataPacket, VisitSignalRow {
   unpaid_note: string | null
   visit_id: number | string
   started_at: Date | string
@@ -1292,8 +1319,9 @@ async function readListRows(actor: AuthenticatedActor, condition: string, values
             b.subtotal_vnd, b.vat_vnd, b.pre_round_total_vnd, b.rounding_adjustment_vnd, b.total_vnd,
             unpaid.bill_count AS unpaid_bill_count,
             unpaid.total_vnd AS unpaid_total_vnd,
-            unpaid.item_count AS unpaid_item_count, vn.note AS unpaid_note
+            unpaid.item_count AS unpaid_item_count, vn.note AS unpaid_note, ${VISIT_SIGNAL_COLUMNS}
        FROM visits v
+       ${VISIT_SIGNAL_JOINS}
        LEFT JOIN visit_unpaid_notes AS vn ON vn.venue_id = v.venue_id AND vn.visit_id = v.id
        JOIN venues ve ON ve.organization_id = v.organization_id AND ve.id = v.venue_id
        LEFT JOIN (
@@ -1338,6 +1366,7 @@ async function toListItem(actor: AuthenticatedActor, row: ListRow): Promise<Bill
     shortCode: row.daily_seq === null ? null : billShortCode(Number(row.daily_seq)),
     visitId,
     ...context,
+    ...toVisitSignals(row),
     status: closed ? (row.bill_status ?? 'AWAITING_PAYMENT') : 'SERVING',
     orderCount,
     itemCount: unpaidBillsItemCount + unbilledItemCount,

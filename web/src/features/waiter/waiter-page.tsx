@@ -23,7 +23,7 @@ import { outstandingPreparationCount } from "@/features/preparation/preparation-
 import { usePreparationQueue } from "@/features/preparation/preparation-queue-data"
 import { useWaiterBusinessShift, useWaiterFloor } from "./use-waiter-floor"
 import { useWaiterSession } from "./use-waiter-session"
-import { WAITER_QUEUE_ABSOLUTE_PATH, waiterOrderPath, waiterOrdersViewPath } from "./waiter-access"
+import { canOrderByDoubleTap, WAITER_QUEUE_ABSOLUTE_PATH, waiterOrderPath, waiterOrdersViewPath } from "./waiter-access"
 import { useUi } from "@/state/ui"
 import { LayoutMergeControls } from "../floor/layout-merge-controls"
 import {
@@ -33,12 +33,16 @@ import {
   toggleLayoutTable,
   togglePickGroup,
 } from "../floor/layout-merge"
+import { useOrderOutbox } from "@/features/waiter-menu/order-outbox-store"
+import { unsentVisitIds } from "@/features/waiter-menu/order-outbox-text"
+import { beginFloorAction } from "../floor/floor-undo-toast"
 import { useFloorQuickActions } from "../floor/use-floor-quick-actions"
 import { useLayoutSweep } from "../floor/use-layout-sweep"
 import { UndoRedoButtons } from "../operations/undo-redo-buttons"
 import { initWaiterFloor, waiterActionModel, waiterCapabilities, waiterFloorOps } from "./waiter-floor-actions"
 import { WaiterFloor } from "./waiter-floor"
 import { waiterCellTones } from "./waiter-phase"
+import { waiterGestureRows } from "./waiter-gestures"
 import { WaiterStatusLegend } from "./waiter-status-legend"
 import { movePickState, type WaiterMovePick } from "./waiter-move-pick"
 import { buildWaiterSheetView, WaiterTableSheet } from "./waiter-table-sheet"
@@ -119,8 +123,29 @@ export function WaiterPage() {
       toast.info("Lượt khách vừa thay đổi. Kiểm tra lại sơ đồ.")
     }
   }, [stale])
+  // Bắt đầu đổi hay ghép bàn thì đơn đang chờ 5 giây gửi luôn. Thao tác kéo thả đã tự làm việc này.
+  const rearranging = layout || move !== null
+  useEffect(() => {
+    if (rearranging) beginFloorAction()
+  }, [rearranging])
   const dragEnabled =
     !move && !layout && (capabilities.canMoveVisit || capabilities.canGroup || capabilities.canCombine)
+  // Chạm đúp bàn có khách là vào Gọi món, kể cả vai không được đổi hay ghép bàn (Bartender).
+  const orderVisit = (tableId: number) => canOrderByDoubleTap(model.states.get(tableId), session.canCreateOrders)
+  const doubleTap = {
+    accepts: (tableId: number) => orderVisit(tableId) !== null || (dragEnabled && quick.acceptsDoubleTap(tableId)),
+    run: (tableId: number) => {
+      const visitId = orderVisit(tableId)
+      if (visitId !== null) void navigate(waiterOrderPath(visitId))
+      else if (dragEnabled) quick.onDoubleTap(tableId)
+    },
+  }
+  const gestures = waiterGestureRows({
+    canOrder: session.canCreateOrders,
+    canMove: capabilities.canMoveVisit,
+    canGroup: capabilities.canGroup,
+    canCombine: capabilities.canCombine,
+  })
   const mergeControls = (
     <LayoutMergeControls
       model={actions}
@@ -137,7 +162,11 @@ export function WaiterPage() {
 
   // Tông màu sáu trạng thái, dựng một lần cho cả sơ đồ. Tính trong render của
   // từng ô bàn thì mỗi lần chạm vào sơ đồ lại dựng lại cả bảng màu.
-  const cellTones = useMemo(() => waiterCellTones(model.states), [model.states])
+  const pendingOrders = useOrderOutbox()
+  const cellTones = useMemo(
+    () => waiterCellTones(model.states, unsentVisitIds(pendingOrders)),
+    [model.states, pendingOrders],
+  )
 
   const state = selectedTableId === null ? undefined : model.states.get(selectedTableId)
   const view = useMemo(() => {
@@ -240,7 +269,11 @@ export function WaiterPage() {
         {canReadBarQueue ? (
           <WaiterQueueButton count={barQueueCount} onClick={() => navigate(WAITER_QUEUE_ABSOLUTE_PATH)} />
         ) : null}
-        <WaiterStatusLegend states={model.states} className={`ml-auto ${WAITER_TOOLBAR_ACTION_CLASS}`} />
+        <WaiterStatusLegend
+          states={model.states}
+          gestures={gestures}
+          className={`ml-auto ${WAITER_TOOLBAR_ACTION_CLASS}`}
+        />
       </div>
       {!move && !layout ? <ShortTables places={places} onOpen={openVisit} /> : null}
       {!move && !layout && (
@@ -262,6 +295,7 @@ export function WaiterPage() {
           now={now}
           selectedIds={moving ? targets : layout ? selection : selectedTableId === null ? [] : [selectedTableId]}
           onTableClick={tap}
+          followSelection={!layout && !moving}
           tableDrag={
             dragEnabled
               ? {
@@ -272,8 +306,8 @@ export function WaiterPage() {
                 }
               : undefined
           }
-          onTableDoubleTap={dragEnabled ? quick.onDoubleTap : undefined}
-          tableAcceptsDoubleTap={dragEnabled ? quick.acceptsDoubleTap : undefined}
+          onTableDoubleTap={move || layout ? undefined : doubleTap.run}
+          tableAcceptsDoubleTap={move || layout ? undefined : doubleTap.accepts}
           onTableSweep={sweep}
           flashIds={flashIds}
           removedIds={removedFromEditGroup(model.groups, layout ? pick.editGroupId : undefined, selection)}
@@ -297,6 +331,7 @@ export function WaiterPage() {
             setSocialOpen(false)
             setSocialVisitId(visitId)
           }}
+          onOrder={session.canCreateOrders ? (visitId) => navigate(waiterOrderPath(visitId)) : undefined}
         />
       ) : null}
       {socialGroup ? (
@@ -377,6 +412,7 @@ export function WaiterPage() {
               capability: { visitId },
             } = view
             if (!groupId || !visitId) return
+            beginFloorAction()
             const result = await run(() =>
               api.splitGroup({
                 groupId,

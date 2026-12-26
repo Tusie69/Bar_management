@@ -1,30 +1,29 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { AlertCircle, ArrowLeft, Clock3, RefreshCw, Search, Users } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useMemo, useState } from "react"
 import { useNavigate, useParams } from "react-router"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useNow, useVenueSettings } from "@/hooks/use-data"
-import { fmtElapsed, fmtTime } from "@/lib/time"
-import { isApiError, newIdempotencyKey } from "@/services"
+import { fmtElapsed } from "@/lib/time"
+import { isApiError } from "@/services"
 import { useCan, useSession } from "@/state/session"
-import { CartBar, CartSheet, OrderSentBanner } from "./cart-sheet"
-import {
-  MAX_CART_LINES,
-  cartPayload,
-  describePriceChanges,
-  type MenuPriceChange,
-  type PriceChangeView,
-} from "./cart-model"
+import { CartBar, CartSheet } from "./cart-sheet"
+import { MAX_CART_LINES, type PriceChangeView } from "./cart-model"
+import { useVisitItems } from "@/features/waiter/use-visit-items"
 import { WAITER_PHASE_TONE } from "@/features/waiter/waiter-phase"
+import { alreadyOrdered } from "./already-ordered"
 import { MenuCategoryTabs } from "./menu-category-tabs"
 import { MenuFilterSheet, MenuFilterSummary } from "./menu-filter-sheet"
-import { defaultVariant } from "./menu-card-model"
+import { unitCartLine } from "./menu-card-model"
+import { OrderedChoiceCard, type MenuItemActions } from "./menu-item-card"
 import { MenuItemList } from "./menu-item-list"
 import { MenuItemSheet } from "./menu-item-sheet"
 import {
   EMPTY_MENU_QUERY,
+  activeFilterCount,
   resolveMenuCategory,
   queryMenuItems,
   type MenuQuery,
@@ -33,67 +32,24 @@ import {
 import { PriceChangeDialog } from "./price-change-dialog"
 import { useWaiterCart } from "./use-waiter-cart"
 import { fetchWaiterMenu } from "./waiter-menu-api"
-import {
-  clearVisitOrdering,
-  markVisitOrdering,
-  readWasteLines,
-  requestOrderCancellation,
-  submitWaiterOrder,
-  type OrderCancellationWasteLine,
-  type WaiterOrderDetail,
-} from "./waiter-order-api"
-import { CancelOrderDialog, OrderJustSentSheet } from "./order-just-sent-sheet"
+import { orderOutbox, useOrderOutbox } from "./order-outbox-store"
+import { listLines } from "./order-outbox-text"
+import { readRefusal } from "./order-refusal"
+import { clearVisitOrdering, markVisitOrdering, type WaiterVisitItem } from "./waiter-order-api"
 import { visitPlaceText } from "@/domain/social"
-import { announceCancellation, useWasteNeedsApproval } from "@/features/orders/ready-cancel"
 
 /**
  * Module Phục vụ 3 — màn gọi món: danh mục, giỏ và gửi đơn.
  *
  * Bốn luật của màn này, theo đúng thứ tự quan trọng:
  *
- * 1. Giỏ chỉ trống SAU khi máy chủ trả về đơn. Mọi lỗi đều giữ nguyên giỏ.
+ * 1. Bấm Gửi là món rời giỏ sang đơn chờ gửi và về sơ đồ. Máy chủ từ chối thì món về lại đây.
  * 2. Không có cú gửi nào xảy ra mà nhân viên không bấm: xác nhận giá mới chỉ
  *    cập nhật giỏ, rồi họ bấm "Gửi đơn" lần nữa.
- * 3. Một lần bấm = một đơn. Cờ `submittingRef` chặn lần bấm thứ hai trước khi
- *    React kịp render lại, và mã chống trùng của giỏ lo phần còn lại ở máy chủ.
+ * 3. Một lần bấm = một đơn. `cart.take()` trả rỗng ở lần bấm thứ hai, và mã chống trùng lo phần còn lại ở máy chủ.
  * 4. Món bị bỏ khỏi giỏ luôn được NÓI RA. Một dòng tự biến mất là một món mà
  *    khách đã gọi và sẽ không bao giờ tới.
  */
-
-function readPriceChanges(details: Record<string, unknown>): MenuPriceChange[] {
-  const changes = details.changes
-  if (!Array.isArray(changes)) return []
-  return changes.filter(
-    (change): change is MenuPriceChange =>
-      typeof change === "object" &&
-      change !== null &&
-      typeof (change as MenuPriceChange).variantId === "number" &&
-      typeof (change as MenuPriceChange).currentAmountVnd === "number",
-  )
-}
-
-interface UnavailableVariant {
-  variantId: number
-  itemName: string
-  variantDisplayName: string
-}
-
-function readUnavailable(details: Record<string, unknown>): UnavailableVariant[] {
-  const variants = details.variants
-  if (!Array.isArray(variants)) return []
-  return variants.filter(
-    (variant): variant is UnavailableVariant =>
-      typeof variant === "object" && variant !== null && typeof (variant as UnavailableVariant).variantId === "number",
-  )
-}
-
-/**
- * Ba mã mà máy chủ dùng cho "đơn chưa gửi được vì nội dung giỏ".
- *
- * `details` của cả ba luôn mang đủ hai mảng `variants` và `changes`, nên màn
- * hình xử lý chúng bằng một nhánh duy nhất.
- */
-const ORDER_REJECTION_CODES = new Set(["MENU_ITEM_UNAVAILABLE", "MENU_PRICE_CHANGED", "ORDER_LINES_REJECTED"])
 
 function describeDropped(names: readonly string[]): string {
   return `Đã bỏ khỏi giỏ: ${names.join(", ")}. Món vừa hết hoặc không còn được bán — đơn chưa được gửi.`
@@ -110,27 +66,14 @@ export default function WaiterMenuPage() {
 function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: number | null; userId: number | null }) {
   const navigate = useNavigate()
   const canOrder = useCan("order.create")
-  const queryClient = useQueryClient()
-  const canRequestCancel = useCan("order.cancel.request")
   const now = useNow(1_000)
   const [filters, setQuery] = useState<MenuQuery>(EMPTY_MENU_QUERY)
   const [filterOpen, setFilterOpen] = useState(false)
   const [category, setCategory] = useState<number | null>()
   const [selectedItem, setSelectedItem] = useState<WaiterMenuItem | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
   const [cartError, setCartError] = useState<string | null>(null)
   const [priceChanges, setPriceChanges] = useState<PriceChangeView[] | null>(null)
-  const [sentOrder, setSentOrder] = useState<WaiterOrderDetail | null>(null)
-  const [justSentOpen, setJustSentOpen] = useState(false)
-  const [cancelTarget, setCancelTarget] = useState<WaiterOrderDetail | null>(null)
-  const [cancelError, setCancelError] = useState<string | null>(null)
-  const [cancelWasteLines, setCancelWasteLines] = useState<OrderCancellationWasteLine[]>([])
-  const [cancelSubmitting, setCancelSubmitting] = useState(false)
-  const [cancelRequestedOrderId, setCancelRequestedOrderId] = useState<number | null>(null)
-  const [cancelPendingQuantity, setCancelPendingQuantity] = useState(0)
-  const wasteNeedsApproval = useWasteNeedsApproval()
-  const submittingRef = useRef(false)
   const validVisitId = Number.isSafeInteger(visitId) && visitId > 0
 
   const menu = useQuery({
@@ -177,63 +120,93 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
     const timer = window.setInterval(() => void markVisitOrdering(visitId), 60_000)
     return () => {
       window.clearInterval(timer)
-      void clearVisitOrdering(visitId)
+      // Đơn của bàn đang chờ gửi thì vẫn là "đang gọi món"; máy chủ tự gỡ dấu khi nhận đơn.
+      if (
+        !orderOutbox()
+          ?.getSnapshot()
+          .some((entry) => entry.visitId === visitId)
+      )
+        void clearVisitOrdering(visitId)
     }
   }, [canOrder, validVisitId, visitId])
 
-  const submit = useCallback(async () => {
-    if (submittingRef.current) return
-    submittingRef.current = true
-    setSubmitting(true)
-    setCartError(null)
-    cart.dismissDropped()
-    try {
-      const order = await submitWaiterOrder(cartPayload(cart.cart))
-      // Thứ tự quan trọng: xóa giỏ CHỈ sau khi có đơn thật trong tay.
-      cart.clear()
-      setCartOpen(false)
-      setSentOrder(order)
+  /*
+   * "Bàn này đã gọi" chốt một lần lúc mở màn. Danh sách đến sau, hay đổi thứ tự vì người khác vừa gọi cho bàn này, sẽ
+   * đẩy cả danh mục xuống đúng lúc ngón tay đang chạm. Mạng chậm thì bỏ qua mục này chứ không bắt chờ.
+   */
+  const ordered = useVisitItems(validVisitId ? visitId : null)
+  const [past, setPast] = useState<readonly WaiterVisitItem[] | null>(null)
+  if (past === null && !ordered.isPending && !ordered.isFetching) setPast(ordered.data?.items ?? [])
+  const stopWaiting = useEffectEvent(() => setPast((current) => current ?? ordered.data?.items ?? []))
+  useEffect(() => {
+    const timer = window.setTimeout(() => stopWaiting(), 1_500)
+    return () => window.clearTimeout(timer)
+  }, [])
+  const narrowed = query.search.trim() !== "" || activeFilterCount(query) > 0
+  const repeat = useMemo(
+    () => (narrowed || !canOrder ? [] : alreadyOrdered(past ?? [], menu.data?.items ?? [])),
+    [narrowed, canOrder, past, menu.data?.items],
+  )
+
+  const itemActions: MenuItemActions = {
+    onOpen: setSelectedItem,
+    onAdd: (item, variant, quantity) => {
+      if (!canOrder) return
+      if (cart.isFull && !unitCartLine(cart.cart, variant.variantId))
+        return void toast.info(`Giỏ đã đủ ${MAX_CART_LINES} dòng món. Gửi đơn này trước rồi gọi tiếp.`)
+      cart.add({ item, variant, quantity })
+      setCartError(null)
+    },
+    onRemove: (cartLineId) => {
+      const line = cart.cart.lines.find((candidate) => candidate.cartLineId === cartLineId)
+      if (!line) return
+      // Phần cuối cùng thì "−" là bỏ món khỏi giỏ, không phải về 0.
+      if (line.quantity <= 1) cart.remove(cartLineId)
+      else cart.setQuantity(cartLineId, line.quantity - 1)
+    },
+  }
+
+  // Vào Gọi món của bàn nào thì đơn đang chờ của bàn đó gửi luôn: hết đường Hoàn tác về một giỏ đang mở.
+  useEffect(() => {
+    if (validVisitId) void orderOutbox()?.flush({ visitId })
+  }, [validVisitId, visitId])
+
+  const refused = useOrderOutbox().some(
+    (entry) => entry.visitId === visitId && entry.status === "refused" && entry.refusal?.orderable,
+  )
+  const takeBack = useEffectEvent(() => {
+    const entry = orderOutbox()?.takeRefused(visitId)
+    if (!entry?.refusal) return
+    const overflow = cart.restore(entry.lines)
+    const { dropVariantIds, dropped, changes } = readRefusal(entry.refusal, entry.lines)
+    const messages: string[] = []
+    if (dropVariantIds.length) {
+      cart.dropVariants(dropVariantIds)
+      messages.push(describeDropped(dropped))
       void menu.refetch()
-    } catch (error) {
-      if (isApiError(error) && ORDER_REJECTION_CODES.has(error.code)) {
-        // MỘT lỗi mang cả hai loại vấn đề. Đọc cả hai mảng bất kể mã nào:
-        // một giỏ vừa có món hết vừa có giá đổi phải được xử lý trong một lần,
-        // không phải bấm gửi hai lần để lần lượt phát hiện ra.
-        const changes = describePriceChanges(cart.cart, readPriceChanges(error.details))
-        const variants = readUnavailable(error.details)
-        const messages: string[] = []
-        if (variants.length) {
-          cart.dropVariants(variants.map((variant) => variant.variantId))
-          messages.push(
-            describeDropped(
-              variants.map((variant) =>
-                variant.itemName ? `${variant.itemName} (${variant.variantDisplayName})` : `#${variant.variantId}`,
-              ),
-            ),
-          )
-        }
-        if (changes.length) {
-          setPriceChanges(changes)
-          messages.push("Giá vừa thay đổi. Đơn chưa được gửi.")
-        }
-        setCartError(messages.join(" ") || error.message)
-        if (variants.length) void menu.refetch()
-        return
-      }
-      if (isApiError(error) && error.code === "MENU_PRICE_OUT_OF_RANGE") {
-        // Giá trong danh mục vượt khoảng còn giữ được từng đồng. Bỏ món đó khỏi
-        // giỏ và nói ra: giữ lại thì mọi lần bấm gửi sau đều trả cùng lỗi này.
-        const variantId = error.details.variantId
-        if (typeof variantId === "number") cart.dropVariants([variantId])
-        setCartError(error.message)
-        return
-      }
-      setCartError(isApiError(error) ? error.message : "Không gửi được đơn. Giỏ vẫn được giữ, thử lại sau.")
-    } finally {
-      submittingRef.current = false
-      setSubmitting(false)
     }
-  }, [cart, menu])
+    if (changes.length) {
+      setPriceChanges(changes)
+      messages.push("Giá vừa thay đổi. Đơn chưa được gửi.")
+    }
+    if (overflow.length) messages.push(`Giỏ đã đầy, chưa nhận lại được: ${listLines(overflow)}.`)
+    setCartError(messages.join(" ") || entry.refusal.message)
+    // Hai lớp phủ mở cùng lúc thì trình đọc màn hình không thấy lớp nào: hỏi giá trước, giỏ mở sau.
+    setCartOpen(changes.length === 0)
+  })
+  useEffect(() => {
+    if (refused && canOrder) takeBack()
+  }, [refused, canOrder])
+
+  function submit() {
+    const box = orderOutbox()
+    if (!box) return
+    const lines = cart.take()
+    if (!lines.length) return
+    setCartOpen(false)
+    box.add({ visitId, place: tableLabel, lines })
+    void navigate("/phucvu")
+  }
 
   if (!validVisitId) return <MenuFailure message="Mã Phiên bàn không hợp lệ." onBack={() => navigate("/phucvu")} />
   if (menu.isError) {
@@ -243,7 +216,7 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
 
   const visit = menu.data?.visit
   const tableLabel = visit ? visitPlaceText(visit) : `Phiên #${visitId}`
-  const phaseTone = WAITER_PHASE_TONE[sentOrder ? "AWAITING_FOOD" : "ORDERING"]
+  const phaseTone = WAITER_PHASE_TONE.ORDERING
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
       <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
@@ -263,9 +236,8 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
               {/*
                 Khối màu trạng thái bàn (mockup P7/P9), cùng bảng màu với ô bàn
                 trên sơ đồ. Trạng thái được suy TỪ CHÍNH MÀN NÀY: mở màn là bàn
-                "Đang gọi món" — đó đúng là điều vừa báo cho máy chủ — và gửi
-                đơn xong là "Chờ đồ". Không đi hỏi lại máy chủ một sự thật mà
-                màn hình này là nguồn.
+                "Đang gọi món" — đó đúng là điều vừa báo cho máy chủ. Không đi
+                hỏi lại máy chủ một sự thật mà màn hình này là nguồn.
               */}
               {visit ? (
                 <span
@@ -291,14 +263,6 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
       </header>
 
       <div className="mx-auto grid min-h-0 w-full max-w-7xl flex-1 content-start gap-4 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5">
-        {sentOrder ? (
-          <OrderSentBanner
-            tableLabel={tableLabel}
-            submittedAtLabel={fmtTime(new Date(sentOrder.submittedAt))}
-            onView={() => setJustSentOpen(true)}
-            onDismiss={() => setSentOrder(null)}
-          />
-        ) : null}
         {notice ? (
           <p
             role="status"
@@ -337,33 +301,33 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
         {menu.data ? (
           <MenuCategoryTabs categories={menu.data.categories} selected={query.categoryId} onSelect={setCategory} />
         ) : null}
-        {menu.isPending ? (
+        {menu.isPending || past === null ? (
           <MenuSkeleton />
         ) : (
-          <MenuItemList
-            items={items}
-            cart={cart.cart}
-            onOpen={setSelectedItem}
-            onAdd={(item) => {
-              if (!canOrder) return
-              const variant = defaultVariant(item)
-              if (!variant) return
-              cart.add({ item, variant, quantity: 1 })
-              setCartError(null)
-            }}
-            onRemove={(cartLineId) => {
-              const line = cart.cart.lines.find((candidate) => candidate.cartLineId === cartLineId)
-              if (!line) return
-              // Phần cuối cùng thì "−" là bỏ món khỏi giỏ, không phải về 0.
-              if (line.quantity <= 1) cart.remove(cartLineId)
-              else cart.setQuantity(cartLineId, line.quantity - 1)
-            }}
-          />
+          <>
+            {repeat.length ? (
+              <section className="grid gap-2" aria-labelledby="ban-nay-da-goi">
+                <h2 id="ban-nay-da-goi" className="text-xs font-semibold text-muted-foreground">
+                  Bàn này đã gọi
+                </h2>
+                {repeat.map((choice) => (
+                  <OrderedChoiceCard key={choice.variant.variantId} choice={choice} cart={cart.cart} {...itemActions} />
+                ))}
+              </section>
+            ) : null}
+            <MenuItemList items={items} cart={cart.cart} {...itemActions} />
+          </>
         )}
       </div>
 
       {canOrder ? (
-        <CartBar itemCount={cart.itemCount} totalVnd={cart.totalVnd} onOpen={() => setCartOpen(true)} />
+        <CartBar
+          itemCount={cart.itemCount}
+          totalVnd={cart.totalVnd}
+          sendDisabled={cart.exceedsMoneyLimit}
+          onOpen={() => setCartOpen(true)}
+          onSend={submit}
+        />
       ) : null}
 
       <MenuItemSheet
@@ -383,83 +347,25 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
         cart={cart.cart}
         itemCount={cart.itemCount}
         totalVnd={cart.totalVnd}
-        submitting={submitting}
         errorMessage={cartError}
         tableLabel={tableLabel}
         exceedsMoneyLimit={cart.exceedsMoneyLimit}
         onQuantityChange={cart.setQuantity}
         onNoteChange={cart.setNote}
         onRemove={cart.remove}
-        onSubmit={() => void submit()}
-      />
-      <OrderJustSentSheet
-        orderId={sentOrder?.orderId ?? null}
-        tableLabel={tableLabel}
-        open={justSentOpen}
-        onClose={() => setJustSentOpen(false)}
-        canRequestCancel={canRequestCancel}
-        orderCancelled={cancelRequestedOrderId !== null && cancelRequestedOrderId === sentOrder?.orderId}
-        pendingQuantity={cancelPendingQuantity}
-        onRequestCancel={(order) => {
-          setCancelError(null)
-          setCancelWasteLines([])
-          setCancelTarget(order)
-        }}
-      />
-      <CancelOrderDialog
-        open={cancelTarget !== null}
-        order={cancelTarget}
-        submitting={cancelSubmitting}
-        wasteNeedsApproval={wasteNeedsApproval}
-        errorMessage={cancelError}
-        wasteLines={cancelWasteLines}
-        onCancel={() => {
-          setCancelTarget(null)
-          setCancelWasteLines([])
-          setCancelError(null)
-        }}
-        onSubmit={(input) => {
-          if (!cancelTarget) return
-          setCancelSubmitting(true)
-          setCancelError(null)
-          void requestOrderCancellation(cancelTarget.orderId, {
-            reason: input.reason,
-            ...(input.acknowledgeWaste ? { acknowledgeWaste: true } : {}),
-            idempotencyKey: newIdempotencyKey(),
-          })
-            .then((result) => {
-              setCancelRequestedOrderId(cancelTarget.orderId)
-              setCancelPendingQuantity(result.pendingQuantity ?? 0)
-              announceCancellation((result.pendingQuantity ?? 0) > 0)
-              void queryClient.invalidateQueries({ queryKey: ["waiter-order", venueId, cancelTarget.orderId] })
-              void queryClient.invalidateQueries({ queryKey: ["waiter-orders", venueId, visitId] })
-              void queryClient.invalidateQueries({ queryKey: ["waiter-visit-items", venueId, visitId] })
-              void queryClient.invalidateQueries({ queryKey: ["waiter-visit-bill", venueId, visitId] })
-              setCancelTarget(null)
-              setCancelWasteLines([])
-            })
-            .catch((error: unknown) => {
-              // Máy chủ trả về danh sách món đã làm xong kèm lỗi. Hiện chúng
-              // ra rồi buộc một lần tick riêng, thay vì chỉ báo "cần xác nhận"
-              // mà không nói phần nào sẽ bị đổ đi.
-              if (isApiError(error)) {
-                const waste = readWasteLines(error.details)
-                if (waste.length > 0) setCancelWasteLines(waste)
-                setCancelError(error.message)
-                return
-              }
-              setCancelError("Không hủy được đơn. Thử lại sau.")
-            })
-            .finally(() => setCancelSubmitting(false))
-        }}
+        onSubmit={submit}
       />
       <PriceChangeDialog
         changes={priceChanges}
-        onCancel={() => setPriceChanges(null)}
+        onCancel={() => {
+          setPriceChanges(null)
+          setCartOpen(true)
+        }}
         onAccept={() => {
           if (priceChanges) cart.applyPrices(priceChanges)
           setPriceChanges(null)
           setCartError("Giỏ đã cập nhật giá mới. Bấm Gửi đơn để gửi.")
+          setCartOpen(true)
         }}
       />
     </section>

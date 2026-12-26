@@ -6,7 +6,7 @@
  * lần giỏ đổi. Toàn bộ luật của giỏ nằm trong `cart-model.ts`, nơi test chạy
  * được mà không cần React.
  */
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   readWaiterCartDraft,
   removeWaiterCartDraft,
@@ -22,6 +22,7 @@ import {
   cartItemCount,
   cartTotalVnd,
   emptyCart,
+  mergeLines,
   parseCart,
   reconcileCart,
   removeLine,
@@ -48,10 +49,28 @@ export interface WaiterCartController {
   remove: (cartLineId: string) => void
   applyPrices: (changes: readonly MenuPriceChange[]) => void
   dropVariants: (variantIds: readonly number[]) => void
-  /** Chỉ gọi SAU khi máy chủ trả về đơn đã tạo. */
-  clear: () => void
+  /**
+   * Lấy hết món ra khỏi giỏ để gửi. Nháp bị xóa NGAY: màn đóng trước khi nháp kịp xóa thì mở lại thấy giỏ cũ và gọi
+   * thành hai lần. Bấm hai lần liền thì lần sau nhận mảng rỗng.
+   */
+  take: () => CartLine[]
+  /** Nhận món trở lại; trả phần không nhét vừa. */
+  restore: (lines: readonly CartLine[]) => CartLine[]
   dropped: CartLine[]
   dismissDropped: () => void
+}
+
+/** Trả món vào giỏ nháp của một bàn khi màn Gọi món của bàn đó đang đóng. */
+export function restoreToDraft(input: {
+  userId: number
+  venueId: number
+  visitId: number
+  lines: readonly CartLine[]
+}): void {
+  const key = waiterCartKey(input.userId, input.venueId, input.visitId)
+  const draft = parseCart(readWaiterCartDraft(key), input.visitId, newIdempotencyKey())
+  const base = draft ?? emptyCart(input.visitId, newIdempotencyKey())
+  writeWaiterCartDraft(key, mergeLines(base, input.lines, newIdempotencyKey()).cart)
 }
 
 /** VisitMenu tạo lại giỏ khi đổi quán, nhân viên hoặc lượt. */
@@ -109,9 +128,24 @@ export function useWaiterCart(input: {
   const dropVariants = useCallback((variantIds: readonly number[]) => {
     setCart((current) => removeVariants(current, variantIds, newIdempotencyKey()))
   }, [])
-  const clear = useCallback(() => {
+  const takenKey = useRef<string | null>(null)
+  const take = useCallback(() => {
+    // Mã giỏ đổi theo nội dung, nên cùng một mã là cùng một lần bấm.
+    if (takenKey.current === cart.submitKey) return []
+    takenKey.current = cart.submitKey
+    if (storageKey) removeWaiterCartDraft(storageKey)
     setCart(emptyCart(visitId, newIdempotencyKey()))
-  }, [visitId])
+    return cart.lines
+  }, [cart, storageKey, visitId])
+  const restore = useCallback(
+    (lines: readonly CartLine[]) => {
+      const merged = mergeLines(cart, lines, newIdempotencyKey())
+      if (storageKey) writeWaiterCartDraft(storageKey, merged.cart)
+      setCart(merged.cart)
+      return merged.overflow
+    },
+    [cart, storageKey],
+  )
 
   return useMemo(
     () => ({
@@ -126,10 +160,11 @@ export function useWaiterCart(input: {
       remove,
       applyPrices,
       dropVariants,
-      clear,
+      take,
+      restore,
       dropped,
       dismissDropped,
     }),
-    [cart, add, setQuantity, setNote, remove, applyPrices, dropVariants, clear, dropped, dismissDropped],
+    [cart, add, setQuantity, setNote, remove, applyPrices, dropVariants, take, restore, dropped, dismissDropped],
   )
 }

@@ -50,6 +50,7 @@ import {
   type BillPreview,
   type BillVisitContext,
   type SessionBills as HttpSessionBills,
+  type VisitSignals,
   capturePayment,
   closeBill,
   confirmPayment,
@@ -95,6 +96,10 @@ function placeOf(context: Pick<BillVisitContext, "code" | "label" | "tableCodes"
 /** Lượt đã đóng mà còn nợ: máy chủ cho xuất bill và thu bù. */
 function lateFlag(sessionStatus: SessionBills["status"]): { lateCollection?: true } {
   return sessionStatus === "CLOSED_UNPAID" ? { lateCollection: true } : {}
+}
+
+function signalsOf({ billRequest, orderingBy }: VisitSignals): Pick<SessionBills, "billRequest" | "orderingBy"> {
+  return { ...(billRequest ? { billRequest } : {}), ...(orderingBy ? { orderingBy } : {}) }
 }
 
 function toPayLine(line: BillLine): PayLine {
@@ -206,6 +211,7 @@ function toSessionBills(session: HttpSessionBills): SessionBills {
     unbilledLineCount: session.unbilledLineCount,
     bills: session.bills.map((bill) => toPayBill(bill, session.status)),
     version: session.version,
+    ...signalsOf(session),
   }
 }
 
@@ -225,6 +231,7 @@ function toSummary(item: BillListItem): PayBillSummary {
     unpaidBillCount: item.unpaidBillCount,
     ...(item.closedAt ? { issuedAt: hhmm(item.closedAt) } : {}),
     version: item.version,
+    ...signalsOf(item),
   }
 }
 

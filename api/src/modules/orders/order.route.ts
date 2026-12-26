@@ -12,6 +12,7 @@ import {
 } from '../../middleware/idempotency.js'
 import { assertBottleMinimum } from '../bottle-events/bottle-event.repository.js'
 import { publishCommittedFloorChange } from '../tables/floor-change-stream.js'
+import { requestBill, withdrawBillRequest } from '../tables/visit-bill-request.repository.js'
 import { clearVisitOrdering, markVisitOrdering } from '../tables/waiter-visit-phase.repository.js'
 import { acknowledgeStaffNotification, listStaffNotifications } from './staff-notification.repository.js'
 import type { WaiterOrderInput, WaiterOrderLineInput } from './order.model.js'
@@ -206,6 +207,38 @@ waiterOrderRouter.delete(
     const cleared = await clearVisitOrdering(actor, visitId)
     if (cleared) await publishCommittedFloorChange(actor.organizationId, actor.venueId)
     response.json({ ordering: false })
+  },
+)
+
+/**
+ * 26/12/2026 — báo tính tiền cho Thu ngân. Cùng khuôn với `/ordering`: `PUT` vì bấm mấy lần cũng chỉ là một báo, và
+ * quyền `order.create` vì ai lên đơn cho bàn được thì báo được, kể cả bỏ báo của người khác.
+ */
+waiterOrderRouter.put(
+  '/visits/:visitId/bill-request',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('order.create'),
+  async (request, response) => {
+    const visitId = positiveInteger(request.params.visitId, 'INVALID_VISIT_ID', 'visitId phải là số nguyên dương.')
+    const actor = requireAuthenticatedActor(request)
+    // `changed: false` là đã có người báo trước: máy vừa bấm không được mời Hoàn tác báo của người đó.
+    const changed = await requestBill(actor, visitId)
+    if (changed) await publishCommittedFloorChange(actor.organizationId, actor.venueId)
+    response.json({ billRequested: true, changed })
+  },
+)
+
+waiterOrderRouter.delete(
+  '/visits/:visitId/bill-request',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('order.create'),
+  async (request, response) => {
+    const visitId = positiveInteger(request.params.visitId, 'INVALID_VISIT_ID', 'visitId phải là số nguyên dương.')
+    const actor = requireAuthenticatedActor(request)
+    if (await withdrawBillRequest(actor, visitId)) await publishCommittedFloorChange(actor.organizationId, actor.venueId)
+    response.json({ billRequested: false })
   },
 )
 

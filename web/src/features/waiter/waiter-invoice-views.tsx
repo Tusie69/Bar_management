@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertTriangle, Check, ChevronLeft, Copy, FileCheck2, Info, Printer, QrCode, ReceiptText } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { api as gamApi } from "@/services"
@@ -20,9 +20,10 @@ import {
   type PreviewBill,
   type SessionBills,
 } from "@/services/payment"
-import { useVisitBottles } from "@/features/bottle-events/bottle-event-api"
+import { useVisitShortage } from "@/features/bottle-events/bottle-event-api"
 import { BottleWaiverForm } from "@/features/bottle-events/bottle-waiver-form"
 import "@/features/payment/css/waiter.css"
+import { BillRequestControl } from "./bill-request-control"
 import { useWaiterCatalogQuery } from "./use-waiter-floor"
 import {
   PREVIEW_HAS_QR,
@@ -30,6 +31,7 @@ import {
   canIssueNewInvoice,
   isBarGuestSession,
   previewToBillDisplay,
+  owesMoney,
   selectInvoiceBill,
   submitIssueInvoice,
   toWaiterErrorMessage,
@@ -280,6 +282,7 @@ export function WaiterPreviewView({
   sessionStatus,
   canIssue,
   issueAllowed = true,
+  billRequest = null,
   busy,
   viewMode,
   onIssueInvoice,
@@ -291,6 +294,8 @@ export function WaiterPreviewView({
   canIssue: boolean
   /** Vai này có quyền xuất hóa đơn không. */
   issueAllowed?: boolean
+  /** Chỗ báo tính tiền, cho vai không tự xuất hóa đơn được. */
+  billRequest?: ReactNode
   busy: boolean
   viewMode: "screen" | "print"
   onIssueInvoice: () => void
@@ -443,14 +448,16 @@ export function WaiterPreviewView({
                   <FileCheck2 className="pay-i" aria-hidden />
                   {busy ? "Đang xuất hóa đơn…" : "Xuất hóa đơn"}
                 </button>
-              ) : null}
+              ) : (
+                billRequest
+              )}
 
               <p className="pay-hint">
                 <Info className="pay-i sm" aria-hidden />
                 <span>
                   {issueAllowed
                     ? "Đây là tiền món, chưa gồm thuế. Xuất hóa đơn sẽ chốt danh sách món hiện tại."
-                    : "Đây là tiền món, chưa gồm thuế. Báo Thu ngân xuất hóa đơn khi khách muốn trả."}
+                    : "Đây là tiền món, chưa gồm thuế."}
                 </span>
               </p>
             </div>
@@ -687,6 +694,7 @@ export function WaiterSessionDetailView({
   sessionBills,
   preview,
   issueAllowed = true,
+  billRequest = null,
   busy,
   onPreview,
   onIssueInvoice,
@@ -695,6 +703,8 @@ export function WaiterSessionDetailView({
   sessionBills: SessionBills
   preview: PreviewBill | undefined
   issueAllowed?: boolean
+  /** Chỗ báo tính tiền, cho vai không tự xuất hóa đơn được. */
+  billRequest?: ReactNode
   busy: boolean
   onPreview: () => void
   onIssueInvoice: () => void
@@ -834,15 +844,10 @@ export function WaiterSessionDetailView({
                   <FileCheck2 className="pay-i" aria-hidden />
                   {busy ? "Đang xuất hóa đơn…" : hasBills ? "Xuất hóa đơn cho món mới" : "Xuất hóa đơn"}
                 </button>
-              ) : null}
+              ) : (
+                billRequest
+              )}
             </div>
-
-            {!issueAllowed && hasUnbilled ? (
-              <p className="pay-hint">
-                <Info className="pay-i sm" aria-hidden />
-                <span>Báo Thu ngân xuất hóa đơn khi khách muốn trả.</span>
-              </p>
-            ) : null}
 
             {hasBills && !hasUnbilled ? (
               <p className="pay-hint">
@@ -886,6 +891,7 @@ export function WaiterInvoiceWorkspace({
   // Máy chủ chỉ cho người có quyền thu tiền xuất hóa đơn; bản mô phỏng còn cho cả Phục vụ và Bar.
   const canCollect = useCan("payment.collect")
   const issueAllowed = gamApi.mode === "mock" || canCollect
+  const canOrder = useCan("order.create")
   const [busy, setBusy] = useState(false)
   const [viewMode, setViewMode] = useState<"screen" | "print">("screen")
   const [issuedOverride, setIssuedOverride] = useState<PayBill | null>(null)
@@ -915,11 +921,24 @@ export function WaiterInvoiceWorkspace({
   const catalogQuery = useWaiterCatalogQuery(barOnly)
 
   // Q27: ngày sự kiện mà bàn chưa đủ chai thì phải ghi lý do trước khi xem tạm tính hay xuất hóa đơn.
-  const shortage = useVisitBottles(Boolean(visitId)).data?.find(
-    (status) => status.visitId === Number(visitId) && status.short && !status.waived,
-  )
+  const shortage = useVisitShortage(visitId ? Number(visitId) : null)
 
   const sessionBills = sessionBillsQuery.data
+  // Thiếu chai thì ô lý do đã nằm sẵn trên đầu màn; ghi xong nút báo mới hiện, để không có hai ô lý do cùng lúc.
+  const billRequest =
+    sessionBills && canOrder && !shortage && owesMoney(sessionBills) ? (
+      <BillRequestControl
+        visitId={Number(visitId)}
+        place={sessionBills.tables.join(" + ") || sessionBills.code}
+        request={
+          sessionBills.billRequest
+            ? { ...sessionBills.billRequest, requestedAt: new Date(sessionBills.billRequest.requestedAt) }
+            : null
+        }
+        shortage={null}
+        disabled={busy}
+      />
+    ) : null
   const waitingBarCatalog = barOnly && catalogQuery.isLoading
   const outOfBarScope = Boolean(
     barOnly && !waitingBarCatalog && sessionBills && !isBarGuestSession(sessionBills, catalogQuery.data?.tables),
@@ -1090,6 +1109,7 @@ export function WaiterInvoiceWorkspace({
             sessionStatus={sessionBills?.status ?? "SERVING"}
             canIssue={canIssueNewInvoice(sessionBills)}
             issueAllowed={issueAllowed}
+            billRequest={billRequest}
             busy={busy}
             viewMode={viewMode}
             onIssueInvoice={() => void handleIssueInvoice()}
@@ -1125,6 +1145,7 @@ export function WaiterInvoiceWorkspace({
           sessionBills={sessionBills}
           preview={previewQuery.data}
           issueAllowed={issueAllowed}
+          billRequest={billRequest}
           busy={busy}
           onPreview={handleOpenPreview}
           onIssueInvoice={() => void handleIssueInvoice()}

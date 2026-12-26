@@ -6,29 +6,25 @@
  *
  * Hai luật quan trọng hơn vẻ ngoài:
  *
- * 1. Giỏ gọi thêm chỉ trống SAU khi máy chủ trả về đơn. Lỗi giữ nguyên giỏ,
- *    và câu lỗi hiện ngay trên nút gửi.
- * 2. Một lần bấm = một đơn. `submittingRef` chặn cú bấm thứ hai trước khi
- *    React kịp render lại; mã chống trùng lo phần còn lại ở máy chủ.
+ * 1. "Xác nhận lên đơn" đi cùng đường với nút Gửi của màn Gọi món: 5 giây Hoàn tác, lỗi thì món nằm ở dòng báo đỏ.
+ * 2. Một lần bấm = một đơn. `submittedRef` chặn cú bấm thứ hai trước khi React kịp render lại.
  */
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { AlertCircle, Loader2, Plus, ReceiptText } from "lucide-react"
+import { AlertCircle, Plus, ReceiptText } from "lucide-react"
 import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatVnd } from "@/features/waiter-menu/menu-price"
-import { useVisitItems, waiterVisitItemsKey } from "./use-visit-items"
-import { submitWaiterOrder, type WaiterVisitItem } from "@/features/waiter-menu/waiter-order-api"
-import { isApiError, newIdempotencyKey } from "@/services"
-import { useSession } from "@/state/session"
-import { cn } from "@/lib/utils"
+import { useVisitItems } from "./use-visit-items"
+import { orderOutbox } from "@/features/waiter-menu/order-outbox-store"
+import type { WaiterVisitItem } from "@/features/waiter-menu/waiter-order-api"
+import { isApiError } from "@/services"
 import {
   addReorder,
   reorderBlockedReason,
+  reorderCartLines,
   reorderItemCount,
   reorderKey,
   reorderLines,
-  reorderPayload,
   reorderPriceChange,
   reorderSummary,
   reorderTotalVnd,
@@ -106,54 +102,38 @@ function ItemRow({
 
 export interface WaiterOrderedItemsProps {
   visitId: number
+  /** Tên chỗ ngồi trong dòng báo gửi đơn. */
+  place: string
   /** Quyền `order.create`: không có thì danh sách chỉ để đọc. */
   canOrder: boolean
   /** Mở màn "Đơn của bàn" — nơi có thao tác hủy món và ghi hao. */
   onOpenOrders: () => void
+  /** Đơn đã vào hàng chờ gửi. Cửa sổ bàn đóng lại ở đây: lớp phủ còn đó thì không bấm được Hoàn tác. */
+  onSubmitted?: () => void
 }
 
 export function WaiterOrderedItems(props: WaiterOrderedItemsProps) {
   return <OrderedItemsForVisit key={props.visitId} {...props} />
 }
 
-function OrderedItemsForVisit({ visitId, canOrder, onOpenOrders }: WaiterOrderedItemsProps) {
-  const venueId = useSession((state) => state.principal?.venueId ?? null)
-  const queryClient = useQueryClient()
+function OrderedItemsForVisit({ visitId, place, canOrder, onOpenOrders, onSubmitted }: WaiterOrderedItemsProps) {
   const [draft, setDraft] = useState<ReorderDraft>({})
-  const [error, setError] = useState<string | null>(null)
-  const submittingRef = useRef(false)
-  const retry = useRef<{ payload: string; key: string } | null>(null)
+  const submittedRef = useRef(false)
 
   const items = useVisitItems(visitId)
 
   const lines = reorderLines(draft, items.data?.items ?? [])
   const count = reorderItemCount(lines)
 
-  const submit = useMutation({
-    mutationFn: () => {
-      // Mất phản hồi sau khi đã lưu đơn: gửi lại cùng giỏ phải dùng lại khóa.
-      const request = reorderPayload({ visitId, idempotencyKey: "", lines })
-      const payload = JSON.stringify([venueId, visitId, request.lines])
-      if (retry.current?.payload !== payload) retry.current = { payload, key: newIdempotencyKey() }
-      return submitWaiterOrder({ ...request, idempotencyKey: retry.current.key })
-    },
-    onSuccess: () => {
-      // Thứ tự quan trọng: xoá giỏ CHỈ sau khi có đơn thật trong tay.
-      retry.current = null
-      setDraft({})
-      setError(null)
-      void queryClient.invalidateQueries({ queryKey: waiterVisitItemsKey(venueId, visitId) })
-      void queryClient.invalidateQueries({ queryKey: ["waiter-orders", venueId, visitId] })
-      void queryClient.invalidateQueries({ queryKey: ["waiter-floor"] })
-    },
-    onError: (cause: unknown) => {
-      setError(isApiError(cause) ? cause.message : "Không gửi được. Giỏ vẫn được giữ, thử lại sau.")
-      void queryClient.invalidateQueries({ queryKey: waiterVisitItemsKey(venueId, visitId) })
-    },
-    onSettled: () => {
-      submittingRef.current = false
-    },
-  })
+  function submit() {
+    const box = orderOutbox()
+    const cartLines = reorderCartLines(lines)
+    if (!box || !cartLines.length || submittedRef.current) return
+    submittedRef.current = true
+    setDraft({})
+    box.add({ visitId, place, lines: cartLines })
+    onSubmitted?.()
+  }
 
   if (items.isPending) {
     return (
@@ -213,9 +193,9 @@ function OrderedItemsForVisit({ visitId, canOrder, onOpenOrders }: WaiterOrdered
             key={reorderKey(item)}
             item={item}
             added={draft[reorderKey(item)] ?? 0}
-            disabled={!canOrder || submit.isPending}
+            disabled={!canOrder}
             onAdd={() => {
-              setError(null)
+              submittedRef.current = false
               setDraft((current) => addReorder(current, item))
             }}
             onOpenOrders={onOpenOrders}
@@ -239,36 +219,11 @@ function OrderedItemsForVisit({ visitId, canOrder, onOpenOrders }: WaiterOrdered
             <strong className="tnum text-base text-primary-ink">{formatVnd(reorderTotalVnd(lines))}</strong>
           </div>
           <p className="text-xs leading-snug text-muted-foreground">{reorderSummary(lines)}</p>
-          {error ? (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          ) : null}
           <div className="grid grid-cols-[auto_1fr] gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11"
-              disabled={submit.isPending}
-              onClick={() => {
-                retry.current = null
-                setDraft({})
-                setError(null)
-              }}
-            >
+            <Button type="button" variant="outline" className="h-11" onClick={() => setDraft({})}>
               Bỏ chọn
             </Button>
-            <Button
-              type="button"
-              className={cn("h-11", submit.isPending && "opacity-80")}
-              disabled={submit.isPending}
-              onClick={() => {
-                if (submittingRef.current) return
-                submittingRef.current = true
-                submit.mutate()
-              }}
-            >
-              {submit.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+            <Button type="button" className="h-11" onClick={submit}>
               Xác nhận lên đơn
             </Button>
           </div>

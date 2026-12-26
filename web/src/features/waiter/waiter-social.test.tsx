@@ -54,3 +54,12 @@ describe("khu Social của Phục vụ", () => {
     expect(html).toContain("đã xong món cho Social · Nam")
   })
 })
+
+it("mỗi nhóm đứng có sẵn nút Gọi món, chỉ khi người dùng gọi món được", () => {
+  const social = { tableId: 1, groupCount: 1, guestCount: 2, groups: [group] }
+  const label = `aria-label="Gọi món: ${group.label}"`
+  expect(renderToStaticMarkup(<WaiterSocialList social={social} onPick={() => {}} onOrder={() => {}} />)).toContain(
+    label,
+  )
+  expect(renderToStaticMarkup(<WaiterSocialList social={social} onPick={() => {}} />)).not.toContain(label)
+})

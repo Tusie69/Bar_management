@@ -58,7 +58,13 @@ const start = (args, cwd, env) =>
 async function waitFor(url) {
   const deadline = Date.now() + 60_000
   while (Date.now() < deadline) {
-    if (await fetch(url).then((response) => response.ok, () => false)) return
+    if (
+      await fetch(url).then(
+        (response) => response.ok,
+        () => false,
+      )
+    )
+      return
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
   throw new Error(`Timed out waiting for ${url}`)
@@ -182,16 +188,19 @@ try {
       await page.getByRole("button", { name: "Gọi món", exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`/phucvu/phien/${seat.visitId}/goi-mon$`))
       await expect(page.getByRole("heading", { name: "Gọi món", exact: true })).toBeVisible()
-      await page.getByRole("button", { name: new RegExp(`^${itemName}`) }).click()
+      // Món đã gọi còn nằm ở mục "Bàn này đã gọi", nên có thể có hai dòng.
+      await page
+        .getByRole("button", { name: new RegExp(`^${itemName}`) })
+        .first()
+        .click()
       await page.getByRole("button", { name: /Thêm vào giỏ/ }).click()
-      await page.getByRole("button", { name: /Giỏ gọi món · 1 món/ }).click()
       const sent = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" && new URL(response.url()).pathname === "/api/v1/waiter/orders",
       )
-      await page.getByRole("button", { name: "Gửi đơn" }).last().click()
-      await expect(page.getByRole("heading", { name: /Gửi đơn tới/ })).toBeVisible()
-      await page.getByRole("button", { name: "Gửi đơn" }).last().click()
+      // Gửi ngay trên thanh đáy: về sơ đồ, và đơn đi sau 5 giây Hoàn tác.
+      await page.getByRole("button", { name: /^Gửi · / }).click()
+      await expect(page).toHaveURL(/\/phucvu$/)
       assert.equal((await sent).status(), 201, `${seat.code} order`)
       await expect(page.getByText(/^Đã lên đơn cho /).first()).toBeVisible()
     }
@@ -283,6 +292,7 @@ try {
 } finally {
   await browser?.close()
   for (const child of children)
-    if (child.pid) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
+    if (child.pid)
+      spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
   fixture("cleanup")
 }

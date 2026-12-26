@@ -8,10 +8,11 @@ import {
   reorderItemCount,
   reorderKey,
   reorderLines,
-  reorderPayload,
+  reorderCartLines,
   reorderPriceChange,
   reorderSummary,
   reorderTotalVnd,
+  type ReorderDraft,
 } from "./reorder-model"
 
 function item(overrides: Partial<WaiterVisitItem> = {}): WaiterVisitItem {
@@ -120,22 +121,30 @@ describe("giỏ gọi thêm", () => {
   })
 })
 
-describe("reorderPayload", () => {
-  it("gửi mã giá HIỆN TẠI, không gửi mã giá của dòng đơn cũ", () => {
+describe("reorderCartLines", () => {
+  const draftLines = (...items: WaiterVisitItem[]) =>
+    reorderLines(
+      items.reduce((draft, one) => addReorder(draft, one), {} as ReorderDraft),
+      items,
+    )
+
+  it("mang mã giá HIỆN TẠI, không mang mã giá của dòng đơn cũ", () => {
     const tăngGiá = item({ reorder: { priceId: 99, priceVersion: 7, amountVnd: 300_000 } })
-    const lines = reorderLines(addReorder({}, tăngGiá), [tăngGiá])
-    const payload = reorderPayload({ visitId: 9001, idempotencyKey: "abc", lines })
-    expect(payload.lines).toEqual([{ variantId: 501, priceId: 99, priceVersion: 7, quantity: 1 }])
+    expect(reorderCartLines(draftLines(tăngGiá))).toMatchObject([
+      { variantId: 501, priceId: 99, priceVersion: 7, amountVnd: 300_000, quantity: 1, note: "" },
+    ])
   })
 
   it("mang theo ghi chú để Bar nhận đúng dòng", () => {
-    const ítĐá = item({ note: "Ít đá" })
-    const lines = reorderLines(addReorder({}, ítĐá), [ítĐá])
-    expect(reorderPayload({ visitId: 1, idempotencyKey: "k", lines }).lines[0]?.note).toBe("Ít đá")
+    expect(reorderCartLines(draftLines(item({ note: "Ít đá" })))[0]?.note).toBe("Ít đá")
   })
 
-  it("món không còn bán bị loại khỏi payload thay vì gửi lên rồi nhận lỗi", () => {
-    const lines = [{ key: "x", item: item({ reorder: null }), quantity: 2 }]
-    expect(reorderPayload({ visitId: 1, idempotencyKey: "k", lines }).lines).toEqual([])
+  it("món không còn bán bị loại thay vì gửi lên rồi nhận lỗi", () => {
+    expect(reorderCartLines([{ key: "x", item: item({ reorder: null }), quantity: 2 }])).toEqual([])
+  })
+
+  it("cùng món gọi ở hai mức giá cũ gộp thành một dòng: máy chủ không nhận hai dòng trùng", () => {
+    const lines = reorderCartLines(draftLines(item(), item({ unitPriceVnd: 999_000 })))
+    expect(lines.map((line) => line.quantity)).toEqual([2])
   })
 })

@@ -128,6 +128,22 @@ mysqlDescribe('Đợt 3 — Việc 5: thu chung nhiều bàn', () => {
     expect(group.bills.map((bill) => bill.billId)).toEqual([bills[0]!.id, extra.id])
   })
 
+  it('một bàn vừa gọi thêm món: không xuất được tờ theo tổng cũ, nên không bàn nào được thu', async () => {
+    const { visitId, totalVnd: billedVnd } = bills[1]!
+    await order(visitId)
+    const due = async () => (await ok<{ items: { visitId: number; dueTotalVnd: number }[] }>(
+      get(cashier, `/bills?businessDate=${today()}`))).items.find((item) => item.visitId === visitId)!.dueTotalVnd
+    const seen = await due() - billedVnd
+    expect(seen).toBe(DRINK_TOTAL_VND)
+
+    await order(visitId)
+    const refused = await post(cashier, '/bills', { visitId, expectedTotalVnd: seen, idempotencyKey: key() })
+    expect(errorCode(refused)).toBe('BILL_TOTAL_CHANGED')
+    expect(await due()).toBe(billedVnd + 2 * DRINK_TOTAL_VND)
+    expect(await statuses()).toEqual(['AWAITING_PAYMENT', 'AWAITING_PAYMENT', 'AWAITING_PAYMENT'])
+    expect(await rows('SELECT id FROM bill_payments')).toHaveLength(0)
+  })
+
   it('nhóm khách đứng ở MID9 thu chung được với nhau và với một bàn', async () => {
     await databasePool.execute("UPDATE venues SET code = 'MID9' WHERE id = ?", [actor.venueId])
     await setSocialEnabled(actor, true)

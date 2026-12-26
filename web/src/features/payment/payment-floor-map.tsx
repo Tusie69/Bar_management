@@ -1,15 +1,6 @@
 import { Info } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import {
-  BAR_SEATS,
-  BAR_SEAT_SIZE,
-  FIXTURES,
-  FLOOR_H,
-  FLOOR_W,
-  TABLES,
-  ZONES,
-  barSeatCode,
-} from "@/domain/venue-layout"
+import { BAR_SEATS, BAR_SEAT_SIZE, FIXTURES, FLOOR_H, FLOOR_W, TABLES, ZONES, barSeatCode } from "@/domain/venue-layout"
 import { cn } from "@/lib/utils"
 import { formatCompactVnd, formatVnd, type PayBillSummary } from "@/services/payment"
 
@@ -133,7 +124,7 @@ export function PaymentFloorMap({
 }) {
   const [legendOpen, setLegendOpen] = useState(false)
   const target = useMemo(
-    () => (selectedId ? sessions.find((s) => s.visitId === selectedId) ?? null : null),
+    () => (selectedId ? (sessions.find((s) => s.visitId === selectedId) ?? null) : null),
     [selectedId, sessions],
   )
 
@@ -196,9 +187,7 @@ export function PaymentFloorMap({
     const outlines: { tag: string; sideTag: boolean; selected: boolean; style: ReturnType<typeof boxStyle> }[] = []
     for (const s of sessions) {
       if (!s.clusterCode || s.tables.length < 2) continue
-      const boxes = s.tables
-        .map((c) => SPOT_BY_CODE.get(normalizeTableCode(c)))
-        .filter((b): b is SpotBox => Boolean(b))
+      const boxes = s.tables.map((c) => SPOT_BY_CODE.get(normalizeTableCode(c))).filter((b): b is SpotBox => Boolean(b))
       for (const group of groupByProximity(boxes)) {
         const x0 = Math.min(...group.map((r) => r.x)) - 4
         const y0 = Math.min(...group.map((r) => r.y)) - 4
@@ -238,12 +227,7 @@ export function PaymentFloorMap({
         </button>
 
         {legendOpen ? (
-          <div
-            id="pay-floor-legend"
-            role="dialog"
-            aria-label="Ký hiệu trạng thái bàn"
-            className="pay-legend-pop"
-          >
+          <div id="pay-floor-legend" role="dialog" aria-label="Ký hiệu trạng thái bàn" className="pay-legend-pop">
             <span>
               <i
                 className="pay-lg-sw"
@@ -264,6 +248,10 @@ export function PaymentFloorMap({
                 style={{ background: "var(--st-pending)", borderColor: "var(--st-pending-ink)" }}
               />
               Chờ thanh toán
+            </span>
+            <span>
+              <i className="pay-lg-sw pay-lg-ask" />
+              Đã báo tính tiền
             </span>
             <span>
               <i className="pay-lg-sw" style={{ borderColor: "var(--cluster)" }} />
@@ -363,7 +351,10 @@ export function PaymentFloorMap({
                     <span
                       style={
                         entrance.gap
-                          ? { writingMode: "vertical-rl", ...(entrance.labelAt?.rotate === -90 ? { transform: "rotate(180deg)" } : {}) }
+                          ? {
+                              writingMode: "vertical-rl",
+                              ...(entrance.labelAt?.rotate === -90 ? { transform: "rotate(180deg)" } : {}),
+                            }
                           : undefined
                       }
                     >
@@ -422,7 +413,12 @@ export function PaymentFloorMap({
                       key={`${z.code}-lbl`}
                       className="pointer-events-none absolute grid place-items-center font-bold tracking-[0.08em]"
                       style={{
-                        ...boxStyle({ x: z.label.x - (z.label.anchor === "end" ? 44 : 16), y: z.label.y - 9, w: 60, h: 14 }),
+                        ...boxStyle({
+                          x: z.label.x - (z.label.anchor === "end" ? 44 : 16),
+                          y: z.label.y - 9,
+                          w: 60,
+                          h: 14,
+                        }),
                         fontSize: "calc(7 * var(--u))",
                         color: "var(--text-subtle)",
                       }}
@@ -473,10 +469,10 @@ export function PaymentFloorMap({
                       onClick={() => onSelectSession(session.visitId)}
                       className={cn(
                         baseCls,
-                        isPending ? "pay-ft-pend" : "pay-ft-on",
+                        session.billRequest ? "pay-ft-ask" : isPending ? "pay-ft-pend" : "pay-ft-on",
                         isSelected && "pay-ft-sel",
                       )}
-                      aria-label={`${spot.code}, ${isPending ? "chờ thanh toán" : "đang dùng"}, ${hasLines ? formatVnd(session.dueVnd) : "chưa có dữ liệu món"}${session.clusterCode ? `, cụm ${session.clusterCode}` : ""}`}
+                      aria-label={`${spot.code}, ${session.billRequest ? "đã báo tính tiền" : isPending ? "chờ thanh toán" : "đang dùng"}, ${hasLines ? formatVnd(session.dueVnd) : "chưa có dữ liệu món"}${session.clusterCode ? `, cụm ${session.clusterCode}` : ""}`}
                     >
                       <b>{spot.label}</b>
                       {showAmount ? <small>{formatCompactVnd(session.dueVnd)}</small> : null}

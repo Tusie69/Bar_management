@@ -1,7 +1,6 @@
 import { UtensilsCrossed } from "lucide-react"
 import type { Cart } from "./cart-model"
-import { cardCartLine, cardCartQuantity } from "./menu-card-model"
-import { MenuItemCard } from "./menu-item-card"
+import { MenuItemCard, type MenuItemActions } from "./menu-item-card"
 import type { WaiterMenuItem } from "./menu-model"
 
 /**
@@ -11,19 +10,7 @@ import type { WaiterMenuItem } from "./menu-model"
  * trên màn lớn làm mắt phải quét ngang rồi mới xuống, và thứ tự danh mục —
  * thứ nhân viên đã thuộc — không còn đọc được từ trên xuống.
  */
-export function MenuItemList({
-  items,
-  cart,
-  onOpen,
-  onAdd,
-  onRemove,
-}: {
-  items: WaiterMenuItem[]
-  cart: Cart
-  onOpen: (item: WaiterMenuItem) => void
-  onAdd: (item: WaiterMenuItem) => void
-  onRemove: (cartLineId: string) => void
-}) {
+export function MenuItemList({ items, cart, ...actions }: { items: WaiterMenuItem[]; cart: Cart } & MenuItemActions) {
   if (items.length === 0) {
     return (
       <div className="grid min-h-56 place-items-center rounded-2xl border border-dashed border-border bg-surface-1 p-8 text-center">
@@ -37,19 +24,9 @@ export function MenuItemList({
   }
   return (
     <div className="grid gap-2">
-      {items.map((item) => {
-        const line = cardCartLine(cart, item)
-        return (
-          <MenuItemCard
-            key={item.id}
-            item={item}
-            quantity={cardCartQuantity(cart, item)}
-            onOpen={() => onOpen(item)}
-            onAdd={() => onAdd(item)}
-            onRemove={line === null ? null : () => onRemove(line.cartLineId)}
-          />
-        )
-      })}
+      {items.map((item) => (
+        <MenuItemCard key={item.id} item={item} cart={cart} {...actions} />
+      ))}
     </div>
   )
 }

@@ -184,9 +184,12 @@ describe("210/401: tạm tính của Phục vụ là tiền món, bill Thu ngân
 
   it("vai không được xuất bill thì không thấy nút Xuất hóa đơn", () => {
     expect(waiterPreview("screen")).toContain("Xuất hóa đơn</button>")
-    const html = waiterPreview("screen", { issueAllowed: false })
+    // 26/12/2026: chỗ của câu "Báo Thu ngân xuất hóa đơn…" nay là nút Báo tính tiền.
+    const html = waiterPreview("screen", { issueAllowed: false, billRequest: "NÚT BÁO" })
     expect(html).not.toContain("Xuất hóa đơn</button>")
-    expect(html).toContain("Báo Thu ngân")
+    expect(html).not.toContain("Báo Thu ngân xuất hóa đơn")
+    expect(html).toContain("NÚT BÁO")
+    expect(waiterPreview("screen", { billRequest: "NÚT BÁO" })).not.toContain("NÚT BÁO")
   })
 })
 

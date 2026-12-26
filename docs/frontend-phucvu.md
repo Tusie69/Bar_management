@@ -105,6 +105,7 @@ Phục vụ và Lễ tân dùng chung các thao tác trên sơ đồ. Phục v�
 - **Đổi bàn** bằng cách giữ rồi kéo khách sang bàn trống. Nếu bàn đích thuộc cụm trống, khách nhận cả cụm. Kéo lên bàn đang có khách để hai đoàn đổi chỗ.
 - **Ghép bàn** bằng cách kéo bàn trống lên bàn khách hoặc kéo hai bàn trống vào nhau. Chạm đúp bàn trống để chọn hoặc sửa cụm bằng cách chạm và rê. Kéo một bàn trong cụm trống ra ngoài để tách.
 - **Từ cửa sổ bàn khách**, chọn Đổi bàn rồi chạm một hoặc nhiều bàn đích trên sơ đồ. Chọn Ghép bàn để bắt đầu với bàn của đoàn đã được chọn sẵn. Tách bàn chỉ hiện khi đoàn giữ nhiều bàn. Bỏ chọn những bàn cần nhả.
+- **Khi đang chọn nhiều bàn**, sơ đồ đứng yên (`followSelection={false}`). Nó chỉ trượt tới bàn vừa chọn khi cửa sổ bàn mở.
 - **Hoàn tác và làm lại** áp dụng cho thao tác được hỗ trợ của chính phiên đăng nhập. Tách bàn trong cửa sổ chi tiết không có nút hoàn tác riêng.
 
 Bàn có lịch đặt vẫn hiện như bàn trống. Khi chuyển hoặc ghép cho khách đang ngồi, sơ đồ nhắc giờ đặt sớm nhất trong ngày và vẫn cho chuyển. Lịch đặt ở lại bàn cũ. Phục vụ không được sắp xếp cụm trống có lịch đặt.
@@ -174,6 +175,15 @@ Bấm “Xác nhận giá mới” **không** gửi đơn: nó chỉ cập nhậ
 “Gửi đơn” lần nữa. `reconcileCart` cũng không tự sửa giá — nó chỉ bỏ dòng mà món
 không còn trong danh mục hoặc đang tạm hết, và màn hình **nói ra** những dòng đã
 bỏ. Một dòng tự biến mất là một món khách đã gọi và sẽ không bao giờ tới.
+
+### Gửi đơn: về sơ đồ ngay, 5 giây Hoàn tác (26/12/2026)
+
+Bấm Gửi thì đơn vào hàng chờ trên máy và màn quay về sơ đồ; hết 5 giây đơn mới tới máy chủ. Hoàn tác thì món quay lại
+giỏ. Chạm đúp bàn có khách vào thẳng Gọi món. Nếu mất trả lời lúc gửi, đơn giữ nguyên nội dung và mã chống trùng: chỉ
+Gửi lại được, chưa sửa được, tới khi máy chủ trả lời rõ. Nhờ vậy một lần gọi không thành hai đơn. Trang "Thao tác" của
+chú giải (`waiter-gestures.ts`) chỉ liệt kê cử chỉ mà vai đang đăng nhập dùng được.
+
+Chạy thật với API và MySQL, cho cả Phục vụ và Thu ngân: `E2E_FIXTURE_VENUE_ID=1|11|12 node e2e/serve-and-collect.mjs`.
 
 ### Chống double submit, và giữ giỏ khi lỗi
 

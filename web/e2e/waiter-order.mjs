@@ -5,8 +5,8 @@
  *
  * 1. Chọn đơn vị bán, số lượng, ghi chú rồi thêm vào giỏ.
  * 2. Giá đổi → hỏi lại bằng số cụ thể, KHÔNG tự gửi đơn sau khi xác nhận.
- * 3. Lỗi giữ nguyên giỏ; giỏ chỉ trống sau khi máy chủ trả về đơn.
- * 4. Một lần bấm = một request. Bấm thêm trong lúc đang gửi không thành đơn thứ hai.
+ * 3. Bấm Gửi là về sơ đồ, 5 giây sau mới gửi; Hoàn tác trả đủ món về giỏ. Bị từ chối thì món về giỏ.
+ * 4. Mất mạng giữa lúc gửi rồi gửi lại vẫn là một đơn: cùng mã chống trùng, cùng nội dung.
  * 5. Nháp giỏ nằm trong sessionStorage, phân vùng theo userId + venueId + visitId.
  *
  * Chạy: `pnpm --filter @21gam/web e2e:waiter-order` với dev server ở 5191.
@@ -181,7 +181,7 @@ await fs.mkdir(output, { recursive: true })
 const browser = await chromium.launch(launchOptions)
 const failures = []
 
-for (const viewport of viewports) {
+async function runViewport(viewport) {
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     isMobile: viewport.width < 768,
@@ -199,11 +199,12 @@ for (const viewport of viewports) {
   })
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)
-  await page.clock.setFixedTime(new Date("2030-01-01T14:00:00.000Z"))
+  await page.clock.install({ time: new Date("2030-01-01T14:00:00.000Z") })
 
   const submissions = []
   let rejectNextWithPriceChange = true
-  let holdResponseMs = 0
+  let loseNextAnswer = false
+  const created = new Map()
 
   await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: session }))
   await page.route("**/api/v1/waiter/menu?*", (route) => route.fulfill({ json: menu }))
@@ -215,13 +216,20 @@ for (const viewport of viewports) {
   await page.route("**/api/v1/waiter/orders", async (route) => {
     const payload = route.request().postDataJSON()
     submissions.push(payload)
-    if (holdResponseMs) await new Promise((resolve) => setTimeout(resolve, holdResponseMs))
     if (rejectNextWithPriceChange) {
       rejectNextWithPriceChange = false
       await route.fulfill({ status: 409, json: priceChangedBody })
       return
     }
-    await route.fulfill({ status: 201, json: createdOrder(payload) })
+    // Như máy chủ thật: cùng mã chống trùng thì trả lại đơn cũ.
+    if (!created.has(payload.idempotencyKey)) created.set(payload.idempotencyKey, createdOrder(payload))
+    // Máy chủ đã ghi đơn nhưng trả lời không tới được máy.
+    if (loseNextAnswer) {
+      loseNextAnswer = false
+      await route.abort("connectionreset")
+      return
+    }
+    await route.fulfill({ status: 201, json: created.get(payload.idempotencyKey) })
   })
 
   await page.goto(`${base}/phucvu/phien/${VISIT_ID}/goi-mon`, { waitUntil: "networkidle" })
@@ -300,44 +308,67 @@ for (const viewport of viewports) {
   await expect(page.getByText("mở tại bàn")).toHaveCount(0)
   await expect(page.getByLabel("Ghi chú cho MACALLAN 12 Chai · mở tại bàn")).toHaveValue("mở tại bàn")
   await page.getByRole("button", { name: "Giảm số lượng MACALLAN 12 Chai · mở tại bàn" }).click()
-  await expect(page.getByRole("button", { name: /Gửi đơn/ }).last()).toBeVisible()
+  await expect(page.getByRole("button", { name: "Gửi đơn" })).toBeVisible()
 
   if (viewport.name === "390x844") {
     await page.screenshot({ path: path.join(output, `${viewport.name}-cart.png`) })
   }
 
-  // 4. Gửi đơn: xác nhận, rồi giá đổi → hỏi lại bằng số cụ thể.
-  await page.getByRole("button", { name: "Gửi đơn" }).last().click()
-  await expect(page.getByRole("heading", { name: /Gửi đơn tới Quầy bar\?/ })).toBeVisible()
-  // Chốt 23/12: hủy món trực tiếp, không còn chờ duyệt, nên câu hướng dẫn phải nói đúng như vậy.
-  await expect(page.getByRole("alertdialog")).toContainText("Gửi nhầm thì hủy món trong Đơn của bàn")
-  await expect(page.getByRole("alertdialog")).not.toContainText(/duyệt/i)
-  await page.getByRole("button", { name: "Gửi đơn" }).last().click()
+  // 4. Bấm Gửi: về sơ đồ ngay, không hỏi lại, và chưa có gì rời máy trong 5 giây.
+  const waiting = page.getByText(/A1 \+ A2 · 2 món, gửi sau \d giây/)
+  const cartButton = page.getByRole("button", { name: /Giỏ gọi món/ })
+  await page.getByRole("button", { name: "Gửi đơn" }).click()
+  await expect(page).toHaveURL(/\/phucvu$/)
+  await expect(waiting).toBeVisible()
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  if (viewport.name === "390x844") await page.screenshot({ path: path.join(output, `${viewport.name}-waiting.png`) })
+  if (submissions.length) failures.push(`${viewport.name}: đơn đã gửi trong lúc còn Hoàn tác được`)
+
+  // 4b. Hoàn tác: mở lại màn Gọi món, đủ món, và đơn không bao giờ được gửi.
+  await page.getByRole("button", { name: "Hoàn tác", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`phien/${VISIT_ID}/goi-mon$`))
+  await expect(page.getByRole("button", { name: "Giỏ gọi món · 2 món" })).toBeVisible()
+  await page.clock.runFor(6_000)
+  if (submissions.length) failures.push(`${viewport.name}: đã Hoàn tác mà đơn vẫn gửi`)
+
+  // 4c. Hết 5 giây: máy chủ báo giá đổi → dòng đỏ trên sơ đồ, Mở giỏ → hỏi lại bằng số cụ thể.
+  await page.getByRole("button", { name: /^Gửi · / }).click()
+  await expect(waiting).toBeVisible()
+  await page.clock.runFor(5_500)
+  await expect(page.getByText("A1 + A2 · 2 món CHƯA GỬI")).toBeVisible()
+  await expect(page.getByText("MACALLAN 12 vừa đổi giá")).toBeVisible()
+  if (viewport.name === "390x844") await page.screenshot({ path: path.join(output, `${viewport.name}-refused.png`) })
+  await page.getByRole("button", { name: "Mở giỏ: A1 + A2" }).click()
   await expect(page.getByRole("heading", { name: "Giá vừa thay đổi" })).toBeVisible()
+  await expect(page.getByText("A1 + A2 · 2 món CHƯA GỬI")).toHaveCount(0)
   const priceRow = page.getByRole("alertdialog").getByRole("listitem").first()
   await expect(priceRow.locator("s")).toHaveText("380.000đ")
   await expect(priceRow.locator("strong").last()).toHaveText("420.000đ")
   await page.getByRole("button", { name: "Xác nhận giá mới" }).click()
 
   // Xác nhận giá KHÔNG gửi đơn: vẫn đúng một request tới giờ.
+  await page.clock.runFor(6_000)
   if (submissions.length !== 1) failures.push(`${viewport.name}: xác nhận giá đã tự gửi đơn`)
   await expect(page.getByRole("alert")).toContainText("Bấm Gửi đơn")
-  // Giỏ được giữ nguyên sau lỗi, và giá mới đã vào giỏ.
-  await expect(page.getByRole("button", { name: /Giỏ gọi món · 2 món/ })).toHaveCount(0)
   await expect(page.getByText("420.000đ").first()).toBeVisible()
 
-  // 5. Bấm lại: lần này thành công. Trong lúc đang gửi, nút bị khóa.
-  holdResponseMs = 600
-  await page.getByRole("button", { name: "Gửi đơn" }).last().click()
-  await page.getByRole("button", { name: "Gửi đơn" }).last().click()
-  await expect(page.getByRole("button", { name: "Đang gửi đơn…" })).toBeDisabled()
-  await expect(page.getByText("Đã lên đơn cho A1 + A2 · 21:00", { exact: true })).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByText("A1 + A2 · Chờ đồ", { exact: true })).toBeVisible()
-  if (submissions.length !== 2) {
-    failures.push(`${viewport.name}: ${submissions.length} request gửi đơn, mong đợi 2`)
+  // 5. Gửi lại nhưng mất trả lời giữa chừng: đơn thành "chưa rõ", gửi lại đúng mã cũ, vẫn một đơn.
+  loseNextAnswer = true
+  await page.getByRole("button", { name: "Gửi đơn" }).dblclick()
+  await page.clock.runFor(5_500)
+  await expect(page.getByText("A1 + A2 · 2 món, chưa rõ đã gửi chưa")).toBeVisible()
+  await page.getByRole("button", { name: "Gửi lại: A1 + A2" }).click()
+  await expect(page.getByText("Đã lên đơn cho A1 + A2 · 21:00", { exact: true })).toBeVisible()
+  await expect(page.getByText(/chưa rõ đã gửi chưa/)).toHaveCount(0)
+  await page.clock.runFor(1_000)
+  if (submissions.length !== 3) failures.push(`${viewport.name}: ${submissions.length} request gửi đơn, mong đợi 3`)
+  if (created.size !== 1) failures.push(`${viewport.name}: ${created.size} đơn được tạo, mong đợi 1`)
+  if (JSON.stringify(submissions[1]) !== JSON.stringify(submissions[2])) {
+    failures.push(`${viewport.name}: lần gửi lại khác lần đầu`)
   }
-  const keys = new Set(submissions.map((payload) => payload.idempotencyKey))
-  if (keys.size !== 2) failures.push(`${viewport.name}: mã chống trùng không đổi sau khi giỏ đổi`)
+  if (submissions[0].idempotencyKey === submissions[1].idempotencyKey) {
+    failures.push(`${viewport.name}: mã chống trùng không đổi sau khi giỏ đổi`)
+  }
   for (const payload of submissions) {
     const fields = Object.keys(payload).sort().join(",")
     if (fields !== "idempotencyKey,lines,visitId") {
@@ -355,8 +386,12 @@ for (const viewport of viewports) {
     }
   }
 
-  // 6. Giỏ chỉ trống SAU khi có đơn thật, và nháp đã được dọn.
-  await expect(page.getByRole("button", { name: /Giỏ gọi món/ })).toHaveCount(0)
+  // 6. Mở lại Gọi món: giỏ trống, nháp và đơn chờ đã được dọn.
+  await page.goto(`${base}/phucvu/phien/${VISIT_ID}/goi-mon`, { waitUntil: "networkidle" })
+  await expect(page.getByRole("heading", { name: "Gọi món", exact: true })).toBeVisible()
+  await expect(cartButton).toHaveCount(0)
+  const outbox = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("waiter-outbox")))
+  if (outbox.length) failures.push(`${viewport.name}: đơn chờ gửi còn lại sau khi gửi thành công`)
   const draftAfterSend = await page.evaluate((key) => sessionStorage.getItem(key), CART_KEY)
   if (draftAfterSend !== null) failures.push(`${viewport.name}: nháp giỏ còn lại sau khi gửi thành công`)
 
@@ -368,6 +403,12 @@ for (const viewport of viewports) {
   await context.close()
 }
 
+// Mỗi khổ màn hình là một phiên riêng, chạy cùng lúc cho nhanh.
+const results = await Promise.allSettled(viewports.map(runViewport))
+results.forEach((result, index) => {
+  if (result.status === "rejected")
+    failures.push(`${viewports[index].name}: ${result.reason?.message ?? result.reason}`)
+})
 await browser.close()
 if (failures.length) {
   for (const failure of failures) console.error(failure)

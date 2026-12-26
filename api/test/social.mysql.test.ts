@@ -828,7 +828,7 @@ mysqlDescribe('khu Social (MySQL)', () => {
       tableId: expect.any(Number) as number, groupCount: 1, guestCount: 4,
       groups: [{
         visitId, version: 1, socialNo: 1, label: guestName, guestName, partySize: 4,
-        startedAt: expect.any(String) as string, payment: 'NONE',
+        startedAt: expect.any(String) as string, payment: 'NONE', billRequest: null,
       }],
     })
     const text = JSON.stringify(shown)

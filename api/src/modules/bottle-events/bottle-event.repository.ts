@@ -241,9 +241,11 @@ export async function listVisitBottleStatus(
   })
 }
 
-/** Cửa của bill tạm tính: chưa đủ chai và chưa ai ghi lý do thì chưa cho xem. */
-export async function assertBottleMinimum(actor: AuthenticatedActor, visitId: number): Promise<void> {
-  const [status] = await listVisitBottleStatus(actor, visitId)
+/** Cửa của bill tạm tính và của báo tính tiền: chưa đủ chai và chưa ai ghi lý do thì chưa cho qua. */
+export async function assertBottleMinimum(
+  actor: AuthenticatedActor, visitId: number, executor?: QueryExecutor,
+): Promise<void> {
+  const [status] = await listVisitBottleStatus(actor, visitId, executor)
   if (!status?.short || status.waived) return
   throw new AppError(
     409, 'BOTTLE_MINIMUM_NOT_MET',

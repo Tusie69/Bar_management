@@ -11,6 +11,7 @@
  * nháp của nó còn sót lại sau nửa tiếng sẽ được bấm gửi bởi một người không
  * biết nó từ đâu ra.
  */
+import { emptyCart, mergeLines, type CartLine } from "@/features/waiter-menu/cart-model"
 import type { WaiterVisitItem } from "@/features/waiter-menu/waiter-order-api"
 
 /** Khoá gộp của một món đã gọi: biến thể + ghi chú + giá lúc gọi. */
@@ -106,42 +107,30 @@ export function reorderSummary(lines: readonly ReorderLine[]): string {
     .join(" · ")
 }
 
-export interface ReorderPayloadLine {
-  variantId: number
-  priceId: number
-  priceVersion: number
-  quantity: number
-  note?: string
-}
-
 /**
- * Payload gửi `POST /waiter/orders`.
+ * Các dòng để gửi đi, cùng dạng với dòng của giỏ gọi món.
  *
- * Dùng `reorder.priceId` / `reorder.priceVersion` — giá HIỆN TẠI trong danh
- * mục — chứ không phải `priceId` của dòng đơn cũ. Gửi lại mã giá cũ thì máy
- * chủ trả `MENU_PRICE_CHANGED` ngay khi quán vừa đổi giá trong ca, và nút "+"
- * hỏng đúng vào tối đó.
+ * Dùng giá HIỆN TẠI trong danh mục (`reorder`), không phải giá của dòng đơn cũ: gửi lại mã giá cũ thì máy chủ trả
+ * `MENU_PRICE_CHANGED` ngay khi quán vừa đổi giá trong ca. Cùng món gọi ở hai mức giá cũ gộp thành một dòng.
  */
-export function reorderPayload(input: {
-  visitId: number
-  idempotencyKey: string
-  lines: readonly ReorderLine[]
-}): { visitId: number; idempotencyKey: string; lines: ReorderPayloadLine[] } {
-  return {
-    visitId: input.visitId,
-    idempotencyKey: input.idempotencyKey,
-    lines: input.lines.flatMap((line) =>
-      line.item.reorder === null
-        ? []
-        : [
-            {
-              variantId: line.item.variantId,
-              priceId: line.item.reorder.priceId,
-              priceVersion: line.item.reorder.priceVersion,
-              quantity: line.quantity,
-              ...(line.item.note ? { note: line.item.note } : {}),
-            },
-          ],
-    ),
-  }
+export function reorderCartLines(lines: readonly ReorderLine[]): CartLine[] {
+  const incoming = lines.flatMap(({ key, item, quantity }): CartLine[] =>
+    item.reorder === null
+      ? []
+      : [
+          {
+            cartLineId: `reorder-${key}`,
+            variantId: item.variantId,
+            itemId: item.menuItemId,
+            itemName: item.itemName,
+            variantDisplayName: item.variantDisplayName,
+            unitCode: item.unitCode as CartLine["unitCode"],
+            preparationStation: item.preparationStation,
+            ...item.reorder,
+            quantity,
+            note: item.note ?? "",
+          },
+        ],
+  )
+  return mergeLines(emptyCart(0, ""), incoming, "").cart.lines
 }

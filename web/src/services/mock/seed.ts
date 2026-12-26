@@ -868,7 +868,15 @@ export function seedDb(now: Date): MockDb {
         endedAt: at(to),
         paid: true,
       })
-      addAlloc({ tableId: T(code), kind: "USAGE", visitId: v.id, startsAt: at(from), bd, releasedAt: at(to), reason: "GUEST_LEFT" })
+      addAlloc({
+        tableId: T(code),
+        kind: "USAGE",
+        visitId: v.id,
+        startsAt: at(from),
+        bd,
+        releasedAt: at(to),
+        reason: "GUEST_LEFT",
+      })
     }
     const book = (opts: {
       cust: number
@@ -917,10 +925,26 @@ export function seedDb(now: Date): MockDb {
       seatedAt: "20:55",
       symbol: 2,
     })
-    seatReservation({ cust: C[6], time: "19:45", party: 5, source: "SHAREHOLDER", tables: [T("E1")], seatedAt: "19:50", paid: true })
+    seatReservation({
+      cust: C[6],
+      time: "19:45",
+      party: 5,
+      source: "SHAREHOLDER",
+      tables: [T("E1")],
+      seatedAt: "19:50",
+      paid: true,
+    })
     // Ngồi V1 rồi đổi sang V2 (giữ lịch sử đổi bàn)
     {
-      const v = addVisit({ bd, origin: "RESERVATION", customerId: C[11], name: nameOf(C[11]), guests: 3, startedAt: at("20:05"), endedAt: null })
+      const v = addVisit({
+        bd,
+        origin: "RESERVATION",
+        customerId: C[11],
+        name: nameOf(C[11]),
+        guests: 3,
+        startedAt: at("20:05"),
+        endedAt: null,
+      })
       const r = addReservation({
         bd,
         time: "20:00",
@@ -932,7 +956,15 @@ export function seedDb(now: Date): MockDb {
         visitId: v.id,
       })
       r.checkedInAt = at("20:05")
-      addAlloc({ tableId: T("V1"), kind: "USAGE", visitId: v.id, startsAt: at("20:05"), bd, releasedAt: at("20:25"), reason: "MOVED" })
+      addAlloc({
+        tableId: T("V1"),
+        kind: "USAGE",
+        visitId: v.id,
+        startsAt: at("20:05"),
+        bd,
+        releasedAt: at("20:25"),
+        reason: "MOVED",
+      })
       addAlloc({ tableId: T("V2"), kind: "USAGE", visitId: v.id, startsAt: at("20:25"), bd })
     }
 
@@ -946,7 +978,14 @@ export function seedDb(now: Date): MockDb {
     // Đặt chỗ có giữ bàn
     const late = book({ cust: C[5], time: "21:05", party: 4, source: "HOTLINE", tables: [T("V6")] })
     late.lateWarnedAt = at("21:20")
-    book({ cust: C[7], time: "21:20", party: 3, source: "ZALO", tables: [T("V7")], note: "Khách quen, thích bàn sát tường." })
+    book({
+      cust: C[7],
+      time: "21:20",
+      party: 3,
+      source: "ZALO",
+      tables: [T("V7")],
+      note: "Khách quen, thích bàn sát tường.",
+    })
     const noshow = book({ cust: C[8], time: "20:55", party: 4, source: "FANPAGE", tables: [T("D6")] })
     noshow.lateWarnedAt = at("21:10")
     noshow.noShowWarnedAt = at("21:25")
@@ -1537,6 +1576,8 @@ export interface SeededPaymentBillInput {
   status: "SERVING" | "AWAITING_PAYMENT"
   pendingAt?: string
   requestedAt?: string
+  /** Phục vụ báo tính tiền: "HH:mm" và tên. */
+  billRequest?: { at: string; byName: string }
   waiterName: string
   lines: {
     orderRound: number
@@ -1633,6 +1674,7 @@ export function seedPaymentBills(): SeededPaymentBillInput[] {
     {
       tableSignature: paymentTableSignature(["A2"]),
       status: "SERVING",
+      billRequest: { at: "21:40", byName: "Minh" },
       waiterName: "Minh",
       lines: [
         item(1, "20:14", "Minh", 2, "Tiger Crystal", "Chai 330ml", 42_800),

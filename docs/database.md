@@ -110,6 +110,15 @@ ALTER TABLE table_allocations
 4. Chạy lại `db:migrate`.
 
 
+### Khi `0103_visit_bill_request.sql` dừng giữa chừng
+
+File này có ba `ALTER` trên `visits`, chỉ thêm hai cột cho phép trống, nên bản API cũ vẫn chạy được. Dừng giữa chừng rồi chạy lại sẽ báo `Duplicate column name 'bill_requested_at'`. Không sửa file, không tự ghi `schema_migrations`. Bỏ phần đã chạy rồi chạy lại `db:migrate`; mất tối đa là các lần báo tính tiền đang chờ.
+
+1. Xem phần nào đã xong: `SHOW CREATE TABLE visits`.
+2. Có `fk_visits_bill_requested_by` thì `ALTER TABLE visits DROP FOREIGN KEY fk_visits_bill_requested_by, DROP KEY fk_visits_bill_requested_by;`
+3. Có `ck_visits_bill_request` thì `ALTER TABLE visits DROP CHECK ck_visits_bill_request;`
+4. Có hai cột thì `ALTER TABLE visits DROP COLUMN bill_requested_at, DROP COLUMN bill_requested_by_user_id;`
+
 ## Bảng lưu trữ của "Xóa hẳn" (migration 0084)
 
 "Xóa hẳn" gỡ lượt nhập nhầm khỏi các bảng vận hành, nên mọi màn và mọi con số như chưa từng nhập. Trong cùng transaction, nguyên từng dòng được chép sang hai bảng lưu trữ. Từ 25/12/2026 (Q42) trang Nhật ký đọc được chúng:

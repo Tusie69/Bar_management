@@ -161,13 +161,7 @@ import { Tx } from "./tx"
 import { formatDailyBookingText } from "./booking-export"
 import { runtimeConfig } from "@/config/runtime"
 import { apiErrorMessage } from "../error-messages"
-import {
-  calcBillTotals,
-  formatVnd,
-  MOCK_VAT_RATE_BASIS_POINTS,
-  sortOpenBills,
-  vatLabelOf,
-} from "../payment/calc"
+import { calcBillTotals, formatVnd, MOCK_VAT_RATE_BASIS_POINTS, sortOpenBills, vatLabelOf } from "../payment/calc"
 import type {
   BillPayStatus,
   CancelEffect,
@@ -176,6 +170,7 @@ import type {
   PayBill,
   PayBillCancelHistoryEntry,
   PayBillSummary,
+  VisitBillRequest,
   PayLine,
   PaymentAuditAction,
   PaymentAuditEntry,
@@ -248,6 +243,7 @@ interface PaymentVisitMeta {
   nextBillSeq: number
   requestedAt?: string
   requestedAtDate?: Date
+  billRequest?: VisitBillRequest
   waiterName: string
   versionOffset: number
   closedTables?: string[]
@@ -1564,9 +1560,11 @@ export class MockGamApi implements GamApi, DemoControls {
    */
   async getWaiterFloor(businessDate: BusinessDate) {
     await this.latency("q")
+    const floor = this.floorWithSocial(this.now, businessDate)
+    const tables = floor.tables.map((table) => ({ ...table, billRequest: this.billRequestOf(table.claim?.visitId) }))
     return {
       catalog: catalog(this.db),
-      floor: redactFloorForWaiter(this.floorWithSocial(this.now, businessDate)),
+      floor: redactFloorForWaiter({ ...floor, tables }),
     }
   }
 
@@ -3760,48 +3758,47 @@ export class MockGamApi implements GamApi, DemoControls {
       const previous = [...this.db.allocations.values()].find(
         (a) => a.holdId === hold.id && a.releaseReason === "CONVERTED_TO_USAGE",
       )
-      const out = this.commit<Pick<UndoCheckInResult, "reservationId" | "reservationVersion" | "partySize" | "guestMix">>(
-        { action: "RESERVATION_CHECKIN_REVERTED", entityType: "reservation", undoable: false },
-        (tx) => {
-          const usage = activeAllocations(this.db).filter((a) => a.visitId === v.id && a.kind === "USAGE")
-          usage.forEach((a) => this.release(tx, a, "ENTRY_ERROR"))
-          const visitRow = tx.edit("visits", v.id)
-          visitRow.endedAt = this.now
-          visitRow.endedByUserId = this.session.id
-          visitRow.endReason = "ENTRY_ERROR"
-          const h = tx.edit("holds", hold.id)
-          h.status = "ACTIVE"
-          h.convertedAt = null
-          h.convertedVisitId = null
-          usage.forEach((a) =>
-            this.newAllocation(tx, {
-              tableId: a.tableId,
-              kind: "HOLD",
-              holdId: hold.id,
-              groupId: a.groupId,
-              startsAt: previous?.startsAt ?? this.now,
-              bd: r.businessDate,
-              holdStart: hold.startsAt,
-              sessionNo: a.sessionNo,
-            }),
-          )
-          const row = tx.edit("reservations", r.id)
-          row.status = "BOOKED"
-          row.visitId = null
-          row.checkedInAt = null
-          row.checkedInByUserId = null
-          return {
-            entityId: r.id,
-            summary: "Hủy check-in",
-            extra: {
-              reservationId: r.id,
-              reservationVersion: row.version,
-              partySize: r.partySize,
-              guestMix: r.guestMix ?? null,
-            },
-          }
-        },
-      )
+      const out = this.commit<
+        Pick<UndoCheckInResult, "reservationId" | "reservationVersion" | "partySize" | "guestMix">
+      >({ action: "RESERVATION_CHECKIN_REVERTED", entityType: "reservation", undoable: false }, (tx) => {
+        const usage = activeAllocations(this.db).filter((a) => a.visitId === v.id && a.kind === "USAGE")
+        usage.forEach((a) => this.release(tx, a, "ENTRY_ERROR"))
+        const visitRow = tx.edit("visits", v.id)
+        visitRow.endedAt = this.now
+        visitRow.endedByUserId = this.session.id
+        visitRow.endReason = "ENTRY_ERROR"
+        const h = tx.edit("holds", hold.id)
+        h.status = "ACTIVE"
+        h.convertedAt = null
+        h.convertedVisitId = null
+        usage.forEach((a) =>
+          this.newAllocation(tx, {
+            tableId: a.tableId,
+            kind: "HOLD",
+            holdId: hold.id,
+            groupId: a.groupId,
+            startsAt: previous?.startsAt ?? this.now,
+            bd: r.businessDate,
+            holdStart: hold.startsAt,
+            sessionNo: a.sessionNo,
+          }),
+        )
+        const row = tx.edit("reservations", r.id)
+        row.status = "BOOKED"
+        row.visitId = null
+        row.checkedInAt = null
+        row.checkedInByUserId = null
+        return {
+          entityId: r.id,
+          summary: "Hủy check-in",
+          extra: {
+            reservationId: r.id,
+            reservationVersion: row.version,
+            partySize: r.partySize,
+            guestMix: r.guestMix ?? null,
+          },
+        }
+      })
       return { ...out, reservationVersion: this.res(r.id).version }
     })
   }
@@ -3842,7 +3839,11 @@ export class MockGamApi implements GamApi, DemoControls {
     const floor = floorState(this.db, at, businessDate, today)
     if (!this.socialEnabled) return { ...floor, social: null }
     const groups = this.openSocialVisits()
-      .filter((visit) => visit.businessDate === floor.businessDate || (floor.businessDate <= today && visit.businessDate < floor.businessDate))
+      .filter(
+        (visit) =>
+          visit.businessDate === floor.businessDate ||
+          (floor.businessDate <= today && visit.businessDate < floor.businessDate),
+      )
       .map((visit) => ({
         visitId: visit.id,
         version: visit.version,
@@ -3946,7 +3947,10 @@ export class MockGamApi implements GamApi, DemoControls {
         row.contactName = name
         row.guestCount = input.partySize
         row.guestMix = input.guestMix
-        return { entityId: visit.id, summary: `Sửa Social · ${this.socialGroupLabel(visit)} · ${input.partySize} khách` }
+        return {
+          entityId: visit.id,
+          summary: `Sửa Social · ${this.socialGroupLabel(visit)} · ${input.partySize} khách`,
+        }
       })
     })
   }
@@ -3965,7 +3969,15 @@ export class MockGamApi implements GamApi, DemoControls {
         this.assertClaimable(tableIds, { bd, at: this.now, partySize: visit.guestCount, sessionNo })
         const groupId = tableIds.length > 1 ? (this.layoutGroupFor(tableIds, bd) ?? this.newGroup(tx, bd)) : null
         for (const tableId of tableIds)
-          this.newAllocation(tx, { tableId, kind: "USAGE", visitId: visit.id, groupId, startsAt: this.now, bd, sessionNo })
+          this.newAllocation(tx, {
+            tableId,
+            kind: "USAGE",
+            visitId: visit.id,
+            groupId,
+            startsAt: this.now,
+            bd,
+            sessionNo,
+          })
         tx.edit("visits", visit.id)
         return { entityId: visit.id, summary: `Social · ${label} vào bàn ${this.codes(tableIds)}` }
       })
@@ -4035,7 +4047,10 @@ export class MockGamApi implements GamApi, DemoControls {
     const instead = seated ? "Hãy dùng Trả bàn." : "Hãy dùng Hủy booking."
     if (seated?.endedAt) this.refusePurge("Khách này đã trả bàn nên không xóa hẳn được.")
     const today = businessDateOf(this.now)
-    if ((seated && seated.businessDate !== today) || (r && (seated ? r.businessDate !== today : r.businessDate < today)))
+    if (
+      (seated && seated.businessDate !== today) ||
+      (r && (seated ? r.businessDate !== today : r.businessDate < today))
+    )
       this.refusePurge(`Không xóa hẳn được lượt của ngày đã qua. ${instead}`)
     // Lượt khách cũ của booking đã hủy check-in vẫn giữ tên; chỉ nhật ký còn nối về booking.
     const reverted = db.ops
@@ -5152,6 +5167,14 @@ export class MockGamApi implements GamApi, DemoControls {
           ...(seed.requestedAt
             ? { requestedAt: seed.requestedAt, requestedAtDate: atBusinessTime(visit.businessDate, seed.requestedAt) }
             : {}),
+          ...(seed.billRequest
+            ? {
+                billRequest: {
+                  requestedAt: atBusinessTime(visit.businessDate, seed.billRequest.at).toISOString(),
+                  byName: seed.billRequest.byName,
+                },
+              }
+            : {}),
           waiterName: seed.waiterName,
           versionOffset: 0,
         })
@@ -5514,6 +5537,8 @@ export class MockGamApi implements GamApi, DemoControls {
         ...(l.note ? { note: l.note } : {}),
       })
     }
+    // Như máy chủ: gọi thêm món thì báo tính tiền tự bỏ.
+    delete meta.billRequest
     meta.versionOffset += 1
     const tableInfo = this.resolveVisitTableInfo(visit, meta)
     this.seq += 1
@@ -5537,6 +5562,12 @@ export class MockGamApi implements GamApi, DemoControls {
       bills: meta.bills.map((r) => this.buildIssuedPayBill(visit, meta, r, tableInfo)),
       version: this.paymentVersion(visit, meta),
     }
+  }
+
+  /** Báo tính tiền của một lượt khách, cho sơ đồ Phục vụ của bản mô phỏng. */
+  private billRequestOf(visitId: number | null | undefined) {
+    const request = visitId ? this.paymentMeta.get(visitId)?.billRequest : undefined
+    return request ? { requestedAt: new Date(request.requestedAt), byName: request.byName } : null
   }
 
   async listPaymentOpen(): Promise<PayBillSummary[]> {
@@ -5578,6 +5609,7 @@ export class MockGamApi implements GamApi, DemoControls {
         dueVnd,
         hasOrderLines,
         version: this.paymentVersion(visit, meta),
+        ...(meta.billRequest ? { billRequest: meta.billRequest } : {}),
       })
     }
     return sortOpenBills(open)
@@ -5693,6 +5725,7 @@ export class MockGamApi implements GamApi, DemoControls {
       unbilledLineCount: this.countActiveUnbilledLines(meta),
       bills: meta.bills.map((r) => this.buildIssuedPayBill(visit, meta, r, tableInfo)),
       version: this.paymentVersion(visit, meta),
+      ...(meta.billRequest ? { billRequest: meta.billRequest } : {}),
     }
   }
 
