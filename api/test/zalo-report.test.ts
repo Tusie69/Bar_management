@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import type { DailyRow } from '../src/modules/sheet-report/daily-rows.js'
 import { parseCommand } from '../src/modules/zalo-report/command.js'
 import { buildMessage } from '../src/modules/zalo-report/message.js'
 import { closedBusinessDate, isSendingTime, readZaloReportConfig } from '../src/modules/zalo-report/settings.js'
@@ -9,44 +10,74 @@ import type { ShiftReport } from '../src/modules/zalo-report/shift-report.js'
 import { connectZaloBot, parseBotToken } from '../src/modules/zalo-report/zalo-bot.js'
 
 const TOKEN = '123456789:bi-mat-khong-duoc-lo'
-const report = (values: Partial<ShiftReport> = {}): ShiftReport => ({
-  businessDate: '2026-12-26', revenueVnd: 45_200_000, bills: 18,
-  methods: [{ method: 'CASH', amountVnd: 12_000_000 }, { method: 'BANK_TRANSFER', amountVnd: 30_200_000 }, { method: 'CARD', amountVnd: 3_000_000 }],
-  debtRepaidVnd: 0, drawerExpenseVnd: 850_000, guests: 74, localGuests: 51, foreignGuests: 23, unclassifiedGuests: 0,
-  unpaid: { count: 1, amountVnd: 1_200_000 }, unbilled: { count: 0, amountVnd: 0 }, voided: { count: 0, amountVnd: 0 },
-  mismatchedBills: 0, ...values,
+const daily: DailyRow = {
+  businessDate: '2026-12-26', revenue: 45_200_000, bills: 18, marketingBills: 12, marketingRevenue: 30_000_000,
+  shareholderBills: 4, shareholderRevenue: 12_200_000, staffBills: 2, staffRevenue: 3_000_000, guests: 74,
+  bookingGuests: 40, walkInGuests: 20, shareholderGuests: 10, staffGuests: 4, earlyGuests: 30, lateGuests: 44,
+  returningGuests: 15, newGuests: 25, localGuests: 51, foreignGuests: 23, asianGuests: 10, europeanGuests: 8,
+  russianGuests: 5, foreignRevenue: 16_100_000, check: '',
+}
+const none = { count: 0, amountVnd: 0 }
+const report = (values: Partial<ShiftReport> = {}, day: Partial<DailyRow> = {}): ShiftReport => ({
+  daily: { ...daily, ...day }, unclassifiedGuests: 0, unpaid: none, unbilled: none, voided: none, mismatchedBills: 0, ...values,
 })
 const plain = { resend: false, sheetLink: null }
 
 describe('nội dung tin', () => {
-  it('đúng mẫu đã duyệt', () => {
-    expect(buildMessage('MID9', report(), { resend: false, sheetLink: 'https://docs.google.com/spreadsheets/d/x' })).toBe([
+  it('đúng tên dòng và thứ tự của mẫu', () => {
+    expect(buildMessage('MID9', report({ unpaid: { count: 1, amountVnd: 1_200_000 } }),
+      { resend: false, sheetLink: 'https://docs.google.com/spreadsheets/d/x' })).toBe([
       'BÁO CÁO CA 26/12 - MID9',
-      'Doanh thu: 45.200.000đ (18 bill)',
-      'Tiền mặt 12.000.000 | CK 30.200.000 | Thẻ 3.000.000',
-      'Chi từ két: 850.000đ',
-      'Khách: 74 (Việt 51, nước ngoài 23)',
+      'Tổng doanh thu: 45.200.000đ',
+      'Tổng khách thực tế: 74',
+      'Tổng Bill thực tế: 18',
+      'Chi tiêu TB/Khách hàng: 610.811đ',
+      'Bill MKT (wk/hl/page): 12',
+      'Doanh thu MKT (wk/hl/page): 30.000.000đ',
+      'Bill CĐT: 4',
+      'Doanh thu CĐT: 12.200.000đ',
+      'Bill NV: 2',
+      'Doanh thu NV: 3.000.000đ',
+      'Khách sớm: 30',
+      'Khách muộn: 44',
+      'Khách quen (O): 15',
+      'Khách lạ (N): 25',
+      'Khách Foreigner: 23',
+      'Doanh thu Foreigner: 16.100.000đ',
+      'Chi tiêu TB Foreigner: 700.000đ',
+      'Khách local: 51',
+      'Doanh thu Local (gồm khách chưa phân loại): 29.100.000đ',
+      'Review: –',
       'Lưu ý: 1 bill chưa thu (1.200.000đ)',
       'Chi tiết: https://docs.google.com/spreadsheets/d/x',
     ].join('\n'))
   })
 
-  it('chưa có bill thì nói rõ, không ghi 0đ; dòng không có số thì bỏ', () => {
-    const text = buildMessage('Blank', report({
-      revenueVnd: 0, bills: 0, methods: [], drawerExpenseVnd: null, localGuests: null, foreignGuests: null,
-      unpaid: { count: 0, amountVnd: 0 },
+  it('chưa có bill thì nói rõ; không có dữ liệu là "–", không phải 0', () => {
+    const text = buildMessage('Blank', report({}, {
+      revenue: null, bills: null, marketingBills: null, marketingRevenue: null, foreignRevenue: null, localGuests: null, foreignGuests: null,
     }), plain)
-    expect(text).toBe('BÁO CÁO CA 26/12 - Blank\nDoanh thu: Chưa có bill trên app\nKhách: 74')
+    for (const line of ['Tổng doanh thu: Chưa có bill trên app', 'Tổng khách thực tế: 74', 'Tổng Bill thực tế: –', 'Chi tiêu TB/Khách hàng: –',
+      'Doanh thu MKT (wk/hl/page): –', 'Chi tiêu TB Foreigner: –', 'Khách local: –', 'Doanh thu Local (gồm khách chưa phân loại): –']) {
+      expect(text.split('\n')).toContain(line)
+    }
+    expect(text).not.toContain('Lưu ý')
+    expect(text).not.toMatch(/NaN|Infinity|null/)
   })
 
-  it('nhãn gửi lại, trả nợ cũ và mọi cảnh báo', () => {
+  it('có bill mà không có khách nước ngoài: không chia cho 0, Local là toàn bộ doanh thu', () => {
+    const lines = buildMessage('21GAM', report({}, { guests: 0, foreignGuests: 0, foreignRevenue: 0 }), plain).split('\n')
+    expect(lines).toContain('Chi tiêu TB/Khách hàng: –')
+    expect(lines).toContain('Chi tiêu TB Foreigner: –')
+    expect(lines).toContain('Doanh thu Foreigner: 0đ')
+    expect(lines).toContain('Doanh thu Local (gồm khách chưa phân loại): 45.200.000đ')
+  })
+
+  it('nhãn gửi lại và mọi cảnh báo', () => {
     const text = buildMessage('21GAM', report({
-      debtRepaidVnd: 500_000, methods: [{ method: 'CREDIT', amountVnd: 1_000 }], unclassifiedGuests: 3,
-      unbilled: { count: 2, amountVnd: 300_000 }, voided: { count: 1, amountVnd: 90_000 }, mismatchedBills: 1,
+      unclassifiedGuests: 3, unbilled: { count: 2, amountVnd: 300_000 }, voided: { count: 1, amountVnd: 90_000 }, mismatchedBills: 1,
     }), { resend: true, sheetLink: null })
     expect(text).toContain('(Gửi lại) BÁO CÁO CA 26/12 - 21GAM')
-    expect(text).toContain('Ghi nợ 1.000')
-    expect(text).toContain('Khách trả nợ cũ: 500.000đ (không tính vào doanh thu)')
     expect(text).toContain('2 bàn còn món chưa lên bill (khoảng 300.000đ); 1 bill huỷ sau khi thu (90.000đ); 1 bill lệch tiền thu; 3 khách chưa phân loại')
   })
 })

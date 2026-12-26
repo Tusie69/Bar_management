@@ -33,27 +33,19 @@ khoản chi ngoài két; nhập iPOS.
 
 Nơi chạy: **một tác vụ riêng trên VPS**, cùng kiểu với báo cáo Google Sheet, tách khỏi app bán hàng. *(đề xuất)*
 
-## Nội dung tin *(đề xuất)*
-```
-BÁO CÁO CA 26/12 - MID9
-Doanh thu: 45.200.000đ (18 bill)
-Tiền mặt 12.000.000 | CK 30.200.000 | Thẻ 3.000.000
-Chi từ két: 850.000đ
-Khách: 74 (Việt 51, nước ngoài 23)
-Lưu ý: 1 bill chưa thu (1.200.000đ)
-Chi tiết: <link Google Sheet>
-```
-| Dòng | Cách lấy |
-|---|---|
-| Doanh thu, bill | Bill đã thu của ngày kinh doanh, cùng luật với trang Báo cáo |
-| Cách trả | Tiền đã thu theo từng cách; chỉ in cách có phát sinh, kể cả `Ghi nợ` |
-| Trả nợ cũ | Tiền khách trả nợ cũ trong ca, in riêng, không cộng vào doanh thu. Không có thì bỏ dòng |
-| Chi từ két | Tổng khoản chi Thu ngân ghi ở két của ngày. Quán không dùng két thì bỏ dòng |
-| Khách | Cùng luật với Google Sheet. Phần Việt/nước ngoài chỉ in khi đã có khách được phân loại |
-| Lưu ý | Bill chưa thu, bill đã huỷ, tiền lệch, khách chưa phân loại. Không có gì thì bỏ dòng |
-| Chi tiết | Link Google Sheet nếu đã cấu hình. Ai mở được file thấy cả ba quán; quyền xem do Google quản lý |
+## Nội dung tin (mẫu quán đưa ngày 26/12/2026)
+Dòng đầu `BÁO CÁO CA 26/12 - MID9`, rồi đúng 20 dòng, đúng tên và thứ tự: Tổng doanh thu; Tổng khách thực tế; Tổng Bill thực
+tế; Chi tiêu TB/Khách hàng; Bill MKT (wk/hl/page); Doanh thu MKT (wk/hl/page); Bill CĐT; Doanh thu CĐT; Bill NV; Doanh thu NV;
+Khách sớm; Khách muộn; Khách quen (O); Khách lạ (N); Khách Foreigner; Doanh thu Foreigner; Chi tiêu TB Foreigner; Khách local;
+Doanh thu Local (gồm khách chưa phân loại); Review.
 
-- Có khách nhưng chưa có bill: dòng doanh thu ghi `Chưa có bill trên app`.
+- Số lấy cùng cách với cột cùng tên trên [Google Sheet](2026-12-25-bao-cao-google-sheet-design.md).
+- Chi tiêu TB = doanh thu chia số khách. Doanh thu Local = tổng doanh thu trừ doanh thu Foreigner.
+- Không có dữ liệu thì ghi `–`, không ghi 0. `Review` không có trong app nên luôn là `–`.
+- Dưới mẫu còn hai dòng chỉ hiện khi cần: `Lưu ý` (bill chưa thu, bàn còn món chưa lên bill, bill huỷ, tiền lệch, khách chưa
+  phân loại) và `Chi tiết` (link Google Sheet, nếu đã khai; ai mở được file thấy cả ba quán).
+- Mẫu này không có cách trả tiền và chi từ két; hai số đó xem ở trang Đối soát.
+- Có khách nhưng chưa có bill: `Tổng doanh thu: Chưa có bill trên app`.
 - Ngày không có cả khách lẫn bill: không gửi.
 - Tin luôn dưới giới hạn 2.000 ký tự của Zalo.
 
