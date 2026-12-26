@@ -1037,7 +1037,7 @@ try {
         await expect(page.getByRole("dialog")).toHaveCount(0)
 
         // Open item variants sheet to verify note preset chips (UX-10 & UX-24)
-        await page.getByRole("button", { name: "Chọn đơn vị cho Macallan 12 Double Cask", exact: true }).click()
+        await page.getByRole("button", { name: "Macallan 12 Double Cask", exact: true }).click()
         await expect(page.getByRole("dialog")).toBeVisible()
         await runAuditProbes(page, `/goi-mon item sheet ${vp.join("x")}`)
         const presetRadius = await page

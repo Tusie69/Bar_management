@@ -49,7 +49,8 @@ const refused = (patch: Partial<NonNullable<PendingOrder["refusal"]>> = {}) =>
       ...patch,
     },
   })
-const html = (entries: PendingOrder[]) => renderToStaticMarkup(<OrderOutboxLines entries={entries} onAction={() => {}} />)
+const html = (entries: PendingOrder[]) =>
+  renderToStaticMarkup(<OrderOutboxLines entries={entries} onAction={() => {}} />)
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -137,9 +138,9 @@ describe("đọc lý do từ chối", () => {
   it("giá vượt khoảng tính được thì bỏ đúng món đó", () => {
     const { refusal } = refused({ code: "MENU_PRICE_OUT_OF_RANGE", message: "Giá sai.", details: { variantId: 2 } })
     expect(readRefusal(refusal!, lines).dropVariantIds).toEqual([2])
-    expect(outboxLine(refused({ code: "MENU_PRICE_OUT_OF_RANGE", message: "Giá sai.", details: { variantId: 2 } })).detail).toBe(
-      "Giá sai.",
-    )
+    expect(
+      outboxLine(refused({ code: "MENU_PRICE_OUT_OF_RANGE", message: "Giá sai.", details: { variantId: 2 } })).detail,
+    ).toBe("Giá sai.")
   })
 })
 

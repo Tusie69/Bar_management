@@ -28,7 +28,8 @@ export interface BillRequestDeps {
   showError(title: string, description?: string): void
 }
 
-export type BillRequestResult = { kind: "requested" } | { kind: "short"; status: VisitBottleStatus } | { kind: "failed" }
+export type BillRequestResult =
+  { kind: "requested" } | { kind: "short"; status: VisitBottleStatus } | { kind: "failed" }
 
 /** Máy chủ đã trả lời và từ chối, khác với mất mạng hay máy chủ lỗi: thử lại ngay cũng vẫn vậy. */
 const refusal = (error: unknown) =>

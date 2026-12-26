@@ -46,7 +46,9 @@ export default function OrderOutboxHost({ path, navigate }: { path: string; navi
   const venueId = useSession((state) => state.principal?.venueId ?? null)
   const queryClient = useQueryClient()
   const [justSent, setJustSent] = useState<JustSentTarget | null>(null)
-  const [leaving, setLeaving] = useState<{ entries: readonly PendingOrder[]; answer(leave: boolean): void } | null>(null)
+  const [leaving, setLeaving] = useState<{ entries: readonly PendingOrder[]; answer(leave: boolean): void } | null>(
+    null,
+  )
 
   const reportSent = useEffectEvent((entry: PendingOrder, order: SentOrder) => {
     const { visitId, place } = entry

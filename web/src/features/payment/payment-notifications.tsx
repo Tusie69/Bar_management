@@ -58,9 +58,7 @@ export function PaymentNotificationBell({
     <span ref={wrapRef} className="pay-ntf-wrap">
       <button
         type="button"
-        aria-label={
-          hasUnread ? `Thông báo thanh toán, có ${notifications.length} mục mới` : "Thông báo thanh toán"
-        }
+        aria-label={hasUnread ? `Thông báo thanh toán, có ${notifications.length} mục mới` : "Thông báo thanh toán"}
         aria-expanded={open}
         aria-controls="pay-ntf-list"
         onClick={() => {

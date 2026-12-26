@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { CartBar, CartLineList } from "./cart-sheet"
 import { emptyCart, type CartLine } from "./cart-model"
 import { MenuCategoryTabs } from "./menu-category-tabs"
-import { MenuItemCard } from "./menu-item-card"
+import { MenuItemCard, OrderedChoiceCard } from "./menu-item-card"
 import { MenuItemList } from "./menu-item-list"
 import type { WaiterMenuCategory, WaiterMenuItem } from "./menu-model"
 import { QuantityStepper } from "./quantity-stepper"
@@ -32,6 +32,29 @@ const item: WaiterMenuItem = {
   ],
 }
 
+/** Món đang bán với các đơn vị cho trước; đơn vị n giá n trăm nghìn. */
+const sold = (...variantIds: number[]): WaiterMenuItem => ({
+  ...item,
+  availabilityStatus: "AVAILABLE",
+  variants: variantIds.map((variantId) => ({
+    ...item.variants[0]!,
+    variantId,
+    displayName: `Đơn vị ${variantId}`,
+    availabilityStatus: "AVAILABLE",
+    amountVnd: variantId * 100_000,
+  })),
+})
+const cartOf = (...entries: [variantId: number, quantity: number][]) => ({
+  ...emptyCart(1, "k"),
+  lines: entries.map(([variantId, quantity]) => ({
+    ...cartLine,
+    cartLineId: `l${variantId}`,
+    variantId,
+    quantity,
+    note: "",
+  })),
+})
+
 describe("waiter menu presentation", () => {
   it("groups API classifications under parents, keeps displayOrder, and includes Tất cả", () => {
     const categories: WaiterMenuCategory[] = [
@@ -53,7 +76,7 @@ describe("waiter menu presentation", () => {
 
   it("labels temporarily unavailable items and never renders a fake zero glass price", () => {
     const html = renderToStaticMarkup(
-      <MenuItemCard item={item} quantity={0} onOpen={noop} onAdd={noop} onRemove={null} />,
+      <MenuItemCard item={item} cart={emptyCart(1, "k")} onOpen={noop} onAdd={noop} onRemove={noop} />,
     )
     expect(html).toContain("Tạm hết")
     expect(html).toContain("1.400.000đ")
@@ -67,7 +90,7 @@ describe("waiter menu presentation", () => {
    */
   it("thẻ một hàng: không còn mô tả, quầy chế biến hay mũi tên", () => {
     const html = renderToStaticMarkup(
-      <MenuItemCard item={item} quantity={0} onOpen={noop} onAdd={noop} onRemove={null} />,
+      <MenuItemCard item={item} cart={emptyCart(1, "k")} onOpen={noop} onAdd={noop} onRemove={noop} />,
     )
     expect(html).not.toContain("Quầy bar")
     expect(html).not.toContain("Bếp")
@@ -76,11 +99,38 @@ describe("waiter menu presentation", () => {
 
   it("món đang có trong giỏ: viền nổi, hiện số lượng và nút bớt", () => {
     const html = renderToStaticMarkup(
-      <MenuItemCard item={item} quantity={3} onOpen={noop} onAdd={noop} onRemove={noop} />,
+      <MenuItemCard item={sold(1)} cart={cartOf([1, 3])} onOpen={noop} onAdd={noop} onRemove={noop} />,
     )
     expect(html).toContain("border-primary")
     expect(html).toContain(">3<")
     expect(html).toContain(`Bớt một phần ${item.name}`)
+  })
+
+  it("món hai đơn vị: mỗi đơn vị một nút ghi tên và giá, nút bớt nằm cạnh đơn vị đang có", () => {
+    const html = renderToStaticMarkup(
+      <MenuItemCard item={sold(1, 2)} cart={cartOf([2, 2])} onOpen={noop} onAdd={noop} onRemove={noop} />,
+    )
+    expect(html).toContain("Đơn vị 1")
+    expect(html).toContain("100.000đ")
+    expect(html).toContain("200.000đ")
+    expect(html).toContain("×2")
+    expect(html).toContain(`aria-label="Bớt một Đơn vị 2 ${item.name}"`)
+    expect(html).not.toContain(`Bớt một Đơn vị 1 ${item.name}`)
+    expect(html).not.toContain("Chọn đơn vị cho")
+  })
+
+  it("Bàn này đã gọi và thẻ trong danh mục hiện cùng một số", () => {
+    const cart = cartOf([1, 4])
+    const one = sold(1)
+    const choice = { item: one, variant: one.variants[0]! }
+    const top = renderToStaticMarkup(
+      <OrderedChoiceCard choice={choice} cart={cart} onOpen={noop} onAdd={noop} onRemove={noop} />,
+    )
+    const below = renderToStaticMarkup(
+      <MenuItemCard item={one} cart={cart} onOpen={noop} onAdd={noop} onRemove={noop} />,
+    )
+    expect(top).toContain(">4<")
+    expect(below).toContain(">4<")
   })
 
   it("renders a clear empty state without cart or send-order controls", () => {

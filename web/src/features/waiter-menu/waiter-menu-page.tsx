@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { AlertCircle, ArrowLeft, Clock3, RefreshCw, Search, Users } from "lucide-react"
 import { useEffect, useEffectEvent, useMemo, useState } from "react"
 import { useNavigate, useParams } from "react-router"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -11,14 +12,18 @@ import { isApiError } from "@/services"
 import { useCan, useSession } from "@/state/session"
 import { CartBar, CartSheet } from "./cart-sheet"
 import { MAX_CART_LINES, type PriceChangeView } from "./cart-model"
+import { useVisitItems } from "@/features/waiter/use-visit-items"
 import { WAITER_PHASE_TONE } from "@/features/waiter/waiter-phase"
+import { alreadyOrdered } from "./already-ordered"
 import { MenuCategoryTabs } from "./menu-category-tabs"
 import { MenuFilterSheet, MenuFilterSummary } from "./menu-filter-sheet"
-import { defaultVariant } from "./menu-card-model"
+import { unitCartLine } from "./menu-card-model"
+import { OrderedChoiceCard, type MenuItemActions } from "./menu-item-card"
 import { MenuItemList } from "./menu-item-list"
 import { MenuItemSheet } from "./menu-item-sheet"
 import {
   EMPTY_MENU_QUERY,
+  activeFilterCount,
   resolveMenuCategory,
   queryMenuItems,
   type MenuQuery,
@@ -30,7 +35,7 @@ import { fetchWaiterMenu } from "./waiter-menu-api"
 import { orderOutbox, useOrderOutbox } from "./order-outbox-store"
 import { listLines } from "./order-outbox-text"
 import { readRefusal } from "./order-refusal"
-import { clearVisitOrdering, markVisitOrdering } from "./waiter-order-api"
+import { clearVisitOrdering, markVisitOrdering, type WaiterVisitItem } from "./waiter-order-api"
 import { visitPlaceText } from "@/domain/social"
 
 /**
@@ -116,9 +121,50 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
     return () => {
       window.clearInterval(timer)
       // Đơn của bàn đang chờ gửi thì vẫn là "đang gọi món"; máy chủ tự gỡ dấu khi nhận đơn.
-      if (!orderOutbox()?.getSnapshot().some((entry) => entry.visitId === visitId)) void clearVisitOrdering(visitId)
+      if (
+        !orderOutbox()
+          ?.getSnapshot()
+          .some((entry) => entry.visitId === visitId)
+      )
+        void clearVisitOrdering(visitId)
     }
   }, [canOrder, validVisitId, visitId])
+
+  /*
+   * "Bàn này đã gọi" chốt một lần lúc mở màn. Danh sách đến sau, hay đổi thứ tự vì người khác vừa gọi cho bàn này, sẽ
+   * đẩy cả danh mục xuống đúng lúc ngón tay đang chạm. Mạng chậm thì bỏ qua mục này chứ không bắt chờ.
+   */
+  const ordered = useVisitItems(validVisitId ? visitId : null)
+  const [past, setPast] = useState<readonly WaiterVisitItem[] | null>(null)
+  if (past === null && !ordered.isPending && !ordered.isFetching) setPast(ordered.data?.items ?? [])
+  const stopWaiting = useEffectEvent(() => setPast((current) => current ?? ordered.data?.items ?? []))
+  useEffect(() => {
+    const timer = window.setTimeout(() => stopWaiting(), 1_500)
+    return () => window.clearTimeout(timer)
+  }, [])
+  const narrowed = query.search.trim() !== "" || activeFilterCount(query) > 0
+  const repeat = useMemo(
+    () => (narrowed || !canOrder ? [] : alreadyOrdered(past ?? [], menu.data?.items ?? [])),
+    [narrowed, canOrder, past, menu.data?.items],
+  )
+
+  const itemActions: MenuItemActions = {
+    onOpen: setSelectedItem,
+    onAdd: (item, variant, quantity) => {
+      if (!canOrder) return
+      if (cart.isFull && !unitCartLine(cart.cart, variant.variantId))
+        return void toast.info(`Giỏ đã đủ ${MAX_CART_LINES} dòng món. Gửi đơn này trước rồi gọi tiếp.`)
+      cart.add({ item, variant, quantity })
+      setCartError(null)
+    },
+    onRemove: (cartLineId) => {
+      const line = cart.cart.lines.find((candidate) => candidate.cartLineId === cartLineId)
+      if (!line) return
+      // Phần cuối cùng thì "−" là bỏ món khỏi giỏ, không phải về 0.
+      if (line.quantity <= 1) cart.remove(cartLineId)
+      else cart.setQuantity(cartLineId, line.quantity - 1)
+    },
+  }
 
   // Vào Gọi món của bàn nào thì đơn đang chờ của bàn đó gửi luôn: hết đường Hoàn tác về một giỏ đang mở.
   useEffect(() => {
@@ -255,28 +301,22 @@ function VisitMenu({ visitId, venueId, userId }: { visitId: number; venueId: num
         {menu.data ? (
           <MenuCategoryTabs categories={menu.data.categories} selected={query.categoryId} onSelect={setCategory} />
         ) : null}
-        {menu.isPending ? (
+        {menu.isPending || past === null ? (
           <MenuSkeleton />
         ) : (
-          <MenuItemList
-            items={items}
-            cart={cart.cart}
-            onOpen={setSelectedItem}
-            onAdd={(item) => {
-              if (!canOrder) return
-              const variant = defaultVariant(item)
-              if (!variant) return
-              cart.add({ item, variant, quantity: 1 })
-              setCartError(null)
-            }}
-            onRemove={(cartLineId) => {
-              const line = cart.cart.lines.find((candidate) => candidate.cartLineId === cartLineId)
-              if (!line) return
-              // Phần cuối cùng thì "−" là bỏ món khỏi giỏ, không phải về 0.
-              if (line.quantity <= 1) cart.remove(cartLineId)
-              else cart.setQuantity(cartLineId, line.quantity - 1)
-            }}
-          />
+          <>
+            {repeat.length ? (
+              <section className="grid gap-2" aria-labelledby="ban-nay-da-goi">
+                <h2 id="ban-nay-da-goi" className="text-xs font-semibold text-muted-foreground">
+                  Bàn này đã gọi
+                </h2>
+                {repeat.map((choice) => (
+                  <OrderedChoiceCard key={choice.variant.variantId} choice={choice} cart={cart.cart} {...itemActions} />
+                ))}
+              </section>
+            ) : null}
+            <MenuItemList items={items} cart={cart.cart} {...itemActions} />
+          </>
         )}
       </div>
 

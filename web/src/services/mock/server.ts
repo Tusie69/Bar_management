@@ -161,13 +161,7 @@ import { Tx } from "./tx"
 import { formatDailyBookingText } from "./booking-export"
 import { runtimeConfig } from "@/config/runtime"
 import { apiErrorMessage } from "../error-messages"
-import {
-  calcBillTotals,
-  formatVnd,
-  MOCK_VAT_RATE_BASIS_POINTS,
-  sortOpenBills,
-  vatLabelOf,
-} from "../payment/calc"
+import { calcBillTotals, formatVnd, MOCK_VAT_RATE_BASIS_POINTS, sortOpenBills, vatLabelOf } from "../payment/calc"
 import type {
   BillPayStatus,
   CancelEffect,
@@ -3764,48 +3758,47 @@ export class MockGamApi implements GamApi, DemoControls {
       const previous = [...this.db.allocations.values()].find(
         (a) => a.holdId === hold.id && a.releaseReason === "CONVERTED_TO_USAGE",
       )
-      const out = this.commit<Pick<UndoCheckInResult, "reservationId" | "reservationVersion" | "partySize" | "guestMix">>(
-        { action: "RESERVATION_CHECKIN_REVERTED", entityType: "reservation", undoable: false },
-        (tx) => {
-          const usage = activeAllocations(this.db).filter((a) => a.visitId === v.id && a.kind === "USAGE")
-          usage.forEach((a) => this.release(tx, a, "ENTRY_ERROR"))
-          const visitRow = tx.edit("visits", v.id)
-          visitRow.endedAt = this.now
-          visitRow.endedByUserId = this.session.id
-          visitRow.endReason = "ENTRY_ERROR"
-          const h = tx.edit("holds", hold.id)
-          h.status = "ACTIVE"
-          h.convertedAt = null
-          h.convertedVisitId = null
-          usage.forEach((a) =>
-            this.newAllocation(tx, {
-              tableId: a.tableId,
-              kind: "HOLD",
-              holdId: hold.id,
-              groupId: a.groupId,
-              startsAt: previous?.startsAt ?? this.now,
-              bd: r.businessDate,
-              holdStart: hold.startsAt,
-              sessionNo: a.sessionNo,
-            }),
-          )
-          const row = tx.edit("reservations", r.id)
-          row.status = "BOOKED"
-          row.visitId = null
-          row.checkedInAt = null
-          row.checkedInByUserId = null
-          return {
-            entityId: r.id,
-            summary: "Hủy check-in",
-            extra: {
-              reservationId: r.id,
-              reservationVersion: row.version,
-              partySize: r.partySize,
-              guestMix: r.guestMix ?? null,
-            },
-          }
-        },
-      )
+      const out = this.commit<
+        Pick<UndoCheckInResult, "reservationId" | "reservationVersion" | "partySize" | "guestMix">
+      >({ action: "RESERVATION_CHECKIN_REVERTED", entityType: "reservation", undoable: false }, (tx) => {
+        const usage = activeAllocations(this.db).filter((a) => a.visitId === v.id && a.kind === "USAGE")
+        usage.forEach((a) => this.release(tx, a, "ENTRY_ERROR"))
+        const visitRow = tx.edit("visits", v.id)
+        visitRow.endedAt = this.now
+        visitRow.endedByUserId = this.session.id
+        visitRow.endReason = "ENTRY_ERROR"
+        const h = tx.edit("holds", hold.id)
+        h.status = "ACTIVE"
+        h.convertedAt = null
+        h.convertedVisitId = null
+        usage.forEach((a) =>
+          this.newAllocation(tx, {
+            tableId: a.tableId,
+            kind: "HOLD",
+            holdId: hold.id,
+            groupId: a.groupId,
+            startsAt: previous?.startsAt ?? this.now,
+            bd: r.businessDate,
+            holdStart: hold.startsAt,
+            sessionNo: a.sessionNo,
+          }),
+        )
+        const row = tx.edit("reservations", r.id)
+        row.status = "BOOKED"
+        row.visitId = null
+        row.checkedInAt = null
+        row.checkedInByUserId = null
+        return {
+          entityId: r.id,
+          summary: "Hủy check-in",
+          extra: {
+            reservationId: r.id,
+            reservationVersion: row.version,
+            partySize: r.partySize,
+            guestMix: r.guestMix ?? null,
+          },
+        }
+      })
       return { ...out, reservationVersion: this.res(r.id).version }
     })
   }
@@ -3846,7 +3839,11 @@ export class MockGamApi implements GamApi, DemoControls {
     const floor = floorState(this.db, at, businessDate, today)
     if (!this.socialEnabled) return { ...floor, social: null }
     const groups = this.openSocialVisits()
-      .filter((visit) => visit.businessDate === floor.businessDate || (floor.businessDate <= today && visit.businessDate < floor.businessDate))
+      .filter(
+        (visit) =>
+          visit.businessDate === floor.businessDate ||
+          (floor.businessDate <= today && visit.businessDate < floor.businessDate),
+      )
       .map((visit) => ({
         visitId: visit.id,
         version: visit.version,
@@ -3950,7 +3947,10 @@ export class MockGamApi implements GamApi, DemoControls {
         row.contactName = name
         row.guestCount = input.partySize
         row.guestMix = input.guestMix
-        return { entityId: visit.id, summary: `Sửa Social · ${this.socialGroupLabel(visit)} · ${input.partySize} khách` }
+        return {
+          entityId: visit.id,
+          summary: `Sửa Social · ${this.socialGroupLabel(visit)} · ${input.partySize} khách`,
+        }
       })
     })
   }
@@ -3969,7 +3969,15 @@ export class MockGamApi implements GamApi, DemoControls {
         this.assertClaimable(tableIds, { bd, at: this.now, partySize: visit.guestCount, sessionNo })
         const groupId = tableIds.length > 1 ? (this.layoutGroupFor(tableIds, bd) ?? this.newGroup(tx, bd)) : null
         for (const tableId of tableIds)
-          this.newAllocation(tx, { tableId, kind: "USAGE", visitId: visit.id, groupId, startsAt: this.now, bd, sessionNo })
+          this.newAllocation(tx, {
+            tableId,
+            kind: "USAGE",
+            visitId: visit.id,
+            groupId,
+            startsAt: this.now,
+            bd,
+            sessionNo,
+          })
         tx.edit("visits", visit.id)
         return { entityId: visit.id, summary: `Social · ${label} vào bàn ${this.codes(tableIds)}` }
       })
@@ -4039,7 +4047,10 @@ export class MockGamApi implements GamApi, DemoControls {
     const instead = seated ? "Hãy dùng Trả bàn." : "Hãy dùng Hủy booking."
     if (seated?.endedAt) this.refusePurge("Khách này đã trả bàn nên không xóa hẳn được.")
     const today = businessDateOf(this.now)
-    if ((seated && seated.businessDate !== today) || (r && (seated ? r.businessDate !== today : r.businessDate < today)))
+    if (
+      (seated && seated.businessDate !== today) ||
+      (r && (seated ? r.businessDate !== today : r.businessDate < today))
+    )
       this.refusePurge(`Không xóa hẳn được lượt của ngày đã qua. ${instead}`)
     // Lượt khách cũ của booking đã hủy check-in vẫn giữ tên; chỉ nhật ký còn nối về booking.
     const reverted = db.ops

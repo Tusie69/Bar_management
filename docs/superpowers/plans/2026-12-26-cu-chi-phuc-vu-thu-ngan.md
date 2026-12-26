@@ -203,9 +203,9 @@ export function AddButton(props: { label: string; onAdd(count: number): void; di
 export function canOrderByDoubleTap(state: FloorTableState | undefined, canOrder: boolean): number | null   // visitId
 ```
 
-- [ ] Test: 1, 2, 3 đơn vị, và món 3 đơn vị còn 2 bán được; "−" không đụng dòng có ghi chú; "Bàn này đã gọi" gộp ghi chú, bỏ món không còn bán, gọi nhiều nhất trước, tối đa 6; số ở hai chỗ bằng nhau; đang tìm hoặc lọc thì ẩn; giữ rồi thả không thêm gì, chạm số thêm đúng số đó.
-- [ ] Test chạm đúp: bàn có khách → Gọi món, kể cả vai không có quyền đổi bàn; bàn đã trả, đang chọn bàn → không; bàn trống → Ghép bàn như cũ; vai không ghép được thì bàn trống không chờ 250 ms.
-- [ ] Đỏ, cài, xanh, commit.
+- [x] Test: 1, 2, 3 đơn vị, và món 3 đơn vị còn 2 bán được; "−" không đụng dòng có ghi chú; "Bàn này đã gọi" gộp ghi chú, bỏ món không còn bán, gọi nhiều nhất trước, tối đa 6; số ở hai chỗ bằng nhau; đang tìm hoặc lọc thì ẩn; giữ rồi thả không thêm gì, chạm số thêm đúng số đó.
+- [x] Test chạm đúp: bàn có khách → Gọi món, kể cả vai không có quyền đổi bàn; bàn đã trả, đang chọn bàn → không; bàn trống → Ghép bàn như cũ; vai không ghép được thì bàn trống không chờ 250 ms.
+- [x] Đỏ, cài, xanh, commit.
 
 ---
 

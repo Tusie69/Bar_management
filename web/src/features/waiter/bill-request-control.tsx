@@ -118,7 +118,11 @@ export function BillRequestControl({
     return (
       <div
         className="flex min-h-11 items-center gap-2 rounded-lg border py-1 pr-1 pl-3 text-sm"
-        style={{ borderColor: BILL_REQUEST_TONE.color, background: BILL_REQUEST_TONE.tint, color: BILL_REQUEST_TONE.ink }}
+        style={{
+          borderColor: BILL_REQUEST_TONE.color,
+          background: BILL_REQUEST_TONE.tint,
+          color: BILL_REQUEST_TONE.ink,
+        }}
       >
         <BellRing className="size-4 shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 truncate font-medium">

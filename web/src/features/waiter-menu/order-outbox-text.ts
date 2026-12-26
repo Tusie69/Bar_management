@@ -7,7 +7,10 @@ const quantity = (lines: readonly CartLine[]) => lines.reduce((total, line) => t
 
 export function listLines(lines: readonly CartLine[]): string {
   return lines
-    .map((line) => `${line.quantity}× ${line.itemName} (${[line.variantDisplayName, line.note].filter(Boolean).join(" · ")})`)
+    .map(
+      (line) =>
+        `${line.quantity}× ${line.itemName} (${[line.variantDisplayName, line.note].filter(Boolean).join(" · ")})`,
+    )
     .join(", ")
 }
 

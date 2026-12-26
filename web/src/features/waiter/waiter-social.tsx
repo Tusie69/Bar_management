@@ -5,6 +5,7 @@
  * nhóm. Không bao giờ có số điện thoại.
  */
 import { ChevronRight } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { socialSummary, visitPlaceText, type SocialGroupView, type SocialView } from "@/domain/social"
 import { fmtTime } from "@/lib/time"
@@ -41,16 +42,25 @@ export function buildSocialSheetView(group: SocialGroupView, serverNow: Date, ca
   }
 }
 
-export function WaiterSocialList({ social, onPick }: { social: SocialView; onPick: (visitId: number) => void }) {
+export function WaiterSocialList({
+  social,
+  onPick,
+  onOrder,
+}: {
+  social: SocialView
+  onPick: (visitId: number) => void
+  /** Vào thẳng Gọi món của nhóm; bỏ trống khi không có quyền gọi món. */
+  onOrder?: (visitId: number) => void
+}) {
   if (!social.groups.length)
     return <p className="px-4 py-8 text-center text-sm text-muted-foreground">Chưa có nhóm nào ở khu Social.</p>
   return (
     <ul className="divide-y divide-border px-4 pb-6">
       {social.groups.map((group) => (
-        <li key={group.visitId}>
+        <li key={group.visitId} className="flex items-center gap-2">
           <button
             type="button"
-            className="flex min-h-16 w-full items-center gap-3 py-2 text-left"
+            className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 text-left"
             onClick={() => onPick(group.visitId)}
           >
             <span className="grid min-w-0 flex-1 gap-1">
@@ -70,6 +80,16 @@ export function WaiterSocialList({ social, onPick }: { social: SocialView; onPic
             </span>
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </button>
+          {onOrder ? (
+            <Button
+              type="button"
+              className="h-11 shrink-0"
+              aria-label={`Gọi món: ${group.label}`}
+              onClick={() => onOrder(group.visitId)}
+            >
+              Gọi món
+            </Button>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -82,12 +102,14 @@ export function WaiterSocialSheet({
   side,
   onClose,
   onPick,
+  onOrder,
 }: {
   social: SocialView
   open: boolean
   side: "bottom" | "right"
   onClose: () => void
   onPick: (visitId: number) => void
+  onOrder?: (visitId: number) => void
 }) {
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
@@ -96,7 +118,7 @@ export function WaiterSocialSheet({
           <SheetTitle>Khu Social</SheetTitle>
           <SheetDescription className="tnum">{socialSummary(social)}</SheetDescription>
         </SheetHeader>
-        <WaiterSocialList social={social} onPick={onPick} />
+        <WaiterSocialList social={social} onPick={onPick} onOrder={onOrder} />
       </SheetContent>
     </Sheet>
   )

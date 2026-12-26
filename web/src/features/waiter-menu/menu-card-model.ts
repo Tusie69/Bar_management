@@ -40,15 +40,17 @@ export function defaultVariant(item: WaiterMenuItem): WaiterMenuVariant | null {
  * Bấm "+" trên thẻ thì làm gì.
  *
  * - `direct`: món có đúng một đơn vị bán — thêm thẳng vào giỏ, không hỏi.
- * - `sheet`: món có từ hai đơn vị trở lên — MỞ cửa sổ chi tiết. Không đoán.
+ * - `units`: món có đúng hai đơn vị bán được — mỗi đơn vị một nút, không phải đoán.
+ * - `sheet`: món có từ ba đơn vị trở lên — MỞ cửa sổ chi tiết.
  * - `blocked`: không còn đơn vị nào bán được — nút tắt.
  */
-export type CardAddMode = "direct" | "sheet" | "blocked"
+export type CardAddMode = "direct" | "units" | "sheet" | "blocked"
 
 export function cardAddMode(item: WaiterMenuItem): CardAddMode {
   const sellable = sellableVariants(item)
   if (sellable.length === 0) return "blocked"
-  return sellable.length === 1 ? "direct" : "sheet"
+  if (sellable.length === 1) return "direct"
+  return sellable.length === 2 ? "units" : "sheet"
 }
 
 /**
@@ -61,7 +63,17 @@ export function cardAddMode(item: WaiterMenuItem): CardAddMode {
 export function cardCartLine(cart: Cart, item: WaiterMenuItem): CartLine | null {
   const variant = defaultVariant(item)
   if (variant === null) return null
-  return cart.lines.find((line) => line.variantId === variant.variantId && line.note === "") ?? null
+  return unitCartLine(cart, variant.variantId)
+}
+
+/** Dòng KHÔNG ghi chú của một đơn vị: dòng duy nhất mà nút "−" ngoài thẻ được bớt. */
+export function unitCartLine(cart: Cart, variantId: number): CartLine | null {
+  return cart.lines.find((line) => line.variantId === variantId && line.note === "") ?? null
+}
+
+/** Số phần của một đơn vị trong giỏ, mọi ghi chú. */
+export function unitCartQuantity(cart: Cart, variantId: number): number {
+  return cart.lines.reduce((total, line) => (line.variantId === variantId ? total + line.quantity : total), 0)
 }
 
 /** Tổng số phần của món này trong giỏ, mọi biến thể và mọi ghi chú. */

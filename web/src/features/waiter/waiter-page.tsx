@@ -23,7 +23,7 @@ import { outstandingPreparationCount } from "@/features/preparation/preparation-
 import { usePreparationQueue } from "@/features/preparation/preparation-queue-data"
 import { useWaiterBusinessShift, useWaiterFloor } from "./use-waiter-floor"
 import { useWaiterSession } from "./use-waiter-session"
-import { WAITER_QUEUE_ABSOLUTE_PATH, waiterOrderPath, waiterOrdersViewPath } from "./waiter-access"
+import { canOrderByDoubleTap, WAITER_QUEUE_ABSOLUTE_PATH, waiterOrderPath, waiterOrdersViewPath } from "./waiter-access"
 import { useUi } from "@/state/ui"
 import { LayoutMergeControls } from "../floor/layout-merge-controls"
 import {
@@ -129,6 +129,16 @@ export function WaiterPage() {
   }, [rearranging])
   const dragEnabled =
     !move && !layout && (capabilities.canMoveVisit || capabilities.canGroup || capabilities.canCombine)
+  // Chạm đúp bàn có khách là vào Gọi món, kể cả vai không được đổi hay ghép bàn (Bartender).
+  const orderVisit = (tableId: number) => canOrderByDoubleTap(model.states.get(tableId), session.canCreateOrders)
+  const doubleTap = {
+    accepts: (tableId: number) => orderVisit(tableId) !== null || (dragEnabled && quick.acceptsDoubleTap(tableId)),
+    run: (tableId: number) => {
+      const visitId = orderVisit(tableId)
+      if (visitId !== null) void navigate(waiterOrderPath(visitId))
+      else if (dragEnabled) quick.onDoubleTap(tableId)
+    },
+  }
   const mergeControls = (
     <LayoutMergeControls
       model={actions}
@@ -284,8 +294,8 @@ export function WaiterPage() {
                 }
               : undefined
           }
-          onTableDoubleTap={dragEnabled ? quick.onDoubleTap : undefined}
-          tableAcceptsDoubleTap={dragEnabled ? quick.acceptsDoubleTap : undefined}
+          onTableDoubleTap={move || layout ? undefined : doubleTap.run}
+          tableAcceptsDoubleTap={move || layout ? undefined : doubleTap.accepts}
           onTableSweep={sweep}
           flashIds={flashIds}
           removedIds={removedFromEditGroup(model.groups, layout ? pick.editGroupId : undefined, selection)}
@@ -309,6 +319,7 @@ export function WaiterPage() {
             setSocialOpen(false)
             setSocialVisitId(visitId)
           }}
+          onOrder={session.canCreateOrders ? (visitId) => navigate(waiterOrderPath(visitId)) : undefined}
         />
       ) : null}
       {socialGroup ? (

@@ -535,7 +535,10 @@ function projectionSessions(
     displayName: session.guestName ?? "Khách",
     partySize: session.partySize,
     guestMix: session.guestMix ?? null,
-    arrivalAt: validDate(sessionArrivalAt(session.arrivalTime), `arrivalTime của phiên ${session.sessionNo} bàn ${table.tableCode}`),
+    arrivalAt: validDate(
+      sessionArrivalAt(session.arrivalTime),
+      `arrivalTime của phiên ${session.sessionNo} bàn ${table.tableCode}`,
+    ),
     reservationId: session.reservationId,
     visitId: session.visitId,
     version: session.version,
@@ -573,12 +576,15 @@ function detachInconsistentGroup(
     return Boolean(group && group.tableIds.includes(table.tableId))
   }
   const tableGroup = table.groupId === null ? undefined : groupsById.get(table.groupId)
-  const tableOk = table.groupId === null
-    || Boolean(tableGroup && tableGroup.displayCode === table.groupDisplayCode && consistent(table))
+  const tableOk =
+    table.groupId === null ||
+    Boolean(tableGroup && tableGroup.displayCode === table.groupDisplayCode && consistent(table))
   const claimOk = !table.claim || consistent(table.claim)
   const sessionsOk = (table.sessions ?? []).every((session) => !session.claim || consistent(session.claim))
   if (tableOk && claimOk && sessionsOk) return table
-  console.warn(`[floor] Nhóm của bàn ${table.tableCode} không nhất quán (nhóm #${table.groupId}); hiển thị như bàn đơn.`)
+  console.warn(
+    `[floor] Nhóm của bàn ${table.tableCode} không nhất quán (nhóm #${table.groupId}); hiển thị như bàn đơn.`,
+  )
   // Mã nhóm lệch của bàn kéo theo claim / phiên cùng mã, như trước.
   const strayGroupId = tableOk ? null : table.groupId
   const fix = <T extends GroupRef>(ref: T): T =>
@@ -607,7 +613,8 @@ export function mapFloorProjection(payload: BackendFloorProjection, catalog: Cat
   const groupsById = new Map(payload.groups.map((group) => [group.id, group]))
   const seenTableIds = new Set<number>()
   const tables = payload.tables.map((rawTable): FloorTableState => {
-    if (!catalogIds.has(rawTable.tableId)) contractError("UNKNOWN_TABLE", `Projection chứa bàn lạ #${rawTable.tableId}.`)
+    if (!catalogIds.has(rawTable.tableId))
+      contractError("UNKNOWN_TABLE", `Projection chứa bàn lạ #${rawTable.tableId}.`)
     if (seenTableIds.has(rawTable.tableId)) contractError("DUPLICATE_TABLE", `Projection lặp bàn #${rawTable.tableId}.`)
     seenTableIds.add(rawTable.tableId)
     const table = detachInconsistentGroup(rawTable, groupsById)

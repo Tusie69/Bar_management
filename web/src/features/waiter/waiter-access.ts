@@ -233,6 +233,12 @@ export function waiterTableCapability(
   return { ...base, phase: "empty", notice: "Bàn trống. Lễ tân sẽ xếp khách vào bàn này." }
 }
 
+/** Chạm đúp bàn này thì vào Gọi món của Phiên nào; `null` là không vào. */
+export function canOrderByDoubleTap(state: FloorTableState | undefined, canOrder: boolean): number | null {
+  const capability = waiterTableCapability(state, { canOrder })
+  return capability.canOrder ? capability.visitId : null
+}
+
 /**
  * Ô bàn đại diện cho một Phiên: với cụm bàn ghép, mọi thành viên đều mở ĐÚNG
  * một Phiên chung. Chạm vào ô nào cũng phải ra cùng `visitId`, nếu không mỗi ô

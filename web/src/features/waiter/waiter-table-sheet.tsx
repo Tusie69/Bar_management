@@ -108,7 +108,8 @@ export function buildWaiterSheetView(input: {
     groupId: currentTableIds.length > 1 ? (claim?.groupId ?? null) : null,
     visitVersion: claim?.version ?? null,
     currentTableIds,
-    billRequest: capability.phase === "serving" && state && showsBillRequest(state) ? (state.billRequest ?? null) : null,
+    billRequest:
+      capability.phase === "serving" && state && showsBillRequest(state) ? (state.billRequest ?? null) : null,
   }
 }
 
@@ -192,11 +193,7 @@ export function WaiterTableSheetBody({
             nhãn đó đứng trước.
           */}
           {view.billRequest ? <ToneChip tone={BILL_REQUEST_TONE} /> : null}
-          {tone ? (
-            <ToneChip tone={tone} />
-          ) : (
-            <Badge variant="secondary">{WAITER_PHASE_LABEL[capability.phase]}</Badge>
-          )}
+          {tone ? <ToneChip tone={tone} /> : <Badge variant="secondary">{WAITER_PHASE_LABEL[capability.phase]}</Badge>}
         </div>
         {/*
           MỘT dòng thông tin, theo mockup P5. Bản cũ nói cùng những con số này

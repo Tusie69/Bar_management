@@ -58,7 +58,13 @@ const start = (args, cwd, env) =>
 async function waitFor(url) {
   const deadline = Date.now() + 60_000
   while (Date.now() < deadline) {
-    if (await fetch(url).then((response) => response.ok, () => false)) return
+    if (
+      await fetch(url).then(
+        (response) => response.ok,
+        () => false,
+      )
+    )
+      return
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
   throw new Error(`Timed out waiting for ${url}`)
@@ -282,6 +288,7 @@ try {
 } finally {
   await browser?.close()
   for (const child of children)
-    if (child.pid) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
+    if (child.pid)
+      spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
   fixture("cleanup")
 }

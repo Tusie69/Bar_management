@@ -104,7 +104,8 @@ function parseEntry(value: unknown): PendingOrder | null {
   const { key, visitId, payload } = raw
   if (typeof key !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(key)) return null
   if (typeof visitId !== "number" || !Array.isArray(raw.lines) || !STATUSES.includes(raw.status)) return null
-  if (typeof raw.pressedAt !== "number" || typeof raw.touchedAt !== "number" || typeof raw.owner !== "string") return null
+  if (typeof raw.pressedAt !== "number" || typeof raw.touchedAt !== "number" || typeof raw.owner !== "string")
+    return null
   if (typeof raw.place !== "string" || typeof raw.unsure !== "boolean") return null
   if (payload?.idempotencyKey !== key || payload.visitId !== visitId || !Array.isArray(payload.lines)) return null
   // Mất dù một dòng thì món trên màn hình không còn là món sẽ gửi: bỏ cả đơn.
@@ -210,7 +211,9 @@ export function createOrderOutbox(deps: OutboxDeps): OrderOutbox {
       if (entry.status === "refused" || entry.status === "stale" || inFlight.has(entry.key)) continue
       if (tooOld(entry)) patch(entry.key, { status: "stale" })
       else if (!mine(entry)) continue
-      else if (entry.status === "waiting" ? age(entry) >= ORDER_WAIT_MS : retryNow || now() - entry.touchedAt >= ORDER_RETRY_MS)
+      else if (
+        entry.status === "waiting" ? age(entry) >= ORDER_WAIT_MS : retryNow || now() - entry.touchedAt >= ORDER_RETRY_MS
+      )
         void send(entry.key)
     }
   }

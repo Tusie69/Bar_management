@@ -220,19 +220,10 @@ function OrderedItemsForVisit({ visitId, place, canOrder, onOpenOrders, onSubmit
           </div>
           <p className="text-xs leading-snug text-muted-foreground">{reorderSummary(lines)}</p>
           <div className="grid grid-cols-[auto_1fr] gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11"
-              onClick={() => setDraft({})}
-            >
+            <Button type="button" variant="outline" className="h-11" onClick={() => setDraft({})}>
               Bỏ chọn
             </Button>
-            <Button
-              type="button"
-              className="h-11"
-              onClick={submit}
-            >
+            <Button type="button" className="h-11" onClick={submit}>
               Xác nhận lên đơn
             </Button>
           </div>

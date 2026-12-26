@@ -103,7 +103,9 @@ function redactTableState(table: FloorTableState): FloorTableState {
 function mockNextBookingAt(table: FloorTableState): Date | null {
   if (table.state === "seated") return null
   const times = table.sessions
-    ? table.sessions.filter((session) => session.kind !== "visit").map((session) => session.claim?.startsAt ?? session.arrivalAt)
+    ? table.sessions
+        .filter((session) => session.kind !== "visit")
+        .map((session) => session.claim?.startsAt ?? session.arrivalAt)
     : table.claim && table.claim.kind !== "visit"
       ? [table.claim.startsAt]
       : []

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest"
 import { addToCart, emptyCart, type Cart } from "./cart-model"
-import { cardAddMode, cardCartLine, cardCartQuantity, cardPriceLabel, defaultVariant } from "./menu-card-model"
+import {
+  cardAddMode,
+  cardCartLine,
+  cardCartQuantity,
+  cardPriceLabel,
+  defaultVariant,
+  unitCartLine,
+  unitCartQuantity,
+} from "./menu-card-model"
 import type { WaiterMenuItem, WaiterMenuVariant } from "./menu-model"
 import { formatVnd } from "./menu-price"
 
@@ -43,14 +51,16 @@ describe("defaultVariant / cardAddMode", () => {
 
   /**
    * Chai 2,3 triệu và ly 280k là hai biến thể. Đoán sai là sai tiền triệu trên
-   * hoá đơn, nên thẻ KHÔNG đoán — nó mở cửa sổ chi tiết.
+   * hoá đơn, nên thẻ KHÔNG đoán.
    */
-  it("nhiều đơn vị bán: bấm + mở cửa sổ chi tiết, không đoán", () => {
-    const many = item([
-      variant({ variantId: 1, displayName: "Ly", amountVnd: 280_000 }),
-      variant({ variantId: 2, displayName: "Chai", unitCode: "BOTTLE", amountVnd: 2_300_000 }),
-    ])
-    expect(cardAddMode(many)).toBe("sheet")
+  it("hai đơn vị bán được: mỗi đơn vị một nút; ba đơn vị trở lên: mở cửa sổ chọn", () => {
+    const ly = variant({ variantId: 1, displayName: "Ly", amountVnd: 280_000 })
+    const chai = variant({ variantId: 2, displayName: "Chai", unitCode: "BOTTLE", amountVnd: 2_300_000 })
+    const lon = variant({ variantId: 3, displayName: "Lon", amountVnd: 45_000 })
+    expect(cardAddMode(item([ly, chai]))).toBe("units")
+    expect(cardAddMode(item([ly, chai, lon]))).toBe("sheet")
+    // Ba đơn vị mà một đang hết thì chỉ còn hai để chọn.
+    expect(cardAddMode(item([ly, chai, { ...lon, availabilityStatus: "TEMPORARILY_UNAVAILABLE" }]))).toBe("units")
   })
 
   it("hết sạch mọi đơn vị: nút + tắt", () => {
@@ -130,5 +140,24 @@ describe("cardCartLine / cardCartQuantity", () => {
   it("giỏ rỗng thì không có dòng nào để bớt", () => {
     expect(cardCartLine(emptyCart(1, "k"), one)).toBeNull()
     expect(cardCartQuantity(emptyCart(1, "k"), one)).toBe(0)
+  })
+})
+
+describe("số và nút bớt của từng đơn vị", () => {
+  const ly = variant({ variantId: 1 })
+  const chai = variant({ variantId: 2, displayName: "Chai", amountVnd: 2_300_000 })
+  const two = item([ly, chai])
+  let cart: Cart = addToCart(emptyCart(1, "k"), { item: two, variant: ly, quantity: 2, note: "ít đá" }, "k", "a")
+
+  it("dòng có ghi chú vẫn được đếm, nhưng nút bớt không đụng tới", () => {
+    expect(unitCartQuantity(cart, 1)).toBe(2)
+    expect(unitCartLine(cart, 1)).toBeNull()
+  })
+
+  it("thêm dòng thường: đếm cả hai, bớt đúng dòng thường, không lẫn sang Chai", () => {
+    cart = addToCart(cart, { item: two, variant: ly, quantity: 1 }, "k", "b")
+    expect(unitCartQuantity(cart, 1)).toBe(3)
+    expect(unitCartLine(cart, 1)?.cartLineId).toBe("b")
+    expect(unitCartQuantity(cart, 2)).toBe(0)
   })
 })

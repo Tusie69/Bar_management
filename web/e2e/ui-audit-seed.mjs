@@ -369,7 +369,7 @@ export async function interactions({
     await page.locator("[data-mobile-table-sheet]").waitFor({ state: "hidden" })
     await page.getByRole("radio", { name: "1 khách", exact: true }).click()
   }
-  const item = (page) => page.getByRole("button", { name: "Chọn đơn vị cho Bia Sài Gòn Special", exact: true }).click()
+  const item = (page) => page.getByRole("button", { name: /^Bia Sài Gòn Special/ }).click()
   const states = [
     ["receptionist", "/floor", "table-sheet", click(/^Bàn A1[ ,]|^Bàn A1$/)],
     ["receptionist", "/floor", "booking-create", form, true],

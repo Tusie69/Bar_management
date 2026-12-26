@@ -406,7 +406,8 @@ async function runViewport(viewport) {
 // Mỗi khổ màn hình là một phiên riêng, chạy cùng lúc cho nhanh.
 const results = await Promise.allSettled(viewports.map(runViewport))
 results.forEach((result, index) => {
-  if (result.status === "rejected") failures.push(`${viewports[index].name}: ${result.reason?.message ?? result.reason}`)
+  if (result.status === "rejected")
+    failures.push(`${viewports[index].name}: ${result.reason?.message ?? result.reason}`)
 })
 await browser.close()
 if (failures.length) {

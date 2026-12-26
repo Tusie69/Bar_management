@@ -243,7 +243,13 @@ describe("đơn chờ gửi khi app đóng, mở lại", () => {
 
   it("dữ liệu lưu bị hỏng thì coi như không có đơn", () => {
     const d = device()
-    for (const broken of ["{", "null", '{"a":1}', '[{"key":"x"}]', JSON.stringify([{ key: "order-key-9", visitId: 1 }])]) {
+    for (const broken of [
+      "{",
+      "null",
+      '{"a":1}',
+      '[{"key":"x"}]',
+      JSON.stringify([{ key: "order-key-9", visitId: 1 }]),
+    ]) {
       d.storage.setItem(KEY, broken)
       expect(d.open().getSnapshot()).toEqual([])
     }

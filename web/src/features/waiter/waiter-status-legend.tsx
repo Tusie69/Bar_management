@@ -68,7 +68,12 @@ export function WaiterStatusLegendBody({
         <h3 className="mb-2 font-semibold text-foreground">Màu ô bàn · trạng thái · số bàn</h3>
         <ul className="grid gap-2">
           {WAITER_PHASE_ORDER.map((phase) => (
-            <ToneRow key={phase} tone={WAITER_PHASE_TONE[phase]} hint={WAITER_PHASE_HINT[phase]} count={counts[phase]} />
+            <ToneRow
+              key={phase}
+              tone={WAITER_PHASE_TONE[phase]}
+              hint={WAITER_PHASE_HINT[phase]}
+              count={counts[phase]}
+            />
           ))}
           <ToneRow tone={BILL_REQUEST_TONE} hint={BILL_REQUEST_HINT} count={billRequested} />
         </ul>
