@@ -11,7 +11,7 @@
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
-import { databasePool } from '../../database/pool.js'
+import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { phoneKeyRing } from '../bookings/booking.repository.js'
 import { protectPhoneNumber, revealPhoneNumber, type ProtectedPhone } from '../bookings/phone-security.js'
@@ -72,10 +72,12 @@ export async function clearCredit(
   if (!limit) {
     throw new AppError(409, 'DEBT_LIMIT_NOT_SET', 'Nhân viên này chưa có định mức nợ nên chưa đứng ra được.')
   }
-  // Đọc có khoá để thấy khoản vừa ghi xong ở giao dịch khác, không đọc ảnh chụp cũ.
-  const [owed] = await connection.execute<(RowDataPacket & { total: number | string })[]>(
+  // Đọc bằng kết nối khác để thấy khoản vừa ghi xong ở giao dịch khác, không đọc ảnh chụp cũ. Không dùng `FOR SHARE`: nó
+  // khoá cả khoảng trống chỉ mục, và hai nhân viên cùng ghi nợ thì chặn lệnh INSERT của nhau tới deadlock. Khoá định mức
+  // ở trên giữ tới khi commit, nên không khoản nợ mới nào của nhân viên này chen vào sau lần đọc.
+  const [owed] = await committedReadPool.execute<(RowDataPacket & { total: number | string })[]>(
     `SELECT IFNULL(SUM(amount_vnd - repaid_vnd), 0) AS total FROM customer_debts
-      WHERE venue_id = ? AND referrer_id = ? AND status = 'OPEN' FOR SHARE`,
+      WHERE venue_id = ? AND referrer_id = ? AND status = 'OPEN'`,
     [actor.venueId, credit.referrerId],
   )
   const limitVnd = Number(limit.limit_vnd)
