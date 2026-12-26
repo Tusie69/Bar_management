@@ -23,8 +23,8 @@ import { openCashShiftId } from './cash-drawer.repository.js'
 import { requirePaymentFeature } from './payment-features.js'
 import { logPaymentAction } from './payment-log.js'
 import {
-  assertBillIsCurrent, assertPayable, billOwners, bumpVenue, finalizeBill, lockBill, overpaidOf, readMoney,
-  requireTransferProof, type LockedBillRow,
+  assertBillIsCurrent, assertPayable, billOwners, bumpVenue, cancelPendingPayment, finalizeBill, lockBill, overpaidOf,
+  readMoney, requireTransferProof, type LockedBillRow,
 } from './payment.repository.js'
 import { readBackupQrConfiguration, readQrConfiguration, savedQrBeneficiary } from './qr-config.js'
 import { inTransaction } from './transaction.js'
@@ -224,12 +224,7 @@ export async function collectGroup(
     for (const [index, bill] of bills.entries()) {
       const billId = Number(bill.id)
       const amountVnd = readMoney(bill.total_vnd, 'total_vnd')
-      await connection.execute(
-        `UPDATE bill_payments SET status = 'CANCELLED', failure_code = 'GROUP_COLLECTED',
-                updated_at = UTC_TIMESTAMP(3), version = version + 1
-          WHERE venue_id = ? AND bill_id = ? AND status = 'PENDING'`,
-        [actor.venueId, billId],
-      )
+      await cancelPendingPayment(connection, actor, billId, 'GROUP_COLLECTED')
       // Khách trả một lần cho cả nhóm: tiền đưa và tiền thối nằm ở bảng nhóm, phần chuyển thừa ghi vào bill đầu tiên.
       const overpaidHere = index === 0 && overpaidVnd > 0
       const [payment] = await connection.execute<ResultSetHeader>(
