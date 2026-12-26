@@ -1188,7 +1188,7 @@ Một tác vụ riêng gửi mỗi quán một tin mỗi ngày qua Zalo Bot. M�
 Migration `0104_zalo_report_deliveries.sql` chỉ thêm một bảng mới. Chạy migration trước, rồi làm các bước dưới.
 
 1. **Đặt Bot Token lên VPS.** Mã này là mật khẩu: không gửi qua chat, không commit. Lệnh dưới không hiện mã khi dán và
-   không để lại mã trong lịch sử lệnh:
+   không để lại mã trong lịch sử lệnh. Chạy riêng dòng đầu, dán mã xong mới chạy các dòng sau:
 
    ```bash
    read -rsp 'Bot Token: ' T; echo; printf '%s' "$T" | sudo tee /etc/21gam/zalo-bot-token >/dev/null; unset T
