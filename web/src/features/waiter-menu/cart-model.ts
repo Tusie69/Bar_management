@@ -219,6 +219,36 @@ export function addToCart(cart: Cart, input: AddToCartInput, submitKey: string, 
   }
 }
 
+/**
+ * Trả món về giỏ (Hoàn tác, hoặc đơn bị từ chối). Cùng món cùng ghi chú thì cộng vào dòng đang có.
+ * Phần vượt trần nằm trong `overflow`: màn hình phải nói ra, không được bỏ im lặng.
+ */
+export function mergeLines(
+  cart: Cart,
+  incoming: readonly CartLine[],
+  submitKey: string,
+): { cart: Cart; overflow: CartLine[] } {
+  const lines = [...cart.lines]
+  const overflow: CartLine[] = []
+  for (const line of incoming) {
+    const key = customizationKey(line)
+    const index = lines.findIndex((candidate) => customizationKey(candidate) === key)
+    const existing = lines[index]
+    if (existing) {
+      const quantity = Math.min(existing.quantity + line.quantity, MAX_LINE_QUANTITY)
+      const rest = existing.quantity + line.quantity - quantity
+      lines[index] = { ...existing, quantity }
+      if (rest > 0) overflow.push({ ...line, quantity: rest })
+    } else if (lines.length >= MAX_CART_LINES) {
+      overflow.push(line)
+    } else {
+      const taken = lines.some((candidate) => candidate.cartLineId === line.cartLineId)
+      lines.push(taken ? { ...line, cartLineId: `${line.cartLineId}-${submitKey}` } : line)
+    }
+  }
+  return { cart: { ...cart, submitKey, lines }, overflow }
+}
+
 /** Số lượng về 0 nghĩa là bỏ dòng: nút trừ cuối cùng là nút xóa, không phải một dòng "0 ly". */
 export function setLineQuantity(cart: Cart, cartLineId: string, quantity: number, submitKey: string): Cart {
   if (!Number.isSafeInteger(quantity) || quantity <= 0) return removeLine(cart, cartLineId, submitKey)
