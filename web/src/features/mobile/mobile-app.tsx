@@ -120,7 +120,7 @@ export default function MobileApp() {
   const shiftCutoff = shiftHour(useBusinessShift().cutoffLocal)
   const today = businessDateOf(now, shiftCutoff)
   const selectedDate = isReceptionist && ui.floorMode !== "live" ? ui.availDate : today
-  const model = useFloorModel(selectedDate)
+  const model = useFloorModel(selectedDate, { keepLastKnown: true })
   const reservations = useReservations(selectedDate).data
   const waitlistQuery = useWaitlist(selectedDate)
   const waitlist = waitlistQuery.isPlaceholderData ? undefined : waitlistQuery.data

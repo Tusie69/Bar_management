@@ -20,7 +20,7 @@ import type {
 } from "@/domain/models"
 import type { AutoCounts } from "@/domain/auto-counts"
 import { applyVenueFeatures } from "@/domain/venue-features"
-import type { ReferrerInput, ReferrerUpdate, VenueSectionUpdates } from "@/services/contracts"
+import { isApiError, type ReferrerInput, type ReferrerUpdate, type VenueSectionUpdates } from "@/services/contracts"
 import { businessDateOf, FALLBACK_BUSINESS_SHIFT, shiftHour, type BusinessDate, type BusinessShift } from "@/lib/time"
 import { api, clock } from "@/services"
 import { useSession } from "@/state/session"
@@ -189,6 +189,20 @@ export function useFloorState(businessDate?: BusinessDate) {
     refetchInterval: 15_000,
     refetchIntervalInBackground: true,
   })
+}
+
+export const isAccessError = (error: unknown) => isApiError(error) && (error.status === 401 || error.status === 403)
+
+/** Chỉ theo dõi nhịp tải sơ đồ đang có sẵn (chuông "Cần xử lý" tải), không tự gọi máy chủ thêm lần nào. */
+export function useFloorConnectionLost(businessDate?: BusinessDate) {
+  const today = useBusinessDate()
+  const selectedDate = businessDate ?? today
+  const floor = useQuery({
+    queryKey: qk.floor(selectedDate),
+    queryFn: () => api.getFloorState(clock.now(), selectedDate),
+    enabled: false,
+  })
+  return floor.isPaused || (floor.isError && !isAccessError(floor.error))
 }
 
 export function useReceptionGuestCount(bd: BusinessDate) {

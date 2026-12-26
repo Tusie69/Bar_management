@@ -69,6 +69,8 @@ function makeCtx(role: RoleCode): MobileCtx {
   const model: FloorModel = {
     loading: false,
     error: null,
+    health: "ready",
+    refetch: () => {},
     catalog: {
       venue: {
         id: 1,

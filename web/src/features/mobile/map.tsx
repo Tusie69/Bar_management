@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils"
 import { useUi } from "@/state/ui"
 import { useReceptionSearch } from "@/hooks/use-reception-search"
 import { FloorCanvas, type TableDragHandlers } from "../floor/floor-canvas"
+import { FloorPlanState, FloorStaleBanner } from "../floor/floor-connection"
 import { useFloorQuickActions } from "../floor/use-floor-quick-actions"
 import { DropCancelDialog } from "../floor/drop-cancel-dialog"
 import { SpareButton } from "../floor/spare-button"
@@ -148,6 +149,9 @@ export function MapScreen({
   const canExport = m.can("customer.view_masked")
   // The plan owns the screen: its own controls float on it instead of stacking above it.
   const planChrome = receptionist && !pick && !draft
+  const planReady = m.model.health === "ready" || m.model.health === "stale"
+  // Ảnh gửi nhóm Zalo không mang theo dải cảnh báo, nên chỉ chụp khi số liệu đang mới.
+  const canPhoto = canExport && m.model.health === "ready"
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false)
@@ -382,7 +386,7 @@ export function MapScreen({
                 </button>
               )}
             </ZaloBookingExport>
-            <FloorPhotoButton compact planId="mobile-floor-plan" businessDate={m.businessDate} disabled={!canExport} />
+            <FloorPhotoButton compact planId="mobile-floor-plan" businessDate={m.businessDate} disabled={!canPhoto} />
           </div>
         </header>
       ) : (
@@ -405,6 +409,8 @@ export function MapScreen({
         ) : (
           <ToastSlot />
         )}
+        {/* Nằm trong dòng chảy, trên sơ đồ: bảng chi tiết bàn mở từ dưới lên không che được. */}
+        <FloorStaleBanner model={m.model} className={planChrome ? "mt-[var(--gm-toast-h,0px)]" : undefined} />
         {/* The receptionist works on the whole floor and reads the counts inside the ⓘ popup,
           so neither the zone tabs nor the legend card take screen height from the plan. */}
         {!receptionist && !pick ? (
@@ -519,7 +525,24 @@ export function MapScreen({
               </div>
             </div>
           ) : null}
-          {m.model.catalog ? (
+          {!planReady ? (
+            <FloorPlanState
+              model={m.model}
+              menu={
+                planChrome ? (
+                  <button
+                    type="button"
+                    onClick={m.openAccount}
+                    aria-label={menuButtonLabel("Menu", m.unread)}
+                    className="gm-press gm-glass-chrome relative grid size-11 place-items-center rounded-xl text-tx-strong hover:bg-surface-1"
+                  >
+                    <Menu className="size-[18px]" aria-hidden />
+                    <MenuUnreadDot unread={m.unread} />
+                  </button>
+                ) : null
+              }
+            />
+          ) : m.model.catalog ? (
             <div
               data-plan-viewport=""
               className="absolute inset-0"
@@ -692,7 +715,7 @@ export function MapScreen({
                                         compact
                                         planId="mobile-floor-plan"
                                         businessDate={m.businessDate}
-                                        disabled={!canExport}
+                                        disabled={!canPhoto}
                                       />
                                       <GuestCountDockGroup>
                                         <GuestCountStepButton businessDate={m.businessDate} step={guestStep} delta={1} />

@@ -53,7 +53,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { roleCan } from "@/domain/access"
 import { ROLE_LABEL } from "@/domain/enums"
 import { reportError, undoOperation, MOCK_NOTE } from "@/hooks/use-action"
-import { useBusinessShift, useNow, useOverview, useReservations } from "@/hooks/use-data"
+import { useBusinessShift, useFloorConnectionLost, useNow, useOverview, useReservations } from "@/hooks/use-data"
 import { businessDateOf, fmtBusinessDate, fmtBusinessShift, fmtTime, shiftHour } from "@/lib/time"
 import { initials } from "@/lib/text"
 import { cn } from "@/lib/utils"
@@ -235,13 +235,22 @@ function TopBar() {
 }
 
 function SyncPill() {
+  const lost = useFloorConnectionLost()
   if (api.mode === "http") {
     return (
       <Badge
         variant="outline"
         className="hidden h-8 shrink-0 gap-1.5 rounded-full border-border bg-surface-1 px-3 text-xs font-medium shadow-2xs lg:inline-flex"
       >
-        <Zap className="size-3.5 text-st-seated-ink" /> Đã kết nối API
+        {lost ? (
+          <>
+            <Unplug className="size-3.5 text-st-late-ink" /> Mất kết nối API
+          </>
+        ) : (
+          <>
+            <Zap className="size-3.5 text-st-seated-ink" /> Đã kết nối API
+          </>
+        )}
       </Badge>
     )
   }

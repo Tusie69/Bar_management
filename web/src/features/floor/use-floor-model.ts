@@ -1,14 +1,40 @@
-import { useEffect, useMemo } from "react"
+import { useCallback, useEffect, useMemo } from "react"
 import type { FloorTableState, TableLiveState, TableView } from "@/domain/models"
-import { useCatalog, useFloorState } from "@/hooks/use-data"
+import { isAccessError, useCatalog, useFloorState } from "@/hooks/use-data"
 import type { BusinessDate } from "@/lib/time"
 import { setTableCodeResolver } from "@/services/error-messages"
 
-export function useFloorModel(businessDate?: BusinessDate) {
+/**
+ * - `ready`: trạng thái bàn là của nhịp tải gần nhất.
+ * - `stale`: nhịp gần nhất hỏng hoặc máy mất mạng; đang giữ trạng thái tải được trước đó.
+ * - `loading` / `error`: chưa có trạng thái bàn nào, KHÔNG được vẽ sơ đồ (bàn sẽ hiện "Trống").
+ */
+export type FloorHealth = "ready" | "stale" | "loading" | "error"
+
+/**
+ * `keepLastKnown`: khi tải lại hỏng vẫn giữ trạng thái bàn gần nhất của đúng ngày đang xem. Chỉ bật ở
+ * màn có hiện `FloorStaleBanner`; màn khác vẫn nhận trạng thái rỗng kèm `error` như trước.
+ */
+export function useFloorModel(
+  businessDate?: BusinessDate,
+  { keepLastKnown = false }: { keepLastKnown?: boolean } = {},
+) {
   const catalog = useCatalog()
   const floor = useFloorState(businessDate)
   const model = useMemo(() => {
-    const snapshot = floor.isPlaceholderData || floor.isError ? undefined : floor.data
+    const dropped = floor.isError && (!keepLastKnown || isAccessError(floor.error))
+    const snapshot = floor.isPlaceholderData || dropped ? undefined : floor.data
+    // Mất mạng thì thư viện chỉ TẠM DỪNG nhịp tải (`isPaused`), không báo lỗi.
+    const failing = floor.isError || floor.isPaused
+    const failedBefore = floor.errorUpdateCount > 0
+    const health: FloorHealth =
+      snapshot && catalog.data
+        ? failing
+          ? "stale"
+          : "ready"
+        : failing || failedBefore || catalog.isError || catalog.isPaused
+          ? "error"
+          : "loading"
     const tables = catalog.data?.tables ?? []
     const byId = new Map<number, TableView>(tables.map((t) => [t.id, t]))
     const states = new Map<number, FloorTableState>((snapshot?.tables ?? []).map((t) => [t.tableId, t]))
@@ -31,6 +57,7 @@ export function useFloorModel(businessDate?: BusinessDate) {
         .map((t) => t.id),
     )
     return {
+      health,
       loading: catalog.isLoading || floor.isLoading || floor.isPlaceholderData,
       error: catalog.error || floor.error,
       catalog: catalog.data,
@@ -50,6 +77,11 @@ export function useFloorModel(businessDate?: BusinessDate) {
     floor.isLoading,
     floor.isPlaceholderData,
     floor.isError,
+    floor.isPaused,
+    floor.errorUpdateCount,
+    catalog.isError,
+    catalog.isPaused,
+    keepLastKnown,
     catalog.error,
     floor.error,
   ])
@@ -60,7 +92,15 @@ export function useFloorModel(businessDate?: BusinessDate) {
     return () => setTableCodeResolver(null)
   }, [model])
 
-  return model
+  const refetchFloor = floor.refetch
+  const refetchCatalog = catalog.refetch
+  const hasCatalog = Boolean(catalog.data)
+  const refetch = useCallback(() => {
+    if (!hasCatalog) void refetchCatalog()
+    void refetchFloor()
+  }, [hasCatalog, refetchCatalog, refetchFloor])
+
+  return useMemo(() => ({ ...model, refetch }), [model, refetch])
 }
 
 export type FloorModel = ReturnType<typeof useFloorModel>

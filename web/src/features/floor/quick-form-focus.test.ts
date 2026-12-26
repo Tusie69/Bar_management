@@ -42,6 +42,8 @@ const emptyModel: FloorModel = {
   label: (id) => `T${id}`,
   loading: false,
   error: null,
+  health: "ready",
+  refetch: () => {},
 }
 
 describe("QuickForm leave confirmation focus restoration (P4-03)", () => {

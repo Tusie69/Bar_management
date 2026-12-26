@@ -154,6 +154,7 @@ export function ReceptionControls({
   search,
   onExport,
   exportLoading = false,
+  photoDisabled = false,
   onOpenBooking,
   onDateChange,
 }: {
@@ -161,6 +162,7 @@ export function ReceptionControls({
   onExport: () => void
   businessDate: BusinessDate
   exportLoading?: boolean
+  photoDisabled?: boolean
   onOpenBooking: (id: number, businessDate: BusinessDate) => void
   onDateChange?: () => void
 }) {
@@ -183,7 +185,7 @@ export function ReceptionControls({
         >
           <MessageSquareText className="size-5" />
         </Button>
-        <FloorPhotoButton planId="desktop-floor-plan" businessDate={businessDate} />
+        <FloorPhotoButton planId="desktop-floor-plan" businessDate={businessDate} disabled={photoDisabled} />
       </div>
       <ReceptionSearchResults search={search} onOpenBooking={onOpenBooking} />
     </div>

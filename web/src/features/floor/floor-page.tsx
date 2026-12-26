@@ -1,10 +1,9 @@
-import { AlertCircle, Check, Eye, Radio, Search, X } from "lucide-react"
+import { Check, Eye, Radio, Search, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
-import { EmptyState, Stepper } from "@/components/common"
+import { Stepper } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
-import { Skeleton } from "@/components/ui/skeleton"
 import { type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import { useAvailability, useBusinessShift, useNow, useWaitlist } from "@/hooks/use-data"
 import { useReceptionSearch } from "@/hooks/use-reception-search"
@@ -12,7 +11,6 @@ import { useMediaQuery } from "@/hooks/use-media"
 import { atBusinessTime, businessDateOf, fmtBusinessDate, MS, shiftHour } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { OverlayMotionMount, useAwaitingMotionController, usePresenceController, useStableNodeRef } from "@/lib/motion"
-import { isApiError } from "@/services"
 import { useUi } from "@/state/ui"
 import { useSession } from "@/state/session"
 import { useAction } from "@/hooks/use-action"
@@ -35,6 +33,7 @@ import {
 import { StatusLegend } from "./status-legend"
 import { ShareholderStarButton } from "./shareholder-star"
 import { useShareholderSpotlight } from "./use-shareholder-spotlight"
+import { FloorPlanState, FloorStaleBanner } from "./floor-connection"
 import { FloorTimeline } from "./floor-timeline"
 import { FloorToolbar, TimeField } from "./floor-toolbar"
 import { QuickForm } from "./quick-form"
@@ -106,7 +105,8 @@ export function FloorPage() {
   const receptionist = useSession((state) => state.user.role === "RECEPTIONIST")
   const currentDate = businessDateOf(now, shiftCutoff)
   const selectedDate = receptionist && ui.floorMode !== "live" ? ui.availDate : currentDate
-  const model = useFloorModel(receptionist ? selectedDate : undefined)
+  const model = useFloorModel(receptionist ? selectedDate : undefined, { keepLastKnown: true })
+  const planReady = model.health === "ready" || model.health === "stale"
   // 20/12/2026: nút ⭐ Cổ đông — đếm và làm sáng bàn có cổ đông.
   const starSpotlight = useShareholderSpotlight(model.states, model.floor?.groups)
   const search = useReceptionSearch(selectedDate, receptionist)
@@ -346,7 +346,9 @@ export function FloorPage() {
         : isPickAssign
           ? `Phân bàn lúc ${ui.pick?.targetTime} · ${fmtBusinessDate(ui.pick?.targetDate ?? today, "short")} · ${ui.pick?.targetParty ?? 2} khách`
           : live
-            ? `${model.tables.length} vị trí · ${counts.seated ?? 0} đang dùng · ${counts.free ?? 0} trống`
+            ? !planReady
+              ? "Chưa có số liệu bàn"
+              : `${model.tables.length} vị trí · ${counts.seated ?? 0} đang dùng · ${counts.free ?? 0} trống`
             : `Xem trước ${ui.availTime} · ${ui.availParty} khách`
 
   const list = <BookingList feed={feed} tab={tab} setTab={setTab} model={model} live={live} />
@@ -369,6 +371,7 @@ export function FloorPage() {
                 search={search}
                 onExport={() => void copy()}
                 exportLoading={loading}
+                photoDisabled={model.health !== "ready"}
                 onOpenBooking={ui.openReservation}
                 onDateChange={() => ui.selectTable(null)}
               />
@@ -470,7 +473,10 @@ export function FloorPage() {
             </div>
           ) : null}
 
-          {view === "map" && !ui.pick && !draft ? <StatusLegend tables={model.tables} states={model.states} /> : null}
+          {view === "map" ? <FloorStaleBanner model={model} className="rounded-xl" /> : null}
+          {view === "map" && planReady && !ui.pick && !draft ? (
+            <StatusLegend tables={model.tables} states={model.states} />
+          ) : null}
 
           {view === "map" ? (
             <>
@@ -481,23 +487,8 @@ export function FloorPage() {
 
           {view === "map" ? (
             <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-border-subtle bg-surface-1">
-              {model.error ? (
-                <div className="grid h-full place-items-center p-6">
-                  <EmptyState
-                    title="Lỗi tải dữ liệu sơ đồ bàn"
-                    icon={<AlertCircle className="size-6 text-destructive" />}
-                  >
-                    {isApiError(model.error)
-                      ? model.error.message
-                      : model.error instanceof Error
-                        ? model.error.message
-                        : "Không thể tải sơ đồ bàn"}
-                  </EmptyState>
-                </div>
-              ) : model.loading || !model.catalog ? (
-                <div className="grid h-full place-items-center p-6">
-                  <Skeleton className="aspect-[589/754] h-full max-h-[640px]" />
-                </div>
+              {!planReady || !model.catalog ? (
+                <FloorPlanState model={model} />
               ) : (
                 <FloorCanvas
                   exportId="desktop-floor-plan"
@@ -553,7 +544,7 @@ export function FloorPage() {
                   onOpenWaitlist={!draft && !ui.pick ? () => setWaitOpen(true) : undefined}
                 />
               )}
-              {!model.loading && !model.error && !draft && !ui.pick ? (
+              {planReady && !draft && !ui.pick ? (
                 <ShareholderStarButton
                   spotlight={starSpotlight}
                   size="floating"
