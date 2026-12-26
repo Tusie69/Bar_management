@@ -1,6 +1,7 @@
 import { ApiError, type ApiErrorCode } from "../contracts"
 import { apiErrorMessage } from "../error-messages"
 import { incidents } from "../incident/recorder"
+import { liveRefresh } from "../live-refresh"
 import { deviceId } from "./device-id"
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -173,6 +174,8 @@ export class HttpClient {
         throw failure
       }
       log(response.status)
+      const changeSeq = method === "GET" ? null : response.headers.get("x-change-seq")
+      if (changeSeq) liveRefresh.noteOwnChange(Number(changeSeq))
       return data as T
     } catch (error) {
       if (error instanceof ApiError) throw error

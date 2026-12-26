@@ -95,6 +95,9 @@ describe("HTTP booking endpoints", () => {
     expect(await api.exportDailyText("2030-10-24")).toBe("Danh sách bàn đặt 21Gam")
     expect(new URL(requests[0]!).pathname).toBe("/api/v1/bookings/export")
     expect(new URL(requests[0]!).searchParams.get("date")).toBe("2030-10-24")
+    expect(new URL(requests[0]!).searchParams.has("preload")).toBe(false)
+    await api.exportDailyText(undefined, true)
+    expect(new URL(requests[1]!).search).toBe("?preload=1")
   })
 
   it("uses list and search endpoints without duplicate fallback requests", async () => {

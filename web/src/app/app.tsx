@@ -6,7 +6,6 @@ import { ConfirmDialog, ConflictDialog, OverrideDialog } from "@/components/dial
 import { Skeleton } from "@/components/ui/skeleton"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { FloorPage } from "@/features/floor/floor-page"
 import { AuthBoundary } from "@/features/auth/auth-boundary"
 import { canEnterAdmin } from "@/features/admin/admin-access"
 import { adminRoute } from "@/features/admin/admin-routes"
@@ -17,7 +16,6 @@ import { DevClock } from "@/components/dev-clock"
 import { NoticeCapture, startIncidentCapture } from "./incident-capture"
 import { InstallIdentitySync } from "./install-identity"
 import { REPORTS_PATH } from "./nav"
-import { AppShell } from "./shell"
 import { receptionistCanOpen, shouldUseMobileShell } from "./shell-mode"
 import { api } from "@/services"
 import { incidents } from "@/services/incident/recorder"
@@ -29,6 +27,14 @@ import { workAreaOfPath } from "@/domain/work-areas"
 import { legacyReportsConnected, paymentCancelFlowConnected } from "@/services/connected"
 import { isPaymentAvailable } from "@/services/payment"
 
+// P2-09: khung máy tính và trang Sơ đồ máy tính chiếm phần lớn gói đầu, trong khi điện thoại và các khu vực khác không
+// dùng tới. Hai phần tải song song, không nối đuôi nhau.
+const loadFloorPage = () => import("@/features/floor/floor-page").then((m) => ({ default: m.FloorPage }))
+const FloorPage = lazy(loadFloorPage)
+const AppShell = lazy(() => {
+  void loadFloorPage().catch(() => undefined)
+  return import("./shell").then((m) => ({ default: m.AppShell }))
+})
 const OrderOutboxHost = lazy(() => import("@/features/waiter-menu/order-outbox-host"))
 const OverviewPage = lazy(() => import("@/features/overview/overview-page"))
 const ReservationsPage = lazy(() => import("@/features/reservations/reservations-page"))
@@ -75,7 +81,7 @@ function Root() {
   const area = workAreaOfPath(location.pathname)
   if (area === "payment" && extra.includes(area)) return page(<CashierShell />)
   if (area === "floor" && extra.includes(area)) {
-    return shouldUseMobileShell(role, mobile) ? page(<MobileApp />) : <AppShell />
+    return shouldUseMobileShell(role, mobile) ? page(<MobileApp />) : page(<AppShell />)
   }
   // Module Phục vụ 1: Phục vụ có khu vực riêng và không dùng màn Điều phối.
   // `waiterRoute` đã bắt mọi URL dưới /phucvu, nên tới được đây nghĩa là tài
@@ -92,7 +98,7 @@ function Root() {
   if (role === "ACCOUNTANT") return <Navigate to="/ketoan" replace />
   if (role === "CASHIER") return page(<CashierShell />)
   if (role === "RECEPTIONIST" && !receptionistCanOpen(location.pathname)) return <Navigate to="/floor" replace />
-  return shouldUseMobileShell(role, mobile) ? page(<MobileApp />) : <AppShell />
+  return shouldUseMobileShell(role, mobile) ? page(<MobileApp />) : page(<AppShell />)
 }
 
 /**
@@ -207,7 +213,7 @@ const router = createBrowserRouter(
                 { index: true, element: <HomeIndex /> },
                 { path: "home", element: <HomeRoute /> },
                 { path: "overview", element: page(<OverviewPage />) },
-                { path: "floor", element: <FloorPage /> },
+                { path: "floor", element: page(<FloorPage />) },
                 { path: "payment", element: <PaymentRouteElement /> },
                 { path: "payment/desk", element: <PaymentDeskRoute /> },
                 { path: "payment/desk/:tool", element: <PaymentDeskRoute /> },

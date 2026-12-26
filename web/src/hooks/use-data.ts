@@ -23,6 +23,7 @@ import { applyVenueFeatures } from "@/domain/venue-features"
 import { isApiError, type ReferrerInput, type ReferrerUpdate, type VenueSectionUpdates } from "@/services/contracts"
 import { businessDateOf, FALLBACK_BUSINESS_SHIFT, shiftHour, type BusinessDate, type BusinessShift } from "@/lib/time"
 import { api, clock } from "@/services"
+import { liveRefresh, refreshAll } from "@/services/live-refresh"
 import { useCan, useSession } from "@/state/session"
 import { sessionEndMessage } from "@/domain/session-end"
 
@@ -277,13 +278,15 @@ export function useReservations(bd: BusinessDate, search = "") {
 export function useBookingExport(bd: BusinessDate, enabled: boolean, serverDate = false) {
   return useQuery({
     queryKey: qk.bookingExport(bd),
-    queryFn: () => api.exportDailyBookingText(serverDate ? undefined : bd),
+    queryFn: () => api.exportDailyBookingText(serverDate ? undefined : bd, true),
     enabled: enabled && Boolean(bd),
     retry: false,
     // Feedback 09/12/2026: không tự tải lại định kỳ nữa — bấm Xuất text luôn lấy text mới từ máy
     // chủ (zalo-booking-export.tsx), nên bản tải sẵn chỉ để nút sẵn sàng. Bỏ poll 15 giây của
     // truy vấn nặng nhất màn Lễ tân để bù cho bộ đếm khách tải 3 giây/lần.
     refetchInterval: false,
+    // P2-06: form đóng mở làm nút Xuất gắn lại; bản tải sẵn không cần tải lại vì thế.
+    staleTime: Infinity,
   })
 }
 
@@ -573,7 +576,7 @@ export function useRealtimeSync() {
     if (!seesFloor) return
     const off = api.subscribe(
       (event) => {
-        qc.invalidateQueries()
+        liveRefresh.onSignal(qc, event.latestSeq)
         if (event.action === "RESET" || useSession.getState().user.role === "CASHIER") return
         if (event.actorKind === "SYSTEM" && WARNING_ACTIONS.has(event.action)) {
           toast.warning(event.summary, { description: "Cảnh báo tự động. Không tự hủy booking hay nhả bàn." })
@@ -583,8 +586,11 @@ export function useRealtimeSync() {
       },
       (code) => expire(sessionEndMessage(code), code),
     )
-    return off
+    return () => {
+      off()
+      liveRefresh.cancel()
+    }
   }, [expire, qc, seesFloor, userId])
 
-  useEffect(() => clock.subscribe(() => qc.invalidateQueries()), [qc])
+  useEffect(() => clock.subscribe(() => void refreshAll(qc)), [qc])
 }

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRef } from "react"
 import { isOutcomeUnknown } from "@/features/payment/payment-submit"
 import { isApiError, newIdempotencyKey } from "@/services"
+import { refreshAll } from "@/services/live-refresh"
 
 /**
  * Một thao tác tiền gửi máy chủ, chống bấm hai lần.
@@ -28,7 +29,7 @@ export function useMoneyAction<Input, Result>(
     onError: (error) => {
       if (!isOutcomeUnknown(error)) slot.current = null
     },
-    onSettled: () => queryClient.invalidateQueries(),
+    onSettled: () => refreshAll(queryClient),
   })
   return {
     submit: (input: Input) => {

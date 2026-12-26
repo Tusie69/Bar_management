@@ -336,7 +336,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     },
     searchReception: (businessDate, query) => bookings.searchReception(businessDate, query),
     listWaitlist,
-    exportDailyBookingText: (date) => bookings.exportDailyText(date),
+    exportDailyBookingText: (date, preload) => bookings.exportDailyText(date, preload),
     createReservation: async (input) => {
       if (input.overrideReason) unsupported("phân bàn vượt quy tắc")
       const fields = {

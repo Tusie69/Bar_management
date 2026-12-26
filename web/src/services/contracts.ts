@@ -874,7 +874,8 @@ export interface GamApi {
    * TU-50: bỏ trống `businessDate` nghĩa là "ca đang chạy" — server tự quyết ngày kinh doanh,
    * nên tiêu đề và danh sách booking trong text không bao giờ lệch nhau.
    */
-  exportDailyBookingText(businessDate?: BusinessDate): Promise<string>
+  /** `preload`: bản tải sẵn, không kèm SĐT và không ghi nhật ký xuất số. */
+  exportDailyBookingText(businessDate?: BusinessDate, preload?: boolean): Promise<string>
   listVisits(businessDate: BusinessDate): Promise<VisitView[]>
   getTableTurns(params: TableTurnsParams): Promise<TableTurnsResult>
   getTableTurnSummary(params: TableTurnQuery): Promise<TableTurnSummary>

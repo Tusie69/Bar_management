@@ -13,6 +13,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { useBookingExport, useBusinessDate } from "@/hooks/use-data"
 import type { BusinessDate } from "@/lib/time"
+import { api } from "@/services"
 import { writeFreshBookingExportToClipboard } from "./booking-clipboard"
 
 export interface ZaloBookingExportAction {
@@ -46,10 +47,8 @@ export function ZaloBookingExport({
   const copy = async () => {
     // Feedback 09/12/2026: luôn lấy text mới từ máy chủ lúc bấm, không dùng bản tải sẵn — bản tải
     // sẵn có thể chưa có số Lễ tân vừa lưu ở bộ đếm khách hay booking vừa sửa trên máy khác.
-    const fresh = exportText.refetch({ throwOnError: true }).then((result) => {
-      if (!result.data) throw new Error("Không tải được danh sách bàn đặt.")
-      return result.data
-    })
+    // Bản tải sẵn còn không có SĐT; chỉ lần bấm này mới lấy số và được ghi nhật ký (P2-05).
+    const fresh = api.exportDailyBookingText(businessDate === currentBusinessDate ? undefined : businessDate)
     // Không để lỗi tải text thành "unhandled rejection" khi nhánh clipboard tự xử lý.
     fresh.catch(() => undefined)
 

@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { refreshAll } from "@/services/live-refresh"
 import {
   Dialog,
   DialogContent,
@@ -33,7 +34,7 @@ export function ConflictDialog() {
   const conflict = useUi((s) => s.conflict)
   const close = useUi((s) => s.closeConflict)
   const handleClose = () => {
-    void qc.invalidateQueries()
+    void refreshAll(qc)
     close()
   }
   return (

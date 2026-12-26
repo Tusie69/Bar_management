@@ -12,6 +12,7 @@ import { useCallback, useRef, useState } from "react"
 import { toast } from "sonner"
 import type { MutationResult } from "@/domain/models"
 import { api, isApiError } from "@/services"
+import { refreshAll } from "@/services/live-refresh"
 import { useUi } from "@/state/ui"
 import { errorPresentation } from "./error-presentation"
 
@@ -180,7 +181,7 @@ export function useAction(defaults: { toast?: ActionToastOptions } = {}) {
         // close only after this resolves, so counters do not briefly show the
         // value from before the write.
         try {
-          await qc.invalidateQueries()
+          await refreshAll(qc)
         } finally {
           setPending(false)
         }

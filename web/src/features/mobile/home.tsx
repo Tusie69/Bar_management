@@ -12,6 +12,7 @@ import { useSession } from "@/state/session"
 import { useM } from "./context"
 import { ToastSlot } from "./overlays"
 import { menuButtonLabel } from "./menu-alerts"
+import { isUpcoming } from "@/domain/upcoming"
 import { isOpenEntry, splitShift, tableText } from "./model"
 import {
   BellButton,
@@ -109,7 +110,11 @@ function ReceptionBody() {
     { label: "Booking", value: g.live.length, go: () => m.go("list") },
     { label: "Số khách", value: g.live.reduce((s, r) => s + r.partySize, 0), go: () => m.go("list") },
     { label: "Cần xử lý", value: g.attention.length, alert: g.attention.length > 0, go: scrollToAttention },
-    { label: "Sắp đến 60'", value: g.upcoming.filter(soon(60)).length, go: () => m.go("list") },
+    {
+      label: "Sắp đến 60'",
+      value: g.upcoming.filter((r) => isUpcoming(r, { now: m.now, minutes: 60 })).length,
+      go: () => m.go("list"),
+    },
   ]
   return (
     <div className="relative z-10 flex flex-col pb-8">
@@ -156,12 +161,12 @@ function ReceptionBody() {
 
         <NowMarker now={m.now} />
 
-        <SectionHead title="Sắp đến" aside={`${g.upcoming.length} booking`} />
-        {g.upcoming.length ? (
-          g.upcoming.map((r) => <BookingCard key={r.id} r={r} actions={soon(15)(r)} />)
+        <SectionHead title="Sắp đến, đã có bàn" aside={`${g.upcomingWithTable.length} booking`} />
+        {g.upcomingWithTable.length ? (
+          g.upcomingWithTable.map((r) => <BookingCard key={r.id} r={r} actions={soon(15)(r)} />)
         ) : m.reservations ? (
           <EmptyBox
-            title="Chưa có khách sắp đến"
+            title="Chưa có khách sắp đến đã có bàn"
             body="Xem toàn bộ booking của ca trong Danh sách."
             action={{ label: "Mở Danh sách", onClick: () => m.go("list") }}
           />

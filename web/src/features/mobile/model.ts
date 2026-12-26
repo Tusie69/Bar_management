@@ -1,5 +1,6 @@
 /** Pure helpers for Mobile V1: tone, chip text, attention order. Same rules as the round-2 prototype. */
 import type { ReservationView, WaitlistEntryView } from "@/domain/models"
+import { isUpcoming } from "@/domain/upcoming"
 import { fmtBusinessDate, fmtTime, MS } from "@/lib/time"
 import type { FloorModel } from "../floor/use-floor-model"
 
@@ -70,7 +71,9 @@ export function splitShift(list: ReservationView[]) {
   return {
     booked,
     attention: booked.filter((r) => levelOf(r) < 9).sort((a, b) => levelOf(a) - levelOf(b) || byTime(a, b)),
-    upcoming: booked.filter((r) => levelOf(r) === 9).sort(byTime),
+    upcoming: booked.filter((r) => isUpcoming(r)).sort(byTime),
+    /** Thẻ ở Tiếp đón: booking chưa có bàn đã nằm trong Cần xử lý, không vẽ lần hai. */
+    upcomingWithTable: booked.filter((r) => levelOf(r) === 9).sort(byTime),
     seated: list.filter((r) => r.status === "CHECKED_IN").sort(byTime),
     live: list.filter((r) => r.status !== "CANCELLED"),
   }

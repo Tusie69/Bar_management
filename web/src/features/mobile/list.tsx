@@ -17,6 +17,7 @@ import {
 import { cn } from "@/lib/utils"
 import { isApiError } from "@/services"
 import { tableHistoryConnected } from "@/services/connected"
+import { isUpcoming } from "@/domain/upcoming"
 import { useCan } from "@/state/session"
 import { ZaloBookingExport } from "../reservations/zalo-booking-export"
 import { useM } from "./context"
@@ -28,7 +29,7 @@ type Status = "all" | "attention" | "upcoming" | "seated" | "closed"
 const GROUPS: Record<Status, (r: ReservationView) => boolean> = {
   all: () => true,
   attention: (r) => r.status === "BOOKED" && levelOf(r) < 9,
-  upcoming: (r) => r.status === "BOOKED" && levelOf(r) === 9,
+  upcoming: (r) => isUpcoming(r),
   seated: (r) => r.status === "CHECKED_IN",
   closed: (r) => r.status === "NO_SHOW" || r.status === "CANCELLED",
 }

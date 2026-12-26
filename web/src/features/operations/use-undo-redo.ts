@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { MOCK_NOTE, reportError, undoOperation } from "@/hooks/use-action"
 import { api } from "@/services"
+import { refreshAll } from "@/services/live-refresh"
 import type { UndoStateItem } from "@/services/contracts"
 import { useCan } from "@/state/session"
 import { useUi } from "@/state/ui"
@@ -79,13 +80,13 @@ export function useUndoRedo(): UndoRedoController {
               toast.success(`Đã làm lại: ${popped.summary}`, { description: MOCK_NOTE })
             }
           }
-          await queryClient.invalidateQueries()
+          await refreshAll(queryClient)
           return
         }
         const response = mode === "undo" ? await api.undo(item.operationId) : await api.redo(item.operationId)
         toast.success(response.summary)
         // A compensation moves allocations and venue change_seq: refetch every view.
-        await queryClient.invalidateQueries()
+        await refreshAll(queryClient)
       } catch (error) {
         // A business conflict is final; never retry it automatically.
         reportError(error)

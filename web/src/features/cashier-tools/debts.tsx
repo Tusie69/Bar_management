@@ -22,6 +22,7 @@ import {
   type DebtRequest,
   type DebtStaff,
 } from "@/services/payment"
+import { refreshAll } from "@/services/live-refresh"
 import { fetchOutstandingBills } from "@/services/payment/bills-http-client"
 import { useCan } from "@/state/session"
 import { usePaymentFeatures } from "@/features/payment/use-payment-features"
@@ -41,7 +42,7 @@ function useSave<Input>(run: (input: Input) => Promise<void>, done: string, onDo
       toast.success(done)
       onDone?.()
     },
-    onSettled: () => queryClient.invalidateQueries(),
+    onSettled: () => refreshAll(queryClient),
   })
 }
 

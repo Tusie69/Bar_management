@@ -209,6 +209,12 @@ export function idempotent(scope: string): RequestHandler {
                WHERE organization_id = ? AND idem_key = ?`,
               [status, JSON.stringify(body ?? null), ...owner],
             )
+            // P2-06: đọc trong chính transaction này, nên số trả về không bao giờ vượt quá những gì đã lưu tới đây.
+            const [venues] = await connection.execute<(RowDataPacket & { change_seq: number | string })[]>(
+              'SELECT change_seq FROM venues WHERE organization_id = ? AND id = ?',
+              [actor.organizationId, actor.venueId],
+            )
+            if (venues[0]) response.set('X-Change-Seq', String(venues[0].change_seq))
             if (consumeTestFault(key, 'DROP_CONNECTION_BEFORE_COMMIT')) connection.destroy()
             await settle(true)
             if (consumeTestFault(key, 'DROP_RESPONSE_AFTER_COMMIT')) {

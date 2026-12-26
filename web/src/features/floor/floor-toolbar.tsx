@@ -144,11 +144,11 @@ function DayNav({ today }: { today: BusinessDate }) {
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="flex h-11 min-h-[44px] min-w-[200px] items-center justify-center gap-2 rounded-lg border border-border bg-surface-1 px-3.5 text-sm shadow-xs transition-[background-color,border-color,transform] duration-150 hover:bg-surface-2 focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/25 focus-visible:outline-none active:scale-[0.99]"
+            className="flex h-11 min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border bg-surface-1 px-3.5 text-sm shadow-xs transition-[background-color,border-color,transform] duration-150 hover:bg-surface-2 focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/25 focus-visible:outline-none active:scale-[0.99] lg:min-w-[200px]"
             aria-label="Chọn ngày trên lịch"
           >
             <CalendarDays className="size-4 text-muted-foreground" />
-            <span className="whitespace-nowrap text-tx-2">{weekday}</span>
+            <span className="hidden whitespace-nowrap text-tx-2 lg:inline">{weekday}</span>
             <span className="tnum font-semibold whitespace-nowrap text-foreground">
               {dayMonth}/{date.slice(0, 4)}
             </span>
@@ -254,6 +254,7 @@ export function FloorToolbar({ onOpenList }: { onOpenList?: () => void }) {
         ) : null}
         <GuardedButton
           permission="reservation.create"
+          aria-label="Tạo đặt bàn"
           className="h-11 min-h-[44px] rounded-lg px-4 font-semibold shadow-xs dark:bg-[color-mix(in_oklab,var(--primary)_88%,var(--background))] dark:hover:bg-[color-mix(in_oklab,var(--primary)_78%,var(--background))] dark:active:bg-[color-mix(in_oklab,var(--primary)_70%,var(--background))]"
           onClick={() =>
             ui.openBooking(
@@ -263,7 +264,9 @@ export function FloorToolbar({ onOpenList }: { onOpenList?: () => void }) {
             )
           }
         >
-          <Plus /> Tạo đặt bàn
+          <Plus />
+          {/* P2-02: máy tính bảng không đủ chỗ cho chữ, nút từng bị cắt ở mép phải. */}
+          <span className="hidden lg:inline">Tạo đặt bàn</span>
         </GuardedButton>
       </div>
     </div>

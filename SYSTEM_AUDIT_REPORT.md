@@ -151,6 +151,9 @@ Không có.
 ### 3.3. P2
 
 #### P2-01 · Nút Nguồn trong form đặt bàn trên máy tính bị chồng chữ [Xác nhận]
+
+> **Đã sửa 26/12/2026.** Chia cột theo bề rộng khung form. Đo ở 360, 768, 900, 1024, 1366 và 1920px: chữ rộng tối đa 44px trong nút từ 70px. Ảnh: `P2-01-sau-khi-sua.png`. Chưa thử MID9 và Blank.
+
 - **Màn / code:** `/floor` → Tạo đặt bàn · [quick-form.tsx:826](web/src/features/floor/quick-form.tsx:826)
 - **Tái hiện:** Mở form ở 1024, 1366 hoặc 1920px.
 - **Mong đợi / thực tế:** Đọc được bốn nút / nút rộng 22px chứa chữ 29–40px; ở 1920px là 30px. "Hotline", "Social", "Cổ đông", "Nhân sự" đè nhau.
@@ -160,6 +163,9 @@ Không có.
 - **Test:** Chụp form ở 5 kích thước, thử cả quán MID9 và Blank.
 
 #### P2-02 · Nút "Tạo đặt bàn" bị cắt trên máy tính bảng [Xác nhận]
+
+> **Đã sửa 26/12/2026.** Dưới 1024px nút chỉ còn dấu +, tên nút vẫn đọc được bằng trình đọc màn hình. Mép phải 752/768px. Ảnh: `P2-02-sau-khi-sua.png`.
+
 - **Màn / code:** `/floor` ở 768px · [floor-toolbar.tsx:265](web/src/features/floor/floor-toolbar.tsx:265)
 - **Tái hiện:** Đăng nhập Admin, mở màn 768×1024.
 - **Mong đợi / thực tế:** Thấy cả nút / nút kéo tới 822px, bị cắt 54px và chỉ còn "+ Tạo đ".
@@ -191,6 +197,9 @@ Không có.
 - **Test:** Như P1-01, chạy ở 1366px.
 
 #### P2-05 · Nhật ký "xuất SĐT" đầy dòng do máy tự tải [Xác nhận]
+
+> **Đã sửa 26/12/2026.** Bản tải sẵn không kèm SĐT và không ghi nhật ký. Chỉ khi bấm Xuất mới lấy số và ghi, mỗi booking một dòng như cũ để tra theo booking. Còn lại: booking chưa có bàn không in ra text nhưng vẫn được ghi (thử: 17 dòng cho 12 số in ra).
+
 - **Màn / code:** Nhật ký thao tác · [booking-export.ts:1096](api/src/modules/bookings/booking-export.ts:1096), [use-data.ts:263](web/src/hooks/use-data.ts:263)
 - **Tái hiện:** Lễ tân nhả một bàn, không bấm Xuất text. Đếm dòng `CUSTOMER_PHONE_EXPORT`.
 - **Mong đợi / thực tế:** Chỉ ghi khi có người xuất / một lần nhả bàn thêm **32 dòng**. Sau buổi thử có 1.497 dòng loại này, trong khi loại nhiều thứ hai chỉ 181.
@@ -200,6 +209,9 @@ Không có.
 - **Test:** `tu50-tu51-export.mjs`, test nhật ký của REC-BUG-008.
 
 #### P2-06 · Một thao tác kéo theo 15 lời gọi máy chủ [Xác nhận]
+
+> **Đã sửa 26/12/2026.** Mở một bàn Walk-in còn 7 lời gọi tải lại (trước 15), không còn text xuất. Máy vừa thao tác bỏ qua tín hiệu của chính mình nhờ `X-Change-Seq`; thay đổi của máy khác ngay sau đó vẫn hiện trong dưới 1 giây. Thao tác không gửi mã chống trùng vẫn làm mới hai lần. Chưa thu hẹp theo từng nhóm dữ liệu vì dễ sót màn.
+
 - **Màn / code:** Mọi màn dùng chung · [use-action.ts:183](web/src/hooks/use-action.ts:183), [use-data.ts:553](web/src/hooks/use-data.ts:553)
 - **Tái hiện:** Mở một bàn Walk-in trên máy Lễ tân, đếm lời gọi trong 2,5 giây.
 - **Mong đợi / thực tế:** Chỉ tải lại phần thay đổi / 15 lời gọi, gồm 4 lần xuất text (truy vấn nặng nhất) và 2 lần mỗi loại bàn, booking, bàn chờ, cấu hình.
@@ -208,6 +220,9 @@ Không có.
 - **Test:** Hai máy cùng thao tác; `reception-guest-count-3-letan.mjs`; đếm lại lời gọi.
 
 #### P2-07 · Màn Kho liên tục bị từ chối kết nối trực tiếp [Xác nhận]
+
+> **Đã sửa ở đợt 3** (không thuộc lần sửa này). Vai không có quyền xem bàn không còn mở kênh.
+
 - **Màn / code:** `/kho` · [table.route.ts:339](api/src/modules/tables/table.route.ts:339), [floor-stream.ts:118](web/src/services/http/floor-stream.ts:118)
 - **Tái hiện:** Đăng nhập Thủ kho, để yên 32 giây.
 - **Mong đợi / thực tế:** Không gọi kênh không có quyền / 5 lần lỗi 403, vẫn thử tiếp với khoảng chờ tăng dần.
@@ -216,6 +231,9 @@ Không có.
 - **Test:** Đăng nhập Thủ kho ở máy thứ hai, xem máy đầu có thoát đúng không.
 
 #### P2-08 · "Sắp đến" ra bốn con số khác nhau [Xác nhận]
+
+> **Đã sửa 26/12/2026.** Mọi màn dùng chung `isUpcoming`: đã đặt, chưa tới, chưa bị cảnh báo trễ, tính cả booking chưa có bàn. Đây là cách ba trong bốn màn đã tính; cần PO xác nhận (câu hỏi 1). Ở Tiếp đón, danh sách thẻ đổi tên thành "Sắp đến, đã có bàn" vì booking chưa có bàn nằm ở Cần xử lý.
+
 - **Màn / code:** Tiếp đón ([home.tsx:111](web/src/features/mobile/home.tsx:111)), Danh sách ([list.tsx:30](web/src/features/mobile/list.tsx:30)), Tổng quan ([canonical-adapter.ts:231](web/src/services/http/canonical-adapter.ts:231)), Đặt bàn máy tính ([reservations-page.tsx:65](web/src/features/reservations/reservations-page.tsx:65))
 - **Tái hiện:** So các màn cùng thời điểm 21:31–21:33.
 - **Mong đợi / thực tế:** Cùng nhãn, cùng số / "Sắp đến 60'" là 3 ở Tiếp đón và 5 ở Tổng quan; "Sắp đến" là 4 trên điện thoại và 9 trên máy tính.
@@ -225,6 +243,9 @@ Không có.
 - **Test:** Một bộ dữ liệu, so số của cả bốn màn.
 
 #### P2-09 · Mở app lần đầu chậm trên điện thoại yếu [Xác nhận bằng giả lập]
+
+> **Sửa một phần 26/12/2026.** Tách khung và sơ đồ máy tính khỏi gói đầu: gói chính 598 → 100 kB, tổng tải ngay 555 → 400 kB (nén). Đo lại cùng điều kiện, cùng lúc: Phục vụ 7,9 → 7,1 giây (trung bình 3 lần); **Lễ tân không đổi, khoảng 9 giây**, chưa đạt mốc 5 giây. Giả thuyết máy chủ giả nằm trong gói là sai. Phần còn lại của Lễ tân gồm khoảng 1,5–2 giây vẽ sơ đồ và khoảng 14 tệp phông chữ.
+
 - **Màn / code:** Mọi màn · `web/vite.config.ts`, [app.tsx](web/src/app/app.tsx)
 - **Tái hiện:** Mạng 1,6 Mbps, trễ 150ms, CPU chậm 4 lần, chưa có bộ nhớ đệm.
 - **Mong đợi / thực tế:** Thấy sơ đồ trong khoảng 5 giây (mốc tôi đề xuất) / Lễ tân **12,0 giây**, Phục vụ **8,9 giây**. Mạng nội bộ chỉ 1,5–1,8 giây.

@@ -822,11 +822,10 @@ export function QuickForm({
             {/* Phiên và Nguồn chung một hàng, hai cột có tiêu đề như Loại khách | Icon (13/12/2026).
                 Nguồn thành ô chọn để vừa một cột; Social thì hiện thêm ô chọn nền tảng ngay dưới. */}
             {/* REC-BUG-013 (15/12/2026): dưới 400px hai cột không đủ chỗ — 4 ô Nguồn còn ~31px, chữ đè nhau —
-                nên Phiên và Nguồn xếp thành hai hàng; từ 400px giữ hai cột như cũ. */}
-            <section
-              className="grid shrink-0 grid-cols-1 gap-2 min-[400px]:grid-cols-[auto_1fr]"
-              aria-label="Phiên và nguồn"
-            >
+                nên Phiên và Nguồn xếp thành hai hàng; từ 400px giữ hai cột như cũ.
+                P2-01 (26/12/2026): đo theo bề rộng khung form, vì trên máy tính form chỉ là cột hẹp bên phải. */}
+            <section className="@container shrink-0" aria-label="Phiên và nguồn">
+              <div className="grid grid-cols-1 gap-2 @min-[340px]:grid-cols-[auto_1fr]">
               <div className="flex min-w-0 flex-col gap-1.5">
                 <span id="qf-session-label" className={label12}>
                   Phiên
@@ -843,7 +842,7 @@ export function QuickForm({
                         disabled={option.disabled && !on}
                         aria-label={`Phiên ${option.sessionNo} · ${option.label}`}
                         title={option.label}
-                        className={cn(chip(on), "h-10 flex-1 px-0 disabled:opacity-45 min-[400px]:w-8 min-[400px]:flex-none")}
+                        className={cn(chip(on), "h-10 flex-1 px-0 disabled:opacity-45 @min-[340px]:w-8 @min-[340px]:flex-none")}
                         onClick={() => ui.setDraft({ sessionNo: option.sessionNo })}
                       >
                         {option.sessionNo}
@@ -852,7 +851,7 @@ export function QuickForm({
                   })}
                 </div>
               </div>
-              <div className="flex min-w-0 flex-col gap-1.5 border-border min-[400px]:border-l min-[400px]:pl-2">
+              <div className="flex min-w-0 flex-col gap-1.5 border-border @min-[340px]:border-l @min-[340px]:pl-2">
                 <span id="qf-source-label" className={label12}>
                   Nguồn
                 </span>
@@ -879,6 +878,7 @@ export function QuickForm({
                 ) : null}
                 <FieldError>{shown.platform}</FieldError>
               </div>
+            </div>
             </section>
 
             {referrerKindOf(source) ? (

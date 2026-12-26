@@ -1,3 +1,4 @@
+import { isUpcoming } from "@/domain/upcoming"
 import type {
   AvailabilityResult,
   Catalog,
@@ -228,8 +229,8 @@ export function deriveOverview(
   return {
     businessDate: businessDateOf(now),
     reservationsTotal: bookings.length,
-    reservationsUpcoming60: booked.filter(
-      (booking) => booking.expectedAt >= now && booking.expectedAt.getTime() <= now.getTime() + 3_600_000,
+    reservationsUpcoming60: bookings.filter((booking) =>
+      isUpcoming(mapReservation(booking, catalog), { now, minutes: 60 }),
     ).length,
     reservationsUnassigned: booked.filter((booking) => !booking.tableCodes.length).length,
     checkedInReservations: bookings.filter((booking) => booking.status === "CHECKED_IN").length,

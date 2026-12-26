@@ -221,7 +221,8 @@ bookingRouter.get('/export', requireAuthentication, requirePermission('customer.
   const actor = requireAuthenticatedActor(request)
   const date = await resolveRequestBusinessDate(request.query.date, actor)
   // Yêu cầu 13/12/2026: text in đủ SĐT cho ai có quyền xem số gốc (Lễ tân từ migration 0061).
-  const includePhone = await hasPermission(actor, 'customer.phone.reveal')
+  // P2-05: máy tải sẵn text trước khi có ai bấm Xuất. Bản đó không kèm SĐT, nên không phải ghi nhật ký xuất số.
+  const includePhone = request.query.preload !== '1' && await hasPermission(actor, 'customer.phone.reveal')
   const text = formatDailyBookingText(await getDailyBookingTextInput(actor, date, { includePhone }))
   response
     .status(200)

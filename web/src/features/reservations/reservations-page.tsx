@@ -52,6 +52,7 @@ import { cn } from "@/lib/utils"
 import { api, isApiError } from "@/services"
 import { useCan } from "@/state/session"
 import { useUi } from "@/state/ui"
+import { isUpcoming } from "@/domain/upcoming"
 import { tableHistoryConnected } from "@/services/connected"
 import { toast } from "sonner"
 import { GuestCountDialog } from "../floor/floor-dialogs"
@@ -63,7 +64,7 @@ type StatusFilter = "all" | "upcoming" | "late" | "unassigned" | "checked_in" | 
 
 const FILTERS: { value: StatusFilter; label: string; test: (r: ReservationView) => boolean }[] = [
   { value: "all", label: "Tất cả", test: () => true },
-  { value: "upcoming", label: "Sắp đến", test: (r) => r.status === "BOOKED" && !r.warning },
+  { value: "upcoming", label: "Sắp đến", test: (r) => isUpcoming(r) },
   { value: "late", label: "Không tới", test: (r) => r.status === "BOOKED" && !!r.warning },
   { value: "unassigned", label: "Chưa có bàn", test: (r) => r.status === "BOOKED" && r.subState !== "DANG_GIU_BAN" },
   { value: "checked_in", label: "Đã check-in", test: (r) => r.status === "CHECKED_IN" },

@@ -19,6 +19,7 @@ import type { ClaimView } from "@/domain/models"
 import { reportError, useAction } from "@/hooks/use-action"
 import { fmtDayMonth, type BusinessDate } from "@/lib/time"
 import { api, clock } from "@/services"
+import { refreshAll } from "@/services/live-refresh"
 import type { LayoutMutationResult } from "@/services/contracts"
 import { useUi } from "@/state/ui"
 import { bookingBlockedHint, earliestBooking } from "./booking-hint"
@@ -310,7 +311,7 @@ export function useFloorQuickActions(model: FloorActionModel, opts: FloorQuickAc
       // Giữ cờ "đang chờ" tới khi sơ đồ có dữ liệu mới: bỏ sớm thì chạm đúp trong khe đó lại gửi
       // thêm một lượt check-in cho booking cũ.
       try {
-        await qc.invalidateQueries()
+        await refreshAll(qc)
       } finally {
         useUi.getState().setPendingCheckIn(claim.tableIds, false)
       }

@@ -32,6 +32,7 @@ gọi Clipboard API và chỉ báo thành công sau khi trình duyệt hoàn t�
   `-C4: Anh Tùng 4p 20h00 0901234567 (hotline) O`. Chỉ in khi người xuất có `customer.phone.reveal` — Lễ tân có quyền
   này từ migration `0061_receptionist_phone_reveal.sql`. Mỗi booking có số trong text ghi một dòng
   `CUSTOMER_PHONE_EXPORT` vào `operation_log` (không chứa số). Response mang `Cache-Control: no-store`.
+- `preload=1` (web dùng để tải sẵn, 26/12/2026): text không có SĐT và không ghi `CUSTOMER_PHONE_EXPORT`. Bấm Xuất gọi không có tham số này.
 - Feedback 04/12/2026: trên từng dòng bàn, ký hiệu khách là **chữ** chứ không còn emoji: `O` cho khách đã từng
   đặt bàn (`RETURNING`), `N` cho khách chưa từng (`NEW`). `UNCLASSIFIED` vẫn không in gì. Chú giải thành
   `O Khách từng đặt bàn` và `N Khách chưa từng đặt`; emoji 🔥 bỏ hẳn.

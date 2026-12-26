@@ -10,6 +10,7 @@ import type { CallTarget } from "@/domain/models"
 import { reportError } from "@/hooks/use-action"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
+import { refreshAll } from "@/services/live-refresh"
 import { useCan } from "@/state/session"
 import { usePendingCall, usePendingCalls } from "./pending-calls"
 
@@ -113,7 +114,7 @@ export function CallCustomerControl({
       setTelUri(null)
       leftPage.current = false
       toast.success(outcome === "LATE_CONFIRMED" ? "Đã ghi nhận khách sẽ tới muộn." : "Đã ghi kết quả cuộc gọi.")
-      await queryClient.invalidateQueries()
+      await refreshAll(queryClient)
     } catch (error) {
       const code = (error as { code?: string } | null)?.code
       if (code === "BOOKING_CALL_NOT_FOUND" || code === "BOOKING_CALL_OUTCOME_CONFLICT") {
@@ -124,7 +125,7 @@ export function CallCustomerControl({
         setTelUri(null)
       }
       reportError(error)
-      await queryClient.invalidateQueries()
+      await refreshAll(queryClient)
     } finally {
       setPending(false)
     }

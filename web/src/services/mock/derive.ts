@@ -3,6 +3,7 @@
  * backend must implement server-side (db05 §6.1 derived table state, db05 §2.1
  * BOOKED sub-states, availability per requested date/time, report counting).
  */
+import { isUpcoming } from "@/domain/upcoming"
 import { foldVietnamese } from "@/lib/text"
 import { addDays, atBusinessTime, businessDateOf, fmtTime, MS, type BusinessDate } from "@/lib/time"
 import type { BookingSourceCode } from "@/domain/enums"
@@ -1131,9 +1132,7 @@ export function shiftOverview(db: MockDb, now: Date): ShiftOverview {
   return {
     businessDate: bd,
     reservationsTotal: reservations.filter((r) => r.status !== "CANCELLED").length,
-    reservationsUpcoming60: reservations.filter(
-      (r) => r.status === "BOOKED" && r.expectedAt >= now && r.expectedAt.getTime() <= now.getTime() + MS.HOUR,
-    ).length,
+    reservationsUpcoming60: views.filter((v) => isUpcoming(v, { now, minutes: 60 })).length,
     reservationsUnassigned: views.filter((v) => v.subState === "CHO_PHAN_BAN" || v.subState === "CHO_BAN").length,
     checkedInReservations: reservations.filter((r) => r.status === "CHECKED_IN").length,
     seatedGuests: activeVisits.reduce((s, v) => s + v.guestCount, 0),
