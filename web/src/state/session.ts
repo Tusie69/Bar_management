@@ -132,6 +132,14 @@ const fallbackMockUser: SessionUser = initialUser ?? {
 
 let bootstrapPromise: Promise<void> | null = null
 
+const logoutGuards = new Set<() => Promise<boolean>>()
+
+/** Việc phải xong trước khi đăng xuất; trả `false` thì ở lại. */
+export function onBeforeLogout(guard: () => Promise<boolean>): () => void {
+  logoutGuards.add(guard)
+  return () => void logoutGuards.delete(guard)
+}
+
 function applyServerSession(session: AuthSession) {
   if (hub && session.user.venueId !== hub.id) {
     if (session.portal !== "admin" || !venues.some((venue) => venue.id === session.user.venueId)) {
@@ -231,6 +239,7 @@ export const useSession = create<SessionState>((set, get) => ({
   },
   logout: async () => {
     if (!authApi) return
+    for (const guard of logoutGuards) if (!(await guard())) return
     const portal = get().portal
     await authApi.logout()
     // Module Phục vụ 3: nháp giỏ gọi món là của người vừa đăng xuất. Máy Phục

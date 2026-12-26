@@ -184,14 +184,13 @@ try {
       await expect(page.getByRole("heading", { name: "Gọi món", exact: true })).toBeVisible()
       await page.getByRole("button", { name: new RegExp(`^${itemName}`) }).click()
       await page.getByRole("button", { name: /Thêm vào giỏ/ }).click()
-      await page.getByRole("button", { name: /Giỏ gọi món · 1 món/ }).click()
       const sent = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" && new URL(response.url()).pathname === "/api/v1/waiter/orders",
       )
-      await page.getByRole("button", { name: "Gửi đơn" }).last().click()
-      await expect(page.getByRole("heading", { name: /Gửi đơn tới/ })).toBeVisible()
-      await page.getByRole("button", { name: "Gửi đơn" }).last().click()
+      // Gửi ngay trên thanh đáy: về sơ đồ, và đơn đi sau 5 giây Hoàn tác.
+      await page.getByRole("button", { name: /^Gửi · / }).click()
+      await expect(page).toHaveURL(/\/phucvu$/)
       assert.equal((await sent).status(), 201, `${seat.code} order`)
       await expect(page.getByText(/^Đã lên đơn cho /).first()).toBeVisible()
     }

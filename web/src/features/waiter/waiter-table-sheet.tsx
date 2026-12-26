@@ -138,7 +138,7 @@ export interface WaiterTableSheetBodyProps {
   onMerge(): void
   onSplit(keepTableIds: number[]): Promise<unknown>
   /** Vừa báo tính tiền xong. */
-  onBillRequested?: () => void
+  onHandedOff?: () => void
 }
 
 /**
@@ -159,7 +159,7 @@ export function WaiterTableSheetBody({
   onMove,
   onMerge,
   onSplit,
-  onBillRequested,
+  onHandedOff,
 }: WaiterTableSheetBodyProps) {
   const [splitOpen, setSplitOpen] = useState(false)
   const { capability } = view
@@ -252,7 +252,7 @@ export function WaiterTableSheetBody({
             request={view.billRequest}
             shortage={shortage}
             disabled={pending}
-            onRequested={onBillRequested}
+            onRequested={onHandedOff}
           />
         ) : null}
 
@@ -314,7 +314,13 @@ export function WaiterTableSheetBody({
 
       {/* Món đã gọi + nút "+" (PV-06). Chỉ có Phiên thì mới có đơn để liệt kê. */}
       {capability.visitId === null ? null : (
-        <WaiterOrderedItems visitId={capability.visitId} canOrder={capability.canOrder} onOpenOrders={onViewOrders} />
+        <WaiterOrderedItems
+          visitId={capability.visitId}
+          place={view.place}
+          canOrder={capability.canOrder}
+          onOpenOrders={onViewOrders}
+          onSubmitted={onHandedOff}
+        />
       )}
 
       <WaiterBillSheet visitId={capability.visitId} open={billOpen} onClose={() => setBillOpen(false)} />
@@ -369,7 +375,7 @@ export function WaiterTableSheet({ open, onClose, side, ...body }: WaiterTableSh
           </SheetDescription>
         </SheetHeader>
         <div className="px-4 pb-6">
-          <WaiterTableSheetBody onBillRequested={onClose} {...body} />
+          <WaiterTableSheetBody onHandedOff={onClose} {...body} />
         </div>
       </SheetContent>
     </Sheet>

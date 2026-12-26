@@ -180,13 +180,13 @@ WaiterCartController.take(): CartLine[]                       // trả món và 
 WaiterCartController.restore(lines: readonly CartLine[]): CartLine[]        // trả phần không nhét vừa
 ```
 
-- [ ] Test: dòng báo đủ câu "A1 + A2 · 3 món, gửi sau 5 giây", "3 món CHƯA GỬI", "chưa rõ đã gửi chưa"; mỗi bàn một dòng; `unknown` có Gửi lại, `stale` có Gửi và Bỏ, `refused` có Mở giỏ, bàn đã trả thì liệt kê món; ô bàn "chưa gửi" đè "đã báo"; `take()` xóa nháp trước khi component đóng.
-- [ ] Bỏ hộp "Gửi đơn tới Quầy bar và Bếp?". Bấm Gửi: `take()` → `add()` → về `/phucvu`. Vào Gọi món của một bàn thì `flush({ visitId })`, có đơn `refused` thì nhận về giỏ và mở hộp hết món, đổi giá sẵn có.
-- [ ] Gửi sớm: đơn khác, báo tính tiền (chờ `settled`, sai thì không báo), đổi và ghép bàn, `visibilitychange`/`pagehide` (keepalive), đăng xuất. Rời màn Gọi món mà bàn còn đơn chờ thì không gỡ dấu "đang gọi món".
-- [ ] Đã gửi: "Đã lên đơn cho A1 + A2 · 21:00", nút **Xem đơn** mở lại cửa sổ "Đơn vừa đặt" (chỗ duy nhất hủy cả đơn). Đơn vừa xóa báo tính tiền thì thêm "Đã bỏ báo tính tiền".
-- [ ] "Xác nhận lên đơn" trong Món đã gọi dùng cùng `add()`.
-- [ ] Hết phiên đăng nhập: giữ đơn cho đúng người đó. Đăng xuất: gửi nốt; còn đơn chưa rõ hoặc chưa gửi thì hỏi "Đăng xuất và bỏ đơn" / "Ở lại".
-- [ ] Sửa kịch bản `waiter-order.mjs` theo luồng mới, thêm: tắt mạng giữa lúc gửi rồi gửi lại → một đơn. Đỏ, cài, xanh, commit.
+- [x] Test: dòng báo đủ câu "A1 + A2 · 3 món, gửi sau 5 giây", "3 món CHƯA GỬI", "chưa rõ đã gửi chưa"; mỗi bàn một dòng; `unknown` có Gửi lại, `stale` có Gửi và Bỏ, `refused` có Mở giỏ, bàn đã trả thì liệt kê món; ô bàn "chưa gửi" đè "đã báo"; `take()` xóa nháp trước khi component đóng.
+- [x] Bỏ hộp "Gửi đơn tới Quầy bar và Bếp?". Bấm Gửi: `take()` → `add()` → về `/phucvu`. Vào Gọi món của một bàn thì `flush({ visitId })`, có đơn `refused` thì nhận về giỏ và mở hộp hết món, đổi giá sẵn có.
+- [x] Gửi sớm: đơn khác, báo tính tiền (chờ `settled`, sai thì không báo), đổi và ghép bàn, `visibilitychange`/`pagehide` (keepalive), đăng xuất. Rời màn Gọi món mà bàn còn đơn chờ thì không gỡ dấu "đang gọi món".
+- [x] Đã gửi: "Đã lên đơn cho A1 + A2 · 21:00", nút **Xem đơn** mở lại cửa sổ "Đơn vừa đặt" (chỗ duy nhất hủy cả đơn). Đơn vừa xóa báo tính tiền thì thêm "Đã bỏ báo tính tiền".
+- [x] "Xác nhận lên đơn" trong Món đã gọi dùng cùng `add()`.
+- [x] Hết phiên đăng nhập: giữ đơn cho đúng người đó. Đăng xuất: gửi nốt; còn đơn chưa rõ hoặc chưa gửi thì hỏi "Đăng xuất và bỏ đơn" / "Ở lại".
+- [x] Sửa kịch bản `waiter-order.mjs` theo luồng mới, thêm: tắt mạng giữa lúc gửi rồi gửi lại → một đơn. Đỏ, cài, xanh, commit.
 
 ### Task 7: Thẻ món, Bàn này đã gọi, chạm đúp
 

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
-import { CartBar, CartLineList, OrderSentBanner } from "./cart-sheet"
+import { CartBar, CartLineList } from "./cart-sheet"
 import { emptyCart, type CartLine } from "./cart-model"
 import { MenuCategoryTabs } from "./menu-category-tabs"
 import { MenuItemCard } from "./menu-item-card"
@@ -112,13 +112,14 @@ const noop = () => undefined
 
 describe("giỏ gọi món — phần nhìn", () => {
   it("không hiện thanh giỏ khi giỏ trống", () => {
-    expect(renderToStaticMarkup(<CartBar itemCount={0} totalVnd={0} onOpen={noop} />)).toBe("")
+    expect(renderToStaticMarkup(<CartBar itemCount={0} totalVnd={0} onOpen={noop} onSend={noop} />)).toBe("")
   })
 
   it("thanh giỏ nói số món và tổng tiền", () => {
-    const html = renderToStaticMarkup(<CartBar itemCount={4} totalVnd={1_320_000} onOpen={noop} />)
+    const html = renderToStaticMarkup(<CartBar itemCount={4} totalVnd={1_320_000} onOpen={noop} onSend={noop} />)
+    expect(html).toContain("Giỏ · 4")
+    expect(html).toContain("Gửi · 1.320.000đ")
     expect(html).toContain("4 món")
-    expect(html).toContain("1.320.000đ")
   })
 
   it("dòng giỏ hiện đơn vị, đơn giá, quầy chế biến và thành tiền", () => {
@@ -174,20 +175,5 @@ describe("giỏ gọi món — phần nhìn", () => {
     // Hai dòng, hai thành tiền riêng: 3 ly và 1 ly.
     expect(html).toContain("1.140.000đ")
     expect(html).toContain("380.000đ")
-  })
-
-  /**
-   * v1.1: thông báo thu về MỘT dòng. Chi tiết đơn nằm sau nút "Xem" — một cú
-   * bấm cho người cần, thay vì ba dòng chiếm chỗ của danh sách món.
-   */
-  it("báo đã lên đơn gọn một dòng, có nút Xem và nút đóng", () => {
-    const html = renderToStaticMarkup(
-      <OrderSentBanner tableLabel="A3" submittedAtLabel="21:42" onView={noop} onDismiss={noop} />,
-    )
-    expect(html).toContain("Đã lên đơn cho A3 · 21:42")
-    expect(html).toContain(">Xem<")
-    expect(html).toContain("Đóng thông báo đã lên đơn")
-    // Không còn kể số món, quầy nhận và tổng tiền ngay trên dải báo.
-    expect(html).not.toContain("Quầy bar và Bếp")
   })
 })

@@ -12,6 +12,7 @@ import type { BillRequestView } from "@/domain/models"
 import type { VisitBottleStatus } from "@/features/bottle-events/bottle-event-api"
 import { BottleWaiverForm } from "@/features/bottle-events/bottle-waiver-form"
 import { showFloorUndo } from "@/features/floor/floor-undo-toast"
+import { orderOutbox } from "@/features/waiter-menu/order-outbox-store"
 import { fmtTime } from "@/lib/time"
 import {
   requestVisitBill,
@@ -44,6 +45,7 @@ export function useBillRequestDeps(visitId: number): BillRequestDeps {
   const client = useQueryClient()
   return useMemo(
     () => ({
+      settled: async (id) => (await orderOutbox()?.settled(id)) ?? true,
       request: requestVisitBill,
       withdraw: withdrawVisitBill,
       refresh: () =>

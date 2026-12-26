@@ -106,6 +106,15 @@ export const BILL_REQUEST_TONE: WaiterPhaseTone = {
 
 export const BILL_REQUEST_HINT = "Đã báo Thu ngân, khách chờ trả tiền. Gọi thêm món thì báo tự bỏ."
 
+/** Bàn còn đơn CHƯA xuống quầy, chỉ có trên máy đang giữ đơn đó. Đè lên mọi màu khác. */
+export const UNSENT_ORDER_TONE: WaiterPhaseTone = {
+  label: "Đơn chưa gửi",
+  short: "chưa gửi",
+  color: "#B3261E",
+  tint: "#FCE8E6",
+  ink: "#8C1D18",
+}
+
 /** Ô bàn có hiện "đã báo" không. Bàn đã trả hoặc khách đã về thì báo không còn nghĩa. */
 export function showsBillRequest(state: Pick<FloorTableState, "billRequest" | "waiterPhase">): boolean {
   return Boolean(state.billRequest) && state.waiterPhase !== "PAYMENT" && state.waiterPhase !== "CHECKED_OUT"
@@ -140,12 +149,17 @@ export const WAITER_PHASE_HINT: Record<WaiterVisitPhase, string> = {
  * phục vụ không nằm trong bản đồ này, nên chúng giữ nguyên cách vẽ mặc định —
  * trắng, viền đứt, gạch chéo — y như mọi màn khác trong hệ thống.
  */
-export function waiterCellTones(states: ReadonlyMap<number, FloorTableState>): Map<number, WaiterPhaseTone> {
+export function waiterCellTones(
+  states: ReadonlyMap<number, FloorTableState>,
+  unsentVisits: ReadonlySet<number> = new Set(),
+): Map<number, WaiterPhaseTone> {
   const tones = new Map<number, WaiterPhaseTone>()
   for (const [tableId, state] of states) {
     const phase = state.waiterPhase
     if (!phase) continue
-    tones.set(tableId, showsBillRequest(state) ? BILL_REQUEST_TONE : WAITER_PHASE_TONE[phase])
+    const visitId = state.claim?.visitId
+    if (visitId != null && unsentVisits.has(visitId)) tones.set(tableId, UNSENT_ORDER_TONE)
+    else tones.set(tableId, showsBillRequest(state) ? BILL_REQUEST_TONE : WAITER_PHASE_TONE[phase])
   }
   return tones
 }

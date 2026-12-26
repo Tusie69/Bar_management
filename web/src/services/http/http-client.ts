@@ -12,6 +12,8 @@ interface RequestOptions {
   idempotencyKey?: string
   /** Login failures must not expire an already valid browser session. */
   notifyUnauthorized?: boolean
+  /** Yêu cầu sống tiếp khi trang bị ẩn hoặc đóng (khóa máy, chuyển app). */
+  keepalive?: boolean
 }
 
 type SecurityHandler = (error: ApiError) => void
@@ -147,6 +149,7 @@ export class HttpClient {
         headers,
         credentials: "include",
         signal: controller.signal,
+        ...(options.keepalive ? { keepalive: true } : {}),
         body: body === undefined ? undefined : JSON.stringify(body),
       })
       const data = await responseBody(response, options.reviver)

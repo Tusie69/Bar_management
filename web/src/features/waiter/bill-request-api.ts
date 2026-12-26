@@ -18,6 +18,8 @@ export async function withdrawVisitBill(visitId: number): Promise<void> {
 }
 
 export interface BillRequestDeps {
+  /** Gửi nốt đơn đang chờ của bàn; `false` khi còn đơn chưa xuống quầy. */
+  settled(visitId: number): Promise<boolean>
   request(visitId: number): Promise<{ changed: boolean }>
   withdraw(visitId: number): Promise<void>
   /** Tải lại những màn đang hiện báo; xong mới trả lời, để nút không nhấp nháy về trạng thái cũ. */
@@ -41,6 +43,11 @@ export async function sendBillRequest(
   deps: BillRequestDeps,
   { visitId, place, onAccepted }: { visitId: number; place: string; onAccepted?: () => void },
 ): Promise<BillRequestResult> {
+  // Báo trước rồi đơn mới tới sau thì máy chủ lại bỏ báo, và khách nhận hóa đơn thiếu món.
+  if (!(await deps.settled(visitId))) {
+    deps.showError("Chưa báo được Thu ngân", "Bàn này còn đơn chưa gửi xong. Xử lý dòng báo đỏ trước.")
+    return { kind: "failed" }
+  }
   try {
     const { changed } = await deps.request(visitId)
     if (changed) deps.showUndo(`Đã báo Thu ngân: ${place}`, { onUndo: () => void undoBillRequest(deps, visitId) })

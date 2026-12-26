@@ -125,6 +125,7 @@ function deps(patch: Partial<BillRequestDeps> = {}) {
   const undo: { message: string; onUndo?: () => void }[] = []
   const errors: { title: string; description?: string }[] = []
   const made: BillRequestDeps = {
+    settled: vi.fn(async () => true),
     request: vi.fn(async () => ({ changed: true })),
     withdraw: vi.fn(async () => undefined),
     refresh: vi.fn(async () => undefined),
@@ -163,6 +164,21 @@ describe("báo tính tiền", () => {
     const { made, undo } = deps({ request: async () => ({ changed: false }) })
     await expect(sendBillRequest(made, { visitId: 9001, place: "A1" })).resolves.toEqual({ kind: "requested" })
     expect(undo).toEqual([{ message: "A1 đã được báo trước rồi", onUndo: undefined }])
+  })
+
+  it("bàn còn đơn đang chờ: gửi đơn xong mới báo; đơn chưa xuống quầy thì không báo", async () => {
+    const calls: string[] = []
+    const { made } = deps({
+      settled: async () => (calls.push("gửi đơn"), true),
+      request: async () => (calls.push("báo"), { changed: true }),
+    })
+    await sendBillRequest(made, { visitId: 9001, place: "A1" })
+    expect(calls).toEqual(["gửi đơn", "báo"])
+
+    const stuck = deps({ settled: async () => false })
+    await expect(sendBillRequest(stuck.made, { visitId: 9001, place: "A1" })).resolves.toEqual({ kind: "failed" })
+    expect(stuck.made.request).not.toHaveBeenCalled()
+    expect(stuck.errors[0]?.title).toBe("Chưa báo được Thu ngân")
   })
 
   it("mất mạng: nói thẳng là chưa báo được, không có dòng Hoàn tác", async () => {

@@ -33,9 +33,18 @@ export function nextFloorUndoId(): string {
   return shownId
 }
 
+const actionListeners = new Set<() => void>()
+
+/** Việc phải gửi luôn khi nhân viên bắt đầu thao tác khác trên sơ đồ (đơn gọi món đang chờ 5 giây). */
+export function onFloorAction(listener: () => void): () => void {
+  actionListeners.add(listener)
+  return () => void actionListeners.delete(listener)
+}
+
 /** Gọi trước mỗi thao tác chạy ngay trên sơ đồ (kéo thả, chạm đúp, thả vào vùng hủy). */
 export function beginFloorAction(): void {
   deferredCheckIns.flushAll()
+  for (const listener of actionListeners) listener()
   hideFloorUndo()
 }
 

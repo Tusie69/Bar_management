@@ -33,6 +33,9 @@ import {
   toggleLayoutTable,
   togglePickGroup,
 } from "../floor/layout-merge"
+import { useOrderOutbox } from "@/features/waiter-menu/order-outbox-store"
+import { unsentVisitIds } from "@/features/waiter-menu/order-outbox-text"
+import { beginFloorAction } from "../floor/floor-undo-toast"
 import { useFloorQuickActions } from "../floor/use-floor-quick-actions"
 import { useLayoutSweep } from "../floor/use-layout-sweep"
 import { UndoRedoButtons } from "../operations/undo-redo-buttons"
@@ -119,6 +122,11 @@ export function WaiterPage() {
       toast.info("Lượt khách vừa thay đổi. Kiểm tra lại sơ đồ.")
     }
   }, [stale])
+  // Bắt đầu đổi hay ghép bàn thì đơn đang chờ 5 giây gửi luôn. Thao tác kéo thả đã tự làm việc này.
+  const rearranging = layout || move !== null
+  useEffect(() => {
+    if (rearranging) beginFloorAction()
+  }, [rearranging])
   const dragEnabled =
     !move && !layout && (capabilities.canMoveVisit || capabilities.canGroup || capabilities.canCombine)
   const mergeControls = (
@@ -137,7 +145,11 @@ export function WaiterPage() {
 
   // Tông màu sáu trạng thái, dựng một lần cho cả sơ đồ. Tính trong render của
   // từng ô bàn thì mỗi lần chạm vào sơ đồ lại dựng lại cả bảng màu.
-  const cellTones = useMemo(() => waiterCellTones(model.states), [model.states])
+  const pendingOrders = useOrderOutbox()
+  const cellTones = useMemo(
+    () => waiterCellTones(model.states, unsentVisitIds(pendingOrders)),
+    [model.states, pendingOrders],
+  )
 
   const state = selectedTableId === null ? undefined : model.states.get(selectedTableId)
   const view = useMemo(() => {
@@ -377,6 +389,7 @@ export function WaiterPage() {
               capability: { visitId },
             } = view
             if (!groupId || !visitId) return
+            beginFloorAction()
             const result = await run(() =>
               api.splitGroup({
                 groupId,
