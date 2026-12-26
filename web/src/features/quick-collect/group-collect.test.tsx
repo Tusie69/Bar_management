@@ -89,7 +89,7 @@ describe("thu chung một lần", () => {
   const cash = { method: "CASH" as const, tenderedAmountVnd: 1_000_000 }
   const lost = () => new ApiError(0, "NETWORK_ERROR", "Mất mạng.")
 
-  function setup(patch: Partial<GroupCollectorDeps> & { api?: Partial<GroupCollectorDeps["api"]> } = {}) {
+  function setup(patch: Partial<Omit<GroupCollectorDeps, "api">> & { api?: Partial<GroupCollectorDeps["api"]> } = {}) {
     const calls: string[] = []
     const problems: (GroupProblem | null)[] = []
     let keys = 0

@@ -28,6 +28,7 @@ import {
 import type { SessionBills } from "@/services/payment"
 import { owesMoney } from "./waiter-invoice-model"
 import { buildSocialSheetView, WaiterSocialList } from "./waiter-social"
+import { waiterGestureRows } from "./waiter-gestures"
 import { WaiterStatusLegendBody } from "./waiter-status-legend"
 import { buildWaiterSheetView, WaiterTableSheetBody } from "./waiter-table-sheet"
 
@@ -327,8 +328,22 @@ describe("sơ đồ Phục vụ", () => {
     )
     expect(waiterBillRequestCount(states)).toBe(1)
     expect(waiterPhaseCounts(states).DINING).toBe(1)
-    const text = html(<WaiterStatusLegendBody counts={waiterPhaseCounts(states)} billRequested={1} />)
+    const text = html(<WaiterStatusLegendBody counts={waiterPhaseCounts(states)} billRequested={1} gestures={[]} />)
     expect(text).toContain("Đã báo tính tiền")
+  })
+
+  it("trang Thao tác chỉ nói cử chỉ mà vai đó dùng được", () => {
+    const none = { canOrder: false, canMove: false, canGroup: false, canCombine: false }
+    const titles = (can: Partial<typeof none>) => waiterGestureRows({ ...none, ...can }).map((row) => row.title)
+    expect(titles({})).toEqual(["Chạm bàn"])
+    expect(titles({ canOrder: true })).toContain("Chạm đúp bàn có khách")
+    expect(titles({ canOrder: true }).join()).not.toContain("kéo")
+    expect(titles({ canMove: true, canGroup: true })).toEqual([
+      "Chạm bàn",
+      "Giữ bàn có khách rồi kéo",
+      "Giữ bàn trống rồi kéo",
+      "Bấm Ghép bàn rồi rê",
+    ])
   })
 
   it("nhóm khách đứng đã báo: thấy trong danh sách và trong cửa sổ của nhóm", () => {

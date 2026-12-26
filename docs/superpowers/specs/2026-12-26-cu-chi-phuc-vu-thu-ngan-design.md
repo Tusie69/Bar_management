@@ -8,16 +8,21 @@ chủ.
 Lễ tân chạm, giữ, kéo là xong việc. Phục vụ và Thu ngân còn phải đi qua nhiều màn và hộp hỏi lại. Phục vụ
 cũng chưa có cách nào báo trong app rằng một bàn muốn trả tiền, phải tự đi báo.
 
-| Việc | Hiện nay | Sau khi làm (dự tính) |
+| Việc | Trước đây | Sau khi làm |
 |---|---|---|
 | Gọi một món, gửi, về sơ đồ | 7 chạm | 3 |
 | Gọi một món có Ly/Chai | 8–9 chạm | 3 |
 | Thu tiền mặt vừa đủ | 8 chạm | 3 |
 | Thu chuyển khoản | 9 chạm | 3 |
+| Báo tính tiền cho Thu ngân | phải đi báo | 2 |
+| Thu chung hai bàn, tiền mặt vừa đủ | chưa đếm | 4 |
 
 Đếm cho bàn chưa xuất hóa đơn, món thấy ngay không phải tìm, quán không bắt ảnh chuyển khoản. Chạm đúp và
 giữ đều tính là một. Số hiện nay đếm khi bấm thử bản mô phỏng và chạy kịch bản gọi món; riêng tiền mặt và
 Ly/Chai suy từ code.
+
+Cột "Sau khi làm": gọi một món, báo tính tiền, tiền mặt và thu chung đếm bằng máy khi chạy thật với API và MySQL ở
+cả ba quán (`web/e2e/serve-and-collect.mjs`, 26/12/2026). Ly/Chai và chuyển khoản đếm theo các bước trên màn hình.
 
 ## Chủ dự án đã chốt
 

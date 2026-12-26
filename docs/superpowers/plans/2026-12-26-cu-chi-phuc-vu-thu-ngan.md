@@ -274,7 +274,7 @@ export function HoldButton(props: { label: string; lock: string | null; busy: bo
 
 **Files:** Modify `waiter-status-legend.tsx`, `cashier-floor.tsx`, `docs/api.md`, `docs/database.md`, `docs/frontend-phucvu.md`, spec (số chạm đếm lại).
 
-- [ ] Chú giải của hai màn có hai trang "Ký hiệu" và "Thao tác" như Lễ tân, chỉ liệt kê cử chỉ dùng được với quyền và công tắc hiện tại. Test chữ, xanh, commit.
+- [x] Chú giải của hai màn có hai trang "Ký hiệu" và "Thao tác" như Lễ tân, chỉ liệt kê cử chỉ dùng được với quyền và công tắc hiện tại. Test chữ, xanh, commit.
 
 ### Task 13: Chạy thật và toàn bộ test
 

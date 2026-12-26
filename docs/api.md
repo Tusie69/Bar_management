@@ -2154,6 +2154,9 @@ of anything not yet invoiced), and the `BillAmounts` fields describe the *oldest
 settles first. Without the aggregate a visit with two unpaid bills would appear as two cards for one table, which
 is what the mockup forbids.
 
+Since 26/12/2026 each row, and `GET /bills/session/:visitId`, also carries `billRequest: {requestedAt, byName} | null`
+and `orderingBy: string | null` (the employee who is taking an order right now). Both are employee names, never guests.
+
 A bill keeps its `tableCodes` after the visit ends. Seating is read from the open `USAGE` allocations, and when
 none are open any more it falls back to that visit's released ones; a reprinted receipt saying "Bàn —" is a
 receipt nobody can reconcile.
@@ -2313,7 +2316,7 @@ Two things in the sections above have **not** moved to v1.1, because the decisio
 
 ### Đợt 3: các tính năng thu tiền theo từng quán
 
-Sáu công tắc nằm trong `venue_settings`, khoá `payment_features`, đổi bằng `PUT /settings/payment-features`. Tất cả
+Bảy công tắc nằm trong `venue_settings`, khoá `payment_features`, đổi bằng `PUT /settings/payment-features`. Tất cả
 **mặc định tắt**. Gọi API của tính năng chưa bật thì `409 PAYMENT_FEATURE_DISABLED` (riêng huỷ bill giữ `501` cũ).
 Mọi lệnh ghi tiền cần `idempotencyKey` trong thân.
 
@@ -2324,6 +2327,7 @@ Mọi lệnh ghi tiền cần `idempotencyKey` trong thân.
 | `cashDrawer` | GET `/cash-drawer`; POST `/cash-drawer/shifts`, `…/:id/expenses`, `…/expenses/:id/void`, `…/:id/count`, `…/:id/receive` | `cash_drawer.manage` | Đếm lệch phải có lý do. Người nhận khác người đếm |
 | `credit` | GET `/debts`; PUT `/debts/limits/:referrerId`; POST `/debts/requests`, `…/:id/decide`, `/debts/:id/payments`, `…/void` | `payment.collect`; định mức và duyệt vượt: `debt.limit.manage` | Không tự trừ lương |
 | `groupCollect` | GET `/bill-groups/candidates`, `/bill-groups/preview`, `/bill-groups/:id`; POST `/bill-groups`, `/bill-groups/:id/void` | `payment.collect`; huỷ: `payment.void` | Tối đa 30 bill. Bill trong nhóm chỉ huỷ được cả nhóm (`409 BILL_IN_GROUP`) |
+| `quickCollect` | không có API riêng | `payment.collect` | 26/12/2026, "Thu nhanh một màn": chỉ đổi màn hình Thu ngân. Các API thu tiền giữ nguyên |
 | `card` | dùng chung các API thu tiền, `method: "CARD"` | `payment.collect` | `cardReference` 4–40 ký tự. Chuỗi 13–19 chữ số bị từ chối: không nhận số thẻ |
 
 Tiền ghi nợ tính vào doanh thu của ngày xuất bill; lúc khách trả nợ không cộng thêm. Tiền hoàn trừ vào két của ca

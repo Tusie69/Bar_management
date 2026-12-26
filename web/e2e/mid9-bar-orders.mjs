@@ -188,7 +188,11 @@ try {
       await page.getByRole("button", { name: "Gọi món", exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`/phucvu/phien/${seat.visitId}/goi-mon$`))
       await expect(page.getByRole("heading", { name: "Gọi món", exact: true })).toBeVisible()
-      await page.getByRole("button", { name: new RegExp(`^${itemName}`) }).click()
+      // Món đã gọi còn nằm ở mục "Bàn này đã gọi", nên có thể có hai dòng.
+      await page
+        .getByRole("button", { name: new RegExp(`^${itemName}`) })
+        .first()
+        .click()
       await page.getByRole("button", { name: /Thêm vào giỏ/ }).click()
       const sent = page.waitForResponse(
         (response) =>

@@ -69,8 +69,8 @@ export function CashierFloor({
             selectedIds={selection?.active ? tablesOfVisits(states, selection.visitIds) : []}
             flashIds={flashing}
             hideGuestNames
+            // Không dùng `preserveWidthFit`: nó trượt sơ đồ tới bàn vừa chọn, ngay dưới ngón tay đang quẹt.
             mobileShell
-            preserveWidthFit
             ariaLabel="Sơ đồ bàn cần thu"
             onTableClick={(tableId) => {
               const visitId = visitOf(states, tableId)

@@ -42,6 +42,7 @@ import { UndoRedoButtons } from "../operations/undo-redo-buttons"
 import { initWaiterFloor, waiterActionModel, waiterCapabilities, waiterFloorOps } from "./waiter-floor-actions"
 import { WaiterFloor } from "./waiter-floor"
 import { waiterCellTones } from "./waiter-phase"
+import { waiterGestureRows } from "./waiter-gestures"
 import { WaiterStatusLegend } from "./waiter-status-legend"
 import { movePickState, type WaiterMovePick } from "./waiter-move-pick"
 import { buildWaiterSheetView, WaiterTableSheet } from "./waiter-table-sheet"
@@ -139,6 +140,12 @@ export function WaiterPage() {
       else if (dragEnabled) quick.onDoubleTap(tableId)
     },
   }
+  const gestures = waiterGestureRows({
+    canOrder: session.canCreateOrders,
+    canMove: capabilities.canMoveVisit,
+    canGroup: capabilities.canGroup,
+    canCombine: capabilities.canCombine,
+  })
   const mergeControls = (
     <LayoutMergeControls
       model={actions}
@@ -262,7 +269,11 @@ export function WaiterPage() {
         {canReadBarQueue ? (
           <WaiterQueueButton count={barQueueCount} onClick={() => navigate(WAITER_QUEUE_ABSOLUTE_PATH)} />
         ) : null}
-        <WaiterStatusLegend states={model.states} className={`ml-auto ${WAITER_TOOLBAR_ACTION_CLASS}`} />
+        <WaiterStatusLegend
+          states={model.states}
+          gestures={gestures}
+          className={`ml-auto ${WAITER_TOOLBAR_ACTION_CLASS}`}
+        />
       </div>
       {!move && !layout ? <ShortTables places={places} onOpen={openVisit} /> : null}
       {!move && !layout && (
@@ -284,6 +295,7 @@ export function WaiterPage() {
           now={now}
           selectedIds={moving ? targets : layout ? selection : selectedTableId === null ? [] : [selectedTableId]}
           onTableClick={tap}
+          followSelection={!layout && !moving}
           tableDrag={
             dragEnabled
               ? {
