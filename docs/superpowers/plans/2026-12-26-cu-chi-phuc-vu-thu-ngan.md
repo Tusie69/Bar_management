@@ -249,8 +249,8 @@ export function HoldButton(props: { label: string; lock: string | null; busy: bo
 
 **Interfaces — Produces:** `cashierTones(states, sessions): Map<number, FloorCellTone>` (số tiền gọn, đã báo, chờ thu); `CashierFloor(props: { sessions: PayBillSummary[]; onOpen(visitId: string): void; selection?: CollectSelection })` (`CollectSelection` ở Task 11).
 
-- [ ] Test: chạm một lần mở màn thu; bàn trống không mở; ghế bar chạm được; không có tên khách trong cây giao diện; công tắc tắt → vẫn `PaymentFloorMap`.
-- [ ] Đỏ, cài, xanh, commit.
+- [x] Test: chạm một lần mở màn thu; bàn trống không mở; ghế bar chạm được; không có tên khách trong cây giao diện; công tắc tắt → vẫn `PaymentFloorMap`.
+- [x] Đỏ, cài, xanh, commit.
 
 ---
 
@@ -262,9 +262,9 @@ export function HoldButton(props: { label: string; lock: string | null; busy: bo
 
 **Interfaces — Produces:** `FloorCanvas` prop tùy chọn `tableHold?: { canStart(id: number): boolean; onStart(id: number): void }`: giữ 300 ms thì gọi `onStart`, rung, và ngón tay đi tiếp thành quẹt chọn qua `onTableSweep`. `CollectSelection { active: boolean; visitIds: readonly string[]; start(visitId?: string): void; toggle(visitId: string): void; add(visitIds: readonly string[]): void; stop(): void }`.
 
-- [ ] Test: không truyền `tableHold` → canvas như cũ; giữ rồi quẹt qua hai bàn → ba lượt; hai ô của một cụm → một lượt; chạm lại thì bỏ; chỉ hiện khi bật cả hai công tắc; xuất hóa đơn lần lượt, một bàn không xuất được → dừng, nêu tên bàn, không gọi thu; thu dùng `collectGroup` với đủ mọi tờ và tổng đang hiện, qua nút giữ; nhóm khách đứng chọn từ danh sách.
-- [ ] Test MySQL: thu chung có một bàn vừa gọi thêm món → không bàn nào được ghi nhận.
-- [ ] Đỏ, cài, xanh, commit.
+- [x] Test: không truyền `tableHold` → canvas như cũ; giữ rồi quẹt qua hai bàn → ba lượt; hai ô của một cụm → một lượt; chạm lại thì bỏ; chỉ hiện khi bật cả hai công tắc; xuất hóa đơn lần lượt, một bàn không xuất được → dừng, nêu tên bàn, không gọi thu; thu dùng `collectGroup` với đủ mọi tờ và tổng đang hiện, qua nút giữ; nhóm khách đứng chọn từ danh sách.
+- [x] Test MySQL: thu chung có một bàn vừa gọi thêm món → không bàn nào được ghi nhận.
+- [x] Đỏ, cài, xanh, commit.
 
 ---
 

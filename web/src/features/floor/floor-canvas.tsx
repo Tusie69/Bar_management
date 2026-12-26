@@ -228,6 +228,11 @@ type InteractiveProps = BaseProps & {
    * `sweptIds`: bàn đã đi qua theo thứ tự, bàn đầu tiên trước. `"end"` khi nhấc tay / huỷ.
    */
   onTableSweep?: (sweptIds: number[], phase: "move" | "end") => void
+  /**
+   * 26/12/2026 — Thu chung: giữ một bàn đủ lâu thì gọi `onStart`, rồi ngón tay đi tiếp là quẹt chọn qua `onTableSweep`.
+   * Có prop này thì chạm-rồi-di khi CHƯA giữ đủ lâu không phải là quẹt chọn. Không dùng cùng `tableDrag`.
+   */
+  tableHold?: { canStart: (tableId: number) => boolean; onStart: (tableId: number) => void }
 }
 
 export interface TableDragHandlers {
@@ -261,6 +266,7 @@ type ReadOnlyProps = BaseProps & {
   onOpenWaitlist?: never
   planOverlay?: never
   tableDrag?: never
+  tableHold?: never
 }
 
 export type FloorCanvasProps = InteractiveProps | ReadOnlyProps
@@ -455,6 +461,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const planOverlay = isReadOnly ? undefined : props.planOverlay
   const tableDrag = isReadOnly ? undefined : props.tableDrag
   const onTableSweep = isReadOnly ? undefined : props.onTableSweep
+  const tableHold = isReadOnly ? undefined : props.tableHold
   const allowWaitlist = !isReadOnly && Boolean(onOpenWaitlist)
   const allowPlanOverlay = !isReadOnly && Boolean(planOverlay)
 
@@ -957,6 +964,24 @@ export function FloorCanvas(props: FloorCanvasProps) {
     dragHold.current = { pointerId, fromId, timer }
   }
 
+  const armTableHold = (pointerId: number, clientX: number, clientY: number) => {
+    const fromId = tableAtClient(clientX, clientY)
+    if (!tableHold || fromId === null || !tableHold.canStart(fromId)) return
+    lastClient.current = { x: clientX, y: clientY }
+    const timer = window.setTimeout(() => {
+      dragHold.current = null
+      const entry = pointers.current.get(pointerId)
+      const at = lastClient.current && planPointAtClient(lastClient.current.x, lastClient.current.y)
+      if (!entry || !at || entry.dragged || gesture.current?.dragging || pointers.current.size !== 1) return
+      entry.dragged = true
+      sweep.current = { pointerId, last: at, ids: [fromId], active: true, reported: 1 }
+      capturePointer(pointerId)
+      navigator.vibrate?.(12)
+      tableHold.onStart(fromId)
+    }, TABLE_DRAG_HOLD_MS)
+    dragHold.current = { pointerId, fromId, timer }
+  }
+
   /** Từ đây con trỏ kéo bàn, không di sơ đồ; nhả ra cũng không tính là chạm. */
   const beginTableDrag = (pointerId: number, fromId: number) => {
     const entry = pointers.current.get(pointerId)
@@ -1002,10 +1027,12 @@ export function FloorCanvas(props: FloorCanvasProps) {
     const pts = [...pointers.current.values()]
     if (pts.length === 1) {
       gesture.current = { startX: pt.x, startY: pt.y, view, dragging: false }
-      const startId = onTableSweep ? tableAtClient(e.clientX, e.clientY) : null
+      const startId = onTableSweep && !tableHold ? tableAtClient(e.clientX, e.clientY) : null
       const startAt = startId === null ? null : planPointAtClient(e.clientX, e.clientY)
       if (startId !== null && startAt && (!pickable || pickable.has(startId))) {
         sweep.current = { pointerId: e.pointerId, last: startAt, ids: [startId], active: false, reported: 0 }
+      } else if (tableHold) {
+        armTableHold(e.pointerId, e.clientX, e.clientY)
       } else {
         armTableDrag(e.pointerId, e.clientX, e.clientY)
       }
@@ -1122,7 +1149,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
       // Feedback 12/12/2026: chuột không cần giữ chờ. Nhấn lên bàn có khách/booking rồi di chuột là kéo
       // bàn ngay (muốn di sơ đồ thì kéo chỗ trống). Cảm ứng vẫn phải giữ, vì một ngón còn dùng để cuộn.
       const hold = dragHold.current
-      if (e.pointerType === "mouse" && hold && hold.pointerId === e.pointerId && pts.length === 1) {
+      if (tableDrag && e.pointerType === "mouse" && hold && hold.pointerId === e.pointerId && pts.length === 1) {
         beginTableDrag(e.pointerId, hold.fromId)
         const hovered = tableAtClient(e.clientX, e.clientY)
         if (dragActive.current) trackDragTarget(dragActive.current, hovered, false, e.timeStamp, e.pointerType)
@@ -1468,7 +1495,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
       onPointerLeave={isReadOnly ? undefined : onPointerLeave}
       onLostPointerCapture={isReadOnly ? undefined : onLostPointerCapture}
       // Nhấn giữ để kéo bàn: chặn menu ngữ cảnh của Android/chuột phải khi canvas cho kéo bàn.
-      onContextMenu={tableDrag ? (e) => e.preventDefault() : undefined}
+      onContextMenu={tableDrag || tableHold ? (e) => e.preventDefault() : undefined}
       onClickCapture={
         isReadOnly
           ? undefined

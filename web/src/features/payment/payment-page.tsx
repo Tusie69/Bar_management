@@ -12,6 +12,7 @@ import {
   Send,
   X,
 } from "lucide-react"
+import { toast } from "sonner"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router"
 import type { RoleCode } from "@/domain/enums"
@@ -19,6 +20,7 @@ import { fmtDayMonth } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { ApiError, isApiError, newIdempotencyKey } from "@/services"
 import {
+  type BillGroup,
   formatVnd,
   isCollectionLocked,
   isPaymentAvailable,
@@ -51,7 +53,12 @@ import {
   type ExtraMethod,
   type PaymentErrorState,
 } from "./pay-actions"
+import { GroupReceipt } from "@/features/cashier-tools/group-collect"
+import { CashierFloor } from "@/features/quick-collect/cashier-floor"
+import { GroupCollectScreen, SelectionBar } from "@/features/quick-collect/group-collect-screen"
+import { collectedMessage, placeName } from "@/features/quick-collect/quick-collect-model"
 import { QuickCollectScreen } from "@/features/quick-collect/quick-collect-screen"
+import { useCollectSelection } from "@/features/quick-collect/use-collect-selection"
 import { RecalculateBanner } from "./recalculate-banner"
 import { usePaymentFeatures } from "./use-payment-features"
 import { SettledPaymentNote } from "./transfer-proofs"
@@ -525,6 +532,7 @@ export function PaymentFlowWorkspace({
         : []),
       queryClient.invalidateQueries({ queryKey: ["payment-cancel-requests"] }),
       queryClient.invalidateQueries({ queryKey: ["floor"] }),
+      queryClient.invalidateQueries({ queryKey: ["waiter-floor"] }),
     ])
   }, [queryClient, visitIdParam])
 
@@ -565,8 +573,30 @@ export function PaymentFlowWorkspace({
     [homePath, navigate],
   )
 
+  // Thu chung: chọn bàn trên sơ đồ hoặc trong danh sách, rồi thu một lần.
+  const quickList = features.quickCollect && canCollect
+  const selection = useCollectSelection(openList)
+  const selectedSessions = selection.visitIds.flatMap((id) => openList.find((s) => s.visitId === id) ?? [])
+  const [groupOpen, setGroupOpen] = useState(false)
+  const [groupReceipt, setGroupReceipt] = useState<BillGroup | null>(null)
+  const finishGroup = (group: BillGroup) => {
+    const place = selectedSessions.map(placeName).join(", ")
+    setGroupOpen(false)
+    selection.stop()
+    void invalidatePaymentQueries()
+    toast.success(
+      collectedMessage({
+        dueVnd: group.totalVnd,
+        place: place || `${group.bills.length} bill`,
+        changeVnd: group.changeVnd || group.overpaidVnd,
+      }),
+      { duration: 10_000, action: { label: "Xem biên nhận", onClick: () => setGroupReceipt(group) } },
+    )
+  }
+
   const handleSessionPick = (session: PayBillSummary | string) => {
     const id = typeof session === "string" ? session : session.visitId
+    if (selection.active) return selection.toggle(id)
     if (features.quickCollect || selectedId === id) {
       pendingMapScrollRef.current = null
       goToStep(id, "detail")
@@ -847,7 +877,7 @@ export function PaymentFlowWorkspace({
   }
 
   const renderSessionRow = (s: PayBillSummary) => {
-    const isSel = selectedId === s.visitId
+    const isSel = quickList ? selection.visitIds.includes(s.visitId) : selectedId === s.visitId
     const isPend = s.status === "AWAITING_PAYMENT"
     const unpaidCount = s.unpaidBillCount ?? 0
     const isCluster = Boolean(s.clusterCode && s.tables.length > 1)
@@ -859,6 +889,7 @@ export function PaymentFlowWorkspace({
       <button
         key={s.visitId}
         type="button"
+        aria-pressed={selection.active ? isSel : undefined}
         onClick={() => handleSessionPick(s)}
         className={cn("pay-sess", isSel && "sel")}
       >
@@ -891,7 +922,7 @@ export function PaymentFlowWorkspace({
           </span>
           {s.billRequest ? <span className="pay-sess-ask">{billRequestLine(s.billRequest, now)}</span> : null}
           <span className="pay-sess-meta">{`mở ${s.openedAt} · PV ${s.waiterName}`}</span>
-          {isSel ? <span className="pay-sess-hint">Chạm lần nữa để mở chi tiết</span> : null}
+          {isSel && !quickList ? <span className="pay-sess-hint">Chạm lần nữa để mở chi tiết</span> : null}
         </span>
         <span className="pay-sess-amt">
           <small>{!hasLines ? "Dữ liệu món" : isPend ? "Phải trả" : "Tạm tính"}</small>
@@ -911,20 +942,49 @@ export function PaymentFlowWorkspace({
     ? previewQuery.isError
     : Boolean(sessionBills && sessionBills.bills.length === 0 && previewQuery.isError)
 
-  const workspaceBody = quickCollect ? (
-    <QuickCollectScreen
-      key={visitIdParam}
-      visitId={visitIdParam!}
-      api={activeApi}
-      features={features}
-      offline={isOffline}
-      onRefresh={invalidatePaymentQueries}
-      onBusy={setBusy}
-      onExit={() => navigate(homePath)}
-      onPreview={(billCode) => goToStep(visitIdParam!, "preview", billCode ? { billCode, kind: "invoice" } : undefined)}
-      onReceipt={(rc) => navigate(`${homePath}/${rc.visitId}/success`, { state: { receipt: rc } })}
-    />
-  ) : (
+  const quickBody =
+    groupReceipt && step === "list" ? (
+      <section aria-label="Biên nhận thu chung" className="qc pay-card">
+        <header className="qc-head">
+          <button type="button" className="pay-back" onClick={() => setGroupReceipt(null)}>
+            <ChevronLeft className="pay-i" aria-hidden />
+            Phiên đang mở
+          </button>
+          <h1>{`Đã thu chung ${groupReceipt.bills.length} bill`}</h1>
+        </header>
+        <GroupReceipt group={groupReceipt} />
+      </section>
+    ) : groupOpen && step === "list" ? (
+      <GroupCollectScreen
+        sessions={selectedSessions}
+        api={activeApi}
+        features={features}
+        offline={isOffline}
+        onRefresh={invalidatePaymentQueries}
+        onExit={() => {
+          setGroupOpen(false)
+          void invalidatePaymentQueries()
+        }}
+        onCollected={finishGroup}
+      />
+    ) : quickCollect ? (
+      <QuickCollectScreen
+        key={visitIdParam}
+        visitId={visitIdParam!}
+        api={activeApi}
+        features={features}
+        offline={isOffline}
+        onRefresh={invalidatePaymentQueries}
+        onBusy={setBusy}
+        onExit={() => navigate(homePath)}
+        onPreview={(billCode) =>
+          goToStep(visitIdParam!, "preview", billCode ? { billCode, kind: "invoice" } : undefined)
+        }
+        onReceipt={(rc) => navigate(`${homePath}/${rc.visitId}/success`, { state: { receipt: rc } })}
+      />
+    ) : null
+
+  const workspaceBody = quickBody ?? (
     <>
       {/* S1: Home (Cần thu + Đang phục vụ + floor map) */}
       {step === "list" ? (
@@ -1005,12 +1065,23 @@ export function PaymentFlowWorkspace({
               ) : null}
             </div>
 
-            <PaymentFloorMap
-              sessions={openList}
-              selectedId={selectedId}
-              onSelectSession={handleSessionPick}
-              onClearSelection={() => setSelectedId(null)}
-            />
+            {quickList ? (
+              <CashierFloor
+                sessions={openList}
+                onOpen={handleSessionPick}
+                selection={features.groupCollect ? selection : undefined}
+              />
+            ) : (
+              <PaymentFloorMap
+                sessions={openList}
+                selectedId={selectedId}
+                onSelectSession={handleSessionPick}
+                onClearSelection={() => setSelectedId(null)}
+              />
+            )}
+            {selection.active ? (
+              <SelectionBar sessions={selectedSessions} onStop={selection.stop} onCollect={() => setGroupOpen(true)} />
+            ) : null}
           </div>
         )
       ) : null}
@@ -1313,7 +1384,9 @@ export function PaymentFlowWorkspace({
                     isOffline={isOffline}
                     onSelectMethod={(m) => {
                       setLastMethod(m)
-                      goToStep(selectedBill.visitId, m === "CASH" ? "cash" : "qr", { billCode: selectedBill.billCode })
+                      goToStep(selectedBill.visitId, m === "CASH" ? "cash" : "qr", {
+                        billCode: selectedBill.billCode,
+                      })
                     }}
                     onToList={() => navigate(homePath)}
                     extraMethods={selectedBill.billId === undefined ? [] : extraMethods}

@@ -3361,3 +3361,59 @@
   transform: scaleX(1);
   transition: transform 800ms linear;
 }
+
+/* Sơ đồ Thu ngân và Thu chung */
+.pay-root .qc-floor {
+  overflow: hidden;
+}
+
+.pay-root .qc-floor-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pay-root .qc-floor-map {
+  height: min(68dvh, 640px);
+}
+
+.pay-root .qc-group {
+  display: grid;
+  gap: 8px;
+  max-height: 32dvh;
+  overflow-y: auto;
+}
+
+.pay-root .qc-group li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pay-root .qc-bar {
+  position: sticky;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--surface-1);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.16);
+}
+
+.pay-root .qc-bar > span {
+  display: flex;
+  gap: 8px;
+}
+
+@container pay (min-width: 900px) {
+  .pay-root .pay-lg > .qc-bar {
+    grid-column: 1 / -1;
+  }
+}
