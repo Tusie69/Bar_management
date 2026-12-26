@@ -24,6 +24,7 @@ vi.mock("@tanstack/react-query", () => ({
     return mockState.entriesResult
   },
 }))
+vi.mock("./purged-entries", () => ({ PurgedEntries: () => null }))
 
 import AdminAuditPage from "./audit-page"
 

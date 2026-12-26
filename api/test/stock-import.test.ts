@@ -47,13 +47,31 @@ describe('đọc file danh mục kho', () => {
     expect(rows).toEqual([
       { rowNumber: 6, item: {
         code: 'GIN-BOMBAY-700ML', name: 'Gin Bombay 700ml', category: 'Gin', baseUnit: 'ML', unitName: 'Chai', unitContent: 700,
-        countsTenths: true, countCycle: 'SHIFT', minQuantity: 3,
+        countsTenths: true, countCycle: 'SHIFT', minQuantity: 3, vatRateBasisPoints: null,
       } },
       { rowNumber: 8, item: {
         code: 'KHAN-01', name: 'Khăn giấy', category: 'Vật tư', baseUnit: 'PIECE', unitName: 'Gói', unitContent: 100,
-        countsTenths: false, countCycle: 'WEEK', minQuantity: null,
+        countsTenths: false, countCycle: 'WEEK', minQuantity: null, vatRateBasisPoints: null,
       } },
     ])
+  })
+
+  it('đọc mức VAT ở mọi cách ghi, từ chối mức ngoài 8% đến 10%', async () => {
+    const vat = [8, '8', '8%', '8,5', '10 %', 0.08, null]
+    const good = await read(vat.map((value, index) => [...ginWith({ 0: `Gin ${index}` }), value]))
+    expect(good.errors).toEqual([])
+    expect(good.rows.map((row) => row.item.vatRateBasisPoints)).toEqual([800, 800, 800, 850, 1000, 800, null])
+    const bad = await read([5, 11, 'tám', 0].map((value, index) => [...ginWith({ 0: `Gin ${index}` }), value]))
+    expect(bad.rows).toEqual([])
+    expect(bad.errors.map((error) => error.rowNumber)).toEqual([6, 7, 8, 9])
+    for (const error of bad.errors) expect(error.message).toContain('VAT')
+  })
+
+  it('file mẫu cũ không có cột VAT vẫn đọc được và không nói gì về VAT', async () => {
+    const { rows, errors } = await read([gin], STOCK_COLUMNS.slice(0, 9))
+    expect(errors).toEqual([])
+    expect(rows[0]!.item).not.toHaveProperty('vatRateBasisPoints')
+    await expect(read([gin], [...STOCK_COLUMNS.slice(0, 9), 'Thuế'])).rejects.toThrow('“VAT (%)”')
   })
 
   it('ô công thức lấy kết quả đã tính, ô lỗi hoặc ngày tháng thì báo lỗi', async () => {

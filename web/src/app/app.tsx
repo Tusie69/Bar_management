@@ -18,7 +18,8 @@ import { InstallIdentitySync } from "./install-identity"
 import { AppShell } from "./shell"
 import { receptionistCanOpen, shouldUseMobileShell } from "./shell-mode"
 import { incidents } from "@/services/incident/recorder"
-import { useSession } from "@/state/session"
+import { useCan, useSession } from "@/state/session"
+import { CANCELLATION_QUEUE_PATH, useReadyCancelAlert } from "@/features/orders/ready-cancel"
 import { WAITER_HOME_PATH } from "@/features/waiter/waiter-access"
 import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import { workAreaOfPath } from "@/domain/work-areas"
@@ -35,9 +36,11 @@ const SettingsPage = lazy(() => import("@/features/settings/settings-page"))
 const MobileApp = lazy(() => import("@/features/mobile/mobile-app"))
 const PreparationPage = lazy(() => import("@/features/preparation/preparation-page"))
 const KeeperPage = lazy(() => import("@/features/inventory/keeper-page"))
+const AccountingPage = lazy(() => import("@/features/accounting/accounting-page"))
 const CancellationQueuePage = lazy(() => import("@/features/orders/cancellation-queue-page"))
 const CashierShell = lazy(() => import("@/features/cashier/cashier-shell"))
 const PaymentPage = lazy(() => import("@/features/payment/payment-page"))
+const PaymentDeskPage = lazy(() => import("@/features/cashier-tools/payment-desk-page"))
 const PaymentCancelPage = lazy(() => import("@/features/payment-cancel/payment-cancel-page"))
 
 const queryClient = new QueryClient({
@@ -81,6 +84,7 @@ function Root() {
   if (role === "BAR" && portal === "waiter") return <Navigate to={WAITER_HOME_PATH} replace />
   if (role === "BAR" || role === "KITCHEN") return <Navigate to="/chebien" replace />
   if (role === "WAREHOUSE") return <Navigate to="/kho" replace />
+  if (role === "ACCOUNTANT") return <Navigate to="/ketoan" replace />
   if (role === "CASHIER") return page(<CashierShell />)
   if (role === "RECEPTIONIST" && !receptionistCanOpen(location.pathname)) return <Navigate to="/floor" replace />
   return shouldUseMobileShell(role, mobile) ? page(<MobileApp />) : <AppShell />
@@ -96,17 +100,22 @@ function CashierRouteGuard() {
   const location = useLocation()
   const { extra } = useWorkAreas()
   const area = workAreaOfPath(location.pathname)
-  if (role === "CASHIER" && !(area && extra.includes(area))) {
+  // Q35: Thu ngân được tích quyền duyệt hủy món đã làm xong thì mở được đúng màn duyệt.
+  const approves = useCan("order.cancel.ready") && location.pathname === CANCELLATION_QUEUE_PATH
+  if (role === "CASHIER" && !approves && !(area && extra.includes(area))) {
     const onPayment = location.pathname === "/payment" || location.pathname.startsWith("/payment/")
     if (!onPayment) return <Navigate to="/payment" replace />
   }
   return <Outlet />
 }
 
-/** Việc 505: khu vực của thủ kho. Admin xem kho ở /admin/inventory, vai khác về khu vực của mình. */
-function KeeperRoute() {
-  const role = useSession((state) => state.user.role)
-  return role === "WAREHOUSE" ? page(<KeeperPage />) : <Navigate to="/" replace />
+/**
+ * Khu Kho (việc 505) và khu Kế toán (Q47): người của khu đó và người được tích quyền làm thay. Admin xem kho, báo cáo
+ * và đối soát trong /admin; vai khác về khu vực của mình.
+ */
+function AreaRoute({ area, children }: { area: "stock" | "accounting"; children: React.ReactNode }) {
+  const { home, extra } = useWorkAreas()
+  return home === area || extra.includes(area) ? page(children) : <Navigate to="/" replace />
 }
 
 // Phone opens the role home (Tiếp đón / Tổng quan). Deep links keep their route.
@@ -133,6 +142,12 @@ function PaymentRouteElement() {
   return <Navigate to="/floor" replace />
 }
 
+/** Đợt 3 — Sổ thu ngân. Đứng trước `payment/:visitId`; đường dẫn tĩnh luôn thắng đường dẫn có tham số. */
+function PaymentDeskRoute() {
+  if (!isPaymentAvailable) return <Navigate to="/payment" replace />
+  return page(<PaymentDeskPage />)
+}
+
 const router = createBrowserRouter(
   hub
     ? [adminRoute, { path: "*", element: <Navigate to="/admin" replace /> }]
@@ -141,11 +156,26 @@ const router = createBrowserRouter(
           element: <CashierRouteGuard />,
           children: [
             { path: "/chebien", element: page(<PreparationPage />) },
-            { path: "/kho", element: <KeeperRoute /> },
+            {
+              path: "/kho",
+              element: (
+                <AreaRoute area="stock">
+                  <KeeperPage />
+                </AreaRoute>
+              ),
+            },
+            {
+              path: "/ketoan",
+              element: (
+                <AreaRoute area="accounting">
+                  <AccountingPage />
+                </AreaRoute>
+              ),
+            },
             // Module Phục vụ 5: hàng chờ phê duyệt hủy món. Route riêng ở gốc, cùng lý do
             // thứ tự như /chebien: nó không thuộc khung của Lễ tân và cũng không thuộc
             // khu vực Phục vụ — người mở nó là người có quyền phê duyệt.
-            { path: "/duyet-huy-mon", element: page(<CancellationQueuePage />) },
+            { path: CANCELLATION_QUEUE_PATH, element: page(<CancellationQueuePage />) },
             // TU-39: Trang Quản trị có shell, sidebar và registry riêng. Nó đứng trước
             // route "/" vì route đó bắt mọi URL còn lại và sẽ nuốt /admin.
             adminRoute,
@@ -161,6 +191,8 @@ const router = createBrowserRouter(
                 { path: "overview", element: page(<OverviewPage />) },
                 { path: "floor", element: <FloorPage /> },
                 { path: "payment", element: <PaymentRouteElement /> },
+                { path: "payment/desk", element: <PaymentDeskRoute /> },
+                { path: "payment/desk/:tool", element: <PaymentDeskRoute /> },
                 { path: "payment/:visitId", element: <PaymentRouteElement /> },
                 { path: "payment/:visitId/:step", element: <PaymentRouteElement /> },
                 { path: "cancel-payment", element: page(<PaymentCancelPage />) },
@@ -179,9 +211,16 @@ const router = createBrowserRouter(
   { basename: hubBase || "/" },
 )
 
+/** Trang quản trị chung ba quán chỉ có `/admin`, nên người đang ở đó mở bản nằm trong khung quản trị. */
+function openPath(path: string, adminPath: string) {
+  const inAdmin = Boolean(hub) || router.state.location.pathname.startsWith("/admin")
+  void router.navigate(inAdmin ? adminPath : path)
+}
+
 function GlobalLayer() {
   useRealtimeSync()
   useVenueFeatureSync()
+  useReadyCancelAlert(openPath)
   return (
     <>
       <ConflictDialog />

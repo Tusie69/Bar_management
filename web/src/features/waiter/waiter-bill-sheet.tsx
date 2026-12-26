@@ -14,6 +14,8 @@ import { AlertCircle, ReceiptText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import type { VisitBottleStatus } from "@/features/bottle-events/bottle-event-api"
+import { BottleWaiverForm } from "@/features/bottle-events/bottle-waiver-form"
 import { formatVnd } from "@/features/waiter-menu/menu-price"
 import { fetchVisitBill, type VisitBill } from "@/features/waiter-menu/waiter-order-api"
 import { fmtTime } from "@/lib/time"
@@ -86,6 +88,12 @@ export function WaiterBillSheet({
     gcTime: 0,
   })
 
+  // Máy chủ trả tình trạng số chai kèm lỗi, nên không phải chờ thêm một lượt tải nữa.
+  const shortage =
+    isApiError(bill.error) && bill.error.code === "BOTTLE_MINIMUM_NOT_MET"
+      ? (bill.error.details as unknown as VisitBottleStatus)
+      : null
+
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       {/*
@@ -105,7 +113,9 @@ export function WaiterBillSheet({
           </SheetDescription>
         </SheetHeader>
         <div className="grid gap-3 px-4 pb-6">
-          {bill.isPending ? (
+          {shortage ? (
+            <BottleWaiverForm key={visitId} status={shortage} />
+          ) : bill.isPending ? (
             <Skeleton className="h-48" />
           ) : bill.isError ? (
             <p role="alert" className="flex items-start gap-2 rounded-lg border border-border bg-surface-2 p-3 text-sm">

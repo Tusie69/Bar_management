@@ -5,7 +5,7 @@
  * vụ cần khi quay lại bàn đọc lại cho khách: đơn này gồm những gì, gửi lúc
  * nào, ai gọi, quầy nào nhận, và mỗi món đang ở đâu.
  *
- * Q19: xác nhận hủy ngay và ghi hao phần đã làm.
+ * Q19: xác nhận hủy ngay và ghi hao phần đã làm. Q35: quán bật duyệt thì phần đã làm xong nằm chờ duyệt.
  */
 import { useQuery } from "@tanstack/react-query"
 import { AlertCircle, Clock3, MapPin, UserRound } from "lucide-react"
@@ -109,6 +109,7 @@ export function CancelOrderDialog({
   open,
   order,
   submitting,
+  wasteNeedsApproval = false,
   errorMessage,
   wasteLines,
   onCancel,
@@ -117,6 +118,8 @@ export function CancelOrderDialog({
   open: boolean
   order: WaiterOrderDetail | null
   submitting: boolean
+  /** Q35: phần đã làm xong chỉ gửi được yêu cầu, chờ người có quyền duyệt. */
+  wasteNeedsApproval?: boolean
   errorMessage: string | null
   /** Món đã làm xong mà máy chủ vừa báo; buộc một lần tick riêng. */
   wasteLines: readonly OrderCancellationWasteLine[]
@@ -195,7 +198,11 @@ export function CancelOrderDialog({
                   onChange={(event) => setAcknowledgeWaste(event.target.checked)}
                   aria-label="Xác nhận ghi hao phần đã làm xong"
                 />
-                <span>Tôi xác nhận phần đã làm xong sẽ được ghi hao.</span>
+                <span>
+                  {wasteNeedsApproval
+                    ? "Gửi yêu cầu hủy phần đã làm xong. Phần này vẫn tính tiền tới khi được duyệt."
+                    : "Tôi xác nhận phần đã làm xong sẽ được ghi hao."}
+                </span>
               </span>
             </label>
           ) : null}
@@ -233,6 +240,7 @@ export function OrderJustSentSheet({
   onRequestCancel,
   canRequestCancel,
   orderCancelled,
+  pendingQuantity = 0,
 }: {
   orderId: number | null
   /** "A3" hoặc "B11 + B12"; đơn không mang mã bàn, Phiên mới mang. */
@@ -243,6 +251,8 @@ export function OrderJustSentSheet({
   canRequestCancel: boolean
   /** Đã hủy cho đơn này rồi: nút đổi thành một dòng trạng thái. */
   orderCancelled: boolean
+  /** Số phần đã làm xong còn chờ duyệt sau lần hủy đó. */
+  pendingQuantity?: number
 }) {
   const venueId = useSession((state) => state.principal?.venueId ?? null)
   const detail = useQuery({
@@ -272,7 +282,9 @@ export function OrderJustSentSheet({
               <OrderJustSentBody order={detail.data} />
               {orderCancelled ? (
                 <p className="rounded-xl border border-amber-400/60 bg-amber-50 px-3 py-2.5 text-center text-sm text-amber-900">
-                  Đã hủy đơn này.
+                  {pendingQuantity > 0
+                    ? `${pendingQuantity} phần đã làm xong đang chờ duyệt hủy và vẫn tính tiền. Phần chưa làm đã hủy.`
+                    : "Đã hủy đơn này."}
                 </p>
               ) : canRequestCancel ? (
                 <Button

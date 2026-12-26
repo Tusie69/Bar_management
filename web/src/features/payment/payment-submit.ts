@@ -1,6 +1,13 @@
 import { isApiError, newIdempotencyKey } from "@/services"
 import { fmtTime } from "@/lib/time"
-import { isCollectionLocked, type PayBill, type PaymentApi, type PaymentMethod, type Receipt } from "@/services/payment"
+import {
+  isCollectionLocked,
+  type PayBill,
+  type PaymentApi,
+  type PaymentMethod,
+  type Receipt,
+  type TransferOptions,
+} from "@/services/payment"
 import type { PaymentErrorState } from "./pay-actions"
 
 export interface IdempotencySlot {
@@ -52,6 +59,7 @@ export async function submitPaymentConfirm(params: {
   canCollect: boolean
   method: PaymentMethod
   givenVnd?: number
+  transfer?: TransferOptions
   busy: boolean
   inFlightRef: { current: boolean }
   idempotencyKeyRef: { current: IdempotencySlot | null }
@@ -67,6 +75,7 @@ export async function submitPaymentConfirm(params: {
     canCollect,
     method,
     givenVnd = 0,
+    transfer,
     busy,
     inFlightRef,
     idempotencyKeyRef,
@@ -84,7 +93,8 @@ export async function submitPaymentConfirm(params: {
   setBusy(true)
   setPayError(null)
   const normalizedGiven = method === "CASH" ? givenVnd : 0
-  const signature = `${bill.visitId}:${bill.billCode}:${method}:${normalizedGiven}:${bill.version}`
+  // Đổi tài khoản, lý do hay số tiền nhận là một yêu cầu khác nên phải có khoá khác.
+  const signature = `${bill.visitId}:${bill.billCode}:${method}:${normalizedGiven}:${bill.version}:${transfer ? JSON.stringify(transfer) : ""}`
   const key = idempotencyKeyRef.current?.signature === signature ? idempotencyKeyRef.current.key : newIdempotencyKey()
   idempotencyKeyRef.current = { key, signature }
 
@@ -92,7 +102,14 @@ export async function submitPaymentConfirm(params: {
     const rc =
       method === "CASH"
         ? await payApi.confirmCash(bill.visitId, normalizedGiven, bill.version, key, bill.billCode)
-        : await payApi.confirmTransfer(bill.visitId, true, bill.version, key, bill.billCode)
+        : await payApi.confirmTransfer(
+            bill.visitId,
+            true,
+            bill.version,
+            key,
+            bill.billCode,
+            ...(transfer ? [transfer] : []),
+          )
     idempotencyKeyRef.current = null
     setReceipt(rc)
     await invalidate()

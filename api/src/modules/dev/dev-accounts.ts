@@ -42,6 +42,7 @@ export const DEV_ACCOUNTS: readonly DevAccount[] = [
   { username: 'bep_dev', displayName: 'Bếp (Dev)', roleCode: 'KITCHEN', accessLevel: null, loginPath: '/chebien', label: 'Bếp' },
   { username: 'thungan_dev', displayName: 'Thu ngân (Dev)', roleCode: 'CASHIER', accessLevel: null, loginPath: '/thungan', label: 'Thu ngân' },
   { username: 'thukho_dev', displayName: 'Thủ kho (Dev)', roleCode: 'WAREHOUSE', accessLevel: null, loginPath: '/kho', label: 'Thủ kho' },
+  { username: 'ketoan_dev', displayName: 'Kế toán (Dev)', roleCode: 'ACCOUNTANT', accessLevel: null, loginPath: '/ketoan', label: 'Kế toán' },
   { username: 'cskh_dev', displayName: 'CSKH (Dev)', roleCode: 'CUSTOMER_CARE', accessLevel: null, loginPath: '/customer-care', label: 'Chăm sóc khách' },
 ]
 

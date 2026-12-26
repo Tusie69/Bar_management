@@ -64,6 +64,12 @@ export type Permission =
   | "order.create"
   | "order.read"
   | "payment.collect"
+  // Đợt 3 (migration 0095): huỷ bill đã thu và hoàn tiền; tích riêng cho từng người trong ca.
+  | "payment.void"
+  // Đợt 3 (migration 0096): tiền đầu ca, chi từ két, đếm két, nhận bàn giao.
+  | "cash_drawer.manage"
+  // Đợt 3 (migration 0097): định mức nợ của từng nhân viên.
+  | "debt.limit.manage"
   | "preparation.bar.read"
   | "preparation.bar.transition"
   | "preparation.kitchen.read"
@@ -80,6 +86,11 @@ export type Permission =
   | "stock.write"
   | "stock.item.manage"
   | "stock.variance.read"
+  // Migration 0100: khai mức VAT cho hàng và món; tách khỏi quyền sửa mặt hàng của thủ kho.
+  | "stock.vat.manage"
+  | "stock.recipe.manage"
+  // Q47 (migration 0101): Kế toán xem và xuất số liệu của quán mình.
+  | "accounting.read"
 
 const O: RoleCode = "OWNER"
 const A: RoleCode = "ADMIN"
@@ -91,6 +102,7 @@ const W: RoleCode = "WAITER"
 const B: RoleCode = "BAR"
 const K: RoleCode = "KITCHEN"
 const S: RoleCode = "WAREHOUSE"
+const AC: RoleCode = "ACCOUNTANT"
 
 export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "reservation.create": [...M, R],
@@ -153,6 +165,9 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "order.create": [...M, C, W],
   "order.read": [...M, C, W, B],
   "payment.collect": [...M, C],
+  "payment.void": M,
+  "cash_drawer.manage": [...M, C],
+  "debt.limit.manage": M,
   "preparation.bar.read": [...M, B],
   "preparation.bar.transition": [...M, B],
   "preparation.kitchen.read": [...M, K],
@@ -164,10 +179,13 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "order.cancel.approve": [...M, C],
   // Bo mot ly da pha la quyet dinh cua quan ly.
   "order.cancel.ready": M,
-  "stock.read": [...M, S],
+  "stock.read": [...M, S, AC],
   "stock.write": [...M, S],
   "stock.item.manage": [...M, S],
   "stock.variance.read": M,
+  "stock.vat.manage": M,
+  "stock.recipe.manage": M,
+  "accounting.read": [...M, AC],
 }
 
 export const PERMISSION_LABEL: Record<Permission, string> = {
@@ -217,6 +235,9 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "order.create": "Gọi món, lên đơn",
   "order.read": "Xem đơn và trạng thái chờ thanh toán",
   "payment.collect": "Thu tiền, in bill",
+  "payment.void": "Huỷ bill đã thu, hoàn tiền",
+  "cash_drawer.manage": "Mở két, chi từ két, đếm két",
+  "debt.limit.manage": "Khai định mức nợ nhân viên",
   "preparation.bar.read": "Xem hàng đợi Bar",
   "preparation.bar.transition": "Xử lý phiếu Bar",
   "preparation.kitchen.read": "Xem hàng đợi Bếp",
@@ -225,11 +246,14 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "order.line.adjust": "Sửa số lượng món khi quầy chưa nhận phiếu",
   "order.cancel.request": "Gửi yêu cầu hủy món",
   "order.cancel.approve": "Phê duyệt hoặc từ chối yêu cầu hủy món",
-  "order.cancel.ready": "Yêu cầu hủy món đã làm xong (ghi hao)",
+  "order.cancel.ready": "Hủy và duyệt hủy món đã làm xong (ghi hao)",
   "stock.read": "Xem kho",
   "stock.write": "Nhập hàng, ghi hao, đếm hàng",
   "stock.item.manage": "Thêm, sửa mặt hàng trong kho",
   "stock.variance.read": "Xem tồn ước tính và số lệch",
+  "stock.vat.manage": "Khai mức VAT cho hàng và món",
+  "stock.recipe.manage": "Khai công thức món, bật trừ hàng đã bán",
+  "accounting.read": "Xem và xuất số liệu kế toán",
 }
 
 export function roleCan(role: RoleCode, permission: Permission): boolean {
@@ -301,7 +325,10 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
   },
   // Nhóm này hiện chỉ để đối chiếu phân quyền sáu cấp. Chưa có màn hình nào
   // trong web đọc ba permission đó vì module order chưa tồn tại.
-  { title: "Gọi món & thanh toán", items: ["order.create", "order.read", "payment.collect"] },
+  {
+    title: "Gọi món & thanh toán",
+    items: ["order.create", "order.read", "payment.collect", "payment.void", "cash_drawer.manage", "debt.limit.manage"],
+  },
   {
     title: "Chế biến",
     items: [
@@ -312,5 +339,16 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "preparation.print.retry",
     ],
   },
-  { title: "Kho", items: ["stock.read", "stock.write", "stock.item.manage", "stock.variance.read"] },
+  {
+    title: "Kho",
+    items: [
+      "stock.read",
+      "stock.write",
+      "stock.item.manage",
+      "stock.variance.read",
+      "stock.vat.manage",
+      "stock.recipe.manage",
+    ],
+  },
+  { title: "Kế toán", items: ["accounting.read"] },
 ]

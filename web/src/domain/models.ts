@@ -166,6 +166,8 @@ export interface VenueSettingsView {
   invoice?: { address: string }
   /** Đợt 2 (207): màn gọi món. `null` ở mục nào thì mục đó theo mặc định. */
   ordering?: VenueOrdering
+  /** Q35 (25/12/2026): hủy món đã làm xong phải có người duyệt. Máy chủ cũ không trả = tắt. */
+  orderCancellation?: { readyNeedsApproval: boolean }
 }
 
 export interface VenueOrdering {

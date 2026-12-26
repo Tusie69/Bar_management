@@ -55,9 +55,13 @@ async function truncateFixtureTables(): Promise<void> {
   // Migration 0044: notifications reference orders, visits and users. Clear the
   // inbox first so later fixture cleanup can delete every referenced parent.
   await databasePool.execute('DELETE FROM staff_notifications')
+  // Migration 0091: ngày sự kiện và lý do trỏ về venues, visits và users.
+  await databasePool.execute('DELETE FROM bottle_waivers')
+  await databasePool.execute('DELETE FROM bottle_events')
   // Migration 0084: bảng lưu trữ của "Xóa hẳn" trỏ về venues và users.
-  // Migration 0088: sổ kho trỏ về venues, memberships và users.
-  for (const table of ['stock_count_lines', 'stock_counts', 'stock_document_lines', 'stock_documents', 'stock_items']) {
+  // Migration 0088: sổ kho trỏ về venues, memberships và users. 0100: mức VAT của món trỏ về cả món lẫn mặt hàng.
+  // 0102: công thức cũng vậy.
+  for (const table of ['menu_variant_vat', 'stock_recipe_lines', 'stock_recipes', 'stock_venue_settings', 'stock_count_lines', 'stock_counts', 'stock_document_lines', 'stock_documents', 'stock_items']) {
     await databasePool.execute(`DELETE FROM ${table}`)
   }
   await databasePool.execute('DELETE FROM purged_entry_rows')
@@ -77,13 +81,21 @@ async function truncateFixtureTables(): Promise<void> {
   // xoá trước `sales_order_lines` và trước `visits`. Ledger và dòng bill trỏ về
   // `bills`, nên chúng đi trước nó.
   // TU-46: giao dịch trỏ về `bills` và về `users`, nên nó đi trước cả hai.
+  for (const table of ['customer_debt_payments', 'customer_debts', 'debt_limit_requests', 'staff_debt_limits', 'visit_unpaid_notes']) {
+    await databasePool.execute(`DELETE FROM ${table}`)
+  }
+  await databasePool.execute('DELETE FROM bill_transfer_proofs')
+  await databasePool.execute('DELETE FROM bill_voids')
   await databasePool.execute('DELETE FROM bill_payments')
+  await databasePool.execute('DELETE FROM bill_collection_groups')
   await databasePool.execute('DELETE FROM bill_charge_lines')
   // V12 (0050): nguồn dòng trỏ về cả `bill_lines` và `sales_order_lines`, nên
   // nó phải đi trước cả hai.
   await databasePool.execute('DELETE FROM bill_line_sources')
   await databasePool.execute('DELETE FROM bill_lines')
   await databasePool.execute('DELETE FROM bills')
+  await databasePool.execute('DELETE FROM cash_drawer_expenses')
+  await databasePool.execute('DELETE FROM cash_shifts')
   await databasePool.execute('DELETE FROM venue_settings')
   await databasePool.execute('DELETE FROM preparation_ready_notifications')
   await databasePool.execute('DELETE FROM preparation_print_retry_events')
@@ -195,7 +207,7 @@ export async function login(username = 'integration_reception') {
 /** Test-only login at an explicit portal using the fixture credential. */
 export async function loginAtPortal(
   username: string,
-  portal: 'admin' | 'receptionist' | 'customer-care' | 'cashier' | 'waiter' | 'preparation' | 'warehouse',
+  portal: 'admin' | 'receptionist' | 'customer-care' | 'cashier' | 'waiter' | 'preparation' | 'warehouse' | 'accountant',
 ): Promise<import('supertest').Response> {
   return request(app).post('/api/v1/auth/login').set('Origin', env.webOrigin).send({ username, password, portal })
 }

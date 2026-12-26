@@ -15,6 +15,8 @@ const mockState = vi.hoisted(() => ({
   principal: { venueId: 1 },
   readOnly: false,
   account: undefined as unknown,
+  paymentFeatures: {} as Record<string, boolean>,
+  backupAccount: null as unknown,
   canConfigure: true,
   canManage: true,
   settingsResult: {
@@ -34,6 +36,12 @@ vi.hoisted(() => {
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useMutation: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
+  useQuery: ({ queryKey }: { queryKey: readonly string[] }) => ({
+    isPending: false,
+    isError: false,
+    data: queryKey[0] === "payment-features" ? mockState.paymentFeatures : mockState.backupAccount,
+  }),
 }))
 vi.mock("@/hooks/use-data", () => ({
   qk: { settings: ["settings"], catalog: ["catalog"] },
@@ -44,6 +52,13 @@ vi.mock("@/hooks/use-data", () => ({
   usePaymentAccount: (enabled: boolean) => ({ data: enabled ? mockState.account : undefined, isError: false }),
   useUpdateVenueSection: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
   useSetSocialEnabled: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
+}))
+vi.mock("@/features/bottle-events/bottle-event-api", () => ({
+  useBottleEvents: () => ({
+    data: [{ id: 1, version: 1, businessDate: "2026-12-31", name: "Đêm nhạc", minBottles: 2, categoryCodes: ["BEER"] }],
+  }),
+  useBottleWaivers: () => ({ data: [] }),
+  useChangeBottleEvent: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock("@/hooks/use-action", () => ({ reportError: vi.fn() }))
 vi.mock("@/services", () => ({ api: { mode: "http", updateVenueSettings: vi.fn() } }))
@@ -71,6 +86,8 @@ const html = (element: ReactElement = createElement(AdminSettingsPage)) => rende
 beforeEach(() => {
   mockState.principal.venueId = 1
   mockState.account = undefined
+  mockState.paymentFeatures = { transferProof: false }
+  mockState.backupAccount = null
   mockState.readOnly = false
   mockState.canConfigure = true
   mockState.canManage = true
@@ -179,6 +196,19 @@ describe("404 — VAT", () => {
   })
 })
 
+describe("Q27 — ngày sự kiện gọi rượu chai", () => {
+  it("hiện ngày đã khai; chỉ người sửa được cấu hình mới có nút thêm, sửa, xoá", () => {
+    expect(html()).toContain("Đêm nhạc")
+    expect(html()).toContain("Thêm ngày sự kiện")
+    mockState.readOnly = true
+    expect(html()).toContain("Đêm nhạc")
+    expect(html()).not.toContain("Thêm ngày sự kiện")
+    mockState.readOnly = false
+    mockState.canManage = false
+    expect(html()).not.toContain("Đêm nhạc")
+  })
+})
+
 describe("001 — form nhóm khách", () => {
   it("công tắc theo giá trị máy chủ, không theo mã quán; máy chủ cũ thì không hiện", () => {
     mockState.settingsResult.data = { ...VIEW, features: { guestMix: true } }
@@ -226,6 +256,32 @@ describe("402 — tài khoản nhận tiền", () => {
     mockState.account = account
     mockState.canManage = false
     expect(html()).not.toContain("Tài khoản nhận tiền")
+  })
+})
+
+describe("Đợt 3 — thu tiền", () => {
+  it("công tắc mặc định tắt và theo giá trị máy chủ", () => {
+    const toggle = () => html().match(/<button[^>]*id="adm-payment-transferProof"[^>]*>/)?.[0]
+    expect(toggle()).toContain('aria-checked="false"')
+    mockState.paymentFeatures = { transferProof: true }
+    expect(toggle()).toContain('aria-checked="true"')
+  })
+  it("tài khoản dự phòng: số chỉ hiện dạng che; chưa khai thì không có nút bỏ", () => {
+    expect(html()).not.toContain("Bỏ tài khoản dự phòng")
+    mockState.backupAccount = {
+      bankBin: "970407",
+      accountNumberMasked: "•••7777",
+      accountName: "DU PHONG",
+      isDemo: false,
+    }
+    const output = html()
+    expect(output).toMatch(/id="adm-backup-accountNumber"[^>]*placeholder="•••7777"[^>]*value=""/)
+    expect(output).toContain("Bỏ tài khoản dự phòng")
+  })
+  it("thiếu quyền thì không hiện hai mục này", () => {
+    mockState.canManage = false
+    expect(html()).not.toContain("Tài khoản dự phòng")
+    expect(html()).not.toContain("Tính năng thu tiền")
   })
 })
 

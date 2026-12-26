@@ -30,4 +30,6 @@ export const READ_ONLY_ADMIN_PERMISSIONS: readonly string[] = [
   // Việc 505: xem kho và số lệch, không lập phiếu hay đếm.
   'stock.read',
   'stock.variance.read',
+  // Q47: cùng số liệu với Báo cáo và Đối soát.
+  'accounting.read',
 ]

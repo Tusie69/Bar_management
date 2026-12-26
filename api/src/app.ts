@@ -7,7 +7,11 @@ import { requireTrustedOrigin } from './auth/auth.middleware.js'
 import { env } from './config/env.js'
 import { errorHandler } from './middleware/error-handler.js'
 import { notFoundHandler } from './middleware/not-found.js'
+import { billGroupRouter } from './modules/bills/group.route.js'
 import { billRouter } from './modules/bills/bill.route.js'
+import { bottleEventRouter } from './modules/bottle-events/bottle-event.route.js'
+import { cashDrawerRouter } from './modules/bills/cash-drawer.route.js'
+import { debtRouter } from './modules/bills/debt.route.js'
 import { bookingRouter } from './modules/bookings/booking.route.js'
 import { accountRouter } from './modules/accounts/account.route.js'
 import { operationRouter } from './modules/operations/operation.route.js'
@@ -26,6 +30,7 @@ import { waiterOrderRouter } from './modules/orders/order.route.js'
 import { orderCancellationRouter } from './modules/orders/order-cancellation.route.js'
 import { preparationRouter } from './modules/preparation/preparation.route.js'
 import { reportRouter } from './modules/reports/report.route.js'
+import { accountingRouter } from './modules/accounting/accounting.route.js'
 import { inventoryRouter } from './modules/inventory/inventory.route.js'
 import { devRouter } from './modules/dev/dev-clock.route.js'
 import { devClockEnabled } from './time/application-clock.js'
@@ -64,6 +69,7 @@ app.use('/api/v1/waitlist', waitlistRouter)
 app.use('/api/v1/referrers', referrerRouter)
 app.use('/api/v1/settings', settingsRouter)
 app.use('/api/v1/venues', venueSettingsRouter)
+app.use('/api/v1/bottle-events', bottleEventRouter)
 app.use('/api/v1/reception', receptionRouter)
 // NA-52: tra cứu khách của Lễ tân. Đường dẫn tiếng Việt khớp cổng /letan của
 // web; phân quyền nằm trong router, không ở đường dẫn.
@@ -72,9 +78,13 @@ app.use('/api/v1/waiter', waiterMenuRouter)
 app.use('/api/v1/waiter', waiterOrderRouter)
 app.use('/api/v1/orders', orderCancellationRouter)
 app.use('/api/v1/bills', billRouter)
+app.use('/api/v1/bill-groups', billGroupRouter)
+app.use('/api/v1/cash-drawer', cashDrawerRouter)
+app.use('/api/v1/debts', debtRouter)
 app.use('/api/v1/preparation', preparationRouter)
 app.use('/api/v1/reports', reportRouter)
 app.use('/api/v1/inventory', inventoryRouter)
+app.use('/api/v1/accounting', accountingRouter)
 // TU-42: chỉ bản Dev có /api/v1/dev/*. Production không gắn router → 404.
 if (devClockEnabled()) app.use('/api/v1/dev', devRouter)
 

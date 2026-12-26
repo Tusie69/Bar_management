@@ -46,6 +46,7 @@ export function OrderLineRow({
   canAdjust,
   canRequestCancel,
   canRequestWaste,
+  wasteNeedsApproval = false,
   onAdjust,
   onRequestCancel,
   busy = false,
@@ -57,6 +58,8 @@ export function OrderLineRow({
   canRequestCancel: boolean
   /** Cho phép xác nhận ghi hao khi hủy trực tiếp. */
   canRequestWaste: boolean
+  /** Q35: người này bấm hủy món đã làm xong thì chỉ gửi được yêu cầu. */
+  wasteNeedsApproval?: boolean
   onAdjust: (line: WaiterOrderLine, quantity: number) => void
   onRequestCancel: (line: WaiterOrderLine) => void
   busy?: boolean
@@ -130,7 +133,7 @@ export function OrderLineRow({
             onClick={() => onRequestCancel(line)}
           >
             <Trash2 className="size-4" aria-hidden />
-            {capability.needsWasteAcknowledgement ? "Hủy và ghi hao" : "Hủy món"}
+            {!capability.needsWasteAcknowledgement ? "Hủy món" : wasteNeedsApproval ? "Xin hủy món" : "Hủy và ghi hao"}
           </Button>
         ) : null}
       </div>
@@ -179,6 +182,8 @@ export interface CancelRequestDraft {
 
 interface CancelDialogProps {
   submitting: boolean
+  /** Q35: hủy món đã làm xong phải chờ duyệt đối với người đang đăng nhập. */
+  wasteNeedsApproval?: boolean
   errorMessage: string | null
   onCancel: () => void
   onSubmit: (draft: CancelRequestDraft) => void
@@ -189,24 +194,36 @@ export function CancelRequestDialog({ line, ...props }: CancelDialogProps & { li
   return <CancelForm key={`${line.lineNo}:${line.lineVersion}`} line={line} {...props} />
 }
 
-function CancelForm({ line, submitting, errorMessage, onCancel, onSubmit }: CancelDialogProps & { line: CancelLine }) {
+function CancelForm({
+  line,
+  submitting,
+  wasteNeedsApproval = false,
+  errorMessage,
+  onCancel,
+  onSubmit,
+}: CancelDialogProps & { line: CancelLine }) {
   const [quantity, setQuantity] = useState(1)
   const [reason, setReason] = useState("")
   const [acknowledgeWaste, setAcknowledgeWaste] = useState(false)
 
   const needsWaste = line.preparationStatus === "READY" || line.preparationStatus === "COLLECTED"
+  const asksApproval = needsWaste && wasteNeedsApproval
   const ready = reason.trim().length > 0 && (!needsWaste || acknowledgeWaste)
 
   return (
     <AlertDialog open onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{needsWaste ? "Hủy và ghi hao món đã làm" : "Hủy món"}</AlertDialogTitle>
+          <AlertDialogTitle>
+            {asksApproval ? "Xin hủy món đã làm xong" : needsWaste ? "Hủy và ghi hao món đã làm" : "Hủy món"}
+          </AlertDialogTitle>
           <AlertDialogDescription>
             {line.itemName} ({line.variantDisplayName}) · còn {line.netQuantity} phần.{" "}
-            {needsWaste
-              ? "Món đã làm xong. Phần hủy sẽ được ghi hao."
-              : "Xác nhận sẽ trừ ngay số phần hủy khỏi phiếu và tạm tính."}
+            {asksApproval
+              ? "Món đã làm xong nên phải có người duyệt. Trong lúc chờ, món vẫn tính tiền cho khách."
+              : needsWaste
+                ? "Món đã làm xong. Phần hủy sẽ được ghi hao."
+                : "Xác nhận sẽ trừ ngay số phần hủy khỏi phiếu và tạm tính."}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
@@ -242,7 +259,9 @@ function CancelForm({ line, submitting, errorMessage, onCancel, onSubmit }: Canc
                 onChange={(event) => setAcknowledgeWaste(event.target.checked)}
                 aria-label="Xác nhận ghi hao món đã làm xong"
               />
-              <span>Tôi xác nhận món đã làm xong và phần này sẽ được ghi hao.</span>
+              <span>
+                Tôi xác nhận món đã làm xong và phần này sẽ được ghi hao{asksApproval ? " khi được duyệt" : ""}.
+              </span>
             </label>
           ) : null}
           {errorMessage ? (
@@ -262,7 +281,7 @@ function CancelForm({ line, submitting, errorMessage, onCancel, onSubmit }: Canc
               onSubmit({ line, quantity, reason: reason.trim(), acknowledgeWaste })
             }}
           >
-            {submitting ? "Đang gửi…" : "Xác nhận hủy"}
+            {submitting ? "Đang gửi…" : asksApproval ? "Gửi yêu cầu" : "Xác nhận hủy"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

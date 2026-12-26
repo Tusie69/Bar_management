@@ -1,4 +1,5 @@
 import {
+  type LucideIcon,
   AlertTriangle,
   Banknote,
   Camera,
@@ -22,10 +23,21 @@ import {
   parseCashInputDigits,
   quickCashAmounts,
   transferNoteOf,
+  PAYMENT_FEATURES_OFF,
   type PayBill,
+  type PaymentFeatures,
   type PaymentMethod,
   type Receipt,
+  type ReceivingAccount,
+  type TransferOptions,
 } from "@/services/payment"
+import {
+  EMPTY_TRANSFER_PROOF,
+  TransferProofFields,
+  transferProofIssue,
+  transferProofOptions,
+  type TransferProofState,
+} from "./transfer-proofs"
 import { BillQrBox } from "./bill-pane"
 import { billPlaceName } from "@/domain/social"
 
@@ -33,6 +45,13 @@ import { billPlaceName } from "@/domain/social"
 export const ENABLE_BANK_TRANSFER_CHECK = false
 
 const LOCKED_METHODS = ["Ghi nợ", "Thẻ", "Tách bill", "Giảm giá", "Voucher", "Hóa đơn điện tử"] as const
+
+export interface ExtraMethod {
+  label: (typeof LOCKED_METHODS)[number]
+  hint: string
+  icon: LucideIcon
+  onSelect: () => void
+}
 
 export interface PaymentErrorState {
   kind: "net" | "dup" | "conflict" | "other"
@@ -129,15 +148,18 @@ export function MethodActionPane({
   isOffline = false,
   onSelectMethod,
   onToList,
+  extraMethods = [],
 }: {
   bill: PayBill
   lastMethod: PaymentMethod | null
+  /** Đợt 3: cách trả quán đã bật thêm (ghi nợ, thẻ). */
+  extraMethods?: readonly ExtraMethod[]
   isOffline?: boolean
   onSelectMethod: (method: PaymentMethod) => void
   onToList?: () => void
 }) {
   const isClosed = isCollectionLocked(bill)
-  const noAccount = bill.qr === null
+  const noAccount = bill.qr === null && !bill.backupQr
   const qrDisabled = isClosed || isOffline || noAccount
   const dueSub =
     bill.roundingVnd > 0
@@ -191,6 +213,24 @@ export function MethodActionPane({
             {lastMethod === "TRANSFER" ? <span className="pay-mrow-sel">Đang chọn</span> : <span />}
             <ChevronRight className="pay-i pay-chev" aria-hidden />
           </button>
+
+          {extraMethods.map((method) => (
+            <button
+              key={method.label}
+              type="button"
+              disabled={isClosed || isOffline}
+              className="pay-mrow"
+              onClick={method.onSelect}
+            >
+              <method.icon className="pay-i lg pay-mrow-ic" aria-hidden />
+              <span className="pay-mrow-t">
+                <b>{method.label}</b>
+                <span className="pay-d">{method.hint}</span>
+              </span>
+              <span />
+              <ChevronRight className="pay-i pay-chev" aria-hidden />
+            </button>
+          ))}
         </div>
 
         <p className="pay-hint">
@@ -200,7 +240,7 @@ export function MethodActionPane({
 
         <div className="pay-later" aria-label="Đang phát triển">
           <span>Đang phát triển:</span>
-          {LOCKED_METHODS.map((tag) => (
+          {LOCKED_METHODS.filter((tag) => !extraMethods.some((method) => method.label === tag)).map((tag) => (
             <button key={tag} type="button" disabled title="Đang phát triển" className="pay-tag-lock">
               <Lock className="pay-i xs" aria-hidden />
               {tag}
@@ -373,6 +413,7 @@ export function QrActionPane({
   busy,
   error,
   isOffline = false,
+  features = PAYMENT_FEATURES_OFF,
   onCheckTransfer,
   onConfirmManual,
   onSwitchToCash,
@@ -384,7 +425,8 @@ export function QrActionPane({
   error: PaymentErrorState | null
   isOffline?: boolean
   onCheckTransfer: () => Promise<{ found: boolean }>
-  onConfirmManual: () => void
+  features?: PaymentFeatures
+  onConfirmManual: (transfer?: TransferOptions) => void
   onSwitchToCash?: () => void
   onToList: () => void
   onCopied?: (refText: string) => void
@@ -394,13 +436,19 @@ export function QrActionPane({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [ack, setAck] = useState(false)
   const [copyMessage, setCopyMessage] = useState<string | null>(null)
+  const [account, setAccount] = useState<ReceivingAccount>(bill.qr === null && bill.backupQr ? "BACKUP" : "PRIMARY")
+  const [proof, setProof] = useState<TransferProofState>(EMPTY_TRANSFER_PROOF)
+  const shownQr = account === "BACKUP" ? bill.backupQr : bill.qr
+  // Quán không dùng ảnh và không quản lý két thì hộp xác nhận giữ nguyên như trước.
+  const withProof = (features.transferProof || features.cashDrawer) && bill.billId !== undefined
+  const transferIssue = withProof ? transferProofIssue(proof, bill.dueVnd, features.transferProof) : null
 
   // Nội dung chuyển khoản do MÁY CHỦ đặt và nằm sẵn trong mã QR. Dựng lại một
   // chuỗi ở trình duyệt là cách để hai chỗ lệch nhau, và lúc đó tiền về với
   // một nội dung mà Kế toán không tra được.
   const qrRef = transferNoteOf(bill)
   // `null`: máy chủ nói quán chưa khai tài khoản. Vắng: bản mô phỏng, vẽ ô minh hoạ.
-  const noAccount = bill.qr === null
+  const noAccount = shownQr === null
   const isClosed = isCollectionLocked(bill)
 
   useEffect(() => {
@@ -469,6 +517,30 @@ export function QrActionPane({
           </span>
         </div>
 
+        {bill.backupQr && bill.qr ? (
+          <div role="group" aria-label="Tài khoản nhận tiền" className="pay-seg">
+            {(["PRIMARY", "BACKUP"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={account === value}
+                disabled={busy || isClosed}
+                onClick={() => setAccount(value)}
+              >
+                {value === "PRIMARY" ? "Tài khoản chính" : "Tài khoản dự phòng"}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {account === "BACKUP" ? (
+          <p className="pay-hint">
+            <Info className="pay-i sm" aria-hidden />
+            <span>
+              {`Khách phải quét mã trên màn hình này, không quét mã in trên bill. Nhận vào ${shownQr?.beneficiary.accountName ?? "tài khoản dự phòng"}. Nếu tài khoản này cũng lỗi thì thu Tiền mặt.`}
+            </span>
+          </p>
+        ) : null}
+
         <div className="pay-qr-wrap">
           <div className="pay-qr-area">
             {isOffline || noAccount ? (
@@ -491,17 +563,17 @@ export function QrActionPane({
             ) : (
               <>
                 <BillQrBox
-                  qr={bill.qr}
+                  qr={shownQr}
                   label={
-                    bill.qr
+                    shownQr
                       ? `Mã QR chuyển khoản ${formatVnd(bill.dueVnd)}, nội dung ${qrRef}`
                       : "Mã QR minh họa, không chuyển tiền được"
                   }
                 />
                 <span className="pay-qr-cap">
-                  {!bill.qr
+                  {!shownQr
                     ? "QR giả lập. Bản thật: QR động đúng số tiền và mã bill; giai đoạn sau tự xác nhận qua cổng thanh toán."
-                    : bill.qr.isDemo
+                    : shownQr.isDemo
                       ? "Mã quét được, nhưng tài khoản nhận là tài khoản MẪU — quán chưa khai số thật. Đừng để khách chuyển tiền vào đây."
                       : "QR động đúng số tiền và mã bill. Nhân viên vẫn phải xác nhận khi thấy tiền về; giai đoạn sau cổng thanh toán tự xác nhận."}
                 </span>
@@ -618,12 +690,22 @@ export function QrActionPane({
               <input id="pay-qr-ack" type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
               <span>{`Tôi đã thấy ${formatVnd(bill.dueVnd)} về tài khoản quán, đúng nội dung "${qrRef}".`}</span>
             </label>
-            <p className="pay-hint">
-              <Camera className="pay-i sm" aria-hidden />
-              <span>
-                <b>Nhắc thu ngân:</b> Chụp màn hình chuyển khoản của khách.
-              </span>
-            </p>
+            {withProof ? (
+              <TransferProofFields
+                billId={bill.billId!}
+                dueVnd={bill.dueVnd}
+                photoRequired={features.transferProof}
+                state={proof}
+                onChange={setProof}
+              />
+            ) : (
+              <p className="pay-hint">
+                <Camera className="pay-i sm" aria-hidden />
+                <span>
+                  <b>Nhắc thu ngân:</b> Chụp màn hình chuyển khoản của khách.
+                </span>
+              </p>
+            )}
             <p className="pay-hint">
               <Info className="pay-i sm" aria-hidden />
               <span>Giao dịch được gắn cờ "xác nhận tay" kèm tên người xác nhận để Kế toán đối soát (TN-09).</span>
@@ -639,11 +721,16 @@ export function QrActionPane({
               </button>
               <button
                 type="button"
-                disabled={!ack || busy || isClosed}
+                disabled={!ack || busy || isClosed || transferIssue !== null}
                 onClick={() => {
-                  if (!ack || isClosed) return
+                  if (!ack || isClosed || transferIssue) return
                   setConfirmOpen(false)
-                  onConfirmManual()
+                  const transfer = {
+                    ...(account === "BACKUP" ? { account } : {}),
+                    ...(withProof ? transferProofOptions(proof) : {}),
+                  }
+                  if (Object.keys(transfer).length) onConfirmManual(transfer)
+                  else onConfirmManual()
                 }}
                 className="pay-btn pay-btn-ok pay-btn-lg"
               >
@@ -678,7 +765,9 @@ export function SuccessView({
   const [printMessage, setPrintMessage] = useState<string | null>(null)
   const isCluster = Boolean(receipt.clusterCode && receipt.tables.length > 1)
   const methodText =
-    receipt.method === "CASH" ? "Tiền mặt" : `Chuyển khoản QR${receipt.manual ? " · xác nhận tay" : ""}`
+    receipt.method === "CASH"
+      ? "Tiền mặt"
+      : `Chuyển khoản QR${receipt.backupAccount ? " · tài khoản dự phòng" : ""}${receipt.manual ? " · xác nhận tay" : ""}`
   const placeText = receipt.clusterCode ? `${receipt.code} (${receipt.tables.join(", ")})` : receipt.code
 
   useEffect(() => {
@@ -699,6 +788,7 @@ export function SuccessView({
           { k: "Tiền thừa trả khách", v: formatVnd(receipt.changeVnd) },
         ]
       : []),
+    ...(receipt.overpaidVnd ? [{ k: "Trả lại tiền mặt phần chuyển thừa", v: formatVnd(receipt.overpaidVnd) }] : []),
     { k: "Trước làm tròn", v: formatVnd(receipt.preRoundVnd) },
     { k: "Thời điểm", v: receipt.confirmedAt },
     { k: "Nhân viên xác nhận", v: receipt.confirmedBy },

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { isApiError, newIdempotencyKey } from "@/services"
 import { CancelRequestDialog, type CancelLine, type CancelRequestDraft } from "../waiter-menu/order-board"
 import { requestLineCancellation } from "../waiter-menu/waiter-order-api"
+import { announceCancellation, useWasteNeedsApproval } from "../orders/ready-cancel"
 import { Clock3, GripVertical, Minus, Plus, Printer, ReceiptText, TriangleAlert, Undo2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -340,6 +341,7 @@ function StationCancel({
 }) {
   const [target, setTarget] = useState<CancelLine | null>(null)
   const client = useQueryClient()
+  const wasteNeedsApproval = useWasteNeedsApproval()
   const cancel = useMutation({
     mutationFn: (draft: CancelRequestDraft) =>
       requestLineCancellation(ticket.orderId, draft.line.lineNo, {
@@ -349,7 +351,10 @@ function StationCancel({
         acknowledgeWaste: draft.acknowledgeWaste,
         idempotencyKey: newIdempotencyKey(),
       }),
-    onSuccess: () => setTarget(null),
+    onSuccess: (result) => {
+      announceCancellation(result.status === "PENDING")
+      setTarget(null)
+    },
     onSettled: () => client.invalidateQueries({ queryKey: ["preparation-queue"] }),
   })
   return (
@@ -369,6 +374,7 @@ function StationCancel({
       <CancelRequestDialog
         line={target}
         submitting={cancel.isPending}
+        wasteNeedsApproval={wasteNeedsApproval}
         errorMessage={cancel.isError ? (isApiError(cancel.error) ? cancel.error.message : "Không hủy được món.") : null}
         onCancel={() => setTarget(null)}
         onSubmit={(draft) => cancel.mutate(draft)}

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement, type ReactElement } from "react"
 import { renderToString } from "react-dom/server"
 import { beforeEach, expect, it, vi } from "vitest"
-import type { CombinedInventory, StockItemDetail } from "@/features/inventory/inventory-data"
+import type { CombinedInventory, StockItemDetail, StockVarianceList } from "@/features/inventory/inventory-data"
 
 const state = vi.hoisted(() => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined })
@@ -17,6 +17,7 @@ vi.mock("@/services", () => ({ api: { mode: "http" }, httpClient: {} }))
 
 import { InventoryItemDetail } from "./inventory-detail"
 import InventoryPage from "./inventory-page"
+import { VarianceView } from "./variance-view"
 
 let client: QueryClient
 const text = (element: ReactElement) =>
@@ -25,8 +26,8 @@ const text = (element: ReactElement) =>
 const OVERVIEW: CombinedInventory = {
   salesDeducted: false,
   venues: [
-    { venueId: 1, venueName: "21GAM" },
-    { venueId: 11, venueName: "MID9" },
+    { venueId: 1, venueName: "21GAM", salesDeducted: false },
+    { venueId: 11, venueName: "MID9", salesDeducted: true },
   ],
   rows: [
     {
@@ -70,6 +71,7 @@ const DETAIL: StockItemDetail = {
     countsTenths: true,
     countCycle: "SHIFT",
     minQuantity: 2,
+    vatRateBasisPoints: null,
     isActive: true,
     version: 1,
     level: "OK",
@@ -134,7 +136,7 @@ it("chỉ có cột của quán máy chủ trả về, và nói rõ chưa trừ 
   const output = page()
   expect(output).toContain("MID9")
   expect(output).not.toContain("Blank")
-  expect(output).toContain("Chưa trừ hàng đã bán")
+  expect(output).toContain("Chưa trừ đủ hàng đã bán ở 21GAM.")
   expect(output).toContain("cao hơn thực tế")
 })
 
@@ -170,4 +172,42 @@ it("Admin chỉ xem vẫn đọc đủ số nhưng không có nút ghi", () => {
   expect(output).toContain("Cần xem")
   expect(output).not.toContain("Đánh dấu đã xem")
   expect(output).not.toContain("Hủy lần đếm")
+})
+
+it("Lệch kho: mặc định chỉ hiện lần cần xem, tách thừa thiếu, nói rõ quán chưa trừ hàng bán", () => {
+  const base = {
+    venueId: 1,
+    itemId: 6,
+    code: "RUM",
+    category: "Rượu",
+    unitName: "Chai",
+    isActive: true,
+    countedAt: "2026-12-24T18:00:00.000Z",
+    countedBy: "Thủ kho",
+    counted: 7,
+    expected: 8,
+    missingRecipes: [],
+  }
+  client.setQueryData(["inventory", 1, "/variances?scope=all&days=30"], {
+    days: 30,
+    venues: [{ venueId: 1, venueName: "21GAM", salesDeducted: false, olderOpen: 2 }],
+    rows: [
+      { ...base, lineId: 1, name: "Rum", variance: -1, lastUnitPriceVnd: 400_000, salesCheck: "FULL", status: "OPEN" },
+      {
+        ...base,
+        lineId: 2,
+        name: "Vodka",
+        variance: -3,
+        lastUnitPriceVnd: 400_000,
+        salesCheck: "OFF",
+        status: "INCONCLUSIVE",
+      },
+    ],
+  } satisfies StockVarianceList)
+  const output = text(createElement(VarianceView))
+  expect(output).toContain("−400.000đ")
+  expect(output).not.toContain("Vodka")
+  expect(output).toContain("Chưa kết luận được (1)")
+  expect(output).toContain("Còn 2 lần cần xem cũ hơn 30 ngày")
+  expect(output).toContain("Chưa trừ đủ hàng đã bán ở 21GAM.")
 })

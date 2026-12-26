@@ -82,6 +82,7 @@ describe("tìm kiếm và lọc", () => {
   it("ô Kho lọc đúng vai thủ kho", () => {
     const warehouse = ACCOUNT_FILTERS.find((filter) => filter.key === "warehouse")!
     expect(warehouse.roles).toEqual(["WAREHOUSE"])
+    expect(ACCOUNT_FILTERS.find((filter) => filter.key === "accountant")!.roles).toEqual(["ACCOUNTANT"])
   })
 })
 
@@ -184,13 +185,21 @@ describe("nhóm quyền của tài khoản", () => {
       "Xem số điện thoại đầy đủ",
       "Sửa / hủy booking",
       "Gán lượt khuyết danh / xử lý hồ sơ trùng",
-      "Duyệt giảm giá, hủy món",
+      "Duyệt giảm giá",
+      "Duyệt hủy món đã làm xong",
       "Quản lý tài khoản nhân viên",
       "Cấu hình vận hành",
       "Sửa VAT, tài khoản nhận tiền, bill, gọi món",
+      "Huỷ bill đã thu, hoàn tiền",
+      "Mở két, chi từ két, đếm két",
+      "Khai định mức nợ nhân viên",
       "Xem nhật ký thao tác",
       "Xem Tổng kho và số lệch",
+      "Xem kho và mức VAT",
       "Ghi phiếu kho và sửa mặt hàng",
+      "Khai VAT hàng và món",
+      "Khai công thức món, trừ hàng đã bán",
+      "Xem khu Kế toán",
     ])
   })
 
@@ -253,6 +262,18 @@ describe("nhóm quyền của tài khoản", () => {
     expect(discount.unsupported).toBe(true)
     expect(discount.editable).toBe(false)
     expect(groupPayload(discount, true)).toEqual({})
+  })
+
+  it("bỏ tích duyệt hủy món đã làm xong không gỡ quyền duyệt hủy vốn có của Thu ngân", () => {
+    const state = groupStates(
+      views([
+        ["order.cancel.approve", { role: true, on: true }],
+        ["order.cancel.ready", { role: false, on: true }],
+      ]),
+    ).find((item) => item.group.key === "ready-cancel")!
+    expect(state.checked).toBe(true)
+    expect(groupPayload(state, false)).toEqual({ "order.cancel.ready": false })
+    expect(groupPayload(state, true)).toEqual({ "order.cancel.approve": true, "order.cancel.ready": true })
   })
 
   it("payload chỉ gửi những mã sửa được", () => {

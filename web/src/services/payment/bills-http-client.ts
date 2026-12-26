@@ -14,7 +14,7 @@
  */
 import { ApiError, httpClient } from "@/services"
 
-function requireHttp(): NonNullable<typeof httpClient> {
+export function requireHttp(): NonNullable<typeof httpClient> {
   if (!httpClient) {
     throw new ApiError(
       501,
@@ -29,7 +29,7 @@ export type BillStatus = "AWAITING_PAYMENT" | "PAID" | "VOIDED" | "SUPERSEDED"
 
 export type BillChargeCode = "ITEM_SUBTOTAL" | "VAT" | "FINAL_ROUNDING"
 
-export type PaymentMethod = "CASH" | "BANK_TRANSFER" | "CREDIT"
+export type PaymentMethod = "CASH" | "BANK_TRANSFER" | "CREDIT" | "CARD"
 
 export type BillBlockerCode = "BILL_EMPTY" | "ORDER_CANCELLATION_PENDING" | "BILL_ALREADY_OPEN" | "VISIT_ALREADY_PAID"
 
@@ -138,6 +138,21 @@ export interface BillQr {
   isDemo: boolean
 }
 
+export type ReceivingAccount = "PRIMARY" | "BACKUP"
+
+export interface SettledPayment {
+  paymentId: number
+  method: PaymentMethod
+  receivingAccount: ReceivingAccount | null
+  accountNumberMasked: string | null
+  accountName: string | null
+  /** Khách chuyển thừa, đã trả lại bằng tiền mặt. */
+  overpaidVnd: number
+  proofCount: number
+  proofSkipReason: string | null
+  cardReference?: string | null
+}
+
 export interface Bill extends BillAmounts, BillVisitContext {
   id: number
   billCode: string
@@ -162,6 +177,9 @@ export interface Bill extends BillAmounts, BillVisitContext {
    * khách cầm ra quầy. `null` khi quán chưa khai tài khoản nhận tiền.
    */
   qr: BillQr | null
+  /** Đợt 3: QR vào tài khoản dự phòng. Vắng ở máy chủ cũ; `null` khi quán chưa khai. */
+  backupQr?: BillQr | null
+  settledPayment?: SettledPayment | null
   /** Món trên bill vừa bị huỷ: thu tiền sẽ bị từ chối tới khi tính lại. */
   needsRecalculation: boolean
   paymentMethods: PaymentMethodOption[]
@@ -217,7 +235,7 @@ export async function fetchOpenBills(businessDate: string): Promise<BillList> {
 
 export interface OutstandingBills {
   totalCount: number
-  items: (BillListItem & { businessDate: string; endedAt: string | null })[]
+  items: (BillListItem & { businessDate: string; endedAt: string | null; note?: string | null })[]
 }
 
 /** Khoản chưa thu của ca trước và của lượt đã đóng, mọi ngày. */
@@ -273,6 +291,7 @@ export interface Payment {
   collectedBy: BillActor
   confirmedBy: BillActor | null
   confirmedAt: string | null
+  overpaidVnd?: number
   qr: PaymentQr | null
   gatewayConfirmation: { status: "IN_DEVELOPMENT"; reason: string }
 }
@@ -297,6 +316,8 @@ export interface CapturePaymentPayload {
   method: PaymentMethod
   /** Bắt buộc với tiền mặt, phải ≥ tổng bill. */
   tenderedAmountVnd?: number
+  /** Chỉ với chuyển khoản; vắng = tài khoản chính. */
+  account?: ReceivingAccount
   idempotencyKey: string
 }
 
@@ -312,6 +333,8 @@ export interface ConfirmPaymentPayload {
   paymentId: number
   /** Phải là `true`: người bấm đang thay một cổng thanh toán khẳng định tiền đã về. */
   observedTransfer: boolean
+  receivedAmountVnd?: number
+  proofSkipReason?: string
   idempotencyKey: string
 }
 

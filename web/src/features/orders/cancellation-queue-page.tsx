@@ -36,7 +36,8 @@ const TABS: { status: CancellationStatus; label: string }[] = [
   { status: "REJECTED", label: "Đã từ chối" },
 ]
 
-export default function CancellationQueuePage() {
+/** `embedded`: nằm trong khung Trang Quản trị, khung đó đã có tiêu đề và thanh bên nên bỏ nút Quay lại. */
+export default function CancellationQueuePage({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate()
   const canCancel = useCan("order.cancel.request")
   const [selectedVisit, setSelectedVisit] = useState("")
@@ -109,9 +110,11 @@ export default function CancellationQueuePage() {
             định.
           </p>
         </div>
-        <Button variant="outline" onClick={() => navigate(-1)}>
-          <ArrowLeft /> Quay lại
-        </Button>
+        {embedded ? null : (
+          <Button variant="outline" onClick={() => navigate(-1)}>
+            <ArrowLeft /> Quay lại
+          </Button>
+        )}
       </main>
     )
   }
@@ -119,15 +122,17 @@ export default function CancellationQueuePage() {
   return (
     <main className="mx-auto grid w-full max-w-3xl content-start gap-4 px-4 py-4 sm:px-5">
       <header className="flex items-center gap-3">
-        <Button
-          variant="outline"
-          size="icon"
-          className="size-11 shrink-0"
-          onClick={() => navigate(-1)}
-          aria-label="Quay lại"
-        >
-          <ArrowLeft />
-        </Button>
+        {embedded ? null : (
+          <Button
+            variant="outline"
+            size="icon"
+            className="size-11 shrink-0"
+            onClick={() => navigate(-1)}
+            aria-label="Quay lại"
+          >
+            <ArrowLeft />
+          </Button>
+        )}
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold">Hủy món</h1>
           <p className="text-xs text-muted-foreground">
@@ -224,6 +229,7 @@ export default function CancellationQueuePage() {
                 note={notes[item.groupId] ?? ""}
                 busy={decide.isPending || decideGroup.isPending}
                 decided={status !== "PENDING"}
+                canDecideWaste={queue.data?.canDecideReadyWaste ?? true}
                 fallbackFocusRef={pendingTabRef}
                 onNoteChange={(value) => setNotes((current) => ({ ...current, [item.groupId]: value }))}
                 onDecide={(decision) =>
@@ -236,6 +242,7 @@ export default function CancellationQueuePage() {
               <CancellationCard
                 key={item.key}
                 entry={item.entry}
+                canDecideWaste={queue.data?.canDecideReadyWaste ?? true}
                 note={notes[item.entry.cancellationId] ?? ""}
                 busy={decide.isPending || decideGroup.isPending}
                 fallbackFocusRef={pendingTabRef}

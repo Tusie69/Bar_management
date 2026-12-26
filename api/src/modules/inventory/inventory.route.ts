@@ -2,7 +2,7 @@
 import { Router, type Request, type RequestHandler } from 'express'
 
 import { adminScopes, isAdminHub, venueToken } from '../../auth/admin-hub.js'
-import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
+import { requireAuthentication, requireAnyPermission, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { hasPermission, inspectSession } from '../../auth/auth.service.js'
 import { requireAuthenticatedActor, type AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { readSessionCookie } from '../../auth/session-security.js'
@@ -13,13 +13,17 @@ import {
   parseCount, parseDocument, parseReview, parseStockItem, parseStockItemUpdate, parseVoid, positiveId,
 } from './inventory.model.js'
 import {
-  createStockDocument, createStockItem, getStockItem, listStockHistory, listStockItems, readVenueInventory, reviewStockVariance,
-  SALES_DEDUCTED, submitStockCount, updateStockItem, voidStockEntry,
+  createStockDocument, createStockItem, getStockItem, listStockHistory, listStockItems, readVenueInventory, readVenueVariances, reviewStockVariance,
+  submitStockCount, updateStockItem, vatDenied, voidStockEntry,
 } from './inventory.repository.js'
+import { parseRecipeEntries, parseSalesDeduction, readRecipeCatalog, saveRecipes, setSalesDeduction } from './recipe.repository.js'
+import { parseVatEntries, readVatCatalog, saveVatEntries } from './vat.repository.js'
 
 export const inventoryRouter: Router = Router()
 
 const VARIANCE = 'stock.variance.read'
+const VAT = 'stock.vat.manage'
+const RECIPE = 'stock.recipe.manage'
 const read: RequestHandler[] = [requireAuthentication, requirePermission('stock.read')]
 const write = (...permissions: string[]): RequestHandler[] =>
   [requireAuthentication, requireCsrfProtection, ...permissions.map(requirePermission)]
@@ -48,13 +52,43 @@ inventoryRouter.get('/items/:id', ...read, async (request, response) => {
 
 inventoryRouter.post('/items', ...write('stock.item.manage'), requireIdempotencyKey, idempotent('inventory.item.create'),
   async (request, response) => {
-    response.status(201).json(await createStockItem(
-      requireAuthenticatedActor(request), parseStockItem(request.body), idempotencyTransaction(response)))
+    const actor = requireAuthenticatedActor(request)
+    const input = parseStockItem(request.body)
+    if (typeof input.vatRateBasisPoints === 'number' && !await hasPermission(actor, VAT)) throw vatDenied()
+    response.status(201).json(await createStockItem(actor, input, idempotencyTransaction(response)))
   })
 
 inventoryRouter.put('/items/:id', ...write('stock.item.manage'), async (request, response) => {
+  const actor = requireAuthenticatedActor(request)
   response.json(await updateStockItem(
-    requireAuthenticatedActor(request), positiveId(request.params.id, 'Mặt hàng'), parseStockItemUpdate(request.body)))
+    actor, positiveId(request.params.id, 'Mặt hàng'), parseStockItemUpdate(request.body), await hasPermission(actor, VAT)))
+})
+
+inventoryRouter.get('/vat', ...read, async (request, response) => {
+  response.json(await readVatCatalog(requireAuthenticatedActor(request)))
+})
+
+inventoryRouter.put('/vat', ...write(VAT), async (request, response) => {
+  const actor = requireAuthenticatedActor(request)
+  await saveVatEntries(actor, parseVatEntries(request.body))
+  response.json(await readVatCatalog(actor))
+})
+
+// Công thức pha chế không phải thứ mọi người xem kho đều cần thấy.
+inventoryRouter.get('/recipes', ...read, requireAnyPermission(RECIPE, VARIANCE), async (request, response) => {
+  response.json(await readRecipeCatalog(requireAuthenticatedActor(request), await seesVariance(request)))
+})
+
+inventoryRouter.put('/recipes', ...write(RECIPE), async (request, response) => {
+  const actor = requireAuthenticatedActor(request)
+  await saveRecipes(actor, parseRecipeEntries(request.body))
+  response.json(await readRecipeCatalog(actor, await seesVariance(request)))
+})
+
+inventoryRouter.put('/sales-deduction', ...write(RECIPE), async (request, response) => {
+  const actor = requireAuthenticatedActor(request)
+  await setSalesDeduction(actor, parseSalesDeduction(request.body))
+  response.json(await readRecipeCatalog(actor, await seesVariance(request)))
 })
 
 inventoryRouter.get('/history', ...read, async (request, response) => {
@@ -105,5 +139,13 @@ async function visibleActors(request: Request, actor: AuthenticatedActor): Promi
 
 inventoryRouter.get('/overview', ...read, requirePermission(VARIANCE), async (request, response) => {
   const actors = await visibleActors(request, requireAuthenticatedActor(request))
-  response.json({ salesDeducted: SALES_DEDUCTED, ...combineInventories(await Promise.all(actors.map(readVenueInventory))) })
+  response.json(combineInventories(await Promise.all(actors.map(readVenueInventory))))
+})
+
+inventoryRouter.get('/variances', ...read, requirePermission(VARIANCE), async (request, response) => {
+  const days = Number(request.query.days ?? 30)
+  if (!Number.isInteger(days) || days < 1 || days > 366) throw new AppError(422, 'INVALID_DAYS', 'Số ngày phải từ 1 đến 366.')
+  const actors = await visibleActors(request, requireAuthenticatedActor(request))
+  const venues = await Promise.all(actors.map((candidate) => readVenueVariances(candidate, days)))
+  response.json({ days, venues: venues.map(({ venue }) => venue), rows: venues.flatMap(({ rows }) => rows) })
 })

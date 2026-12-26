@@ -7,6 +7,7 @@ import {
   findCount,
   missingTotalReason,
   sameNameGroups,
+  estimateCaution,
   signedQuantity,
   varianceAmountVnd,
   varianceHint,
@@ -92,10 +93,31 @@ describe("số lệch", () => {
     expect(signedQuantity(0)).toBe("0")
   })
   it("đếm thiếu khi chưa trừ hàng bán được gọi là bình thường", () => {
-    expect(varianceHint(-2, false)).toContain("bình thường")
-    expect(varianceHint(-2, true)).not.toContain("bình thường")
-    expect(varianceHint(2, false)).toContain("phiếu nhập")
-    expect(varianceHint(0, false)).toBe("Khớp sổ.")
+    expect(varianceHint({ variance: -2, salesCheck: "OFF" })).toContain("bình thường")
+    expect(varianceHint({ variance: -2, salesCheck: "FULL", needsReview: true })).toContain("Nên hỏi lại")
+    expect(varianceHint({ variance: 2, salesCheck: "OFF", needsReview: true })).toContain("phiếu nhập")
+    expect(varianceHint({ variance: 0 })).toBe("Khớp sổ.")
+  })
+  it("thiếu công thức hoặc bật trừ giữa chừng thì nói chưa kết luận được", () => {
+    const missing = varianceHint({ variance: -2, salesCheck: "MISSING", missingRecipes: ["A", "B", "C", "D", "E"] })
+    expect(missing).toContain("Chưa kết luận được")
+    expect(missing).toContain("A, B, C và 2 món khác")
+    expect(varianceHint({ variance: -2, salesCheck: "PARTIAL" })).toContain("Chưa kết luận được")
+  })
+  it("lệch nhỏ được gọi là sai số, trừ khi đã có người xem số đó", () => {
+    expect(varianceHint({ variance: -0.1, salesCheck: "FULL", needsReview: false })).toContain("sai số")
+    const reviewed = {
+      variance: -2,
+      salesCheck: "FULL",
+      needsReview: false,
+      reviewedAt: "2026-12-25T10:00:00.000Z",
+    } as const
+    expect(varianceHint(reviewed)).not.toContain("sai số")
+  })
+  it("số đáng lẽ còn chỉ hết lời nhắc khi đã trừ đủ", () => {
+    expect(estimateCaution("FULL", [])).toBeNull()
+    expect(estimateCaution("MISSING", ["Gin Tonic (Ly)"])).toContain("Gin Tonic (Ly)")
+    expect(estimateCaution(undefined, [])).toContain("Chưa trừ hàng đã bán")
   })
 })
 
@@ -103,8 +125,8 @@ it("nhóm trùng tên khác mã nêu rõ tên hàng và quán đang dùng từng
   const data: CombinedInventory = {
     salesDeducted: false,
     venues: [
-      { venueId: 1, venueName: "21GAM" },
-      { venueId: 11, venueName: "MID9" },
+      { venueId: 1, venueName: "21GAM", salesDeducted: false },
+      { venueId: 11, venueName: "MID9", salesDeducted: false },
     ],
     rows: [row("GIN-1", { name: "Gin Bombay" }), row("GIN-2", { name: "gin bombay", venues: [cell({})] })],
     lowCount: 0,

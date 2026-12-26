@@ -39,3 +39,11 @@ Câu này hiện khi bạn ghi phiếu cho mặt hàng vừa đếm.
 - Phiếu sai: mở phiếu, bấm **Hủy phiếu**, ghi lý do, rồi lập phiếu mới. Phiếu đã hủy vẫn còn trong lịch sử.
 - Đếm sai: đếm lại mặt hàng đó. Nếu cần bỏ hẳn lần đếm sai, báo Admin.
 - Mạng rớt khi đang lưu: bấm lưu lại ngay trên màn đó. App không ghi thành hai phiếu.
+
+## Hàng đã bán
+
+Khi Admin bật trừ hàng đã bán, app tự tính phần rượu, bia đã dùng cho món khách gọi. Bạn không phải ghi phiếu cho món bán. Vẫn phải ghi hao khi vỡ, đổ, và xuất khác khi mang hàng đi.
+
+## Mức VAT
+
+Bấm **Mức VAT** ở màn đầu để xem từng món và mặt hàng đang theo mức nào. Chỉ người được Admin cấp quyền mới đổi được. Dòng ghi "Mức chung của quán" là chưa ai khai. Bill hiện chưa dùng các mức này.

@@ -1,4 +1,15 @@
-import { Boxes, ClipboardCheck, List, LogOut, PackageMinus, PackagePlus, RefreshCw, Trash2 } from "lucide-react"
+import {
+  BookOpen,
+  Boxes,
+  ClipboardCheck,
+  List,
+  LogOut,
+  PackageMinus,
+  PackagePlus,
+  Percent,
+  RefreshCw,
+  Trash2,
+} from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import { useSearchParams } from "react-router"
 import { toast } from "sonner"
@@ -16,6 +27,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { venues } from "@/config/admin-hub"
 import { newIdempotencyKey } from "@/services"
+import { WorkAreaButton } from "@/features/work-areas/work-area-menu"
 import { useCan, useSession } from "@/state/session"
 import {
   DOCUMENT_KIND_LABEL,
@@ -38,7 +50,9 @@ import {
   type KeyKeeper,
 } from "./keeper-model"
 import { CARD, itemSubtitle } from "./keeper-format"
-import { LoadGate, Notice } from "./keeper-ui"
+import { LoadGate, Notice, ScreenHeader } from "./keeper-ui"
+import { CurrentVenueRecipes } from "./recipe-panel"
+import { CurrentVenueVat } from "./vat-panel"
 
 const DOCUMENT_VIEWS: Readonly<Record<string, DocumentKind>> = { nhap: "RECEIPT", hao: "WASTE", xuat: "OTHER_OUT" }
 
@@ -61,6 +75,7 @@ export default function KeeperPage() {
   })
   const canWrite = useCan("stock.write")
   const canManage = useCan("stock.item.manage")
+  const canSetRecipes = useCan("stock.recipe.manage")
 
   const counting = Object.keys(count.draft).length > 0 || count.note.trim() !== ""
   const unsaved = counting || Object.values(documents).some((draft) => !documentIsBlank(draft))
@@ -97,6 +112,20 @@ export default function KeeperPage() {
     screen = <KeeperCount work={count} setWork={setCount} keys={keys.count} onClose={goHome} />
   } else if (view === "danh-muc") {
     screen = <KeeperCatalog canManage={canManage} onClose={goHome} />
+  } else if (view === "vat") {
+    screen = (
+      <>
+        <ScreenHeader title="Mức VAT" onBack={goHome} />
+        <CurrentVenueVat />
+      </>
+    )
+  } else if (view === "cong-thuc" && canSetRecipes) {
+    screen = (
+      <>
+        <ScreenHeader title="Công thức món" onBack={goHome} />
+        <CurrentVenueRecipes />
+      </>
+    )
   } else {
     screen = (
       <KeeperHome
@@ -164,6 +193,7 @@ function KeeperHome({
           <h1 className="truncate text-lg font-bold">Kho{venueName ? ` · ${venueName}` : ""}</h1>
           <p className="truncate text-xs text-muted-foreground">{person}</p>
         </div>
+        <WorkAreaButton />
         <Button
           type="button"
           variant="outline"
@@ -242,10 +272,21 @@ function StockSummary({
 }) {
   const due = data.items.filter((item) => item.due).length
   const short = shortages(data.items)
+  const canSetRecipes = useCan("stock.recipe.manage")
   const catalog = (
-    <Button type="button" variant="outline" className="w-full" onClick={() => onOpen("danh-muc")}>
-      <List aria-hidden /> Danh mục hàng
-    </Button>
+    <div className="grid grid-cols-2 gap-2">
+      <Button type="button" variant="outline" onClick={() => onOpen("danh-muc")}>
+        <List aria-hidden /> Danh mục hàng
+      </Button>
+      <Button type="button" variant="outline" onClick={() => onOpen("vat")}>
+        <Percent aria-hidden /> Mức VAT
+      </Button>
+      {canSetRecipes ? (
+        <Button type="button" variant="outline" onClick={() => onOpen("cong-thuc")}>
+          <BookOpen aria-hidden /> Công thức món
+        </Button>
+      ) : null}
+    </div>
   )
   if (!data.items.length) {
     return (
@@ -275,7 +316,7 @@ function StockSummary({
       </section>
       {data.salesDeducted ? null : (
         <Notice>
-          <strong>Chưa trừ hàng đã bán.</strong> Hàng thật có thể ít hơn, nhìn kệ trước khi đặt thêm.
+          <strong>Chưa trừ đủ hàng đã bán.</strong> Hàng thật có thể ít hơn, nhìn kệ trước khi đặt thêm.
         </Notice>
       )}
       <section className={`${CARD} p-3`}>

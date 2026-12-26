@@ -112,12 +112,12 @@ ALTER TABLE table_allocations
 
 ## Bảng lưu trữ của "Xóa hẳn" (migration 0084)
 
-"Xóa hẳn" gỡ lượt nhập nhầm khỏi các bảng vận hành, nên mọi màn và mọi con số như chưa từng nhập. Trong cùng transaction, nguyên từng dòng được chép sang hai bảng chỉ đọc được bằng SQL:
+"Xóa hẳn" gỡ lượt nhập nhầm khỏi các bảng vận hành, nên mọi màn và mọi con số như chưa từng nhập. Trong cùng transaction, nguyên từng dòng được chép sang hai bảng lưu trữ. Từ 25/12/2026 (Q42) trang Nhật ký đọc được chúng:
 
 - `purged_entries`: mỗi lần xóa một dòng: `purged_by_user_id`, `purged_at` (UTC), quán, `reservation_id`, `visit_id`, `business_date`, `table_codes`.
 - `purged_entry_rows`: từng dòng gốc: `source_table`, `source_id`, `row_data` (JSON theo tên cột). Cột nhị phân ghi hex, nên `phone_ciphertext` và `phone_hmac` vẫn mã hóa như bảng gốc.
 
-Không thêm API hay báo cáo đọc hai bảng này; `api/test/entry-purge.mysql.test.ts` chặn việc đó. Hồ sơ khách bị gỡ theo cũng nằm ở đây. Các lượt xóa hẳn trước khi có 0084 đã mất thật, không khôi phục được. Tra một quán:
+Chỉ `operations/purged-entry.repository.ts` được đọc hai bảng này; `api/test/entry-purge.mysql.test.ts` chặn mọi nơi khác. Hồ sơ khách bị gỡ theo cũng nằm ở đây. Các lượt xóa hẳn trước khi có 0084 đã mất thật, không khôi phục được. Tra một quán:
 
 ```sql
 SELECT p.purged_at, u.display_name AS nguoi_xoa, p.table_codes, r.row_data->>'$.contact_name' AS ten_khach,

@@ -356,11 +356,15 @@ export class MockGamApi implements GamApi, DemoControls {
     defaultShortName: "21GAM",
     isDemo: true,
   }
-  private venueSections: Pick<VenueSettingsView, "vatRateBasisPoints" | "features" | "invoice" | "ordering"> = {
+  private venueSections: Pick<
+    VenueSettingsView,
+    "vatRateBasisPoints" | "features" | "invoice" | "ordering" | "orderCancellation"
+  > = {
     vatRateBasisPoints: MOCK_VAT_RATE_BASIS_POINTS,
     features: { guestMix: guestMixEnabled },
     invoice: { address: "" },
     ordering: { defaultCategoryCode: null, quickNotes: null },
+    orderCancellation: { readyNeedsApproval: false },
   }
   /** 22/12/2026: mã cổ đông -> hồ sơ khách đã nối (cột `customer_id` của máy chủ). */
   private shareholderCustomers = new Map<number, number>()
@@ -1380,6 +1384,17 @@ export class MockGamApi implements GamApi, DemoControls {
       retentionDays: 90,
       canExport: false,
     }
+  }
+
+  /** Bản mô phỏng không có bảng lưu trữ. */
+  async listPurgedEntries() {
+    await this.latency("q")
+    this.require("audit.read")
+    return { entries: [], nextCursor: null }
+  }
+
+  async revealPurgedPhone(): Promise<string> {
+    throw new ApiError(404, "NOT_FOUND", "Không tìm thấy booking đã xóa hẳn này ở quán.")
   }
 
   async listAuditEntries() {
@@ -4895,7 +4910,8 @@ export class MockGamApi implements GamApi, DemoControls {
         this.paymentAccount = { ...this.paymentAccount, ...account, accountNumberMasked }
         return this.readVenueSettings()
       }
-      const change = (section === "vat" ? input : { [section]: input }) as Partial<VenueSettingsView>
+      const key = section === "order-cancellation" ? "orderCancellation" : section
+      const change = (section === "vat" ? input : { [key]: input }) as Partial<VenueSettingsView>
       this.venueSections = { ...this.venueSections, ...structuredClone(change) }
       this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, () => ({
         entityId: this.venue.id,

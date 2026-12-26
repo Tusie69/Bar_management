@@ -19,7 +19,7 @@ export type BillStatus = 'AWAITING_PAYMENT' | 'PAID' | 'VOIDED' | 'SUPERSEDED'
 
 export type BillChargeCode = 'ITEM_SUBTOTAL' | 'VAT' | 'FINAL_ROUNDING'
 
-export type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CREDIT'
+export type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CREDIT' | 'CARD'
 
 /**
  * Lý do một Phiên chưa chốt bill được, trả về ở `preview.blockers` để màn hình
@@ -206,6 +206,13 @@ export const PAYMENT_METHOD_OPTIONS: readonly PaymentMethodOption[] = [
   },
 ] as const
 
+/** Quán đã bật Ghi nợ thì mở thẻ đó; chưa bật thì giữ đúng trạng thái khoá như trên. */
+export const paymentMethodOptions = (features: { credit: boolean; card: boolean }): readonly PaymentMethodOption[] => [
+  ...PAYMENT_METHOD_OPTIONS.map((option): PaymentMethodOption =>
+    option.method === 'CREDIT' && features.credit ? { method: 'CREDIT', available: true, label: option.label } : option),
+  ...(features.card ? [{ method: 'CARD', available: true, label: 'Thẻ' } as const] : []),
+]
+
 export interface BillView extends BillAmounts, BillVisitContext {
   id: number
   billCode: string
@@ -232,11 +239,31 @@ export interface BillView extends BillAmounts, BillVisitContext {
    * vẫn xuất được, chỉ thẻ Chuyển khoản ở màn Thu ngân bị khoá.
    */
   qr: PaymentQrView | null
+  /** Đợt 3: mã QR vào tài khoản dự phòng, chỉ có khi bill chưa thu và quán đã khai tài khoản này. */
+  backupQr: PaymentQrView | null
+  settledPayment: SettledPaymentView | null
   /** Bill chưa thu nhưng có món vừa bị huỷ hoặc giảm số lượng: phải tính lại (`POST /bills/:id/recalculate`) mới thu được. */
   needsRecalculation: boolean
   paymentMethods: readonly PaymentMethodOption[]
   notAvailable: readonly BillFeatureFlag[]
   version: number
+}
+
+export type ReceivingAccount = 'PRIMARY' | 'BACKUP'
+
+/** Lần thu của một bill đã thu, đủ để tra lại tiền đi vào đâu. */
+export interface SettledPaymentView {
+  paymentId: number
+  method: PaymentMethod
+  /** `null` với tiền mặt và với giao dịch có trước đợt 3. */
+  receivingAccount: ReceivingAccount | null
+  accountNumberMasked: string | null
+  accountName: string | null
+  /** Khách chuyển thừa, đã trả lại bằng tiền mặt. */
+  overpaidVnd: number
+  proofCount: number
+  cardReference: string | null
+  proofSkipReason: string | null
 }
 
 /** Một hàng của Màn 1 (Phiên đang mở). Không mang dòng món — màn đó chỉ cần tổng. */
@@ -304,6 +331,8 @@ export interface BillListView {
 
 /** Khoản chưa thu của ca trước hoặc của lượt đã đóng. */
 export interface OutstandingBillItem extends BillListItem {
+  /** Đợt 3: ghi chú của người trực khi khách bỏ đi mà không ai đứng ra. */
+  note: string | null
   businessDate: string
   /** `null` khi lượt của ca trước vẫn đang giữ bàn. */
   endedAt: string | null
@@ -365,6 +394,9 @@ export interface PaymentView {
   /** Ai tick "đã thấy tiền về". */
   confirmedBy: BillActor | null
   confirmedAt: string | null
+  receivingAccount: ReceivingAccount | null
+  overpaidVnd: number
+  proofSkipReason: string | null
   qr: PaymentQrView | null
   /** Webhook cổng thanh toán chờ CH-02. Luôn `IN_DEVELOPMENT` tuần này. */
   gatewayConfirmation: { status: 'IN_DEVELOPMENT'; reason: string }
@@ -384,7 +416,22 @@ export interface CapturePaymentInput {
   method: PaymentMethod
   /** Bắt buộc với `CASH`, phải ≥ tổng bill. */
   tenderedAmountVnd?: number
+  /** Chỉ với `BANK_TRANSFER`; vắng = tài khoản chính. */
+  account?: ReceivingAccount
+  /** Bắt buộc với `CREDIT`: nhân viên đứng ra và khách nợ. */
+  credit?: CreditInput
+  /** Bắt buộc với `CARD`: mã giao dịch in trên phiếu của máy thẻ. Không bao giờ là số thẻ. */
+  cardReference?: string
   idempotencyKey: string
+}
+
+/** Phần nợ gửi kèm khi thu một bill bằng `CREDIT`. */
+export interface CreditInput {
+  referrerId: number
+  customerName: string
+  phoneNumber: string
+  /** Chủ quán hoặc Admin có quyền sửa tự ghi vượt định mức. */
+  overLimitReason?: string
 }
 
 export interface ConfirmPaymentInput {
@@ -392,6 +439,10 @@ export interface ConfirmPaymentInput {
   paymentId: number
   /** Phải là `true` tường minh. Không có mặc định cho một lời khẳng định về tiền. */
   observedTransfer: boolean
+  /** Số tiền thật thấy trên tài khoản. Vắng = đúng bằng bill. Thừa thì phần thừa trả lại bằng tiền mặt. */
+  receivedAmountVnd?: number
+  /** Lý do không có ảnh, khi quán bắt buộc ảnh chuyển khoản. */
+  proofSkipReason?: string
   idempotencyKey: string
 }
 

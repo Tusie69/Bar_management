@@ -6,9 +6,10 @@
  *
  * Việc 106 (chốt 24/12/2026): booking vẫn phải còn trong database kèm người xóa và giờ xóa. Mỗi dòng được chép nguyên sang
  * `purged_entry_rows` trong cùng transaction ngay trước khi gỡ; `purged_entries` ghi ai xóa, lúc nào (migration 0084). Chọn
- * bảng lưu trữ thay vì cờ ẩn trên bảng gốc: cờ ẩn buộc mọi truy vấn đọc phải tự lọc, sót một chỗ là lộ. Vì vậy KHÔNG nơi nào
- * trong API được đọc hai bảng này. Dòng `ENTRY_PURGED` trong `operation_log` chỉ để nút Hoàn tác không nhảy lùi qua lần xóa;
- * Nhật ký của Admin không hiện nó (`HIDDEN_AUDIT_ACTIONS`).
+ * bảng lưu trữ thay vì cờ ẩn trên bảng gốc: cờ ẩn buộc mọi truy vấn đọc phải tự lọc, sót một chỗ là lộ. Vì vậy chỉ một nơi
+ * trong API được đọc hai bảng này: `operations/purged-entry.repository.ts`, cho trang Nhật ký (Q42, 25/12/2026). Dòng
+ * `ENTRY_PURGED` trong `operation_log` không có tên hay số điện thoại; nó hiện ở Nhật ký và giữ cho nút Hoàn tác không nhảy
+ * lùi qua lần xóa.
  *
  * Mọi lệnh DELETE đều theo mã dòng cụ thể đã gom sau khi khoá, trong đúng tổ chức và quán; không bao giờ xóa theo tên,
  * số điện thoại hay khoảng giờ.
@@ -283,8 +284,8 @@ async function nextVenueChangeSequence(connection: PoolConnection, actor: Authen
 }
 
 /**
- * Gỡ nhật ký của chính lượt này (hoặc của hồ sơ khách mất theo nó) sang bảng lưu trữ, kể cả dòng mở hay xuất số điện thoại:
- * Nhật ký không được hiện booking đã xóa hẳn. Ai đã mở số nào, lúc nào vẫn còn nguyên trong bảng lưu trữ.
+ * Gỡ nhật ký của chính lượt này (hoặc của hồ sơ khách mất theo nó) sang bảng lưu trữ, kể cả dòng mở hay xuất số điện thoại.
+ * Ai đã mở số nào, lúc nào vẫn còn nguyên trong bảng lưu trữ và đọc được ở mục Booking đã xóa hẳn của trang Nhật ký.
  *
  * Giữ lại, vì là lịch sử của việc khác và không chứa tên hay số điện thoại:
  * - đổi chỗ với khách khác: mỗi bên một dòng, dòng của bên kia chỉ ghi mã bàn và mã lượt, `is_undoable = 0`;

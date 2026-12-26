@@ -12,10 +12,12 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { applicationNow } from '../../time/application-clock.js'
+import { formatVatRate } from '../bills/bill-total.js'
 import { getBusinessDate } from '../bookings/business-date.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import type { VenueInventory } from './combined-inventory.js'
 import type { BaseUnit, CountInput, DocumentInput, DocumentKind, StockItemInput, StockItemUpdate } from './inventory.model.js'
+import { itemUsage, needsReview, readVenueSales, salesCheck, type ItemUsage, type SalesCheck, type VenueSales } from './sales-usage.js'
 import {
   countDue, latestUnitPriceVnd, milliFromUnits, stockLedger, stockLevel, unitsFromMilli, type CountCycle,
 } from './stock-balance.js'
@@ -23,17 +25,10 @@ import {
 type Scope = Pick<AuthenticatedActor, 'organizationId' | 'venueId'>
 type Executor = Pick<PoolConnection, 'execute'>
 
-/**
- * Đợt 1 chưa trừ hàng đã bán, nên đếm được ít hơn sổ là chuyện bình thường (đã bán) và không được gọi là mất. Đếm được NHIỀU
- * hơn sổ thì luôn cần xem: thiếu phiếu nhập hoặc lần đếm trước sai.
- */
-export const SALES_DEDUCTED = false
-const needsReview = (varianceMilli: number) => varianceMilli > 0 || (SALES_DEDUCTED && varianceMilli < 0)
-
 interface ItemRow extends RowDataPacket {
   id: number | string; code: string; name: string; category: string; base_unit: BaseUnit; unit_name: string
   unit_content: number; counts_tenths: number; count_cycle: CountCycle; min_quantity_milli: string | null
-  is_active: number; version: number
+  vat_rate_basis_points: number | null; is_active: number; version: number
 }
 interface CountRow extends RowDataPacket {
   line_id: string; item_id: string; count_id: string; counted_at: Date; business_date: string; full_units: number
@@ -82,26 +77,41 @@ function groupByItem<T extends { item_id: string }>(rows: readonly T[]): Map<num
   return groups
 }
 
-function itemView(row: ItemRow, counts: CountRow[], movements: MovementRow[], today: string, showVariance: boolean) {
+function itemView(
+  row: ItemRow, counts: CountRow[], movements: MovementRow[], sales: VenueSales, today: string, showVariance: boolean,
+) {
   const content = Number(row.unit_content)
   const min = row.min_quantity_milli === null ? null : Number(row.min_quantity_milli)
   const ledger = stockLedger(
     counts.map((count) => ({ lineId: Number(count.line_id), at: ms(count.counted_at), milli: Number(count.quantity_milli) })),
-    movements.map((movement) => ({ at: ms(movement.effective_at), milli: signed(movement) })),
+    [
+      ...movements.map((movement) => ({ at: ms(movement.effective_at), milli: signed(movement) })),
+      ...itemUsage(sales, Number(row.id)).map(({ at, milli }) => ({ at, milli: -milli })),
+    ],
   )
+  // Lần đếm đầu không có khoảng nào trước nó nên cũng không có số lệch để xét.
+  const checks = new Map(counts.map((count, index) => {
+    const previous = counts[index - 1]
+    return [Number(count.line_id), previous ? salesCheck(sales, ms(previous.counted_at), ms(count.counted_at)) : null]
+  }))
   const variances = new Map(ledger.counts.map((line) => [line.lineId, line]))
   const open = counts.filter((count) => {
     const variance = variances.get(Number(count.line_id))?.varianceMilli ?? null
-    return variance !== null && needsReview(variance)
+    const check = checks.get(Number(count.line_id))?.check ?? 'OFF'
+    return variance !== null && needsReview(variance, check, content, Boolean(row.counts_tenths))
       && (count.reviewed_at === null || Number(count.reviewed_variance_milli) !== variance)
   })
   const last = counts.at(-1)
+  const current: { check: SalesCheck; missing: string[] } = last
+    ? salesCheck(sales, ms(last.counted_at), Number.POSITIVE_INFINITY)
+    : { check: 'OFF', missing: [] }
   return {
-    variances, open: new Set(open.map((count) => Number(count.line_id))),
+    variances, checks, currentCheck: current.check, open: new Set(open.map((count) => Number(count.line_id))),
     view: {
       id: Number(row.id), code: row.code, name: row.name, category: row.category, baseUnit: row.base_unit,
       unitName: row.unit_name, unitContent: content, countsTenths: Boolean(row.counts_tenths), countCycle: row.count_cycle,
       minQuantity: min === null ? null : unitsFromMilli(min, content),
+      vatRateBasisPoints: row.vat_rate_basis_points === null ? null : Number(row.vat_rate_basis_points),
       isActive: Boolean(row.is_active), version: Number(row.version),
       level: stockLevel(ledger.estimateMilli, min),
       due: Boolean(row.is_active) && countDue(row.count_cycle, last?.business_date ?? null, today),
@@ -114,6 +124,9 @@ function itemView(row: ItemRow, counts: CountRow[], movements: MovementRow[], to
       ...(showVariance ? {
         estimate: ledger.estimateMilli === null ? null : unitsFromMilli(ledger.estimateMilli, content),
         openVariances: open.length,
+        /** Số đáng lẽ còn đã trừ đủ hàng bán từ lần đếm gần nhất chưa. */
+        salesCheck: current.check,
+        missingRecipes: current.missing,
       } : {}),
     },
   }
@@ -124,7 +137,7 @@ export type StockItemView = ReturnType<typeof itemView>['view']
 async function readItemRows(scope: Scope, executor: Executor, itemId?: number): Promise<ItemRow[]> {
   const [rows] = await executor.execute<ItemRow[]>(
     `SELECT id, code, name, category, base_unit, unit_name, unit_content, counts_tenths, count_cycle, min_quantity_milli,
-            is_active, version
+            vat_rate_basis_points, is_active, version
        FROM stock_items WHERE organization_id = ? AND venue_id = ?${itemId === undefined ? '' : ' AND id = ?'}
       ORDER BY category, name, id`,
     [scope.organizationId, scope.venueId, ...(itemId === undefined ? [] : [itemId])])
@@ -135,31 +148,69 @@ async function today(scope: Scope): Promise<string> {
   return getBusinessDate(applicationNow(), await getVenueShift(scope))
 }
 
+/** Sổ của mọi mặt hàng trong quán, kể cả hàng đã ẩn. */
+async function readVenueLedgers(actor: AuthenticatedActor, showVariance: boolean) {
+  const [rows, ledger, sales, date] = await Promise.all([
+    readItemRows(actor, databasePool), readLedger(actor, databasePool), readVenueSales(actor, databasePool), today(actor),
+  ])
+  const counts = groupByItem(ledger.counts)
+  const movements = groupByItem(ledger.movements)
+  const ledgers = rows.map((row) => {
+    const itemCounts = counts.get(Number(row.id)) ?? []
+    return { counts: itemCounts, ...itemView(row, itemCounts, movements.get(Number(row.id)) ?? [], sales, date, showVariance) }
+  })
+  return {
+    date, ledgers,
+    /** Chỉ `true` khi mọi hàng đã đếm đều trừ đủ. Còn thiếu một công thức thì vẫn phải báo là tồn có thể cao hơn thật. */
+    salesDeducted: sales.from !== null
+      && ledgers.every(({ view, currentCheck }) => !view.isActive || view.lastCount === null || currentCheck === 'FULL'),
+  }
+}
+
 export async function listStockItems(actor: AuthenticatedActor, showVariance: boolean) {
-  const [rows, ledger, date, [tickets]] = await Promise.all([
-    readItemRows(actor, databasePool), readLedger(actor, databasePool), today(actor),
+  const [{ date, ledgers, salesDeducted }, [tickets]] = await Promise.all([
+    readVenueLedgers(actor, showVariance),
     databasePool.execute<(RowDataPacket & { total: string })[]>(
       `SELECT COUNT(*) AS total FROM preparation_tickets
         WHERE organization_id = ? AND venue_id = ? AND status IN ('SUBMITTED','ACCEPTED','PREPARING')
           AND item_count > cancelled_item_count`, [actor.organizationId, actor.venueId]),
   ])
-  const counts = groupByItem(ledger.counts)
-  const movements = groupByItem(ledger.movements)
   return {
     businessDate: date,
-    salesDeducted: SALES_DEDUCTED,
+    salesDeducted,
     /** Bar/Bếp còn phiếu chưa xong: đếm lúc này dễ lệch. Chỉ cảnh báo. */
     unfinishedTickets: Number(tickets[0]?.total ?? 0),
-    items: rows.map((row) => itemView(
-      row, counts.get(Number(row.id)) ?? [], movements.get(Number(row.id)) ?? [], date, showVariance).view),
+    items: ledgers.map(({ view }) => view),
   }
+}
+
+/** Hàng đã dùng cho món bán, gộp theo từng khoảng giữa hai lần đếm của chính mặt hàng này. */
+function salesEntries(usage: readonly ItemUsage[], counts: readonly CountRow[]) {
+  const marks = counts.map((count) => ms(count.counted_at))
+  type Group = { at: number; milli: number; dishes: Map<string, { name: string; made: number; milli: number }> }
+  const groups = new Map<number, Group>()
+  for (const { at, milli, dish, made } of usage) {
+    const index = marks.findIndex((mark) => at <= mark)
+    const group: Group = groups.get(index) ?? { at, milli: 0, dishes: new Map() }
+    group.at = index === -1 ? Math.max(group.at, at) : marks[index]!
+    group.milli += milli
+    const line = group.dishes.get(dish) ?? { name: dish, made: 0, milli: 0 }
+    line.made += made
+    line.milli += milli
+    group.dishes.set(dish, line)
+    groups.set(index, group)
+  }
+  return [...groups.values()].map((group) => ({
+    ...group, dishes: [...group.dishes.values()].sort((a, b) => b.milli - a.milli),
+  }))
 }
 
 export async function getStockItem(actor: AuthenticatedActor, itemId: number, showVariance: boolean) {
   const row = (await readItemRows(actor, databasePool, itemId))[0]
   if (!row) throw new AppError(404, 'STOCK_ITEM_NOT_FOUND', 'Không tìm thấy mặt hàng này trong kho của quán.')
-  const ledger = await readLedger(actor, databasePool, itemId)
-  const { view, variances, open } = itemView(row, ledger.counts, ledger.movements, await today(actor), showVariance)
+  const [ledger, sales] = await Promise.all([readLedger(actor, databasePool, itemId), readVenueSales(actor, databasePool)])
+  const { view, variances, checks, currentCheck, open } =
+    itemView(row, ledger.counts, ledger.movements, sales, await today(actor), showVariance)
   const units = (milli: number) => unitsFromMilli(milli, view.unitContent)
   const entries = [
     ...ledger.movements.map((movement) => ({
@@ -177,13 +228,19 @@ export async function getStockItem(actor: AuthenticatedActor, itemId: number, sh
         ...(showVariance ? {
           expected: value(line?.expectedMilli), variance: value(line?.varianceMilli), needsReview: open.has(lineId),
           reviewedAt: count.reviewed_at === null ? null : iso(count.reviewed_at), reviewNote: count.review_note,
+          salesCheck: checks.get(lineId)?.check ?? null, missingRecipes: checks.get(lineId)?.missing ?? [],
         } : {}),
       }
     }),
+    // Thủ kho không nhận dòng này: từ số đã bán suy ra được số đáng lẽ còn.
+    ...(showVariance ? salesEntries(itemUsage(sales, itemId), ledger.counts).map((entry) => ({
+      type: 'SALES' as const, at: new Date(entry.at).toISOString(), quantity: units(-entry.milli),
+      dishes: entry.dishes.map((dish) => ({ name: dish.name, made: dish.made, quantity: units(dish.milli) })),
+    })) : []),
   ]
   // Cùng thời điểm thì lần đếm đứng trên phiếu đã nằm trong nó (danh sách mới nhất trước).
   entries.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || Number(b.type === 'COUNT') - Number(a.type === 'COUNT'))
-  return { salesDeducted: SALES_DEDUCTED, item: view, entries: entries.slice(0, 200) }
+  return { salesDeducted: currentCheck === 'FULL', item: view, entries: entries.slice(0, 200) }
 }
 
 // ------------------------------------------------------------------ ghi --------------------------------------------------
@@ -229,6 +286,9 @@ const isDuplicate = (error: unknown) => (error as { code?: unknown } | null)?.co
 const codeTaken = (code: string) => new AppError(409, 'STOCK_CODE_TAKEN', `Quán đã có mặt hàng mang mã ${code}.`)
 const stale = () => new AppError(409, 'VERSION_CONFLICT', 'Dữ liệu vừa được máy khác thay đổi. Hãy tải lại.')
 
+export const vatDenied = () => new AppError(403, 'PERMISSION_DENIED', 'Tài khoản này không được khai mức VAT.')
+const vatText = (rate: number | null) => (rate === null ? 'theo mức chung' : formatVatRate(rate))
+
 const itemValues = (input: StockItemInput) => [
   input.code, input.name, input.category, input.baseUnit, input.unitName, input.unitContent, input.countsTenths ? 1 : 0,
   input.countCycle, input.minQuantity === null ? null : milliFromUnits(input.minQuantity, input.unitContent),
@@ -238,8 +298,9 @@ export async function insertStockItem(connection: Executor, actor: Authenticated
   try {
     const [inserted] = await connection.execute<ResultSetHeader>(
       `INSERT INTO stock_items (code, name, category, base_unit, unit_name, unit_content, counts_tenths, count_cycle,
-         min_quantity_milli, organization_id, venue_id, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [...itemValues(input), actor.organizationId, actor.venueId, actor.userId])
+         min_quantity_milli, vat_rate_basis_points, organization_id, venue_id, created_by_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...itemValues(input), input.vatRateBasisPoints ?? null, actor.organizationId, actor.venueId, actor.userId])
     return inserted.insertId
   } catch (error) {
     if (isDuplicate(error)) throw codeTaken(input.code)
@@ -252,30 +313,35 @@ export const createStockItem = (actor: AuthenticatedActor, input: StockItemInput
     const id = await insertStockItem(active, actor, input)
     return {
       result: { id, code: input.code },
-      log: { action: 'STOCK_ITEM_CREATED', entityType: 'stock_item', entityId: id, before: null, after: 1, setting: `Thêm ${input.name}` },
+      log: { action: 'STOCK_ITEM_CREATED', entityType: 'stock_item', entityId: id, before: null, after: 1, setting: `Thêm ${input.name}${input.vatRateBasisPoints ? ` · VAT ${vatText(input.vatRateBasisPoints)}` : ''}` },
     }
   })
 
-export const updateStockItem = (actor: AuthenticatedActor, itemId: number, input: StockItemUpdate) =>
+/** `mayChangeVat`: có `stock.vat.manage`. Gửi lại đúng mức cũ thì không cần quyền đó. */
+export const updateStockItem = (actor: AuthenticatedActor, itemId: number, input: StockItemUpdate, mayChangeVat: boolean) =>
   writeStock(actor, undefined, async (active) => {
     const before = (await readItemRows(actor, active, itemId))[0]
     if (!before) throw new AppError(404, 'STOCK_ITEM_NOT_FOUND', 'Không tìm thấy mặt hàng này trong kho của quán.')
     if (Number(before.version) !== input.version) throw stale()
+    const vatBefore = before.vat_rate_basis_points === null ? null : Number(before.vat_rate_basis_points)
+    const vat = input.vatRateBasisPoints === undefined ? vatBefore : input.vatRateBasisPoints
+    if (vat !== vatBefore && !mayChangeVat) throw vatDenied()
     if (before.base_unit !== input.baseUnit || Number(before.unit_content) !== input.unitContent) {
       const [used] = await active.execute<RowDataPacket[]>(
         `(SELECT 1 FROM stock_document_lines WHERE venue_id = ? AND item_id = ? LIMIT 1)
-         UNION ALL (SELECT 1 FROM stock_count_lines WHERE venue_id = ? AND item_id = ? LIMIT 1)`,
-        [actor.venueId, itemId, actor.venueId, itemId])
+         UNION ALL (SELECT 1 FROM stock_count_lines WHERE venue_id = ? AND item_id = ? LIMIT 1)
+         UNION ALL (SELECT 1 FROM stock_recipe_lines WHERE venue_id = ? AND item_id = ? LIMIT 1)`,
+        [actor.venueId, itemId, actor.venueId, itemId, actor.venueId, itemId])
       if (used.length) {
-        throw new AppError(409, 'STOCK_UNIT_IN_USE', 'Mặt hàng đã có phiếu hoặc lần đếm nên không đổi được dung tích. Hãy ẩn nó và thêm mặt hàng mới.')
+        throw new AppError(409, 'STOCK_UNIT_IN_USE', 'Mặt hàng đã có phiếu, lần đếm hoặc công thức nên không đổi được dung tích. Hãy ẩn nó và thêm mặt hàng mới.')
       }
     }
     try {
       await active.execute(
         `UPDATE stock_items SET code = ?, name = ?, category = ?, base_unit = ?, unit_name = ?, unit_content = ?, counts_tenths = ?,
-           count_cycle = ?, min_quantity_milli = ?, is_active = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
+           count_cycle = ?, min_quantity_milli = ?, vat_rate_basis_points = ?, is_active = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
          WHERE venue_id = ? AND id = ?`,
-        [...itemValues(input), input.isActive ? 1 : 0, actor.venueId, itemId])
+        [...itemValues(input), vat, input.isActive ? 1 : 0, actor.venueId, itemId])
     } catch (error) {
       if (isDuplicate(error)) throw codeTaken(input.code)
       throw error
@@ -285,7 +351,7 @@ export const updateStockItem = (actor: AuthenticatedActor, itemId: number, input
       result: { id: itemId, version: input.version + 1 },
       log: {
         action: 'STOCK_ITEM_UPDATED', entityType: 'stock_item', entityId: itemId, before: input.version, after: input.version + 1,
-        setting: `${verb} ${input.name}`,
+        setting: `${verb} ${input.name}${vat === vatBefore ? '' : ` · VAT ${vatText(vatBefore)} → ${vatText(vat)}`}`,
       },
     }
   })
@@ -427,7 +493,8 @@ export const reviewStockVariance = (
   const itemId = Number(rows[0].item_id)
   const item = (await readItemRows(actor, active, itemId))[0]!
   const ledger = await readLedger(actor, active, itemId)
-  const variance = itemView(item, ledger.counts, ledger.movements, await today(actor), true).variances.get(lineId)?.varianceMilli ?? null
+  const sales = await readVenueSales(actor, active)
+  const variance = itemView(item, ledger.counts, ledger.movements, sales, await today(actor), true).variances.get(lineId)?.varianceMilli ?? null
   if (variance === null) throw new AppError(409, 'STOCK_VARIANCE_UNKNOWN', 'Lần đếm đầu kỳ chưa có số lệch để xem.')
   // Số vừa đổi vì có phiếu bổ sung: người duyệt phải nhìn thấy số mới trước.
   if (unitsFromMilli(variance, Number(item.unit_content)) !== input.varianceSeen) throw stale()
@@ -507,10 +574,56 @@ export async function listStockHistory(actor: AuthenticatedActor) {
 export async function readVenueInventory(actor: AuthenticatedActor): Promise<VenueInventory> {
   const [venues] = await databasePool.execute<(RowDataPacket & { name: string })[]>(
     'SELECT name FROM venues WHERE organization_id = ? AND id = ?', [actor.organizationId, actor.venueId])
-  const { items } = await listStockItems(actor, true)
+  const { items, salesDeducted } = await listStockItems(actor, true)
   return {
-    venueId: actor.venueId, venueName: venues[0]?.name ?? '',
+    venueId: actor.venueId, venueName: venues[0]?.name ?? '', salesDeducted,
     items: items.filter((item) => item.isActive)
       .map((item) => ({ ...item, estimate: item.estimate ?? null, openVariances: item.openVariances ?? 0 })),
+  }
+}
+
+/**
+ * OPEN: cần hỏi lại. REVIEWED: đã có người xem đúng số này. INCONCLUSIVE: đếm thiếu nhưng chưa trừ đủ hàng đã bán.
+ * SMALL: nhỏ hơn mức người đếm phân biệt được.
+ */
+export type VarianceStatus = 'OPEN' | 'REVIEWED' | 'INCONCLUSIVE' | 'SMALL'
+
+/**
+ * Mọi lần đếm khác sổ của một quán trong `days` ngày kinh doanh gần nhất. Gồm cả hàng đã ẩn: ẩn một mặt hàng không được
+ * làm mất số lệch của nó. Người gọi phải đã kiểm `stock.variance.read` tại chính quán đó.
+ */
+export async function readVenueVariances(actor: AuthenticatedActor, days: number) {
+  const [[venues], { date, ledgers, salesDeducted }] = await Promise.all([
+    databasePool.execute<(RowDataPacket & { name: string })[]>(
+      'SELECT name FROM venues WHERE organization_id = ? AND id = ?', [actor.organizationId, actor.venueId]),
+    readVenueLedgers(actor, true),
+  ])
+  const first = new Date(Date.parse(`${date}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString().slice(0, 10)
+  let olderOpen = 0
+  const rows = ledgers.flatMap(({ view, counts, variances, checks, open }) => counts.flatMap((count) => {
+    const lineId = Number(count.line_id)
+    const line = variances.get(lineId)
+    const milli = line?.varianceMilli ?? null
+    if (!line || milli === null || milli === 0) return []
+    if (count.business_date < first) {
+      if (open.has(lineId)) olderOpen += 1
+      return []
+    }
+    const check = checks.get(lineId) ?? { check: 'OFF' as const, missing: [] }
+    const reviewed = count.reviewed_at !== null && Number(count.reviewed_variance_milli) === milli
+    const status: VarianceStatus = open.has(lineId) ? 'OPEN'
+      : reviewed ? 'REVIEWED'
+        : milli < 0 && check.check !== 'FULL' ? 'INCONCLUSIVE' : 'SMALL'
+    const units = (value: number) => unitsFromMilli(value, view.unitContent)
+    return [{
+      venueId: actor.venueId, itemId: view.id, lineId, code: view.code, name: view.name, category: view.category,
+      unitName: view.unitName, isActive: view.isActive, countedAt: iso(count.counted_at), countedBy: count.counted_by,
+      counted: units(Number(count.quantity_milli)), expected: units(line.expectedMilli ?? 0), variance: units(milli),
+      lastUnitPriceVnd: view.lastUnitPriceVnd, salesCheck: check.check, missingRecipes: check.missing, status,
+    }]
+  }))
+  return {
+    venue: { venueId: actor.venueId, venueName: venues[0]?.name ?? '', salesDeducted, olderOpen },
+    rows,
   }
 }

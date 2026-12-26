@@ -28,8 +28,17 @@ import { reportError } from "@/hooks/use-action"
 import { qk, useCatalog, useVenueSettings } from "@/hooks/use-data"
 import { api } from "@/services"
 import { useAdminSession } from "../use-admin-session"
+import { BackupAccountSection, PaymentFeaturesSection } from "./cashier-sections"
 import { FieldIssue, Group } from "./settings-group"
-import { FeaturesSection, InvoiceSection, OrderingSection, PaymentAccountSection, VatSection } from "./venue-sections"
+import { BottleEventsSection } from "./bottle-events-section"
+import {
+  FeaturesSection,
+  InvoiceSection,
+  OrderCancellationSection,
+  OrderingSection,
+  PaymentAccountSection,
+  VatSection,
+} from "./venue-sections"
 import {
   buildUpdate,
   formValuesOf,
@@ -241,7 +250,15 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
 
       <PaymentAccountSection allowed={can("venue.settings.manage")} canEdit={canManage} />
 
+      <BackupAccountSection allowed={can("venue.settings.manage")} canEdit={canManage} />
+
+      <PaymentFeaturesSection allowed={can("venue.settings.manage")} canEdit={canManage} />
+
       <OrderingSection view={view} canEdit={canManage} />
+
+      <OrderCancellationSection view={view} canEdit={canManage} />
+
+      <BottleEventsSection allowed={can("venue.settings.manage")} canEdit={canManage} />
 
       <FeaturesSection view={view} canEdit={canManage} />
 

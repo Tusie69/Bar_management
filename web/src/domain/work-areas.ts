@@ -11,13 +11,15 @@ import { PERMISSION_MATRIX, type Permission } from "./access"
 import type { AuthPortal } from "./auth-portal"
 import type { RoleCode } from "./enums"
 
-export type WorkArea = "floor" | "waiter" | "preparation" | "payment"
+export type WorkArea = "floor" | "waiter" | "preparation" | "payment" | "stock" | "accounting"
 
 export const WORK_AREA: Readonly<Record<WorkArea, { label: string; path: string }>> = {
   floor: { label: "Lễ tân", path: "/floor" },
   waiter: { label: "Phục vụ", path: "/phucvu" },
   preparation: { label: "Pha chế, bếp", path: "/chebien" },
   payment: { label: "Thu tiền", path: "/payment" },
+  stock: { label: "Kho", path: "/kho" },
+  accounting: { label: "Kế toán", path: "/ketoan" },
 }
 const AREAS = Object.keys(WORK_AREA) as WorkArea[]
 
@@ -35,6 +37,10 @@ function nativeAreas(role: RoleCode, portal: AuthPortal | null): readonly WorkAr
       return ["preparation"]
     case "CASHIER":
       return ["payment"]
+    case "WAREHOUSE":
+      return ["stock"]
+    case "ACCOUNTANT":
+      return ["accounting"]
     default:
       return []
   }
@@ -55,6 +61,11 @@ function areaUnlocked(area: WorkArea, can: (permission: Permission) => boolean):
       return can("preparation.bar.read") || can("preparation.kitchen.read")
     case "payment":
       return can("payment.collect")
+    // Kế toán vốn có `stock.read` để xem mức VAT, nên khu Kho đòi quyền ghi phiếu.
+    case "stock":
+      return can("stock.read") && can("stock.write")
+    case "accounting":
+      return can("accounting.read")
   }
 }
 
@@ -96,6 +107,8 @@ export function workAreaOfPath(pathname: string): WorkArea | null {
   if (under("/payment")) return "payment"
   if (under("/phucvu")) return "waiter"
   if (under("/chebien")) return "preparation"
+  if (under("/kho")) return "stock"
+  if (under("/ketoan")) return "accounting"
   return FLOOR_PATHS.has(pathname) ? "floor" : null
 }
 
@@ -127,6 +140,8 @@ export const COVER_JOBS: readonly CoverJob[] = [
   { key: "bar", label: "Pha chế: nhận và làm phiếu quầy", codes: permissionsOf("BAR") },
   { key: "kitchen", label: "Bếp: nhận và làm phiếu bếp", codes: permissionsOf("KITCHEN") },
   { key: "cashier", label: "Thu ngân: xuất bill và thu tiền", codes: permissionsOf("CASHIER") },
+  // Tách riêng vì không phải Thu ngân nào cũng được huỷ bill đã thu (Q38).
+  { key: "payment-void", label: "Huỷ bill đã thu, hoàn tiền", codes: ["payment.void"] },
 ]
 
 export interface CoverPermission {

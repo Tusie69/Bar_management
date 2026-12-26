@@ -14,6 +14,12 @@ export type DocumentKind = "RECEIPT" | "WASTE" | "OTHER_OUT"
 /** `UNKNOWN` = chưa đếm đầu kỳ. */
 export type StockLevel = "UNKNOWN" | "OUT" | "LOW" | "OK"
 
+/**
+ * Khoảng giữa hai lần đếm đã trừ đủ hàng bán chưa. `OFF`: chưa trừ; `PARTIAL`: bắt đầu trừ ở giữa khoảng; `MISSING`: có
+ * món đã bán mà chưa có công thức; `FULL`: đã trừ đủ.
+ */
+export type SalesCheck = "OFF" | "PARTIAL" | "MISSING" | "FULL"
+
 export interface StockItem {
   id: number
   code: string
@@ -25,6 +31,8 @@ export interface StockItem {
   countsTenths: boolean
   countCycle: CountCycle
   minQuantity: number | null
+  /** 800 = 8%; `null` = theo mức chung của quán. */
+  vatRateBasisPoints: number | null
   isActive: boolean
   version: number
   level: StockLevel
@@ -33,6 +41,8 @@ export interface StockItem {
   lastUnitPriceVnd: number | null
   estimate?: number | null
   openVariances?: number
+  salesCheck?: SalesCheck
+  missingRecipes?: string[]
 }
 
 export interface StockItemList {
@@ -66,12 +76,23 @@ export interface StockCountEntry {
   needsReview?: boolean
   reviewedAt?: string | null
   reviewNote?: string | null
+  salesCheck?: SalesCheck | null
+  missingRecipes?: string[]
+}
+
+/** Hàng đã dùng cho món bán giữa hai lần đếm, theo công thức. Thủ kho không nhận dòng này. */
+export interface StockSalesEntry {
+  type: "SALES"
+  at: string
+  /** Âm. */
+  quantity: number
+  dishes: { name: string; made: number; quantity: number }[]
 }
 
 export interface StockItemDetail {
   salesDeducted: boolean
   item: StockItem
-  entries: (StockMovementEntry | StockCountEntry)[]
+  entries: (StockMovementEntry | StockCountEntry | StockSalesEntry)[]
 }
 
 export interface StockHistoryLine {
@@ -120,6 +141,8 @@ export interface StockItemInput {
   countsTenths: boolean
   countCycle: CountCycle
   minQuantity: number | null
+  /** Khác mức đang lưu thì cần `stock.vat.manage`. */
+  vatRateBasisPoints: number | null
 }
 
 export interface StockDocumentLineInput {
@@ -162,13 +185,51 @@ export interface CombinedInventoryRow {
 
 export interface CombinedInventory {
   salesDeducted: boolean
-  venues: { venueId: number; venueName: string }[]
+  venues: { venueId: number; venueName: string; salesDeducted: boolean }[]
   rows: CombinedInventoryRow[]
   lowCount: number
   uncountedCount: number
   openVariances: number
   /** Các mã khác nhau nhưng trùng tên hàng, để Admin sửa cho khớp. */
   sameNameCodes: string[][]
+}
+
+/**
+ * `INCONCLUSIVE`: đếm thiếu nhưng chưa trừ đủ hàng đã bán. `SMALL`: nhỏ hơn mức người đếm phân biệt được bằng mắt.
+ */
+export type VarianceStatus = "OPEN" | "REVIEWED" | "INCONCLUSIVE" | "SMALL"
+
+/** Một lần đếm khác sổ. */
+export interface StockVariance {
+  venueId: number
+  itemId: number
+  lineId: number
+  code: string
+  name: string
+  category: string
+  unitName: string
+  isActive: boolean
+  countedAt: string
+  countedBy: string
+  counted: number
+  expected: number
+  variance: number
+  lastUnitPriceVnd: number | null
+  salesCheck: SalesCheck
+  missingRecipes: string[]
+  status: VarianceStatus
+}
+
+export interface StockVarianceList {
+  days: number
+  venues: {
+    venueId: number
+    venueName: string
+    salesDeducted: boolean
+    /** Số lần cần xem đã cũ hơn khoảng đang chọn. */
+    olderOpen: number
+  }[]
+  rows: StockVariance[]
 }
 
 const KEY = "inventory"
@@ -195,6 +256,9 @@ export const useStockHistory = () => useInventoryQuery<StockHistory>("/history")
 
 /** Gộp mọi quán tài khoản này xem được; chạy ngoài hub thì chỉ có quán hiện tại. */
 export const useInventoryOverview = () => useInventoryQuery<CombinedInventory>("/overview?scope=all")
+
+export const useStockVariances = (days: number) =>
+  useInventoryQuery<StockVarianceList>(`/variances?scope=all&days=${days}`)
 
 export type InventoryWrite =
   | { type: "item.create"; body: StockItemInput }

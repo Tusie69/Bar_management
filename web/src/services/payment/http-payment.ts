@@ -41,6 +41,7 @@ import type {
   PreviewBill,
   Receipt,
   SessionBills,
+  TransferOptions,
 } from "./contracts"
 import {
   type Bill,
@@ -139,6 +140,8 @@ function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
     roundCount: bill.roundCount,
     // Mã QR của máy chủ đi kèm tờ hoá đơn: màn Chuyển khoản vẽ đúng chuỗi này.
     qr: bill.qr,
+    backupQr: bill.backupQr ?? null,
+    settledPayment: bill.settledPayment ?? null,
     ...(bill.paidAt ? { paidAt: hhmm(bill.paidAt) } : {}),
     ...(bill.paidBy ? { paidBy: bill.paidBy.displayName } : {}),
   }
@@ -321,6 +324,7 @@ export const httpPaymentApi: PaymentApi = {
       items: items.map((item) => ({
         ...toSummary(item),
         businessDate: item.businessDate,
+        ...(item.note ? { note: item.note } : {}),
         ...(item.endedAt ? { status: "CLOSED_UNPAID" as const, closedAt: hhmm(item.endedAt) } : {}),
       })),
     }
@@ -378,12 +382,15 @@ export const httpPaymentApi: PaymentApi = {
     _version: number,
     idempotencyKey: string,
     billCode?: string,
+    options: TransferOptions = {},
   ): Promise<Receipt> {
+    const { account, ...confirmation } = options
     const session = await fetchSessionBills(Number(visitId))
     const target = pickTargetBill(session, billCode)
     const captured = await capturePayment({
       billId: target.id,
       method: "BANK_TRANSFER",
+      ...(account === "BACKUP" ? { account } : {}),
       idempotencyKey,
     })
     const result =
@@ -392,6 +399,7 @@ export const httpPaymentApi: PaymentApi = {
             billId: target.id,
             paymentId: captured.payment.id,
             observedTransfer: true,
+            ...confirmation,
             idempotencyKey: confirmationKey(idempotencyKey),
           })
         : captured
@@ -404,6 +412,8 @@ export const httpPaymentApi: PaymentApi = {
       ...placeOf(result.bill),
       method: "TRANSFER",
       manual,
+      ...(account === "BACKUP" ? { backupAccount: true as const } : {}),
+      ...(result.payment.overpaidVnd ? { overpaidVnd: result.payment.overpaidVnd } : {}),
       givenVnd: result.bill.totalVnd,
       changeVnd: 0,
       preRoundVnd: result.bill.preRoundTotalVnd,

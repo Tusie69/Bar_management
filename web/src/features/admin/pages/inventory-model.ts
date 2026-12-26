@@ -3,7 +3,9 @@ import {
   formatQuantity,
   type CombinedInventory,
   type CombinedInventoryRow,
+  type SalesCheck,
   type StockCount,
+  type StockCountEntry,
   type StockHistory,
 } from "@/features/inventory/inventory-data"
 import { venues } from "@/config/admin-hub"
@@ -47,8 +49,10 @@ export const venueNameOf = (venueId: number): string =>
  * Quán tài khoản đã đăng nhập được nhưng máy chủ không đưa vào bảng: phiên ở đó vừa hết, hoặc thiếu quyền kho. Tổng khi
  * đó thiếu hẳn một quán, nên phải nói ra.
  */
-export const absentVenueNames = (data: CombinedInventory, sessionVenueIds: readonly number[]): string[] =>
-  sessionVenueIds.filter((id) => !data.venues.some((venue) => venue.venueId === id)).map(venueNameOf)
+export const absentVenueNames = (
+  data: Pick<CombinedInventory, "venues">,
+  sessionVenueIds: readonly number[],
+): string[] => sessionVenueIds.filter((id) => !data.venues.some((venue) => venue.venueId === id)).map(venueNameOf)
 
 /** Vì sao máy chủ không cho tổng. Web không tự cộng: một tổng thiếu trông y như một tổng đúng. */
 export function missingTotalReason(row: CombinedInventoryRow): string | null {
@@ -65,12 +69,36 @@ export const signedQuantity = (value: number): string =>
   (value > 0 ? "+" : value < 0 ? "−" : "") + formatQuantity(Math.abs(value))
 
 /** Số lệch là dấu hiệu để hỏi lại, nên câu chữ chỉ nêu chỗ cần kiểm, không kết luận về người. */
-export function varianceHint(variance: number, salesDeducted: boolean): string {
+export function varianceHint(
+  entry: Pick<StockCountEntry, "variance" | "needsReview" | "reviewedAt" | "salesCheck" | "missingRecipes">,
+): string {
+  const variance = entry.variance ?? 0
+  const check = entry.salesCheck ?? "OFF"
   if (variance === 0) return "Khớp sổ."
+  if (variance < 0 && check === "PARTIAL")
+    return "Chưa kết luận được, vì app bắt đầu trừ hàng đã bán ở giữa hai lần đếm."
+  if (variance < 0 && check === "MISSING") return `Chưa kết luận được. ${missingRecipeText(entry.missingRecipes ?? [])}`
+  if (check !== "OFF" && !entry.needsReview && !entry.reviewedAt)
+    return "Lệch nhỏ, nằm trong mức sai số khi đếm bằng mắt."
   if (variance > 0) return "Đếm nhiều hơn sổ. Nên kiểm lại phiếu nhập còn thiếu hoặc lần đếm trước."
-  return salesDeducted
+  return check === "FULL"
     ? "Đếm ít hơn sổ. Nên hỏi lại phiếu hao, phiếu xuất và cách đếm."
     : "Đếm ít hơn sổ là bình thường lúc này, vì chưa trừ hàng đã bán."
+}
+
+/** Món đã bán mà chưa có công thức, nên app chưa biết đã dùng bao nhiêu hàng. */
+export function missingRecipeText(dishes: readonly string[]): string {
+  const rest = dishes.length - 3
+  return `Món đã bán chưa có công thức: ${dishes.slice(0, 3).join(", ")}${rest > 0 ? ` và ${rest} món khác` : ""}.`
+}
+
+/** Vì sao số "đáng lẽ còn" chưa chắc; `null` khi đã trừ đủ hàng bán. */
+export function estimateCaution(check: SalesCheck | undefined, missing: readonly string[]): string | null {
+  if (check === "FULL") return null
+  if (check === "MISSING") return `Số đáng lẽ còn có thể cao hơn thực tế. ${missingRecipeText(missing)}`
+  if (check === "PARTIAL")
+    return "App bắt đầu trừ hàng đã bán sau lần đếm gần nhất, nên số đáng lẽ còn chưa trừ hết. Đếm lại là đúng."
+  return "Chưa trừ hàng đã bán, nên số đáng lẽ còn có thể cao hơn thực tế và đếm ít hơn sổ là bình thường."
 }
 
 export interface SameNameGroup {

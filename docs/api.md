@@ -107,6 +107,8 @@ hai role cộng với `access_level` — không tạo ba role riêng chỉ vì n
 | 5   | Thu ngân          | `CASHIER`             | `/thungan`     |
 | 6   | Phục vụ           | `WAITER`              | `/phucvu`      |
 
+Ngoài sáu cấp, mỗi quán có thêm Thủ kho (`WAREHOUSE`, `/kho`) và Kế toán (`ACCOUNTANT`, `/ketoan`, migration 0101). Kế toán mặc định chỉ có `accounting.read` và `stock.read`, không có quyền ghi nào.
+
 `CUSTOMER_CARE` vẫn tồn tại cùng toàn bộ membership của nó tại cổng `/customer-care`. Biên bản không nhắc tới vai trò
 này, và "không nhắc tới" không phải là "bỏ đi".
 
@@ -762,7 +764,9 @@ Chrome.
 
 At least one of `guestName` or `phoneNumber` is required. A supplied name is trimmed and limited to 120 characters; whitespace-only names are absent. A supplied phone is normalized and validated by the existing Vietnamese-phone policy. Phone-only creation resolves one organization-scoped Customer by deterministic phone HMAC, never invents a name, and preserves an existing Customer name. `partySize` is 1-500, `sourceCode` must exist and be active, and `note` is at most 500 characters. On update, omitted `phoneNumber` retains the existing phone, while null or blank removes it; removing the last contact identity is rejected. Update sends the complete non-sensitive booking fields, not a partial patch. Cancel `reasonNote` is at most 300 characters.
 
-**Xóa hẳn lượt nhập nhầm (22/12/2026, migration 0074).** Khách vào, đã nhập, xem rồi về mà chưa gọi món. `POST /bookings/:id/purge` và `POST /visits/:id/purge` cần quyền `booking.purge` (OWNER, ADMIN, RECEPTIONIST), body `{version}`, trả `{purged:true}`, không hoàn tác được. Từ 25/12/2026 booking chưa check-in của ngày sau cũng xóa được; khách đang ngồi thì chỉ trong ngày đang chạy. Booking đã check-in thì xóa cả lượt khách, và ngược lại; bàn trống lại ngay, các máy khác nhận qua SSE. Gỡ booking, lượt khách, bàn chờ, chỗ giữ, phân bổ bàn, vòng bàn, cuộc gọi và nhật ký của lượt đó khỏi các bảng vận hành, nên không hiện ở màn nào, không vào Bàn Huỷ, báo cáo hay text. Từ 24/12/2026 (migration 0084) nguyên các dòng đó được chép sang `purged_entry_rows` trong cùng transaction, kèm người xóa và giờ xóa ở `purged_entries`; không API nào đọc hai bảng này (xem `docs/database.md`). Hồ sơ khách chỉ bị gỡ theo khi sinh ra từ chính lượt này (lúc nhập, khi sửa booking hoặc khi gán khách), không ai khác sửa, không phải cổ đông và không còn chỗ nào trỏ tới (kể cả một dòng cổ đông đang ẩn, `booking_referrers.customer_id`); còn nghi ngờ thì giữ. `operation_log` còn một dòng `ENTRY_PURGED` không có tên hay số điện thoại để Hoàn tác không nhảy qua lần xóa, nhưng `/operations/audit` không trả dòng này; dòng `CUSTOMER_PHONE_*` của lượt cũng chuyển sang bảng lưu trữ. Từ chối bằng 409: `ENTRY_HAS_SALES` (đã có đơn, phiếu, hóa đơn, kể cả đã hủy), `ENTRY_NOT_PURGEABLE` (ngày đã qua, booking đã hủy, khách đã trả bàn, hoặc lượt còn gắn với lượt khác), `VERSION_CONFLICT`. Không tìm thấy trả 404 `BOOKING_NOT_FOUND` hoặc `VISIT_NOT_FOUND`. Gửi lại yêu cầu tạo cũ (cùng `Idempotency-Key`) của lượt đã xóa trả 410 `ENTRY_PURGED`, không tạo lượt mới.
+**Xóa hẳn lượt nhập nhầm (22/12/2026, migration 0074).** Khách vào, đã nhập, xem rồi về mà chưa gọi món. `POST /bookings/:id/purge` và `POST /visits/:id/purge` cần quyền `booking.purge` (OWNER, ADMIN, RECEPTIONIST), body `{version}`, trả `{purged:true}`, không hoàn tác được. Từ 25/12/2026 booking chưa check-in của ngày sau cũng xóa được; khách đang ngồi thì chỉ trong ngày đang chạy. Booking đã check-in thì xóa cả lượt khách, và ngược lại; bàn trống lại ngay, các máy khác nhận qua SSE. Gỡ booking, lượt khách, bàn chờ, chỗ giữ, phân bổ bàn, vòng bàn, cuộc gọi và nhật ký của lượt đó khỏi các bảng vận hành, nên không hiện ở màn nào, không vào Bàn Huỷ, báo cáo hay text. Từ 24/12/2026 (migration 0084) nguyên các dòng đó được chép sang `purged_entry_rows` trong cùng transaction, kèm người xóa và giờ xóa ở `purged_entries`; chỉ trang Nhật ký đọc được (Q42, đoạn dưới; xem `docs/database.md`). Hồ sơ khách chỉ bị gỡ theo khi sinh ra từ chính lượt này (lúc nhập, khi sửa booking hoặc khi gán khách), không ai khác sửa, không phải cổ đông và không còn chỗ nào trỏ tới (kể cả một dòng cổ đông đang ẩn, `booking_referrers.customer_id`); còn nghi ngờ thì giữ. `operation_log` còn một dòng `ENTRY_PURGED` không có tên hay số điện thoại để Hoàn tác không nhảy qua lần xóa; `/operations/audit` trả dòng này trong nhóm Hủy booking; dòng `CUSTOMER_PHONE_*` của lượt cũng chuyển sang bảng lưu trữ. Từ chối bằng 409: `ENTRY_HAS_SALES` (đã có đơn, phiếu, hóa đơn, kể cả đã hủy), `ENTRY_NOT_PURGEABLE` (ngày đã qua, booking đã hủy, khách đã trả bàn, hoặc lượt còn gắn với lượt khác), `VERSION_CONFLICT`. Không tìm thấy trả 404 `BOOKING_NOT_FOUND` hoặc `VISIT_NOT_FOUND`. Gửi lại yêu cầu tạo cũ (cùng `Idempotency-Key`) của lượt đã xóa trả 410 `ENTRY_PURGED`, không tạo lượt mới.
+
+**Booking đã xóa hẳn trong Nhật ký (Q42, 25/12/2026).** `GET /operations/purged-entries?from=&to=&before=&limit=` (`audit.read`, đúng quán, cùng hạn lưu với nhật ký) trả `{entries,nextCursor}`: người xóa, giờ xóa, nội dung booking hoặc lượt khách, ba số cuối và `phoneAccess` (ai mở số, gọi, hay xuất text có số, kể cả sau khi xóa). `POST /operations/purged-entries/:id/phone:reveal` `{reason}` cần thêm `booking.phone.reveal` và `customer.phone.reveal`, dùng chung hạn mức với các đường mở số khác và ghi một dòng `CUSTOMER_PHONE_REVEAL`. Không đường nào khác đọc hai bảng lưu trữ.
 
 **Khách theo tệp (22/12/2026, migration 0073).** `guestMix` là `{local,russian,european,asian,foreignUnknown}` (Việt, Nga, Âu, Á, nước ngoài chưa rõ), tùy chọn cạnh `partySize` ở tạo/sửa booking, `/bookings/direct`, `/bookings/walk-ins` và `POST /waitlist` (khách Walk-in). Đã gửi thì phải đủ năm số nguyên từ 0 và cộng lại bằng `partySize`, sai trả 400 `INVALID_GUEST_MIX`. Không gửi hoặc `null` khi tạo = chưa phân loại. Khi sửa booking: không gửi thì giữ tệp đang lưu nếu `partySize` không đổi, `partySize` đổi thì về chưa phân loại; `null` là bỏ phân loại. Check-in nhận cùng luật đó: chỉ gửi `version` thì giữ số khách và tệp đang lưu; gửi `partySize` (1-500, sai trả 400 `INVALID_PARTY_SIZE`) kèm hoặc không kèm `guestMix` thì số mới ghi vào booking và lượt khách trong cùng giao dịch check-in, booking tăng một phiên bản, dòng nhật ký `RESERVATION_CHECKED_IN` có `changedFields`; gửi `guestMix` mà thiếu `partySize` trả 400 `INVALID_GUEST_MIX`. Check-in bị từ chối thì số khách đang lưu không đổi; hủy check-in giữ số vừa đếm. Tệp đi theo khách qua check-in, hủy check-in và vào bàn từ bàn chờ. Mọi view trả `partySize` cho Lễ tân (`BookingView`, `WaitlistEntryView`, `claim` và `sessions[]` của `GET /tables`) có thêm `guestMix`, `null` là chưa phân loại; `GET /tables/service` của Phục vụ không có trường này.
 
@@ -1861,6 +1865,38 @@ New permissions, and who holds them:
 A waiter who can approve their own cancellation turns "needs approval" into one extra tap, so WAITER does not get it.
 Writing off a drink that was already poured is a manager's call, so `order.cancel.ready` stops at ADMIN/OWNER.
 
+#### Finished items need an approver (Q35, 25/12/2026)
+
+Per-venue switch, **off by default**: `PUT /settings/order-cancellation` `{ "readyNeedsApproval": boolean }` (`venue.settings.manage`),
+returned as `orderCancellation` in `GET /settings`. While it is on:
+
+- An approver of finished items holds **both** `order.cancel.approve` and `order.cancel.ready`: OWNER and ADMIN with write access by
+  default. Anyone else can be ticked on the Accounts page. CASHIER has only the first one, so it is not an approver.
+- A `direct: true` cancellation that wastes anything (ticket `READY`/`COLLECTED`, or units already done) by a non-approver stays
+  `PENDING`. The item is still charged until someone decides. Approvers, and unfinished items, are applied at once as before.
+- Whole-order cancellation splits in two: unfinished lines are cancelled at once, lines with waste wait as one group. The response
+  carries `pendingQuantity`.
+- Permission is re-checked with the waste computed at decision time, because an item can become ready while the request waits.
+- A request whose item was paid, or whose visit closed, cannot be approved; it can be rejected. The queue reports it as
+  `blockedReason: "PAID" | "VISIT_CLOSED"`, next to `decidableCount` and `canDecideReadyWaste`.
+
+#### Bottle minimum on event days (Q27, 25/12/2026)
+
+There is no service charge or surcharge. On a declared event day a walk-in or booked visit has to order a minimum number of bottles.
+A venue that declares no day behaves exactly as before, so declaring a day is the per-venue switch.
+
+- `GET /bottle-events`: days from the current business date on, for any signed-in user of the venue (reception shows a reminder).
+- `POST /bottle-events`, `PUT /bottle-events/:id` (`version`), `DELETE /bottle-events/:id?version=`: `venue.settings.manage`.
+  Body `{ businessDate, name, minBottles, categoryCodes }`. One event per business date; past dates are read-only.
+- `GET /bottle-events/visits` (`order.read`): open, unpaid visits of an event day with `requiredBottles`, `orderedBottles`, `short`, `waived`.
+- `GET /waiter/visits/:visitId/bill` answers 409 `BOTTLE_MINIMUM_NOT_MET` (same fields in `details`) while a visit is short.
+- `POST /bottle-events/visits/:visitId/waivers` `{ reason, idempotencyKey }` (`order.read`) lets it through. A waiver stops counting when
+  the visit has fewer bottles than when it was written, or the minimum was raised. Admins read them at `GET /bottle-events/waivers`.
+
+Counting: per visit, so merged tables share one minimum; by the visit's own business date (05:00 cut-off); net quantity of `BOTTLE`
+variants in the chosen categories or their children. Standing Social guests are not covered until they get a real table.
+Nothing is ever added to a bill. `POST /bills` does not check the minimum; the waiter screens do.
+
 ### Per-line state the screen reads
 
 Each line now carries `lineVersion`, `cancelledQuantity`, `netQuantity`, `netTotalVnd`, `preparationStatus`,
@@ -2069,7 +2105,7 @@ trades 17:00-05:00.
 | GET | `/bills/outstanding` | `payment.collect` | `{totalCount,items[]}`: money the current shift's Screen 1 does not show, i.e. visits of earlier business dates still open (`endedAt: null`) and closed visits still owing. At most 100 items |
 | GET | `/bills/:billId` | `order.read` | The closed bill, its lines and its ledger |
 | GET | `/bills/session/:visitId` | `order.read` | Every bill of one visit, plus the items not on any bill yet |
-| POST | `/bills/:billId/void` | `payment.collect` | `501 BILL_VOID_NOT_AVAILABLE`, `status: "IN_DEVELOPMENT"` |
+| POST | `/bills/:billId/void` | `payment.void` | Huỷ bill đã thu, xem "Đợt 3". Quán chưa bật thì `501 BILL_VOID_NOT_AVAILABLE` |
 
 `GET /bills/session/:visitId` exists because of V12. A cashier facing a table that has already paid one invoice
 and is still drinking needs *both* facts at once: which bills are settled, and whether anything is still
@@ -2125,7 +2161,7 @@ using it is the part nobody wants — so this week follows the permissions that 
 | `VISIT_ALREADY_PAID` / `VISIT_ALREADY_CLOSED` | 409 | The visit is past charging |
 | `VISIT_NOT_SEATED` | 409 | No open `USAGE` allocation |
 | `BILL_NOT_FOUND` | 404 | Also for a bill in another venue — a 403 would confirm it exists |
-| `BILL_VOID_NOT_AVAILABLE` | 501 | Voiding is `IN_DEVELOPMENT`, pending HU-43 |
+| `BILL_VOID_NOT_AVAILABLE` | 501 | Quán chưa bật `voidPaid` |
 
 A pending cancellation blocks closing. `net_quantity` has not been reduced yet, so closing now charges the guest for
 an item that is about to be cancelled — and the only way back is voiding a paid bill, which is the thing HU-43 has
@@ -2247,9 +2283,27 @@ Two things in the sections above have **not** moved to v1.1, because the decisio
   `payment.collect`, so a waiter gets 403. The permission code is open question O16 (Hưng → anh Luân);
   naming one here and renaming it later means revoking a permission from someone mid-shift.
 - **Voiding a paid bill.** v1.1 makes TN-14 a Sprint 5 MUST with a request-and-approve flow and a
-  turn decrement. `POST /bills/:id/void` still answers `501 BILL_VOID_NOT_AVAILABLE`. Open question O6
+  turn decrement. Đợt 3 đã làm phần huỷ, theo từng quán (xem "Đợt 3" dưới đây). Open question O6
   (where a reopened visit goes when the table already seated the next party) has to be answered first,
   or two visits end up on one table.
+
+### Đợt 3: các tính năng thu tiền theo từng quán
+
+Sáu công tắc nằm trong `venue_settings`, khoá `payment_features`, đổi bằng `PUT /settings/payment-features`. Tất cả
+**mặc định tắt**. Gọi API của tính năng chưa bật thì `409 PAYMENT_FEATURE_DISABLED` (riêng huỷ bill giữ `501` cũ).
+Mọi lệnh ghi tiền cần `idempotencyKey` trong thân.
+
+| Công tắc | Method, path | Quyền | Ghi chú |
+|---|---|---|---|
+| `transferProof` | POST `/bills/:id/proofs`; GET `/bills/:id/proofs`, `/bills/:id/proofs/:proofId` | `payment.collect`; xem `order.read` | Ảnh lưu trong MySQL. Không chụp được thì gửi `proofSkipReason` |
+| `voidPaid` | POST `/bills/:id/void` | `payment.void` | `refundMethod` (`CASH`, `BANK_TRANSFER`), `reason`. Ca cũ: chỉ Chủ quán và Admin có quyền sửa |
+| `cashDrawer` | GET `/cash-drawer`; POST `/cash-drawer/shifts`, `…/:id/expenses`, `…/expenses/:id/void`, `…/:id/count`, `…/:id/receive` | `cash_drawer.manage` | Đếm lệch phải có lý do. Người nhận khác người đếm |
+| `credit` | GET `/debts`; PUT `/debts/limits/:referrerId`; POST `/debts/requests`, `…/:id/decide`, `/debts/:id/payments`, `…/void` | `payment.collect`; định mức và duyệt vượt: `debt.limit.manage` | Không tự trừ lương |
+| `groupCollect` | GET `/bill-groups/candidates`, `/bill-groups/preview`, `/bill-groups/:id`; POST `/bill-groups`, `/bill-groups/:id/void` | `payment.collect`; huỷ: `payment.void` | Tối đa 30 bill. Bill trong nhóm chỉ huỷ được cả nhóm (`409 BILL_IN_GROUP`) |
+| `card` | dùng chung các API thu tiền, `method: "CARD"` | `payment.collect` | `cardReference` 4–40 ký tự. Chuỗi 13–19 chữ số bị từ chối: không nhận số thẻ |
+
+Tiền ghi nợ tính vào doanh thu của ngày xuất bill; lúc khách trả nợ không cộng thêm. Tiền hoàn trừ vào két của ca
+đang mở, còn doanh thu giảm ở ngày của bill.
 
 ### The browser side: one adapter, no second source of truth
 
@@ -2303,19 +2357,57 @@ Tiền tố `/api/v1/inventory`. Quán luôn lấy từ phiên đăng nhập; bo
 | `POST /counts` | `stock.write` | `{lines: [{itemId, fullUnits, openTenths}], note?}` |
 | `POST /counts/:id/void` | `stock.write` và `stock.variance.read` | Thủ kho không tự hủy được lần đếm |
 | `POST /count-lines/:id/review` | `stock.write` và `stock.variance.read` | `{varianceSeen, note?}`; số vừa đổi thì trả `VERSION_CONFLICT` |
+| `GET /vat` | `stock.read` | Mức chung của quán, mức từng mặt hàng, và từng món bán kèm mức đang áp dụng cùng nguồn của nó |
+| `PUT /vat` | `stock.vat.manage` | `{entries: [...]}`, tối đa 500 dòng, lưu cả loạt hoặc không dòng nào |
+| `GET /recipes` | `stock.read` và một trong `stock.recipe.manage`, `stock.variance.read` | Công thức đang dùng của từng món, mốc bắt đầu trừ. `soldQuantity` (30 ngày) chỉ có khi có `stock.variance.read` |
+| `PUT /recipes` | `stock.recipe.manage` | `{entries: [...]}`, tối đa 200 món, lưu cả loạt hoặc không món nào |
+| `PUT /sales-deduction` | `stock.recipe.manage` | `{enabled, version}`; `version` là `settingsVersion` đang thấy, chưa đặt lần nào thì 0 |
+| `GET /variances?scope=all&days` | `stock.read` và `stock.variance.read` | Mọi lần đếm khác sổ trong `days` ngày kinh doanh (1 đến 366, mặc định 30), gồm cả hàng đã ẩn. Quán được gộp như `/overview` |
 | `GET /overview?scope=all` | `stock.read` và `stock.variance.read` | Gộp theo mã hàng. Ở cổng chung, quán mà tài khoản không có quyền bị bỏ qua |
 
 Ba lệnh `POST /items`, `/documents`, `/counts` bắt buộc có `Idempotency-Key`.
 
-**Ai thấy gì.** Không có `stock.variance.read` thì câu trả lời không chứa `estimate`, `openVariances`, `expected`, `variance`, `needsReview`, `reviewedAt`, `reviewNote`. Thủ kho chỉ nhận nhãn `level`: `UNKNOWN` (chưa đếm đầu kỳ), `OUT`, `LOW`, `OK`.
+**Ai thấy gì.** Không có `stock.variance.read` thì câu trả lời không chứa `estimate`, `openVariances`, `expected`, `variance`, `needsReview`, `reviewedAt`, `reviewNote`, `salesCheck`, `missingRecipes` và các dòng `SALES`. Thủ kho chỉ nhận nhãn `level`: `UNKNOWN` (chưa đếm đầu kỳ), `OUT`, `LOW`, `OK`.
 
 **Số lượng** tính theo đơn vị đếm (chai, lon), tối đa ba số lẻ. Trong database là số nguyên phần nghìn của đơn vị gốc.
 
-**Cách tính.** Đáng lẽ còn = lần đếm trước + nhập − hao và xuất khác. Lệch = đếm được − đáng lẽ còn. Tính lại mỗi lần xem, bỏ qua phiếu và lần đếm đã hủy. `salesDeducted` hiện là `false`: đợt 1 chưa trừ hàng đã bán, nên đếm ít hơn sổ là bình thường và chỉ trường hợp đếm nhiều hơn sổ mới vào diện cần xem.
+**Cách tính.** Đáng lẽ còn = lần đếm trước + nhập − hao và xuất khác − (món đã làm × công thức). Lệch = đếm được − đáng lẽ còn. Tính lại mỗi lần xem, bỏ qua phiếu và lần đếm đã hủy.
+
+**Trừ hàng đã bán.** Mặc định tắt ở mọi quán. Bật là ghi mốc hiện tại; đơn gửi trước mốc không bị trừ. Món đã làm = `net_quantity` của dòng đơn + `waste_quantity` của yêu cầu hủy đã duyệt, tính vào lúc gửi đơn. Vì vậy món hủy trước khi làm không trừ, làm xong rồi mới hủy thì có trừ.
+
+- Một dòng của `PUT /recipes`: `{variantId, recipeId, mode, lines: [{itemId, quantity}]}`. `quantity` theo ml, g hoặc cái cho một phần bán ra, tối đa ba số lẻ. `lines` rỗng = món không dùng hàng trong kho. `recipeId` là công thức đang thấy, `null` nếu chưa có.
+- Công thức khai lần đầu áp dụng cho cả phần đã bán. Sửa với `mode: "NOW"` thì số cũ giữ nguyên; `"CORRECTION"` thì tính lại các phần đã bán theo công thức vừa thay.
+- `salesCheck` của mỗi lần đếm, và của mặt hàng từ lần đếm gần nhất: `OFF` (chưa trừ), `PARTIAL` (bắt đầu trừ ở giữa hai lần đếm), `MISSING` (có món đã bán chưa có công thức, nêu ở `missingRecipes`), `FULL`. Chỉ `FULL` mới báo đếm thiếu. Đếm thừa luôn báo.
+- Khi đã trừ, lệch dưới 0,2 đơn vị (hàng đếm phần mười) hoặc dưới 1 đơn vị (hàng đếm nguyên) không bị báo, vì nhỏ hơn mức mắt thường đếm được.
+- `salesDeducted` của danh sách là `true` khi mọi hàng đã đếm đều `FULL`; ở `/overview` có thêm cờ này cho từng quán.
+- `status` ở `/variances`: `OPEN` (cần xem), `REVIEWED` (đã có người xem đúng số này), `INCONCLUSIVE` (đếm thiếu mà `salesCheck` chưa `FULL`), `SMALL` (dưới mức báo). `olderOpen` là số lần cần xem cũ hơn khoảng đang hỏi. Tiền không có trong câu trả lời: web lấy `variance × lastUnitPriceVnd`, trước VAT.
+- `GET /items/:id` có thêm dòng `SALES`: hàng đã dùng cho món bán giữa hai lần đếm, kèm từng món.
 
 **Phiếu của hàng vừa đếm.** Nếu mặt hàng đã được đếm trong ngày kinh doanh này hoặc trong 24 giờ qua, `POST /documents` trả 409 `STOCK_TIMING_REQUIRED` với `details.items[] = {itemId, itemName, lastCountId, countedAt}` và không ghi gì. Gửi lại dòng đó kèm `lastCountId` và `timing`:
 
 - `BEFORE_LAST_COUNT`: hàng đã có mặt lúc đếm, không cộng thêm lần nữa.
 - `AFTER_LAST_COUNT`: cộng vào tồn sau lần đếm.
 
-Lỗi khác: `STOCK_CODE_TAKEN`, `STOCK_UNIT_IN_USE` (hàng đã có số thì không đổi được dung tích), `STOCK_ITEM_UNAVAILABLE`, `STOCK_TENTHS_NOT_ALLOWED`, `STOCK_DOCUMENT_ALREADY_VOIDED`, `STOCK_COUNT_ALREADY_VOIDED`, `VERSION_CONFLICT`.
+**Mức VAT (Q25, Q54).** Đơn vị là điểm cơ bản, `800` = 8%; nhận từ 800 đến 1000, `null` = theo mức chung của quán. Hai loại dòng của `PUT /vat`:
+
+- `{type: "ITEM", itemId, version, vatRateBasisPoints}` khai cho mặt hàng.
+- `{type: "MENU", variantId, version, stockItemId, vatRateBasisPoints}` khai cho một biến thể món bán. Có `stockItemId` thì món theo mức của mặt hàng đó và `vatRateBasisPoints` phải là `null`. Món chưa khai lần nào có `version` là 0.
+
+`source` của món: `STOCK_ITEM`, `OWN`, hoặc `VENUE` khi chưa ai khai (kể cả khi đã nối nhưng mặt hàng còn trống mức). Mức không bao giờ được tính bình quân từ nguyên liệu. `usedByBills: false` nghĩa là bill **chưa** dùng các mức này. `POST /items` và `PUT /items/:id` nhận thêm `vatRateBasisPoints` tùy chọn; không gửi thì giữ mức cũ, gửi mức khác mà thiếu `stock.vat.manage` thì 403.
+
+Lỗi khác: `INVALID_VAT_RATE`, `STOCK_CODE_TAKEN`, `STOCK_UNIT_IN_USE` (hàng đã có số hoặc nằm trong công thức thì không đổi được dung tích), `STOCK_ITEM_UNAVAILABLE`, `STOCK_TENTHS_NOT_ALLOWED`, `STOCK_DOCUMENT_ALREADY_VOIDED`, `STOCK_COUNT_ALREADY_VOIDED`, `VERSION_CONFLICT`.
+
+## Kế toán (Q47, Q48)
+
+Tiền tố `/api/v1/accounting`. Chỉ có `GET`, tất cả cần `accounting.read`, và quán luôn lấy từ phiên đăng nhập. Khoảng ngày tính theo ngày kinh doanh, tối đa 92 ngày; ngày sai trả 422. Không câu trả lời nào có tên hay số điện thoại khách.
+
+| Endpoint | Trả về |
+| --- | --- |
+| `GET /today` | Ngày kinh doanh hiện tại của quán |
+| `GET /revenue?from&to` | Từng ngày có bill đã thu: trước VAT, VAT, làm tròn, doanh thu, tiền theo hình thức |
+| `GET /bills?from&to` | Mọi bill, kể cả chưa thu và đã hủy |
+| `GET /bills/:id` | Các món trên một bill |
+| `GET /receipts?from&to` | Từng dòng của phiếu nhập kho, thành tiền trước VAT; phiếu đã hủy có `isVoided` |
+| `GET /reconciliation?date` | Cùng số với `GET /reports/reconciliation`; tên khách khu Social được thay bằng "Khu Social" |
+
+Quyền này tách khỏi `report.read` vì `report.read` còn mở danh sách lượt khách và hồ sơ khách trùng. File Excel do web tạo từ chính các câu trả lời trên; bộ cột nằm ở `web/src/features/accounting/columns.ts`.

@@ -47,12 +47,14 @@ const READ_PERMISSIONS: Permission[] = [
 const can = (granted: readonly Permission[]) => (permission: Permission) => granted.includes(permission)
 
 describe("sidebar quản trị", () => {
-  it("có đúng 11 mục, đúng tên và đúng thứ tự", () => {
+  it("có đúng 13 mục, đúng tên và đúng thứ tự", () => {
     expect(ADMIN_PAGES.map((page) => page.label)).toEqual([
       "Tổng quan",
       "Báo cáo",
       "Đối soát",
+      "Thu ngân",
       "Tổng kho",
+      "Duyệt hủy món",
       "Khách hàng",
       "Sổ lượt",
       "Tài khoản",
@@ -147,8 +149,8 @@ describe("cấp tài khoản ở chân sidebar", () => {
 })
 
 describe("menu theo quyền thật của phiên", () => {
-  it("OWNER thấy cả 11 mục", () => {
-    expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(11)
+  it("OWNER thấy cả 13 mục", () => {
+    expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(13)
   })
 
   it("ADMIN thấy Cấu hình nhờ venue.settings.manage, dù venue.configure vẫn chỉ của OWNER", () => {
@@ -165,6 +167,7 @@ describe("menu theo quyền thật của phiên", () => {
       "Tổng quan",
       "Báo cáo",
       "Đối soát",
+      "Thu ngân",
       "Tổng kho",
       "Khách hàng",
       "Sổ lượt",

@@ -75,6 +75,15 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Đối chiếu tiền phải thu với tiền đã thu, theo hình thức và theo người thu.",
   },
   {
+    // Đợt 3: huỷ bill đã thu, két tiền mặt, công nợ. Thu ngân mở cùng các mục này ở /payment/desk.
+    path: "cashier",
+    label: "Thu ngân",
+    title: "Sổ thu ngân",
+    permission: "report.read",
+    status: "integrated",
+    note: "Bill đã thu và huỷ bill, két tiền mặt, công nợ khách. Từng mục bật ở trang Cấu hình.",
+  },
+  {
     // Việc 505: xem gộp tồn kho các quán. Từng quán vẫn giữ sổ riêng ở /kho.
     path: "inventory",
     label: "Tổng kho",
@@ -82,6 +91,15 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     permission: "stock.variance.read",
     status: "integrated",
     note: "Tồn kho từng quán, hàng sắp hết và những lần đếm bị lệch.",
+  },
+  {
+    // Q35 (25/12/2026): yêu cầu hủy món đã làm xong. Nằm ở đây để mở được cả từ trang quản trị chung ba quán.
+    path: "cancellations",
+    label: "Duyệt hủy món",
+    title: "Duyệt hủy món",
+    permission: "order.cancel.approve",
+    status: "integrated",
+    note: "Yêu cầu hủy món đang chờ duyệt, ai xin, ai duyệt và lý do.",
   },
   {
     path: "customers",

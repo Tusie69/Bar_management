@@ -42,6 +42,7 @@ import { waiterCellTones } from "./waiter-phase"
 import { WaiterStatusLegend } from "./waiter-status-legend"
 import { movePickState, type WaiterMovePick } from "./waiter-move-pick"
 import { buildWaiterSheetView, WaiterTableSheet } from "./waiter-table-sheet"
+import { ShortTables, visitPlaces } from "../bottle-events/short-tables"
 import { SocialTableButton } from "../social/social-table-button"
 import { buildSocialSheetView, WaiterSocialSheet } from "./waiter-social"
 import {
@@ -157,6 +158,12 @@ export function WaiterPage() {
   const social = model.floor?.social ?? null
   const socialGroup = social?.groups.find((group) => group.visitId === socialVisitId)
 
+  const places = visitPlaces(model.states.values(), actions.label)
+  function openVisit(visitId: number) {
+    const seated = [...model.states.values()].find((entry) => entry.claim?.visitId === visitId)
+    if (seated) setSelectedTableId(seated.tableId)
+  }
+
   function tap(id: number) {
     if (layout) return toggleLayoutTable(actions, id)
     if (!moving) return setSelectedTableId(id)
@@ -235,6 +242,7 @@ export function WaiterPage() {
         ) : null}
         <WaiterStatusLegend states={model.states} className={`ml-auto ${WAITER_TOOLBAR_ACTION_CLASS}`} />
       </div>
+      {!move && !layout ? <ShortTables places={places} onOpen={openVisit} /> : null}
       {!move && !layout && (
         <div className="flex shrink-0 items-center justify-between gap-2 px-3">
           {capabilities.canGroup && mergeControls}

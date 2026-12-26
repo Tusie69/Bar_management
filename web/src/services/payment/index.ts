@@ -48,3 +48,5 @@ if (api.mode === "mock" && !import.meta.env.PROD && typeof window !== "undefined
 
 export * from "./contracts"
 export * from "./calc"
+export * from "./cashier-http"
+export type { ReceivingAccount, SettledPayment } from "./bills-http-client"

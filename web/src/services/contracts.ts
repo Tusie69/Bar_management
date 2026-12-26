@@ -14,6 +14,8 @@ import type { AutoCounts } from "@/domain/auto-counts"
 import type { PurgeEntryInput } from "@/domain/entry-purge"
 import type { GuestMix, GuestMixTotals } from "@/domain/guest-mix"
 import type { BusinessDate } from "@/lib/time"
+import type { PaymentMethod } from "@/services/payment/bills-http-client"
+import type { CashShift } from "@/services/payment/cashier-http"
 import type {
   BookingSourceCode,
   BookingClassification,
@@ -372,7 +374,7 @@ export interface BusinessReportView {
   bySource: BusinessReportSource[]
 }
 
-export type ReconciliationMethod = "CASH" | "BANK_TRANSFER"
+export type ReconciliationMethod = PaymentMethod
 
 export interface ReconciliationMethodRow {
   method: ReconciliationMethod
@@ -471,6 +473,57 @@ export interface ReconciliationView {
   earlierOpen: ReconciliationEarlierOpen[]
   lateCaptured: ReconciliationCrossShift
   collectedForEarlierShifts: ReconciliationCrossShift
+  /** Đợt 3: bill đã thu rồi huỷ. Vắng ở máy chủ cũ. */
+  voids?: {
+    items: {
+      billId: number
+      billCode: string
+      billBusinessDate: string
+      refundBusinessDate: string
+      tableLabel: string
+      paymentMethod: string
+      refundMethod: string
+      amountVnd: number
+      reason: string
+      voidedBy: string
+      voidedAt: Date
+    }[]
+    /** Tiền mặt của ca lệch bao nhiêu so với dòng tiền mặt "đã thu" vì huỷ bill. */
+    cashEffectVnd: number
+  }
+  /** Đợt 3: khách trả nợ cũ trong ca này; không phải doanh thu của ca. */
+  debtRepayments?: { method: PaymentMethod; count: number; amountVnd: number }[]
+  /** Đợt 3: các lần mở két của ca này. Vắng ở máy chủ cũ, rỗng khi quán không dùng két. */
+  cashShifts?: CashShift[]
+}
+
+/** Q42: một booking hoặc lượt khách đã xóa hẳn, chỉ trang Nhật ký đọc được. */
+export interface PurgedEntryView {
+  id: number
+  kind: "BOOKING" | "WALK_IN" | "SOCIAL"
+  reservationId: number | null
+  visitId: number | null
+  purgedAt: string
+  purgedBy: string
+  businessDate: string
+  tableCodes: string[]
+  guestName: string | null
+  phoneLast3: string | null
+  partySize: number | null
+  expectedAt: string | null
+  sessionNo: number | null
+  status: string | null
+  source: string | null
+  note: string | null
+  createdAt: string | null
+  createdBy: string | null
+  arrivedAt: string | null
+  phoneAccess: { at: string; actor: string; actionLabel: string; afterPurge: boolean }[]
+}
+
+export interface PurgedEntryPageView {
+  entries: PurgedEntryView[]
+  nextCursor: number | null
 }
 
 export interface AuditPageView {
@@ -712,6 +765,7 @@ export interface VenueSectionUpdates {
   features: VenueFeatures
   invoice: { address: string }
   ordering: VenueOrdering
+  "order-cancellation": { readyNeedsApproval: boolean }
   /** Vắng `accountNumber` = giữ số đang lưu; máy chủ bắt nhập lại khi đổi ngân hàng. */
   "payment-account": {
     bankBin: string
@@ -891,6 +945,8 @@ export interface GamApi {
   getDailyReconciliation(businessDate: string): Promise<ReconciliationView>
   getAuditFilters(): Promise<AuditFiltersView>
   listAuditEntries(query: AuditQuery): Promise<AuditPageView>
+  listPurgedEntries(query: { from?: string; to?: string; before?: number }): Promise<PurgedEntryPageView>
+  revealPurgedPhone(id: number, reason: string): Promise<string>
   /** Trả về nội dung CSV; web tự tạo file tải xuống. */
   exportAuditCsv(query: AuditQuery): Promise<string>
   /** Nhật ký sự cố trên máy nhân viên, giữ 48 giờ. */
@@ -1045,7 +1101,7 @@ export const REST_ENDPOINTS = {
   mergeDuplicateCustomers: "POST /customers/duplicates/merge",
   dismissDuplicateCustomers: "POST /customers/duplicates/dismiss",
   settings: "GET, PUT /settings; PUT /settings/auto-counts",
-  venueSection: "PUT /settings/vat|features|payment-account|invoice|ordering; GET /settings/ordering-categories; GET /settings/payment-account",
+  venueSection: "PUT /settings/vat|features|payment-account|invoice|ordering|order-cancellation; GET /settings/ordering-categories; GET /settings/payment-account",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",
   removeAccount: "POST /accounts/:id/remove",
@@ -1058,6 +1114,8 @@ export const REST_ENDPOINTS = {
   purgeAccount: "POST /accounts/:id/purge",
   auditFilters: "GET /operations/audit/filters",
   auditEntries: "GET /operations/audit",
+  purgedEntries: "GET /operations/purged-entries",
+  purgedPhoneReveal: "POST /operations/purged-entries/:id/phone:reveal",
   auditExport: "GET /operations/audit/export",
   incidents: "GET, POST /operations/incidents",
   incidentStaff: "GET /operations/incidents/staff",
