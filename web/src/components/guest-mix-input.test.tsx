@@ -43,7 +43,9 @@ describe("GuestMixInput", () => {
     expect(html).toContain(">0 khách<")
     expect(html).not.toContain("data-filled")
     expect(html).not.toContain("Chưa rõ")
-    for (const [label, props] of buttons) if (label.startsWith("Giảm")) expect(props.disabled, label).toBe(true)
+    // Chưa chạm quốc tịch nào thì chưa có nút bớt và ô gõ số.
+    expect(html).toContain("Chạm để thêm")
+    expect(html).not.toContain("Giảm khách")
   })
 
   it("ô có khách được tô màu, tổng cộng đủ mọi nước", () => {
@@ -55,6 +57,8 @@ describe("GuestMixInput", () => {
 
   it("nút tăng giảm báo đúng quốc tịch mới và giữ nguyên các ô khác", () => {
     const { onChange } = render(mix({ local: 2, russian: 3 }))
+    // Mở bản ghi đã có: nút bớt và ô gõ số đứng sẵn ở quốc tịch đầu tiên có khách.
+    expect([...buttons.keys()].filter((label) => label.startsWith("Giảm"))).toEqual(["Giảm khách Việt"])
     tap("Tăng khách Nga")
     expect(onChange).toHaveBeenLastCalledWith(mix({ local: 2, russian: 4 }))
     tap("Tăng khách Hàn")
@@ -65,21 +69,25 @@ describe("GuestMixInput", () => {
     expect(onChange).toHaveBeenLastCalledWith(mix({ local: 1, russian: 3 }))
   })
 
-  it("tổng về 0 được, khóa nút tăng khi chạm giới hạn", () => {
+  it("tổng về 0 được, chạm giới hạn thì không thêm nữa", () => {
     const { onChange } = render(emptyGuestMix(1))
     tap("Giảm khách Việt")
     expect(onChange).toHaveBeenLastCalledWith(emptyGuestMix(0))
-    render(mix({ local: 58, russian: 2 }), { max: 60 })
-    expect(buttons.get("Tăng khách Việt")!.disabled).toBe(true)
-    expect(buttons.get("Tăng khách Nga")!.disabled).toBe(true)
+    const full = render(mix({ local: 58, russian: 2 }), { max: 60 })
+    tap("Tăng khách Việt")
+    tap("Tăng khách Nga")
+    expect(full.onChange).not.toHaveBeenCalled()
   })
 
   it("bản ghi cũ: khách Á chưa tách hiện riêng tên, Chưa rõ chỉ bớt được", () => {
-    const { html } = render(mix({ local: 1, asian: 2, foreignUnknown: 2 }))
+    const { html, onChange } = render(mix({ local: 1, asian: 2, foreignUnknown: 2 }))
     expect(html).toContain("Á chưa tách")
     expect(html).not.toContain("Á khác")
-    expect(buttons.get("Tăng khách Chưa rõ")!.disabled).toBe(true)
-    expect(buttons.get("Giảm khách Chưa rõ")!.disabled).toBe(false)
+    tap("Chọn Chưa rõ")
+    expect(onChange).not.toHaveBeenCalled()
+    const only = render(mix({ foreignUnknown: 2 }))
+    tap("Giảm khách Chưa rõ")
+    expect(only.onChange).toHaveBeenLastCalledWith(mix({ foreignUnknown: 1 }))
   })
 
   it("disabled khóa mọi nút sửa số", () => {

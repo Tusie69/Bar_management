@@ -45,8 +45,9 @@ try {
           } else await page.getByRole("button", { name: "Tạo đặt bàn", exact: true }).click()
           const quick = page.getByRole("radio", { name: "5 khách", exact: true })
           if (groups) {
-            // Mọi ô quốc tịch bắt đầu từ 0, Lễ tân tự chọn.
+            // Mọi quốc tịch bắt đầu từ 0: chạm để thêm một, ô gõ số đi theo quốc tịch vừa chạm.
             await expect(page.getByText("0 khách", { exact: true })).toBeVisible()
+            await page.getByRole("button", { name: "Tăng khách Việt", exact: true }).click()
             await page.getByLabel("Việt", { exact: true }).fill("4")
             await page.getByRole("button", { name: "Tăng khách Hàn", exact: true }).click()
             await expect(page.getByText("5 khách", { exact: true })).toBeVisible()

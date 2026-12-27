@@ -1,4 +1,4 @@
-import { Minus, Plus } from "lucide-react"
+import { Minus } from "lucide-react"
 import { useId, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { GuestCountInput, type GuestCountLayout } from "./guest-count-input"
@@ -27,6 +27,9 @@ const MAX_PARTY = 500
  *
  * Mọi ô bắt đầu từ 0 (`newGuestMix`), nên tổng có thể là 0: form gửi đi phải tự chặn. Tổng không vượt `max`.
  * Mỹ, Úc tính vào Âu.
+ *
+ * Chạm vào quốc tịch là thêm một khách. Nút bớt và ô gõ số chỉ có một bộ, ở đầu mục, cho quốc tịch vừa chạm: chạm nhầm
+ * thì bấm bớt ngay, và cả mục gọn trong ba hàng.
  *
  * Quán không chia quốc tịch (21GAM): hiện ô số khách cũ theo `countLayout`, cả tổng nằm ở `local` và không gửi đi.
  */
@@ -66,6 +69,14 @@ function GuestMixGroups({
   const id = useId()
   const total = guestMixTotal(value)
   const unsplit = asianUnsplit(value)
+  // "Chưa rõ" chỉ còn ở bản ghi cũ: bớt đi được, không thêm vào.
+  const groups: GuestGroup[] = [...GUEST_GROUPS, ...(value.foreignUnknown > 0 ? (["foreignUnknown"] as const) : [])]
+  const [touched, setTouched] = useState<GuestGroup | null>(null)
+  const active =
+    (touched && groups.includes(touched) ? touched : null) ??
+    groups.find((group) => guestGroupCount(value, group) > 0) ??
+    null
+  const nameOf = (group: GuestGroup) => (group === "otherAsian" && unsplit ? "Á chưa tách" : GUEST_GROUP_LABEL[group])
   /** Trả về số thật sự được nhận sau khi chặn giới hạn. */
   const set = (group: GuestGroup, count: number) => {
     const next = setGuestGroup(value, group, count, max)
@@ -73,87 +84,72 @@ function GuestMixGroups({
     return guestGroupCount(next, group)
   }
   return (
-    <div className="flex w-full min-w-0 flex-col gap-2" role="group" aria-label="Số khách theo quốc tịch">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="min-w-0 text-xs text-tx-3">Mỹ, Úc tính vào Âu</span>
+    <div className="flex w-full min-w-0 flex-col gap-1" role="group" aria-label="Số khách theo quốc tịch">
+      <div className="flex h-10 items-center justify-between gap-2">
         <span
           className={cn("tnum shrink-0 text-base font-semibold", total === 0 && "text-tx-3")}
           aria-live="polite"
         >{`${total} khách`}</span>
+        {active ? (
+          <div className="flex min-w-0 items-center gap-1">
+            <label htmlFor={`${id}-count`} className="truncate text-sm font-medium text-primary-ink">
+              {nameOf(active)}
+            </label>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="size-10 shrink-0"
+              aria-label={`Giảm khách ${nameOf(active)}`}
+              disabled={disabled || guestGroupCount(value, active) === 0}
+              onClick={() => set(active, guestGroupCount(value, active) - 1)}
+            >
+              <Minus />
+            </Button>
+            <CountInput
+              // Đổi quốc tịch thì bỏ chữ đang gõ dở của quốc tịch trước.
+              key={active}
+              id={`${id}-count`}
+              value={guestGroupCount(value, active)}
+              disabled={disabled}
+              onCount={(count) =>
+                set(active, active === "foreignUnknown" ? Math.min(count, value.foreignUnknown) : count)
+              }
+            />
+          </div>
+        ) : (
+          <span className="min-w-0 text-right text-xs text-tx-3">Chạm để thêm. Mỹ, Úc tính vào Âu</span>
+        )}
       </div>
       <div className="grid grid-cols-4 gap-1">
-        {[...GUEST_GROUPS, ...(value.foreignUnknown > 0 ? (["foreignUnknown"] as const) : [])].map((group) => (
-          <GroupCell
-            key={group}
-            id={`${id}-${group}`}
-            name={group === "otherAsian" && unsplit ? "Á chưa tách" : GUEST_GROUP_LABEL[group]}
-            count={guestGroupCount(value, group)}
-            disabled={disabled}
-            // "Chưa rõ" chỉ còn ở bản ghi cũ: bớt đi được, không thêm vào.
-            canIncrease={total < max && group !== "foreignUnknown"}
-            onCount={(count) => set(group, group === "foreignUnknown" ? Math.min(count, value.foreignUnknown) : count)}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function GroupCell({
-  id,
-  name,
-  count,
-  disabled,
-  canIncrease,
-  onCount,
-}: {
-  id: string
-  name: string
-  count: number
-  disabled: boolean
-  canIncrease: boolean
-  onCount: (count: number) => number
-}) {
-  return (
-    <div
-      data-filled={count > 0 || undefined}
-      className={cn(
-        "relative flex min-w-0 flex-col rounded-lg border bg-surface-1",
-        count > 0 && "border-primary bg-primary-tint",
-      )}
-    >
-      {/* Bốn ô một hàng ở màn 360px: tên nằm trong vùng chạm của ô số, dưới là hai nút chia đôi bề ngang. */}
-      <label
-        htmlFor={id}
-        className={cn(
-          "pointer-events-none absolute inset-x-0 top-1 text-center text-[13px] leading-tight font-medium",
-          count > 0 ? "text-primary-ink" : "text-tx-2",
-        )}
-      >
-        {name}
-      </label>
-      <CountInput id={id} value={count} disabled={disabled} onCount={onCount} />
-      <div className="grid grid-cols-2">
-        <Button
-          type="button"
-          variant="ghost"
-          className="h-10 w-full min-w-0 px-0"
-          aria-label={`Giảm khách ${name}`}
-          disabled={disabled || count === 0}
-          onClick={() => onCount(count - 1)}
-        >
-          <Minus />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className="h-10 w-full min-w-0 px-0"
-          aria-label={`Tăng khách ${name}`}
-          disabled={disabled || !canIncrease}
-          onClick={() => onCount(count + 1)}
-        >
-          <Plus />
-        </Button>
+        {groups.map((group) => {
+          const count = guestGroupCount(value, group)
+          return (
+            <Button
+              key={group}
+              type="button"
+              variant="outline"
+              data-filled={count > 0 || undefined}
+              aria-label={group === "foreignUnknown" ? "Chọn Chưa rõ" : `Tăng khách ${nameOf(group)}`}
+              aria-describedby={`${id}-${group}`}
+              disabled={disabled}
+              className={cn(
+                "h-11 min-w-0 touch-manipulation flex-col gap-0 rounded-lg px-0.5 py-0 leading-tight text-tx-2",
+                count > 0 && "border-primary bg-primary-tint text-primary-ink",
+                group === active && "ring-1 ring-primary ring-inset",
+              )}
+              onClick={() => {
+                setTouched(group)
+                if (group !== "foreignUnknown" && total < max) set(group, count + 1)
+              }}
+            >
+              <span className="max-w-full shrink-0 truncate text-[13px] font-medium">{nameOf(group)}</span>
+              <span id={`${id}-${group}`} className={cn("tnum text-sm font-semibold", count === 0 && "text-tx-3")}>
+                {count}
+              </span>
+            </Button>
+          )
+        })}
       </div>
     </div>
   )
@@ -176,7 +172,7 @@ function CountInput({
   return (
     <input
       id={id}
-      className="tnum h-11 w-full min-w-0 rounded-lg bg-transparent px-0 pt-5 text-center text-base leading-none font-semibold outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset"
+      className="tnum h-10 w-14 shrink-0 rounded-lg border bg-surface-1 px-0 text-center text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       inputMode="numeric"
       pattern="[0-9]*"
       enterKeyHint="done"

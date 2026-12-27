@@ -4,8 +4,10 @@
 
 ## 1. Nhập khách theo quốc tịch (MID9 và Blank)
 
-- Mỗi quốc tịch một ô: Việt, Âu, Nga, Trung, Ấn, Nhật, Hàn, Á khác. Mỹ và Úc tính vào Âu.
-- Bấm + hoặc − để chỉnh, hoặc chạm vào số để gõ. Tổng "N khách" tự cộng ở góc phải.
+- Có tám quốc tịch: Việt, Âu, Nga, Trung, Ấn, Nhật, Hàn, Á khác. Mỹ và Úc tính vào Âu.
+- Chạm vào quốc tịch để thêm 1 khách; chạm 3 lần là 3 khách.
+- Chạm nhầm thì bấm − ở hàng trên. Nút này và ô số bên cạnh luôn theo quốc tịch vừa chạm.
+- Đoàn đông: chạm quốc tịch một lần rồi gõ số vào ô bên cạnh nút −. Tổng "N khách" tự cộng ở góc trái.
 - Đặt bàn và sửa booking: phải có tên khách, số khách và quốc tịch. Số điện thoại không bắt buộc.
 - Walk-in, bàn chờ, khách đứng: phải có số khách và quốc tịch. Tên không bắt buộc.
 - Booking cũ chưa có quốc tịch vẫn nhận khách vào bàn được. Biết thì chọn luôn ở hộp check-in.
