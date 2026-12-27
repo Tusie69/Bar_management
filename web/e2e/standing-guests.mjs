@@ -48,6 +48,13 @@ try {
             await expect(group("Nhóm A")).toHaveCount(0)
             await expect(group("Nhóm B")).toBeVisible()
             await expect(page.getByRole("dialog").getByText("1 nhóm · 1 khách", { exact: true })).toBeVisible()
+            // Nhập nhầm: xóa hẳn ngay trong hộp Khách về, không tính vào tổng khách.
+            await group("Nhóm B").getByRole("button", { name: "Khách về" }).click()
+            await page.getByRole("button", { name: "Xóa hẳn (nhập nhầm)" }).click()
+            if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/purge-${width}.png` })
+            await page.getByRole("alertdialog").last().getByRole("button", { name: "Xóa hẳn", exact: true }).click()
+            await expect(group("Nhóm B")).toHaveCount(0)
+            await expect(page.getByRole("alertdialog")).toHaveCount(0)
           } else {
             await page.reload({ waitUntil: "domcontentloaded", timeout: 120000 })
             await expect(table).toBeVisible({ timeout: 90000 })

@@ -240,6 +240,16 @@ export function SocialGroups({ social, businessDate, startPick, onClose }: Socia
         title={`${leaving?.label ?? "Nhóm"} đã về?`}
         description="Nhóm khách đứng đã rời quán, vẫn được tính trong Tổng khách và text Zalo."
         confirmLabel="Khách về"
+        secondary={
+          // Nhóm đã gọi món thì máy chủ không cho xóa hẳn, nên không mời bấm.
+          leaving?.payment === "NONE" ? (
+            <PurgeEntryButton
+              target={{ kind: "visit", id: leaving.visitId, version: leaving.version }}
+              businessDate={businessDate}
+              onPurged={() => setLeaving(null)}
+            />
+          ) : null
+        }
         onConfirm={async () => {
           if (leaving) await run(() => api.endVisit(leaving.visitId, leaving.version))
         }}
