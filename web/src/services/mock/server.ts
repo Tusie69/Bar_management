@@ -4134,7 +4134,11 @@ export class MockGamApi implements GamApi, DemoControls {
       const bd = businessDateOf(this.now)
       const socialNo =
         [...this.db.visits.values()].reduce(
-          (max, visit) => (visit.businessDate === bd ? Math.max(max, visit.socialNo ?? 0) : max),
+          (max, visit) =>
+            // Nhóm hôm trước còn mở giữ số của nó, như máy chủ.
+            visit.businessDate === bd || (visit.endedAt === null && this.isSocialVisit(visit))
+              ? Math.max(max, visit.socialNo ?? 0)
+              : max,
           0,
         ) + 1
       const name = input.guestName?.trim() || null

@@ -180,10 +180,16 @@ export async function createSocialGroup(
       phone: input.phoneNumber ? protectPhoneNumber(input.phoneNumber, phoneKeyRing()) : null,
     })
     const { changeSeq } = await lockVenue(connection, actor)
+    // Nhóm còn nợ từ hôm trước vẫn nằm trong danh sách: đếm tiếp sau số của nó để không có hai "Khách lẻ #1".
     const [numbers] = await committedReadPool.execute<(RowDataPacket & { next_no: number })[]>(
-      `SELECT COALESCE(MAX(social_no), 0) + 1 AS next_no FROM visits
-       WHERE organization_id = ? AND venue_id = ? AND business_date = ?`,
-      [actor.organizationId, actor.venueId, input.businessDate],
+      `SELECT GREATEST(
+         (SELECT COALESCE(MAX(social_no), 0) FROM visits
+          WHERE organization_id = ? AND venue_id = ? AND business_date = ?),
+         (SELECT COALESCE(MAX(v.social_no), 0) FROM table_allocations AS a
+          JOIN visits AS v ON v.organization_id = a.organization_id AND v.venue_id = a.venue_id AND v.id = a.visit_id
+          WHERE a.organization_id = ? AND a.venue_id = ? AND a.table_id = ? AND a.released_at IS NULL)
+       ) + 1 AS next_no`,
+      [actor.organizationId, actor.venueId, input.businessDate, actor.organizationId, actor.venueId, table.id],
     )
     const socialNo = Number(numbers[0]!.next_no)
     const [visit] = await connection.execute<ResultSetHeader>(

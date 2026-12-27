@@ -272,6 +272,23 @@ mysqlDescribe('khu Social (MySQL)', () => {
       expect(log).not.toMatch(/987654321/)
     })
 
+    it('nhóm hôm trước còn mở giữ số của nó: nhóm mới hôm nay không trùng tên; đóng rồi thì đếm lại từ đầu', async () => {
+      await enable()
+      const old = await addGroup()
+      for (const table of ['table_allocations', 'visits']) {
+        await databasePool.execute(
+          `UPDATE ${table} SET business_date = DATE_SUB(?, INTERVAL 1 DAY) WHERE ${table === 'visits' ? 'id' : 'visit_id'} = ?`,
+          [businessDate, old],
+        )
+      }
+      const fresh = await addGroup()
+      expect((await groups()).map((group) => [group.visitId, group.label])).toEqual([[old, 'Khách lẻ #1'], [fresh, 'Khách lẻ #2']])
+      await reception('post', `/visits/${fresh}/purge`, { version: 1 })
+      expect((await close(old)).status).toBe(200)
+      const next = await addGroup()
+      expect((await groups()).find((group) => group.visitId === next)?.label).toBe('Khách lẻ #1')
+    })
+
     it('hai máy cùng thêm: cả hai được tạo, số khác nhau', async () => {
       await enable()
       const other = clientOf(await login('integration_owner'))
