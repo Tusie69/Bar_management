@@ -59,6 +59,9 @@ vi.mock("@/hooks/use-data", () => ({
     mockState.historyCalls.push(id)
     return mockState.history
   },
+  useBusinessShift: () => ({ cutoffLocal: "05:00:00" }),
+  useNow: () => new Date("2026-12-27T14:00:00Z"),
+  useUnlinkedEntries: () => ({ data: [], isPending: false, error: null }),
   useUpdateCustomerProfile: () => ({ mutateAsync: async () => tung, isPending: false }),
 }))
 

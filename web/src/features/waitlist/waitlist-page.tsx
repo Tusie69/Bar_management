@@ -72,7 +72,9 @@ import {
   type WaitlistKind,
   type WaitlistPreferenceMode,
 } from "@/domain/enums"
-import { emptyGuestMix, guestCountText, guestMixTotal, type EditedGuests } from "@/domain/guest-mix"
+import { GUESTS_REQUIRED_TEXT, guestCountText, guestMixTotal, newGuestMix, type EditedGuests } from "@/domain/guest-mix"
+import { CustomerSuggestions } from "@/components/customer-suggestions"
+import { useCustomerLink } from "@/hooks/use-customer-link"
 import type { WaitlistEntryView } from "@/domain/models"
 import type { ZoneCode } from "@/domain/venue-layout"
 import { useAction } from "@/hooks/use-action"
@@ -1388,7 +1390,11 @@ function AddWaitlistBody({ model, close }: { model: FloorModel; close: () => voi
   const [kind, setKind] = useState<WaitlistKind>("WALK_IN")
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
-  const [guestMix, setGuestMix] = useState(() => emptyGuestMix(2))
+  const [guestMix, setGuestMix] = useState(() => newGuestMix(2))
+  const customerLink = useCustomerLink(name, phone, (guest) => {
+    setName(guest.name)
+    setPhone(guest.phone)
+  })
   const [channel, setChannel] = useState<WaitlistChannel>("IN_PERSON")
   const [mode, setMode] = useState<WaitlistPreferenceMode>("ANY")
   const [zones, setZones] = useState<ZoneCode[]>([])
@@ -1408,7 +1414,7 @@ function AddWaitlistBody({ model, close }: { model: FloorModel; close: () => voi
   const prefs = [...(tableId ? [{ tableId: Number(tableId) }] : []), ...zones.map((z) => ({ zoneCode: z }))]
   const phoneInvalid = !!phone.trim() && !isPlausibleVnPhone(phone)
   const invalid = noteHasPhoneNumber(note) || noteHasPhoneNumber(name) || phoneInvalid
-  const valid = kind === "WALK_IN" ? name.trim().length > 0 : !!resId
+  const valid = kind === "WALK_IN" ? guestMixTotal(guestMix) > 0 : !!resId
   // FX-04: 1 mã chống trùng cho lần mở form; đổi mã sau mỗi lần tạo thành công.
   const [idempotencyKey, renewIdempotencyKey] = useIdempotencyKey()
   return (
@@ -1437,7 +1443,7 @@ function AddWaitlistBody({ model, close }: { model: FloorModel; close: () => voi
         {kind === "WALK_IN" ? (
           <>
             <div className="grid gap-1.5">
-              <Label htmlFor="wl-name">Tên hoặc đặc điểm nhận dạng</Label>
+              <Label htmlFor="wl-name">Tên hoặc đặc điểm nhận dạng (không bắt buộc)</Label>
               <Input
                 id="wl-name"
                 className="h-11"
@@ -1460,10 +1466,12 @@ function AddWaitlistBody({ model, close }: { model: FloorModel; close: () => voi
                 aria-invalid={phoneInvalid}
               />
               {phoneInvalid ? <p className="text-sm text-destructive">SĐT phải có 10 số và bắt đầu bằng 0.</p> : null}
+              <CustomerSuggestions name={name} phone={phone} link={customerLink} />
             </div>
             <div className="grid gap-1.5">
               <Label>Số khách</Label>
               <GuestMixInput value={guestMix} onChange={setGuestMix} max={60} compact />
+              {guestMixTotal(guestMix) === 0 ? <p className="text-sm text-tx-2">{GUESTS_REQUIRED_TEXT}</p> : null}
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="wl-channel">Liên hệ qua</Label>
@@ -1554,8 +1562,9 @@ function AddWaitlistBody({ model, close }: { model: FloorModel; close: () => voi
                 kind === "WALK_IN"
                   ? {
                       kind,
-                      contactName: name.trim(),
+                      contactName: name.trim() || undefined,
                       phone: phone.trim() || undefined,
+                      customerId: customerLink.linked?.id,
                       partySize: guestMixTotal(guestMix),
                       guestMix,
                       channel,

@@ -34,7 +34,7 @@ describe("booking contract adapter", () => {
     const result = mapBooking(backendBooking({ socialPlatform: "FB" }))
     expect(result).toMatchObject({ id: 42, guestName: "Khách backend", tableCodes: ["A1"], version: 3, socialPlatform: "FB" })
     expect(result.expectedAt).toBeInstanceOf(Date)
-    expect(result).not.toHaveProperty("customerId")
+    expect(result.customerId).toBeNull()
     expect(result).not.toHaveProperty("holdId")
   })
 
@@ -192,8 +192,6 @@ describe("booking contract adapter", () => {
       expectedAt: "2030-10-24T21:00:00+07:00",
       businessDate: "2030-10-24",
       sourceCode: "HOTLINE",
-      classification: "UNCLASSIFIED",
-      guestType: null,
       isBirthday: false,
       socialPlatform: null,
       iconKeys: [],

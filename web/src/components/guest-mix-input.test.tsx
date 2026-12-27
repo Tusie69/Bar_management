@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { emptyGuestMix, setGuestGroup, type GuestMix } from "@/domain/guest-mix"
+import { emptyGuestMix, newGuestMix, setGuestGroup, type GuestMix } from "@/domain/guest-mix"
 
 // Quán có chia khách theo tệp (MID9, Blank); mặc định của bộ test là 21GAM, không chia.
 vi.mock("@/domain/guest-mix-venue", () => ({ guestMixEnabled: true }))
@@ -28,58 +28,58 @@ const tap = (label: string) => buttons.get(label)!.onClick!({} as never)
 beforeEach(() => buttons.clear())
 
 describe("GuestMixInput", () => {
-  it("bàn toàn khách Việt: gọn, chỉ hiện dòng nước ngoài để mở", () => {
-    const { html } = render(emptyGuestMix(4))
-    expect(html).toContain("Khách Việt")
-    expect(html).toContain("Khách nước ngoài")
-    expect(html).toContain('aria-expanded="false"')
-    expect(html).toContain("Tổng: 4 khách")
-    expect(html).not.toContain("Tăng khách Nga")
-    expect(html).not.toContain("Không có khách Việt")
+  it("tám ô đúng thứ tự, mọi ô bắt đầu từ 0, tổng ở đầu mục", () => {
+    const { html } = render(newGuestMix(4))
+    expect([...html.matchAll(/aria-label="Tăng khách ([^"]*)"/g)].map((match) => match[1])).toEqual([
+      "Việt",
+      "Âu",
+      "Nga",
+      "Trung",
+      "Ấn",
+      "Nhật",
+      "Hàn",
+      "Á khác",
+    ])
+    expect(html).toContain(">0 khách<")
+    expect(html).not.toContain("data-filled")
+    expect(html).not.toContain("Chưa rõ")
+    for (const [label, props] of buttons) if (label.startsWith("Giảm")) expect(props.disabled, label).toBe(true)
   })
 
-  it("đã có khách nước ngoài: mở sẵn bốn nhóm, kèm gợi ý xếp nhóm", () => {
-    const { html } = render(mix({ local: 2, russian: 3, asian: 1 }))
-    expect(html).toContain('aria-expanded="true"')
-    for (const group of ["Nga", "Âu", "Á", "chưa rõ"]) {
-      expect(html).toContain(`aria-label="Tăng khách ${group}"`)
-      expect(html).toContain(`aria-label="Giảm khách ${group}"`)
-    }
-    expect(html).toContain("Mỹ, Úc tính vào Âu. Hàn, Nhật, Trung tính vào Á.")
-    expect(html).toContain("Tổng: 6 khách")
+  it("ô có khách được tô màu, tổng cộng đủ mọi nước", () => {
+    const { html } = render(mix({ local: 2, asian: 3, asianDetail: { chinese: 0, indian: 0, japanese: 0, korean: 1 } }))
+    expect(html).toContain(">5 khách<")
+    // Việt, Hàn, Á khác.
+    expect(html.match(/data-filled="true"/g)).toHaveLength(3)
   })
 
-  it("nút tăng giảm báo đúng tệp mới và giữ nguyên các nhóm khác", () => {
+  it("nút tăng giảm báo đúng quốc tịch mới và giữ nguyên các ô khác", () => {
     const { onChange } = render(mix({ local: 2, russian: 3 }))
     tap("Tăng khách Nga")
     expect(onChange).toHaveBeenLastCalledWith(mix({ local: 2, russian: 4 }))
-    tap("Tăng khách Âu")
-    expect(onChange).toHaveBeenLastCalledWith(mix({ local: 2, russian: 3, european: 1 }))
+    tap("Tăng khách Hàn")
+    expect(onChange).toHaveBeenLastCalledWith(
+      mix({ local: 2, russian: 3, asian: 1, asianDetail: { chinese: 0, indian: 0, japanese: 0, korean: 1 } }),
+    )
     tap("Giảm khách Việt")
     expect(onChange).toHaveBeenLastCalledWith(mix({ local: 1, russian: 3 }))
-    tap("Không có khách Việt")
-    expect(onChange).toHaveBeenLastCalledWith(mix({ russian: 3 }))
   })
 
-  it("khóa nút giảm khi tổng về 0, khóa nút tăng khi chạm giới hạn", () => {
-    render(emptyGuestMix(1))
-    expect(buttons.get("Giảm khách Việt")!.disabled).toBe(true)
-    render(mix({ russian: 1 }))
-    expect(buttons.get("Giảm khách Nga")!.disabled).toBe(true)
-    expect(buttons.get("Giảm khách Việt")!.disabled).toBe(true)
-    render(mix({ local: 1, russian: 1 }))
-    expect(buttons.get("Giảm khách Việt")!.disabled).toBe(false)
+  it("tổng về 0 được, khóa nút tăng khi chạm giới hạn", () => {
+    const { onChange } = render(emptyGuestMix(1))
+    tap("Giảm khách Việt")
+    expect(onChange).toHaveBeenLastCalledWith(emptyGuestMix(0))
     render(mix({ local: 58, russian: 2 }), { max: 60 })
     expect(buttons.get("Tăng khách Việt")!.disabled).toBe(true)
     expect(buttons.get("Tăng khách Nga")!.disabled).toBe(true)
   })
 
-  it("nút nhanh 1 đến 8 đặt số khách Việt; bản compact bỏ nút nhanh", () => {
-    const { onChange, html } = render(mix({ local: 2, russian: 1 }))
-    expect(html).toContain('aria-label="8 khách Việt"')
-    tap("6 khách Việt")
-    expect(onChange).toHaveBeenLastCalledWith(mix({ local: 6, russian: 1 }))
-    expect(render(emptyGuestMix(2), { compact: true }).html).not.toContain('aria-label="8 khách Việt"')
+  it("bản ghi cũ: khách Á chưa tách hiện riêng tên, Chưa rõ chỉ bớt được", () => {
+    const { html } = render(mix({ local: 1, asian: 2, foreignUnknown: 2 }))
+    expect(html).toContain("Á chưa tách")
+    expect(html).not.toContain("Á khác")
+    expect(buttons.get("Tăng khách Chưa rõ")!.disabled).toBe(true)
+    expect(buttons.get("Giảm khách Chưa rõ")!.disabled).toBe(false)
   })
 
   it("disabled khóa mọi nút sửa số", () => {
@@ -89,16 +89,23 @@ describe("GuestMixInput", () => {
 })
 
 describe("GuestMixField", () => {
-  it("bản ghi cũ hiện Chưa phân loại, chạm Phân loại mới tạo tệp từ số khách đang lưu", () => {
+  it("check-in booking cũ: mời phân loại, chạm mới đếm từ 0", () => {
     const onChange = vi.fn()
     const html = renderToStaticMarkup(<GuestMixField stored={{ partySize: 5 }} edited={null} onChange={onChange} />)
-    expect(html).toContain("Chưa phân loại 5 khách")
-    expect(html).not.toContain("Tổng:")
-    expect(html).not.toContain("Bỏ phân loại")
+    expect(html).toContain("5 khách, chưa có quốc tịch")
+    expect(html).not.toContain("Tăng khách")
     tap("Phân loại")
-    expect(onChange).toHaveBeenCalledWith(emptyGuestMix(5))
+    expect(onChange).toHaveBeenCalledWith(emptyGuestMix(0))
   })
-  it("đã phân loại thì hiện ô nhập theo tệp", () => {
+  it("form bắt buộc mở sẵn các ô từ 0 và nhắc số khách đang ghi, không có nút Để sau", () => {
+    const html = renderToStaticMarkup(
+      <GuestMixField stored={{ partySize: 5 }} edited={null} onChange={() => undefined} required />,
+    )
+    expect(html).toContain("Đang ghi 5 khách, chưa có quốc tịch.")
+    expect(html).toContain(">0 khách<")
+    expect(html).not.toContain("Để sau")
+  })
+  it("đã phân loại thì hiện ô nhập theo quốc tịch", () => {
     expect(
       renderToStaticMarkup(
         <GuestMixField
@@ -107,15 +114,15 @@ describe("GuestMixField", () => {
           onChange={() => undefined}
         />,
       ),
-    ).toContain("Tổng: 5 khách")
+    ).toContain(">5 khách<")
   })
-  it("lỡ chạm Phân loại thì Bỏ phân loại trả về trạng thái chưa chạm", () => {
+  it("lỡ chạm Phân loại thì Để sau trả về trạng thái chưa chạm", () => {
     const onChange = vi.fn()
     renderToStaticMarkup(<GuestMixField stored={{ partySize: 5 }} edited={mix({ local: 6 })} onChange={onChange} />)
-    tap("Bỏ phân loại")
+    tap("Để sau")
     expect(onChange).toHaveBeenCalledWith(null)
   })
-  it("bản ghi đang có tệp thì không có nút Bỏ phân loại", () => {
+  it("bản ghi đang có tệp thì không có nút Để sau", () => {
     const html = renderToStaticMarkup(
       <GuestMixField
         stored={{ partySize: 5, guestMix: mix({ local: 5 }) }}
@@ -123,7 +130,7 @@ describe("GuestMixField", () => {
         onChange={() => undefined}
       />,
     )
-    expect(html).not.toContain("Bỏ phân loại")
+    expect(html).not.toContain("Để sau")
   })
 })
 

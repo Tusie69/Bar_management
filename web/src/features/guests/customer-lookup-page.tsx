@@ -51,11 +51,20 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { PERMISSION_LABEL } from "@/domain/access"
 import type { LookupCustomer, LookupHistoryEntry } from "@/domain/models"
 import { formatNationalPhone, isPhoneLookupReady, phoneLookupDigits } from "@/domain/phone-shape"
-import { useCustomerLookup, useCustomerLookupHistory, useUpdateCustomerProfile } from "@/hooks/use-data"
+import {
+  useBusinessShift,
+  useCustomerLookup,
+  useCustomerLookupHistory,
+  useNow,
+  useUnlinkedEntries,
+  useUpdateCustomerProfile,
+} from "@/hooks/use-data"
 import { useMediaQuery } from "@/hooks/use-media"
-import { type BusinessDate, fmtBusinessDate, fmtDayMonth, fmtTime, venueDateString } from "@/lib/time"
+import { type BusinessDate, businessDateOf, shiftHour, fmtBusinessDate, fmtDayMonth, fmtTime, venueDateString } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { ApiError } from "@/services/contracts"
+import { foldVietnamese } from "@/lib/text"
+import { UnlinkedEntries } from "./unlinked-entries"
 import { useCan } from "@/state/session"
 
 /** Giữ bằng `LOOKUP_PAGE_SIZE` của backend. Chỉ dùng cho khung chờ. */
@@ -132,6 +141,13 @@ function LookupContent({ initialQuery, initialPhone }: { initialQuery: string; i
   const phoneReady = phone === "" || isPhoneLookupReady(phone)
   const active = !phoneIncomplete && phoneReady && (query.trim() !== "" || phone !== "" || date !== null)
   const list = useCustomerLookup(query, page, date, phone, active)
+  // 27/12/2026: booking và lượt chưa gắn khách là mục riêng, cùng ô tên và ô ngày. Chưa nhập gì thì là ngày kinh doanh này.
+  const [section, setSection] = useState<"customers" | "unlinked">("customers")
+  const cutoff = shiftHour(useBusinessShift().cutoffLocal)
+  const today = businessDateOf(useNow(60_000), cutoff)
+  const name = foldVietnamese(query.trim()).length >= 2 ? query.trim() : ""
+  const unlinked = useUnlinkedEntries(date ?? (name ? null : today), name)
+  const showUnlinked = section === "unlinked"
 
   // Đổi từ khoá hoặc ngày thì về trang 1 và bỏ khách đang chọn: giữ lại sẽ hiện
   // lịch sử của một người không còn trong danh sách bên cạnh. Chỉnh trong lúc
@@ -147,7 +163,7 @@ function LookupContent({ initialQuery, initialPhone }: { initialQuery: string; i
   // Chưa đủ điều kiện tra thì không giữ kết quả của lần tra trước trên màn.
   const data = active ? list.data : undefined
   const items = data?.items ?? []
-  const selected = picked ?? (wide ? (items[0]?.id ?? null) : null)
+  const selected = showUnlinked ? null : (picked ?? (wide ? (items[0]?.id ?? null) : null))
   const showList = wide || selected === null
   const showDetail = wide || selected !== null
 
@@ -249,7 +265,37 @@ function LookupContent({ initialQuery, initialPhone }: { initialQuery: string; i
                 ) : null}
               </div>
             </div>
-            {phoneIncomplete ? (
+            <div role="tablist" aria-label="Mục tra cứu" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1">
+              {(
+                [
+                  ["customers", "Hồ sơ khách"],
+                  ["unlinked", `Chưa gắn khách${unlinked.data ? ` (${unlinked.data.length})` : ""}`],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={section === id}
+                  onClick={() => setSection(id)}
+                  className={cn(
+                    "tnum min-h-10 rounded-lg px-2 text-sm font-medium text-tx-2",
+                    section === id && "bg-surface-1 text-tx-strong shadow-2xs",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {showUnlinked ? (
+              <p className="text-xs text-muted-foreground">
+                {date
+                  ? `Ngày ${fmtBusinessDate(date, "short")}`
+                  : name
+                    ? "Mọi ngày, theo tên"
+                    : `Ngày kinh doanh ${fmtBusinessDate(today, "short")}`}
+              </p>
+            ) : phoneIncomplete ? (
               <p id="lookup-phone-hint" role="status" className="text-xs font-medium text-muted-foreground">
                 Nhập 3 số cuối hoặc đủ 10 số.
               </p>
@@ -257,6 +303,13 @@ function LookupContent({ initialQuery, initialPhone }: { initialQuery: string; i
           </div>
 
           <div className="min-h-0 flex-1 scrollbar-thin overflow-y-auto">
+            {showUnlinked ? (
+              <UnlinkedEntries
+                entries={unlinked.data ?? []}
+                loading={unlinked.isPending}
+                error={unlinked.error ? lookupErrorMessage(unlinked.error) : null}
+              />
+            ) : (
             <ResultList
               active={active}
               phoneIncomplete={phoneIncomplete}
@@ -268,9 +321,10 @@ function LookupContent({ initialQuery, initialPhone }: { initialQuery: string; i
               selected={selected}
               onPick={setPicked}
             />
+            )}
           </div>
 
-          {data && data.total > 0 ? (
+          {!showUnlinked && data && data.total > 0 ? (
             <Pager page={data.page} total={data.total} hasMore={data.hasMore} onPage={setPage} />
           ) : null}
         </aside>
@@ -279,7 +333,7 @@ function LookupContent({ initialQuery, initialPhone }: { initialQuery: string; i
       {showDetail ? (
         <section className="min-w-0 flex-1 scrollbar-thin overflow-y-auto" aria-label="Lịch sử khách">
           {selected === null ? (
-            <EmptyState title="Chọn một khách để xem lịch sử" icon={<History />} />
+            <EmptyState title={showUnlinked ? "Gắn khách ngay tại từng dòng" : "Chọn một khách để xem lịch sử"} icon={<History />} />
           ) : (
             <CustomerHistory id={selected} onBack={wide ? undefined : () => setPicked(null)} />
           )}

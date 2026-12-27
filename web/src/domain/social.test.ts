@@ -21,7 +21,10 @@ const groups = (count: number) => Array.from({ length: count }, (_, i) => group(
 describe("khu Social", () => {
   it("bong bóng liệt kê tối đa 12 nhóm rồi báo còn bao nhiêu", () => {
     expect(socialTooltipLines(groups(12))).toHaveLength(12)
-    expect(socialTooltipLines(groups(14)).slice(-2)).toEqual(["Nhóm 12 · 2 khách (1 Việt, 1 Nga)", "và 2 nhóm nữa"])
+    expect(socialTooltipLines(groups(14)).slice(-2)).toEqual([
+      "Nhóm 12 · 2 khách (Local 1, NNN Nga 1)",
+      "và 2 nhóm nữa",
+    ])
   })
 
   it("chỗ của lượt khách: tên nhóm Social thay cho mã bàn SOCIAL", () => {

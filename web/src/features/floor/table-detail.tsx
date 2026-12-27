@@ -67,7 +67,10 @@ import {
   type VisitOrigin,
   type ReservationCloseReason,
 } from "@/domain/enums"
-import { emptyGuestMix, guestCountText, guestMixTotal, type EditedGuests } from "@/domain/guest-mix"
+import { GUESTS_REQUIRED_TEXT, guestCountText, guestMixTotal, newGuestMix, type EditedGuests } from "@/domain/guest-mix"
+import { ClaimEntryActions, UnlinkedBadge } from "@/components/entry-actions"
+import { CustomerSuggestions } from "@/components/customer-suggestions"
+import { useCustomerLink } from "@/hooks/use-customer-link"
 import type { ClaimView, SessionNo, TableSessionView, TableView, WaitlistEntryView } from "@/domain/models"
 import { tableLabel } from "@/domain/venue-layout"
 import { symbolByNo } from "@/domain/symbols"
@@ -421,6 +424,7 @@ function ClaimCard({ claim, children, model }: { claim: ClaimView; children?: Re
           <p className="truncate text-base font-semibold">{claim.displayName}</p>
           <MaskedPhone last3={claim.phoneLast3} />
           <GuestMixLine mix={claim.guestMix} />
+          {claim.customerId === null ? <UnlinkedBadge className="mt-1" /> : null}
         </div>
         <span
           className="tnum inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-2 px-3 text-base font-semibold"
@@ -457,6 +461,10 @@ function ClaimCard({ claim, children, model }: { claim: ClaimView; children?: Re
           {claim.note}
         </p>
       ) : null}
+      <ClaimEntryActions
+        claim={claim}
+        capacity={claim.tableIds.reduce((sum, id) => sum + (model.byId.get(id)?.capacity ?? 0), 0)}
+      />
     </div>
   )
 }
@@ -1057,11 +1065,15 @@ function FreeSection({
   spare: boolean
 }) {
   const t = model.byId.get(tableId)!
-  const [mix, setMix] = useState(() => emptyGuestMix(Math.min(t.capacity, 2)))
+  const [mix, setMix] = useState(() => newGuestMix(Math.min(t.capacity, 2)))
   const count = guestMixTotal(mix)
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
   const phoneInvalid = !!phone.trim() && !isPlausibleVnPhone(phone)
+  const customerLink = useCustomerLink(name, phone, (guest) => {
+    setName(guest.name)
+    setPhone(guest.phone)
+  })
   const { run, pending } = useAction()
   const ui = useUi()
   const navigate = useNavigate()
@@ -1095,6 +1107,7 @@ function FreeSection({
           <UserPlus className="size-4 text-muted-foreground" aria-hidden /> Walk-in
         </h3>
         <GuestMixInput value={mix} onChange={setMix} max={t.kind === "BAR_SEAT" ? 2 : Math.max(8, t.capacity)} countLayout="quick" />
+        {count === 0 ? <p className="text-xs text-tx-2">{GUESTS_REQUIRED_TEXT}</p> : null}
         <Input
           id="walkin-name"
           className="h-11"
@@ -1116,12 +1129,13 @@ function FreeSection({
           onChange={(e) => setPhone(e.target.value)}
         />
         {phoneInvalid ? <p className="text-xs text-destructive">SĐT phải có 10 số và bắt đầu bằng 0.</p> : null}
+        <CustomerSuggestions name={name} phone={phone} link={customerLink} />
         <CapacityWarning tableIds={[tableId]} byId={model.byId} party={count} />
         <GuardedButton
           permission="visit.walkin"
           size="lg"
-          disabled={pending || phoneInvalid}
-          aria-label={`Mở ${title} cho ${count} khách`}
+          disabled={pending || phoneInvalid || count === 0}
+          aria-label={count ? `Mở ${title} cho ${count} khách` : `Mở ${title}`}
           onClick={async () => {
             const r = await run((o) =>
               api.seatWalkIn({
@@ -1130,18 +1144,20 @@ function FreeSection({
                 guestMix: mix,
                 contactName: name || undefined,
                 phone: phone.trim() || undefined,
+                customerId: customerLink.linked?.id,
                 overrideReason: o,
                 idempotencyKey,
               }),
             )
             if (r) {
               renewIdempotencyKey()
+              setMix(newGuestMix(Math.min(t.capacity, 2)))
               setName("")
               setPhone("")
             }
           }}
         >
-          Mở bàn · {count} khách
+          Mở bàn{count ? ` · ${count} khách` : ""}
         </GuardedButton>
       </section>
       <GuardedButton

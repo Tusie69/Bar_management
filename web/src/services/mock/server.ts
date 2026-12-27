@@ -9,6 +9,7 @@
  */
 import { guestMixEnabled } from "@/domain/guest-mix-venue"
 import { foldVietnamese, NOTE_PHONE_ERROR, noteHasPhoneNumber, normalizePhone } from "@/lib/text"
+import type { UnlinkedEntry } from "@/domain/models"
 import { MockCustomerHistory } from "./customer-history"
 import { addDays, atBusinessTime, businessDateOf, fmtTime, fromVenueLocal, MS, type BusinessDate } from "@/lib/time"
 import { isPhoneLookupReady } from "@/domain/phone-shape"
@@ -68,7 +69,7 @@ import type { ReservationRow, TableHoldRow, VisitRow, WaitlistEntryRow } from "@
 import { GROUP_SYMBOL_COUNT_MAX, symbolByNo } from "@/domain/symbols"
 import { groupCodeFromSymbol } from "@/domain/group-code"
 import { socialLabel, type SocialPayment } from "@/domain/social"
-import { emptyGuestMix, GUEST_MIX_KEYS, guestMixError, type GuestMix, type GuestMixTotals } from "@/domain/guest-mix"
+import { addToGuestTotals, emptyGuestMixTotals, guestMixError, type GuestMix } from "@/domain/guest-mix"
 import { HIGHLIGHT_TABLES } from "@/domain/venue-layout"
 import { clock } from "../clock"
 import {
@@ -98,6 +99,10 @@ import {
   type CreateSocialGroupInput,
   type UpdateSocialGroupInput,
   type SeatSocialGroupInput,
+  type EntryRef,
+  type LinkCustomerInput,
+  type LinkedCustomerView,
+  type UpdateGuestsInput,
 } from "../contracts"
 import {
   ORG_ID,
@@ -106,6 +111,7 @@ import {
   layoutGroupsOn,
   type CollectionName,
   type MockAllocation,
+  type MockCustomer,
   type MockDb,
   type MockOperation,
   type MockReservation,
@@ -662,6 +668,17 @@ export class MockGamApi implements GamApi, DemoControls {
     if (error) throw new ApiError(400, "INVALID_GUEST_MIX", error)
   }
 
+  /** Bản mock của `requireGuestMix`: quán đếm khách theo quốc tịch thì bắt buộc; "Chưa rõ" cũ chỉ được giữ hoặc giảm. */
+  private requireGuestMix(guestMix: GuestMix | null | undefined, stored: GuestMix | null = null) {
+    if (!guestMixEnabled) return
+    if (!guestMix || guestMix.foreignUnknown > (stored?.foreignUnknown ?? 0))
+      throw new ApiError(
+        400,
+        "GUEST_MIX_REQUIRED",
+        "Cần nhập quốc tịch cho đủ số khách. Nếu không thấy ô quốc tịch, hãy tải lại app.",
+      )
+  }
+
   private lastTouch(col: CollectionName, id: number, afterOpId = 0): MockOperation | null {
     for (let i = this.db.ops.length - 1; i >= 0; i--) {
       const op = this.db.ops[i]
@@ -1204,7 +1221,49 @@ export class MockGamApi implements GamApi, DemoControls {
     )
   }
 
-  private upsertCustomer(tx: Tx, name: string | undefined, phone: string | undefined): number | null {
+  /** Hồ sơ còn dùng, đi theo hồ sơ đã gộp. */
+  private activeCustomer(id: number): MockCustomer {
+    let c = this.db.customers.get(id)
+    while (c?.status === "MERGED" && c.mergedIntoCustomerId) c = this.db.customers.get(c.mergedIntoCustomerId)
+    if (!c || c.status !== "ACTIVE") throw new ApiError(404, "CUSTOMER_NOT_FOUND", "Không tìm thấy hồ sơ khách này.")
+    return c
+  }
+
+  /** O nếu khách từng có lượt đến hợp lệ (trừ chính lượt đang gắn), N nếu chưa. */
+  private classificationOf(customerId: number, exceptVisitId: number | null = null): "RETURNING" | "NEW" {
+    return [...this.db.visits.values()].some(
+      (v) => v.customerId === customerId && v.id !== exceptVisitId && v.endReason !== "ENTRY_ERROR",
+    )
+      ? "RETURNING"
+      : "NEW"
+  }
+
+  /** Khách của lượt: hồ sơ vừa chạm chọn, hoặc hồ sơ của SĐT. Chỉ có tên thì `null` (chưa gắn). */
+  private upsertCustomer(
+    tx: Tx,
+    name: string | undefined,
+    phone: string | undefined,
+    customerId?: number,
+  ): number | null {
+    if (customerId !== undefined) {
+      const chosen = this.activeCustomer(customerId)
+      if (!phone) return chosen.id
+      const digits = normalizePhone(phone)
+      const e164 = digits.startsWith("0") ? `+84${digits.slice(1)}` : digits
+      const owner = [...this.db.customers.values()].find((c) => c.phoneE164 === e164 && c.status === "ACTIVE")
+      if ((owner && owner.id !== chosen.id) || (chosen.phoneE164 && chosen.phoneE164 !== e164))
+        throw new ApiError(
+          409,
+          "CUSTOMER_PHONE_MISMATCH",
+          "Khách đã chọn và số điện thoại là hai khách khác nhau. Hãy bỏ chọn khách hoặc sửa số.",
+        )
+      if (!chosen.phoneE164) {
+        const row = tx.edit("customers", chosen.id)
+        row.phoneE164 = e164
+        row.phoneLast3 = e164.slice(-3)
+      }
+      return chosen.id
+    }
     if (!phone) return null
     let e164 = normalizePhone(phone)
     if (e164.startsWith("0")) e164 = `+84${e164.slice(1)}`
@@ -1778,11 +1837,9 @@ export class MockGamApi implements GamApi, DemoControls {
     const visits = [...this.db.visits.values()].filter((visit) => visit.businessDate === bd)
     const walkIns = visits.filter((visit) => !bookedVisitIds.has(visit.id) && visit.endReason !== "ENTRY_ERROR")
     // Khách theo tệp cùng tập dòng với Tổng khách (`getShiftGuestMix` phía máy chủ).
-    const guestMix: GuestMixTotals = { ...emptyGuestMix(0), unclassified: 0 }
-    const addGuests = (mix: GuestMix | null | undefined, guests: number) => {
-      if (!mix) guestMix.unclassified += guests
-      else for (const key of GUEST_MIX_KEYS) guestMix[key] += mix[key]
-    }
+    const guestMix = emptyGuestMixTotals()
+    const addGuests = (mix: GuestMix | null | undefined, guests: number) =>
+      addToGuestTotals(guestMix, mix ?? null, guests)
     for (const row of this.db.reservations.values())
       if (row.businessDate === bd && (row.status === "BOOKED" || row.status === "CHECKED_IN"))
         addGuests(row.guestMix, row.partySize)
@@ -2321,10 +2378,12 @@ export class MockGamApi implements GamApi, DemoControls {
       }
       const name = input.contactName?.trim() || undefined
       const phone = input.phone?.trim() || undefined
-      if (!name && !phone) this.fail("Đặt trước cần ít nhất tên hoặc số điện thoại.")
+      if (guestMixEnabled && !name) throw new ApiError(400, "GUEST_NAME_REQUIRED", "Cần nhập tên khách.")
+      if (!name && !phone && input.customerId === undefined) this.fail("Đặt trước cần ít nhất tên hoặc số điện thoại.")
       if (!Number.isInteger(input.partySize) || input.partySize < 1 || input.partySize > 500)
         this.fail("Số khách phải từ 1 đến 500.")
       this.assertGuestMix(input.guestMix, input.partySize)
+      this.requireGuestMix(input.guestMix)
       if (input.note && noteHasPhoneNumber(input.note)) this.fail(NOTE_PHONE_ERROR)
       if (input.expectedAt.getTime() < this.now.getTime() - 5 * MS.MIN) this.fail("Giờ đến đã qua.")
       if (!isWithinBookingReceptionWindow(fmtTime(input.expectedAt))) {
@@ -2341,7 +2400,10 @@ export class MockGamApi implements GamApi, DemoControls {
       return this.commit<{ reservationId: number }>(
         { action: "RESERVATION_CREATED", entityType: "reservation", undoable: true },
         (tx) => {
-          const customerId = this.upsertCustomer(tx, name, phone)
+          const customerId = this.upsertCustomer(tx, name, phone, input.customerId)
+          const classification =
+            input.classification ??
+            (customerId === null || input.guestType !== undefined ? "UNCLASSIFIED" : this.classificationOf(customerId))
           const source = [...this.db.sources.values()].find((s) => s.code === input.sourceCode)
           if (!source) this.fail("Nguồn đặt không hợp lệ.")
           const contactName = name ?? this.db.customers.get(customerId ?? 0)?.displayName ?? null
@@ -2362,10 +2424,9 @@ export class MockGamApi implements GamApi, DemoControls {
             expectedAt: input.expectedAt,
             businessDate: bd,
             sessionNo: input.sessionNo ?? 1,
-            customerClassification: input.classification ?? "UNCLASSIFIED",
+            customerClassification: classification,
             guestType:
-              input.guestType ??
-              (input.classification === "RETURNING" ? "REGULAR" : input.classification === "NEW" ? "NEW" : null),
+              input.guestType ?? (classification === "RETURNING" ? "REGULAR" : classification === "NEW" ? "NEW" : null),
             isBirthday: input.isBirthday ?? false,
             status: "BOOKED",
             note: input.note?.trim() || null,
@@ -2421,6 +2482,8 @@ export class MockGamApi implements GamApi, DemoControls {
       )
         this.fail("Số khách phải từ 1 đến 500.")
       this.assertGuestMix(input.guestMix, input.partySize ?? r.partySize)
+      if (input.guestMix !== undefined || (input.partySize !== undefined && input.partySize !== r.partySize))
+        this.requireGuestMix(input.guestMix, r.guestMix ?? null)
       if (input.contactName !== undefined && !input.contactName.trim() && !r.customerId && !input.phone)
         this.fail("Cần ít nhất tên hoặc số điện thoại.")
       return this.commit({ action: "RESERVATION_UPDATED", entityType: "reservation", undoable: true }, (tx) => {
@@ -2490,6 +2553,182 @@ export class MockGamApi implements GamApi, DemoControls {
         }
       })
     })
+  }
+
+  /** Lượt khách và booking liên kết của một bàn, đã kiểm phiên bản. */
+  private linkedEntry({ kind, id, version }: EntryRef) {
+    let visit: VisitRow | null = null
+    let reservation: MockReservation | null = null
+    if (kind === "visit") {
+      visit = this.visit(id)
+      this.checkVersion("visits", visit, version, "Lượt khách")
+      reservation = [...this.db.reservations.values()].find((r) => r.visitId === id) ?? null
+    } else {
+      reservation = this.res(id)
+      this.checkVersion("reservations", reservation, version, "Booking")
+      if (reservation.visitId !== null) visit = this.visit(reservation.visitId)
+    }
+    if (!visit && reservation!.status !== "BOOKED")
+      throw new ApiError(409, "BOOKING_NOT_EDITABLE", "Booking không còn ở trạng thái Đã đặt. Vui lòng tải lại.")
+    return { visit, reservation }
+  }
+
+  async updateGuests(input: UpdateGuestsInput) {
+    return this.runSerializedMutation("m", () => {
+      this.require("reservation.update")
+      if (!Number.isInteger(input.partySize) || input.partySize < 1 || input.partySize > 500)
+        this.fail("Số khách phải từ 1 đến 500.")
+      this.assertGuestMix(input.guestMix, input.partySize)
+      const { visit, reservation } = this.linkedEntry(input)
+      if (visit?.endedAt)
+        throw new ApiError(409, "VISIT_ALREADY_CLOSED", "Bàn này đã trả nên không sửa số khách được nữa.")
+      this.requireGuestMix(input.guestMix, (visit ?? reservation)!.guestMix ?? null)
+      const before = visit?.guestCount ?? reservation!.partySize
+      return this.commit(
+        {
+          action: input.kind === "visit" ? "VISIT_GUESTS_UPDATED" : "RESERVATION_GUESTS_UPDATED",
+          entityType: input.kind,
+          undoable: false,
+        },
+        (tx) => {
+          if (visit) {
+            const row = tx.edit("visits", visit.id)
+            row.guestCount = input.partySize
+            row.guestMix = input.guestMix ?? null
+          }
+          if (reservation) {
+            const row = tx.edit("reservations", reservation.id)
+            row.partySize = input.partySize
+            row.guestMix = input.guestMix ?? null
+          }
+          return { entityId: input.id, summary: `Sửa số khách · ${before} → ${input.partySize} khách` }
+        },
+      )
+    })
+  }
+
+  async linkCustomer(input: LinkCustomerInput) {
+    return this.runSerializedMutation("m", () => {
+      this.require("reservation.update")
+      this.require("customer.directory.lookup")
+      const { visit, reservation } = this.linkedEntry(input)
+      if (visit?.endReason === "ENTRY_ERROR")
+        throw new ApiError(409, "ENTRY_NOT_LINKABLE", "Lượt này đã khai là nhập nhầm nên không gắn khách.")
+      const currentId = visit ? visit.customerId : reservation!.customerId
+      const current = currentId === null ? null : (this.db.customers.get(currentId) ?? null)
+      const typedName = visit?.contactName ?? reservation?.contactName ?? undefined
+      return this.commit<{ customer: LinkedCustomerView | null; version: number }>(
+        {
+          action: input.kind === "visit" ? "VISIT_CUSTOMER_LINKED" : "RESERVATION_CUSTOMER_LINKED",
+          entityType: input.kind,
+          undoable: false,
+        },
+        (tx) => {
+          let customerId: number | null = null
+          if (input.phone !== undefined) {
+            const digits = normalizePhone(input.phone)
+            const e164 = digits.startsWith("0") ? `+84${digits.slice(1)}` : digits
+            const owned = [...this.db.customers.values()].some((c) => c.phoneE164 === e164 && c.status === "ACTIVE")
+            // Đang gắn hồ sơ chỉ có tên mà số chưa của ai: đây là số của chính khách đó.
+            const ownNumber = current?.status === "ACTIVE" && !current.phoneE164 && !owned && !input.confirmTransfer
+            customerId = this.upsertCustomer(
+              tx,
+              input.name?.trim() || typedName,
+              input.phone,
+              ownNumber ? current.id : undefined,
+            )
+          } else if (input.customerId !== null) customerId = this.activeCustomer(input.customerId).id
+          if (currentId !== null && customerId !== null && customerId !== currentId && !input.confirmTransfer)
+            throw new ApiError(
+              409,
+              "CUSTOMER_TRANSFER_CONFIRM_REQUIRED",
+              "Lượt này đang gắn với một khách khác. Hãy xác nhận trước khi chuyển.",
+              { customerId },
+            )
+          const keepName = (name: string | null) =>
+            name ?? (customerId === null ? (current?.displayName ?? null) : null)
+          if (visit) {
+            const row = tx.edit("visits", visit.id)
+            row.customerId = customerId
+            row.contactName = keepName(row.contactName)
+          }
+          for (const entry of this.db.waitlist.values()) {
+            const linked =
+              (reservation !== null && entry.reservationId === reservation.id) ||
+              (visit !== null && entry.visitId === visit.id)
+            if (linked && entry.kind === "WALK_IN") tx.edit("waitlist", entry.id).customerId = customerId
+          }
+          if (reservation) {
+            const row = tx.edit("reservations", reservation.id)
+            row.customerId = customerId
+            row.contactName = keepName(row.contactName)
+            row.contactNameSearch = row.contactName ? foldVietnamese(row.contactName) : null
+            if (customerId !== null && row.customerClassification === "UNCLASSIFIED") {
+              row.customerClassification = this.classificationOf(customerId, visit?.id ?? null)
+              row.guestType = row.customerClassification === "RETURNING" ? "REGULAR" : "NEW"
+            }
+            this.markShareholder(tx, customerId, row.iconKeys)
+          }
+          const linked = customerId === null ? null : this.db.customers.get(customerId)!
+          return {
+            entityId: input.id,
+            summary: linked ? "Đã gắn khách" : "Đã bỏ gắn khách",
+            extra: {
+              version: input.version + 1,
+              customer: linked && { id: linked.id, name: linked.displayName, phoneLast3: linked.phoneLast3 },
+            },
+          }
+        },
+      )
+    })
+  }
+
+  async listUnlinkedEntries({ date, name }: { date?: BusinessDate | null; name?: string }): Promise<UnlinkedEntry[]> {
+    await this.latency("q")
+    this.require("customer.directory.lookup")
+    const q = foldVietnamese(name?.trim() ?? "")
+    if (!date && q.length < 2) throw new ApiError(422, "VALIDATION_FAILED", "Cần chọn ngày hoặc nhập tên từ 2 ký tự.")
+    const matches = (row: { customerId: number | null; businessDate: BusinessDate; contactName: string | null }) =>
+      row.customerId === null &&
+      (!date || row.businessDate === date) &&
+      (!q || foldVietnamese(row.contactName ?? "").includes(q))
+    const codes = (ids: number[]) => ids.map((id) => this.db.tables.get(id)?.code ?? `#${id}`)
+    const entries: UnlinkedEntry[] = [
+      ...[...this.db.visits.values()]
+        .filter((v) => matches(v) && v.endReason !== "ENTRY_ERROR")
+        .map((v) => ({
+          kind: "visit" as const,
+          id: v.id,
+          version: v.version,
+          guestName: v.contactName,
+          partySize: v.guestCount,
+          guestMix: v.guestMix ?? null,
+          businessDate: v.businessDate,
+          at: v.startedAt,
+          status: v.endedAt ? ("CLOSED" as const) : ("SEATED" as const),
+          tableCodes: this.isSocialVisit(v) ? ["Social"] : codes(visitTableIds(this.db, v.id)),
+        })),
+      ...[...this.db.reservations.values()]
+        .filter((r) => matches(r) && r.status === "BOOKED")
+        .map((r) => {
+          const hold = activeReservationHold(this.db, r.id)
+          return {
+            kind: "reservation" as const,
+            id: r.id,
+            version: r.version,
+            guestName: r.contactName,
+            partySize: r.partySize,
+            guestMix: r.guestMix ?? null,
+            businessDate: r.businessDate,
+            at: r.expectedAt,
+            status: "BOOKED" as const,
+            tableCodes: hold ? codes(holdTableIds(this.db, hold.id)) : [],
+          }
+        }),
+    ]
+    return entries.sort(
+      (a, b) => Number(b.guestName !== null) - Number(a.guestName !== null) || b.at.getTime() - a.at.getTime(),
+    )
   }
 
   async assignTables(reservationId: number, version: number, tableIds: number[], overrideReason?: string) {
@@ -3003,6 +3242,7 @@ export class MockGamApi implements GamApi, DemoControls {
       if (!Number.isInteger(input.guestCount) || input.guestCount < 1 || input.guestCount > 500)
         this.fail("Số khách phải từ 1 đến 500.")
       this.assertGuestMix(input.guestMix, input.guestCount)
+      this.requireGuestMix(input.guestMix)
       if (input.contactName && noteHasPhoneNumber(input.contactName)) this.fail("Không nhập số điện thoại vào ô tên.")
       const bd = businessDateOf(this.now)
       if (input.tableIds.length) this.maybeTriggerConflict(input.tableIds[0], bd, this.now)
@@ -3031,7 +3271,7 @@ export class MockGamApi implements GamApi, DemoControls {
             overrideReason: input.overrideReason,
             sessionNo: walkInSession,
           })
-          const customerId = this.upsertCustomer(tx, input.contactName, input.phone)
+          const customerId = this.upsertCustomer(tx, input.contactName, input.phone, input.customerId)
           const v = tx.insert("visits", {
             organizationId: ORG_ID,
             venueId: VENUE_ID,
@@ -3854,6 +4094,7 @@ export class MockGamApi implements GamApi, DemoControls {
         guestMix: visit.guestMix ?? null,
         startedAt: visit.startedAt,
         phoneLast3: this.db.customers.get(visit.customerId ?? 0)?.phoneLast3 ?? null,
+        customerId: visit.customerId,
         payment: this.socialPayment(visit),
       }))
     return {
@@ -3888,6 +4129,7 @@ export class MockGamApi implements GamApi, DemoControls {
     return this.runSerializedMutation("m", () => {
       this.require("visit.walkin")
       this.assertSocialInput(input)
+      this.requireGuestMix(input.guestMix)
       if (!this.socialEnabled) throw new ApiError(409, "SOCIAL_DISABLED", "Khu Social đang tắt.")
       const bd = businessDateOf(this.now)
       const socialNo =
@@ -3903,7 +4145,7 @@ export class MockGamApi implements GamApi, DemoControls {
             organizationId: ORG_ID,
             venueId: VENUE_ID,
             origin: "WALK_IN",
-            customerId: this.upsertCustomer(tx, name ?? undefined, input.phone),
+            customerId: this.upsertCustomer(tx, name ?? undefined, input.phone, input.customerId),
             contactName: name,
             guestCount: input.partySize,
             guestMix: input.guestMix,
@@ -4225,8 +4467,8 @@ export class MockGamApi implements GamApi, DemoControls {
       } else {
         if (!input.partySize || input.partySize < 1) this.fail("Nhập số khách.")
         this.assertGuestMix(input.guestMix, input.partySize)
-        if (!input.contactName?.trim()) this.fail("Nhập tên hoặc đặc điểm nhận dạng (ví dụ: nhóm áo xanh).")
-        if (noteHasPhoneNumber(input.contactName)) this.fail("Không nhập số điện thoại vào ô tên.")
+        this.requireGuestMix(input.guestMix)
+        if (input.contactName && noteHasPhoneNumber(input.contactName)) this.fail("Không nhập số điện thoại vào ô tên.")
         label = `Walk-in · ${input.partySize} khách`
       }
       return this.commit<{ entryId: number }>(
@@ -4238,8 +4480,11 @@ export class MockGamApi implements GamApi, DemoControls {
             kind: input.kind,
             priorityClass: input.kind === "ADVANCE_RESERVATION" ? 1 : 2,
             reservationId: input.kind === "ADVANCE_RESERVATION" ? input.reservationId! : null,
-            customerId: input.kind === "WALK_IN" ? this.upsertCustomer(tx, input.contactName, input.phone) : null,
-            contactName: input.kind === "WALK_IN" ? input.contactName!.trim() : null,
+            customerId:
+              input.kind === "WALK_IN"
+                ? this.upsertCustomer(tx, input.contactName?.trim() || undefined, input.phone, input.customerId)
+                : null,
+            contactName: input.kind === "WALK_IN" ? input.contactName?.trim() || null : null,
             partySize: input.kind === "WALK_IN" ? input.partySize! : null,
             guestMix: input.kind === "WALK_IN" ? (input.guestMix ?? null) : null,
             preferenceMode: input.preferenceMode,

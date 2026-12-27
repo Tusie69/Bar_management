@@ -17,12 +17,14 @@ export function withoutGuestMix<T extends GamApi>(api: T, enabled: () => boolean
   const checkIn = api.checkIn.bind(api)
   const seatWalkIn = api.seatWalkIn.bind(api)
   const addWaitlist = api.addWaitlist.bind(api)
+  const updateGuests = api.updateGuests.bind(api)
   const overrides: Partial<GamApi> = {
     createReservation: (input) => createReservation(strip(input)),
     updateReservation: (input) => updateReservation(strip(input)),
     checkIn: (input) => checkIn(strip(input)),
     seatWalkIn: (input) => seatWalkIn(strip(input)),
     addWaitlist: (input) => addWaitlist(strip(input)),
+    updateGuests: (input) => updateGuests(strip(input)),
   }
   return Object.assign(api, overrides)
 }

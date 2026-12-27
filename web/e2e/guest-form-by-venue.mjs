@@ -1,5 +1,5 @@
 // Run with pnpm -C web exec node e2e/guest-form-by-venue.mjs [cơ sở]. Dữ liệu giả, không cần API.
-// 21GAM (1) giữ form số khách cũ; MID9 (11) và Blank (12) đếm khách theo tệp.
+// 21GAM (1) giữ form số khách cũ; MID9 (11) và Blank (12) đếm khách theo quốc tịch.
 import fs from "node:fs"
 import path from "node:path"
 import { chromium, expect as baseExpect } from "@playwright/test"
@@ -43,10 +43,18 @@ try {
             await page.locator('[aria-label^="Bàn "][aria-label*=", Trống"]').first().press("Enter")
             await page.getByRole("button", { name: "Đặt bàn", exact: true }).click()
           } else await page.getByRole("button", { name: "Tạo đặt bàn", exact: true }).click()
-          const quick = page.getByRole("radio", { name: groups ? "5 khách Việt" : "5 khách", exact: true })
-          await quick.click()
-          await expect(quick).toHaveAttribute("aria-checked", "true")
-          await expect(page.getByText("Khách nước ngoài", { exact: true })).toHaveCount(groups ? 1 : 0)
+          const quick = page.getByRole("radio", { name: "5 khách", exact: true })
+          if (groups) {
+            // Mọi ô quốc tịch bắt đầu từ 0, Lễ tân tự chọn.
+            await expect(page.getByText("0 khách", { exact: true })).toBeVisible()
+            await page.getByLabel("Việt", { exact: true }).fill("4")
+            await page.getByRole("button", { name: "Tăng khách Hàn", exact: true }).click()
+            await expect(page.getByText("5 khách", { exact: true })).toBeVisible()
+          } else {
+            await quick.click()
+            await expect(quick).toHaveAttribute("aria-checked", "true")
+            await expect(page.getByRole("group", { name: "Số khách theo quốc tịch" })).toHaveCount(0)
+          }
           await shot("dat-ban")
           if (!groups) {
             await page.getByRole("radio", { name: "9 khách trở lên", exact: true }).click()

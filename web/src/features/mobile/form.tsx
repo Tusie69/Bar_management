@@ -6,7 +6,9 @@ import {
   starLockedBySource,
   validateReferrerSelection,
 } from "@/domain/referrers"
-import { emptyGuestMix, guestMixTotal } from "@/domain/guest-mix"
+import { GUESTS_REQUIRED_TEXT, guestMixTotal, newGuestMix } from "@/domain/guest-mix"
+import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
+import { chosenClassification, suggestedClassification, useCustomerLink } from "@/hooks/use-customer-link"
 import { AlertTriangle, ChevronLeft } from "lucide-react"
 import { useEffect, useMemo, useState, type FocusEvent, type MutableRefObject } from "react"
 import {
@@ -99,7 +101,7 @@ export function FormScreen({
   const quickTimes = useVenueSettings().data?.quickTimes ?? []
   const preset = useMemo(() => req.tableIds ?? [], [req.tableIds])
   const mode = req.mode
-  const [guestMix, setGuestMix] = useState(() => emptyGuestMix(preset.length ? Math.min(8, preset.length * 4) : 4))
+  const [guestMix, setGuestMix] = useState(() => newGuestMix(preset.length ? Math.min(8, preset.length * 4) : 4))
   const [dateIdx, setDateIdx] = useState(() =>
     req.date
       ? Math.max(0, Math.round((Date.parse(`${req.date}T00:00:00Z`) - Date.parse(`${m.today}T00:00:00Z`)) / 86_400_000))
@@ -115,7 +117,8 @@ export function FormScreen({
   const [name, setName] = useState("")
   const [source, setSource] = useState<BookingSourceCode>("HOTLINE")
   const [platform, setPlatform] = useState<SocialPlatform | "">("")
-  const [classification, setClassification] = useState<BookingClassification>("UNCLASSIFIED")
+  // null = Lễ tân chưa chọn: hiện theo khách vừa gắn, và để máy chủ tự điền.
+  const [pickedClass, setPickedClass] = useState<BookingClassification | null>(null)
   const [isBirthday, setIsBirthday] = useState(false)
   const [iconKeys, setIconKeys] = useState<string[]>([])
   // 20/12/2026: tag phụ của nguồn — cổ đông (nhiều) hoặc nhân viên (một).
@@ -141,14 +144,24 @@ export function FormScreen({
 
   const isBooking = mode === "booking"
   const bd = addDays(m.today, dateIdx)
+  const detailsRequired = useGuestMixEnabled()
   const guests = guestMixTotal(guestMix)
+  const guestsMissing = guests === 0
+  const guestsLabel = guestsMissing ? "chưa chọn số khách" : `${guests} khách`
+  const customerLink = useCustomerLink(name, phone, (guest) => {
+    setName(guest.name)
+    setPhone(guest.phone)
+    setDirty(true)
+  })
+  const { linked } = customerLink
+  const classification = pickedClass ?? suggestedClassification(linked)
   const timeErr = isBooking ? validateBookingTime(bd, slot, m.now, undefined, quickTimes) : null
   const at = isBooking && slot && !timeErr ? bookingInstant(bd, slot) : null
   const nextDay = !!at && !!slot && isAfterMidnight(slot)
   const slotText =
     at && slot ? `${slotLabel(slot)}${nextDay ? ` (sáng ${fmtDayMonth(bookingCalendarDate(bd, slot))})` : ""}` : ""
   const phoneOk = !phone.trim() || isPlausibleVnPhone(phone)
-  const guestMissing = isBooking && !phone.trim() && !name.trim()
+  const nameMissing = isBooking && !name.trim() && (detailsRequired || (!phone.trim() && !linked))
   const noteBad = noteHasPhoneNumber(note)
   const referrerErr = isBooking ? validateReferrerSelection(source, referrerIds) : null
   const platformErr =
@@ -156,7 +169,7 @@ export function FormScreen({
       ? "Vui lòng chọn nền tảng mạng xã hội."
       : null
   const errTime = isBooking && !!timeErr && (tried || !!slot)
-  const errGuest = tried && (guestMissing || !phoneOk)
+  const errGuest = tried && (nameMissing || !phoneOk)
 
   const isSameBusinessDate = m.model.floor?.businessDate ? bd === m.model.floor.businessDate : bd === m.today
   const bookableZoneIds = useMemo(
@@ -347,7 +360,8 @@ export function FormScreen({
   const [idempotencyKey, renewIdempotencyKey] = useIdempotencyKey()
   const submit = async () => {
     if (
-      (isBooking ? guestMissing || !at || !!bookingSelectionError || !!platformErr || !!referrerErr : false) ||
+      (isBooking ? nameMissing || !at || !!bookingSelectionError || !!platformErr || !!referrerErr : false) ||
+      guestsMissing ||
       !phoneOk ||
       noteBad
     ) {
@@ -372,13 +386,13 @@ export function FormScreen({
           api.createReservation({
             contactName: name.trim() || undefined,
             phone: phone.trim() || undefined,
+            customerId: linked?.id,
             partySize: guests,
             guestMix,
             expectedAt: at!,
             sourceCode: source,
             socialPlatform: socialPlatformSupported && source === "SOCIAL" && platform ? platform : undefined,
-            classification,
-            guestType: classification === "RETURNING" ? "REGULAR" : classification === "NEW" ? "NEW" : null,
+            ...chosenClassification(pickedClass),
             isBirthday,
             iconKeys: iconKeysSupported && iconKeys.length ? iconKeys : undefined,
             honorific: honorificSupported && honorific ? honorific : undefined,
@@ -398,6 +412,7 @@ export function FormScreen({
               guestMix,
               contactName: name.trim() || undefined,
               phone: phone.trim() || undefined,
+              customerId: linked?.id,
               overrideReason: o,
               idempotencyKey,
             }),
@@ -405,8 +420,9 @@ export function FormScreen({
         : await run(() =>
             api.addWaitlist({
               kind: "WALK_IN",
-              contactName: name.trim() || `Khách Walk-in ${guests} người`,
+              contactName: name.trim() || undefined,
               phone: phone.trim() || undefined,
+              customerId: linked?.id,
               partySize: guests,
               guestMix,
               channel: "IN_PERSON",
@@ -456,6 +472,11 @@ export function FormScreen({
                 touch()
               }}
             />
+            {tried && guestsMissing ? (
+              <span role="alert" className="text-[13px] font-medium text-st-noshow-ink">
+                {GUESTS_REQUIRED_TEXT}
+              </span>
+            ) : null}
           </div>
         </section>
 
@@ -463,7 +484,7 @@ export function FormScreen({
           <div className="flex items-baseline justify-between px-0.5">
             <h2 className="m-0 text-[15.5px] font-semibold tracking-[-0.01em] text-tx-strong">Thông tin khách</h2>
             <span className="text-[12.5px] font-medium text-[var(--text-muted)]">
-              {isBooking ? "Cần tên hoặc SĐT" : "Không bắt buộc"}
+              {!isBooking ? "Không bắt buộc" : detailsRequired ? "Cần tên khách" : "Cần tên hoặc SĐT"}
             </span>
           </div>
           <div
@@ -515,20 +536,14 @@ export function FormScreen({
                 className={field}
               />
             </label>
-            {isBooking ? (
-              <CustomerSuggestions
-                name={name}
-                phone={phone}
-                onPick={(guest) => {
-                  if (guest.name !== undefined) setName(guest.name)
-                  if (guest.phone !== undefined) setPhone(guest.phone)
-                  touch()
-                }}
-              />
-            ) : null}
+            <CustomerSuggestions name={name} phone={phone} link={customerLink} />
             {errGuest ? (
               <span role="alert" className="text-[13px] font-medium text-st-noshow-ink">
-                {!phoneOk ? "SĐT chưa đúng định dạng (10 số, bắt đầu bằng 0)." : "Nhập ít nhất tên hoặc số điện thoại."}
+                {!phoneOk
+                  ? "SĐT chưa đúng định dạng (10 số, bắt đầu bằng 0)."
+                  : detailsRequired
+                    ? "Cần nhập tên khách."
+                    : "Nhập ít nhất tên hoặc số điện thoại."}
               </span>
             ) : null}
             {isBooking ? (
@@ -550,7 +565,7 @@ export function FormScreen({
                         : "border-border-strong bg-background text-tx-1 hover:bg-surface-2",
                     )}
                     onClick={() => {
-                      setClassification((c) => (c === "RETURNING" ? "UNCLASSIFIED" : "RETURNING"))
+                      setPickedClass(classification === "RETURNING" ? "UNCLASSIFIED" : "RETURNING")
                       touch()
                     }}
                   >
@@ -567,7 +582,7 @@ export function FormScreen({
                         : "border-border-strong bg-background text-tx-1 hover:bg-surface-2",
                     )}
                     onClick={() => {
-                      setClassification((c) => (c === "NEW" ? "UNCLASSIFIED" : "NEW"))
+                      setPickedClass(classification === "NEW" ? "UNCLASSIFIED" : "NEW")
                       touch()
                     }}
                   >
@@ -654,7 +669,7 @@ export function FormScreen({
             <div className="flex items-baseline justify-between px-0.5">
               <h2 className="m-0 text-[15.5px] font-semibold tracking-[-0.01em] text-tx-strong">Chọn bàn</h2>
               <span className="tnum text-[13px] font-medium text-[var(--text-muted)]">
-                {isBooking ? slotText : "Lúc này"}, {guests} khách
+                {isBooking ? slotText : "Lúc này"}, {guestsLabel}
               </span>
             </div>
             {isBooking && m.model.catalog ? (
@@ -759,7 +774,7 @@ export function FormScreen({
                   </div>
                 ) : (
                   <div className="rounded-2xl border border-st-late/25 bg-st-late-tint px-4 py-3.5 text-[14px] text-pretty text-tx-1">
-                    Không còn bàn trống cho {guests} khách lúc {slotText}. Vẫn có thể lưu booking chưa có bàn.
+                    Không còn bàn trống{guestsMissing ? "" : ` cho ${guests} khách`} lúc {slotText}. Vẫn có thể lưu booking chưa có bàn.
                   </div>
                 )}
               </>
@@ -803,7 +818,7 @@ export function FormScreen({
                     {selectedWalkInIds.length ? `Đã chọn: ${codesOf(selectedWalkInIds, m.model)}` : "Chưa chọn bàn"}
                   </span>
                   <span className={cn("tnum text-[13px]", walkInReady ? "text-primary-ink" : "text-tx-2")}>
-                    Sức chứa: {walkInCapacity} chỗ cho {guests} khách
+                    Sức chứa: {walkInCapacity} chỗ{guestsMissing ? "" : ` cho ${guests} khách`}
                   </span>
                   {walkInIssues[0] || selectionMessage ? (
                     <span className="text-[13px] font-medium text-st-noshow-ink" role="alert">
@@ -926,9 +941,14 @@ export function FormScreen({
       <footer className="gm-glass-chrome flex shrink-0 flex-col gap-2 border-t border-border/70 bg-surface-1/95 px-4 pt-3 pb-[calc(12px+var(--bottom-safe))] backdrop-blur-md">
         <span className="tnum truncate text-[13px] font-medium text-[var(--text-muted)]">
           {isBooking
-            ? `${dateIdx === 0 ? "Hôm nay" : fmtBusinessDate(bd, "short")}, ${slotText || "chưa chọn giờ"}, ${guests} khách, ${tableLabel}`
-            : `Walk-in, ${guests} khách, ${tableLabel}`}
+            ? `${dateIdx === 0 ? "Hôm nay" : fmtBusinessDate(bd, "short")}, ${slotText || "chưa chọn giờ"}, ${guestsLabel}, ${tableLabel}`
+            : `Walk-in, ${guestsLabel}, ${tableLabel}`}
         </span>
+        {tried && (guestsMissing || nameMissing) ? (
+          <span role="alert" className="text-[13px] font-medium text-st-noshow-ink">
+            {guestsMissing ? GUESTS_REQUIRED_TEXT : detailsRequired ? "Cần nhập tên khách." : "Cần tên hoặc số điện thoại."}
+          </span>
+        ) : null}
         {isBooking && selectionMessage ? (
           <span role="alert" className="text-[13px] font-medium text-st-noshow-ink">
             {selectionMessage}

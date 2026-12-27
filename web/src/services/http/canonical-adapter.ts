@@ -19,7 +19,7 @@ export function mapReservation(booking: HttpBooking, catalog: Catalog): Reservat
   return {
     id: booking.id,
     version: booking.version,
-    customerId: null,
+    customerId: booking.customerId ?? null,
     displayName: booking.guestName,
     // WF-01: an older backend omits the flag; assume a real name only then.
     hasGuestName: booking.hasGuestName ?? true,

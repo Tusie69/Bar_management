@@ -5,7 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const env = vi.hoisted(() => ({ denied: [] as string[], venueId: 11 }))
 vi.mock("@/services", () => ({ api: {}, newIdempotencyKey: () => "k" }))
 vi.mock("@/hooks/use-action", () => ({ useAction: () => ({ pending: false, run: async () => null }) }))
-vi.mock("@/hooks/use-data", () => ({ useBusinessDate: () => "2026-12-22" }))
+vi.mock("@/hooks/use-data", () => ({
+  useBusinessDate: () => "2026-12-22",
+  useCustomerSuggestions: () => ({ data: undefined }),
+}))
 vi.mock("@/state/session", () => ({
   useCan: (permission: string) => !env.denied.includes(permission),
   useSession: (select: (state: { principal: { venueId: number } }) => unknown) =>

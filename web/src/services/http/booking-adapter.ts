@@ -18,6 +18,8 @@ export interface BackendBookingPayload {
   id: number
   guestName: string
   hasGuestName?: boolean
+  /** Hồ sơ khách đang gắn; null = chưa gắn. */
+  customerId?: number | null
   phoneLast3: string | null
   partySize: number
   guestMix?: GuestMix | null
@@ -48,6 +50,8 @@ export interface HttpBooking {
   id: number
   guestName: string
   hasGuestName?: boolean
+  /** Hồ sơ khách đang gắn; null = chưa gắn. */
+  customerId?: number | null
   phoneLast3: string | null
   partySize: number
   guestMix?: GuestMix | null
@@ -94,6 +98,8 @@ export interface BookingWriteFields {
   socialPlatform?: string | null
   note?: string | null
   phoneNumber?: string | null
+  /** Khách cũ vừa chạm chọn. */
+  customerId?: number
   classification?: BookingClassification
   guestType?: "REGULAR" | "NEW" | null
   isBirthday?: boolean
@@ -114,6 +120,8 @@ export interface BookingCreatePayload {
   socialPlatform?: string | null
   note?: string
   phoneNumber?: string | null
+  /** Khách cũ vừa chạm chọn. */
+  customerId?: number
   classification?: BookingClassification
   guestType?: "REGULAR" | "NEW" | null
   isBirthday?: boolean
@@ -179,6 +187,7 @@ export function mapBooking(payload: BackendBookingPayload): HttpBooking {
     version: Number(payload.version),
     partySize: Number(payload.partySize),
     guestMix: payload.guestMix ?? null,
+    customerId: payload.customerId ?? null,
     minutesLate: Number(payload.minutesLate),
     expectedAt: requireDate(payload.expectedAt, payload.id),
     businessDate: payload.businessDate,
@@ -220,7 +229,7 @@ function commonPayload(fields: BookingWriteFields, options: BookingWriteOptions,
   if (typeof phoneNumber === "string" && !isPlausibleVnPhone(phoneNumber)) {
     throw new ApiError(422, "INVALID_PHONE_NUMBER", "Số điện thoại không hợp lệ.")
   }
-  if (!guestName && !phoneNumber && !hasRetainedPhone) {
+  if (!guestName && !phoneNumber && !hasRetainedPhone && fields.customerId === undefined) {
     throw new ApiError(400, "BOOKING_CONTACT_REQUIRED", "Cần ít nhất tên khách hoặc số điện thoại.")
   }
   if (note && note.length > 500) throw new ApiError(400, "INVALID_NOTE", "Ghi chú không được vượt quá 500 ký tự.")
@@ -241,6 +250,7 @@ function commonPayload(fields: BookingWriteFields, options: BookingWriteOptions,
     ...(options.honorificSupported !== false && fields.honorific ? { honorific: fields.honorific } : {}),
     ...(note ? { note } : {}),
     ...(phoneNumber === undefined ? {} : { phoneNumber }),
+    ...(fields.customerId === undefined ? {} : { customerId: fields.customerId }),
     ...(fields.referrerIds === undefined ? {} : { referrerIds: [...fields.referrerIds] }),
   }
 }
@@ -287,10 +297,17 @@ export function fullUpdateBookingPayload(
     businessDate: fields.businessDate ?? current.businessDate,
     sourceCode: targetSource,
     socialPlatform: targetPlatform,
-    classification: fields.classification ?? current.classification,
-    guestType: fields.guestType === undefined ? current.guestType : fields.guestType,
+    // Booking chưa phân loại mà không ai chọn thì không gửi: gửi "UNCLASSIFIED" là chọn tay để trống, máy chủ sẽ không
+    // tự điền O/N khi lần sửa này gắn được khách.
+    ...(current.classification === "UNCLASSIFIED" && fields.classification === undefined && fields.guestType === undefined
+      ? {}
+      : {
+          classification: fields.classification ?? current.classification,
+          guestType: fields.guestType === undefined ? current.guestType : fields.guestType,
+        }),
     isBirthday: fields.isBirthday ?? current.isBirthday,
     ...(Object.prototype.hasOwnProperty.call(fields, "phoneNumber") ? { phoneNumber: fields.phoneNumber } : {}),
+    ...(fields.customerId === undefined ? {} : { customerId: fields.customerId }),
     ...(fields.referrerIds === undefined ? {} : { referrerIds: fields.referrerIds }),
   }
   return {

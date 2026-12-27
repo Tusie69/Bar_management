@@ -41,6 +41,7 @@ function redactClaim(claim: ClaimView | null | undefined): ClaimView | null {
   if (!claim) return null
   return {
     ...claim,
+    customerId: null,
     displayName: "",
     phoneLast3: null,
     honorific: null,
@@ -138,7 +139,9 @@ export function redactFloorForWaiter(floor: FloorState): FloorState {
       ? {
           social: {
             ...floor.social,
-            groups: floor.social.groups.map(({ guestMix: _mix, phoneLast3: _phone, ...group }) => group),
+            groups: floor.social.groups.map(
+              ({ guestMix: _mix, phoneLast3: _phone, customerId: _customer, ...group }) => group,
+            ),
           },
         }
       : {}),

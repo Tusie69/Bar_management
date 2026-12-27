@@ -17,7 +17,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
-import { editedGuests, guestCountText, type EditedGuests, type GuestMix, type StoredGuests } from "@/domain/guest-mix"
+import { editedGuests, GUESTS_REQUIRED_TEXT, guestCountText, guestMixTotal, type EditedGuests, type GuestMix, type StoredGuests } from "@/domain/guest-mix"
 import { NOTE_PHONE_ERROR, noteHasPhoneNumber } from "@/lib/text"
 import { fmtTime, MS } from "@/lib/time"
 
@@ -44,6 +44,10 @@ interface GuestCountProps {
   /** Chỉ dùng khi máy chủ không nhận sửa số khách trong thao tác này. */
   readOnly?: boolean
   confirmLabel: string
+  /** "Sửa số khách": mở sẵn ô quốc tịch, chưa đủ quốc tịch thì chưa lưu được. */
+  required?: boolean
+  /** Tổng số ghế của bàn; vượt thì báo, không chặn. */
+  capacity?: number
   onConfirm: (guests: EditedGuests) => Promise<unknown>
 }
 
@@ -80,6 +84,8 @@ function GuestCountBody({
   guests,
   readOnly = false,
   confirmLabel,
+  required = false,
+  capacity,
   onConfirm,
   onCancel,
 }: GuestCountProps & { onCancel: () => void }) {
@@ -87,6 +93,9 @@ function GuestCountBody({
   // null = chưa chạm: hiện và gửi theo số đang lưu, kể cả khi máy khác vừa sửa lúc hộp đang mở.
   const [edited, setEdited] = useState<GuestMix | null>(null)
   const [busy, run] = useBusy()
+  const current = edited ?? guests.guestMix
+  const incomplete = required && (!current || guestMixTotal(current) === 0)
+  const next = editedGuests(guests, edited)
   return (
     <>
       <DialogHeader>
@@ -113,15 +122,22 @@ function GuestCountBody({
             edited={edited}
             onChange={setEdited}
             compact
+            required={required}
             disabled={busy}
           />
+          {incomplete ? <p className="text-sm text-tx-2">{GUESTS_REQUIRED_TEXT}</p> : null}
+          {capacity && next.partySize > capacity ? (
+            <p role="status" className="text-sm font-medium text-st-late-ink">
+              {next.partySize} khách, vượt {capacity} chỗ của bàn. Vẫn lưu được.
+            </p>
+          ) : null}
         </div>
       )}
       <DialogFooter>
         <Button variant="ghost" onClick={onCancel}>
           Quay lại
         </Button>
-        <Button disabled={busy} onClick={() => run(() => onConfirm(editedGuests(guests, edited)))}>
+        <Button disabled={busy || incomplete} onClick={() => run(() => onConfirm(next))}>
           {confirmLabel}
         </Button>
       </DialogFooter>

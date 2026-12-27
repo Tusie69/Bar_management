@@ -19,7 +19,15 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { hub, venues } from "@/config/admin-hub"
 import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
-import { GUEST_MIX_KEYS, GUEST_MIX_LABEL, type GuestMixTotals } from "@/domain/guest-mix"
+import {
+  ASIAN_COUNTRY_KEYS,
+  ASIAN_COUNTRY_LABEL,
+  GUEST_MIX_KEYS,
+  GUEST_MIX_LABEL,
+  type AsianCountries,
+  type GuestMixKey,
+  type GuestMixTotals,
+} from "@/domain/guest-mix"
 import { useSession } from "@/state/session"
 import { useBusinessDate } from "@/hooks/use-data"
 import { fmtDayMonth } from "@/lib/time"
@@ -319,7 +327,13 @@ function ReportBody({ report }: { report: BusinessReportView }) {
   )
 }
 
-const GUEST_MIX_COLUMNS: readonly { key: keyof GuestMixTotals; label: string }[] = [
+/** "Trung 2, Hàn 1, Chưa tách nước 3"; khách Á luôn cộng đủ. */
+const asianText = (countries: AsianCountries): string =>
+  ASIAN_COUNTRY_KEYS.filter((key) => countries[key] > 0)
+    .map((key) => `${ASIAN_COUNTRY_LABEL[key]} ${count(countries[key])}`)
+    .join(", ")
+
+const GUEST_MIX_COLUMNS: readonly { key: GuestMixKey | "unclassified"; label: string }[] = [
   ...GUEST_MIX_KEYS.map((key) => ({ key, label: GUEST_MIX_LABEL[key] })),
   { key: "unclassified", label: "Chưa phân loại" },
 ]
@@ -329,10 +343,11 @@ function GuestMixSection({ totals, byDate }: { totals: GuestMixTotals; byDate: B
     <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-report-guest-mix">
       <div className="grid gap-1">
         <h3 id="adm-report-guest-mix" className="adm-h3">
-          Khách theo tệp
+          Khách theo quốc tịch
         </h3>
         <p className="adm-supporting">
-          Chưa rõ là khách nước ngoài chưa biết nhóm. Chưa phân loại là lượt chỉ có tổng số khách.
+          NNN Á gồm các nước châu Á và khách Á chưa tách nước. Chưa rõ là khách NNN chưa biết nhóm. Chưa phân loại là
+          lượt chỉ có tổng số khách.
         </p>
       </div>
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[var(--adm-border)] bg-[var(--adm-border)] sm:grid-cols-3 lg:grid-cols-6">
@@ -340,6 +355,11 @@ function GuestMixSection({ totals, byDate }: { totals: GuestMixTotals; byDate: B
           <Kpi key={key} label={label} value={count(totals[key])} />
         ))}
       </dl>
+      {totals.asian > 0 ? (
+        <p className="adm-body tabular-nums" data-testid="adm-asian-countries">
+          <span className="font-medium">NNN Á theo nước:</span> {asianText(totals.asianCountries)}
+        </p>
+      ) : null}
       <div className="min-w-0 overflow-x-auto">
         <Table>
           <TableHeader>
@@ -359,6 +379,11 @@ function GuestMixSection({ totals, byDate }: { totals: GuestMixTotals; byDate: B
                 {GUEST_MIX_COLUMNS.map(({ key }) => (
                   <TableCell key={key} className="text-right tabular-nums">
                     {count(day.guestMix[key])}
+                    {key === "asian" && day.guestMix.asian > 0 ? (
+                      <span className="adm-supporting block whitespace-nowrap">
+                        {asianText(day.guestMix.asianCountries)}
+                      </span>
+                    ) : null}
                   </TableCell>
                 ))}
               </TableRow>

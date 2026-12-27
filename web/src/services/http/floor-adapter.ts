@@ -112,6 +112,7 @@ export interface BackendFloorClaimProjection {
    */
   guestName?: string
   phoneLast3?: string | null
+  customerId?: number | null
   partySize: number
   /** Vắng mặt trong phép chiếu của Phục vụ. */
   guestMix?: GuestMix | null
@@ -456,6 +457,7 @@ function projectionClaim(
     holdId: claim.holdId,
     displayName: claim.guestName ?? "",
     phoneLast3: claim.phoneLast3 ?? null,
+    ...(claim.customerId === undefined ? {} : { customerId: claim.customerId }),
     partySize: claim.partySize,
     guestMix: claim.guestMix ?? null,
     startsAt: validDate(claim.startsAt, `startsAt của bàn ${table.tableCode}`),

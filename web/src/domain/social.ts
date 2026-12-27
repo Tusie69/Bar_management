@@ -21,6 +21,8 @@ export interface SocialGroupView {
   /** Hai trường dưới vắng mặt trong dữ liệu của Phục vụ. */
   guestMix?: GuestMix | null
   phoneLast3?: string | null
+  /** Hồ sơ khách đang gắn; null = chưa gắn. */
+  customerId?: number | null
   /** Ngược lại, chỉ dữ liệu của Phục vụ mới có: nhóm đã báo tính tiền. */
   billRequest?: BillRequestView | null
 }

@@ -1,4 +1,5 @@
 import { Clock3, UsersRound } from "lucide-react"
+import { UnlinkedBadge } from "@/components/entry-actions"
 import { Badge } from "@/components/ui/badge"
 import { guestCountText } from "@/domain/guest-mix"
 import { SOCIAL_PAYMENT_LABEL, type SocialGroupView } from "@/domain/social"
@@ -24,6 +25,7 @@ export function SocialGroupLine({ group }: { group: SocialGroupView }) {
         <span className="inline-flex items-center gap-1">
           <UsersRound className="size-3.5" aria-hidden /> {guestCountText(group)}
         </span>
+        {group.customerId === null ? <UnlinkedBadge /> : null}
         {group.phoneLast3 ? <span>SĐT ···{group.phoneLast3}</span> : null}
       </span>
     </span>

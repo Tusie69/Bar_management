@@ -87,6 +87,7 @@ export class HttpVisitApi {
         guestMix: input.guestMix,
         ...(input.guestName ? { guestName: input.guestName } : {}),
         ...(input.phone ? { phoneNumber: input.phone } : {}),
+        ...(input.customerId === undefined ? {} : { customerId: input.customerId }),
       },
       { idempotencyKey: input.idempotencyKey },
     )

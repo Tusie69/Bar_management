@@ -24,6 +24,9 @@ import {
   type SocialPlatform,
 } from "@/components/booking-pickers"
 import { GuestMixField, GuestMixLine } from "@/components/guest-mix-input"
+import { EntryActions, UnlinkedBadge } from "@/components/entry-actions"
+import { chosenClassification } from "@/hooks/use-customer-link"
+import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
 import { GuardedButton, SectionTitle, TableCodes } from "@/components/common"
 import { ConfirmAction } from "@/components/dialogs"
 import { PurgeEntryButton } from "@/components/purge-entry"
@@ -54,7 +57,15 @@ import {
   type ReservationCloseReason,
   type WaitlistPreferenceMode,
 } from "@/domain/enums"
-import { editedGuests, guestCountText, type EditedGuests, type GuestMix } from "@/domain/guest-mix"
+import {
+  editedGuests,
+  emptyGuestMix,
+  GUESTS_REQUIRED_TEXT,
+  guestCountText,
+  guestMixTotal,
+  type EditedGuests,
+  type GuestMix,
+} from "@/domain/guest-mix"
 import type { ReservationView } from "@/domain/models"
 import { isBookingSlot, validateBookingCheckInDate, validateBookingTime } from "@/domain/booking-rules"
 import { contactNameUpdate, initialContactName } from "@/domain/booking-identity"
@@ -133,7 +144,8 @@ function Detail({ r }: { r: ReservationView }) {
   const { run, pending } = useAction()
   const ops = useOperations(300)
   const waitlist = useWaitlist(r.businessDate)
-  const held = useHeldOrderActions(useFloorModel(r.businessDate))
+  const model = useFloorModel(r.businessDate)
+  const held = useHeldOrderActions(model)
   const holdPolicy = bookingOrderPolicy(r, waitlist.isPlaceholderData ? undefined : waitlist)
   const heldEntry = holdPolicy.entry
   const [checkInOpen, setCheckInOpen] = useState(false)
@@ -244,6 +256,7 @@ function Detail({ r }: { r: ReservationView }) {
               last3={r.phoneLast3}
               context={{ reservationId: r.id }}
             />
+            {r.customerId === null ? <UnlinkedBadge className="mt-1" /> : null}
           </div>
         </SheetDescription>
       </SheetHeader>
@@ -326,6 +339,15 @@ function Detail({ r }: { r: ReservationView }) {
           </p>
         ) : null}
 
+        {r.status === "BOOKED" || r.status === "CHECKED_IN" ? (
+            <EntryActions
+              className="mt-5"
+              entry={{ kind: "reservation", id: r.id, version: r.version }}
+              guests={r.status === "BOOKED" ? r : null}
+              customer={{ id: r.customerId, name: r.hasGuestName ? r.displayName : null, phoneLast3: r.phoneLast3 }}
+              capacity={r.tableIds.reduce((sum, id) => sum + (model.byId.get(id)?.capacity ?? 0), 0)}
+            />
+        ) : null}
         {booked ? (
           <div className="mt-5 grid grid-cols-2 gap-2">
             <CallCustomerControl
@@ -568,6 +590,14 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
   const [honorific, setHonorific] = useState<Honorific | null>(() => r.honorific ?? null)
   const invalid = noteHasPhoneNumber(note)
   const phoneInvalid = !!phone.trim() && !isPlausibleVnPhone(phone)
+  const detailsRequired = useGuestMixEnabled()
+  const missing = !detailsRequired
+    ? null
+    : !name.trim()
+      ? "Cần nhập tên khách."
+      : guestMixTotal(editedMix ?? r.guestMix ?? emptyGuestMix(0)) === 0
+        ? GUESTS_REQUIRED_TEXT
+        : null
   const originalSchedule = time === fmtTime(r.expectedAt)
   const timeError = originalSchedule ? null : validateBookingTime(r.businessDate, time, now, undefined, quickTimes)
   const legacyTime = originalSchedule && !isBookingSlot(time) ? time : null
@@ -620,8 +650,10 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
               onChange={setEditedMix}
               max={60}
               compact
+              required
               disabled={pending}
             />
+            {missing ? <p className="text-sm text-tx-2">{missing}</p> : null}
             <CapacityWarning tableIds={r.tableIds} byId={model.byId} party={editedGuests(r, editedMix).partySize} />
           </div>
           <BookingTimePicker
@@ -706,7 +738,7 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
         </Button>
         <Button
           disabled={
-            pending || invalid || phoneInvalid || !!timeError || (!name.trim() && !r.phoneLast3 && !phone.trim())
+            pending || invalid || phoneInvalid || !!timeError || !!missing || (!name.trim() && !r.phoneLast3 && !phone.trim())
           }
           onClick={async () => {
             const pErr = validateSocialPlatform(source, platform, socialPlatformSupported)
@@ -731,8 +763,7 @@ function EditReservationBody({ r, close }: { r: ReservationView; close: () => vo
                 sourceCode: source,
                 socialPlatform: socialPlatformSupported && source === "SOCIAL" ? platform || null : null,
                 note,
-                classification,
-                guestType: classification === "RETURNING" ? "REGULAR" : classification === "NEW" ? "NEW" : null,
+                ...chosenClassification(classification === r.classification ? null : classification),
                 isBirthday,
                 iconKeys: iconKeysSupported ? iconKeys : undefined,
                 honorific: honorificSupported ? honorific || null : undefined,

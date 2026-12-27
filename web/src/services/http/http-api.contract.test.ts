@@ -709,8 +709,6 @@ describe("canonical contract writes", () => {
           expectedAt: "2026-10-30T01:30:00+07:00",
           businessDate: date,
           sourceCode: "HOTLINE",
-          classification: "UNCLASSIFIED",
-          guestType: null,
           isBirthday: false,
           iconKeys: [],
           honorific: null,

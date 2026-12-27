@@ -5,7 +5,7 @@
  */
 import type { VenueFeatures } from "./venue-features"
 import type { AutoCounts, ManualCounts } from "./auto-counts"
-import type { GuestMix } from "./guest-mix"
+import type { GuestMix, GuestMixKey } from "./guest-mix"
 import type { QuickNotes } from "./quick-notes"
 import type { SocialView } from "./social"
 import type { BusinessDate } from "@/lib/time"
@@ -332,6 +332,8 @@ export interface ClaimView {
    */
   reservationVersion?: number | null
   holdId: number | null
+  /** Hồ sơ khách đang gắn; null = chưa gắn. Vắng = nguồn không cho biết (sơ đồ Phục vụ, máy chủ cũ). */
+  customerId?: number | null
   displayName: string
   phoneLast3: string | null
   partySize: number
@@ -771,7 +773,7 @@ export interface CustomerSummary {
 }
 
 /** Nhóm khách lọc được ở trang Khách hàng (chỉ MID9 và Blank). */
-export type CustomerGuestGroup = Exclude<keyof GuestMix, "foreignUnknown">
+export type CustomerGuestGroup = Exclude<GuestMixKey, "foreignUnknown">
 
 /** Lượt ghé trong hồ sơ khách, kèm món đã gọi (đã trừ phần huỷ). Vắng ở bản mô phỏng, vốn không có đơn món. */
 export interface CustomerVisit extends VisitView {
@@ -804,6 +806,22 @@ export interface LookupCustomer {
 }
 
 /** Đầu việc 108: gợi ý khách cũ của quán trong form đặt bàn. Chỉ 3 số cuối, không bao giờ có số đầy đủ. */
+/** Booking hoặc lượt khách chưa gắn hồ sơ khách (27/12/2026). */
+export interface UnlinkedEntry {
+  kind: "reservation" | "visit"
+  id: number
+  version: number
+  /** Tên đã nhập; null khi lượt không có tên. */
+  guestName: string | null
+  partySize: number
+  guestMix: GuestMix | null
+  businessDate: BusinessDate
+  /** Giờ hẹn của booking, giờ vào của lượt khách. */
+  at: Date
+  status: "BOOKED" | "SEATED" | "CLOSED"
+  tableCodes: string[]
+}
+
 export interface CustomerSuggestion {
   id: number
   /** `null` khi hồ sơ chỉ có số điện thoại. */

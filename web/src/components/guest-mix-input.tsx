@@ -1,17 +1,18 @@
-import { ChevronDown, Minus, Plus } from "lucide-react"
+import { Minus, Plus } from "lucide-react"
 import { useId, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { GUEST_QUICK } from "@/domain/booking-rules"
 import { GuestCountInput, type GuestCountLayout } from "./guest-count-input"
 import { shownCount, typeCount, type CountDraft } from "./guest-count-draft"
 import {
+  asianUnsplit,
   emptyGuestMix,
-  FOREIGN_GUEST_KEYS,
-  foreignGuests,
-  GUEST_MIX_LABEL,
+  GUEST_GROUP_LABEL,
+  GUEST_GROUPS,
+  guestGroupCount,
   guestMixText,
   guestMixTotal,
   setGuestGroup,
+  type GuestGroup,
   type GuestMix,
   type StoredGuests,
 } from "@/domain/guest-mix"
@@ -22,18 +23,18 @@ import { cn } from "@/lib/utils"
 const MAX_PARTY = 500
 
 /**
- * Ô nhập số khách theo tệp, dùng chung cho mọi form (22/12/2026).
+ * Ô nhập số khách theo quốc tịch, dùng chung cho mọi form (27/12/2026).
  *
- * Bàn toàn khách Việt là đa số nên phần nước ngoài thu gọn; có khách nước ngoài thì mở sẵn.
- * `value` luôn là số hợp lệ (tổng từ 1 đến `max`), nên form không phải kiểm lại.
- * `compact` bỏ hàng nút nhanh 1–8 cho hộp thoại và form ngắn.
+ * Mọi ô bắt đầu từ 0 (`newGuestMix`), nên tổng có thể là 0: form gửi đi phải tự chặn. Tổng không vượt `max`.
+ * Mỹ, Úc tính vào Âu.
  *
- * 21GAM không chia tệp: hiện ô số khách cũ theo `countLayout`, cả tổng nằm ở `local` và không gửi đi.
+ * Quán không chia quốc tịch (21GAM): hiện ô số khách cũ theo `countLayout`, cả tổng nằm ở `local` và không gửi đi.
  */
 export function GuestMixInput({ countLayout, ...props }: GuestMixInputProps) {
   const guestMixEnabled = useGuestMixEnabled()
-  if (guestMixEnabled) return <GuestMixGroups {...props} />
-  const { value, onChange, max = MAX_PARTY, compact, disabled } = props
+  const { compact, ...groups } = props
+  if (guestMixEnabled) return <GuestMixGroups {...groups} />
+  const { value, onChange, max = MAX_PARTY, disabled } = props
   return (
     <GuestCountInput
       value={guestMixTotal(value)}
@@ -49,8 +50,9 @@ interface GuestMixInputProps {
   value: GuestMix
   onChange: (value: GuestMix) => void
   max?: number
+  /** Chỉ cho quán không chia quốc tịch: bỏ hàng nút nhanh. */
   compact?: boolean
-  /** Kiểu ô nhập ở quán không chia tệp; mặc định theo `compact`. */
+  /** Kiểu ô nhập ở quán không chia quốc tịch; mặc định theo `compact`. */
   countLayout?: GuestCountLayout
   disabled?: boolean
 }
@@ -59,157 +61,98 @@ function GuestMixGroups({
   value,
   onChange,
   max = MAX_PARTY,
-  compact = false,
   disabled = false,
-}: Omit<GuestMixInputProps, "countLayout">) {
+}: Omit<GuestMixInputProps, "countLayout" | "compact">) {
   const id = useId()
-  const foreign = foreignGuests(value)
-  // Người dùng tự thu gọn được, nhưng số nước ngoài đến từ bên ngoài (đổi booking) thì phải thấy ngay.
-  const [open, setOpen] = useState(foreign > 0)
-  const [seenForeign, setSeenForeign] = useState(foreign > 0)
-  if (foreign > 0 !== seenForeign) {
-    setSeenForeign(foreign > 0)
-    if (foreign > 0) setOpen(true)
-  }
   const total = guestMixTotal(value)
+  const unsplit = asianUnsplit(value)
   /** Trả về số thật sự được nhận sau khi chặn giới hạn. */
-  const set = (key: keyof GuestMix, count: number) => {
-    const next = setGuestGroup(value, key, count, max)
+  const set = (group: GuestGroup, count: number) => {
+    const next = setGuestGroup(value, group, count, max)
     onChange(next)
-    return next[key]
+    return guestGroupCount(next, group)
   }
-  const steps = (key: keyof GuestMix) => ({
-    name: key === "foreignUnknown" ? "chưa rõ" : GUEST_MIX_LABEL[key],
-    canDecrease: !disabled && value[key] > 0 && total > 1,
-    canIncrease: !disabled && total < max,
-    onStep: (by: 1 | -1) => set(key, value[key] + by),
-  })
-
   return (
-    <div className="@container flex w-full min-w-0 flex-col gap-2" role="group" aria-label="Số khách">
-      <div className="flex items-center justify-between gap-2">
-        <label htmlFor={`${id}-local`} className="min-w-0 text-sm font-medium">
-          Khách Việt
-        </label>
-        <Steps {...steps("local")}>
-          <CountInput id={`${id}-local`} value={value.local} disabled={disabled} onCount={(n) => set("local", n)} />
-        </Steps>
+    <div className="flex w-full min-w-0 flex-col gap-2" role="group" aria-label="Số khách theo quốc tịch">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="min-w-0 text-xs text-tx-3">Mỹ, Úc tính vào Âu</span>
+        <span
+          className={cn("tnum shrink-0 text-base font-semibold", total === 0 && "text-tx-3")}
+          aria-live="polite"
+        >{`${total} khách`}</span>
       </div>
-      {compact ? null : (
-        <div
-          role="radiogroup"
-          aria-label="Chọn nhanh số khách Việt"
-          // Máy hẹp 360px chỉ đủ sáu nút rộng trên 40px một hàng; 7 và 8 bấm + hoặc gõ.
-          className="grid grid-cols-6 gap-1 @min-[372px]:grid-cols-8"
-        >
-          {GUEST_QUICK.map((n) => {
-            const on = value.local === n
-            return (
-              <Button
-                key={n}
-                type="button"
-                variant="outline"
-                role="radio"
-                aria-checked={on}
-                aria-label={`${n} khách Việt`}
-                disabled={disabled || foreign + n > max}
-                className={cn(
-                  "tnum min-w-0 px-0",
-                  n > 6 && "hidden @min-[372px]:inline-flex",
-                  on && "border-primary bg-primary-tint font-semibold text-primary-ink",
-                )}
-                onClick={() => set("local", n)}
-              >
-                {n}
-              </Button>
-            )
-          })}
-        </div>
-      )}
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={`${id}-foreign`}
-        onClick={() => setOpen(!open)}
-        className="flex min-h-11 w-full items-center gap-2 rounded-md text-left text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-primary/25"
-      >
-        <span className="min-w-0 flex-1">Khách nước ngoài</span>
-        <span className={cn("tnum text-base font-semibold", foreign === 0 && "text-tx-3")}>{foreign}</span>
-        <ChevronDown
-          className={cn("size-4 shrink-0 text-tx-3 transition-transform", open && "rotate-180")}
-          aria-hidden
-        />
-      </button>
-      {open ? (
-        <div id={`${id}-foreign`} className="flex flex-col gap-1.5 border-l-2 border-border pl-3">
-          {FOREIGN_GUEST_KEYS.map((key) => (
-            <div key={key} className="flex items-center justify-between gap-2">
-              <span className="min-w-0 text-sm">{GUEST_MIX_LABEL[key]}</span>
-              <Steps {...steps(key)}>
-                <output className="tnum w-12 text-center text-base font-semibold" aria-live="polite">
-                  {value[key]}
-                </output>
-              </Steps>
-            </div>
-          ))}
-          <p className="text-xs text-pretty text-tx-3">Mỹ, Úc tính vào Âu. Hàn, Nhật, Trung tính vào Á.</p>
-        </div>
-      ) : null}
-      {/* Đang mở phần nước ngoài thì giữ sẵn chỗ cho nút, để nút hiện ra không đẩy form dưới ngón tay. */}
-      <div className={cn("flex items-center justify-between gap-2", open && "min-h-11")}>
-        <span className="tnum text-sm font-semibold" aria-live="polite">{`Tổng: ${total} khách`}</span>
-        {foreign > 0 && value.local > 0 ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="px-2 text-primary-ink"
+      <div className="grid grid-cols-2 gap-2">
+        {[...GUEST_GROUPS, ...(value.foreignUnknown > 0 ? (["foreignUnknown"] as const) : [])].map((group) => (
+          <GroupCell
+            key={group}
+            id={`${id}-${group}`}
+            name={group === "otherAsian" && unsplit ? "Á chưa tách" : GUEST_GROUP_LABEL[group]}
+            count={guestGroupCount(value, group)}
             disabled={disabled}
-            onClick={() => set("local", 0)}
-          >
-            Không có khách Việt
-          </Button>
-        ) : null}
+            // "Chưa rõ" chỉ còn ở bản ghi cũ: bớt đi được, không thêm vào.
+            canIncrease={total < max && group !== "foreignUnknown"}
+            onCount={(count) => set(group, group === "foreignUnknown" ? Math.min(count, value.foreignUnknown) : count)}
+          />
+        ))}
       </div>
     </div>
   )
 }
 
-function Steps({
+function GroupCell({
+  id,
   name,
-  canDecrease,
+  count,
+  disabled,
   canIncrease,
-  onStep,
-  children,
+  onCount,
 }: {
+  id: string
   name: string
-  canDecrease: boolean
+  count: number
+  disabled: boolean
   canIncrease: boolean
-  onStep: (by: 1 | -1) => void
-  children: React.ReactNode
+  onCount: (count: number) => number
 }) {
   return (
-    <div className="inline-flex shrink-0 items-center rounded-xl border bg-surface-2">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={`Giảm khách ${name}`}
-        disabled={!canDecrease}
-        onClick={() => onStep(-1)}
+    <div
+      data-filled={count > 0 || undefined}
+      className={cn(
+        "flex min-w-0 flex-col rounded-xl border bg-surface-1 px-1 pt-1.5 pb-1",
+        count > 0 && "border-primary bg-primary-tint",
+      )}
+    >
+      <label
+        htmlFor={id}
+        className={cn("px-2 text-sm leading-tight font-medium", count > 0 ? "text-primary-ink" : "text-tx-2")}
       >
-        <Minus />
-      </Button>
-      {children}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={`Tăng khách ${name}`}
-        disabled={!canIncrease}
-        onClick={() => onStep(1)}
-      >
-        <Plus />
-      </Button>
+        {name}
+      </label>
+      <div className="flex items-center">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-10 shrink-0"
+          aria-label={`Giảm khách ${name}`}
+          disabled={disabled || count === 0}
+          onClick={() => onCount(count - 1)}
+        >
+          <Minus />
+        </Button>
+        <CountInput id={id} value={count} disabled={disabled} onCount={onCount} />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-10 shrink-0"
+          aria-label={`Tăng khách ${name}`}
+          disabled={disabled || !canIncrease}
+          onClick={() => onCount(count + 1)}
+        >
+          <Plus />
+        </Button>
+      </div>
     </div>
   )
 }
@@ -231,7 +174,7 @@ function CountInput({
   return (
     <input
       id={id}
-      className="tnum h-11 w-12 bg-transparent text-center text-base font-semibold outline-none focus-visible:rounded-md focus-visible:ring-[3px] focus-visible:ring-primary/25"
+      className="tnum h-10 w-full min-w-0 flex-1 bg-transparent text-center text-base font-semibold outline-none focus-visible:rounded-md focus-visible:ring-[3px] focus-visible:ring-primary/25"
       inputMode="numeric"
       pattern="[0-9]*"
       enterKeyHint="done"
@@ -246,25 +189,27 @@ function CountInput({
   )
 }
 
-/** Dòng nhỏ dưới số khách ở màn chi tiết; toàn khách Việt hoặc chưa phân loại thì không hiện gì. */
+/** Dòng nhỏ dưới số khách ở màn chi tiết; toàn khách Local hoặc chưa phân loại thì không hiện gì. */
 export function GuestMixLine({ mix, className }: { mix: GuestMix | null | undefined; className?: string }) {
   const text = guestMixText(mix)
   return text ? <span className={cn("tnum block text-xs text-muted-foreground", className)}>{text}</span> : null
 }
 
 /**
- * Ô nhập cho bản ghi đã có: booking cũ chưa phân loại chỉ hiện số khách, chạm "Phân loại" mới bắt đầu
- * đếm theo tệp. `edited` là null khi chưa chạm: form không gửi `guestMix` và bản ghi giữ nguyên.
+ * Ô nhập cho bản ghi đã có. Bản ghi cũ chưa có quốc tịch: lúc check-in chỉ mời phân loại, chạm "Phân loại" mới bắt đầu
+ * đếm; form sửa (`required`) thì mở sẵn các ô. `edited` là null khi chưa chạm: form không gửi `guestMix`.
  */
 export function GuestMixField({
   stored,
   edited,
   onChange,
+  required = false,
   ...props
 }: Omit<React.ComponentProps<typeof GuestMixInput>, "value" | "onChange"> & {
   stored: StoredGuests
   edited: GuestMix | null
   onChange: (edited: GuestMix | null) => void
+  required?: boolean
 }) {
   const guestMixEnabled = useGuestMixEnabled()
   if (!guestMixEnabled)
@@ -276,12 +221,15 @@ export function GuestMixField({
         {...props}
       />
     )
-  const value = edited ?? stored.guestMix
+  const value = edited ?? stored.guestMix ?? (required ? emptyGuestMix(0) : null)
   if (value)
     return (
-      <div className="grid gap-1">
-        <GuestMixInput value={value} onChange={onChange} {...props} />
+      <div className="grid gap-1.5">
         {stored.guestMix ? null : (
+          <p className="tnum text-sm text-tx-2">{`Đang ghi ${stored.partySize} khách, chưa có quốc tịch.`}</p>
+        )}
+        <GuestMixInput value={value} onChange={onChange} {...props} />
+        {stored.guestMix || required ? null : (
           <Button
             type="button"
             variant="ghost"
@@ -289,20 +237,15 @@ export function GuestMixField({
             disabled={props.disabled}
             onClick={() => onChange(null)}
           >
-            Bỏ phân loại
+            Để sau
           </Button>
         )}
       </div>
     )
   return (
     <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
-      <span className="tnum text-sm font-medium">{`Chưa phân loại ${stored.partySize} khách`}</span>
-      <Button
-        type="button"
-        variant="outline"
-        disabled={props.disabled}
-        onClick={() => onChange(emptyGuestMix(stored.partySize))}
-      >
+      <span className="tnum text-sm font-medium">{`${stored.partySize} khách, chưa có quốc tịch`}</span>
+      <Button type="button" variant="outline" disabled={props.disabled} onClick={() => onChange(emptyGuestMix(0))}>
         Phân loại
       </Button>
     </div>

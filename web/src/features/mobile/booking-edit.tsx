@@ -961,6 +961,7 @@ function BookingEditBody({
                 <GuestMixField
                   stored={source}
                   edited={draft.guestMix}
+                  required
                   onChange={(guestMix) => updateDraft({ guestMix })}
                 />
               </div>

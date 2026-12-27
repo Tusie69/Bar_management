@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { ConfirmAction } from "@/components/dialogs"
+import { ClaimEntryActions, UnlinkedBadge } from "@/components/entry-actions"
 import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { guestCountText } from "@/domain/guest-mix"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
@@ -1394,6 +1395,7 @@ export function TableSheet({
               ) : null}
               {c.flags?.includes("RETURNING") ? <span>O · Từng đặt</span> : null}
               {c.flags?.includes("NEW") ? <span>N · Khách mới</span> : null}
+              {c.customerId === null ? <UnlinkedBadge /> : null}
             </div>
             {c.tableIds.length > 1 ? (
               <span className="text-[13px] text-[var(--text-muted)]">
@@ -1407,6 +1409,7 @@ export function TableSheet({
             ) : null}
           </div>
         ) : null}
+        {c ? <ClaimEntryActions claim={c} capacity={totalCapacity} /> : null}
         <OtherSessions sessions={fs?.sessions} shownSessionNo={c?.sessionNo} />
         {info ? <span className="text-[13px] leading-relaxed text-pretty text-[var(--text-muted)]">{info}</span> : null}
         <LayoutActions model={m.model} tableId={activeId} claim={c} />

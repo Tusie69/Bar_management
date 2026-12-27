@@ -6,6 +6,9 @@ import { ApiError, type BusinessReportView, type ReconciliationView } from "@/se
 // Quán có chia khách theo tệp (MID9, Blank); mặc định của bộ test là 21GAM, không chia.
 vi.mock("@/domain/guest-mix-venue", () => ({ guestMixEnabled: true }))
 
+const NO_ASIAN = { chinese: 0, indian: 0, japanese: 0, korean: 0, other: 0, unsplit: 0 }
+const ASIAN = { ...NO_ASIAN, chinese: 2, korean: 1, unsplit: 2 }
+
 const REPORT: BusinessReportView = {
   range: { from: "2026-11-21", to: "2026-11-27" },
   totals: {
@@ -20,7 +23,15 @@ const REPORT: BusinessReportView = {
     revenuePerGuestVnd: 201_613,
     outstandingVnd: 350_000,
     outstandingBills: 2,
-    guestMix: { local: 31, russian: 11, european: 7, asian: 5, foreignUnknown: 3, unclassified: 5 },
+    guestMix: {
+      local: 31,
+      russian: 11,
+      european: 7,
+      asian: 5,
+      foreignUnknown: 3,
+      unclassified: 5,
+      asianCountries: ASIAN,
+    },
   },
   byDate: [
     {
@@ -29,7 +40,15 @@ const REPORT: BusinessReportView = {
       paidBills: 5,
       visits: 4,
       guests: 12,
-      guestMix: { local: 7, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 5 },
+      guestMix: {
+        local: 7,
+        russian: 0,
+        european: 0,
+        asian: 0,
+        foreignUnknown: 0,
+        unclassified: 5,
+        asianCountries: NO_ASIAN,
+      },
     },
     {
       businessDate: "2026-11-22",
@@ -37,7 +56,15 @@ const REPORT: BusinessReportView = {
       paidBills: 0,
       visits: 0,
       guests: 0,
-      guestMix: { local: 0, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 0 },
+      guestMix: {
+        local: 0,
+        russian: 0,
+        european: 0,
+        asian: 0,
+        foreignUnknown: 0,
+        unclassified: 0,
+        asianCountries: NO_ASIAN,
+      },
     },
     {
       businessDate: "2026-11-23",
@@ -45,7 +72,15 @@ const REPORT: BusinessReportView = {
       paidBills: 20,
       visits: 16,
       guests: 50,
-      guestMix: { local: 24, russian: 11, european: 7, asian: 5, foreignUnknown: 3, unclassified: 0 },
+      guestMix: {
+        local: 24,
+        russian: 11,
+        european: 7,
+        asian: 5,
+        foreignUnknown: 3,
+        unclassified: 0,
+        asianCountries: ASIAN,
+      },
     },
   ],
   bySource: [
@@ -146,26 +181,28 @@ describe("Báo cáo kinh doanh", () => {
     expect(to).toContain('value="2026-11-27"')
   })
 
-  it("khách theo tệp: sáu ô tổng và một dòng cho từng ngày", () => {
+  it("khách theo quốc tịch: sáu ô tổng và một dòng cho từng ngày", () => {
     const output = reports()
-    const section = output.slice(output.indexOf("Khách theo tệp"), output.indexOf("Doanh thu theo ngày"))
+    const section = output.slice(output.indexOf("Khách theo quốc tịch"), output.indexOf("Doanh thu theo ngày"))
     const tiles = [...section.matchAll(/<dt[^>]*>([^<]*)<\/dt>.*?tabular-nums[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]])
     expect(tiles).toEqual([
-      ["Việt", "31"],
-      ["Nga", "11"],
-      ["Âu", "7"],
-      ["Á", "5"],
+      ["Local", "31"],
+      ["NNN Âu", "7"],
+      ["NNN Nga", "11"],
+      ["NNN Á", "5"],
       ["Chưa rõ", "3"],
       ["Chưa phân loại", "5"],
     ])
+    // Tổng và dòng của ngày 23/11.
+    expect(section.match(/Trung 2, Hàn 1, chưa tách nước 2/g)).toHaveLength(2)
     const rows = [...section.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((row) =>
       [...row[1].matchAll(/<t[hd][^>]*>([^<]*)</g)].map((cell) => cell[1]),
     )
     expect(rows).toEqual([
-      ["Ngày", "Việt", "Nga", "Âu", "Á", "Chưa rõ", "Chưa phân loại"],
+      ["Ngày", "Local", "NNN Âu", "NNN Nga", "NNN Á", "Chưa rõ", "Chưa phân loại"],
       ["21/11", "7", "0", "0", "0", "0", "5"],
       ["22/11", "0", "0", "0", "0", "0", "0"],
-      ["23/11", "24", "11", "7", "5", "3", "0"],
+      ["23/11", "24", "7", "11", "5", "3", "0"],
     ])
   })
 

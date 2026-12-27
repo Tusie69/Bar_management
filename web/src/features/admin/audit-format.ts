@@ -36,7 +36,7 @@ const DETAIL_KEY_LABELS: Readonly<Record<string, string>> = {
   revokedSessions: "Phiên đã thu hồi",
   partySize: "Số khách",
   guestCount: "Số khách",
-  guestMix: "Khách theo tệp",
+  guestMix: "Quốc tịch khách",
   groupId: "Mã cụm bàn",
   visitSequence: "Lượt thứ",
   lineCount: "Số dòng",

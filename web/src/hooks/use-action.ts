@@ -33,12 +33,19 @@ const CONFIRM_REQUIRED: Record<string, { key: keyof ActionConfirmations; title: 
     title: "Đổi chỗ có lưu ý",
     confirmLabel: "Vẫn đổi chỗ",
   },
+  // 27/12/2026: lượt đang gắn người khác; chỉ chuyển lượt này, không gộp hai hồ sơ.
+  CUSTOMER_TRANSFER_CONFIRM_REQUIRED: {
+    key: "customerTransferConfirmed",
+    title: "Chuyển sang khách khác?",
+    confirmLabel: "Chuyển khách",
+  },
 }
 
 export interface ActionConfirmations {
   capacityOverrideConfirmed?: boolean
   spareOverrideConfirmed?: boolean
   swapWarningsConfirmed?: boolean
+  customerTransferConfirmed?: boolean
 }
 
 function ruleDescription(code: string, message: string | undefined): string | undefined {

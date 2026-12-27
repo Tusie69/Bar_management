@@ -32,21 +32,29 @@ describe("đếm khách theo tệp (mock)", () => {
       expectedAt: atBusinessTime(patch.date ?? bd, "23:00"),
       sourceCode: "HOTLINE",
       tableIds: patch.tableIds,
-      guestMix: patch.guestMix,
+      guestMix: "guestMix" in patch ? patch.guestMix : MIX,
     })
+  /** Booking đặt trước ngày có ô quốc tịch. */
+  const unclassify = (id: number) => {
+    const { db } = api as unknown as { db: { reservations: Map<number, { guestMix?: GuestMix | null }> } }
+    db.reservations.get(id)!.guestMix = null
+  }
   const booking = async (id: number, date = bd) =>
     (await api.listReservations({ businessDate: date })).find((r) => r.id === id)!
   const claim = async () => (await api.getFloorState(clock.now())).tables.find((t) => t.tableId === tableId)!.claim!
   const entryOf = async (id: number) => (await api.listWaitlist(bd)).find((e) => e.id === id)!
 
-  it("tạo booking lưu tệp; không gửi thì là chưa phân loại", async () => {
+  it("tạo booking lưu quốc tịch; không gửi hoặc còn Chưa rõ thì từ chối", async () => {
     expect((await booking((await create({ guestMix: MIX })).reservationId)).guestMix).toEqual(MIX)
-    expect((await booking((await create()).reservationId)).guestMix).toBeNull()
+    await expect(create({ guestMix: undefined })).rejects.toMatchObject({ status: 400, code: "GUEST_MIX_REQUIRED" })
+    await expect(create({ guestMix: { ...MIX, russian: 2, foreignUnknown: 1 } })).rejects.toMatchObject({
+      code: "GUEST_MIX_REQUIRED",
+    })
   })
 
   it.each([
-    [{ ...MIX, russian: 2 }, "Tổng khách theo tệp phải bằng số khách."],
-    [{ ...MIX, local: 6, russian: -1 }, "Số khách theo tệp phải là số nguyên từ 0 trở lên."],
+    [{ ...MIX, russian: 2 }, "Tổng khách theo quốc tịch phải bằng số khách."],
+    [{ ...MIX, local: 6, russian: -1 }, "Số khách theo quốc tịch phải là số nguyên từ 0 trở lên."],
   ])("từ chối tệp sai như máy chủ: %j", async (guestMix, message) => {
     const refused = { status: 400, code: "INVALID_GUEST_MIX", message }
     await expect(create({ guestMix })).rejects.toMatchObject(refused)
@@ -69,7 +77,7 @@ describe("đếm khách theo tệp (mock)", () => {
     ).rejects.toMatchObject(refused)
   })
 
-  it("sửa booking: giữ tệp khi số khách không đổi, về chưa phân loại khi đổi số mà không gửi tệp", async () => {
+  it("sửa booking: giữ quốc tịch khi số khách không đổi, đổi số thì phải gửi kèm quốc tịch", async () => {
     const { reservationId: id } = await create({ guestMix: MIX })
     const edit = async (patch: { partySize?: number; note?: string; guestMix?: GuestMix | null }) => {
       await api.updateReservation({ id, version: (await booking(id)).version, ...patch })
@@ -77,9 +85,9 @@ describe("đếm khách theo tệp (mock)", () => {
     }
     expect(await edit({ note: "ghi chú" })).toEqual(MIX)
     expect(await edit({ partySize: 5 })).toEqual(MIX)
-    expect(await edit({ partySize: 6 })).toBeNull()
-    expect(await edit({ guestMix: { ...MIX, asian: 1 } })).toEqual({ ...MIX, asian: 1 })
-    expect(await edit({ guestMix: null })).toBeNull()
+    await expect(edit({ partySize: 6 })).rejects.toMatchObject({ code: "GUEST_MIX_REQUIRED" })
+    expect(await edit({ partySize: 6, guestMix: { ...MIX, asian: 1 } })).toEqual({ ...MIX, asian: 1 })
+    await expect(edit({ guestMix: null })).rejects.toMatchObject({ code: "GUEST_MIX_REQUIRED" })
   })
 
   it("check-in chép tệp sang lượt khách, hủy check-in trả lại đúng tệp", async () => {
@@ -146,6 +154,7 @@ describe("đếm khách theo tệp (mock)", () => {
 
   it("khách chờ từ booking chưa phân loại không tự có tệp", async () => {
     const { reservationId } = await create()
+    unclassify(reservationId)
     const { entryId } = await api.addWaitlist({
       kind: "ADVANCE_RESERVATION",
       reservationId,
@@ -158,21 +167,21 @@ describe("đếm khách theo tệp (mock)", () => {
 
   it("text Zalo ghi tệp trên dòng bàn và dòng tổng của ca", async () => {
     const day = addDays(bd, 3)
-    expect(await api.exportDailyBookingText(day)).toContain("Tổng khách Việt: 0\n")
+    expect(await api.exportDailyBookingText(day)).toContain("Tổng khách Local: 0\n")
     await create({ guestMix: MIX, tableIds: [tableId], date: day })
     await create({ guestMix: emptyGuestMix(5), date: day })
     const text = await api.exportDailyBookingText(day)
-    expect(text).toContain("Khách tệp 5p (2 Việt, 3 Nga) 23h00")
+    expect(text).toContain("Khách tệp 5p (Local 2, NNN Nga 3) 23h00")
     expect(text).toMatch(
-      /Tổng bàn\/ Tổng khách: 2\/10\nTổng khách Việt: 7\nTổng khách nước ngoài: 3 \(Nga 3, Châu Âu 0, Châu Á 0\)\nTổng bàn Walk-in/,
+      /Tổng bàn\/ Tổng khách: 2\/10\nTổng khách Local: 7\nTổng khách NNN: 3 \(NNN Âu 0, NNN Nga 3, NNN Á 0\)\nTổng bàn Walk-in/,
     )
-    await create({ date: day })
-    expect(await api.exportDailyBookingText(day)).toContain("Châu Á 0)\nKhách chưa phân loại: 5\n")
+    unclassify((await create({ date: day })).reservationId)
+    expect(await api.exportDailyBookingText(day)).toContain("NNN Á 0)\nKhách chưa phân loại: 5\n")
   })
 
   it("dòng tổng của ca tính cả walk-in, không tính lượt nhập sai", async () => {
     const totals = async () =>
-      /Tổng khách Việt: (\d+)\nTổng khách nước ngoài: (\d+)/
+      /Tổng khách Local: (\d+)\nTổng khách NNN: (\d+)/
         .exec(await api.exportDailyBookingText(bd))
         ?.slice(1)
         .map(Number) ?? [0, 0]

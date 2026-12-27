@@ -27,6 +27,7 @@ import type {
   ShareholderView,
   LookupHistoryResult,
   ReferrerView,
+  UnlinkedEntry,
 } from "@/domain/models"
 import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
@@ -48,6 +49,8 @@ import {
   type ReconciliationView,
   type GamApi,
   type LayoutMutationResult,
+  type EntryRef,
+  type LinkedCustomerView,
   type UndoState,
 } from "../contracts"
 import type { HttpBooking } from "./booking-adapter"
@@ -80,6 +83,8 @@ function tableTurnSearch(params: TableTurnsParams): string {
 
 const revive = (key: string, value: unknown) =>
   key.endsWith("At") && typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value) ? new Date(value) : value
+/** "Sửa số khách" và "Gắn khách" có cùng hai đường dưới booking và dưới lượt khách. */
+const ENTRY_PATH: Record<EntryRef["kind"], string> = { reservation: "bookings", visit: "visits" }
 const result = (summary: string): MutationResult => ({ operationId: null, changeSeq: null, undoable: false, summary })
 const unsupported = (capability: string): never => {
   throw new ApiError(501, "NOT_SUPPORTED_BY_BACKEND", `Máy chủ chưa hỗ trợ ${capability}.`)
@@ -354,6 +359,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         ...(input.honorific ? { honorific: input.honorific } : {}),
         note: input.note,
         ...(input.phone === undefined ? {} : { phoneNumber: input.phone }),
+        ...(input.customerId === undefined ? {} : { customerId: input.customerId }),
         ...(input.sessionNo === undefined ? {} : { sessionNo: input.sessionNo }),
         ...(input.referrerIds === undefined ? {} : { referrerIds: input.referrerIds }),
       }
@@ -393,6 +399,25 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         },
       )
       return result("Đã cập nhật booking.")
+    },
+    updateGuests: async ({ kind, id, ...input }) => {
+      await client.patch(`/${ENTRY_PATH[kind]}/${id}/guests`, input, { reviver: revive })
+      return result("Đã sửa số khách.")
+    },
+    linkCustomer: async ({ kind, id, idempotencyKey, phone, ...input }) => {
+      const { customer, version } = await post<{ version: number; customer: LinkedCustomerView | null }>(
+        `/${ENTRY_PATH[kind]}/${id}/customer`,
+        { ...input, ...(phone === undefined ? {} : { phoneNumber: phone }) },
+        idempotencyKey,
+      )
+      return { ...result(customer ? "Đã gắn khách." : "Đã bỏ gắn khách."), version, customer }
+    },
+    listUnlinkedEntries: async ({ date, name }) => {
+      const query = new URLSearchParams({ ...(date ? { ngay: date } : {}), ...(name?.trim() ? { q: name.trim() } : {}) })
+      const { items } = await client.get<{ items: (Omit<UnlinkedEntry, "at"> & { at: string })[] }>(
+        `/le-tan/chua-gan-khach?${query}`,
+      )
+      return items.map((item) => ({ ...item, at: new Date(item.at) }))
     },
     assignTables: async (id, version, tableIds, overrideReason) => {
       if (overrideReason) unsupported("phân bàn vượt quy tắc")
@@ -481,6 +506,7 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
           tableIds: input.tableIds,
           ...(input.contactName ? { guestName: input.contactName } : {}),
           ...(input.phone ? { phoneNumber: input.phone } : {}),
+          ...(input.customerId === undefined ? {} : { customerId: input.customerId }),
           ...capacityConfirmation(input),
         },
         input.idempotencyKey,
@@ -640,11 +666,12 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         if (input.reservationId !== undefined)
           throw new ApiError(400, "INVALID_WAITLIST_SHAPE", "Khách vãng lai không liên kết booking.")
         body = {
-          guestName: input.contactName ?? "",
+          ...(input.contactName ? { guestName: input.contactName } : {}),
           partySize: input.partySize,
           ...(input.guestMix === undefined ? {} : { guestMix: input.guestMix }),
           businessDate: input.businessDate ?? businessDateOf(clock.now()),
           ...(input.phone === undefined ? {} : { phoneNumber: input.phone }),
+          ...(input.customerId === undefined ? {} : { customerId: input.customerId }),
         }
       }
       const response = await post<{ entry: BackendWaitlistEntry }>(

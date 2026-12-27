@@ -13,7 +13,22 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { editedGuests, emptyGuestMix, guestMixTotal, type GuestMix } from "@/domain/guest-mix"
+import {
+  editedGuests,
+  emptyGuestMix,
+  newGuestMix,
+  GUEST_GROUP_LABEL,
+  GUEST_GROUPS,
+  guestMixTotal,
+  GUESTS_REQUIRED_TEXT,
+  setGuestGroup,
+  type GuestGroup,
+  type GuestMix,
+} from "@/domain/guest-mix"
+import { LinkCustomerButton } from "@/components/entry-actions"
+import { CustomerSuggestions } from "@/components/customer-suggestions"
+import { useCustomerLink } from "@/hooks/use-customer-link"
+import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
 import { socialSummary, type SocialGroupView, type SocialView } from "@/domain/social"
 import { useAction } from "@/hooks/use-action"
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key"
@@ -87,6 +102,8 @@ export function SocialGroups({ social, businessDate, startPick, onClose }: Socia
   const [idempotencyKey, renewKey] = useIdempotencyKey()
   const [form, setForm] = useState<"new" | number | null>(null)
   const [leaving, setLeaving] = useState<SocialGroupView | null>(null)
+  const [pickingNationality, setPickingNationality] = useState(false)
+  const byNationality = useGuestMixEnabled()
 
   const editing = typeof form === "number" ? social.groups.find((group) => group.visitId === form) : undefined
   // Nhóm đang sửa vừa đóng ở máy khác thì quay về danh sách.
@@ -101,9 +118,13 @@ export function SocialGroups({ social, businessDate, startPick, onClose }: Socia
       />
     )
 
-  const addAnonymous = async () => {
-    const added = await run(() => api.createSocialGroup({ partySize: 1, guestMix: emptyGuestMix(1), idempotencyKey }))
-    if (added) renewKey()
+  // Một chạm chọn quốc tịch là thêm luôn một khách lẻ; không tự ghi là Việt.
+  const addAnonymous = async (nationality: GuestGroup | null) => {
+    const guestMix = nationality ? setGuestGroup(emptyGuestMix(0), nationality, 1, 1) : emptyGuestMix(1)
+    const added = await run(() => api.createSocialGroup({ partySize: 1, guestMix, idempotencyKey }))
+    if (!added) return
+    renewKey()
+    setPickingNationality(false)
   }
   const seat = (group: SocialGroupView) => {
     onClose()
@@ -129,12 +150,35 @@ export function SocialGroups({ social, businessDate, startPick, onClose }: Socia
     <div className="flex min-h-0 flex-1 flex-col">
       {canAdd ? (
         <div className="grid shrink-0 grid-cols-2 gap-2 border-b px-4 py-3">
-          <Button type="button" className="h-12" disabled={pending} onClick={addAnonymous}>
+          <Button
+            type="button"
+            className="h-12"
+            disabled={pending}
+            aria-expanded={byNationality ? pickingNationality : undefined}
+            onClick={() => (byNationality ? setPickingNationality(!pickingNationality) : void addAnonymous(null))}
+          >
             <UserPlus /> Khách lẻ
           </Button>
           <Button type="button" variant="outline" className="h-12" disabled={pending} onClick={() => setForm("new")}>
             Thêm nhóm
           </Button>
+          {pickingNationality ? (
+            <div role="group" aria-label="Quốc tịch của khách lẻ" className="col-span-2 grid grid-cols-4 gap-2">
+              {GUEST_GROUPS.map((group) => (
+                <Button
+                  key={group}
+                  type="button"
+                  variant="outline"
+                  className="min-h-11 px-1"
+                  disabled={pending}
+                  aria-label={`Thêm 1 khách ${GUEST_GROUP_LABEL[group]}`}
+                  onClick={() => void addAnonymous(group)}
+                >
+                  {GUEST_GROUP_LABEL[group]}
+                </Button>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
       <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-4 pb-[max(12px,env(safe-area-inset-bottom))]">
@@ -144,7 +188,7 @@ export function SocialGroups({ social, businessDate, startPick, onClose }: Socia
         {social.groups.map((group) => (
           <li key={group.visitId} className="grid gap-2 py-3">
             <SocialGroupLine group={group} />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {canAdd ? (
                 <Button
                   type="button"
@@ -177,6 +221,13 @@ export function SocialGroups({ social, businessDate, startPick, onClose }: Socia
                 >
                   Khách về
                 </Button>
+              ) : null}
+              {group.customerId !== undefined ? (
+                <LinkCustomerButton
+                  entry={{ kind: "visit", id: group.visitId, version: group.version }}
+                  customer={{ id: group.customerId, name: group.guestName, phoneLast3: group.phoneLast3 ?? null }}
+                  className="flex-1 px-2"
+                />
               ) : null}
             </div>
             {canEnd && group.payment === "OPEN" ? (
@@ -213,8 +264,17 @@ export function SocialGroupForm({
   const [idempotencyKey] = useIdempotencyKey()
   const [name, setName] = useState(group?.guestName ?? "")
   const [phone, setPhone] = useState("")
-  const [mix, setMix] = useState<GuestMix>(() => emptyGuestMix(1))
+  const [mix, setMix] = useState<GuestMix>(() => newGuestMix(1))
   const [edited, setEdited] = useState<GuestMix | null>(null)
+
+  const customerLink = useCustomerLink(name, phone, (guest) => {
+    setName(guest.name)
+    setPhone(guest.phone)
+  })
+  const byNationality = useGuestMixEnabled()
+  const guestsMissing = group
+    ? byNationality && guestMixTotal(edited ?? group.guestMix ?? emptyGuestMix(0)) === 0
+    : guestMixTotal(mix) === 0
 
   const trimmed = name.trim()
   const nameError = noteHasPhoneNumber(trimmed)
@@ -230,6 +290,7 @@ export function SocialGroupForm({
         return api.createSocialGroup({
           guestName: trimmed || undefined,
           phone: phone.trim() || undefined,
+          customerId: customerLink.linked?.id,
           partySize: guestMixTotal(mix),
           guestMix: mix,
           idempotencyKey,
@@ -283,13 +344,15 @@ export function SocialGroupForm({
               onChange={(event) => setPhone(event.target.value)}
             />
             {phoneInvalid ? <p className="text-sm text-destructive">SĐT phải có 10 số và bắt đầu bằng 0.</p> : null}
+            <CustomerSuggestions name={name} phone={phone} link={customerLink} />
           </div>
         )}
         {group ? (
-          <GuestMixField stored={group} edited={edited} onChange={setEdited} />
+          <GuestMixField stored={group} edited={edited} onChange={setEdited} required />
         ) : (
           <GuestMixInput value={mix} onChange={setMix} />
         )}
+        {guestsMissing ? <p className="text-sm text-tx-2">{GUESTS_REQUIRED_TEXT}</p> : null}
         {group ? (
           <PurgeEntryButton
             target={{ kind: "visit", id: group.visitId, version: group.version }}
@@ -299,7 +362,12 @@ export function SocialGroupForm({
         ) : null}
       </div>
       <div className="shrink-0 border-t px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))]">
-        <Button type="submit" size="lg" className="h-12 w-full" disabled={pending || !!nameError || phoneInvalid}>
+        <Button
+          type="submit"
+          size="lg"
+          className="h-12 w-full"
+          disabled={pending || !!nameError || phoneInvalid || guestsMissing}
+        >
           {group ? "Lưu nhóm" : "Thêm nhóm"}
         </Button>
       </div>

@@ -8,10 +8,11 @@ import {
   socialPlatformSupported,
   validateSocialPlatform,
 } from "@/components/booking-pickers"
+import { guestMixEnabled } from "@/domain/guest-mix-venue"
 import { contactNameUpdate, initialContactName } from "@/domain/booking-identity"
 import { isBookingSlot, validateBookingTime } from "@/domain/booking-rules"
 import type { BookingClassification, BookingSourceCode } from "@/domain/enums"
-import { editedGuests, type GuestMix } from "@/domain/guest-mix"
+import { editedGuests, emptyGuestMix, GUESTS_REQUIRED_TEXT, guestMixTotal, type GuestMix } from "@/domain/guest-mix"
 import type { FloorTableState, ReservationView, TableAvailability, TableView } from "@/domain/models"
 import { isPlausibleVnPhone, NOTE_PHONE_ERROR } from "@/lib/text"
 import { atBusinessTime, fmtTime, venueParts, type BusinessDate } from "@/lib/time"
@@ -331,6 +332,8 @@ export function validateBookingEditDraft(
   let nameError: string | null = null
   if (trimmedName.length > GUEST_NAME_MAX_LENGTH) {
     nameError = `Tên khách không được vượt quá ${GUEST_NAME_MAX_LENGTH} ký tự.`
+  } else if (!trimmedName && guestMixEnabled) {
+    nameError = "Cần nhập tên khách."
   } else if (!trimmedName && !r.phoneLast3 && !draft.phone.trim()) {
     nameError = "Cần ít nhất tên khách hoặc số điện thoại."
   }
@@ -339,9 +342,11 @@ export function validateBookingEditDraft(
 
   const count = editedGuests(r, draft.guestMix).partySize
   const partySizeError =
-    count < PARTY_SIZE_MIN || count > PARTY_SIZE_MAX
-      ? `Số khách phải từ ${PARTY_SIZE_MIN} đến ${PARTY_SIZE_MAX}.`
-      : null
+    guestMixEnabled && guestMixTotal(draft.guestMix ?? r.guestMix ?? emptyGuestMix(0)) === 0
+      ? GUESTS_REQUIRED_TEXT
+      : count < PARTY_SIZE_MIN || count > PARTY_SIZE_MAX
+        ? `Số khách phải từ ${PARTY_SIZE_MIN} đến ${PARTY_SIZE_MAX}.`
+        : null
 
   const originalSchedule = draft.businessDate === r.businessDate && draft.time === fmtTime(r.expectedAt)
   const timeError = originalSchedule
@@ -419,8 +424,13 @@ export function buildUpdateReservationInput(r: ReservationView, draft: BookingEd
     sourceCode: draft.source,
     socialPlatform: socialPlatformSupported && draft.source === "SOCIAL" ? draft.platform || null : null,
     note: draft.note.trim(),
-    classification: draft.classification,
-    guestType: draft.classification === "RETURNING" ? "REGULAR" : draft.classification === "NEW" ? "NEW" : null,
+    // Không đổi thì không gửi: gửi "Chưa phân loại" sẽ chặn máy chủ tự điền O/N khi lần sửa này gắn được khách.
+    ...(draft.classification === r.classification
+      ? {}
+      : {
+          classification: draft.classification,
+          guestType: draft.classification === "RETURNING" ? "REGULAR" : draft.classification === "NEW" ? "NEW" : null,
+        }),
     isBirthday: draft.isBirthday,
     iconKeys: iconKeysSupported ? sortedUniqueStrings(draft.iconKeys) : undefined,
     honorific: honorificSupported ? draft.honorific || null : undefined,

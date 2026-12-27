@@ -51,18 +51,18 @@ describe("GuestCountDialog", () => {
   it("hộp check-in cho sửa số khách theo tệp", () => {
     const { html } = render({ partySize: 5, guestMix: MIX })
     expect(html).toContain("Tăng khách Nga")
-    expect(html).toContain("Tổng: 5 khách")
+    expect(html).toContain(">5 khách<")
     expect(html).not.toContain("Đổi số khách cần sửa booking trước")
   })
   it("booking cũ chưa phân loại: không chạm thì chỉ gửi số khách", () => {
     const { html, onConfirm } = render({ partySize: 5, guestMix: null })
-    expect(html).toContain("Chưa phân loại 5 khách")
+    expect(html).toContain("5 khách, chưa có quốc tịch")
     buttons.get("Check-in")!.onClick!({} as never)
     expect(onConfirm).toHaveBeenCalledWith({ partySize: 5 })
   })
   it("chỗ máy chủ không nhận sửa số thì chỉ đọc, kèm tệp khách", () => {
     const { html } = render({ partySize: 5, guestMix: MIX }, true)
-    expect(html).toContain("5 khách (2 Việt, 3 Nga)")
+    expect(html).toContain("5 khách (Local 2, NNN Nga 3)")
     expect(html).not.toContain("Tăng khách")
   })
 })

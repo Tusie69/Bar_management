@@ -239,7 +239,9 @@ export function useUpdateReceptionGuestCount() {
  * cùng một giờ cho hai câu trả lời khác nhau, nên dùng chung cache là Lễ tân nhìn
  * thấy bàn trống của phiên khác.
  */
-export function useAvailability(at: Date | null, party: number, sessionNo: SessionNo = 1) {
+/** Form mới bắt đầu từ 0 khách nhưng gợi ý bàn vẫn phải chạy: hỏi như bàn một khách. */
+export function useAvailability(at: Date | null, guests: number, sessionNo: SessionNo = 1) {
+  const party = Math.max(1, guests)
   return useQuery({
     queryKey: qk.availability(at?.toISOString() ?? "none", party, sessionNo),
     retry: api.mode === "mock" ? 1 : false,
@@ -355,6 +357,17 @@ export function useCustomerLookup(
     retry: false,
     refetchOnWindowFocus: false,
     staleTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Booking và lượt khách chưa gắn khách (27/12/2026). Không có SĐT nên tự nạp lại như các danh sách khác. */
+export function useUnlinkedEntries(date: BusinessDate | null, name: string) {
+  return useQuery({
+    queryKey: ["unlinked-entries", date, name],
+    queryFn: () => api.listUnlinkedEntries({ date, name }),
+    enabled: date !== null || name !== "",
+    retry: false,
     placeholderData: keepPreviousData,
   })
 }

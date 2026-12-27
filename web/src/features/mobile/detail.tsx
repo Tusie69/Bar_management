@@ -1,3 +1,4 @@
+import { EntryActions, UnlinkedBadge } from "@/components/entry-actions"
 import { ReferrerBadges } from "@/components/referrer-picker"
 import { formatHonorificName } from "@/domain/booking-identity"
 import { formatBookingSource } from "@/domain/enums"
@@ -244,6 +245,7 @@ export function DetailScreen({
                 {fmtTime(r.expectedAt)}, {r.partySize} khách,{" "}
                 {r.tableIds.length ? `Bàn ${codesOf(r.tableIds, m.model)}` : "Chưa có bàn"}
               </span>
+              {r.customerId === null ? <UnlinkedBadge /> : null}
             </div>
             <StatusChip big r={r} onClick={() => m.openStatus(r)} />
           </div>
@@ -269,6 +271,16 @@ export function DetailScreen({
             </span>
           ) : null}
         </div>
+
+        {r.status === "BOOKED" || r.status === "CHECKED_IN" ? (
+          <EntryActions
+            className="shrink-0"
+            entry={{ kind: "reservation", id: r.id, version: r.version }}
+            guests={r.status === "BOOKED" ? r : null}
+            customer={{ id: r.customerId, name: r.hasGuestName ? r.displayName : null, phoneLast3: r.phoneLast3 }}
+            capacity={r.tableIds.reduce((sum, id) => sum + (m.model.byId.get(id)?.capacity ?? 0), 0)}
+          />
+        ) : null}
 
         {groups.map((g) => (
           <section key={g.title} className="flex flex-col gap-1.5">

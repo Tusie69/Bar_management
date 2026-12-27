@@ -13,6 +13,7 @@
 import type { AutoCounts } from "@/domain/auto-counts"
 import type { PurgeEntryInput } from "@/domain/entry-purge"
 import type { GuestMix, GuestMixTotals } from "@/domain/guest-mix"
+import type { UnlinkedEntry } from "@/domain/models"
 import type { BusinessDate } from "@/lib/time"
 import type { PaymentMethod } from "@/services/payment/bills-http-client"
 import type { CashShift } from "@/services/payment/cashier-http"
@@ -134,6 +135,8 @@ export interface CreateReservationInput {
   contactName?: string
   /** Sent once on create; the API stores ciphertext + last3 and never echoes it. */
   phone?: string
+  /** Khách cũ vừa chạm chọn: máy chủ gắn thẳng vào hồ sơ này. */
+  customerId?: number
   partySize: number
   /** Khách theo tệp, tổng phải bằng số khách. Vắng = màn hình không phân loại. */
   guestMix?: GuestMix
@@ -205,6 +208,8 @@ export interface ReferrerUpdate {
 export interface CreateSocialGroupInput {
   guestName?: string
   phone?: string
+  /** Khách cũ vừa chạm chọn. */
+  customerId?: number
   partySize: number
   guestMix: GuestMix
   /** Mã chống trùng của lần mở form; gửi lại cùng mã thì máy chủ trả lại kết quả cũ. */
@@ -219,6 +224,29 @@ export interface UpdateSocialGroupInput {
   partySize: number
   /** Luôn gửi: máy chủ hiểu vắng mặt là bỏ phân loại. `null` khi nhóm chưa phân loại. */
   guestMix: GuestMix | null
+}
+
+/** Booking hoặc lượt khách mà "Sửa số khách" và "Gắn khách" nhắm tới. */
+export interface EntryRef {
+  kind: "reservation" | "visit"
+  id: number
+  version: number
+}
+
+export interface UpdateGuestsInput extends EntryRef {
+  partySize: number
+  guestMix: GuestMix | null
+}
+
+export type LinkCustomerInput = EntryRef & {
+  confirmTransfer?: boolean
+  idempotencyKey: string
+} & ({ customerId: number | null; phone?: never; name?: never } | { phone: string; name?: string; customerId?: never })
+
+export interface LinkedCustomerView {
+  id: number
+  name: string | null
+  phoneLast3: string | null
 }
 
 export interface SeatSocialGroupInput {
@@ -236,6 +264,8 @@ export interface WalkInInput {
   contactName?: string
   /** Optional customer phone, stored protected and only exposed as last 3 digits. */
   phone?: string
+  /** Khách cũ vừa chạm chọn. */
+  customerId?: number
   overrideReason?: string
   capacityOverrideConfirmed?: boolean
   /** FX-04: mã chống trùng của lần mở form; gửi lại cùng mã thì máy chủ trả lại kết quả cũ. */
@@ -702,6 +732,8 @@ export interface AddWaitlistInput {
   kind: WaitlistKind
   businessDate?: BusinessDate
   phone?: string
+  /** Khách cũ vừa chạm chọn (chỉ với WALK_IN). */
+  customerId?: number
   reservationId?: number
   contactName?: string
   partySize?: number
@@ -972,6 +1004,18 @@ export interface GamApi {
   // Reservations
   createReservation(input: CreateReservationInput): Promise<MutationResult & { reservationId: number }>
   updateReservation(input: UpdateReservationInput): Promise<MutationResult>
+  /**
+   * 27/12/2026: chỉ sửa số khách và quốc tịch của booking Đã đặt hoặc lượt đang ngồi, kể cả đã có bill hay đã thanh toán.
+   * Đổi cả booking lẫn lượt khách liên kết. 409 `VERSION_CONFLICT`, `VISIT_ALREADY_CLOSED`, `BOOKING_NOT_EDITABLE`.
+   */
+  updateGuests(input: UpdateGuestsInput): Promise<MutationResult>
+  /**
+   * 27/12/2026: gắn, đổi hoặc bỏ khách của một booking hay lượt khách. 409 `CUSTOMER_TRANSFER_CONFIRM_REQUIRED` khi lượt
+   * đang gắn người khác (`details.customerId` là hồ sơ sẽ chuyển sang): hỏi Lễ tân rồi gửi lại với `confirmTransfer`.
+   */
+  linkCustomer(input: LinkCustomerInput): Promise<MutationResult & { version: number; customer: LinkedCustomerView | null }>
+  /** Booking và lượt khách chưa gắn hồ sơ, theo ngày kinh doanh, theo tên hoặc cả hai. Lượt có tên lên trước. */
+  listUnlinkedEntries(filter: { date?: BusinessDate | null; name?: string }): Promise<UnlinkedEntry[]>
   assignTables(
     reservationId: number,
     version: number,
@@ -1133,6 +1177,9 @@ export const REST_ENDPOINTS = {
   createReservation: "POST /bookings",
   createDirectReservation: "POST /bookings/direct",
   updateReservation: "PUT /bookings/:id",
+  updateGuests: "PATCH /bookings|visits/:id/guests",
+  linkCustomer: "POST /bookings|visits/:id/customer",
+  unlinkedEntries: "GET /le-tan/chua-gan-khach?ngay=YYYY-MM-DD&q=<tên>",
   assignTables: "POST /bookings/:id/assign",
   swapReservationTables: "POST /bookings/swap-tables",
   swapSeatedTables: "POST /bookings/swap-seated",

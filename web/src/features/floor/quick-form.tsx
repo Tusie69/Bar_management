@@ -5,7 +5,9 @@ import {
   starLockedBySource,
   validateReferrerSelection,
 } from "@/domain/referrers"
-import { emptyGuestMix, guestMixTotal, type GuestMix } from "@/domain/guest-mix"
+import { GUESTS_REQUIRED_TEXT, guestMixTotal, newGuestMix, type GuestMix } from "@/domain/guest-mix"
+import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
+import { chosenClassification, suggestedClassification, useCustomerLink } from "@/hooks/use-customer-link"
 /**
  * The one booking sheet of the floor: "Đặt bàn" / "Walk-in" as a right column on Điều phối and as a
  * bottom sheet (`compact`) under the map on phones and portrait tablets. Date/time/party/tables live in
@@ -216,7 +218,8 @@ export function QuickForm({
   const [note, setNote] = useState("")
   const [source, setSource] = useState<BookingSourceCode>("HOTLINE")
   const [platform, setPlatform] = useState<SocialPlatform | "">("")
-  const [classification, setClassification] = useState<BookingClassification>("UNCLASSIFIED")
+  // null = Lễ tân chưa chọn: hiện theo khách vừa gắn, và để máy chủ tự điền.
+  const [pickedClass, setPickedClass] = useState<BookingClassification | null>(null)
   const [isBirthday, setIsBirthday] = useState(false)
   const [iconKeys, setIconKeys] = useState<string[]>([])
   // 20/12/2026: tag phụ của nguồn — cổ đông (nhiều) hoặc nhân viên (một).
@@ -230,11 +233,19 @@ export function QuickForm({
   }
   const [honorific, setHonorific] = useState<Honorific | null>(null)
   const [tried, setTried] = useState(false)
-  const [guestMix, setGuestMix] = useState<GuestMix>(() => emptyGuestMix(draft.party))
+  const detailsRequired = useGuestMixEnabled()
+  const customerLink = useCustomerLink(name, phone, (guest) => {
+    setName(guest.name)
+    setPhone(guest.phone)
+  })
+  const { linked } = customerLink
+  const classification = pickedClass ?? suggestedClassification(linked)
+  const [guestMix, setGuestMix] = useState<GuestMix>(() => newGuestMix(draft.party))
   const [syncedDraftParty, setSyncedDraftParty] = useState(draft.party)
   if (draft.party !== syncedDraftParty) {
     setSyncedDraftParty(draft.party)
-    if (guestMixTotal(guestMix) !== draft.party) setGuestMix(emptyGuestMix(draft.party))
+    // Quán chia quốc tịch: số khách chỉ đến từ các ô Lễ tân đã chọn.
+    if (!detailsRequired && guestMixTotal(guestMix) !== draft.party) setGuestMix(newGuestMix(draft.party))
   }
   // Selection when "Chọn thêm bàn" was pressed; any change to it reopens the form.
   const [addingFrom, setAddingFrom] = useState<string | null>(null)
@@ -268,6 +279,7 @@ export function QuickForm({
   const party = guestMixTotal(guestMix)
 
   const errors: {
+    guests?: string
     name?: string
     phone?: string
     note?: string
@@ -275,7 +287,11 @@ export function QuickForm({
     platform?: string
     referrers?: string
   } = {}
-  if (isB && !name.trim() && !phone.trim()) errors.name = "Cần ít nhất tên hoặc số điện thoại"
+  if (party === 0) errors.guests = GUESTS_REQUIRED_TEXT
+  if (isB && !name.trim()) {
+    if (detailsRequired) errors.name = "Cần nhập tên khách"
+    else if (!phone.trim() && !linked) errors.name = "Cần ít nhất tên hoặc số điện thoại"
+  }
   if (phone.trim() && !isPlausibleVnPhone(phone)) errors.phone = "Số điện thoại 10 số, bắt đầu bằng 0"
   if (isB && noteHasPhoneNumber(note)) errors.note = NOTE_PHONE_ERROR
   if (timeError) errors.time = timeError
@@ -339,7 +355,8 @@ export function QuickForm({
   const submit = async () => {
     setTried(true)
     if (Object.keys(errors).length || blocked.length || compatError) {
-      if (errors.name) document.getElementById("qf-name")?.focus()
+      if (errors.guests) document.getElementById("qf-guests")?.scrollIntoView({ block: "nearest" })
+      else if (errors.name) document.getElementById("qf-name")?.focus()
       else if (errors.phone) document.getElementById("qf-phone")?.focus()
       return
     }
@@ -349,13 +366,13 @@ export function QuickForm({
         const created = await api.createReservation({
           contactName: name.trim() || undefined,
           phone: phone.trim() || undefined,
+          customerId: linked?.id,
           partySize: party,
           guestMix,
           expectedAt: at,
           sourceCode: source,
           socialPlatform: socialPlatformSupported && source === "SOCIAL" && platform ? platform : undefined,
-          classification,
-          guestType: classification === "RETURNING" ? "REGULAR" : classification === "NEW" ? "NEW" : null,
+          ...chosenClassification(pickedClass),
           isBirthday,
           iconKeys: iconKeysSupported && iconKeys.length ? iconKeys : undefined,
           honorific: honorificSupported && honorific ? honorific : undefined,
@@ -394,6 +411,7 @@ export function QuickForm({
           guestMix,
           contactName: name.trim() || undefined,
           phone: phone.trim() || undefined,
+          customerId: linked?.id,
           overrideReason: o,
           idempotencyKey,
         }),
@@ -408,8 +426,9 @@ export function QuickForm({
     const r = await run(() =>
       api.addWaitlist({
         kind: "WALK_IN",
-        contactName: name.trim() || `Khách Walk-in ${party} người`,
+        contactName: name.trim() || undefined,
         phone: phone.trim() || undefined,
+        customerId: linked?.id,
         partySize: party,
         guestMix,
         channel: "IN_PERSON",
@@ -526,7 +545,7 @@ export function QuickForm({
                   return label ? [label] : []
                 }),
               })
-            : cap >= party
+            : party > 0 && cap >= party
               ? `${codes} đang trống · ${cap} chỗ, đủ ${party} khách`
               : `${codes} đang trống · ${cap} chỗ`}
         </p>
@@ -630,8 +649,9 @@ export function QuickForm({
         )}
       >
         <BottleEventReminder date={draft.date} />
-        <section className="flex shrink-0 flex-col gap-3" aria-label="Số khách">
+        <section id="qf-guests" className="flex shrink-0 flex-col gap-2" aria-label="Số khách">
           <GuestMixInput value={guestMix} onChange={onGuest} />
+          <FieldError>{shown.guests}</FieldError>
         </section>
 
         {/* Tên và SĐT chung một hàng, không nhãn riêng (12/12/2026): chữ gợi ý trong ô đã đủ nói.
@@ -676,16 +696,7 @@ export function QuickForm({
           </div>
           <FieldError>{shown.name}</FieldError>
           <FieldError>{shown.phone}</FieldError>
-          {isB ? (
-            <CustomerSuggestions
-              name={name}
-              phone={phone}
-              onPick={(guest) => {
-                if (guest.name !== undefined) setName(guest.name)
-                if (guest.phone !== undefined) setPhone(guest.phone)
-              }}
-            />
-          ) : null}
+          <CustomerSuggestions name={name} phone={phone} link={customerLink} />
         </section>
 
         {isB ? (
@@ -713,7 +724,7 @@ export function QuickForm({
                       aria-label={full}
                       title={full}
                       className={cn(chip(on), "grid h-10 w-11 place-items-center px-0")}
-                      onClick={() => setClassification((c) => (c === value ? "UNCLASSIFIED" : value))}
+                      onClick={() => setPickedClass(on ? "UNCLASSIFIED" : value)}
                     >
                       <span
                         aria-hidden
@@ -798,7 +809,7 @@ export function QuickForm({
                     : "Chưa chọn bàn · có thể xếp sau"}
               </div>
             )}
-            {suggestions.length > 0 && party !== null && cap < party ? (
+            {suggestions.length > 0 && cap < Math.max(1, party) ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs text-tx-2">Gợi ý</span>
                 {suggestions.map((t) => (

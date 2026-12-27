@@ -46,7 +46,7 @@ describe("dòng xác nhận theo định dạng Xuất Text", () => {
   })
   it("có khách nước ngoài thì ghi tệp khách sau số khách", () => {
     const guestMix = { local: 2, russian: 6, european: 0, asian: 0, foreignUnknown: 0 }
-    expect(bookingExportLine({ ...base, guestMix })).toBe("Nam 8p (2 Việt, 6 Nga) 22h45 (hotline)")
+    expect(bookingExportLine({ ...base, guestMix })).toBe("Nam 8p (Local 2, NNN Nga 6) 22h45 (hotline)")
     expect(bookingExportLine({ ...base, guestMix: { ...guestMix, local: 8, russian: 0 } })).toBe(
       "Nam 8p 22h45 (hotline)",
     )

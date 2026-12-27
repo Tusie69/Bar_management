@@ -7,7 +7,9 @@ import {
 } from "@/domain/referrers"
 import { formatBookingSource } from "@/domain/enums"
 import { formatHonorificName } from "@/domain/booking-identity"
-import { emptyGuestMix, guestCountText, guestMixTotal } from "@/domain/guest-mix"
+import { GUESTS_REQUIRED_TEXT, guestCountText, guestMixTotal, newGuestMix } from "@/domain/guest-mix"
+import { guestMixEnabled } from "@/domain/guest-mix-venue"
+import { chosenClassification, suggestedClassification, useCustomerLink } from "@/hooks/use-customer-link"
 /**
  * Booking flow (OpenTable/Eat App pattern, adapted):
  * 1 Ngày giờ + số khách -> 2 Khả dụng + vị trí -> 3 Thông tin khách -> 4 Xác nhận.
@@ -46,7 +48,7 @@ import {
   slotLabel,
   validateBookingTime,
 } from "@/domain/booking-rules"
-import { type BookingClassification, type BookingSourceCode } from "@/domain/enums"
+import { type BookingSourceCode } from "@/domain/enums"
 import type { SessionNo } from "@/domain/models"
 import { sessionChoices } from "@/features/floor/floor-visual-rules"
 import { useAction } from "@/hooks/use-action"
@@ -77,7 +79,8 @@ const guestSchema = z
       .refine((v) => v === "" || isPlausibleVnPhone(v), "Số điện thoại 10 số, bắt đầu bằng 0"),
     sourceCode: z.string().min(1, "Chọn nguồn đặt"),
     socialPlatform: z.string().optional(),
-    classification: z.enum(["RETURNING", "NEW", "UNCLASSIFIED"]),
+    /** null = Lễ tân chưa chọn, máy chủ tự điền theo khách vừa gắn. */
+    classification: z.enum(["RETURNING", "NEW", "UNCLASSIFIED"]).nullable(),
     isBirthday: z.boolean(),
     iconKeys: z.array(z.string()).optional(),
     referrerIds: z.array(z.number()).optional(),
@@ -87,7 +90,8 @@ const guestSchema = z
       .max(500, "Tối đa 500 ký tự")
       .refine((v) => !noteHasPhoneNumber(v), NOTE_PHONE_ERROR),
   })
-  .refine((v) => v.contactName !== "" || v.phone !== "", {
+  .refine((v) => v.contactName !== "" || !guestMixEnabled, { message: "Cần nhập tên khách", path: ["contactName"] })
+  .refine((v) => guestMixEnabled || v.contactName !== "" || v.phone !== "", {
     message: "Cần ít nhất tên hoặc số điện thoại",
     path: ["contactName"],
   })
@@ -139,7 +143,7 @@ function BookingBody() {
   // Preserve the caller's value while venue settings load; validation can update without mutating the draft.
   const [time, setTime] = useState(() => prefill.time ?? ui.availTime)
   const [guestMix, setGuestMix] = useState(() =>
-    emptyGuestMix(prefill.party ?? (prefill.tableIds?.length ? Math.min(8, prefill.tableIds.length * 4) : 2)),
+    newGuestMix(prefill.party ?? (prefill.tableIds?.length ? Math.min(8, prefill.tableIds.length * 4) : 2)),
   )
   const party = guestMixTotal(guestMix)
   const [tables, setTables] = useState<number[]>(prefill.tableIds ?? [])
@@ -155,7 +159,7 @@ function BookingBody() {
       phone: "",
       sourceCode: "HOTLINE",
       socialPlatform: "",
-      classification: "UNCLASSIFIED",
+      classification: null,
       isBirthday: false,
       iconKeys: [],
       referrerIds: [],
@@ -242,7 +246,7 @@ function BookingBody() {
   }, [tables, model.byId, model.tables, availMap])
 
   const canNext = [
-    !timeError,
+    !timeError && party > 0,
     later || (tables.length > 0 && blockedSelected.length === 0 && !compatError),
     true,
     true,
@@ -268,14 +272,14 @@ function BookingBody() {
       api.createReservation({
         contactName: v.contactName || undefined,
         phone: v.phone || undefined,
+        customerId: customerLink.linked?.id,
         partySize: party,
         guestMix,
         expectedAt: at,
         sourceCode: v.sourceCode as BookingSourceCode,
         socialPlatform:
           socialPlatformSupported && v.sourceCode === "SOCIAL" && v.socialPlatform ? v.socialPlatform : undefined,
-        classification: v.classification as BookingClassification,
-        guestType: v.classification === "RETURNING" ? "REGULAR" : v.classification === "NEW" ? "NEW" : null,
+        ...chosenClassification(v.classification),
         isBirthday: v.isBirthday,
         iconKeys: iconKeysSupported && v.iconKeys?.length ? v.iconKeys : undefined,
         honorific: honorificSupported && v.honorific ? v.honorific : undefined,
@@ -294,13 +298,22 @@ function BookingBody() {
   }
 
   const v = useWatch({ control: form.control }) as GuestForm
+  const customerLink = useCustomerLink(v.contactName, v.phone, (guest) => {
+    const options = { shouldDirty: true, shouldValidate: true }
+    form.setValue("contactName", guest.name, options)
+    form.setValue("phone", guest.phone, options)
+  })
+  const classification = v.classification ?? suggestedClassification(customerLink.linked)
 
   return (
     <>
       <SheetHeader className="border-b border-border-subtle px-5 pt-5 pb-4">
         <SheetTitle className="text-[20px] font-semibold tracking-[-0.015em]">Đặt bàn mới</SheetTitle>
         <SheetDescription>
-          Đặt trước cần ít nhất tên hoặc số điện thoại. Máy chủ sẽ kiểm tra lại bàn khi xác nhận.
+          {guestMixEnabled
+            ? "Cần tên khách, số khách và quốc tịch."
+            : "Đặt trước cần ít nhất tên hoặc số điện thoại."}{" "}
+          Máy chủ sẽ kiểm tra lại bàn khi xác nhận.
         </SheetDescription>
         <ol className="mt-3 grid grid-cols-4 gap-1.5" aria-label="Các bước">
           {STEPS.map((s, i) => (
@@ -356,6 +369,7 @@ function BookingBody() {
             <section className="grid gap-2">
               <SectionTitle>Số khách</SectionTitle>
               <GuestMixInput value={guestMix} onChange={setGuestMix} />
+              {party === 0 ? <p className="text-sm text-tx-2">{GUESTS_REQUIRED_TEXT}</p> : null}
             </section>
             <section className="grid gap-2">
               <SectionTitle>Giờ đến</SectionTitle>
@@ -514,33 +528,25 @@ function BookingBody() {
                 {...form.register("phone")}
                 placeholder="09xx xxx xxx"
               />
-              <CustomerSuggestions
-                name={v.contactName}
-                phone={v.phone}
-                onPick={(guest) => {
-                  const options = { shouldDirty: true, shouldValidate: true }
-                  if (guest.name !== undefined) form.setValue("contactName", guest.name, options)
-                  if (guest.phone !== undefined) form.setValue("phone", guest.phone, options)
-                }}
-              />
+              <CustomerSuggestions name={v.contactName} phone={v.phone} link={customerLink} />
             </Field>
             <Field id="bk-classification" label="Khách đã từng / chưa từng đặt bàn">
               <div role="radiogroup" aria-label="Khách đã từng / chưa từng đặt bàn" className="grid grid-cols-2 gap-2">
                 <Button
                   type="button"
-                  variant={v.classification === "RETURNING" ? "default" : "outline"}
+                  variant={classification === "RETURNING" ? "default" : "outline"}
                   className="h-11 justify-center text-sm font-medium"
                   onClick={() =>
-                    form.setValue("classification", v.classification === "RETURNING" ? "UNCLASSIFIED" : "RETURNING")
+                    form.setValue("classification", classification === "RETURNING" ? "UNCLASSIFIED" : "RETURNING")
                   }
                 >
                   Đã từng đặt bàn
                 </Button>
                 <Button
                   type="button"
-                  variant={v.classification === "NEW" ? "default" : "outline"}
+                  variant={classification === "NEW" ? "default" : "outline"}
                   className="h-11 justify-center text-sm font-medium"
-                  onClick={() => form.setValue("classification", v.classification === "NEW" ? "UNCLASSIFIED" : "NEW")}
+                  onClick={() => form.setValue("classification", classification === "NEW" ? "UNCLASSIFIED" : "NEW")}
                 >
                   Chưa từng đặt bàn
                 </Button>
@@ -625,15 +631,21 @@ function BookingBody() {
               <Summary k="Khách" v={formatHonorificName(v.contactName || "(không tên)", v.honorific)} />
               <Summary
                 k="SĐT"
-                v={v.phone ? <MaskedPhone last3={v.phone.replace(/\D/g, "").slice(-3)} /> : "Không có"}
+                v={
+                  v.phone || customerLink.linked?.phoneLast3 ? (
+                    <MaskedPhone last3={v.phone.replace(/\D/g, "").slice(-3) || customerLink.linked!.phoneLast3} />
+                  ) : (
+                    "Không có"
+                  )
+                }
               />
               <Summary k="Nguồn" v={formatBookingSource(v.sourceCode as BookingSourceCode, v.socialPlatform)} />
               <Summary
                 k="Loại khách"
                 v={
-                  v.classification === "RETURNING"
+                  classification === "RETURNING"
                     ? "Đã từng đặt bàn"
-                    : v.classification === "NEW"
+                    : classification === "NEW"
                       ? "Chưa từng đặt bàn"
                       : "Chưa phân loại"
                 }

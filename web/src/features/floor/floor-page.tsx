@@ -342,7 +342,7 @@ export function FloorPage() {
     view === "list"
       ? `${feed[tab].length} mục`
       : bookingDraft
-        ? `Khả dụng ${bookingDraft.time} · ${fmtBusinessDate(bookingDraft.date, "short")} · ${bookingDraft.party} khách`
+        ? `Khả dụng ${bookingDraft.time} · ${fmtBusinessDate(bookingDraft.date, "short")} ${bookingDraft.party ? ` · ${bookingDraft.party} khách` : ""}`
         : isPickAssign
           ? `Phân bàn lúc ${ui.pick?.targetTime} · ${fmtBusinessDate(ui.pick?.targetDate ?? today, "short")} · ${ui.pick?.targetParty ?? 2} khách`
           : live

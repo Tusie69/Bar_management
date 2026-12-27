@@ -4,6 +4,7 @@
  */
 import { create } from "zustand"
 import { defaultBookingSlot, isBookingSlot } from "@/domain/booking-rules"
+import { guestMixEnabled } from "@/domain/guest-mix-venue"
 import type { SessionNo } from "@/domain/models"
 import type { ZoneCode } from "@/domain/venue-layout"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
@@ -79,6 +80,7 @@ export interface QuickDraft {
   kind: "booking" | "walkin"
   date: BusinessDate
   time: string
+  /** Quán chia quốc tịch bắt đầu từ 0: form chưa có khách nào cho tới khi Lễ tân chọn. */
   party: number
   tableIds: number[]
   /**
@@ -270,10 +272,13 @@ export const useUi = create<UiState>((set, get) => ({
           time: isBookingSlot(bookingPrefill.time)
             ? bookingPrefill.time
             : (defaultBookingSlot(date, clock.now()) ?? "19:00"),
-          party:
-            bookingPrefill.party ??
-            activeDraft?.party ??
-            (bookingPrefill.tableIds?.length ? Math.min(8, bookingPrefill.tableIds.length * 4) : 4),
+          party: guestMixEnabled
+            ? activeDraft?.kind === "booking"
+              ? activeDraft.party
+              : 0
+            : (bookingPrefill.party ??
+              activeDraft?.party ??
+              (bookingPrefill.tableIds?.length ? Math.min(8, bookingPrefill.tableIds.length * 4) : 4)),
           tableIds: bookingPrefill.tableIds ?? [],
           // 05/12/2026: bấm số phiên trên cửa sổ bàn mở form ở đúng phiên đó.
           ...(bookingPrefill.sessionNo ? { sessionNo: bookingPrefill.sessionNo } : {}),
@@ -297,7 +302,7 @@ export const useUi = create<UiState>((set, get) => ({
           kind: "walkin",
           date: businessDateOf(clock.now()),
           time: defaultTime(),
-          party: activeDraft?.party ?? 2,
+          party: guestMixEnabled ? (activeDraft?.kind === "walkin" ? activeDraft.party : 0) : (activeDraft?.party ?? 2),
           tableIds: walkInPrefill,
         },
       }
