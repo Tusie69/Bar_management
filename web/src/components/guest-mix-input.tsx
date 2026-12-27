@@ -81,7 +81,7 @@ function GuestMixGroups({
           aria-live="polite"
         >{`${total} khách`}</span>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-4 gap-1">
         {[...GUEST_GROUPS, ...(value.foreignUnknown > 0 ? (["foreignUnknown"] as const) : [])].map((group) => (
           <GroupCell
             key={group}
@@ -118,34 +118,36 @@ function GroupCell({
     <div
       data-filled={count > 0 || undefined}
       className={cn(
-        "flex min-w-0 flex-col rounded-xl border bg-surface-1 px-1 pt-1.5 pb-1",
+        "relative flex min-w-0 flex-col rounded-lg border bg-surface-1",
         count > 0 && "border-primary bg-primary-tint",
       )}
     >
+      {/* Bốn ô một hàng ở màn 360px: tên nằm trong vùng chạm của ô số, dưới là hai nút chia đôi bề ngang. */}
       <label
         htmlFor={id}
-        className={cn("px-2 text-sm leading-tight font-medium", count > 0 ? "text-primary-ink" : "text-tx-2")}
+        className={cn(
+          "pointer-events-none absolute inset-x-0 top-1 text-center text-[13px] leading-tight font-medium",
+          count > 0 ? "text-primary-ink" : "text-tx-2",
+        )}
       >
         {name}
       </label>
-      <div className="flex items-center">
+      <CountInput id={id} value={count} disabled={disabled} onCount={onCount} />
+      <div className="grid grid-cols-2">
         <Button
           type="button"
           variant="ghost"
-          size="icon"
-          className="size-10 shrink-0"
+          className="h-10 w-full min-w-0 px-0"
           aria-label={`Giảm khách ${name}`}
           disabled={disabled || count === 0}
           onClick={() => onCount(count - 1)}
         >
           <Minus />
         </Button>
-        <CountInput id={id} value={count} disabled={disabled} onCount={onCount} />
         <Button
           type="button"
           variant="ghost"
-          size="icon"
-          className="size-10 shrink-0"
+          className="h-10 w-full min-w-0 px-0"
           aria-label={`Tăng khách ${name}`}
           disabled={disabled || !canIncrease}
           onClick={() => onCount(count + 1)}
@@ -174,7 +176,7 @@ function CountInput({
   return (
     <input
       id={id}
-      className="tnum h-10 w-full min-w-0 flex-1 bg-transparent text-center text-base font-semibold outline-none focus-visible:rounded-md focus-visible:ring-[3px] focus-visible:ring-primary/25"
+      className="tnum h-11 w-full min-w-0 rounded-lg bg-transparent px-0 pt-5 text-center text-base leading-none font-semibold outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset"
       inputMode="numeric"
       pattern="[0-9]*"
       enterKeyHint="done"
