@@ -88,7 +88,7 @@ mysqlDescribe('Báo cáo Zalo (gam21_platform_it_test only)', () => {
     expect([report?.daily.revenue, report?.daily.bills, report?.unpaid.amountVnd]).toEqual([money.expectedVnd, money.paidBills, money.outstandingVnd])
     const { bot, sent } = fakeBot()
     await sendReports(bot, config, [home], businessDate)
-    expect(sent[0]?.text).toContain('Doanh thu Foreigner: 400.000đ\nChi tiêu TB Foreigner: 200.000đ')
+    expect(sent[0]?.text).toContain('Doanh thu NNN: 400.000đ\nChi tiêu TB NNN: 200.000đ')
     expect(sent[0]?.text).toContain('Doanh thu Local (gồm khách chưa phân loại): 400.000đ')
   })
 

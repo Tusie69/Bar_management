@@ -1,7 +1,7 @@
 import type { DailyRow } from './daily-rows.js'
 import type { SheetsClient } from './google-sheets.js'
 import {
-  monthDates, monthTabRequests, previousMonth, readRange, stampRange, SUMMARY_TAB, summaryMonthRequests,
+  isMonthTab, monthDates, monthTabRequests, previousMonth, readRange, renamedHeaders, renamedSummaryLabels, stampRange, SUMMARY_TAB, summaryMonthRequests,
   summaryTabRequests, tabName, valueRanges, type ReportVenue, type ValueRange,
 } from './sheet-layout.js'
 
@@ -89,11 +89,21 @@ export async function syncReport(client: SheetsClient, input: SyncInput): Promis
   }
 
   const tabs = [...loaded.keys()].filter((tab) => titles.has(tab))
-  const current = tabs.length ? await client.readValues(tabs.map(readRange)) : []
-  const data: ValueRange[] = []
+  // Tab của tháng khác chỉ đọc hàng tiêu đề, để đổi nốt tên cột cũ.
+  const otherTabs = [...titles].filter((title) => isMonthTab(title, input.venues) && !tabs.includes(title))
+  const current = await client.readValues([
+    `'${SUMMARY_TAB}'!A1:A60`, ...tabs.map(readRange), ...otherTabs.map((tab) => `'${tab.replaceAll("'", "''")}'!1:1`),
+  ])
+  const data: ValueRange[] = [
+    ...renamedSummaryLabels(current[0] ?? []),
+    ...otherTabs.flatMap((tab, index) => renamedHeaders(tab, current[1 + tabs.length + index]?.[0])),
+  ]
   tabs.forEach((tab, index) => {
     try {
-      data.push(...valueRanges(tab, current[index] ?? [], loaded.get(tab) ?? []))
+      const values = current[1 + index] ?? []
+      // Tính số trước: tab sai bố cục thì không ghi gì vào đó, kể cả tiêu đề.
+      const ranges = valueRanges(tab, values, loaded.get(tab) ?? [])
+      data.push(...renamedHeaders(tab, values[0]), ...ranges)
       result.writtenTabs.push(tab)
     } catch (error) {
       result.errors.push(message(error))

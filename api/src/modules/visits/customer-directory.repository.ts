@@ -41,8 +41,8 @@ export interface CustomerSummaryView {
   totalSpentVnd?: number | null
 }
 
-/** Bốn nhóm lọc được. Khách nước ngoài chưa rõ nhóm không thuộc nhóm nào. */
-export type CustomerGuestGroup = Exclude<keyof GuestMix, 'foreignUnknown'>
+/** Bốn nhóm lọc được. Khách NNN chưa rõ nhóm không thuộc nhóm nào. */
+export type CustomerGuestGroup = Exclude<keyof GuestMix, 'foreignUnknown' | 'asianDetail'>
 
 const GROUP_COLUMN: Record<CustomerGuestGroup, string> = {
   local: 'guests_local', russian: 'guests_russian', european: 'guests_european', asian: 'guests_asian',

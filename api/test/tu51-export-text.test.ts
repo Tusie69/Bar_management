@@ -365,7 +365,7 @@ describe('mục SOCIAL (22/12/2026)', () => {
       ],
     }))
     expect(text).toContain([
-      'SOCIAL (3 nhóm, 9 khách)', '-Anh Nam 4p (1 Việt, 3 Nga) 23h10', '-Khách lẻ: 5p (2 nhóm)', '_____',
+      'SOCIAL (3 nhóm, 9 khách)', '-Anh Nam 4p (Local 1, NNN Nga 3) 23h10', '-Khách lẻ: 5p (2 nhóm)', '_____',
     ].join('\n\n'))
   })
 

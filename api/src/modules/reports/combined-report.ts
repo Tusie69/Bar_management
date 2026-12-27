@@ -1,19 +1,11 @@
 import type { BusinessReport, ReportDayPoint, ReportSourceRow, ReportTotals } from './report.repository.js'
 import { AppError } from '../../errors/app-error.js'
-import { guestMixTotalsFromRow, type GuestMixTotals } from '../visits/guest-mix.js'
+import { addGuestMixTotals, guestMixTotalsFromRow } from '../visits/guest-mix.js'
 
 function sum(a: number, b: number): number {
   const total = a + b
   if (!Number.isSafeInteger(total)) throw new AppError(500, 'REPORT_AMOUNT_UNREADABLE', 'Tổng vượt giới hạn chính xác.')
   return total
-}
-
-function sumGuestMix(a: GuestMixTotals, b: GuestMixTotals): GuestMixTotals {
-  return {
-    local: sum(a.local, b.local), russian: sum(a.russian, b.russian), european: sum(a.european, b.european),
-    asian: sum(a.asian, b.asian), foreignUnknown: sum(a.foreignUnknown, b.foreignUnknown),
-    unclassified: sum(a.unclassified, b.unclassified),
-  }
 }
 
 export function combineReports(reports: { venueId: number; report: BusinessReport }[]) {
@@ -31,7 +23,7 @@ export function combineReports(reports: { venueId: number; report: BusinessRepor
       'tableTurns', 'outstandingVnd', 'outstandingBills'] as const) {
       totals[key] = sum(totals[key], report.totals[key])
     }
-    totals.guestMix = sumGuestMix(totals.guestMix, report.totals.guestMix)
+    totals.guestMix = addGuestMixTotals(totals.guestMix, report.totals.guestMix, sum)
     for (const point of report.byDate) {
       const day = days.get(point.businessDate)
       if (!day) days.set(point.businessDate, { ...point })
@@ -39,7 +31,7 @@ export function combineReports(reports: { venueId: number; report: BusinessRepor
         for (const key of ['revenueVnd', 'paidBills', 'visits', 'guests'] as const) {
           day[key] = sum(day[key], point[key])
         }
-        day.guestMix = sumGuestMix(day.guestMix, point.guestMix)
+        day.guestMix = addGuestMixTotals(day.guestMix, point.guestMix, sum)
       }
     }
     for (const row of report.bySource) {

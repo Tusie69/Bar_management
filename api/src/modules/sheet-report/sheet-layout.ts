@@ -14,6 +14,8 @@ interface Column {
   key?: keyof DailyRow
   /** Không cộng dồn (Date, Note, Kiểm tra). */
   text?: true
+  /** Tiêu đề trước 27/12/2026, còn trên các tab đã dựng: vẫn nhận, và đổi sang `header` ở lần ghi kế tiếp. */
+  oldHeader?: string
 }
 
 export const COLUMNS: readonly Column[] = [
@@ -36,12 +38,12 @@ export const COLUMNS: readonly Column[] = [
   { header: 'Khách muộn', key: 'lateGuests' },
   { header: 'Khách quen (O)', key: 'returningGuests' },
   { header: 'Khách lạ (N)', key: 'newGuests' },
-  { header: 'Khách local', key: 'localGuests' },
-  { header: 'Khách Foreigner', key: 'foreignGuests' },
-  { header: 'Khách Á', key: 'asianGuests' },
-  { header: 'Khách Âu', key: 'europeanGuests' },
-  { header: 'Khách Nga', key: 'russianGuests' },
-  { header: 'Doanh thu Foreigner', key: 'foreignRevenue' },
+  { header: 'Local', oldHeader: 'Khách local', key: 'localGuests' },
+  { header: 'Khách NNN', oldHeader: 'Khách Foreigner', key: 'foreignGuests' },
+  { header: 'NNN Á', oldHeader: 'Khách Á', key: 'asianGuests' },
+  { header: 'NNN Âu', oldHeader: 'Khách Âu', key: 'europeanGuests' },
+  { header: 'NNN Nga', oldHeader: 'Khách Nga', key: 'russianGuests' },
+  { header: 'Doanh thu NNN', oldHeader: 'Doanh thu Foreigner', key: 'foreignRevenue' },
   { header: 'Review' },
   { header: 'Note', text: true },
   { header: 'Kiểm tra', key: 'check', text: true },
@@ -204,6 +206,8 @@ export function monthTabRequests(sheetId: number, title: string, month: string, 
 type Base = 'revenue' | 'bills' | 'guests'
 interface Metric {
   label: string
+  /** Như `Column.oldHeader`, cho cột Hạng mục của Tổng hợp. */
+  oldLabel?: string
   /** Cột của tab tháng được cộng; hoặc `formula` tính từ các dòng khác trong cùng cột Tổng hợp. */
   header?: string
   base?: Base
@@ -215,7 +219,7 @@ interface Metric {
 const REVENUE = 'Tổng doanh thu'
 const BILLS = 'Tổng Bill thực tế'
 const GUESTS = 'Tổng khách thực tế'
-const FOREIGN_REVENUE = 'Doanh thu Foreigner'
+const FOREIGN_REVENUE = 'Doanh thu NNN'
 const PER_DAY = 'Doanh thu TB/Ngày'
 const LOCAL_REVENUE = 'Doanh thu Local (gồm khách chưa phân loại)'
 const BASE_LABEL: Record<Base, string> = { revenue: REVENUE, bills: BILLS, guests: GUESTS }
@@ -244,13 +248,13 @@ const METRICS: readonly Metric[] = [
   { label: 'Khách muộn', header: 'Khách muộn', base: 'guests' },
   { label: 'Khách quen (O)', header: 'Khách quen (O)', base: 'guests' },
   { label: 'Khách lạ (N)', header: 'Khách lạ (N)', base: 'guests' },
-  { label: 'Khách Foreigner', header: 'Khách Foreigner', base: 'guests' },
-  { label: 'Khách Á', header: 'Khách Á', base: 'guests' },
-  { label: 'Khách Âu', header: 'Khách Âu', base: 'guests' },
-  { label: 'Khách Nga', header: 'Khách Nga', base: 'guests' },
-  { label: FOREIGN_REVENUE, header: 'Doanh thu Foreigner', base: 'revenue' },
-  { label: 'Chi tiêu TB Foreigner', formula: divide(FOREIGN_REVENUE, 'Khách Foreigner') },
-  { label: 'Khách local', header: 'Khách local', base: 'guests' },
+  { label: 'Khách NNN', oldLabel: 'Khách Foreigner', header: 'Khách NNN', base: 'guests' },
+  { label: 'NNN Á', oldLabel: 'Khách Á', header: 'NNN Á', base: 'guests' },
+  { label: 'NNN Âu', oldLabel: 'Khách Âu', header: 'NNN Âu', base: 'guests' },
+  { label: 'NNN Nga', oldLabel: 'Khách Nga', header: 'NNN Nga', base: 'guests' },
+  { label: FOREIGN_REVENUE, oldLabel: 'Doanh thu Foreigner', header: 'Doanh thu NNN', base: 'revenue' },
+  { label: 'Chi tiêu TB NNN', oldLabel: 'Chi tiêu TB Foreigner', formula: divide(FOREIGN_REVENUE, 'Khách NNN') },
+  { label: 'Local', oldLabel: 'Khách local', header: 'Local', base: 'guests' },
   { label: LOCAL_REVENUE, base: 'revenue', sumVenues: true, formula: (row) =>
     `=IF(ISNUMBER(${row(FOREIGN_REVENUE)});${row(REVENUE)}-${row(FOREIGN_REVENUE)};"")` },
   { label: 'Review', header: 'Review' },
@@ -336,12 +340,41 @@ export interface ValueRange {
   values: Cell[][]
 }
 
+const cellsOf = (row: unknown[] | undefined): string[] => (row ?? []).map((value) => String(value).trim())
+
+/**
+ * Các ô tiêu đề còn chữ cũ, đổi tại chỗ: không dời cột, công thức và ô nhập tay giữ nguyên. Tab đã có sẵn cột mang
+ * tên mới thì bỏ qua cột đó, vì đổi nữa sẽ thành hai cột trùng tên.
+ */
+export function renamedHeaders(tab: string, headerRow: unknown[] | undefined): ValueRange[] {
+  const headers = cellsOf(headerRow)
+  return COLUMNS.flatMap(({ header, oldHeader }) => {
+    const at = oldHeader ? headers.indexOf(oldHeader) : -1
+    if (at < 0 || headers.includes(header)) return []
+    return [{ range: `${quoted(tab)}!${columnLetter(at)}1`, values: [[header]] }]
+  })
+}
+
+/** Như `renamedHeaders`, cho cột Hạng mục (cột A) của Tổng hợp. */
+export function renamedSummaryLabels(labelColumn: unknown[][]): ValueRange[] {
+  return labelColumn.flatMap((row, index) => {
+    const current = typeof row[0] === 'string' ? row[0].trim() : ''
+    const metric = METRICS.find(({ oldLabel }) => oldLabel === current)
+    return metric ? [{ range: `${quoted(SUMMARY_TAB)}!A${index + 1}`, values: [[metric.label]] }] : []
+  })
+}
+
+/** Tab tháng do hệ thống dựng, kể cả tháng không ghi trong lần chạy này. */
+export function isMonthTab(title: string, venues: readonly ReportVenue[]): boolean {
+  return venues.some((venue) => /^T\d{2}\.\d{4} /.test(title) && title.slice(9) === venue.name)
+}
+
 /**
  * Các vùng cần ghi, tìm cột theo tiêu đề đang có trên sheet. Ném lỗi khi thiếu cột hoặc cột Date bị xê dịch: ghi tiếp
- * lúc đó là ghi lệch số, hoặc để số ngày này nằm cạnh Review của ngày khác.
+ * lúc đó là ghi lệch số, hoặc để số ngày này nằm cạnh Review của ngày khác. Nhận cả tiêu đề cũ (`oldHeader`).
  */
 export function valueRanges(tab: string, current: unknown[][], rows: readonly DailyRow[]): ValueRange[] {
-  const headers = (current[0] ?? []).map((value) => String(value).trim())
+  const headers = cellsOf(current[0])
   const dateIndex = headers.indexOf('Date')
   rows.forEach((row, index) => {
     const shown = dateIndex < 0 ? '' : current[index + 1]?.[dateIndex] ?? ''
@@ -349,11 +382,12 @@ export function valueRanges(tab: string, current: unknown[][], rows: readonly Da
       throw new Error(`Tab "${tab}": dòng ${index + 2} không còn là ngày ${row.businessDate}, có thể đã bị chèn hoặc sắp xếp lại.`)
     }
   })
-  return COLUMNS.flatMap(({ header, key }) => {
+  return COLUMNS.flatMap(({ header, oldHeader, key }) => {
     if (!key) return []
-    const at = headers.indexOf(header)
-    if (at < 0) throw new Error(`Tab "${tab}": không thấy cột "${header}".`)
-    if (headers.lastIndexOf(header) !== at) throw new Error(`Tab "${tab}": cột "${header}" bị lặp.`)
+    const found = headers.flatMap((name, index) => (name === header || name === oldHeader ? [index] : []))
+    const [at] = found
+    if (at === undefined) throw new Error(`Tab "${tab}": không thấy cột "${header}".`)
+    if (found.length > 1) throw new Error(`Tab "${tab}": cột "${header}" bị lặp.`)
     const letter = columnLetter(at)
     return [{
       range: `${quoted(tab)}!${letter}2:${letter}${rows.length + 1}`,

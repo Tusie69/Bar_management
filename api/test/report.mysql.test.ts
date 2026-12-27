@@ -90,7 +90,10 @@ mysqlDescribe('Admin reports and reconciliation (gam21_platform_it_test only)', 
       tableTurns: 0, revenuePerGuestVnd: null, outstandingVnd: 0,
     })
     expect(report.byDate).toEqual([{ businessDate, revenueVnd: 0, paidBills: 0, visits: 0, guests: 0,
-      guestMix: { local: 0, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 0 } }])
+      guestMix: {
+        local: 0, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 0,
+        asianCountries: { chinese: 0, indian: 0, japanese: 0, korean: 0, other: 0, unsplit: 0 },
+      } }])
   })
 
   it('doanh thu chỉ cộng bill PAID, không cộng bill chưa thu / đã bỏ / bản cũ', async () => {

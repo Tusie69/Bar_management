@@ -12,12 +12,23 @@ import {
 import { combineReports } from '../src/modules/reports/combined-report.js'
 import type { BusinessReport } from '../src/modules/reports/report.repository.js'
 import {
-  guestMixFromRow, guestMixText, guestMixTotal, parseGuestMix, type GuestMix, type GuestMixTotals,
+  guestMixFromRow, guestMixText, guestMixTotal, guestMixTotalsFromRow, guestMixValues, parseGuestMix, sameGuestMix,
+  type AsianCountries, type AsianDetail, type GuestMix, type GuestMixRow, type GuestMixTotals,
 } from '../src/modules/visits/guest-mix.js'
 import { barSeatPairs, venueLayout } from './support/export-layout.js'
 
 const mix = (values: Partial<GuestMix> = {}): GuestMix => ({
   local: 0, russian: 0, european: 0, asian: 0, foreignUnknown: 0, ...values,
+})
+const detail = (values: Partial<AsianDetail> = {}): AsianDetail => ({ chinese: 0, indian: 0, japanese: 0, korean: 0, ...values })
+/** Tổng ca: không nói gì thêm thì cả khách Á là "chưa tách nước". */
+const totals = (values: Partial<GuestMix> = {}, unclassified = 0, countries?: Partial<AsianCountries>): GuestMixTotals => ({
+  ...mix(values), unclassified,
+  asianCountries: { ...detail(), other: 0, unsplit: countries ? 0 : values.asian ?? 0, ...countries },
+})
+const row = (values: Partial<GuestMixRow> = {}): GuestMixRow => ({
+  guests_local: 0, guests_russian: 0, guests_european: 0, guests_asian: 0, guests_foreign_unknown: 0,
+  guests_chinese: null, guests_indian: null, guests_japanese: null, guests_korean: null, ...values,
 })
 const invalid = expect.objectContaining({ status: 400, code: 'INVALID_GUEST_MIX' }) as unknown
 
@@ -48,22 +59,62 @@ describe('parseGuestMix', () => {
   })
 })
 
+describe('tách khách Á theo nước', () => {
+  it('nhận bốn nước; không gửi là chưa tách; không có khách Á thì không giữ chi tiết', () => {
+    const value = mix({ local: 1, asian: 3, asianDetail: detail({ korean: 1, chinese: 1 }) })
+    expect(parseGuestMix(value, 4)).toEqual(value)
+    expect(parseGuestMix(mix({ local: 1, asian: 3 }), 4)).not.toHaveProperty('asianDetail')
+    expect(parseGuestMix({ ...mix({ local: 4 }), asianDetail: detail() }, 4)).not.toHaveProperty('asianDetail')
+  })
+
+  it.each([
+    ['nhiều hơn tổng khách Á', detail({ korean: 4 })], ['thiếu một nước', { chinese: 1, indian: 0, japanese: 0 }],
+    ['số âm', detail({ korean: -1 })], ['không phải object', 3],
+  ])('%s → 400', (_label, asianDetail) => {
+    expect(() => parseGuestMix({ ...mix({ local: 1, asian: 3 }), asianDetail }, 4)).toThrow(expect.objectContaining({ status: 400, code: 'INVALID_GUEST_MIX' }))
+  })
+
+  it('bản cũ vừa sửa tổng khách Á thấp hơn chi tiết, hoặc thiếu một cột: coi là chưa tách', () => {
+    const countries = { guests_chinese: 2, guests_indian: 0, guests_japanese: 0, guests_korean: 1 }
+    expect(guestMixFromRow(row({ guests_asian: 4, ...countries })))
+      .toEqual(mix({ asian: 4, asianDetail: detail({ chinese: 2, korean: 1 }) }))
+    expect(guestMixFromRow(row({ guests_asian: 2, ...countries }))).toEqual(mix({ asian: 2 }))
+    expect(guestMixFromRow(row({ guests_asian: 4, ...countries, guests_indian: null }))).toEqual(mix({ asian: 4 }))
+    expect(guestMixFromRow(row({ guests_local: 3, ...countries }))).toEqual(mix({ local: 3 }))
+  })
+
+  it('chín giá trị ghi theo đúng thứ tự cột; so sánh thấy khác khi chỉ đổi nước', () => {
+    const split = mix({ asian: 3, asianDetail: detail({ korean: 1 }) })
+    expect(guestMixValues(split)).toEqual([0, 0, 0, 3, 0, 0, 0, 0, 1])
+    expect(guestMixValues(null)).toEqual(Array(9).fill(null))
+    expect(sameGuestMix(split, { ...split, asianDetail: detail({ korean: 1 }) })).toBe(true)
+    expect(sameGuestMix(split, mix({ asian: 3 }))).toBe(false)
+  })
+
+  it('tổng nhiều lượt: bốn nước + Á khác + chưa tách = NNN Á', () => {
+    expect(guestMixTotalsFromRow({
+      ...row({ guests_asian: 9, guests_chinese: 2, guests_indian: 0, guests_japanese: 0, guests_korean: 3 }),
+      guests_asian_unsplit: '3', guests_unclassified: 0,
+    }).asianCountries).toEqual({ chinese: 2, indian: 0, japanese: 0, korean: 3, other: 1, unsplit: 3 })
+  })
+})
+
 describe('guestMixFromRow', () => {
   it('năm cột NULL là chưa phân loại; số 0 vẫn là đã phân loại', () => {
-    expect(guestMixFromRow({
+    expect(guestMixFromRow(row({
       guests_local: null, guests_russian: null, guests_european: null, guests_asian: null, guests_foreign_unknown: null,
-    })).toBeNull()
-    expect(guestMixFromRow({
-      guests_local: 0, guests_russian: 2, guests_european: 0, guests_asian: 0, guests_foreign_unknown: 0,
-    })).toEqual(mix({ russian: 2 }))
+    }))).toBeNull()
+    expect(guestMixFromRow(row({ guests_russian: 2 }))).toEqual(mix({ russian: 2 }))
   })
 })
 
 describe('guestMixText', () => {
   it.each([
-    [mix({ local: 2, russian: 2, asian: 1 }), '2 Việt, 2 Nga, 1 Á'],
-    [mix({ foreignUnknown: 2 }), '2 nước ngoài'],
-    [mix({ local: 1, european: 3 }), '1 Việt, 3 Âu'],
+    [mix({ local: 2, russian: 2, asian: 1 }), 'Local 2, NNN Nga 2, NNN Á 1'],
+    [mix({ local: 2, russian: 2, asian: 1, asianDetail: detail({ korean: 1 }) }), 'Local 2, NNN Nga 2, NNN Á 1: Hàn 1'],
+    [mix({ asian: 4, asianDetail: detail({ chinese: 1, japanese: 1 }) }), 'NNN Á 4: Trung 1, Nhật 1, Á khác 2'],
+    [mix({ foreignUnknown: 2 }), 'NNN chưa rõ 2'],
+    [mix({ local: 1, european: 3 }), 'Local 1, NNN Âu 3'],
     [mix({ local: 4 }), ''],
     [null, ''],
   ])('%j → %s', (value, text) => {
@@ -95,25 +146,25 @@ describe('text Zalo theo tệp khách', () => {
       bookings: [booking(1, 'A1', mix({ local: 2, russian: 2 })), booking(2, 'A2', mix({ local: 4 })), booking(3, 'A3', null)],
       walkIns: [{ id: 7, guestName: 'Vãng lai', partySize: 2, guestMix: mix({ foreignUnknown: 2 }), startedAt: new Date('2026-12-22T14:00:00.000Z'), tableCodes: ['A4'] }],
     })
-    expect(result).toContain(': Khách 1 4p (2 Việt, 2 Nga) 20h00 (hotline)')
+    expect(result).toContain(': Khách 1 4p (Local 2, NNN Nga 2) 20h00 (hotline)')
     expect(result).toContain(': Khách 2 4p 20h00 (hotline)')
     expect(result).toContain(': Khách 3 4p 20h00 (hotline)')
-    expect(result).toContain(': Vãng lai 2p (2 nước ngoài) 21h00 (walk-in) ✅')
+    expect(result).toContain(': Vãng lai 2p (NNN chưa rõ 2) 21h00 (walk-in) ✅')
   })
 
   const statistics = (guestMix?: GuestMixTotals) => text(guestMix ? { guestMix } : {})
-    .split('\n').filter((line) => line.startsWith('Khách Việt'))
+    .split('\n').filter((line) => line.startsWith('Local:'))
 
   it('dòng thống kê nằm ngay sau Tổng khách đã đến', () => {
-    expect(text({ guestMix: { ...mix({ local: 5, russian: 2, european: 1 }), unclassified: 0 } }))
-      .toContain('Tổng khách đã đến: 0\nKhách Việt: 5 | Nước ngoài: 3 (Nga 2, Âu 1, Á 0)\n\n')
+    expect(text({ guestMix: totals({ local: 5, russian: 2, european: 1 }) }))
+      .toContain('Tổng khách đã đến: 0\nLocal: 5 | Khách NNN: 3 (NNN Âu 1, NNN Nga 2, NNN Á 0)\n\n')
   })
 
   it('có Chưa rõ và Chưa phân loại thì in thêm', () => {
-    expect(statistics({ ...mix({ local: 5, asian: 1, foreignUnknown: 4 }), unclassified: 0 }))
-      .toEqual(['Khách Việt: 5 | Nước ngoài: 5 (Nga 0, Âu 0, Á 1, Chưa rõ 4)'])
-    expect(statistics({ ...mix({ local: 5 }), unclassified: 7 }))
-      .toEqual(['Khách Việt: 5 | Nước ngoài: 0 (Nga 0, Âu 0, Á 0) | Chưa phân loại: 7'])
+    expect(statistics(totals({ local: 5, asian: 1, foreignUnknown: 4 })))
+      .toEqual(['Local: 5 | Khách NNN: 5 (NNN Âu 0, NNN Nga 0, Chưa rõ 4, NNN Á 1)'])
+    expect(statistics(totals({ local: 5 }, 7)))
+      .toEqual(['Local: 5 | Khách NNN: 0 (NNN Âu 0, NNN Nga 0, NNN Á 0) | Chưa phân loại: 7'])
   })
 
   describe('việc 103: MID9 và Blank tách hai dòng ngay dưới Tổng khách', () => {
@@ -124,26 +175,26 @@ describe('text Zalo theo tệp khách', () => {
     }
 
     it('đúng mẫu, cộng lại bằng Tổng khách, không còn dòng gộp cũ', () => {
-      const { block, all } = split({ ...mix({ local: 5, russian: 2, european: 1, asian: 4 }), unclassified: 0 })
-      expect(block).toEqual(['Tổng khách Việt: 5', 'Tổng khách nước ngoài: 7 (Nga 2, Châu Âu 1, Châu Á 4)'])
-      expect(all).not.toContain('Khách Việt:')
+      const { block, all } = split(totals({ local: 5, russian: 2, european: 1, asian: 4 }, 0, { chinese: 1, korean: 2, unsplit: 1 }))
+      expect(block).toEqual(['Tổng khách Local: 5', 'Tổng khách NNN: 7 (NNN Âu 1, NNN Nga 2, NNN Á 4: Trung 1, Hàn 2, chưa tách nước 1)'])
+      expect(all).not.toContain('Local: 5 |')
       expect(all).toContain('Tổng khách đã đến: 0\n\n')
     })
 
     it('ca trống vẫn đủ hai dòng', () => {
-      expect(split({ ...mix(), unclassified: 0 }).block)
-        .toEqual(['Tổng khách Việt: 0', 'Tổng khách nước ngoài: 0 (Nga 0, Châu Âu 0, Châu Á 0)'])
+      expect(split(totals()).block)
+        .toEqual(['Tổng khách Local: 0', 'Tổng khách NNN: 0 (NNN Âu 0, NNN Nga 0, NNN Á 0)'])
     })
 
-    it('nước ngoài chưa rõ nằm trong ngoặc; khách cũ chưa phân loại in riêng, không gộp vào khách Việt', () => {
-      expect(split({ ...mix({ local: 1, asian: 1, foreignUnknown: 4 }), unclassified: 7 }, 13).block).toEqual([
-        'Tổng khách Việt: 1', 'Tổng khách nước ngoài: 5 (Nga 0, Châu Âu 0, Châu Á 1, Chưa rõ 4)', 'Khách chưa phân loại: 7',
+    it('NNN chưa rõ nằm trong ngoặc; khách cũ chưa phân loại in riêng, không gộp vào Local', () => {
+      expect(split(totals({ local: 1, asian: 1, foreignUnknown: 4 }, 7), 13).block).toEqual([
+        'Tổng khách Local: 1', 'Tổng khách NNN: 5 (NNN Âu 0, NNN Nga 0, Chưa rõ 4, NNN Á 1)', 'Khách chưa phân loại: 7',
       ])
-      expect(split({ ...mix(), unclassified: 7 }).block).toContain('Khách chưa phân loại: 7')
+      expect(split(totals({}, 7)).block).toContain('Khách chưa phân loại: 7')
     })
 
     it('Tổng khách có số Lễ tân tự điền mà lệch thì báo ra', () => {
-      expect(split({ ...mix({ local: 5 }), unclassified: 0 }, 9).block.at(-1))
+      expect(split(totals({ local: 5 }), 9).block.at(-1))
         .toBe('Lưu ý: hệ thống đếm 5 khách, Tổng khách ghi 9 vì có số Lễ tân tự điền')
     })
   })
@@ -180,13 +231,13 @@ N Khách chưa từng đặt
 ✅bàn đã tới
 `
     expect(block({})).toBe(expected(''))
-    expect(block({ guestMix: { ...mix(), unclassified: 12 } })).toBe(expected(''))
-    expect(block({ guestMix: { ...mix({ local: 5, russian: 3 }), unclassified: 4 } }))
-      .toBe(expected('\nKhách Việt: 5 | Nước ngoài: 3 (Nga 3, Âu 0, Á 0) | Chưa phân loại: 4'))
+    expect(block({ guestMix: totals({}, 12) })).toBe(expected(''))
+    expect(block({ guestMix: totals({ local: 5, russian: 3 }, 4) }))
+      .toBe(expected('\nLocal: 5 | Khách NNN: 3 (NNN Âu 0, NNN Nga 3, NNN Á 0) | Chưa phân loại: 4'))
   })
 
   it('cả ca chưa phân loại lượt nào thì text không đổi một ký tự', () => {
-    expect(text({ guestMix: { ...mix(), unclassified: 12 } })).toBe(text({}))
+    expect(text({ guestMix: totals({}, 12) })).toBe(text({}))
   })
 })
 
@@ -202,12 +253,12 @@ describe('combineReports', () => {
   })
 
   it('cộng tệp khách các quán ở tổng và từng ngày, không sửa báo cáo gốc', () => {
-    const first = report({ ...mix({ local: 2, russian: 3 }), unclassified: 1 })
-    const second = report({ ...mix({ asian: 1, european: 2 }), unclassified: 3 })
-    const expected = { ...mix({ local: 2, russian: 3, european: 2, asian: 1 }), unclassified: 4 }
+    const first = report(totals({ local: 2, russian: 3 }, 1))
+    const second = report(totals({ asian: 1, european: 2 }, 3, { korean: 1 }))
+    const expected = totals({ local: 2, russian: 3, european: 2, asian: 1 }, 4, { korean: 1 })
     const combined = combineReports([{ venueId: 1, report: first }, { venueId: 2, report: second }])
     expect(combined.totals.guestMix).toEqual(expected)
     expect(combined.byDate[0]?.guestMix).toEqual(expected)
-    expect(first.byDate[0]?.guestMix).toEqual({ ...mix({ local: 2, russian: 3 }), unclassified: 1 })
+    expect(first.byDate[0]?.guestMix).toEqual(totals({ local: 2, russian: 3 }, 1))
   })
 })

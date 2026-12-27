@@ -6,7 +6,7 @@ import { connectSheets, parseServiceAccountKey, signedAssertion, type SheetsClie
 import { currentBusinessDate, readSheetReportConfig, resolveMonths, VENUES } from '../src/modules/sheet-report/settings.js'
 import {
   columnLetter, COLUMNS, monthDates, monthTabRequests, sheetSerial, summaryMonthRequests, tabName, valueRanges, weeksOf,
-  type ValueRange,
+  renamedHeaders, renamedSummaryLabels, type ValueRange,
 } from '../src/modules/sheet-report/sheet-layout.js'
 import { defaultMonths, syncReport, type SyncInput } from '../src/modules/sheet-report/sync.js'
 
@@ -34,8 +34,22 @@ function fakeSheet(initial: Record<string, unknown[][]> = {}) {
       }
       return Promise.resolve()
     },
-    readValues: (ranges) => Promise.resolve(ranges.map((range) => tabs.get(/^'(.+)'!/.exec(range)?.[1] ?? '') ?? [])),
-    writeValues: (data) => { writes.push(data); return Promise.resolve() },
+    readValues: (ranges) => Promise.resolve(ranges.map((range) => {
+      const [, title = '', cells] = /^'(.+)'!(.+)$/.exec(range) ?? []
+      const rows = tabs.get(title) ?? []
+      return structuredClone(cells === '1:1' ? rows.slice(0, 1) : rows)
+    })),
+    writeValues: (data) => {
+      writes.push(data)
+      for (const { range, values } of data) {
+        const [, title = '', letters = '', first] = /^'(.+)'!([A-Z]+)(\d+)/.exec(range) ?? []
+        const column = [...letters].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0) - 1
+        const rows = tabs.get(title) ?? []
+        values.forEach((cells, index) => { (rows[Number(first) - 1 + index] ??= [])[column] = cells[0] })
+        tabs.set(title, rows)
+      }
+      return Promise.resolve()
+    },
   }
   return { client, tabs, batches, writes }
 }
@@ -160,6 +174,66 @@ describe('đồng bộ', () => {
     await syncReport(sheet.client, input())
     expect(sheet.batches).toHaveLength(2)
     expect(sheet.writes[1]).toEqual(sheet.writes[0])
+  })
+
+  describe('tab dựng trước 27/12/2026 còn tên Foreigner', () => {
+    const oldHeaders = COLUMNS.map((column) => column.oldHeader ?? column.header)
+    const oldTab = () => {
+      const cells: unknown[] = oldHeaders.map(() => '')
+      cells[0] = sheetSerial('2026-12-01')
+      cells[headers.indexOf('Review')] = 'Khách khen nhạc'
+      cells[headers.indexOf('Khách mời')] = 3
+      return [[...oldHeaders], cells]
+    }
+    const at = (rows: unknown[][] | undefined, header: string, index = 1) => rows?.[index]?.[headers.indexOf(header)]
+
+    it('đổi tên tại chỗ, giữ vị trí cột và ô nhập tay; chạy lại không đổi thêm', async () => {
+      const summary = [['BÁO CÁO'], ['Hạng mục'], ['Doanh thu'], ['Khách Foreigner'], ['Khách local']]
+      const sheet = fakeSheet({
+        'Tổng hợp': summary, 'T11.2026 MID9': oldTab(),
+        'T12.2026 21GAM': oldTab(), 'T12.2026 MID9': oldTab(), 'T12.2026 Blank': oldTab(),
+      })
+      const load = input({ loadRows: (_venue, from) => Promise.resolve([day(from, { guests: 4, foreignGuests: 2 })]) })
+      expect((await syncReport(sheet.client, load)).errors).toEqual([])
+      expect(sheet.batches).toEqual([])
+      for (const title of ['T11.2026 MID9', 'T12.2026 21GAM', 'T12.2026 MID9', 'T12.2026 Blank']) {
+        expect(sheet.tabs.get(title)?.[0], title).toEqual(headers)
+        expect(at(sheet.tabs.get(title), 'Review')).toBe('Khách khen nhạc')
+        expect(at(sheet.tabs.get(title), 'Khách mời')).toBe(3)
+      }
+      expect(at(sheet.tabs.get('T12.2026 MID9'), 'Khách NNN')).toBe(2)
+      expect(at(sheet.tabs.get('T11.2026 MID9'), 'Khách NNN')).toBe('')
+      expect(sheet.tabs.get('Tổng hợp')?.map((row) => row[0]).slice(1))
+        .toEqual(['Hạng mục', 'Doanh thu', 'Khách NNN', 'Local'])
+
+      const rename = (data: ValueRange[] | undefined) => data?.filter((item) => /^'T1\d.*![A-Z]+1$/.test(item.range)) ?? []
+      expect(rename(sheet.writes[0]).length).toBeGreaterThan(0)
+      for (const run of [1, 2]) {
+        await syncReport(sheet.client, load)
+        expect(rename(sheet.writes[run])).toEqual([])
+        expect(sheet.tabs.get('T12.2026 MID9')?.[0]).toEqual(headers)
+      }
+    })
+
+    it('có cả tên cũ lẫn tên mới: báo lỗi, không ghi số và không đổi tiêu đề của tab đó', async () => {
+      const both = oldTab()
+      both[0]!.push('Khách NNN')
+      const sheet = fakeSheet({
+        'Tổng hợp': [['']], 'T12.2026 21GAM': oldTab(), 'T12.2026 MID9': both, 'T12.2026 Blank': oldTab(),
+      })
+      const result = await syncReport(sheet.client, input())
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toContain('bị lặp')
+      expect(sheet.writes[0]?.some((item) => item.range.includes('MID9'))).toBe(false)
+      expect(result.writtenTabs).toEqual(['T12.2026 21GAM', 'T12.2026 Blank'])
+    })
+
+    it('tiêu đề đã đổi tay sang tên khác thì không đụng', () => {
+      expect(renamedHeaders('T', [])).toEqual([])
+      expect(renamedHeaders('T', undefined)).toEqual([])
+      expect(renamedHeaders('T', headers)).toEqual([])
+      expect(renamedSummaryLabels([[''], ['Ghi chú: Khách Foreigner tăng']])).toEqual([])
+    })
   })
 
   it('tháng cũ không có dữ liệu thì không dựng tab', async () => {

@@ -42,10 +42,13 @@ describe('nội dung tin', () => {
       'Khách muộn: 44',
       'Khách quen (O): 15',
       'Khách lạ (N): 25',
-      'Khách Foreigner: 23',
-      'Doanh thu Foreigner: 16.100.000đ',
-      'Chi tiêu TB Foreigner: 700.000đ',
-      'Khách local: 51',
+      'Khách NNN: 23',
+      'NNN Âu: 8',
+      'NNN Nga: 5',
+      'NNN Á: 10',
+      'Doanh thu NNN: 16.100.000đ',
+      'Chi tiêu TB NNN: 700.000đ',
+      'Local: 51',
       'Doanh thu Local (gồm khách chưa phân loại): 29.100.000đ',
       'Review: –',
       'Lưu ý: 1 bill chưa thu (1.200.000đ)',
@@ -58,18 +61,18 @@ describe('nội dung tin', () => {
       revenue: null, bills: null, marketingBills: null, marketingRevenue: null, foreignRevenue: null, localGuests: null, foreignGuests: null,
     }), plain)
     for (const line of ['Tổng doanh thu: Chưa có bill trên app', 'Tổng khách thực tế: 74', 'Tổng Bill thực tế: –', 'Chi tiêu TB/Khách hàng: –',
-      'Doanh thu MKT (wk/hl/page): –', 'Chi tiêu TB Foreigner: –', 'Khách local: –', 'Doanh thu Local (gồm khách chưa phân loại): –']) {
+      'Doanh thu MKT (wk/hl/page): –', 'Chi tiêu TB NNN: –', 'Local: –', 'Doanh thu Local (gồm khách chưa phân loại): –']) {
       expect(text.split('\n')).toContain(line)
     }
     expect(text).not.toContain('Lưu ý')
     expect(text).not.toMatch(/NaN|Infinity|null/)
   })
 
-  it('có bill mà không có khách nước ngoài: không chia cho 0, Local là toàn bộ doanh thu', () => {
+  it('có bill mà không có khách NNN: không chia cho 0, Local là toàn bộ doanh thu', () => {
     const lines = buildMessage('21GAM', report({}, { guests: 0, foreignGuests: 0, foreignRevenue: 0 }), plain).split('\n')
     expect(lines).toContain('Chi tiêu TB/Khách hàng: –')
-    expect(lines).toContain('Chi tiêu TB Foreigner: –')
-    expect(lines).toContain('Doanh thu Foreigner: 0đ')
+    expect(lines).toContain('Chi tiêu TB NNN: –')
+    expect(lines).toContain('Doanh thu NNN: 0đ')
     expect(lines).toContain('Doanh thu Local (gồm khách chưa phân loại): 45.200.000đ')
   })
 

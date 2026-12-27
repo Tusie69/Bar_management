@@ -138,7 +138,7 @@ mysqlDescribe('Báo cáo Google Sheet (gam21_platform_it_test only)', () => {
     expect(await today()).toMatchObject({ earlyGuests: 3, lateGuests: 4 })
   })
 
-  it('doanh thu khách nước ngoài chia theo đầu người, làm tròn một lần cho cả ngày', async () => {
+  it('doanh thu khách NNN chia theo đầu người, làm tròn một lần cho cả ngày', async () => {
     await setting('features', { guestMix: true })
     const mixed = await visit({ guests: 3, mix: [2, 1, 0, 0, 0] })
     const foreign = await visit({ guests: 2, mix: [0, 0, 1, 0, 1] })
@@ -148,7 +148,7 @@ mysqlDescribe('Báo cáo Google Sheet (gam21_platform_it_test only)', () => {
     await bill(foreign, 'PAID', 50_000)
     expect(await today()).toMatchObject({
       localGuests: 2, foreignGuests: 3, foreignRevenue: 116_667,
-      check: '1 khách nước ngoài chưa rõ Á/Âu/Nga; 7 khách chưa phân loại',
+      check: '1 khách NNN chưa rõ Âu/Nga/Á; 7 khách chưa phân loại',
     })
   })
 
@@ -166,14 +166,14 @@ mysqlDescribe('Báo cáo Google Sheet (gam21_platform_it_test only)', () => {
     expect(await today()).toMatchObject({ returningGuests: null, newGuests: null })
   })
 
-  it('Á, Âu, Nga cộng lại bằng Foreigner; khách nhập "Chưa rõ" thì có cảnh báo', async () => {
+  it('Á, Âu, Nga cộng lại bằng Khách NNN; khách nhập "Chưa rõ" thì có cảnh báo', async () => {
     await visit({ guests: 10, mix: [4, 1, 2, 3, 0] })
     expect(await today()).toMatchObject({ foreignGuests: 6, russianGuests: 1, europeanGuests: 2, asianGuests: 3 })
     expect((await today()).check).not.toContain('chưa rõ')
     await visit({ guests: 2, mix: [0, 0, 0, 0, 2] })
     const row = await today()
     expect(row).toMatchObject({ foreignGuests: 8, russianGuests: 1, europeanGuests: 2, asianGuests: 3 })
-    expect(row.check).toContain('2 khách nước ngoài chưa rõ Á/Âu/Nga')
+    expect(row.check).toContain('2 khách NNN chưa rõ Âu/Nga/Á')
   })
 
   it('quán tắt đếm theo nhóm: ba cột nhóm khách để trống, không cảnh báo', async () => {

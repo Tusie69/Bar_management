@@ -12,7 +12,7 @@ const moneyOf = (value: number | null) => value === null ? NO_DATA : vnd(value)
 const averageOf = (total: number | null, guests: number | null) =>
   total === null || !guests ? NO_DATA : vnd(Math.round(total / guests))
 
-/** Đúng tên dòng và thứ tự trong mẫu quán đưa ngày 26/12/2026. */
+/** Tên dòng và thứ tự theo mẫu quán đưa ngày 26/12/2026; tên gọi Local / NNN chốt 27/12/2026. */
 function formLines({ daily }: ShiftReport): string[] {
   const localRevenue = daily.revenue === null ? null : daily.revenue - (daily.foreignRevenue ?? 0)
   const rows: [string, string][] = [
@@ -31,10 +31,14 @@ function formLines({ daily }: ShiftReport): string[] {
     ['Khách muộn', countOf(daily.lateGuests)],
     ['Khách quen (O)', countOf(daily.returningGuests)],
     ['Khách lạ (N)', countOf(daily.newGuests)],
-    ['Khách Foreigner', countOf(daily.foreignGuests)],
-    ['Doanh thu Foreigner', moneyOf(daily.foreignRevenue)],
-    ['Chi tiêu TB Foreigner', averageOf(daily.foreignRevenue, daily.foreignGuests)],
-    ['Khách local', countOf(daily.localGuests)],
+    // NNN Á gồm cả khách Á chưa tách nước của dữ liệu cũ.
+    ['Khách NNN', countOf(daily.foreignGuests)],
+    ['NNN Âu', countOf(daily.europeanGuests)],
+    ['NNN Nga', countOf(daily.russianGuests)],
+    ['NNN Á', countOf(daily.asianGuests)],
+    ['Doanh thu NNN', moneyOf(daily.foreignRevenue)],
+    ['Chi tiêu TB NNN', averageOf(daily.foreignRevenue, daily.foreignGuests)],
+    ['Local', countOf(daily.localGuests)],
     ['Doanh thu Local (gồm khách chưa phân loại)', moneyOf(localRevenue)],
     // App không có số này; người đọc nhập tay ở Google Sheet.
     ['Review', NO_DATA],

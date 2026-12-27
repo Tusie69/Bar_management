@@ -38,7 +38,7 @@ import { isSessionNo, type SessionNo } from '../tables/table-occupancy.js'
 import { socialVisitSql } from '../tables/social-table.js'
 import { referrersFromRaw, referrersRawSql } from '../referrers/referrer-model.js'
 import {
-  guestMixFromRow, guestMixSelect, guestMixText, guestMixTotal,
+  asianCountriesText, guestMixFromRow, guestMixSelect, guestMixText, guestMixTotal,
   type GuestMix, type GuestMixRow, type GuestMixTotals,
 } from '../visits/guest-mix.js'
 
@@ -219,7 +219,7 @@ export interface DailyBookingTextInput {
   /** 22/12/2026: khách theo tệp của cả ca, cùng tập khách tự đếm với Tổng khách — xem `getShiftGuestMix`. */
   guestMix?: GuestMixTotals
   /**
-   * Việc 103 (chốt 24/12/2026): MID9 và Blank in khách Việt / nước ngoài thành hai dòng riêng ngay dưới Tổng khách. Không có
+   * Việc 103 (chốt 24/12/2026): MID9 và Blank in khách Local / NNN thành hai dòng riêng ngay dưới Tổng khách. Không có
    * (21GAM) thì text giữ nguyên từng ký tự.
    */
   splitGuestMix?: boolean
@@ -520,33 +520,38 @@ function sourceLabel(item: DailyBookingTextItem): string {
   return `${base}: ${shown.join(', ')}`
 }
 
-/** "4p (2 Việt, 2 Nga)"; chưa phân loại hoặc toàn khách Việt thì chỉ "4p". */
+/** "4p (Local 2, NNN Nga 2)"; chưa phân loại hoặc toàn khách Local thì chỉ "4p". */
 function partyText(item: { partySize: number; guestMix?: GuestMix | null }): string {
   const mix = guestMixText(item.guestMix ?? null)
   return `${item.partySize}p${mix ? ` (${mix})` : ''}`
 }
 
+/** "NNN Âu 1, NNN Nga 2, NNN Á 4: Trung 1, Hàn 3"; ba nhóm luôn in, "Chưa rõ" chỉ in khi dữ liệu cũ có. */
+function foreignGroups(totals: GuestMixTotals): string {
+  return [
+    `NNN Âu ${totals.european}`, `NNN Nga ${totals.russian}`,
+    ...(totals.foreignUnknown > 0 ? [`Chưa rõ ${totals.foreignUnknown}`] : []),
+    `NNN Á ${totals.asian}${asianCountriesText(totals.asianCountries)}`,
+  ].join(', ')
+}
+
 /** Dòng khách theo tệp gộp một dòng của quán không tách dòng; `null` khi cả ca chưa có lượt nào được phân loại. */
 function guestMixStatistic(totals: GuestMixTotals | undefined): string | null {
   if (!totals || guestMixTotal(totals) === 0) return null
-  const groups = [`Nga ${totals.russian}`, `Âu ${totals.european}`, `Á ${totals.asian}`]
-  if (totals.foreignUnknown > 0) groups.push(`Chưa rõ ${totals.foreignUnknown}`)
   const unclassified = totals.unclassified > 0 ? ` | Chưa phân loại: ${totals.unclassified}` : ''
-  return `Khách Việt: ${totals.local} | Nước ngoài: ${guestMixTotal(totals) - totals.local} (${groups.join(', ')})${unclassified}`
+  return `Local: ${totals.local} | Khách NNN: ${guestMixTotal(totals) - totals.local} (${foreignGroups(totals)})${unclassified}`
 }
 
 /**
- * Việc 103: `Tổng khách Việt` và `Tổng khách nước ngoài`, luôn in cả khi bằng 0. Phần không vào được hai dòng này thì ghi ra,
+ * Việc 103: `Tổng khách Local` và `Tổng khách NNN`, luôn in cả khi bằng 0. Phần không vào được hai dòng này thì ghi ra,
  * không đoán hộ: khách chưa phân loại (dữ liệu cũ) một dòng, và một dòng báo lệch khi `Tổng khách` có số Lễ tân tự điền.
  */
 function guestMixLines(totals: GuestMixTotals, guests: number): string[] {
   const foreign = guestMixTotal(totals) - totals.local
-  const groups = [`Nga ${totals.russian}`, `Châu Âu ${totals.european}`, `Châu Á ${totals.asian}`]
-  if (totals.foreignUnknown > 0) groups.push(`Chưa rõ ${totals.foreignUnknown}`)
   const counted = totals.local + foreign + totals.unclassified
   return [
-    `Tổng khách Việt: ${totals.local}`,
-    `Tổng khách nước ngoài: ${foreign} (${groups.join(', ')})`,
+    `Tổng khách Local: ${totals.local}`,
+    `Tổng khách NNN: ${foreign} (${foreignGroups(totals)})`,
     ...(totals.unclassified > 0 ? [`Khách chưa phân loại: ${totals.unclassified}`] : []),
     ...(counted === guests ? [] : [`Lưu ý: hệ thống đếm ${counted} khách, Tổng khách ghi ${guests} vì có số Lễ tân tự điền`]),
   ]

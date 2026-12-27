@@ -179,8 +179,8 @@ function buildDay(
       row.europeanGuests = count.european
       row.russianGuests = count.russian
     }
-    // Á + Âu + Nga phải bằng Foreigner; phần Lễ tân nhập "Chưa rõ" là chỗ duy nhất làm lệch nên phải nói ra.
-    if (count.foreignUnknown > 0) checks.push(`${count.foreignUnknown} khách nước ngoài chưa rõ Á/Âu/Nga`)
+    // Á + Âu + Nga phải bằng Khách NNN; phần Lễ tân nhập "Chưa rõ" là chỗ duy nhất làm lệch nên phải nói ra.
+    if (count.foreignUnknown > 0) checks.push(`${count.foreignUnknown} khách NNN chưa rõ Âu/Nga/Á`)
     if (guestMixEnabled && classified < count.guests) checks.push(`${count.guests - classified} khách chưa phân loại`)
   }
 
