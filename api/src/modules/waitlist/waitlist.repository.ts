@@ -10,9 +10,12 @@ import { normalizeSearchText } from '../../lib/search-text.js'
 import { assertBusinessDateNotPast, assertCheckInBusinessDate } from '../bookings/business-date.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import { protectPhoneNumber, type PhoneKeyRing } from '../bookings/phone-security.js'
-import { resolveCustomerIdentity } from '../visits/customer-identity.js'
 import {
-  guestMixAssignments, guestMixColumns, guestMixFromRow, guestMixSelect, guestMixValues,
+  customerClassification, DEFAULT_WAITLIST_NAME, enteredGuestName, resolveCustomerIdentity,
+} from '../visits/customer-identity.js'
+import { guestTypeFrom } from '../bookings/booking-metadata.js'
+import {
+  guestMixAssignments, guestMixColumns, guestMixFromRow, guestMixPlaceholders, guestMixSelect, guestMixValues,
   type GuestMix, type GuestMixRow,
 } from '../visits/guest-mix.js'
 import { createTableGroup, dissolveUnusedGroups, lockAndValidateAssignableTables } from '../tables/table-group.repository.js'
@@ -146,7 +149,11 @@ export type CreateWaitlistInput = {
   businessDate: string
   contactChannel: ContactChannel
   note?: string
-} & ({ kind?: 'WALK_IN'; guestName: string; partySize: number; guestMix?: GuestMix | null; phoneNumber?: string }
+} & ({
+  kind?: 'WALK_IN'; guestName?: string; partySize: number; guestMix?: GuestMix | null; phoneNumber?: string
+  /** Khách cũ Lễ tân chạm chọn. */
+  customerId?: number | null
+}
   | { kind: 'ADVANCE_RESERVATION'; reservationId: number })
 
 function phoneKeyRing(): PhoneKeyRing {
@@ -203,15 +210,16 @@ export async function createWaitlistEntry(
       )
       if (entries.length) throw new AppError(409, 'WAITLIST_ALREADY_EXISTS', 'Reservation already has an open waitlist entry.')
     }
-    // Yêu cầu 11/12: khách chờ có tên hoặc SĐT đều thành hồ sơ khách.
+    // Yêu cầu 27/12: khách chờ chỉ có tên thì chưa gắn khách, tên nằm ở contact_name.
     const customerId = input.kind === 'ADVANCE_RESERVATION'
       ? null
       : await resolveCustomerIdentity(connection, actor, {
+        customerId: input.customerId,
         name: input.guestName,
         phone: input.phoneNumber ? protectPhoneNumber(input.phoneNumber, phoneKeyRing()) : null,
       })
-    // Trùng chỉ xét theo SĐT: hồ sơ chỉ-tên vừa tạo thì không thể trùng.
-    if (input.kind !== 'ADVANCE_RESERVATION' && input.phoneNumber && customerId !== null) {
+    // Trùng chỉ xét theo hồ sơ khách: hai người trùng tên vẫn chờ cùng lúc được.
+    if (input.kind !== 'ADVANCE_RESERVATION' && customerId !== null) {
       const [duplicates] = await connection.execute<RowDataPacket[]>(
         `SELECT id FROM waitlist_entries
          WHERE organization_id = ? AND venue_id = ? AND business_date = ? AND customer_id = ?
@@ -220,17 +228,18 @@ export async function createWaitlistEntry(
         [actor.organizationId, actor.venueId, input.businessDate, customerId],
       )
       if (duplicates.length) {
-        throw new AppError(409, 'WAITLIST_DUPLICATE', 'Số điện thoại này đã có trong danh sách chờ hiện tại.')
+        throw new AppError(409, 'WAITLIST_DUPLICATE', 'Khách này đã có trong danh sách chờ hiện tại.')
       }
     }
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO waitlist_entries
         (organization_id, venue_id, kind, reservation_id, customer_id, contact_name, party_size, ${guestMixColumns}, preference_mode,
          contact_channel, business_date, queued_at, note, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ANY', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ${guestMixPlaceholders}, 'ANY', ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
       [actor.organizationId, actor.venueId, input.kind ?? 'WALK_IN',
         input.kind === 'ADVANCE_RESERVATION' ? input.reservationId : null, customerId,
-        input.kind === 'ADVANCE_RESERVATION' ? null : input.guestName,
+        input.kind === 'ADVANCE_RESERVATION'
+          ? null : enteredGuestName(input.guestName) ?? (customerId === null ? DEFAULT_WAITLIST_NAME : null),
         input.kind === 'ADVANCE_RESERVATION' ? null : input.partySize,
         ...guestMixValues(input.kind === 'ADVANCE_RESERVATION' ? null : input.guestMix),
         input.contactChannel, input.businessDate, input.note ?? null, actor.userId],
@@ -523,7 +532,7 @@ export async function seatWaitlistEntry(
         `INSERT INTO visits
           (organization_id, venue_id, origin, customer_id, contact_name, guest_count, ${guestMixColumns},
            started_at, business_date, note, created_by_user_id)
-         VALUES (?, ?, 'WAITLIST', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, 'WAITLIST', ?, ?, ?, ${guestMixPlaceholders}, ?, ?, ?, ?)`,
         [actor.organizationId, actor.venueId, entry.customer_id, entry.contact_name,
           entry.party_size, ...guestMixValues(guestMixFromRow(entry)), startedAt, businessDate, entry.note, actor.userId],
       )
@@ -570,15 +579,18 @@ export async function seatWaitlistEntry(
       )
       const source = sourceRows[0]
       if (!source) throw new AppError(409, 'WAITLIST_BOOKING_SOURCE_MISSING', 'Cần cấu hình nguồn booking OTHER trước khi gán khách chờ.')
+      const classification = entry.customer_id === null
+        ? 'UNCLASSIFIED' : await customerClassification(connection, actor, Number(entry.customer_id))
       const [createdReservation] = await connection.execute<ResultSetHeader>(
         `INSERT INTO reservations
           (organization_id, venue_id, customer_id, contact_name, contact_name_search, source_id,
-           party_size, ${guestMixColumns}, expected_at, business_date, customer_classification, status, note, created_by_user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, 'UNCLASSIFIED', 'BOOKED', ?, ?)`,
+           party_size, ${guestMixColumns}, expected_at, business_date, customer_classification, guest_type, status, note, created_by_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ${guestMixPlaceholders}, UTC_TIMESTAMP(3), ?, ?, ?, 'BOOKED', ?, ?)`,
         [actor.organizationId, actor.venueId, entry.customer_id,
           entry.contact_name,
           entry.contact_name ? normalizeSearchText(entry.contact_name) : null,
-          source.id, entry.party_size, ...guestMixValues(guestMixFromRow(entry)), businessDate, entry.note, actor.userId],
+          source.id, entry.party_size, ...guestMixValues(guestMixFromRow(entry)), businessDate, classification, guestTypeFrom(classification),
+          entry.note, actor.userId],
       )
       reservationId = createdReservation.insertId
     } else {

@@ -160,7 +160,7 @@ export interface WaiterFloorGroup {
  * Nhóm khách đứng ở khu Social. Ngoại lệ thứ hai, theo quyết định sản phẩm 22/12/2026: các nhóm không có số bàn nên
  * Phục vụ gọi nhau bằng TÊN khách. Chỉ tên; không SĐT, không khách theo tệp.
  */
-export type WaiterSocialGroup = Omit<SocialGroupView, 'guestMix' | 'phoneLast3'> & {
+export type WaiterSocialGroup = Omit<SocialGroupView, 'guestMix' | 'phoneLast3' | 'customerId'> & {
   billRequest: VisitBillRequest | null
 }
 
@@ -360,6 +360,8 @@ export const WAITER_FORBIDDEN_KEYS: readonly string[] = [
   'referrers',
   // 22/12/2026: khách theo tệp (migration 0073) chỉ dành cho Lễ tân và báo cáo.
   'guestMix',
+  // 27/12/2026: mã hồ sơ khách là đường nối tới danh bạ, việc của Lễ tân.
+  'customerId',
 ]
 
 /**

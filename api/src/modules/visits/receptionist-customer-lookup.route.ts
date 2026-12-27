@@ -24,9 +24,10 @@ import { hasPermission } from '../../auth/auth.service.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
 import { MAX_REFERRER_NAME_LENGTH } from '../referrers/referrer-model.js'
+import { listUnlinkedEntries } from './customer-link.repository.js'
 import {
   addShareholder, getCustomerForBookingForm, getCustomerLookupHistory, listShareholders, lookupCustomers,
-  removeShareholder, suggestCustomers, updateCustomerProfile, type CustomerProfileUpdate, type ShareholderCreate,
+  parseLookupDate, removeShareholder, suggestCustomers, updateCustomerProfile, type CustomerProfileUpdate, type ShareholderCreate,
 } from './receptionist-customer-lookup.repository.js'
 
 /** Cổng được phép tra cứu: Lễ tân, và Quản trị (SuperAdmin + Admin). */
@@ -89,6 +90,25 @@ receptionistCustomerLookupRouter.get('/khach-hang', ...guards, async (request, r
   response.json(await lookupCustomers(
     requireAuthenticatedActor(request), query ?? '', parsePage(request.query.page), date, phone,
   ))
+})
+
+/**
+ * 27/12/2026: lượt và booking chưa gắn khách, theo ngày kinh doanh và/hoặc tên. Không có số điện thoại nào trong kết quả.
+ *
+ * `GET /chua-gan-khach?ngay=&q=`
+ */
+receptionistCustomerLookupRouter.get('/chua-gan-khach', ...guards, async (request, response) => {
+  const { ngay, q } = request.query
+  if ((ngay !== undefined && typeof ngay !== 'string') || (q !== undefined && typeof q !== 'string')) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Điều kiện tìm không hợp lệ.')
+  }
+  const date = ngay?.trim() ? parseLookupDate(ngay) : null
+  const name = q?.trim() || null
+  if (date === null && name === null) throw new AppError(422, 'VALIDATION_FAILED', 'Cần chọn ngày hoặc nhập tên khách.')
+  if (name !== null && (name.length < 2 || name.length > 120)) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Tên cần tìm phải dài từ 2 đến 120 ký tự.')
+  }
+  response.json({ items: await listUnlinkedEntries(requireAuthenticatedActor(request), { date, name }) })
 })
 
 /**

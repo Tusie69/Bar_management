@@ -31,6 +31,7 @@ function claim(overrides: Partial<FloorClaimProjection> = {}): FloorClaimProject
     waitlistEntryId: null,
     holdId: null,
     guestName: GUEST_NAME,
+    customerId: 7001,
     phoneLast3: GUEST_PHONE_LAST3,
     partySize: 4,
     guestMix: { local: 1, russian: 3, european: 0, asian: 0, foreignUnknown: 0 },
@@ -205,7 +206,7 @@ describe('toWaiterFloorProjection — dữ liệu khách không rời máy chủ
       social: {
         ...view,
         groups: [{
-          ...shared, phoneLast3: GUEST_PHONE_LAST3,
+          ...shared, customerId: 7001, phoneLast3: GUEST_PHONE_LAST3,
           guestMix: { local: 4, russian: 0, european: 0, asian: 0, foreignUnknown: 0 },
         }],
       },
@@ -372,6 +373,7 @@ function session(sessionNo: 1 | 2 | 3, kind: FloorClaimProjection['kind'], start
     displayState: kind === 'VISIT' ? ('IN_USE' as const) : ('BOOKED' as const),
     arrivalPhase: null,
     guestName: GUEST_NAME,
+    customerId: 7001,
     partySize: 4,
     guestMix: sessionClaim.guestMix,
     arrivalTime: startsAt,
@@ -416,7 +418,7 @@ describe('toWaiterFloorProjection — báo tính tiền', () => {
       social: {
         tableId: 99, groupCount: 1, guestCount: 4,
         groups: [{
-          visitId: 9100, version: 2, socialNo: 1, label: 'Anh Nam', guestName: 'Anh Nam', partySize: 4, phoneLast3: null,
+          visitId: 9100, version: 2, socialNo: 1, label: 'Anh Nam', guestName: 'Anh Nam', customerId: null, partySize: 4, phoneLast3: null,
           startedAt: '2026-11-20T16:10:00.000Z', payment: 'OPEN',
           guestMix: { local: 4, russian: 0, european: 0, asian: 0, foreignUnknown: 0 },
         }],

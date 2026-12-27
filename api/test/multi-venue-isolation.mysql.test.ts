@@ -131,15 +131,15 @@ mysqlDescribe('3 cơ sở — khách tách theo tổ chức (DB _test)', () => {
     // Biên bản họp anh Bằng 14/12/2026: MID9 chia K sớm/K sau ở 22:30.
     expect(text).toContain('Khách vào trước 22:30: ')
     expect(text).toContain('Khách vào sau 22:30: ')
-    // Việc 103: MID9 tách khách Việt / nước ngoài thành hai dòng ngay dưới Tổng khách; booking này chưa phân loại.
-    expect(text).toMatch(/Tổng bàn\/ Tổng khách: 1\/(\d+)\nTổng khách Việt: 0\nTổng khách nước ngoài: 0 \(Nga 0, Châu Âu 0, Châu Á 0\)\nKhách chưa phân loại: \1\nTổng bàn Walk-in/)
+    // Việc 103: MID9 tách khách Local / NNN thành hai dòng ngay dưới Tổng khách; booking này chưa phân loại.
+    expect(text).toMatch(/Tổng bàn\/ Tổng khách: 1\/(\d+)\nTổng khách Local: 0\nTổng khách NNN: 0 \(NNN Âu 0, NNN Nga 0, NNN Á 0\)\nKhách chưa phân loại: \1\nTổng bàn Walk-in/)
     expect((await getDailyBookingTextInput(await receptionistAt(12), businessDate)).splitGuestMix).toBe(true)
 
     const home = await getDailyBookingTextInput({ ...actor, userId: 9801, membershipId: 9801 }, businessDate)
     expect(home).not.toHaveProperty('zoneOrder')
     expect(home).not.toHaveProperty('highlightTables')
     expect(home).not.toHaveProperty('splitGuestMix')
-    expect(formatDailyBookingText(home)).not.toMatch(/Tổng khách Việt|nước ngoài|phân loại/i)
+    expect(formatDailyBookingText(home)).not.toMatch(/Tổng khách Local|NNN|phân loại/i)
     expect(formatDailyBookingText(home)).toMatch(/^Danh sách bàn đặt 21Gam /)
     expect(formatDailyBookingText(home)).toContain('Khách vào trước 21:30: ')
   })

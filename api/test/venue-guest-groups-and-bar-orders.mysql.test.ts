@@ -198,9 +198,10 @@ mysqlDescribe('Việc 101 — số khách theo nhóm khi đổi, ghép, tách b�
 
       const report = ok<{ summary?: { guests: number } } & Record<string, unknown>>(
         await send(venueId, 'owner', 'get', `/reports/business?from=${businessDate}&to=${businessDate}`))
+      const asianCountries = { chinese: 0, indian: 0, japanese: 0, korean: 0, other: 0, unsplit: 0 }
       const totals = sentMix
-        ? { local: 3, russian: 2, european: 3, asian: 0, foreignUnknown: 0, unclassified: 0 }
-        : { local: 0, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 8 }
+        ? { local: 3, russian: 2, european: 3, asian: 0, foreignUnknown: 0, unclassified: 0, asianCountries }
+        : { local: 0, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 8, asianCountries }
       expect(JSON.stringify(report)).toContain(`"guestMix":${JSON.stringify(totals)}`)
     })
 
@@ -242,7 +243,7 @@ mysqlDescribe('Việc 303 — Bartender MID9 lên đơn cho khách quầy (MySQL
     expect(bar.map((table) => table.code).sort()).toEqual([...codes].sort())
     for (const code of codes) {
       const { visitId } = ok<{ visitId: number }>(await send(11, 'reception', 'post', '/bookings/walk-ins', {
-        partySize: 1, businessDate, tableIds: [Number(bar.find((table) => table.code === code)!.id)],
+        partySize: 1, guestMix: { local: 1, russian: 0, european: 0, asian: 0, foreignUnknown: 0 }, businessDate, tableIds: [Number(bar.find((table) => table.code === code)!.id)],
       }), 201)
       const floor = ok<{ tables: { tableId: number; claim: { visitId: number | null } | null }[] }>(
         await send(11, 'bar', 'get', `/tables/service?date=${businessDate}`))
@@ -260,11 +261,11 @@ mysqlDescribe('Việc 303 — Bartender MID9 lên đơn cho khách quầy (MySQL
     const [table] = await rows<{ id: number }>(
       "SELECT id FROM dining_tables WHERE venue_id = 12 AND status = 'ACTIVE' ORDER BY id LIMIT 1")
     const foreign = ok<{ visitId: number }>(await send(12, 'reception', 'post', '/bookings/walk-ins', {
-      partySize: 1, businessDate, tableIds: [Number(table!.id)],
+      partySize: 1, guestMix: { local: 1, russian: 0, european: 0, asian: 0, foreignUnknown: 0 }, businessDate, tableIds: [Number(table!.id)],
     }), 201)
     const [seat] = await rows<{ id: number }>("SELECT id FROM dining_tables WHERE venue_id = 11 AND code = 'BAR01'")
     const own = ok<{ visitId: number }>(await send(11, 'reception', 'post', '/bookings/walk-ins', {
-      partySize: 1, businessDate, tableIds: [Number(seat!.id)],
+      partySize: 1, guestMix: { local: 1, russian: 0, european: 0, asian: 0, foreignUnknown: 0 }, businessDate, tableIds: [Number(seat!.id)],
     }), 201)
     const refused = await send(11, 'bar', 'post', '/waiter/orders', { visitId: foreign.visitId, lines: line(11) })
     expect(refused.status, JSON.stringify(refused.body)).toBe(404)

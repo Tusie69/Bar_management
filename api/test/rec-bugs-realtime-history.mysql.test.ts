@@ -21,7 +21,7 @@ const deviceActor: AuthenticatedActor = { ...actor, authSessionId: 25_601 }
 
 function book(guestName = 'Anh Bao') {
   return createAndAssignBooking(deviceActor, {
-    guestName, partySize: 2, expectedAt: `${businessDate}T21:00:00+07:00`, businessDate,
+    guestName, phoneNumber: '0900000012', partySize: 2, expectedAt: `${businessDate}T21:00:00+07:00`, businessDate,
     sourceCode: 'HOTLINE', tableIds: [tableId],
   }, now)
 }

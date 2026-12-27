@@ -58,11 +58,19 @@ async function rows<T>(sql: string, values: (string | number)[] = []): Promise<(
   return result
 }
 
+const allLocal = (local: number) => ({ local, russian: 0, european: 0, asian: 0, foreignUnknown: 0 })
+
+/** MID9 bắt buộc quốc tịch (27/12/2026, kiểm ở `guest-required.mysql.test.ts`): test không nói gì về tệp thì gửi toàn khách Việt. */
+const withMix = (path: string, body: object) =>
+  /^\/(social\/groups|bookings\/walk-ins)/.test(path) && 'partySize' in body && !('guestMix' in body)
+    ? { ...body, guestMix: allLocal(body.partySize as number) }
+    : body
+
 /** Gửi như trình duyệt: đủ CSRF và khoá chống lặp. */
 function clientOf(session: Session) {
   return (method: Method, path: string, body: object = {}, key: string = randomUUID()) => {
     const call = session.agent[method](`/api/v1${path}`).set('Origin', env.webOrigin)
-    return method === 'get' ? call : call.set('X-CSRF-Token', session.csrfToken).set('Idempotency-Key', key).send(body)
+    return method === 'get' ? call : call.set('X-CSRF-Token', session.csrfToken).set('Idempotency-Key', key).send(withMix(path, body))
   }
 }
 type Client = ReturnType<typeof clientOf>
@@ -247,11 +255,11 @@ mysqlDescribe('khu Social (MySQL)', () => {
         groups: [
           {
             visitId: named, version: 1, socialNo: 1, label: guestName, guestName, partySize: 4, guestMix: mix,
-            startedAt: expect.any(String) as string, phoneLast3: '321', payment: 'NONE',
+            customerId: expect.any(Number) as number, startedAt: expect.any(String) as string, phoneLast3: '321', payment: 'NONE',
           },
           {
-            visitId: anonymous, version: 1, socialNo: 2, label: 'Khách lẻ #2', guestName: null, partySize: 60, guestMix: null,
-            startedAt: expect.any(String) as string, phoneLast3: null, payment: 'NONE',
+            visitId: anonymous, version: 1, socialNo: 2, label: 'Khách lẻ #2', guestName: null, partySize: 60, guestMix: allLocal(60),
+            customerId: null, startedAt: expect.any(String) as string, phoneLast3: null, payment: 'NONE',
           },
         ],
       })
@@ -308,7 +316,7 @@ mysqlDescribe('khu Social (MySQL)', () => {
       const visitId = await addGroup({ partySize: 4, guestMix: mix })
       const edited = await reception('patch', `/social/groups/${visitId}`, { version: 1, guestName, partySize: 5 })
       expect([edited.status, edited.body]).toEqual([200, { visitId, version: 2 }])
-      expect((await groups())[0]).toMatchObject({ label: guestName, guestName, partySize: 5, guestMix: null, version: 2 })
+      expect((await groups())[0]).toMatchObject({ label: guestName, guestName, partySize: 5, guestMix: allLocal(5), version: 2 })
       expect(codeOf(await reception('patch', `/social/groups/${visitId}`, { version: 1, partySize: 9 }))).toBe('VERSION_CONFLICT')
 
       // Không gửi tên thì giữ tên; gửi rỗng thì bỏ tên.
@@ -330,13 +338,19 @@ mysqlDescribe('khu Social (MySQL)', () => {
         const response = await reception('post', `/visits/${visitId}/purge`, { version: (await visitRow(visitId)).version })
         expect(response.status, JSON.stringify(response.body)).toBe(200)
       }
+      /** Hồ sơ chỉ có tên từ thời quy tắc 11/12; nay nhóm chỉ có tên không tự sinh hồ sơ. */
+      const nameOnlyCustomer = async () => {
+        await databasePool.execute('INSERT INTO customers (organization_id, venue_id, display_name, name_search) VALUES (?, ?, ?, LOWER(?))',
+          [actor.organizationId, actor.venueId, guestName, guestName])
+        return Number((await rows<{ id: number }>('SELECT id FROM customers'))[0]!.id)
+      }
       const customers = () => rows<{ id: number; display_name: string | null }>('SELECT id, display_name FROM customers')
       const exported = async () => formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
 
       it('đổi tên: hồ sơ chỉ có tên đổi theo; sơ đồ, bill, text Zalo cùng tên mới', async () => {
         await enable()
         const { order, bill } = await sales()
-        const visitId = await addGroup({ guestName, partySize: 4 })
+        const visitId = await addGroup({ guestName, partySize: 4, customerId: await nameOnlyCustomer() })
         await order(visitId, 1)
         expect((await edit(visitId, { guestName: newName })).status).toBe(200)
         expect((await groups())[0]).toMatchObject({ label: newName, guestName: newName })
@@ -351,7 +365,7 @@ mysqlDescribe('khu Social (MySQL)', () => {
       it('bỏ tên: gỡ hồ sơ chỉ có tên; sơ đồ, bill, text Zalo thành khách lẻ', async () => {
         await enable()
         const { order, bill } = await sales()
-        const visitId = await addGroup({ guestName, partySize: 4 })
+        const visitId = await addGroup({ guestName, partySize: 4, customerId: await nameOnlyCustomer() })
         await order(visitId, 1)
         expect((await edit(visitId, { guestName: null })).status).toBe(200)
         expect(await visitRow(visitId)).toMatchObject({ customer_id: null, contact_name: null })
@@ -477,7 +491,7 @@ mysqlDescribe('khu Social (MySQL)', () => {
       const refused = { status: 409, code: 'SOCIAL_TABLE_NOT_ASSIGNABLE' }
       const attempts = {
         walkIn: await reception('post', '/bookings/walk-ins', { partySize: 2, businessDate, tableIds: [socialId] }),
-        direct: await reception('post', '/bookings/direct', { ...bookingBody, tableIds: [socialId] }),
+        direct: await reception('post', '/bookings/direct', { ...bookingBody, guestMix: allLocal(bookingBody.partySize), tableIds: [socialId] }),
         move: await move(visitId, [socialId]),
         moveTwo: await move(visitId, [secondTableId, socialId]),
         merge: await reception('post', `/visits/${visitId}/merge`, { version: 1, tableIds: [tableId, socialId] }),
@@ -847,7 +861,10 @@ mysqlDescribe('khu Social (MySQL)', () => {
 
       expect(await getLiveTableCounts(actor, businessDate)).toEqual({ walkInTables: 1, bookedTables: 0, inUseTables: 1 })
       expect(await getShiftTotals(actor, businessDate)).toEqual({ tables: 1, guests: 12, cancelledTables: 0, outTables: 0, walkInGuests: 12 })
-      expect(await getShiftGuestMix(actor, businessDate)).toEqual({ ...mix, local: 2, russian: 5, unclassified: 5 })
+      expect(await getShiftGuestMix(actor, businessDate)).toEqual({
+        ...mix, local: 7, russian: 5, unclassified: 0,
+        asianCountries: { chinese: 0, indian: 0, japanese: 0, korean: 0, other: 0, unsplit: 0 },
+      })
       expect(JSON.stringify(await businessReport(actor, range))).toContain('"tableTurns":1')
       expect(await listTableTurns(actor, { ...range, page: 1, pageSize: 50, countedOnly: false })).toMatchObject({ total: 1, guestTotal: 3 })
       expect(await summarizeTableTurns(actor, { ...range, countedOnly: true, includeZeroScopes: true }))
@@ -856,7 +873,7 @@ mysqlDescribe('khu Social (MySQL)', () => {
 
     it('lịch sử khách vẫn có lượt Social', async () => {
       await enable()
-      const visitId = await addGroup({ guestName, partySize: 4 })
+      const visitId = await addGroup({ guestName, phoneNumber, partySize: 4 })
       const customerId = Number((await visitRow(visitId)).customer_id)
       await close(visitId)
       expect((await getCustomerProfile(actor, customerId)).visits).toMatchObject([{ id: visitId, social: true, guestCount: 4 }])
@@ -889,7 +906,7 @@ mysqlDescribe('khu Social (MySQL)', () => {
       await move(moved, [secondTableId])
       const shown = await text()
       expect(shown).toContain([
-        'SOCIAL (4 nhóm, 11 khách)', '-Anh Nam 4p (1 Việt, 3 Nga) 23h10', '-Chị An 2p 23h20', '-Khách lẻ: 5p (2 nhóm)', '_____\nBàn Out: 0',
+        'SOCIAL (4 nhóm, 11 khách)', '-Anh Nam 4p (Local 1, NNN Nga 3) 23h10', '-Chị An 2p 23h20', '-Khách lẻ: 5p (2 nhóm)', '_____\nBàn Out: 0',
       ].join('\n\n'))
       expect(shown).toContain('-A2 (sofa): Anh Sang Ban 7p')
       expect(shown.match(/Anh Sang Ban/g)).toHaveLength(1)

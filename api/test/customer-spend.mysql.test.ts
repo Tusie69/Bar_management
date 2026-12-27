@@ -199,7 +199,7 @@ mysqlDescribe('Chi tiêu và món đã gọi của khách', () => {
     const owner = await login('integration_owner')
     const cashier = await signInAtPortal('thu_ngan_chi_tieu', 'cashier')
     const { visitId } = await createWalkIn({ organizationId: 1, venueId: 1, userId: 9801, membershipId: 9801 }, {
-      tableIds: [9801], partySize: 2, businessDate, guestName: 'An',
+      tableIds: [9801], partySize: 2, businessDate, guestName: 'An', phoneNumber: '0900000013',
     })
     expect(visitId).toBeGreaterThan(0)
     const list = async (session: typeof owner) => (await session.agent.get('/api/v1/customers').expect(200)).body as { id: number }[]

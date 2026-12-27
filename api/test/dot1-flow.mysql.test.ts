@@ -126,13 +126,17 @@ class Venue {
     return (response.headers['set-cookie'] as unknown as string[]).map((value) => value.split(';')[0]).join('; ')
   }
 
+  /** MID9 và Blank bắt buộc quốc tịch; form của 21GAM không gửi. */
+  get mix(): object {
+    return this.id === 1 ? {} : { guestMix: { local: 2, russian: 0, european: 0, asian: 0, foreignUnknown: 0 } }
+  }
   async seat(index: number, date = businessDate): Promise<number> {
     return ok<{ visitId: number }>(await this.as('reception', 'post', '/bookings/walk-ins', {
-      partySize: 2, businessDate: date, tableIds: [this.tables[index]!],
+      partySize: 2, businessDate: date, tableIds: [this.tables[index]!], ...this.mix,
     })).visitId
   }
   async group(guestName: string): Promise<number> {
-    return ok<{ visitId: number }>(await this.as('reception', 'post', '/social/groups', { partySize: 2, guestName })).visitId
+    return ok<{ visitId: number }>(await this.as('reception', 'post', '/social/groups', { partySize: 2, guestName, ...this.mix })).visitId
   }
   send(visitId: number, items: Partial<Record<'BAR' | 'KITCHEN', number>>, key?: string, role: RoleName = 'waiter') {
     return this.as(role, 'post', '/waiter/orders', {
@@ -514,7 +518,7 @@ mysqlDescribe('Đợt 1 — kịch bản liên nhóm trên ba quán (MySQL)', ()
       venue.tables = [Number(standing!.id)]
       const visitId = await venue.seat(0)
       expect((await venue.as('reception', 'post', '/bookings/walk-ins',
-        { partySize: 2, businessDate, tableIds: venue.tables })).status).toBe(409)
+        { partySize: 2, businessDate, tableIds: venue.tables, ...venue.mix })).status).toBe(409)
       await venue.order(visitId, { BAR: 1, KITCHEN: 1 })
       expect((await venue.reconciliation()).unbilledVisits).toMatchObject([{ tableCodes: ['DUNG1'], socialLabel: null }])
       ok(await venue.payCash(await venue.bill(visitId)))

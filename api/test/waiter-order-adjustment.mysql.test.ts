@@ -364,7 +364,9 @@ mysqlDescribe('Module Phục vụ 5 — theo dõi và điều chỉnh đơn', ()
       const create = async (guestName: string) => {
         const result = await request(app).post('/api/v1/social/groups').set('Origin', env.webOrigin)
           .set('Cookie', reception.cookie).set('X-CSRF-Token', reception.csrfToken)
-          .set('Idempotency-Key', idem()).send({ guestName, partySize: 2 })
+          .set('Idempotency-Key', idem()).send({
+            guestName, partySize: 2, guestMix: { local: 2, russian: 0, european: 0, asian: 0, foreignUnknown: 0 },
+          })
         expect(result.status, JSON.stringify(result.body)).toBe(201)
         return (result.body as { visitId: number }).visitId
       }

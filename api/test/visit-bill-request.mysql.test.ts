@@ -261,7 +261,9 @@ mysqlDescribe('Báo tính tiền (MySQL)', () => {
     const reception = await login()
     await ok(put(reception, '/settings/social', { enabled: true }))
     const added = await reception.agent.post('/api/v1/social/groups').set('Origin', env.webOrigin)
-      .set('X-CSRF-Token', reception.csrfToken).set('Idempotency-Key', key()).send({ partySize: 2 })
+      .set('X-CSRF-Token', reception.csrfToken).set('Idempotency-Key', key()).send({
+        partySize: 2, guestMix: { local: 2, russian: 0, european: 0, asian: 0, foreignUnknown: 0 },
+      })
     const { visitId } = added.body as { visitId: number }
     await order(visitId)
     await ok(ask(visitId))

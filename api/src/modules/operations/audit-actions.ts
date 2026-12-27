@@ -49,6 +49,11 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   // 22/12/2026: khu Social cho khách đứng. Đóng, xóa, chuyển bàn dùng chung mã với lượt khách thường.
   SOCIAL_GROUP_CREATED: { type: null, label: 'Thêm nhóm Social' },
   SOCIAL_GROUP_UPDATED: { type: null, label: 'Sửa nhóm Social' },
+  // 27/12/2026: sửa số khách tại bàn và gắn khách. `changes` ghi số trước/sau, hoặc mã hồ sơ trước/sau.
+  VISIT_GUESTS_UPDATED: { type: null, label: 'Sửa số khách' },
+  RESERVATION_GUESTS_UPDATED: { type: null, label: 'Sửa số khách (booking)' },
+  VISIT_CUSTOMER_LINKED: { type: null, label: 'Gắn khách' },
+  RESERVATION_CUSTOMER_LINKED: { type: null, label: 'Gắn khách (booking)' },
   // Q42 (25/12/2026): trước đó dòng này bị giấu khỏi Nhật ký.
   ENTRY_PURGED: { type: 'booking_cancel', label: 'Xóa hẳn lượt nhập nhầm' },
   WAITLIST_CANCELLED: { type: 'booking_cancel', label: 'Hủy mục chờ' },

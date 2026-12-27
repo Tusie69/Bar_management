@@ -158,7 +158,7 @@ mysqlDescribe('Cấu hình theo quán (MySQL)', () => {
       expect((await put('/features', { guestMix: true })).body).toMatchObject({ features: { guestMix: true } })
     })
 
-    it('text Zalo tách dòng khách Việt / nước ngoài theo đúng cờ này', async () => {
+    it('text Zalo tách dòng khách Local / NNN theo đúng cờ này', async () => {
       await nameVenue('MID9')
       expect(await getDailyBookingTextInput(actor, businessDate)).toHaveProperty('splitGuestMix', true)
       await put('/features', { guestMix: false })

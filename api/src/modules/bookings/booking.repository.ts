@@ -28,9 +28,10 @@ import {
 } from './booking-flags.js'
 import { protectPhoneNumber, revealPhoneNumber, type PhoneKeyRing, type ProtectedPhone } from './phone-security.js'
 import {
-  customerHasPhone, enteredGuestName, hasCustomerWithPhone, markCustomerShareholder, renameNameOnlyCustomer,
-  resolveCustomer, resolveCustomerIdentity, type ResolvedCustomer,
+  customerClassification, customerHasPhone, DEFAULT_WALK_IN_NAME, enteredGuestName, hasCustomerWithPhone,
+  markCustomerShareholder, renameNameOnlyCustomer, resolveCustomer, resolveCustomerIdentity, type ResolvedCustomer,
 } from '../visits/customer-identity.js'
+import { requireGuestMix, requireGuestName } from '../visits/guest-rules.js'
 import {
   ALL_SESSIONS_TAKEN_MESSAGE, findSameTimeSessionConflicts, firstFreeSession, lockOccupancyConflicts,
   pickFreeWalkInSession, toSessionNo, type SessionNo,
@@ -61,6 +62,7 @@ import {
 import {
   guestMixAssignments,
   guestMixColumns,
+  guestMixPlaceholders,
   guestMixFromRow,
   guestMixSelect,
   guestMixValues,
@@ -76,6 +78,8 @@ export interface BookingView {
   id: number
   guestName: string
   hasGuestName: boolean
+  /** Hồ sơ khách đang gắn; `null` là "Chưa gắn khách". */
+  customerId: number | null
   phoneLast3: string | null
   partySize: number
   /** 22/12/2026 (migration 0073): số khách theo tệp; `null` là chưa phân loại. */
@@ -131,6 +135,7 @@ interface BookingRow extends RowDataPacket, GuestMixRow {
   id: number
   guest_name: string
   has_guest_name: number
+  customer_id: number | null
   phone_last3: string | null
   party_size: number
   expected_at: Date | string
@@ -209,6 +214,7 @@ function toBooking(row: BookingRow, now = applicationNow()): BookingView {
     id: Number(row.id),
     guestName: row.guest_name,
     hasGuestName: Number(row.has_guest_name) !== 0,
+    customerId: row.customer_id === null ? null : Number(row.customer_id),
     phoneLast3: row.phone_last3,
     partySize: row.party_size,
     guestMix: guestMixFromRow(row),
@@ -236,7 +242,7 @@ function toBooking(row: BookingRow, now = applicationNow()): BookingView {
 
 const bookingSelect = `SELECT
   r.id, COALESCE(r.contact_name, c.display_name, 'Khách') AS guest_name,
-  (c.display_name IS NOT NULL OR r.contact_name IS NOT NULL) AS has_guest_name,
+  (c.display_name IS NOT NULL OR r.contact_name IS NOT NULL) AS has_guest_name, r.customer_id,
   COALESCE(r.phone_last3, c.phone_last3) AS phone_last3, r.party_size, r.expected_at, r.business_date,
   ${guestMixSelect((column) => `r.${column}`)},
   r.customer_classification, r.guest_type, r.is_birthday, r.status,
@@ -343,6 +349,8 @@ export async function getBookingById(
 
 export interface CreateBookingInput {
   guestName?: string
+  /** Khách cũ Lễ tân chạm chọn. Khi sửa: vắng mặt = giữ khách đang gắn, `null` = bỏ gắn. */
+  customerId?: number | null
   partySize: number
   /**
    * Số khách theo tệp, tổng bằng `partySize`. Vắng mặt = client chưa biết tệp: tạo thì chưa phân loại; sửa thì giữ
@@ -453,6 +461,16 @@ async function storedReservationPhone(
   }
 }
 
+/** Chưa ai chọn O/N thì điền theo lịch sử của khách vừa gắn; đã chọn, kể cả chọn bỏ trống, thì giữ nguyên. */
+async function classifiedMetadata(
+  connection: PoolConnection, actor: AuthenticatedActor,
+  input: Pick<CreateBookingInput, 'classification' | 'guestType'>, customerId: number | null,
+): Promise<ReturnType<typeof resolveBookingMetadata>> {
+  return customerId === null || input.classification !== undefined || input.guestType !== undefined
+    ? resolveBookingMetadata(input)
+    : resolveBookingMetadata({ classification: await customerClassification(connection, actor, customerId) })
+}
+
 export async function createBooking(
   actor: AuthenticatedActor,
   input: CreateBookingInput,
@@ -460,7 +478,7 @@ export async function createBooking(
   transaction?: PoolConnection,
 ): Promise<BookingView> {
   assertNoteHasNoPhoneNumber(input.note)
-  const metadata = resolveBookingMetadata(input)
+  resolveBookingMetadata(input)
   // TU-38: giờ ca đọc từ venue, không phải hằng số 17/5.
   const schedule = validateBookingSchedule(input.expectedAt, input.businessDate, now, await getVenueShift(actor))
   const phone = typeof input.phoneNumber === 'string' ? protectPhoneNumber(input.phoneNumber, phoneKeyRing()) : null
@@ -478,8 +496,11 @@ export async function createBooking(
       sourceCode: input.sourceCode, referrerIds: input.referrerIds,
     })
     const iconFlags = withShareholderStar(input.sourceCode, input.iconFlags)
-    // Yêu cầu 11/12: tên hay SĐT đều thành hồ sơ khách; tên trên booking vẫn ở contact_name.
-    const customerId = await resolveCustomerIdentity(connection, actor, { name: input.guestName, phone })
+    // Yêu cầu 27/12: chỉ có tên thì chưa gắn khách; tên vẫn nằm ở contact_name.
+    const customerId = await resolveCustomerIdentity(connection, actor, {
+      customerId: input.customerId, name: input.guestName, phone,
+    })
+    const metadata = await classifiedMetadata(connection, actor, input, customerId)
     await markCustomerShareholder(connection, actor, customerId, iconFlags?.isShareholder)
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO reservations
@@ -488,7 +509,7 @@ export async function createBooking(
          source_id, party_size, ${guestMixColumns}, expected_at, business_date, customer_classification,
          guest_type, is_birthday, is_boss_table, is_designated, is_shareholder, is_event_guest, social_platform, honorific,
          note, session_no, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${guestMixPlaceholders}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
@@ -534,7 +555,7 @@ export async function createAndAssignBooking(
   transaction?: PoolConnection,
 ): Promise<BookingView> {
   assertNoteHasNoPhoneNumber(input.note)
-  const metadata = resolveBookingMetadata(input)
+  resolveBookingMetadata(input)
   // TU-38: giờ ca đọc từ venue, không phải hằng số 17/5.
   const schedule = validateBookingSchedule(input.expectedAt, input.businessDate, now, await getVenueShift(actor))
   const phone = typeof input.phoneNumber === 'string' ? protectPhoneNumber(input.phoneNumber, phoneKeyRing()) : null
@@ -576,8 +597,11 @@ export async function createAndAssignBooking(
     }
     await assertSessionTimesDiffer(connection, actor, tableIds, schedule.businessDate, schedule.expectedAtUtc)
 
-    // Yêu cầu 11/12: tên hay SĐT đều thành hồ sơ khách; tên trên booking vẫn ở contact_name.
-    const customerId = await resolveCustomerIdentity(connection, actor, { name: input.guestName, phone })
+    // Yêu cầu 27/12: chỉ có tên thì chưa gắn khách; tên vẫn nằm ở contact_name.
+    const customerId = await resolveCustomerIdentity(connection, actor, {
+      customerId: input.customerId, name: input.guestName, phone,
+    })
+    const metadata = await classifiedMetadata(connection, actor, input, customerId)
     await markCustomerShareholder(connection, actor, customerId, iconFlags?.isShareholder)
     const [reservation] = await connection.execute<ResultSetHeader>(
       `INSERT INTO reservations
@@ -586,7 +610,7 @@ export async function createAndAssignBooking(
          source_id, party_size, ${guestMixColumns}, expected_at, business_date, customer_classification,
          guest_type, is_birthday, is_boss_table, is_designated, is_shareholder, is_event_guest, social_platform, honorific,
          note, session_no, created_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${guestMixPlaceholders}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
@@ -739,6 +763,8 @@ interface ActiveHoldAllocationRow extends RowDataPacket {
 export interface UpdateBookingInput extends Omit<CreateBookingInput, 'note'> {
   note?: string | null
   expectedVersion: number
+  /** Quán bật nhóm khách: booking sau khi sửa phải có tên và đủ quốc tịch. */
+  requireGuestDetails?: boolean
 }
 
 async function nextVenueChangeSequence(connection: PoolConnection, actor: AuthenticatedActor): Promise<string> {
@@ -778,7 +804,12 @@ export async function updateBooking(
     }
     const guestName = input.guestName?.trim() || undefined
     const retainsPhone = input.phoneNumber === undefined && reservation.phone_hmac !== null
-    if (!guestName && !retainsPhone && !input.phoneNumber) {
+    // Booking chỉ có hồ sơ khách (không chép tên) vẫn đủ thông tin liên hệ.
+    const hasCustomer = input.customerId ? true
+      : input.customerId === undefined && reservation.customer_id !== null && reservation.contact_name === null
+        // Bỏ số đang có là bỏ luôn hồ sơ tìm theo số đó.
+        && !(input.phoneNumber === null && reservation.phone_hmac !== null)
+    if (!guestName && !retainsPhone && !input.phoneNumber && !hasCustomer) {
       throw new AppError(400, 'BOOKING_CONTACT_REQUIRED', 'Cần ít nhất tên khách hoặc số điện thoại.')
     }
 
@@ -857,9 +888,13 @@ export async function updateBooking(
     if (reservation.contact_name !== (guestName ?? null)) changedFields.push('guestName')
     const { guestMix, changedFields: guestFields } = resolveGuestChange(reservation, input)
     changedFields.push(...guestFields)
+    if (input.requireGuestDetails) {
+      requireGuestName(guestName)
+      requireGuestMix(guestMix, guestMixFromRow(reservation))
+    }
     if (Number(reservation.source_id) !== Number(source.id)) changedFields.push('sourceCode')
     if ((reservation.note ?? '') !== (resolvedNote ?? '')) changedFields.push('note')
-    const metadata = resolveBookingMetadata(input, reservation.customer_classification ?? 'UNCLASSIFIED')
+    let metadata = resolveBookingMetadata(input, reservation.customer_classification ?? 'UNCLASSIFIED')
     if ((reservation.customer_classification ?? 'UNCLASSIFIED') !== metadata.classification) changedFields.push('classification')
     const isBirthday = input.isBirthday ?? Boolean(reservation.is_birthday)
     if (isBirthday !== Boolean(reservation.is_birthday)) changedFields.push('isBirthday')
@@ -894,11 +929,13 @@ export async function updateBooking(
       : typeof input.phoneNumber === 'string'
         ? protectPhoneNumber(input.phoneNumber, phoneKeyRing())
         : null
-    const phoneChanged = phone !== undefined && (
+    let phoneChanged = phone !== undefined && (
       (phone === null && reservation.phone_hmac !== null)
       || (phone !== null && (reservation.phone_hmac === null || !reservation.phone_hmac.equals(phone.hmac)))
     )
     if (phoneChanged) changedFields.push('phoneNumber')
+    const previousCustomerId = reservation.customer_id === null ? null : Number(reservation.customer_id)
+    if (input.customerId !== undefined && input.customerId !== previousCustomerId) changedFields.push('customer')
     if (currentExpectedAt.getTime() !== schedule.expectedAtUtc.getTime()) changedFields.push('expectedAt')
     if (dateOnly(reservation.business_date) !== schedule.businessDate) changedFields.push('businessDate')
     if (!changedFields.length)
@@ -952,30 +989,41 @@ export async function updateBooking(
       }
     }
 
-    const phoneSql = phoneChanged
-      ? ', phone_ciphertext = ?, phone_key_id = ?, phone_hmac = ?, phone_hmac_key_id = ?, phone_last3 = ?'
-      : ''
-    const phoneValues = phoneChanged ? protectedPhoneValues(phone ?? null) : []
-    // BF-01 + yêu cầu 11/12: booking luôn gắn hồ sơ khách khi có tên hoặc SĐT.
-    // SĐT (mới gửi, hoặc đang lưu khi client không gửi lại) là khoá nhận dạng;
-    // booking chỉ có tên giữ hồ sơ chỉ-tên của nó và đổi tên theo booking.
+    // Khách gắn với booking. Không đổi khách và không đổi số thì giữ đúng hồ sơ đang gắn: hồ sơ đó có thể do Lễ tân gắn
+    // sau, không suy lại từ tên hay số trên booking (BF-01: booking cũ có số mà chưa có hồ sơ thì vẫn tìm theo số).
     const storedPhone = phone === undefined ? await storedReservationPhone(connection, actor, id) : phone
-    if (!guestName && !storedPhone) {
+    if (!guestName && !storedPhone && !hasCustomer) {
       throw new AppError(400, 'BOOKING_CONTACT_REQUIRED', 'Cần ít nhất tên khách hoặc số điện thoại.')
     }
-    const previousCustomerId = reservation.customer_id === null ? null : Number(reservation.customer_id)
-    let customer: ResolvedCustomer | null
-    if (storedPhone) {
+    let savedPhone = phone ?? null
+    let customer: ResolvedCustomer | null = null
+    if (input.customerId) {
+      customer = await resolveCustomer(connection, actor, { customerId: input.customerId, name: guestName, phone: phone ?? null })
+      // Số còn trên booking là của khách trước: bỏ đi, booking đọc số từ hồ sơ mới.
+      if (phone === undefined && customer?.id !== previousCustomerId && reservation.phone_hmac !== null) {
+        phoneChanged = true
+        savedPhone = null
+      }
+    } else if (previousCustomerId !== null && !phoneChanged && input.customerId === undefined) {
+      const renamed = await customerHasPhone(connection, actor, previousCustomerId)
+        ? (await resolveCustomer(connection, actor, { customerId: previousCustomerId, name: guestName }))?.renamed ?? false
+        : await renameNameOnlyCustomer(connection, actor, previousCustomerId, guestName)
+      customer = { id: previousCustomerId, created: false, renamed, phoneAdded: false }
+    } else if (storedPhone) {
       const known = phone === undefined && await hasCustomerWithPhone(connection, actor, storedPhone)
       customer = await resolveCustomer(connection, actor, { name: guestName, phone: storedPhone })
       if (customer && known) customer.created = false
-    } else if (previousCustomerId !== null && !(await customerHasPhone(connection, actor, previousCustomerId))) {
-      const renamed = await renameNameOnlyCustomer(connection, actor, previousCustomerId, guestName)
-      customer = { id: previousCustomerId, created: false, renamed }
-    } else {
-      customer = await resolveCustomer(connection, actor, { name: guestName, phone: null })
     }
+    const phoneSql = phoneChanged
+      ? ', phone_ciphertext = ?, phone_key_id = ?, phone_hmac = ?, phone_hmac_key_id = ?, phone_last3 = ?'
+      : ''
+    const phoneValues = phoneChanged ? protectedPhoneValues(savedPhone) : []
     const customerId = customer?.id ?? null
+    // Đổi khách mà booking chưa có O/N và lần sửa này không chọn thì điền theo khách mới.
+    if (customerId !== null && customerId !== previousCustomerId && metadata.classification === 'UNCLASSIFIED') {
+      metadata = await classifiedMetadata(connection, actor, input, customerId)
+      if (metadata.classification !== 'UNCLASSIFIED') changedFields.push('classification')
+    }
     const replacedCustomerId = previousCustomerId === customerId ? null : previousCustomerId
     const [updateResult] = await connection.execute<ResultSetHeader>(
       `UPDATE reservations
@@ -2193,7 +2241,7 @@ export async function checkInBooking(
       `INSERT INTO visits
         (organization_id, venue_id, origin, customer_id, contact_name, guest_count, ${guestMixColumns}, started_at,
          business_date, created_by_user_id)
-       VALUES (?, ?, 'RESERVATION', ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+       VALUES (?, ?, 'RESERVATION', ?, ?, ?, ${guestMixPlaceholders}, UTC_TIMESTAMP(3), ?, ?)`,
       [
         actor.organizationId,
         actor.venueId,
@@ -2674,6 +2722,8 @@ export async function confirmBookingLate(
 export interface CreateWalkInInput {
   guestName?: string
   phoneNumber?: string
+  /** Khách cũ Lễ tân chạm chọn. */
+  customerId?: number | null
   partySize: number
   /** Số khách theo tệp, tổng bằng `partySize`; vắng mặt là chưa phân loại. */
   guestMix?: GuestMix | null
@@ -2696,7 +2746,6 @@ export async function createWalkIn(
       connection, actor, input.tableIds, input.businessDate, { skipPartlyOccupied: true },
     )
     if (!uniqueTableIds.length) throw new AppError(400, 'TABLE_REQUIRED', 'Cần chọn ít nhất một bàn cho khách walk-in.')
-    const guestName = input.guestName?.trim() || 'Khách Walk-in'
     const tables = await lockAndValidateAssignableTables(connection, actor, uniqueTableIds)
     const capacityOverride = acknowledgeCapacity({
       partySize: input.partySize,
@@ -2716,8 +2765,9 @@ export async function createWalkIn(
       )
     }
 
-    // Yêu cầu 11/12: walk-in có tên hoặc SĐT đều thành hồ sơ khách.
+    // Yêu cầu 27/12: walk-in chỉ có tên thì chưa gắn khách, tên nằm ở contact_name.
     const customerId = await resolveCustomerIdentity(connection, actor, {
+      customerId: input.customerId,
       name: input.guestName,
       phone: input.phoneNumber ? protectPhoneNumber(input.phoneNumber, phoneKeyRing()) : null,
     })
@@ -2731,9 +2781,9 @@ export async function createWalkIn(
       `INSERT INTO visits
         (organization_id, venue_id, origin, customer_id, contact_name, guest_count, ${guestMixColumns},
          started_at, business_date, created_by_user_id)
-       VALUES (?, ?, 'WALK_IN', ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)`,
+       VALUES (?, ?, 'WALK_IN', ?, ?, ?, ${guestMixPlaceholders}, UTC_TIMESTAMP(3), ?, ?)`,
       // Tên mặc định "Khách Walk-in" không đè tên trên hồ sơ của SĐT.
-      [actor.organizationId, actor.venueId, customerId, enteredGuestName(input.guestName) ?? (customerId === null ? guestName : null),
+      [actor.organizationId, actor.venueId, customerId, enteredGuestName(input.guestName) ?? (customerId === null ? DEFAULT_WALK_IN_NAME : null),
         input.partySize, ...guestMixValues(input.guestMix), input.businessDate, actor.userId],
     )
     const allocationIds: number[] = []

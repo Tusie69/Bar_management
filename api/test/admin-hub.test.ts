@@ -109,7 +109,8 @@ it('cộng theo ngày, nguồn và tính lại các tỷ lệ từ tổng gốc'
   const reports = [1, 11, 12].map((venueId, i) => {
     const count = i + 1
     const day = { businessDate: '2026-12-01', revenueVnd: 100, paidBills: count, guests: 2 * count, visits: 1,
-      guestMix: { local: 0, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 2 * count } }
+      guestMix: { local: 0, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 2 * count,
+        asianCountries: { chinese: 0, indian: 0, japanese: 0, korean: 0, other: 0, unsplit: 0 } } }
     return { venueId, report: {
       range: { from: day.businessDate, to: day.businessDate },
       totals: { ...day, subtotalVnd: 90, vatVnd: 10, tableTurns: 1, outstandingVnd: 20, outstandingBills: 1,

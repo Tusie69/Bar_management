@@ -10,6 +10,7 @@ import { applicationNow } from '../../time/application-clock.js'
 import { resolveRequestBusinessDate, validateCalendarDate } from '../bookings/business-date.js'
 import { mountContactCallRoutes } from '../contacts/contact-call.route.js'
 import { parseGuestMix } from '../visits/guest-mix.js'
+import { guestDetailsRequired, requestedCustomerId, requireGuestMix } from '../visits/guest-rules.js'
 import {
   createWaitlistEntry,
   cancelWaitlistEntry,
@@ -58,11 +59,11 @@ waitlistRouter.post('/', requireAuthentication, requireCsrfProtection, requirePe
   }
   if (kind === 'ADVANCE_RESERVATION') {
     if (body.guestName !== undefined || body.partySize !== undefined || body.guestMix !== undefined
-      || body.phoneNumber !== undefined) {
+      || body.phoneNumber !== undefined || body.customerId !== undefined) {
       throw new AppError(400, 'INVALID_WAITLIST_SHAPE', 'Advance guest details come from the reservation.')
     }
-  } else if (typeof body.guestName !== 'string' || !body.guestName.trim() || body.guestName.trim().length > 120) {
-    throw new AppError(400, 'INVALID_GUEST_NAME', 'Guest name must contain 1 to 120 characters.')
+  } else if (body.guestName !== undefined && (typeof body.guestName !== 'string' || body.guestName.trim().length > 120)) {
+    throw new AppError(400, 'INVALID_GUEST_NAME', 'Tên khách không được vượt quá 120 ký tự.')
   }
   if (kind === 'WALK_IN' && body.reservationId !== undefined) {
     throw new AppError(400, 'INVALID_WAITLIST_SHAPE', 'Walk-ins cannot reference a reservation.')
@@ -78,10 +79,15 @@ waitlistRouter.post('/', requireAuthentication, requireCsrfProtection, requirePe
   }
   const note = typeof body.note === 'string' ? body.note.trim() : ''
   assertNoteHasNoPhoneNumber(note)
-  response.status(201).json({ entry: await createWaitlistEntry(requireAuthenticatedActor(request), {
-    ...(kind === 'ADVANCE_RESERVATION'
-      ? { kind, reservationId: positiveInteger(body.reservationId, 'INVALID_RESERVATION_ID', 'Mã booking không hợp lệ.') }
-      : { kind, guestName: (body.guestName as string).trim(), ...guestCounts(body),
+  const actor = requireAuthenticatedActor(request)
+  const walkIn = kind === 'WALK_IN' ? guestCounts(body) : null
+  if (walkIn && await guestDetailsRequired(actor)) requireGuestMix(walkIn.guestMix)
+  const customerId = walkIn ? await requestedCustomerId(actor, body.customerId) : null
+  const guestName = typeof body.guestName === 'string' ? body.guestName.trim() : ''
+  response.status(201).json({ entry: await createWaitlistEntry(actor, {
+    ...(walkIn === null
+      ? { kind: 'ADVANCE_RESERVATION', reservationId: positiveInteger(body.reservationId, 'INVALID_RESERVATION_ID', 'Mã booking không hợp lệ.') }
+      : { kind: 'WALK_IN', ...walkIn, ...(guestName ? { guestName } : {}), ...(customerId ? { customerId } : {}),
           ...(typeof body.phoneNumber === 'string' && body.phoneNumber.trim() ? { phoneNumber: body.phoneNumber.trim() } : {}) }),
     businessDate: validateCalendarDate(body.businessDate),
     contactChannel: body.contactChannel as ContactChannel,

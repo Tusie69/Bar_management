@@ -17,9 +17,10 @@ import {
   enteredGuestName, fillMissingName, lockCustomer, renameNameOnlyCustomer, resolveCustomerIdentity,
 } from '../visits/customer-identity.js'
 import {
-  guestMixAssignments, guestMixColumns, guestMixFromRow, guestMixSelect, guestMixValues, sameGuestMix,
+  guestMixAssignments, guestMixColumns, guestMixFromRow, guestMixPlaceholders, guestMixSelect, guestMixValues, sameGuestMix,
   type GuestMix, type GuestMixRow,
 } from '../visits/guest-mix.js'
+import { requireGuestMix } from '../visits/guest-rules.js'
 
 export interface SocialGroupView {
   visitId: number
@@ -29,6 +30,8 @@ export interface SocialGroupView {
   /** Tên khách; không tên thì `Khách lẻ #<socialNo>`. */
   label: string
   guestName: string | null
+  /** Hồ sơ khách đang gắn; `null` là chưa gắn. */
+  customerId: number | null
   partySize: number
   guestMix: GuestMix | null
   startedAt: string
@@ -51,6 +54,7 @@ interface SocialGroupRow extends RowDataPacket, GuestMixRow {
   version: number
   social_no: number
   guest_name: string | null
+  customer_id: number | null
   guest_count: number
   started_at: Date
   phone_last3: string | null
@@ -68,7 +72,7 @@ export async function readSocialView(
   const tableId = await findActiveSocialTable(actor, connection)
   if (tableId === null) return null
   const [rows] = await connection.execute<SocialGroupRow[]>(
-    `SELECT v.id, v.version, v.social_no, COALESCE(v.contact_name, c.display_name) AS guest_name, v.guest_count,
+    `SELECT v.id, v.version, v.social_no, COALESCE(v.contact_name, c.display_name) AS guest_name, v.customer_id, v.guest_count,
        ${guestMixSelect((column) => `v.${column}`)}, v.started_at, c.phone_last3,
        ${unpaidVisitSql('v')} AS unpaid,
        EXISTS (SELECT 1 FROM bills AS pb
@@ -87,6 +91,7 @@ export async function readSocialView(
     socialNo: Number(row.social_no),
     label: socialLabel(row.guest_name, Number(row.social_no)),
     guestName: row.guest_name,
+    customerId: row.customer_id === null ? null : Number(row.customer_id),
     partySize: Number(row.guest_count),
     guestMix: guestMixFromRow(row),
     startedAt: row.started_at.toISOString(),
@@ -154,6 +159,8 @@ async function inTransaction<T>(existing: PoolConnection | undefined, run: (conn
 export interface CreateSocialGroupInput {
   guestName?: string
   phoneNumber?: string
+  /** Khách cũ Lễ tân chạm chọn. */
+  customerId?: number | null
   partySize: number
   guestMix: GuestMix | null
   businessDate: string
@@ -166,8 +173,9 @@ export async function createSocialGroup(
     // Giữ bàn SOCIAL tới khi commit nên các máy thêm nhóm nối đuôi nhau; số thứ tự đọc từ dữ liệu đã commit là đúng.
     const table = await lockSocialTable(connection, actor)
     if (table?.status !== 'ACTIVE') throw new AppError(409, 'SOCIAL_DISABLED', 'Tính năng Khách đứng đang tắt.')
-    // Như walk-in: có tên hoặc SĐT đều thành hồ sơ khách; không có gì thì không tạo hồ sơ.
+    // Như walk-in: chỉ có tên thì chưa gắn khách.
     const customerId = await resolveCustomerIdentity(connection, actor, {
+      customerId: input.customerId,
       name: input.guestName,
       phone: input.phoneNumber ? protectPhoneNumber(input.phoneNumber, phoneKeyRing()) : null,
     })
@@ -182,7 +190,7 @@ export async function createSocialGroup(
       `INSERT INTO visits
         (organization_id, venue_id, origin, customer_id, contact_name, guest_count, ${guestMixColumns},
          started_at, business_date, created_by_user_id, social_no)
-       VALUES (?, ?, 'WALK_IN', ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, ?, ?)`,
+       VALUES (?, ?, 'WALK_IN', ?, ?, ?, ${guestMixPlaceholders}, UTC_TIMESTAMP(3), ?, ?, ?)`,
       [actor.organizationId, actor.venueId, customerId, enteredGuestName(input.guestName), input.partySize,
         ...guestMixValues(input.guestMix), input.businessDate, actor.userId, socialNo],
     )
@@ -205,6 +213,8 @@ export interface UpdateSocialGroupInput {
   guestName?: string | null
   partySize: number
   guestMix: GuestMix | null
+  /** Quán bật nhóm khách: phải đủ quốc tịch. */
+  requireGuestDetails?: boolean
 }
 
 export async function updateSocialGroup(
@@ -231,6 +241,7 @@ export async function updateSocialGroup(
     if (Number(visit.version) !== input.expectedVersion) {
       throw new AppError(409, 'VERSION_CONFLICT', 'Nhóm vừa được thay đổi trên máy khác. Vui lòng tải lại.')
     }
+    if (input.requireGuestDetails) requireGuestMix(input.guestMix, guestMixFromRow(visit))
     // So với tên đang hiện: nhóm chỉ nhập SĐT thì hiện tên trên hồ sơ của số đó.
     const customer = visit.customer_id === null ? null : await lockCustomer(connection, actor, Number(visit.customer_id))
     const shownName = visit.contact_name ?? customer?.display_name ?? null

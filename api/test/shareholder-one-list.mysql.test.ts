@@ -166,8 +166,9 @@ mysqlDescribe('một danh sách cổ đông cho mỗi quán (0079)', () => {
     for (let index = 0; index < 2; index += 1) {
       const booking = await createBooking(other, { guestName: 'Hạnh', partySize: 2, expectedAt: `${businessDate}T21:00:00+07:00`, businessDate, sourceCode: 'HOTLINE' }, now)
       await databasePool.execute('UPDATE reservations SET is_shareholder = 1 WHERE id = ?', [booking.id])
-      await databasePool.execute(
-        'UPDATE customers SET is_shareholder = 1 WHERE id = (SELECT customer_id FROM reservations WHERE id = ?)', [booking.id])
+      const [profile] = await databasePool.execute<ResultSetHeader>(
+        'INSERT INTO customers (organization_id, venue_id, display_name, is_shareholder) VALUES (?, ?, ?, 1)', [other.organizationId, other.venueId, 'Hạnh'])
+      await databasePool.execute('UPDATE reservations SET customer_id = ? WHERE id = ?', [profile.insertId, booking.id])
     }
     const sql = await readFile(new URL('../database/migrations/0079_shareholder_customer_link.sql', import.meta.url), 'utf8')
     const backfill = sql.replace(/^--.*$/gm, '').split(';').map((part) => part.trim()).filter((part) => part.startsWith('INSERT'))

@@ -39,6 +39,9 @@ const bookingInput = {
   guestName: 'Khach tep', partySize: 4, expectedAt: `${businessDate}T21:00:00+07:00`, businessDate, sourceCode: 'HOTLINE',
 }
 
+/** Nhóm khách của các test này chưa tách nước châu Á. */
+const unsplitAsian = (unsplit: number) => ({ chinese: 0, indian: 0, japanese: 0, korean: 0, other: 0, unsplit })
+
 async function storedMix(table: 'reservations' | 'visits' | 'waitlist_entries', id: number): Promise<GuestMix | null> {
   const [rows] = await databasePool.execute<(RowDataPacket & GuestMixRow)[]>(`SELECT * FROM ${table} WHERE id = ?`, [id])
   return guestMixFromRow(rows[0]!)
@@ -335,7 +338,7 @@ mysqlDescribe('số khách theo tệp (MySQL)', () => {
   it('text: đếm booking còn hiệu lực và mọi walk-in của ngày trừ lượt nhập nhầm, đúng tập của Tổng khách', async () => {
     const text = async () => formatDailyBookingText(await getDailyBookingTextInput(actor, businessDate))
     const old = await createWalkIn(actor, { partySize: 3, businessDate, tableIds: [secondTableId] })
-    expect(await text()).not.toContain('Khách Việt')
+    expect(await text()).not.toContain('Local')
     await closeVisit(actor, { visitId: old.visitId, expectedVersion: 1, mode: 'MANUAL', reason: 'GUEST_LEFT' })
 
     // Đã tới: đếm một lần theo booking, không đếm thêm lượt khách của nó.
@@ -350,17 +353,17 @@ mysqlDescribe('số khách theo tệp (MySQL)', () => {
     })
 
     const result = await text()
-    expect(result).toContain('4p (1 Việt, 2 Nga, 1 Á) 21h00')
-    expect(result).toContain('2p (2 nước ngoài)')
+    expect(result).toContain('4p (Local 1, NNN Nga 2, NNN Á 1) 21h00')
+    expect(result).toContain('2p (NNN chưa rõ 2)')
     // 4 khách đặt + 3 + 2 khách walk-in.
     expect(result).toContain('Tổng bàn/ Tổng khách: 3/9')
-    expect(result).toContain('Khách Việt: 1 | Nước ngoài: 5 (Nga 2, Âu 0, Á 1, Chưa rõ 2) | Chưa phân loại: 3')
+    expect(result).toContain('Local: 1 | Khách NNN: 5 (NNN Âu 0, NNN Nga 2, Chưa rõ 2, NNN Á 1) | Chưa phân loại: 3')
 
     // Cùng dữ liệu ở quán có chia tệp: hai dòng riêng, 1 + 5 + 3 = 9 đúng bằng Tổng khách.
     for (const code of ['MID9', 'BLANK']) {
       await databasePool.execute('UPDATE venues SET code = ? WHERE id = ?', [code, actor.venueId])
       expect(await text()).toContain([
-        'Tổng bàn/ Tổng khách: 3/9', 'Tổng khách Việt: 1', 'Tổng khách nước ngoài: 5 (Nga 2, Châu Âu 0, Châu Á 1, Chưa rõ 2)',
+        'Tổng bàn/ Tổng khách: 3/9', 'Tổng khách Local: 1', 'Tổng khách NNN: 5 (NNN Âu 0, NNN Nga 2, Chưa rõ 2, NNN Á 1)',
         'Khách chưa phân loại: 3', 'Tổng bàn Walk-in:',
       ].join('\n'))
     }
@@ -374,10 +377,11 @@ mysqlDescribe('số khách theo tệp (MySQL)', () => {
     await closeVisit(actor, { visitId: mistake.visitId, expectedVersion: 1, mode: 'MANUAL', reason: 'ENTRY_ERROR' })
 
     const report = await businessReport(actor, { from: businessDate, to: '2030-10-25' })
-    expect(report.totals).toMatchObject({ guests: 7, guestMix: { ...mix, unclassified: 3 } })
-    expect(report.byDate[0]).toMatchObject({ guests: 7, guestMix: { ...mix, unclassified: 3 } })
+    expect(report.totals).toMatchObject({ guests: 7, guestMix: { ...mix, unclassified: 3, asianCountries: unsplitAsian(1) } })
+    expect(report.byDate[0]).toMatchObject({ guests: 7, guestMix: { ...mix, unclassified: 3, asianCountries: unsplitAsian(1) } })
     expect(report.byDate[1]?.guestMix).toEqual({
       local: 0, russian: 0, european: 0, asian: 0, foreignUnknown: 0, unclassified: 0,
+      asianCountries: unsplitAsian(0),
     })
   })
 

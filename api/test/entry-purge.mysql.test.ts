@@ -540,16 +540,30 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
       const before = await tableCounts()
       const booking = await book({ phoneNumber: undefined })
       await edit(booking, { phoneNumber })
-      const [first, second] = await rows('SELECT id FROM customers ORDER BY id')
+      const [created] = await rows('SELECT id FROM customers ORDER BY id')
       expect(await editLogs()).toEqual([[
         expect.objectContaining({ type: 'reservation' }),
-        { type: 'booking_customer', customerId: Number(second!.id), created: true, replacedCustomerId: Number(first!.id), renamed: false },
+        { type: 'booking_customer', customerId: Number(created!.id), created: true, replacedCustomerId: null, renamed: false },
       ]])
       expect(JSON.stringify(await editLogs())).not.toMatch(new RegExp(`${guestName}|${phoneNumber.slice(-3)}(?!\\d)`, 'i'))
       await edit(booking, { phoneNumber: '0912345678' })
       await edit(booking, { phoneNumber: null })
-      expect(await rows('SELECT id FROM customers')).toHaveLength(4)
+      expect(await rows('SELECT id FROM customers')).toHaveLength(2)
       if (seated) await checkIn(booking.id)
+      bodyOf(await purgeBooking(booking.id), 200)
+      expect(await tableCounts()).toEqual(before)
+      expect(await leaks(guestName, phoneNumber, '0912345678')).toEqual([])
+    })
+
+    it('gắn khách bằng số mới rồi gắn nhầm, chọn lại: các hồ sơ sinh ra đều mất, câu trả lời đã lưu cũng xoá', async () => {
+      const before = await tableCounts()
+      const booking = await book({ phoneNumber: undefined })
+      const link = async (body: object) => bodyOf(await reception(`/bookings/${booking.id}/customer`,
+        { version: await versionOf('reservations', booking.id), ...body }), 200)
+      await link({ phoneNumber })
+      await link({ phoneNumber: '0912345678', confirmTransfer: true })
+      await link({ customerId: null })
+      expect(await rows('SELECT id FROM customers')).toHaveLength(2)
       bodyOf(await purgeBooking(booking.id), 200)
       expect(await tableCounts()).toEqual(before)
       expect(await leaks(guestName, phoneNumber, '0912345678')).toEqual([])

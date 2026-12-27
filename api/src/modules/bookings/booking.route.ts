@@ -46,6 +46,8 @@ import { searchReception } from './reception-search.repository.js'
 import { parseReferrerIds } from '../referrers/referrer-model.js'
 import { purgeBooking } from '../visits/entry-purge.repository.js'
 import { parseGuestMix } from '../visits/guest-mix.js'
+import { mountEntryDetailRoutes } from '../visits/entry-details.route.js'
+import { guestDetailsRequired, requestedCustomerId, requireGuestMix, requireGuestName } from '../visits/guest-rules.js'
 
 export const bookingRouter: Router = Router()
 function assertPhoneDisclosurePolicy(
@@ -171,6 +173,18 @@ function bookingBody(value: unknown, mode: 'create' | 'update') {
   }
 }
 
+mountEntryDetailRoutes(bookingRouter, 'reservation')
+
+/** Phần của form đặt bàn phải hỏi database: luật bắt buộc theo quán và quyền gắn khách cũ. */
+async function newBookingInput(actor: ReturnType<typeof requireAuthenticatedActor>, input: Omit<ReturnType<typeof bookingBody>, 'body'>, body: Record<string, unknown>) {
+  if (await guestDetailsRequired(actor)) {
+    requireGuestName(input.guestName)
+    requireGuestMix(input.guestMix)
+  }
+  const customerId = await requestedCustomerId(actor, body.customerId)
+  return { ...input, ...(customerId ? { customerId } : {}) }
+}
+
 bookingRouter.get('/', requireAuthentication, requirePermission('customer.view_masked'), async (request, response) => {
   const actor = requireAuthenticatedActor(request)
   const date = await resolveRequestBusinessDate(request.query.date, actor)
@@ -243,11 +257,9 @@ bookingRouter.get('/:id', requireAuthentication, requirePermission('customer.vie
 })
 
 bookingRouter.post('/', requireAuthentication, requireCsrfProtection, requirePermission('reservation.create'), idempotent('booking.create'), async (request, response) => {
-  const { body: _body, ...input } = bookingBody(request.body, 'create')
-  void _body
-  const booking = await createBooking(requireAuthenticatedActor(request), {
-    ...input,
-  }, applicationNow(), idempotencyTransaction(response))
+  const { body, ...input } = bookingBody(request.body, 'create')
+  const actor = requireAuthenticatedActor(request)
+  const booking = await createBooking(actor, await newBookingInput(actor, input, body), applicationNow(), idempotencyTransaction(response))
   response.status(201).json({ booking })
 })
 
@@ -263,8 +275,9 @@ bookingRouter.post(
     if (!Array.isArray(body.tableIds)) throw new AppError(400, 'TABLES_REQUIRED', 'Danh sách bàn không hợp lệ.')
     const tableIds = body.tableIds.map((id) => positiveInteger(id, 'INVALID_TABLE_ID', 'Mã bàn không hợp lệ.'))
     const capacityOverrideConfirmed = parseCapacityOverride(body.capacityOverrideConfirmed)
-    response.status(201).json({ booking: await createAndAssignBooking(requireAuthenticatedActor(request), {
-      ...input,
+    const actor = requireAuthenticatedActor(request)
+    response.status(201).json({ booking: await createAndAssignBooking(actor, {
+      ...await newBookingInput(actor, input, body),
       tableIds,
       ...(capacityOverrideConfirmed === undefined ? {} : { capacityOverrideConfirmed }),
     }, applicationNow(), idempotencyTransaction(response)) })
@@ -342,11 +355,15 @@ bookingRouter.post('/:id/calls/:callId/outcome', requireAuthentication, requireC
 
 bookingRouter.put('/:id', requireAuthentication, requireCsrfProtection, requirePermission('reservation.update'), async (request, response) => {
   const { body, ...input } = bookingBody(request.body, 'update')
+  const actor = requireAuthenticatedActor(request)
+  const customerId = await requestedCustomerId(actor, body.customerId)
   response.json({ booking: await updateBooking(
-    requireAuthenticatedActor(request),
+    actor,
     positiveInteger(request.params.id, 'INVALID_BOOKING_ID', 'Mã booking không hợp lệ.'),
     {
       ...input,
+      ...(customerId === undefined ? {} : { customerId }),
+      requireGuestDetails: await guestDetailsRequired(actor),
       expectedVersion: positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản booking không hợp lệ.'),
     },
     applicationNow(),
@@ -384,9 +401,13 @@ bookingRouter.post('/walk-ins', requireAuthentication, requireCsrfProtection, re
   // TU-38: ngày nghiệp vụ của walk-in theo mốc cắt ca của địa điểm.
   const walkInShift = await getVenueShift(walkInActor)
   const partySize = positiveInteger(body.partySize, 'INVALID_PARTY_SIZE', 'Số khách không hợp lệ.')
+  const guestMix = parseGuestMix(body.guestMix, partySize)
+  if (await guestDetailsRequired(walkInActor)) requireGuestMix(guestMix)
+  const customerId = await requestedCustomerId(walkInActor, body.customerId)
   const result = await createWalkIn(walkInActor, {
     partySize,
-    guestMix: parseGuestMix(body.guestMix, partySize),
+    guestMix,
+    ...(customerId ? { customerId } : {}),
     businessDate: assertCurrentBusinessDate(body.businessDate, applicationNow(), walkInShift),
     tableIds: body.tableIds.map((id) => positiveInteger(id, 'INVALID_TABLE_ID', 'Mã bàn không hợp lệ.')),
     ...(guestName ? { guestName } : {}),

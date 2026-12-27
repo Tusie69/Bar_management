@@ -127,9 +127,18 @@ async function lockVisit(connection: PoolConnection, actor: AuthenticatedActor, 
   return row
 }
 
+/** Booking của lượt, khoá trước lượt khách như mọi luồng sửa cả hai (xem `entry-lock.ts`). */
+async function lockVisitReservations(connection: PoolConnection, actor: AuthenticatedActor, visitId: number) {
+  const [rows] = await connection.execute<(RowDataPacket & { id: number; customer_id: number | null })[]>(
+    'SELECT id, customer_id FROM reservations WHERE organization_id = ? AND venue_id = ? AND visit_id = ? ORDER BY id FOR UPDATE',
+    [actor.organizationId, actor.venueId, visitId])
+  return rows
+}
+
 export async function assignAnonymousVisit(actor: AuthenticatedActor, input: AssignmentInput, existing?: PoolConnection) {
   return transaction(async (connection) => {
     await access(connection, actor, true)
+    const reservations = await lockVisitReservations(connection, actor, input.visitId)
     const visit = await lockVisit(connection, actor, input.visitId, input.version)
     if (visit.customer_id !== null) throw new AppError(409, 'VISIT_ALREADY_ASSIGNED', 'Lượt đã được gán vào khách.')
     const [eligible] = await connection.execute<RowDataPacket[]>(
@@ -162,8 +171,14 @@ export async function assignAnonymousVisit(actor: AuthenticatedActor, input: Ass
       customerCreated = true
     }
     await connection.execute('UPDATE visits SET customer_id = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?', [customer.id, visit.id])
+    // 27/12/2026: booking chỉ có tên không còn tự sinh hồ sơ, nên booking chưa gắn của lượt này đi cùng hồ sơ vừa gán.
+    const reservationIds = reservations.filter((row) => row.customer_id === null).map((row) => Number(row.id))
+    if (reservationIds.length) {
+      await connection.query('UPDATE reservations SET customer_id = ?, version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id IN (?)',
+        [customer.id, reservationIds])
+    }
     const operationId = await audit(connection, actor, 'VISIT_CUSTOMER_ASSIGNED', 'visit', visit.id, input.version, input.version + 1,
-      { customerId: null }, { customerId: Number(customer.id), customerCreated })
+      { customerId: null }, { customerId: Number(customer.id), customerCreated, ...(reservationIds.length ? { reservationIds } : {}) })
     const [counts] = await connection.execute<(RowDataPacket & { visit_count: number; booking_count: number })[]>(
       `SELECT (SELECT COUNT(*) FROM visits WHERE organization_id = ? AND venue_id = ? AND customer_id = ?) AS visit_count,
         (SELECT COUNT(*) FROM reservations WHERE organization_id = ? AND venue_id = ? AND customer_id = ?) AS booking_count`,
@@ -179,6 +194,7 @@ export async function undoAnonymousAssignment(actor: AuthenticatedActor,
   input: { visitId: number; version: number; operationId: number }, existing?: PoolConnection) {
   return transaction(async (connection) => {
     await access(connection, actor, true)
+    await lockVisitReservations(connection, actor, input.visitId)
     const visit = await lockVisit(connection, actor, input.visitId, input.version)
     const [operations] = await connection.execute<(RowDataPacket & { changes: unknown; entity_version_after: number })[]>(
       `SELECT changes, entity_version_after FROM operation_log WHERE organization_id = ? AND venue_id = ? AND id = ?
@@ -186,12 +202,18 @@ export async function undoAnonymousAssignment(actor: AuthenticatedActor,
       [actor.organizationId, actor.venueId, input.operationId, input.visitId])
     const operation = operations[0]
     if (!operation) throw new AppError(404, 'ASSIGNMENT_NOT_FOUND', 'Không tìm thấy thao tác gán lượt.')
-    const changes = (typeof operation.changes === 'string' ? JSON.parse(operation.changes) : operation.changes) as Array<{ after: { customerId: number } }>
+    const changes = (typeof operation.changes === 'string' ? JSON.parse(operation.changes) : operation.changes) as Array<{ after: { customerId: number; reservationIds?: number[] } }>
     const [compensated] = await connection.execute<RowDataPacket[]>('SELECT id FROM operation_log WHERE compensates_operation_id = ?', [input.operationId])
     if (Number(operation.entity_version_after) !== input.version || Number(visit.customer_id) !== changes[0]?.after.customerId || compensated.length) {
       throw new AppError(409, 'UNDO_CONFLICT_MODIFIED', 'Lượt đã thay đổi sau khi gán, không thể hoàn tác.')
     }
     await connection.execute('UPDATE visits SET customer_id = NULL, version = version + 1, updated_at = UTC_TIMESTAMP(3) WHERE id = ?', [visit.id])
+    const reservationIds = changes[0].after.reservationIds ?? []
+    if (reservationIds.length) {
+      await connection.query(`UPDATE reservations SET customer_id = NULL, version = version + 1, updated_at = UTC_TIMESTAMP(3)
+        WHERE organization_id = ? AND venue_id = ? AND id IN (?) AND customer_id = ?`,
+      [actor.organizationId, actor.venueId, reservationIds, visit.customer_id])
+    }
     const operationId = await audit(connection, actor, 'UNDO_VISIT_CUSTOMER_ASSIGNED', 'visit', visit.id, input.version, input.version + 1,
       { customerId: visit.customer_id }, { customerId: null }, input.operationId)
     return { visitId: Number(visit.id), customerId: null, version: input.version + 1, operationId }

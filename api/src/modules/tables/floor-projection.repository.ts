@@ -82,6 +82,8 @@ export interface FloorClaimProjection {
   reservationVersion?: number | null
   holdId: number | null
   guestName: string
+  /** Hồ sơ khách đang gắn; `null` là "Chưa gắn khách". */
+  customerId: number | null
   phoneLast3: string | null
   partySize: number
   /** Số khách theo tệp, cùng nguồn với `partySize`; `null` là chưa phân loại. */
@@ -291,6 +293,7 @@ interface ProjectionRow extends RowDataPacket, GuestMixRow {
   visit_contact_name: string | null
   visit_customer_name: string | null
   visit_phone_last3: string | null
+  claim_customer_id: number | null
   visit_guest_count: number | null
   visit_started_at: Date | string | null
   visit_business_date: Date | string | null
@@ -393,6 +396,8 @@ function selectClaimRow(rows: ProjectionRow[]): ProjectionRow | null {
     || sessionNoOf(left) - sessionNoOf(right))[0]!
 }
 
+const customerIdOf = (row: ProjectionRow): number | null => row.claim_customer_id === null ? null : Number(row.claim_customer_id)
+
 function buildClaim(
   row: ProjectionRow,
   kind: FloorClaimKind,
@@ -413,6 +418,7 @@ function buildClaim(
       waitlistEntryId: null,
       holdId: null,
       guestName: row.visit_contact_name ?? row.visit_customer_name ?? 'Khách',
+      customerId: customerIdOf(row),
       phoneLast3: row.visit_phone_last3 ?? row.visit_reservation_phone_last3,
       partySize: Number(row.visit_guest_count),
       guestMix: guestMixFromRow(row),
@@ -459,6 +465,7 @@ function buildClaim(
       guestName: directOffer
         ? row.offer_reservation_contact_name ?? row.offer_contact_name ?? 'Khách chờ'
         : row.reservation_contact_name ?? 'Khách chờ',
+      customerId: customerIdOf(row),
       phoneLast3: directOffer ? row.offer_reservation_phone_last3 ?? row.offer_phone_last3 : row.reservation_phone_last3,
       partySize: Number(directOffer ? row.offer_reservation_party_size ?? row.offer_party_size : row.reservation_party_size),
       guestMix: guestMixFromRow(row),
@@ -504,6 +511,7 @@ function buildClaim(
     waitlistEntryId: null,
     holdId: Number(row.hold_id),
     guestName: row.reservation_contact_name ?? 'Khách đặt',
+    customerId: customerIdOf(row),
     phoneLast3: row.reservation_phone_last3,
     partySize: Number(row.reservation_party_size),
     guestMix: guestMixFromRow(row),
@@ -531,9 +539,10 @@ function buildClaim(
   }
 }
 
-/** Tệp khách của đúng dòng cho ra `partySize` trong `buildClaim`: lượt khách, booking của mục chờ, mục chờ, booking. */
-const claimGuestMixSelect = guestMixSelect((column) => `CASE WHEN v.id IS NOT NULL THEN v.${column}
-         WHEN orr.id IS NOT NULL THEN orr.${column} WHEN ow.id IS NOT NULL THEN ow.${column} ELSE r.${column} END`)
+/** Cột của đúng dòng cho ra `partySize` trong `buildClaim`: lượt khách, booking của mục chờ, mục chờ, booking. */
+const claimColumn = (column: string) => `CASE WHEN v.id IS NOT NULL THEN v.${column}
+         WHEN orr.id IS NOT NULL THEN orr.${column} WHEN ow.id IS NOT NULL THEN ow.${column} ELSE r.${column} END`
+const claimGuestMixSelect = guestMixSelect(claimColumn)
 
 async function readProjection(
   connection: PoolConnection,
@@ -593,6 +602,7 @@ async function readProjection(
        v.id AS active_visit_id, v.version AS visit_version, v.contact_name AS visit_contact_name,
        vc.display_name AS visit_customer_name, vc.phone_last3 AS visit_phone_last3,
        ${claimGuestMixSelect},
+       ${claimColumn('customer_id')} AS claim_customer_id,
        v.guest_count AS visit_guest_count, v.started_at AS visit_started_at,
        v.business_date AS visit_business_date, v.origin AS visit_origin,
        (v.paid_marked_at IS NOT NULL) AS visit_paid,

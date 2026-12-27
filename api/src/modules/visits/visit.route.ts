@@ -9,11 +9,14 @@ import { mountContactCallRoutes } from '../contacts/contact-call.route.js'
 import { parseCapacityOverride } from '../tables/table-capacity.js'
 import { purgeVisit } from './entry-purge.repository.js'
 import { closeVisit, mergeVisitTables, moveVisit, type CloseVisitMode, type ManualCloseReason } from './visit.repository.js'
+import { mountEntryDetailRoutes } from './entry-details.route.js'
 import { listTableTurns, summarizeTableTurns, type TurnQuery } from './table-turn.repository.js'
 import { undoBookingCheckIn } from '../bookings/booking.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 
 export const visitRouter: Router = Router()
+
+mountEntryDetailRoutes(visitRouter, 'visit')
 
 const closeModes = new Set<CloseVisitMode>(['MANUAL', 'AFTER_PAYMENT'])
 const manualReasons = new Set<ManualCloseReason>(['GUEST_LEFT', 'ENTRY_ERROR'])

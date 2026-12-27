@@ -147,8 +147,8 @@ async function traceCustomers(
 ): Promise<CustomerTrace> {
   const [logs] = await committedReadPool.execute<(RowDataPacket & { action: string; changes: unknown })[]>(
     `SELECT action, changes FROM operation_log WHERE organization_id = ? AND venue_id = ?
-       AND ((action = 'RESERVATION_UPDATED' AND entity_type = 'reservation' AND entity_id IN (${marks([0, ...reservationIds])}))
-         OR (action IN ('VISIT_CUSTOMER_ASSIGNED', 'SOCIAL_GROUP_UPDATED') AND entity_type = 'visit' AND entity_id IN (${marks([0, ...visitIds])})))`,
+       AND ((action IN ('RESERVATION_UPDATED', 'RESERVATION_CUSTOMER_LINKED') AND entity_type = 'reservation' AND entity_id IN (${marks([0, ...reservationIds])}))
+         OR (action IN ('VISIT_CUSTOMER_ASSIGNED', 'VISIT_CUSTOMER_LINKED', 'SOCIAL_GROUP_UPDATED') AND entity_type = 'visit' AND entity_id IN (${marks([0, ...visitIds])})))`,
     [actor.organizationId, actor.venueId, 0, ...reservationIds, 0, ...visitIds],
   )
   const trace: CustomerTrace = { ids: [], created: new Set(), renames: new Map() }
@@ -340,6 +340,8 @@ async function eraseStoredResponses(
       path: '$.visitId',
       ids: visitIds,
     },
+    { endpoints: visitIds.map((id) => `visit.customer:${id}${venue}`), path: '$.id', ids: visitIds },
+    { endpoints: reservationIds.map((id) => `reservation.customer:${id}${venue}`), path: '$.id', ids: reservationIds },
   ].filter((target) => target.ids.length)
   const [rows] = await connection.execute<(RowDataPacket & { idem_key: string })[]>(
     `SELECT idem_key FROM idempotency_keys WHERE organization_id = ? AND response_body IS NOT NULL AND (${targets.map((target) =>

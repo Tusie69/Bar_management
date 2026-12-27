@@ -8,6 +8,7 @@ import { applicationNow } from '../../time/application-clock.js'
 import { businessDateAt } from '../bookings/business-date.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import { parseGuestMix, type GuestMix } from '../visits/guest-mix.js'
+import { guestDetailsRequired, requestedCustomerId, requireGuestMix } from '../visits/guest-rules.js'
 import { createSocialGroup, updateSocialGroup } from './social.repository.js'
 
 /** Nhóm khách khu Social. Đóng, xóa nhầm, xếp vào bàn dùng `/visits/:id/close`, `/purge`, `/move` như mọi lượt khách. */
@@ -56,8 +57,12 @@ socialRouter.post(
     const guestName = optionalGuestName(body.guestName)
     const phoneNumber = body.phoneNumber?.trim()
     const actor = requireAuthenticatedActor(request)
+    const size = groupSize(body)
+    if (await guestDetailsRequired(actor)) requireGuestMix(size.guestMix)
+    const customerId = await requestedCustomerId(actor, body.customerId)
     response.status(201).json(await createSocialGroup(actor, {
-      ...groupSize(body),
+      ...size,
+      ...(customerId ? { customerId } : {}),
       ...(guestName ? { guestName } : {}),
       ...(phoneNumber ? { phoneNumber } : {}),
       businessDate: businessDateAt(applicationNow(), await getVenueShift(actor)),
@@ -73,7 +78,9 @@ socialRouter.patch(
   async (request, response) => {
     const body = objectBody(request.body)
     const guestName = optionalGuestName(body.guestName)
-    response.json(await updateSocialGroup(requireAuthenticatedActor(request), {
+    const actor = requireAuthenticatedActor(request)
+    response.json(await updateSocialGroup(actor, {
+      requireGuestDetails: await guestDetailsRequired(actor),
       visitId: positiveInteger(request.params.visitId, 'INVALID_VISIT_ID', 'Mã nhóm không hợp lệ.'),
       expectedVersion: positiveInteger(body.version, 'INVALID_VERSION', 'Phiên bản nhóm không hợp lệ.'),
       ...groupSize(body),

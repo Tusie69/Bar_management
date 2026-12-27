@@ -364,9 +364,8 @@ mysqlDescribe('complete booking lifecycle MySQL integration', () => {
       })
       expect(named).toMatchObject({ guestName: 'Tên bổ sung', hasGuestName: true, phoneLast3: null })
       const unlinked = await row('SELECT customer_id, contact_name, phone_hmac FROM reservations WHERE id = ?', [created.id])
-      // Yêu cầu 11/12: bỏ SĐT nhưng có tên thì booking chuyển sang hồ sơ chỉ-tên.
-      expect(unlinked.customer_id).not.toBeNull()
-      expect(unlinked.customer_id).not.toBe(stored.customer_id)
+      // Yêu cầu 27/12: bỏ SĐT, chỉ còn tên thì booking về chưa gắn khách.
+      expect(unlinked.customer_id).toBeNull()
       expect(unlinked.contact_name).toBe('Tên bổ sung')
       expect(unlinked.phone_hmac).toBeNull()
     })

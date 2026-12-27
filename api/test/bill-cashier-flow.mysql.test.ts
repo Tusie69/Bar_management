@@ -358,7 +358,9 @@ mysqlDescribe('Đợt 1 — Thu ngân (MySQL)', () => {
 
   describe('210 — MID9 gọi trước trả sau, hai nhóm đứng', () => {
     async function group(guestName: string): Promise<number> {
-      const response = await reception('post', '/social/groups', { partySize: 2, guestName })
+      const response = await reception('post', '/social/groups', {
+        partySize: 2, guestName, guestMix: { local: 2, russian: 0, european: 0, asian: 0, foreignUnknown: 0 },
+      })
       expect(response.status, JSON.stringify(response.body)).toBe(201)
       return (response.body as { visitId: number }).visitId
     }

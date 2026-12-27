@@ -1,21 +1,17 @@
 /**
- * Yêu cầu 11/12/2026 — Lễ tân nhập thông tin gì của khách thì cũng phải lưu
- * thành hồ sơ khách tra cứu được, kể cả khi chỉ có tên hoặc chỉ có SĐT; và
- * giờ vào/ra quán cùng ngày tháng phải lưu trong database và tra cứu được.
- *
- * Bảng kiểm thử trên dev trước khi sửa:
- *   đặt bàn tên + SĐT  -> KHÔNG có hồ sơ   (nay: có, đủ tên + SĐT)
- *   đặt bàn chỉ SĐT    -> có, "Khách ẩn danh" (giữ nguyên)
- *   đặt bàn chỉ tên    -> KHÔNG có hồ sơ   (nay: có)
- *   walk-in tên + SĐT  -> có                (giữ nguyên)
+ * Khi nào thông tin Lễ tân nhập thành hồ sơ khách (yêu cầu 11/12/2026, đổi ngày 27/12/2026):
+ *   có SĐT       -> tìm hoặc tạo hồ sơ theo SĐT
+ *   chỉ có tên   -> không tạo hồ sơ, tên nằm ở lượt, chờ Lễ tân gắn khách (`customer-link.mysql.test.ts`)
+ * Giờ vào/ra quán cùng ngày tháng phải lưu trong database và tra cứu được.
  */
 import { readFileSync } from 'node:fs'
 
-import { createConnection, type RowDataPacket } from 'mysql2/promise'
+import { createConnection, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
+import { normalizeSearchText } from '../src/lib/search-text.js'
 import { createBooking, createWalkIn, updateBooking } from '../src/modules/bookings/booking.repository.js'
 import { closeVisit } from '../src/modules/visits/visit.repository.js'
 import {
@@ -72,6 +68,14 @@ async function visitRow(id: number) {
   return { customer_id: row.customer_id === null ? null : Number(row.customer_id), contact_name: row.contact_name }
 }
 
+/** Hồ sơ chỉ có tên từ thời quy tắc 11/12: vẫn được giữ và vẫn dùng được. */
+async function nameOnlyCustomer(name: string): Promise<number> {
+  const [created] = await databasePool.execute<ResultSetHeader>(
+    'INSERT INTO customers (organization_id, venue_id, display_name, name_search) VALUES (?, ?, ?, ?)',
+    [actor.organizationId, actor.venueId, name, normalizeSearchText(name)])
+  return created.insertId
+}
+
 mysqlDescribe('hồ sơ khách cho mọi thông tin Lễ tân nhập', () => {
   beforeAll(initializeFixture)
   beforeEach(resetFixture)
@@ -92,13 +96,20 @@ mysqlDescribe('hồ sơ khách cho mọi thông tin Lễ tân nhập', () => {
     expect(byLast3.items.map((item) => item.id)).toEqual([customerId])
   })
 
-  it('đặt bàn chỉ có tên tạo hồ sơ chỉ-tên, tra được theo tên', async () => {
+  it('đặt bàn chỉ có tên: không tạo hồ sơ, tên nằm trên booking', async () => {
     const booking = await createBooking(actor, bookingInput({ guestName: 'Chị Lan' }), now)
-    const customerId = await reservationCustomer(booking.id)
-    expect(customerId).not.toBeNull()
-    expect(await customers()).toMatchObject([{ id: customerId, display_name: 'Chị Lan', phone_last3: null }])
-    const found = await lookupCustomers(actor, 'lan')
-    expect(found.items).toMatchObject([{ id: customerId, name: 'Chị Lan', phoneNumber: null }])
+    expect(await reservationCustomer(booking.id)).toBeNull()
+    expect(booking.guestName).toBe('Chị Lan')
+    expect(await customers()).toEqual([])
+  })
+
+  it('không tự gắn vào hồ sơ trùng tên đã có', async () => {
+    await createBooking(actor, bookingInput({ guestName: 'Chị Lan', phoneNumber: PHONE }), now)
+    const second = await createBooking(actor, bookingInput({
+      guestName: 'Chị Lan', expectedAt: `${businessDate}T22:00:00+07:00`,
+    }), now)
+    expect(await reservationCustomer(second.id)).toBeNull()
+    expect(await customers()).toHaveLength(1)
   })
 
   it('SĐT là khoá: booking chỉ SĐT rồi booking tên + cùng SĐT dùng chung hồ sơ và điền tên', async () => {
@@ -121,8 +132,8 @@ mysqlDescribe('hồ sơ khách cho mọi thông tin Lễ tân nhập', () => {
     expect(other.guestName).toBe('Người nhà anh Tùng')
   })
 
-  it('sửa tên booking chỉ-tên đổi tên hồ sơ của nó, không sinh hồ sơ mới', async () => {
-    const booking = await createBooking(actor, bookingInput({ guestName: 'Chị Lan' }), now)
+  it('sửa tên booking đang gắn hồ sơ chỉ-tên đổi tên hồ sơ của nó, không sinh hồ sơ mới', async () => {
+    const booking = await createBooking(actor, bookingInput({ guestName: 'Chị Lan', customerId: await nameOnlyCustomer('Chị Lan') }), now)
     await updateBooking(actor, booking.id, { ...bookingInput({ guestName: 'Chị Lan Anh' }), expectedVersion: booking.version }, now)
     const rows = await customers()
     expect(rows).toHaveLength(1)
@@ -130,7 +141,7 @@ mysqlDescribe('hồ sơ khách cho mọi thông tin Lễ tân nhập', () => {
     expect(await reservationCustomer(booking.id)).toBe(rows[0]?.id)
   })
 
-  it('thêm SĐT vào booking chỉ-tên chuyển sang hồ sơ theo SĐT', async () => {
+  it('thêm SĐT vào booking chỉ-tên tạo hồ sơ theo SĐT', async () => {
     const booking = await createBooking(actor, bookingInput({ guestName: 'Chị Lan' }), now)
     await updateBooking(actor, booking.id, {
       ...bookingInput({ guestName: 'Chị Lan', phoneNumber: PHONE }), expectedVersion: booking.version,
@@ -140,10 +151,10 @@ mysqlDescribe('hồ sơ khách cho mọi thông tin Lễ tân nhập', () => {
     expect(row[0]).toMatchObject({ display_name: 'Chị Lan', phone_last3: '444' })
   })
 
-  it('walk-in chỉ có tên tạo hồ sơ; walk-in chỉ SĐT không gắn tên mặc định "Khách Walk-in"', async () => {
+  it('walk-in chỉ có tên không tạo hồ sơ; walk-in chỉ SĐT không gắn tên mặc định "Khách Walk-in"', async () => {
     const named = await createWalkIn(actor, { tableIds: [tableId], guestName: 'Anh Bảo', partySize: 2, businessDate })
     const namedVisit = await visitRow(named.visitId)
-    expect(namedVisit.customer_id).not.toBeNull()
+    expect(namedVisit.customer_id).toBeNull()
     expect(namedVisit.contact_name).toBe('Anh Bảo')
     await closeVisit(owner, { visitId: named.visitId, expectedVersion: 1, mode: 'MANUAL', reason: 'GUEST_LEFT' })
 
@@ -161,12 +172,12 @@ mysqlDescribe('hồ sơ khách cho mọi thông tin Lễ tân nhập', () => {
     expect(await customers()).toHaveLength(0)
   })
 
-  it('khách chờ chỉ có tên tạo hồ sơ', async () => {
+  it('khách chờ chỉ có tên không tạo hồ sơ', async () => {
     const entry = await createWaitlistEntry(actor, {
       guestName: 'Anh Minh', partySize: 3, businessDate, contactChannel: 'IN_PERSON',
     }, now)
     expect(entry.guestName).toBe('Anh Minh')
-    expect(await customers()).toMatchObject([{ display_name: 'Anh Minh', phone_last3: null }])
+    expect(await customers()).toEqual([])
   })
 })
 
@@ -176,7 +187,9 @@ mysqlDescribe('giờ vào/ra quán và tra cứu theo ngày', () => {
   afterAll(clearFixture)
 
   it('lịch sử trả giờ vào, giờ ra và lý do ra của lượt đến', async () => {
-    const { visitId } = await createWalkIn(actor, { tableIds: [tableId], guestName: 'Anh Bảo', partySize: 2, businessDate })
+    const { visitId } = await createWalkIn(actor, {
+      tableIds: [tableId], guestName: 'Anh Bảo', customerId: await nameOnlyCustomer('Anh Bảo'), partySize: 2, businessDate,
+    })
     const customerId = (await visitRow(visitId)).customer_id!
 
     const seated = await getCustomerLookupHistory(actor, customerId)
@@ -194,9 +207,11 @@ mysqlDescribe('giờ vào/ra quán và tra cứu theo ngày', () => {
   })
 
   it('tra theo ngày trả khách tới hoặc đặt trong ngày đó, kể cả không có từ khoá', async () => {
-    const { visitId } = await createWalkIn(actor, { tableIds: [tableId], guestName: 'Anh Bảo', partySize: 2, businessDate })
+    const { visitId } = await createWalkIn(actor, {
+      tableIds: [tableId], guestName: 'Anh Bảo', customerId: await nameOnlyCustomer('Anh Bảo'), partySize: 2, businessDate,
+    })
     const visitor = (await visitRow(visitId)).customer_id
-    const booking = await createBooking(actor, bookingInput({ guestName: 'Chị Lan' }), now)
+    const booking = await createBooking(actor, bookingInput({ guestName: 'Chị Lan', customerId: await nameOnlyCustomer('Chị Lan') }), now)
     const booker = await reservationCustomer(booking.id)
 
     const sameDay = await lookupCustomers(actor, '', 1, businessDate)
