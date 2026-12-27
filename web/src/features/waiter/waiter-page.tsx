@@ -47,7 +47,6 @@ import { WaiterStatusLegend } from "./waiter-status-legend"
 import { movePickState, type WaiterMovePick } from "./waiter-move-pick"
 import { buildWaiterSheetView, WaiterTableSheet } from "./waiter-table-sheet"
 import { ShortTables, visitPlaces } from "../bottle-events/short-tables"
-import { SocialTableButton } from "../social/social-table-button"
 import { buildSocialSheetView, WaiterSocialSheet } from "./waiter-social"
 import {
   WAITER_TOOLBAR_ACTION_CLASS,
@@ -296,6 +295,7 @@ export function WaiterPage() {
           selectedIds={moving ? targets : layout ? selection : selectedTableId === null ? [] : [selectedTableId]}
           onTableClick={tap}
           followSelection={!layout && !moving}
+          standing={social ? { social, onOpen: !move && !layout ? () => setSocialOpen(true) : undefined } : null}
           tableDrag={
             dragEnabled
               ? {
@@ -316,11 +316,6 @@ export function WaiterPage() {
         />
       </div>
 
-      {social && !move && !layout ? (
-        <div className="shrink-0 p-2">
-          <SocialTableButton social={social} onOpen={() => setSocialOpen(true)} />
-        </div>
-      ) : null}
       {social ? (
         <WaiterSocialSheet
           social={social}

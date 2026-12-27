@@ -138,6 +138,8 @@ const venue11Base = gridVenue({
 export const venue11: typeof venue11Base = {
   ...venue11Base,
   cancelZoneRect: { x: 14, y: 548, width: 128, height: 98 },
+  // 27/12/2026: ô Khách đứng thẳng cột khu D, ngay dưới D1 và trên cửa. Lúc kéo bàn, ô thả huỷ phủ lên chỗ này.
+  standingRect: { x: LEFT, y: D6_Y + 5 * STEP_Y + H / 2 + 8, width: LEFT_W, height: H },
   menuInDock: true,
   highlightTables: ["B10"],
   receptionToolsInDock: true,

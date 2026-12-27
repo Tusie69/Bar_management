@@ -17,7 +17,8 @@ vi.mock("@/state/session", () => ({
 vi.mock("@/components/dialogs", () => ({ ConfirmAction: () => null }))
 
 import type { SocialGroupView } from "@/domain/social"
-import { ReceptionSocial, SocialGroupForm, SocialGroups } from "./social-sheet"
+import { SocialGroupForm, SocialGroups } from "./social-sheet"
+import { StandingTile } from "./standing-tile"
 
 const group = (patch: Partial<SocialGroupView> = {}): SocialGroupView => ({
   visitId: 7,
@@ -49,22 +50,21 @@ beforeEach(() => {
 })
 
 describe("danh sách khu Social của Lễ tân", () => {
-  it("hiện đúng nhãn và tổng tại MID9, ẩn dữ liệu cũ khi chuyển quán", () => {
-    const render = () =>
+  it("ô trên sơ đồ có nhãn và tổng; đang chọn bàn thì mờ và không bấm được", () => {
+    const tile = (onOpen?: () => void) =>
       renderToStaticMarkup(
         <TooltipProvider>
-          <ReceptionSocial
+          <StandingTile
             social={{ tableId: 99, groupCount: 1, guestCount: 3, groups: [group()] }}
-            businessDate="2026-12-22"
-            startPick={() => {}}
+            onOpen={onOpen}
+            rect={{ x: 0, y: 0, width: 108, height: 46 }}
+            dim={false}
           />
         </TooltipProvider>,
       )
-    expect(render()).toContain('aria-label="Khách đứng, 1 nhóm · 3 khách"')
-    for (const id of [12, 1]) {
-      env.venueId = id
-      expect(render()).not.toContain("Khách đứng")
-    }
+    expect(tile(() => {})).toContain('aria-label="Khách đứng, 1 nhóm · 3 khách"')
+    expect(tile(() => {})).not.toContain("aria-disabled")
+    expect(tile()).toContain('aria-disabled="true"')
   })
 
   it("nhóm chưa có bill: cho về được, không có nhãn tiền", () => {

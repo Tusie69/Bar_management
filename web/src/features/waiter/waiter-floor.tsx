@@ -20,7 +20,7 @@ import type { FloorGroup, FloorTableState, TableView, ZoneView } from "@/domain/
 
 export interface WaiterFloorProps extends Pick<
   Extract<ComponentProps<typeof FloorCanvas>, { readOnly?: false }>,
-  "tableDrag" | "onTableDoubleTap" | "tableAcceptsDoubleTap" | "onTableSweep" | "flashIds" | "removedIds"
+  "tableDrag" | "onTableDoubleTap" | "tableAcceptsDoubleTap" | "onTableSweep" | "flashIds" | "removedIds" | "standing"
 > {
   tables: TableView[]
   zones: ZoneView[]

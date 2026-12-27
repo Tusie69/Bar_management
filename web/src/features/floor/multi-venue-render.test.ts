@@ -7,7 +7,7 @@ afterEach(() => {
   vi.resetModules()
 })
 
-async function renderFloorFor(venueId: number) {
+async function renderFloorFor(venueId: number, extra: object = {}) {
   vi.stubEnv("VITE_VENUE_ID", String(venueId))
   vi.resetModules()
   const { MockGamApi } = await import("@/services/mock/server")
@@ -24,11 +24,41 @@ async function renderFloorFor(venueId: number) {
       onTableClick: () => {},
       waitingCount: 2,
       onOpenWaitlist: () => {},
+      ...extra,
     }),
   )
 }
 
 describe("sơ đồ lễ tân của cơ sở mới", () => {
+  test.each([
+    [11, true, true],
+    [11, false, false],
+    [12, true, false],
+    [1, true, false],
+  ])("ô Khách đứng: quán %i, bật %s thì vẽ %s", async (venueId, enabled, drawn) => {
+    const standing = { social: { tableId: 99, groupCount: 0, guestCount: 0, groups: [] }, onOpen: () => {} }
+    const html = await renderFloorFor(venueId, { standing: enabled ? standing : null })
+    expect(html.includes("data-standing-tile")).toBe(drawn)
+  })
+
+  test("ô Khách đứng không đè ô bàn, ghế bar, nút Bàn chờ hay cửa", async () => {
+    const { venue11 } = await import("@/domain/venue-layout/venue-11")
+    const tile = venue11.standingRect!
+    const strip = venue11.barSeatStrip!
+    const marker = venue11.waitlistMarker
+    const boxes = [
+      ...venue11.tables,
+      ...venue11.barSeats.map((seat) => ({ ...seat, ...strip })),
+      { x: marker.x, y: marker.y, w: marker.width, h: marker.touchHeight },
+    ]
+    for (const box of boxes) {
+      const apart =
+        Math.abs(box.x - (tile.x + tile.width / 2)) >= (box.w + tile.width) / 2 ||
+        Math.abs(box.y - (tile.y + tile.height / 2)) >= (box.h + tile.height) / 2
+      expect(apart, JSON.stringify(box)).toBe(true)
+    }
+    expect(tile.y + tile.height).toBeLessThanOrEqual(venue11.fixtures.find((f) => f.id === "entrance")!.gap!.y)
+  })
   test("MID9 vẽ bàn V1, dải QUẦY BAR và lối vào trên tường", async () => {
     const html = await renderFloorFor(11)
     expect(html).toContain("Bàn V1")

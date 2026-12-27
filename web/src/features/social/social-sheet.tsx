@@ -1,5 +1,5 @@
 /**
- * Khu Social của Lễ tân: nút trên sơ đồ và danh sách nhóm khách đứng (22/12/2026).
+ * Khu Social của Lễ tân: danh sách nhóm khách đứng (22/12/2026).
  *
  * Quyền và luật thật nằm ở máy chủ; màn này chỉ ẩn nút người dùng không có quyền và nói trước lý do nhóm còn nợ chưa
  * về được. Xếp nhóm vào bàn dùng luồng chọn bàn sẵn có của từng khung (điện thoại, máy tính) qua `startPick`.
@@ -39,7 +39,6 @@ import { api } from "@/services"
 import { useCan } from "@/state/session"
 import { useStandingGuestsSupported } from "./social-venue"
 import { SocialGroupLine } from "./social-group-line"
-import { SocialTableButton } from "./social-table-button"
 
 /** Phần chung của `TablePick` (điện thoại) và `PickRequest` (máy tính). */
 export interface SocialSeatPick {
@@ -57,39 +56,38 @@ interface SocialProps {
   startPick: (pick: SocialSeatPick) => void
 }
 
+/** Cửa sổ danh sách nhóm; mở từ ô Khách đứng trên sơ đồ (`StandingTile`). */
 export function ReceptionSocial({
   frame,
-  className,
+  open,
+  onOpenChange,
   ...props
 }: SocialProps & {
   /** Khung điện thoại của Lễ tân: danh sách mở từ dưới lên và theo màu của khung đó. */
   frame?: "mobile" | "reception"
-  className?: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
   if (!useStandingGuestsSupported()) return null
   return (
-    <>
-      <SocialTableButton social={props.social} onOpen={() => setOpen(true)} className={className} />
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent
-          {...(frame ? { "data-gm": "" } : {})}
-          data-receptionist-frame={frame === "reception" ? "true" : undefined}
-          side={frame ? "bottom" : "right"}
-          className={cn(
-            "gap-0 overflow-hidden p-0",
-            frame ? "max-h-[88dvh] w-full rounded-t-[20px]" : "w-full sm:max-w-[440px]",
-            frame === "reception" && "mx-auto max-w-[var(--gm-max-w)]",
-          )}
-        >
-          <SheetHeader className="border-b px-4 pt-5 pb-3 text-left">
-            <SheetTitle className="text-[19px] font-bold">Khách đứng</SheetTitle>
-            <SheetDescription className="tnum">{socialSummary(props.social)}</SheetDescription>
-          </SheetHeader>
-          <SocialGroups {...props} onClose={() => setOpen(false)} />
-        </SheetContent>
-      </Sheet>
-    </>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        {...(frame ? { "data-gm": "" } : {})}
+        data-receptionist-frame={frame === "reception" ? "true" : undefined}
+        side={frame ? "bottom" : "right"}
+        className={cn(
+          "gap-0 overflow-hidden p-0",
+          frame ? "max-h-[88dvh] w-full rounded-t-[20px]" : "w-full sm:max-w-[440px]",
+          frame === "reception" && "mx-auto max-w-[var(--gm-max-w)]",
+        )}
+      >
+        <SheetHeader className="border-b px-4 pt-5 pb-3 text-left">
+          <SheetTitle className="text-[19px] font-bold">Khách đứng</SheetTitle>
+          <SheetDescription className="tnum">{socialSummary(props.social)}</SheetDescription>
+        </SheetHeader>
+        <SocialGroups {...props} onClose={() => onOpenChange(false)} />
+      </SheetContent>
+    </Sheet>
   )
 }
 

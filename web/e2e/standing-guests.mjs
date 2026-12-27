@@ -36,6 +36,8 @@ try {
             for (const name of ["Nhóm A", "Nhóm B"]) {
               await page.getByRole("button", { name: "Thêm nhóm", exact: true }).click()
               await page.locator("#social-name").fill(name)
+              // Quốc tịch là bắt buộc ở MID9 từ 27/12/2026.
+              await page.getByRole("button", { name: /^Tăng khách/ }).first().click()
               await page.getByRole("button", { name: "Thêm nhóm", exact: true }).click()
               await expect(page.getByRole("dialog").getByRole("listitem").filter({ hasText: name })).toBeVisible()
             }

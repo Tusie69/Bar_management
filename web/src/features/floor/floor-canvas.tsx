@@ -49,6 +49,7 @@ import {
   tableLabel,
   LARGE_CELLS,
   HIGHLIGHT_TABLES,
+  STANDING_RECT,
   WALL_BOUNDS,
   ZONES,
   type ZoneCode,
@@ -101,6 +102,7 @@ import {
 import { resolveReceptionCellLayout, sharedGroupObstacles } from "./reception-cell-layout"
 import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
+import { StandingTile, type StandingTileProps } from "../social/standing-tile"
 import { BarGuestList } from "./bar-guest-list"
 import { moveHighlightPlan, shouldDropStalePointers } from "./table-drag"
 import { nextOverId, placeDragLabel, releaseTarget, DRAG_TARGET_GRACE_MS } from "./drag-overlay"
@@ -192,6 +194,8 @@ type InteractiveProps = BaseProps & {
   // New optional props for P2 contract
   waitingCount?: number
   onOpenWaitlist?: () => void
+  /** 27/12/2026: ô Khách đứng (MID9). Vắng hoặc null = quán đang tắt, không vẽ ô. */
+  standing?: StandingTileProps | null
   /**
    * Chrome drawn on top of the plan, given the venue wall's rectangle in screen
    * pixels. Anchoring to the wall (not to the viewport) is what keeps these
@@ -264,6 +268,7 @@ type ReadOnlyProps = BaseProps & {
   onBackgroundClick?: never
   waitingCount?: never
   onOpenWaitlist?: never
+  standing?: never
   planOverlay?: never
   tableDrag?: never
   tableHold?: never
@@ -1648,6 +1653,18 @@ export function FloorCanvas(props: FloorCanvasProps) {
                 </span>
               </button>
             </foreignObject>
+          ) : null}
+
+          {props.standing && STANDING_RECT ? (
+            <StandingTile
+              {...props.standing}
+              rect={{
+                ...STANDING_RECT,
+                y: sy(STANDING_RECT.y),
+                height: STANDING_RECT.height * planStretchY,
+              }}
+              dim={!isAllZone || goldSet !== null}
+            />
           ) : null}
 
           {clusterOutlines.map((c, index) => (

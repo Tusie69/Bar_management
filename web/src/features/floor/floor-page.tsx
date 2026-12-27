@@ -112,6 +112,7 @@ export function FloorPage() {
   const search = useReceptionSearch(selectedDate, receptionist)
   const waitlist = useWaitlist(receptionist ? selectedDate : "")
   const [waitOpen, setWaitOpen] = useState(false)
+  const [standingOpen, setStandingOpen] = useState(false)
   const wide = useMediaQuery("(min-width: 1024px)")
   const xl = useMediaQuery("(min-width: 1280px)")
   const [listOpen, setListOpen] = useState(false)
@@ -541,6 +542,14 @@ export function FloorPage() {
                         : (waitlist.data ?? []).filter(isWaitingForTable).length
                       : undefined
                   }
+                  standing={
+                    live && model.floor?.social
+                      ? {
+                          social: model.floor.social,
+                          onOpen: !ui.pick && !draft ? () => setStandingOpen(true) : undefined,
+                        }
+                      : null
+                  }
                   onOpenWaitlist={!draft && !ui.pick ? () => setWaitOpen(true) : undefined}
                 />
               )}
@@ -558,7 +567,8 @@ export function FloorPage() {
               social={model.floor.social}
               businessDate={model.floor.businessDate}
               startPick={(pick) => ui.startPick({ ...pick, intent: "seat-waitlist" })}
-              className="shrink-0"
+              open={standingOpen}
+              onOpenChange={setStandingOpen}
             />
           ) : null}
           {view === "map" ? null : view === "timeline" ? (

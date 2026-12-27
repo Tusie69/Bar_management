@@ -41,6 +41,8 @@ export const BAR_OBSTACLE = venueLayout.barObstacle
 export const BAR_GUEST_LIST_BOUNDS = venueLayout.barGuestListBounds
 export const CANCEL_ON_BAR_GUEST_LIST = venueLayout.cancelOnBarGuestList === true
 export const CANCEL_ZONE_RECT = venueLayout.cancelZoneRect ?? null
+/** Chỗ của ô Khách đứng trên sơ đồ; null = quán không có. */
+export const STANDING_RECT = venueLayout.standingRect ?? null
 export const MENU_IN_DOCK = venueLayout.menuInDock === true
 export const RECEPTION_TOOLS_IN_DOCK = venueLayout.receptionToolsInDock === true
 export const HIGHLIGHT_TABLES: readonly string[] = venueLayout.highlightTables ?? []

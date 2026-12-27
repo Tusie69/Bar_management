@@ -139,6 +139,7 @@ export function MapScreen({
    * ở góc trên phải sơ đồ; bấm mới mở ô nhập. Sơ đồ vẫn trọn màn hình khi không tìm kiếm.
    */
   const [searchOpen, setSearchOpen] = useState(false)
+  const [standingOpen, setStandingOpen] = useState(false)
   const zone = useUi((s) => (receptionist ? "ALL" : s.zone))
   const setZone = useUi((s) => s.setZone)
   const d = useBookingDraft(m.model)
@@ -572,6 +573,14 @@ export function MapScreen({
                 pendingIds={pendingCheckInIds}
                 removedIds={removedFromGroup}
                 onTableSweep={onTableSweep}
+                standing={
+                  m.model.floor?.social && m.businessDate === m.today
+                    ? {
+                        social: m.model.floor.social,
+                        onOpen: !pick && !draft && !layoutPick ? () => setStandingOpen(true) : undefined,
+                      }
+                    : null
+                }
                 pickable={layoutPick ? null : d.bookingDraft ? d.pickable : draft ? null : pickable}
                 zoneFocus={receptionist ? (draftZone ?? "ALL") : zone}
                 preserveWidthFit={!!draft}
@@ -817,14 +826,14 @@ export function MapScreen({
           ) : null}
         </div>
         {m.model.floor?.social && m.businessDate === m.today && !pick && !draft && !layoutPick ? (
-          <div className="z-[4] mx-auto w-full max-w-[var(--gm-max-w)] shrink-0 px-2.5 pt-1 pb-1.5">
-            <ReceptionSocial
-              social={m.model.floor.social}
-              businessDate={m.businessDate}
-              startPick={m.startPick}
-              frame={receptionist ? "reception" : "mobile"}
-            />
-          </div>
+          <ReceptionSocial
+            social={m.model.floor.social}
+            businessDate={m.businessDate}
+            startPick={m.startPick}
+            frame={receptionist ? "reception" : "mobile"}
+            open={standingOpen}
+            onOpenChange={setStandingOpen}
+          />
         ) : null}
         {/* Bottom strip: merge controls when active, or Undo/Redo for receptionist.
           Notification bell is intentionally omitted for RECEPTIONIST. */}

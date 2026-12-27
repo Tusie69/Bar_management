@@ -137,6 +137,11 @@ export interface VenueLayout {
    */
   cancelZoneRect?: Rect
   /**
+   * 27/12/2026: chỗ trống trên sơ đồ dành cho ô Khách đứng (MID9). Ô chỉ hiện khi quán bật Khách đứng, và không phải
+   * bàn trong database. Bỏ trống = quán không có ô này.
+   */
+  standingRect?: Rect
+  /**
    * 17/12/2026: nút ☰ nằm đầu dọc nút bên phải thay vì góc trên trái (MID9, để hàng V4–V7 rộng ra).
    */
   menuInDock?: boolean
