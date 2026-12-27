@@ -119,6 +119,21 @@ File này có ba `ALTER` trên `visits`, chỉ thêm hai cột cho phép trống
 3. Có `ck_visits_bill_request` thì `ALTER TABLE visits DROP CHECK ck_visits_bill_request;`
 4. Có hai cột thì `ALTER TABLE visits DROP COLUMN bill_requested_at, DROP COLUMN bill_requested_by_user_id;`
 
+### Khi `0105_guest_asian_countries.sql` dừng giữa chừng
+
+File có ba `ALTER`, lần lượt trên `reservations`, `visits`, `waitlist_entries`, mỗi bảng thêm bốn cột cho phép trống, nên bản API cũ vẫn chạy được. Dừng giữa chừng rồi chạy lại sẽ báo `Duplicate column name 'guests_chinese'`. Không sửa file, không tự ghi `schema_migrations`.
+
+1. Xem bảng nào đã có cột `guests_chinese`: `SHOW COLUMNS FROM reservations LIKE 'guests_%'`, làm tương tự với `visits` và `waitlist_entries`.
+2. Bảng nào đã có thì `ALTER TABLE <bảng> DROP COLUMN guests_chinese, DROP COLUMN guests_indian, DROP COLUMN guests_japanese, DROP COLUMN guests_korean;` Chỉ làm khi bản API mới chưa chạy, lúc đó bốn cột còn trống.
+3. Chạy lại `db:migrate`.
+
+## Quốc tịch khách (migration 0073 và 0105)
+
+- `reservations`, `visits`, `waitlist_entries` có `guests_local`, `guests_russian`, `guests_european`, `guests_asian`, `guests_foreign_unknown`: cả năm NULL là chưa phân loại. `guests_asian` là TỔNG khách Á.
+- Từ 0105 thêm `guests_chinese`, `guests_indian`, `guests_japanese`, `guests_korean`. Á khác = `guests_asian` trừ bốn số. Cả bốn NULL là chưa tách nước.
+- Không có CHECK ràng bốn cột với `guests_asian`, để lùi code được: bản cũ sửa `guests_asian` mà không biết cột mới. Tổng kiểm ở `modules/visits/guest-mix.ts`; đọc thấy tổng chi tiết lớn hơn `guests_asian` thì coi là chưa tách.
+- Từ 27/12/2026 lượt chỉ có tên để `customer_id` NULL và tên ở `contact_name`. Hồ sơ chỉ có tên đã tạo trước đó giữ nguyên.
+
 ## Bảng lưu trữ của "Xóa hẳn" (migration 0084)
 
 "Xóa hẳn" gỡ lượt nhập nhầm khỏi các bảng vận hành, nên mọi màn và mọi con số như chưa từng nhập. Trong cùng transaction, nguyên từng dòng được chép sang hai bảng lưu trữ. Từ 25/12/2026 (Q42) trang Nhật ký đọc được chúng:

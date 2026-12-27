@@ -37,17 +37,17 @@ gọi Clipboard API và chỉ báo thành công sau khi trình duyệt hoàn t�
   đặt bàn (`RETURNING`), `N` cho khách chưa từng (`NEW`). `UNCLASSIFIED` vẫn không in gì. Chú giải thành
   `O Khách từng đặt bàn` và `N Khách chưa từng đặt`; emoji 🔥 bỏ hẳn.
 
-- 22/12/2026: khách theo tệp. Dòng booking và Walk-in in tệp ngay sau số khách khi có khách nước ngoài:
-  `-C4: Anh Tùng 5p (2 Việt, 2 Nga, 1 Á) 20h00 (hotline)`; khách nước ngoài chưa rõ in `2 nước ngoài`. Toàn khách Việt
-  hoặc chưa phân loại thì dòng giữ như cũ.
+- 27/12/2026: khách theo quốc tịch. Dòng booking và Walk-in in ngay sau số khách khi có khách NNN:
+  `-C4: Anh Tùng 5p (Local 2, NNN Nga 2, NNN Á 1: Hàn 1) 20h00 (hotline)`. Khách Á chưa tách nước chỉ in `NNN Á 1`; `Chưa rõ`
+  của dữ liệu cũ vẫn in. Toàn khách Local hoặc chưa phân loại thì dòng chỉ có `5p`.
 - 22/12/2026: ngay sau `Tổng khách đã đến` thêm
-  `Khách Việt: 5 | Nước ngoài: 7 (Nga 2, Âu 1, Á 0, Chưa rõ 4) | Chưa phân loại: 3`. `Chưa rõ` và `Chưa phân loại` chỉ in
+  `Local: 5 | Khách NNN: 7 (NNN Âu 1, NNN Nga 2, Chưa rõ 4, NNN Á 0) | Chưa phân loại: 3` (tên gọi từ 27/12/2026). `Chưa rõ` và `Chưa phân loại` chỉ in
   khi lớn hơn 0; cả ca chưa phân loại lượt nào thì không có dòng này. Dòng luôn tự đếm, trên cùng tập khách với
   `Tổng khách`: booking `BOOKED`/`CHECKED_IN` của ngày cộng mọi lượt Walk-in của ngày (kể cả đã trả bàn) trừ `ENTRY_ERROR`.
   Khi Lễ tân tự điền `Tổng khách đặt`, hai dòng có thể khác nhau vì số điền tay không chia theo tệp.
 - 24/12/2026 (việc 103): MID9 và Blank (theo `venues.code`) không còn dòng gộp trên. Ngay dưới `Tổng bàn/ Tổng khách` luôn có
-  `Tổng khách Việt: 5` và `Tổng khách nước ngoài: 7 (Nga 2, Châu Âu 1, Châu Á 0, Chưa rõ 4)`. Khách chưa phân loại (dữ liệu cũ) in
-  riêng `Khách chưa phân loại: 3`, không gộp vào khách Việt. Tổng khách có số Lễ tân tự điền mà lệch với số đếm thì in thêm một
+  `Tổng khách Local: 5` và `Tổng khách NNN: 7 (NNN Âu 1, NNN Nga 2, NNN Á 4: Trung 1, Hàn 3)` (tên gọi và chi tiết nước Á từ 27/12/2026). Khách chưa phân loại (dữ liệu cũ) in
+  riêng `Khách chưa phân loại: 3`, không gộp vào Local. Tổng khách có số Lễ tân tự điền mà lệch với số đếm thì in thêm một
   dòng `Lưu ý: …`. Text 21GAM giữ nguyên từng ký tự.
 
 ## Text đi từ sơ đồ bàn (feedback 04/12/2026)
