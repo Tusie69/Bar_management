@@ -286,7 +286,7 @@ Production cùng máy vẫn chạy giờ thật.
 **Dùng:** nút đỏ góc dưới trái mọi màn Dev ("Giờ thật 10:31" / "Giả lập
 23:30 · 25/11"). Bấm mở bảng: 4 mốc chọn nhanh (17:00 mở ca · 21:50 sắp tới
 giờ hẹn · 23:30 cao điểm · 04:55 cuối ca), ô nhập ngày giờ bất kỳ (±31 ngày),
-nút **Giờ thật**. Chỉ tài khoản SuperAdmin thấy các nút; vai khác chỉ xem.
+nút **Giờ thật**. Mọi tài khoản đã đăng nhập đều đổi được giờ.
 Đổi xong mọi máy đang mở tự nhảy giờ và tải lại sơ đồ trong ~2 giây.
 
 **Hoạt động thế nào:** API cộng một độ lệch vào giờ thật. Mọi chỗ code lấy giờ

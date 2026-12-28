@@ -36,7 +36,8 @@ export interface DevClockState {
   realNow: string
   setBy: string | null
   setAt: string | null
-  canEdit: boolean
+  /** Được dựng / xoá dữ liệu mẫu. Đổi giờ thì ai đăng nhập cũng được. */
+  canSeedData: boolean
 }
 
 let lastChange: { setBy: string | null; setAt: string | null } = { setBy: null, setAt: null }
@@ -67,7 +68,7 @@ export async function loadDevClock(): Promise<void> {
   }
 }
 
-export function readDevClock(canEdit: boolean): DevClockState {
+export function readDevClock(canSeedData: boolean): DevClockState {
   const offsetMs = getDevClockOffsetMs()
   return {
     appEnv: 'dev',
@@ -77,7 +78,7 @@ export function readDevClock(canEdit: boolean): DevClockState {
     realNow: realNow().toISOString(),
     setBy: lastChange.setBy,
     setAt: lastChange.setAt,
-    canEdit,
+    canSeedData,
   }
 }
 

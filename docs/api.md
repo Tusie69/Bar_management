@@ -1446,9 +1446,9 @@ Router `/api/v1/dev` chỉ được gắn khi `APP_ENV=dev`. Trên Production m�
 | Method | Path         | Quyền                                      | Request                                                                 | Response 200 | Lỗi |
 | ------ | ------------ | ------------------------------------------ | ----------------------------------------------------------------------- | ------------ | --- |
 | GET    | `/dev/clock` | Đã đăng nhập (mọi vai)                     | —                                                                       | `DevClockState` | 401 `AUTHENTICATION_REQUIRED` |
-| PUT    | `/dev/clock` | Session + CSRF + `venue.configure` (SuperAdmin) | Đúng một khoá: `{"preset":"17:00"\|"21:50"\|"23:30"\|"04:55"}`, `{"at":"YYYY-MM-DDTHH:mm"}` (giờ Việt Nam) hoặc `{"mode":"real"}` | `DevClockState` | 400 `INVALID_DEV_CLOCK_PAYLOAD`, `INVALID_DEV_CLOCK_PRESET`, `INVALID_DEV_CLOCK_AT`, `DEV_CLOCK_OUT_OF_RANGE` (quá ±31 ngày); 403 `PERMISSION_DENIED` |
+| PUT    | `/dev/clock` | Session + CSRF (mọi vai) | Đúng một khoá: `{"preset":"17:00"\|"21:50"\|"23:30"\|"04:55"}`, `{"at":"YYYY-MM-DDTHH:mm"}` (giờ Việt Nam) hoặc `{"mode":"real"}` | `DevClockState` | 400 `INVALID_DEV_CLOCK_PAYLOAD`, `INVALID_DEV_CLOCK_PRESET`, `INVALID_DEV_CLOCK_AT`, `DEV_CLOCK_OUT_OF_RANGE` (quá ±31 ngày) |
 
-`DevClockState` = `{appEnv:"dev", simulated, offsetMs, now, realNow, setBy, setAt, canEdit}`. `now` là giờ nghiệp vụ (đã cộng `offsetMs`), `realNow` là giờ thật, `setAt` là giờ THẬT lúc đổi.
+`DevClockState` = `{appEnv:"dev", simulated, offsetMs, now, realNow, setBy, setAt, canSeedData}`. `canSeedData` = được gọi `/dev/seed`, `/dev/reset`. `now` là giờ nghiệp vụ (đã cộng `offsetMs`), `realNow` là giờ thật, `setAt` là giờ THẬT lúc đổi.
 
 Ví dụ:
 
@@ -1456,7 +1456,7 @@ Ví dụ:
 curl -s -b jar -c jar -H 'Origin: https://dev.gam21ofhanoi.com' -H "X-CSRF-Token: $CSRF" \
   -H 'Content-Type: application/json' -X PUT https://dev.gam21ofhanoi.com/api/v1/dev/clock -d '{"preset":"23:30"}'
 # {"appEnv":"dev","simulated":true,"offsetMs":45000000,"now":"2026-11-25T16:30:00.000Z",
-#  "realNow":"2026-11-25T04:00:00.000Z","setBy":"Owner dev","setAt":"2026-11-25T04:00:00.000Z","canEdit":true}
+#  "realNow":"2026-11-25T04:00:00.000Z","setBy":"Owner dev","setAt":"2026-11-25T04:00:00.000Z","canSeedData":true}
 ```
 
 Mốc chọn nhanh rơi vào ca **đang mở hoặc sắp mở theo giờ thật**: ngày ca = ngày lịch của (giờ thật − mốc cắt ca); giờ trước mốc cắt (04:55) thuộc rạng sáng hôm sau. Bấm 23:30 lúc 10h sáng 25/11 → 23:30 tối 25/11.

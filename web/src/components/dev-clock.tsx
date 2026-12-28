@@ -24,7 +24,7 @@ const POLL_MS = 30_000
 /**
  * TU-42 — bảng "Đồng hồ Dev" ở góc dưới trái mọi cổng của bản Dev.
  *
- * - Mọi tài khoản thấy giờ đang giả lập (chỉ đọc); chỉ SuperAdmin có nút đổi.
+ * - Mọi tài khoản xem và đổi được giờ giả lập; chỉ SuperAdmin có nút dữ liệu mẫu.
  * - Đổi giờ: server phát `dev-clock-changed` trên kênh /tables/stream → mọi
  *   máy đang mở chép độ lệch mới và tải lại dữ liệu, không cần F5. Kênh đó
  *   lỗi (tài khoản không có quyền xem sơ đồ) thì vẫn còn poll 30 giây.
@@ -157,86 +157,82 @@ export function DevClock() {
               <X />
             </Button>
           </div>
-          {state.canEdit ? (
-            <>
-              <div className="grid grid-cols-2 gap-2">
-                {DEV_CLOCK_PRESETS.map((item) => (
+          <div className="grid grid-cols-2 gap-2">
+            {DEV_CLOCK_PRESETS.map((item) => (
+              <Button
+                key={item.preset}
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                className="h-11 flex-col gap-0 leading-tight"
+                onClick={() => void change({ preset: item.preset })}
+              >
+                <span className="tnum font-semibold">{item.preset}</span>
+                <span className="text-[11px] text-muted-foreground">{item.label}</span>
+              </Button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <Input
+              type="datetime-local"
+              aria-label="Ngày giờ giả lập (giờ Việt Nam)"
+              value={custom || shown.input}
+              onChange={(event) => setCustom(event.target.value)}
+              className="h-11"
+            />
+            <Button
+              size="sm"
+              className="h-11"
+              disabled={busy || !(custom || shown.input)}
+              onClick={() => void change({ at: (custom || shown.input).slice(0, 16) })}
+            >
+              Đặt
+            </Button>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-11"
+            disabled={busy || !state.simulated}
+            onClick={() => void change({ mode: "real" })}
+          >
+            Giờ thật
+          </Button>
+          {state.canSeedData ? (
+            <div className="grid gap-2 border-t pt-3">
+              <p className="font-semibold">Dữ liệu mẫu</p>
+              <p className="text-xs text-muted-foreground">
+                Mỗi nút xoá dữ liệu vận hành cũ rồi dựng lại theo giờ đang chọn ở trên.
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {DEV_SCENARIOS.map((item) => (
                   <Button
-                    key={item.preset}
+                    key={item.scenario}
                     variant="outline"
                     size="sm"
                     disabled={busy}
-                    className="h-11 flex-col gap-0 leading-tight"
-                    onClick={() => void change({ preset: item.preset })}
+                    title={item.hint}
+                    className="h-11"
+                    data-testid={`dev-seed-${item.scenario}`}
+                    onClick={() => void runData(item.scenario)}
                   >
-                    <span className="tnum font-semibold">{item.preset}</span>
-                    <span className="text-[11px] text-muted-foreground">{item.label}</span>
+                    {item.label}
                   </Button>
                 ))}
               </div>
-              <div className="flex gap-2">
-                <Input
-                  type="datetime-local"
-                  aria-label="Ngày giờ giả lập (giờ Việt Nam)"
-                  value={custom || shown.input}
-                  onChange={(event) => setCustom(event.target.value)}
-                  className="h-11"
-                />
-                <Button
-                  size="sm"
-                  className="h-11"
-                  disabled={busy || !(custom || shown.input)}
-                  onClick={() => void change({ at: (custom || shown.input).slice(0, 16) })}
-                >
-                  Đặt
-                </Button>
-              </div>
               <Button
-                variant="secondary"
+                variant={confirmReset ? "destructive" : "ghost"}
                 size="sm"
                 className="h-11"
-                disabled={busy || !state.simulated}
-                onClick={() => void change({ mode: "real" })}
+                disabled={busy}
+                data-testid="dev-reset"
+                onClick={() => (confirmReset ? void runData("reset") : setConfirmReset(true))}
               >
-                Giờ thật
+                {confirmReset ? "Bấm lần nữa để xoá sạch" : "Xoá sạch dữ liệu"}
               </Button>
-              <div className="grid gap-2 border-t pt-3">
-                <p className="font-semibold">Dữ liệu mẫu</p>
-                <p className="text-xs text-muted-foreground">
-                  Mỗi nút xoá dữ liệu vận hành cũ rồi dựng lại theo giờ đang chọn ở trên.
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  {DEV_SCENARIOS.map((item) => (
-                    <Button
-                      key={item.scenario}
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      title={item.hint}
-                      className="h-11"
-                      data-testid={`dev-seed-${item.scenario}`}
-                      onClick={() => void runData(item.scenario)}
-                    >
-                      {item.label}
-                    </Button>
-                  ))}
-                </div>
-                <Button
-                  variant={confirmReset ? "destructive" : "ghost"}
-                  size="sm"
-                  className="h-11"
-                  disabled={busy}
-                  data-testid="dev-reset"
-                  onClick={() => (confirmReset ? void runData("reset") : setConfirmReset(true))}
-                >
-                  {confirmReset ? "Bấm lần nữa để xoá sạch" : "Xoá sạch dữ liệu"}
-                </Button>
-              </div>
-            </>
+            </div>
           ) : (
-            <p className="text-xs text-muted-foreground">
-              Chỉ tài khoản SuperAdmin đổi được giờ giả lập và dữ liệu mẫu.
-            </p>
+            <p className="text-xs text-muted-foreground">Chỉ tài khoản SuperAdmin tạo hoặc xoá được dữ liệu mẫu.</p>
           )}
         </div>
       ) : null}

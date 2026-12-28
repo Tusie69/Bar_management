@@ -9,7 +9,8 @@ export interface DevClockState {
   realNow: string
   setBy: string | null
   setAt: string | null
-  canEdit: boolean
+  /** Được dựng / xoá dữ liệu mẫu. Đổi giờ thì ai đăng nhập cũng được. */
+  canSeedData: boolean
 }
 
 export type DevClockChange = { preset: "17:00" | "21:50" | "23:30" | "04:55" } | { at: string } | { mode: "real" }
