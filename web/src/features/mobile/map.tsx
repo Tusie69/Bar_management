@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react"
 import { AlertTriangle, Menu, MessageSquareText, Search, X } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import {
   AlertDialog,
@@ -20,8 +20,9 @@ import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { guestCountText } from "@/domain/guest-mix"
 import type { ReservationView, SessionNo, TableLiveState, TableSessionView, TableView } from "@/domain/models"
 import { sessionDotAction } from "./session-dots"
-import { BAR_GUEST_LIST_BOUNDS, MENU_IN_DOCK, RECEPTION_TOOLS_IN_DOCK, RELOAD_IN_DOCK, tableLabel, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
-import { PLAN_UI_MIN_FIT_SCALE, planRectScale, planUiScale, rightColumnRoomPx } from "@/features/floor/phone-plan-fit"
+import { MENU_IN_DOCK, RECEPTION_TOOLS_IN_DOCK, RELOAD_IN_DOCK, tableLabel, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
+import { planRectScale, planUiScale } from "@/features/floor/phone-plan-fit"
+import { PlanCorner, RightPlanColumn, usePlanChromeReserves } from "@/features/floor/plan-chrome"
 import { useAvailability } from "@/hooks/use-data"
 import {
   OverlayMotionMount,
@@ -59,8 +60,6 @@ import { CallHistory } from "../bookings/call-history"
 import {
   groupCode,
   groupDisplayName,
-  type PlanChromeCorner,
-  type PlanChromeReserves,
   sessionCheckInBlock,
   visibleSessionNumbers,
 } from "../floor/floor-visual-rules"
@@ -225,14 +224,7 @@ export function MapScreen({
   // 20/12/2026: nút ⭐ Cổ đông — đếm và làm sáng bàn có cổ đông.
   const starSpotlight = useShareholderSpotlight(m.model.states, m.model.floor?.groups)
   // Kích thước các cụm nút nổi ở góc sơ đồ, để mã cụm bàn (G02…) không nằm dưới nút.
-  const [chromeReserves, setChromeReserves] = useState<PlanChromeReserves>({})
-  const reportChrome = useCallback((corner: PlanChromeCorner, size: { width: number; height: number }) => {
-    setChromeReserves((prev) => {
-      const old = prev[corner]
-      const same = old && Math.abs(old.width - size.width) < 2 && Math.abs(old.height - size.height) < 2
-      return same ? prev : { ...prev, [corner]: size }
-    })
-  }, [])
+  const [chromeReserves, reportChrome] = usePlanChromeReserves()
   const quick = useFloorQuickActions(m.model, {
     today: m.today,
     fallbackMove: (plan) => {
@@ -1619,115 +1611,6 @@ function OtherSessions({ sessions, shownSessionNo }: { sessions?: TableSessionVi
     </section>
   )
 }
-
-type ReportChrome = (corner: PlanChromeCorner, size: { width: number; height: number }) => void
-
-/** Khoảng cách từ viền tường tới cụm nút nổi (`top-1.5`, `left-1.5`…), px. */
-const PLAN_CHROME_INSET = 6
-
-/** Kích thước trước khi co: `offsetWidth/Height` không bị `transform: scale` ảnh hưởng. */
-function useNaturalSize(ref: RefObject<HTMLElement | null>) {
-  const [size, setSize] = useState({ width: 0, height: 0 })
-  useLayoutEffect(() => {
-    const node = ref.current
-    if (!node) return
-    const measure = () =>
-      setSize((prev) =>
-        prev.width === node.offsetWidth && prev.height === node.offsetHeight
-          ? prev
-          : { width: node.offsetWidth, height: node.offsetHeight },
-      )
-    measure()
-    if (typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [ref])
-  return size
-}
-
-/**
- * Báo vùng nút THẬT SỰ chiếm: lề tới tường + kích thước sau khi co. 23/12/2026: trước đây cộng dư thêm
- * một lề ở phía trong, ăn mất đúng khe cột nút đã chừa cho nhãn cụm (G11 của ghế 20+21, G08–G10 MID9).
- */
-function useReportChrome(corner: PlanChromeCorner, width: number, height: number, scale: number, report: ReportChrome) {
-  const w = width > 0 ? Math.ceil(width * scale + PLAN_CHROME_INSET) : 0
-  const h = height > 0 ? Math.ceil(height * scale + PLAN_CHROME_INSET) : 0
-  useEffect(() => report(corner, { width: w, height: h }), [corner, w, h, report])
-}
-
-/** Cụm nút nổi ở một góc sơ đồ, tự báo kích thước để mã cụm bàn né. */
-function PlanCorner({
-  corner,
-  scale,
-  onFootprint,
-  className,
-  children,
-}: {
-  corner: PlanChromeCorner
-  scale: number
-  onFootprint: ReportChrome
-  className: string
-  children: ReactNode
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  const { width, height } = useNaturalSize(ref)
-  useReportChrome(corner, width, height, scale, onFootprint)
-  return (
-    <div
-      ref={ref}
-      className={cn("pointer-events-auto absolute z-10 flex scale-[var(--plan-ui-scale)]", className)}
-    >
-      {children}
-    </div>
-  )
-}
-
-/**
- * Cột nút nổi bên phải sơ đồ. Co theo bề ngang như các nút khác (`baseScale`), và co THÊM nếu chiều
- * cao thật của cột không vừa khoảng trống phía trên dải ghế bên dưới (13/12/2026: nút − đè G13 trên
- * Android mở trong Chrome). Đo `offsetHeight` vì nó không bị `transform: scale` ảnh hưởng.
- */
-const RIGHT_COLUMN_OBSTACLES = [
-  ...(BAR_GUEST_LIST_BOUNDS ? [BAR_GUEST_LIST_BOUNDS] : []),
-  // 17/12/2026: bỏ vật cản "nhãn nhóm ghế bar" của MID9 — dải ghế đã hẹp lại, nhãn G0x nằm giữa dải
-  // ghế và dọc nút nên không còn chặn chiều cao cột nút.
-]
-
-function RightPlanColumn({
-  tables,
-  rect,
-  baseScale,
-  children,
-  onFootprint,
-}: {
-  tables: readonly TableView[]
-  rect: { width: number; height: number }
-  baseScale: number
-  children: ReactNode
-  /** Báo kích thước thật (sau khi co) để mã cụm bàn né cột nút. */
-  onFootprint: ReportChrome
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  const { width: naturalWidth, height: naturalHeight } = useNaturalSize(ref)
-  const inset = PLAN_CHROME_INSET
-  // Khung "Khách quầy bar" cũng nằm dưới cột (MID9: kéo từ đầu quầy tới tường phải).
-  const room = rightColumnRoomPx(tables, rect, 36 * baseScale, inset, RIGHT_COLUMN_OBSTACLES) - inset
-  const fitScale = naturalHeight > 0 && Number.isFinite(room) ? room / naturalHeight : Infinity
-  const scale = Math.max(PLAN_UI_MIN_FIT_SCALE, Math.min(baseScale, fitScale))
-  useReportChrome("top-right", naturalWidth, naturalHeight, scale, onFootprint)
-  return (
-    <div
-      ref={ref}
-      data-testid="plan-right-column"
-      className="pointer-events-auto absolute top-1.5 right-1.5 flex origin-top-right flex-col items-end gap-1.5"
-      style={{ transform: `scale(${scale})` }}
-    >
-      {children}
-    </div>
-  )
-}
-
 
 /**
  * 17/12/2026: nhóm + / Đếm khách / − trong dock. Bấm + hoặc − thì ô số khách nảy lên, loé viền

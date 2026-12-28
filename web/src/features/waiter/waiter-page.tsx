@@ -8,7 +8,7 @@
  * nào của một cụm ghép cũng mở đúng một Phiên chung, nên không thể sinh ra hai
  * đơn cho cùng một đoàn khách.
  */
-import { AlertTriangle, ListOrdered, LoaderCircle } from "lucide-react"
+import { AlertTriangle, LoaderCircle } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
@@ -17,7 +17,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useAction } from "@/hooks/use-action"
 import { useNow } from "@/hooks/use-data"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { fmtBusinessDate, fmtBusinessShift } from "@/lib/time"
+import { cn } from "@/lib/utils"
+import { fmtBusinessDate, fmtBusinessShift, fmtDayMonth } from "@/lib/time"
 import { api } from "@/services"
 import { outstandingPreparationCount } from "@/features/preparation/preparation-layout"
 import { usePreparationQueue } from "@/features/preparation/preparation-queue-data"
@@ -38,7 +39,7 @@ import { unsentVisitIds } from "@/features/waiter-menu/order-outbox-text"
 import { beginFloorAction } from "../floor/floor-undo-toast"
 import { useFloorQuickActions } from "../floor/use-floor-quick-actions"
 import { useLayoutSweep } from "../floor/use-layout-sweep"
-import { UndoRedoButtons } from "../operations/undo-redo-buttons"
+import { usePlanChromeReserves } from "../floor/plan-chrome"
 import { initWaiterFloor, waiterActionModel, waiterCapabilities, waiterFloorOps } from "./waiter-floor-actions"
 import { WaiterFloor } from "./waiter-floor"
 import { waiterCellTones } from "./waiter-phase"
@@ -48,34 +49,8 @@ import { movePickState, type WaiterMovePick } from "./waiter-move-pick"
 import { buildWaiterSheetView, WaiterTableSheet } from "./waiter-table-sheet"
 import { ShortTables, visitPlaces } from "../bottle-events/short-tables"
 import { buildSocialSheetView, WaiterSocialSheet } from "./waiter-social"
-import {
-  WAITER_TOOLBAR_ACTION_CLASS,
-  WAITER_TOOLBAR_CLASS,
-  WAITER_TOOLBAR_TEXT_CLASS,
-  WAITER_TOOLBAR_TEXT_ITEM_CLASS,
-} from "./waiter-toolbar-layout"
-
-export function WaiterQueueButton({ count, onClick }: { count: number; onClick: () => void }) {
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      className="relative min-h-11 shrink-0 px-3"
-      aria-label={`Hàng đợi Bar: ${count} phiếu chưa hoàn tất`}
-      onClick={onClick}
-    >
-      <ListOrdered className="size-4" aria-hidden="true" /> Hàng đợi
-      {count > 0 ? (
-        <span
-          className="tnum absolute -top-1 -right-1 grid min-w-5 place-items-center rounded-full bg-primary px-1 text-[11px] leading-5 font-semibold text-primary-foreground"
-          aria-hidden="true"
-        >
-          {count}
-        </span>
-      ) : null}
-    </Button>
-  )
-}
+import { WaiterAccountMenu } from "./waiter-account-menu"
+import { WAITER_DOCK_BUTTON, WaiterMenuButton, WaiterPlanOverlay } from "./waiter-plan-overlay"
 
 export function WaiterPage() {
   const session = useWaiterSession()
@@ -95,6 +70,7 @@ export function WaiterPage() {
   const { run, pending } = useAction()
   const [move, setMove] = useState<WaiterMovePick | null>(null)
   const [targets, setTargets] = useState<number[]>([])
+  const [chromeReserves, reportChrome] = usePlanChromeReserves()
 
   useEffect(() => {
     initWaiterFloor()
@@ -114,6 +90,8 @@ export function WaiterPage() {
   const flashIds = useUi((s) => s.flashTableIds)
   const layout = pick?.intent === "layout"
   const sweep = useLayoutSweep(actions, layout)
+  // Đang ghép hay đổi bàn thì cất nút nổi, như Lễ tân: cả sơ đồ dành cho việc chọn bàn.
+  const browsing = !move && !layout
   const moving = move && movePickState(actions, move, targets)
   const stale = !!move && !moving && !model.loading && !model.error && !pending
   useEffect(() => {
@@ -145,15 +123,6 @@ export function WaiterPage() {
     canGroup: capabilities.canGroup,
     canCombine: capabilities.canCombine,
   })
-  const mergeControls = (
-    <LayoutMergeControls
-      model={actions}
-      overlay
-      groupPermission="table.group.service"
-      allowBooking={false}
-      ops={waiterFloorOps}
-    />
-  )
 
   // Mốc của máy chủ khi đã có: "đã phục vụ 40 phút" phải giống nhau trên mọi
   // máy, kể cả máy đặt sai giờ.
@@ -243,6 +212,10 @@ export function WaiterPage() {
         <Button type="button" onClick={model.refetch}>
           <LoaderCircle className="size-4" aria-hidden="true" /> Thử lại
         </Button>
+        {/* Không có sơ đồ thì không có nút nổi: vẫn phải đăng xuất hay chuyển khu vực được. */}
+        <WaiterAccountMenu>
+          <WaiterMenuButton className="mx-auto size-11" />
+        </WaiterAccountMenu>
       </section>
     )
   }
@@ -250,41 +223,7 @@ export function WaiterPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <h1 className="sr-only">Sơ đồ bàn phục vụ</h1>
-      {/*
-        Ngày kinh doanh, ca, và chú giải trạng thái gói trong MỘT dòng cao 44px.
-        Chú giải dùng biến thể `badge` (nút tròn ⓘ, số đếm nằm trong popover)
-        thay vì thẻ đầy đủ: trên điện thoại thẻ đó ăn ~130px chiều cao và cắt
-        mất hàng bàn dưới cùng của sơ đồ.
-      */}
-      <div className={WAITER_TOOLBAR_CLASS}>
-        <div className={WAITER_TOOLBAR_TEXT_CLASS}>
-          <p className={`${WAITER_TOOLBAR_TEXT_ITEM_CLASS} text-sm font-semibold`}>
-            {fmtBusinessDate(model.businessDate, "short")}
-          </p>
-          <p className={`${WAITER_TOOLBAR_TEXT_ITEM_CLASS} text-xs text-muted-foreground tabular-nums`}>
-            Ca {fmtBusinessShift(shift)}
-          </p>
-        </div>
-        {canReadBarQueue ? (
-          <WaiterQueueButton count={barQueueCount} onClick={() => navigate(WAITER_QUEUE_ABSOLUTE_PATH)} />
-        ) : null}
-        <WaiterStatusLegend
-          states={model.states}
-          gestures={gestures}
-          className={`ml-auto ${WAITER_TOOLBAR_ACTION_CLASS}`}
-        />
-      </div>
-      {!move && !layout ? <ShortTables places={places} onOpen={openVisit} /> : null}
-      {!move && !layout && (
-        <div className="flex shrink-0 items-center justify-between gap-2 px-3">
-          {capabilities.canGroup && mergeControls}
-          {session.can("operation.undo") && (
-            <div className="ml-auto flex gap-1">
-              <UndoRedoButtons square />
-            </div>
-          )}
-        </div>
-      )}
+      {browsing ? <ShortTables places={places} onOpen={openVisit} /> : null}
       <div className="min-h-0 flex-1">
         <WaiterFloor
           tables={model.tables}
@@ -294,7 +233,6 @@ export function WaiterPage() {
           now={now}
           selectedIds={moving ? targets : layout ? selection : selectedTableId === null ? [] : [selectedTableId]}
           onTableClick={tap}
-          followSelection={!layout && !moving}
           standing={social ? { social, onOpen: !move && !layout ? () => setSocialOpen(true) : undefined } : null}
           tableDrag={
             dragEnabled
@@ -312,6 +250,34 @@ export function WaiterPage() {
           flashIds={flashIds}
           removedIds={removedFromEditGroup(model.groups, layout ? pick.editGroupId : undefined, selection)}
           cellTones={cellTones}
+          chromeReservePx={browsing ? chromeReserves : null}
+          planOverlay={
+            browsing
+              ? (rect) => (
+                  <WaiterPlanOverlay
+                    rect={rect}
+                    tables={model.tables}
+                    onFootprint={reportChrome}
+                    day={fmtDayMonth(model.businessDate)}
+                    dayLabel={`${fmtBusinessDate(model.businessDate, "short")}, ca ${fmtBusinessShift(shift)}`}
+                    legend={
+                      <WaiterStatusLegend
+                        states={model.states}
+                        gestures={gestures}
+                        className={cn(WAITER_DOCK_BUTTON, "border-0 bg-transparent shadow-none")}
+                      />
+                    }
+                    queue={
+                      canReadBarQueue
+                        ? { count: barQueueCount, onOpen: () => navigate(WAITER_QUEUE_ABSOLUTE_PATH) }
+                        : null
+                    }
+                    onMerge={capabilities.canGroup ? () => startLayoutMerge(actions) : undefined}
+                    canUndo={session.can("operation.undo")}
+                  />
+                )
+              : undefined
+          }
           className="h-full"
         />
       </div>
@@ -349,7 +315,17 @@ export function WaiterPage() {
           onSplit={async () => undefined}
         />
       ) : null}
-      {layout && mergeControls}
+      {layout ? (
+        <div className="shrink-0 px-2 pb-2">
+          <LayoutMergeControls
+            model={actions}
+            overlay
+            groupPermission="table.group.service"
+            allowBooking={false}
+            ops={waiterFloorOps}
+          />
+        </div>
+      ) : null}
       {moving && (
         <section className="grid shrink-0 gap-1 p-2 text-sm" aria-label="Chọn bàn đích">
           <strong>{targets.map(actions.label).join(" + ")}</strong>

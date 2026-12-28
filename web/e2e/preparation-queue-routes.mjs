@@ -504,7 +504,11 @@ for (const viewport of viewports) {
     // 10. Quay về sơ đồ Phục vụ.
     await page.getByRole("button", { name: "Quay về sơ đồ" }).click()
     await expect.poll(() => new URL(page.url()).pathname).toBe("/phucvu")
-    await expect(page.locator("header").first()).toContainText("Bartender")
+    // Trang chủ Phục vụ không có thanh trên: vai nằm trong menu tài khoản.
+    await expect(page.locator("header")).toHaveCount(0)
+    await page.getByRole("button", { name: "Tài khoản", exact: true }).click()
+    await expect(page.getByRole("menu")).toContainText("Bartender")
+    await page.keyboard.press("Escape")
     const queueButton = page.getByRole("button", { name: /^Hàng đợi Bar:/ })
     await expect(queueButton).toBeVisible()
     await queueButton.click()

@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest"
 import type { ClaimView, FloorTableState, TableView } from "@/domain/models"
 import { canOrderByDoubleTap, WAITER_PAYMENT_NOTICE } from "./waiter-access"
 import { PreparationQueue } from "@/features/preparation/preparation-queue"
-import { WaiterQueueButton } from "./waiter-page"
+import { WaiterQueueButton } from "./waiter-plan-overlay"
 import { buildWaiterSheetView, WaiterTableSheetBody, type WaiterTableSheetBodyProps } from "./waiter-table-sheet"
 
 const GUEST_NAME = "Chị Hồng Nhung"

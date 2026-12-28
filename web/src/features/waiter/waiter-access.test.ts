@@ -34,12 +34,6 @@ import {
   waiterVisitTableIds,
 } from "./waiter-access"
 import { waiterRoute } from "./waiter-routes"
-import {
-  WAITER_TOOLBAR_ACTION_CLASS,
-  WAITER_TOOLBAR_CLASS,
-  WAITER_TOOLBAR_TEXT_CLASS,
-  WAITER_TOOLBAR_TEXT_ITEM_CLASS,
-} from "./waiter-toolbar-layout"
 import { waiterCurrentTables } from "./waiter-rearrange"
 
 const GUEST_NAME = "Chị Hồng Nhung"
@@ -354,10 +348,8 @@ describe("dữ liệu khách không tới được màn Phục vụ", () => {
 })
 
 describe("mobile-first: sơ đồ vừa khung Phục vụ ở mọi viewport bắt buộc", () => {
-  /** Header 56px + dòng ngày/ca/chú giải 44px. Chú giải là nút tròn trên cùng
-   *  dòng đó, không phải một dải riêng: dải đầy đủ ăn ~130px và cắt mất hàng
-   *  bàn dưới cùng của sơ đồ trên điện thoại. */
-  const CHROME_H = 56 + 44
+  /** Trang chủ không còn thanh trên: cả chiều cao màn hình là của sơ đồ. */
+  const CHROME_H = 0
   /** Khung nội dung được giới hạn bề ngang trên màn lớn (`max-w-3xl`). */
   const MAX_CONTENT_W = 768
   const PAD_H = 8
@@ -370,16 +362,6 @@ describe("mobile-first: sơ đồ vừa khung Phục vụ ở mọi viewport b�
     { label: "iPad portrait 768x1024", vw: 768, vh: 1024 },
     { label: "laptop 1280x800", vw: 1280, vh: 800 },
   ]
-
-  it("toolbar 360px cho text co lại và giữ action ở kích thước chạm", () => {
-    expect(WAITER_TOOLBAR_CLASS).toContain("min-w-0")
-    expect(WAITER_TOOLBAR_TEXT_CLASS).toContain("min-w-0")
-    expect(WAITER_TOOLBAR_TEXT_CLASS).toContain("flex-1")
-    expect(WAITER_TOOLBAR_TEXT_CLASS).toContain("overflow-hidden")
-    expect(WAITER_TOOLBAR_TEXT_ITEM_CLASS).toContain("min-w-0")
-    expect(WAITER_TOOLBAR_TEXT_ITEM_CLASS).toContain("truncate")
-    expect(WAITER_TOOLBAR_ACTION_CLASS).toContain("shrink-0")
-  })
 
   it.each(viewports)("$label: cả sơ đồ nằm trong khung, không cuộn ngang", ({ label, vw, vh }) => {
     const containerW = Math.min(vw, MAX_CONTENT_W)
@@ -399,7 +381,5 @@ describe("mobile-first: sơ đồ vừa khung Phục vụ ở mọi viewport b�
     expect(wallTop, `${label} wallTop`).toBeGreaterThanOrEqual(0)
     expect(wallBottom, `${label} wallBottom`).toBeLessThanOrEqual(canvasH)
 
-    // Bottom sheet cao tối đa 85dvh vẫn chừa chỗ cho header.
-    expect(Math.round(vh * 0.85)).toBeLessThanOrEqual(vh - 56)
   })
 })

@@ -115,7 +115,11 @@ export function ReadyTicketCard({ notification, onOpen }: { notification: ReadyN
     <li className="grid gap-1.5 rounded-xl border border-primary/40 bg-primary/5 px-3 py-2.5 text-sm">
       <p className="flex items-start gap-2 font-semibold">
         <BellRing className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden />
-        <span>{place ? `${station} đã xong món cho ${notification.socialLabel ? place : `bàn ${place}`}` : `${station} đã xong món`}</span>
+        <span>
+          {place
+            ? `${station} đã xong món cho ${notification.socialLabel ? place : `bàn ${place}`}`
+            : `${station} đã xong món`}
+        </span>
       </p>
       <p className="text-xs text-muted-foreground">{detail}</p>
       <p className="text-xs text-muted-foreground">Ra lấy món và mang lên cho khách.</p>
@@ -126,7 +130,13 @@ export function ReadyTicketCard({ notification, onOpen }: { notification: ReadyN
   )
 }
 
-export function WaiterNotificationsButton() {
+export function WaiterNotificationsButton({
+  className,
+  align = "end",
+}: {
+  className?: string
+  align?: "start" | "end"
+}) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const venueId = useSession((state) => state.principal?.venueId ?? null)
@@ -162,7 +172,7 @@ export function WaiterNotificationsButton() {
           type="button"
           variant="ghost"
           size="icon"
-          className="relative"
+          className={cn("relative", className)}
           aria-label={count === 0 ? "Thông báo: chưa có gì mới" : `Thông báo: ${count} tin chưa đọc`}
         >
           <Bell className="size-5" aria-hidden="true" />
@@ -173,7 +183,7 @@ export function WaiterNotificationsButton() {
           ) : null}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="max-h-[70dvh] w-80 overflow-y-auto">
+      <PopoverContent align={align} className="max-h-[70dvh] w-80 overflow-y-auto">
         {count === 0 ? (
           <p className="py-2 text-center text-sm text-muted-foreground">Chưa có thông báo nào.</p>
         ) : (

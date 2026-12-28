@@ -20,7 +20,15 @@ import type { FloorGroup, FloorTableState, TableView, ZoneView } from "@/domain/
 
 export interface WaiterFloorProps extends Pick<
   Extract<ComponentProps<typeof FloorCanvas>, { readOnly?: false }>,
-  "tableDrag" | "onTableDoubleTap" | "tableAcceptsDoubleTap" | "onTableSweep" | "flashIds" | "removedIds" | "standing"
+  | "tableDrag"
+  | "onTableDoubleTap"
+  | "tableAcceptsDoubleTap"
+  | "onTableSweep"
+  | "flashIds"
+  | "removedIds"
+  | "standing"
+  | "planOverlay"
+  | "chromeReservePx"
 > {
   tables: TableView[]
   zones: ZoneView[]
@@ -29,11 +37,6 @@ export interface WaiterFloorProps extends Pick<
   now: Date
   selectedIds: number[]
   onTableClick: (tableId: number) => void
-  /**
-   * Trượt sơ đồ cho bàn vừa chọn nằm giữa phần còn thấy khi cửa sổ bàn mở. Đang chọn nhiều bàn (ghép, đổi) thì
-   * tắt: sơ đồ trượt ngay dưới ngón tay sẽ làm bàn đang rê tới bị sót.
-   */
-  followSelection: boolean
   /** Sáu trạng thái lượt khách; xem `waiter-phase.ts`. */
   cellTones?: ReadonlyMap<number, FloorCellTone>
   className?: string
@@ -47,7 +50,6 @@ export function WaiterFloor({
   now,
   selectedIds,
   onTableClick,
-  followSelection,
   cellTones,
   className,
   ...actions
@@ -68,7 +70,6 @@ export function WaiterFloor({
       // Khoá camera và luôn fit cả sơ đồ: Phục vụ cầm điện thoại một tay, không
       // có nhịp nào để pan/zoom giữa lúc đang nhận món.
       mobileShell
-      preserveWidthFit={followSelection}
       className={className}
       ariaLabel="Sơ đồ bàn ca hiện tại"
     />
