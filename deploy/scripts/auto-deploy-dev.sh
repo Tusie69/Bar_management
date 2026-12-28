@@ -25,7 +25,7 @@ REPO=/srv/21gam-dev
 APP_USER=gam21dev
 BRANCH="${DEPLOY_BRANCH:-develop}"
 SERVICE=21gam-api-dev
-HEALTH_URL=http://127.0.0.1:3001/api/v1/health
+HEALTH_URL=http://127.0.0.1:3003/api/v1/health
 
 log() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*"; }
 die() { log "THẤT BẠI: $*"; exit 1; }
@@ -109,7 +109,7 @@ systemctl restart "$SERVICE"
 healthy=0
 for _ in $(seq 1 15); do
   sleep 2
-  # Phải đúng là bản Dev trả lời, không chỉ là "có gì đó ở cổng 3001".
+  # Phải đúng là bản Dev trả lời, không chỉ là "có gì đó ở cổng 3003".
   if curl -s --max-time 5 "$HEALTH_URL" | grep -q '"appEnv":"dev"'; then
     healthy=1; break
   fi

@@ -2,7 +2,7 @@
 # Cài đặt: xem docs/dev-environment.md mục 5.
 #
 # Khác bản Production: user gam21dev (không đọc được /srv/21gam/api/.env của
-# Production), thư mục /srv/21gam-dev, cổng 3001 đặt trong /srv/21gam-dev/api/.env.
+# Production), thư mục /srv/21gam-dev, cổng 3003 đặt trong /srv/21gam-dev/api/.env.
 
 [Unit]
 Description=21GAM Bar Management API (DEV)

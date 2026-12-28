@@ -1,8 +1,8 @@
 # Bản Dev chạy song song Production (TU-41)
 
 **Tóm tắt.** Bản Dev là bản sao của Production trên **cùng VPS**, tách 5 thứ:
-tên miền phụ `dev.21gamofhanoi.com`, thư mục `/srv/21gam-dev`, user Linux
-`gam21dev`, cổng API `3001`, database `gam21_platform_dev` với user MySQL riêng
+tên miền phụ `dev.gam21ofhanoi.com`, thư mục `/srv/21gam-dev`, user Linux
+`gam21dev`, cổng API `3003`, database `gam21_platform_dev` với user MySQL riêng
 `gam21dev`. Dữ liệu ở Dev là **dữ liệu giả**; không bao giờ chép dữ liệu khách
 thật từ Production sang. Mọi màn hình Dev có dải băng đỏ
 "MÔI TRƯỜNG DEV — DỮ LIỆU GIẢ" và nút **Đồng hồ Dev** để giả lập giờ trong ca
@@ -10,14 +10,14 @@ thật từ Production sang. Mọi màn hình Dev có dải băng đỏ
 
 ![Dev vs Production](dev-environment.png)
 
-(Sơ đồ sửa được: `docs/dev-environment.drawio`.)
+(Sơ đồ sửa được: `docs/dev-environment.drawio`. Ảnh PNG chưa xuất lại: còn ghi cổng 3001 và tên miền cũ.)
 
 | | Production | Dev |
 | --- | --- | --- |
-| Tên miền | `21gamofhanoi.com` | `dev.21gamofhanoi.com` |
+| Tên miền | `gam21ofhanoi.com` | `dev.gam21ofhanoi.com` |
 | Thư mục | `/srv/21gam` | `/srv/21gam-dev` |
 | User Linux | `gam21` | `gam21dev` |
-| Cổng API | 3000 (`21gam-api`) | 3001 (`21gam-api-dev`) |
+| Cổng API | 3000 (`21gam-api`) | 3003 (`21gam-api-dev`) |
 | Database / user MySQL | `gam21_platform` / `gam21` | `gam21_platform_dev` / `gam21dev` |
 | `APP_ENV` | không khai (tự hiểu `production`) | `dev` |
 | Cookie phiên | `21gam_session` | `21gam_dev_session` |
@@ -60,11 +60,11 @@ RAM không đủ thì báo Hưng trước khi làm tiếp — có thể cần n�
 ## 2. Bản ghi DNS (tại Nhân Hòa)
 
 Thêm một bản ghi: loại **A**, tên **dev**, giá trị **đúng IPv4 của VPS** (cùng
-IP mà `21gamofhanoi.com` đang trỏ). Kiểm tra:
+IP mà `gam21ofhanoi.com` đang trỏ). Kiểm tra:
 
 ```bash
-dig +short 21gamofhanoi.com
-dig +short dev.21gamofhanoi.com      # phải ra cùng IP với dòng trên
+dig +short gam21ofhanoi.com
+dig +short dev.gam21ofhanoi.com      # phải ra cùng IP với dòng trên
 ```
 
 Chờ đến khi lệnh thứ hai ra IP rồi mới làm mục 6 (certbot). Thường vài phút,
@@ -104,7 +104,7 @@ API:
 ```bash
 cd /srv/21gam-dev/api
 asdev cp ../deploy/env/api.env.dev.example .env && asdev chmod 600 .env
-asdev nano .env     # DEV_DOMAIN -> dev.21gamofhanoi.com ; DB_PASSWORD = mật khẩu mục 3
+asdev nano .env     # DEV_DOMAIN -> dev.gam21ofhanoi.com ; DB_PASSWORD = mật khẩu mục 3
 asdev node scripts/init-local-secrets.mjs --env-file .env   # sinh secret + khoá SĐT RIÊNG cho Dev
 asdev pnpm build
 asdev pnpm db:migrate
@@ -152,7 +152,7 @@ Web:
 ```bash
 cd /srv/21gam-dev/web
 asdev cp ../deploy/env/web.env.dev.example .env.production
-asdev sed -i 's/DEV_DOMAIN/dev.21gamofhanoi.com/' .env.production
+asdev sed -i 's/DEV_DOMAIN/dev.gam21ofhanoi.com/' .env.production
 asdev pnpm build
 ```
 
@@ -161,7 +161,7 @@ asdev pnpm build
 ```bash
 sudo cp /srv/21gam-dev/deploy/systemd/21gam-api-dev.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now 21gam-api-dev
-curl -s http://127.0.0.1:3001/api/v1/health     # {"ok":true,"appEnv":"dev"}
+curl -s http://127.0.0.1:3003/api/v1/health     # {"ok":true,"appEnv":"dev"}
 curl -s http://127.0.0.1:3000/api/v1/health     # Production vẫn sống
 ```
 
@@ -175,7 +175,7 @@ Không sửa file `21gam.conf` của Production. Bản Dev là một file riêng
 sudo tee /etc/nginx/sites-available/21gam-dev.conf >/dev/null <<'CONF'
 server {
     listen 80;
-    server_name dev.21gamofhanoi.com;
+    server_name dev.gam21ofhanoi.com;
     location /.well-known/acme-challenge/ { root /var/www/html; }
     location / { return 404; }
 }
@@ -183,10 +183,10 @@ CONF
 sudo ln -sf /etc/nginx/sites-available/21gam-dev.conf /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 
-sudo certbot certonly --webroot -w /var/www/html -d dev.21gamofhanoi.com \
+sudo certbot certonly --webroot -w /var/www/html -d dev.gam21ofhanoi.com \
   --agree-tos --register-unsafely-without-email --non-interactive
 
-sudo sed 's/DEV_DOMAIN/dev.21gamofhanoi.com/g' /srv/21gam-dev/deploy/nginx/21gam-dev.conf.example \
+sudo sed 's/DEV_DOMAIN/dev.gam21ofhanoi.com/g' /srv/21gam-dev/deploy/nginx/21gam-dev.conf.example \
   | sudo tee /etc/nginx/sites-available/21gam-dev.conf >/dev/null
 sudo nginx -t && sudo systemctl reload nginx
 ```
@@ -251,14 +251,14 @@ Dev (mục 12).
 | --- | --- | --- | --- |
 | `api/.env` | `APP_ENV` | `dev` | Bắt buộc. Bật nhận diện Dev và tính năng TU-42/43 |
 | | `NODE_ENV` | `production` | Giữ nguyên lớp bảo vệ như Production |
-| | `PORT` | `3001` | Production dùng 3000 |
-| | `WEB_ORIGIN` | `https://dev.21gamofhanoi.com` | Sai là đăng nhập xong bị văng / 403 |
+| | `PORT` | `3003` | Production dùng 3000 (21GAM), 3001 (MID9), 3002 (Blank) |
+| | `WEB_ORIGIN` | `https://dev.gam21ofhanoi.com` | Sai là đăng nhập xong bị văng / 403 |
 | | `DB_NAME` / `DB_USER` | `gam21_platform_dev` / `gam21dev` | Phải có hậu tố `_dev` |
 | | `SESSION_COOKIE_NAME` | `21gam_dev_session` | |
 | | `SESSION_CSRF_SECRET`, `PHONE_*` | sinh mới bằng `init-local-secrets.mjs` | **Không** chép từ Production |
 | | `DEV_DEMO_PASSWORD` | ≥ 12 ký tự | Mật khẩu chung của tài khoản mẫu (TU-43) |
 | `web/.env.production` | `VITE_APP_ENV` | `dev` | Bật dải băng đỏ + tiền tố `[DEV]` ở tiêu đề tab |
-| | `VITE_API_BASE_URL` | `https://dev.21gamofhanoi.com` | |
+| | `VITE_API_BASE_URL` | `https://dev.gam21ofhanoi.com` | |
 
 Mẫu đầy đủ: `deploy/env/api.env.dev.example`, `deploy/env/web.env.dev.example`.
 
@@ -266,13 +266,13 @@ Mẫu đầy đủ: `deploy/env/api.env.dev.example`, `deploy/env/web.env.dev.ex
 
 | AC | Cách kiểm |
 | --- | --- |
-| Truy cập HTTPS tên miền phụ trên điện thoại | Mở `https://dev.21gamofhanoi.com/letan` trên Safari iOS, có ổ khoá |
+| Truy cập HTTPS tên miền phụ trên điện thoại | Mở `https://dev.gam21ofhanoi.com/letan` trên Safari iOS, có ổ khoá |
 | CSDL tách biệt | Đếm trước/sau khi tạo + xoá 1 booking trên Dev: `sudo mysql -e "SELECT (SELECT COUNT(*) FROM gam21_platform.reservations) prod, (SELECT COUNT(*) FROM gam21_platform_dev.reservations) dev;"` — chỉ cột `dev` đổi. Thêm: `mysql -u gam21dev -p -h 127.0.0.1 -e "SELECT 1 FROM gam21_platform.users LIMIT 1"` phải báo `SELECT command denied` |
 | Đăng nhập chéo bị từ chối | Tài khoản Production đăng nhập ở Dev → "Tên đăng nhập hoặc mật khẩu không hợp lệ"; tài khoản `admin_dev` đăng nhập ở Production → cùng thông báo |
 | Dải băng trên mọi cổng | Mở `/admin`, `/letan`, `/thungan`, `/phucvu`, `/chebien` trên Dev: có dải đỏ; mở cùng các cổng trên Production: **không** có |
 | Tài liệu | File này |
 
-Thêm: `curl -sI https://dev.21gamofhanoi.com/ | grep -i x-robots` ra
+Thêm: `curl -sI https://dev.gam21ofhanoi.com/ | grep -i x-robots` ra
 `noindex, nofollow`; realtime vẫn chạy (2 máy cùng mở sơ đồ bàn Dev, đổi trên
 máy 1 thì máy 2 đổi theo).
 
@@ -348,7 +348,7 @@ API: `POST /api/v1/dev/seed`, `POST /api/v1/dev/reset` — xem docs/api.md.
 | --- | --- |
 | API Dev không lên, log báo `APP_ENV=dev chỉ được phép…` | `DB_NAME` trong `/srv/21gam-dev/api/.env` thiếu hậu tố `_dev` |
 | `Access denied for user 'gam21dev'` | Sai `DB_PASSWORD` hoặc thiếu grant mục 3 |
-| `EADDRINUSE :3001` | Có tiến trình khác giữ cổng: `sudo ss -ltnp \| grep 3001` |
+| `EADDRINUSE :3003` | Có tiến trình khác giữ cổng: `sudo ss -ltnp \| grep 3003` |
 | 502 trên Dev | `sudo systemctl status 21gam-api-dev` |
 | Không thấy dải băng đỏ | `web/.env.production` thiếu `VITE_APP_ENV=dev`, build lại web |
 | Giờ trên Dev lệch mà không ai nhớ đã đổi | Bấm nút đồng hồ góc dưới trái: dòng "… đổi lúc …" nói ai đổi; Nhật ký thao tác có dòng "Đổi giờ giả lập (Dev)". Bấm **Giờ thật** |

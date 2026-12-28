@@ -1453,8 +1453,8 @@ Router `/api/v1/dev` chỉ được gắn khi `APP_ENV=dev`. Trên Production m�
 Ví dụ:
 
 ```bash
-curl -s -b jar -c jar -H 'Origin: https://dev.21gamofhanoi.com' -H "X-CSRF-Token: $CSRF" \
-  -H 'Content-Type: application/json' -X PUT https://dev.21gamofhanoi.com/api/v1/dev/clock -d '{"preset":"23:30"}'
+curl -s -b jar -c jar -H 'Origin: https://dev.gam21ofhanoi.com' -H "X-CSRF-Token: $CSRF" \
+  -H 'Content-Type: application/json' -X PUT https://dev.gam21ofhanoi.com/api/v1/dev/clock -d '{"preset":"23:30"}'
 # {"appEnv":"dev","simulated":true,"offsetMs":45000000,"now":"2026-11-25T16:30:00.000Z",
 #  "realNow":"2026-11-25T04:00:00.000Z","setBy":"Owner dev","setAt":"2026-11-25T04:00:00.000Z","canEdit":true}
 ```
@@ -1481,8 +1481,8 @@ Cùng router `/api/v1/dev` (chỉ gắn khi `APP_ENV=dev`; Production trả **40
 `DevDataResult` = `{scenario, businessDate, simulatedNow, counts:{accountsCreated, seatedParties, bookingsUpcoming, bookingsLate, bookingsUnassigned, waitlist, tableGroups, orders, cancellationRequests, menuItemsAvailable}, notes[], durationMs}`. `notes` liệt kê bước bị bỏ qua (VD chưa có danh mục món).
 
 ```bash
-curl -s -b jar -H 'Origin: https://dev.21gamofhanoi.com' -H "X-CSRF-Token: $CSRF" \
-  -H 'Content-Type: application/json' -X POST https://dev.21gamofhanoi.com/api/v1/dev/seed -d '{"scenario":"busy"}'
+curl -s -b jar -H 'Origin: https://dev.gam21ofhanoi.com' -H "X-CSRF-Token: $CSRF" \
+  -H 'Content-Type: application/json' -X POST https://dev.gam21ofhanoi.com/api/v1/dev/seed -d '{"scenario":"busy"}'
 # {"scenario":"busy","businessDate":"2026-11-26","counts":{"seatedParties":26,"bookingsLate":3,"bookingsUpcoming":4,
 #  "bookingsUnassigned":4,"waitlist":6,"tableGroups":1,"orders":53,"cancellationRequests":1,...},"notes":[],"durationMs":2945}
 ```
