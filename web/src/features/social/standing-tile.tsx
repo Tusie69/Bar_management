@@ -44,19 +44,16 @@ export function StandingTile({ social, onOpen, rect, dim }: StandingTileProps & 
         strokeWidth={1.4}
         strokeDasharray="4 3"
       />
-      <text x={midX} y={midY - 4} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--primary-ink)">
+      <text x={midX} y={midY - 8} textAnchor="middle" fontSize={11} fontWeight={700} fill="var(--primary-ink)">
         Khách đứng
       </text>
-      <text
-        x={midX}
-        y={midY + 11}
-        textAnchor="middle"
-        className="tnum"
-        fontSize={9.6}
-        fontWeight={600}
-        fill="var(--primary-ink)"
-      >
-        {summary}
+      <text textAnchor="middle" className="tnum" fontSize={9.6} fontWeight={600} fill="var(--primary-ink)">
+        <tspan x={midX} y={midY + 5}>
+          {`${social.groupCount} nhóm`}
+        </tspan>
+        <tspan x={midX} y={midY + 17}>
+          {`${social.guestCount} khách`}
+        </tspan>
       </text>
     </g>
   )

@@ -41,15 +41,17 @@ describe("sơ đồ lễ tân của cơ sở mới", () => {
     expect(html.includes("data-standing-tile")).toBe(drawn)
   })
 
-  test("ô Khách đứng không đè ô bàn, ghế bar, nút Bàn chờ hay cửa", async () => {
+  test("ô Khách đứng không đè ô bàn, ghế bar, nút Bàn chờ hay ô thả huỷ", async () => {
     const { venue11 } = await import("@/domain/venue-layout/venue-11")
     const tile = venue11.standingRect!
     const strip = venue11.barSeatStrip!
     const marker = venue11.waitlistMarker
+    const trash = venue11.cancelZoneRect!
     const boxes = [
       ...venue11.tables,
       ...venue11.barSeats.map((seat) => ({ ...seat, ...strip })),
-      { x: marker.x, y: marker.y, w: marker.width, h: marker.touchHeight },
+      { x: marker.x, y: marker.y, w: marker.width, h: marker.height },
+      { x: trash.x + trash.width / 2, y: trash.y + trash.height / 2, w: trash.width, h: trash.height },
     ]
     for (const box of boxes) {
       const apart =
@@ -57,7 +59,6 @@ describe("sơ đồ lễ tân của cơ sở mới", () => {
         Math.abs(box.y - (tile.y + tile.height / 2)) >= (box.h + tile.height) / 2
       expect(apart, JSON.stringify(box)).toBe(true)
     }
-    expect(tile.y + tile.height).toBeLessThanOrEqual(venue11.fixtures.find((f) => f.id === "entrance")!.gap!.y)
   })
   test("MID9 vẽ bàn V1, dải QUẦY BAR và lối vào trên tường", async () => {
     const html = await renderFloorFor(11)

@@ -1381,9 +1381,30 @@ export function FloorCanvas(props: FloorCanvasProps) {
    * unrelated tables.
    */
   const chromeReserves = props.chromeReservePx ?? null
+  /** Ô Khách đứng sau khi giãn dọc; null = không vẽ. */
+  const hasStanding = !!props.standing
+  const standingRect = useMemo(
+    () =>
+      hasStanding && STANDING_RECT
+        ? { ...STANDING_RECT, y: sy(STANDING_RECT.y), height: STANDING_RECT.height * planStretchY }
+        : null,
+    [hasStanding, sy, planStretchY],
+  )
   const reservedBoxes = useMemo(
-    () => (chromeReserves ? chromeReserveBoxes(chromeReserves, view.k, planStretchY) : []),
-    [chromeReserves, view.k, planStretchY],
+    () => [
+      ...(chromeReserves ? chromeReserveBoxes(chromeReserves, view.k, planStretchY) : []),
+      ...(standingRect
+        ? [
+            {
+              left: standingRect.x,
+              top: standingRect.y,
+              right: standingRect.x + standingRect.width,
+              bottom: standingRect.y + standingRect.height,
+            },
+          ]
+        : []),
+    ],
+    [chromeReserves, view.k, planStretchY, standingRect],
   )
   const clusterOutlines = useMemo(
     () =>
@@ -1655,16 +1676,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
             </foreignObject>
           ) : null}
 
-          {props.standing && STANDING_RECT ? (
-            <StandingTile
-              {...props.standing}
-              rect={{
-                ...STANDING_RECT,
-                y: sy(STANDING_RECT.y),
-                height: STANDING_RECT.height * planStretchY,
-              }}
-              dim={!isAllZone || goldSet !== null}
-            />
+          {props.standing && standingRect ? (
+            <StandingTile {...props.standing} rect={standingRect} dim={!isAllZone || goldSet !== null} />
           ) : null}
 
           {clusterOutlines.map((c, index) => (

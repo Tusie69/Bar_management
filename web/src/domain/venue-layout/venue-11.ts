@@ -128,7 +128,8 @@ const venue11Base = gridVenue({
   // Tường trái, giữa D1 (đáy 566) và khu G; khu G bắt đầu từ x 84 nên chữ "Lối vào" không đè nhãn.
   door: { wall: "left", y1: 596, y2: 646 },
   // 17/12/2026: giữa dải ghế (Bar1) và khu E, lệch phải để không đè nhãn "Khu E".
-  waitlistAt: { x: 246, y: (SEAT_TOP + 9 * SEAT_STEP - SEAT_GAP + E_Y - H / 2) / 2 },
+  // 28/12/2026: 246 → 238 để chừa chỗ cho ô Khách đứng bên phải.
+  waitlistAt: { x: 238, y: (SEAT_TOP + 9 * SEAT_STEP - SEAT_GAP + E_Y - H / 2) / 2 },
 })
 
 /**
@@ -138,8 +139,9 @@ const venue11Base = gridVenue({
 export const venue11: typeof venue11Base = {
   ...venue11Base,
   cancelZoneRect: { x: 14, y: 548, width: 128, height: 98 },
-  // 27/12/2026: ô Khách đứng thẳng cột khu D, ngay dưới D1 và trên cửa. Lúc kéo bàn, ô thả huỷ phủ lên chỗ này.
-  standingRect: { x: LEFT, y: D6_Y + 5 * STEP_Y + H / 2 + 8, width: LEFT_W, height: H },
+  // 28/12/2026: ô Khách đứng bên phải Bar1, trên E2, dưới dọc nút nổi; mép phải thẳng G3. Trước nằm dưới D1 nhưng bị ô
+  // thả huỷ phủ lên lúc kéo bàn.
+  standingRect: { x: 298, y: 516, width: 68, height: 54 },
   menuInDock: true,
   highlightTables: ["B10"],
   receptionToolsInDock: true,
