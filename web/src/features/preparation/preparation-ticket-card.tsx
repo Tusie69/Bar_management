@@ -3,7 +3,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { isApiError, newIdempotencyKey } from "@/services"
 import { CancelRequestDialog, type CancelLine, type CancelRequestDraft } from "../waiter-menu/order-board"
 import { requestLineCancellation } from "../waiter-menu/waiter-order-api"
-import { announceCancellation, useWasteNeedsApproval } from "../orders/ready-cancel"
+import { ReturnDialog, type ReturnDraft } from "../leader/return-dialog"
+import { useLeaderOrdersOn } from "../leader/use-leader"
+import { announceCancellation, announceReturn, useWasteNeedsApproval } from "../orders/ready-cancel"
 import { Clock3, GripVertical, Minus, Plus, Printer, ReceiptText, TriangleAlert, Undo2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -342,17 +344,17 @@ function StationCancel({
   const [target, setTarget] = useState<CancelLine | null>(null)
   const client = useQueryClient()
   const wasteNeedsApproval = useWasteNeedsApproval()
+  const leaderOrders = useLeaderOrdersOn()
   const cancel = useMutation({
-    mutationFn: (draft: CancelRequestDraft) =>
-      requestLineCancellation(ticket.orderId, draft.line.lineNo, {
-        expectedLineVersion: draft.line.lineVersion,
-        quantity: draft.quantity,
-        reason: draft.reason,
-        acknowledgeWaste: draft.acknowledgeWaste,
+    mutationFn: ({ line: target, ...draft }: CancelRequestDraft | ReturnDraft) =>
+      requestLineCancellation(ticket.orderId, target.lineNo, {
+        ...draft,
+        expectedLineVersion: target.lineVersion,
         idempotencyKey: newIdempotencyKey(),
       }),
     onSuccess: (result) => {
-      announceCancellation(result.status === "PENDING")
+      if (leaderOrders) announceReturn(result.status)
+      else announceCancellation(result.status === "PENDING")
       setTarget(null)
     },
     onSettled: () => client.invalidateQueries({ queryKey: ["preparation-queue"] }),
@@ -369,10 +371,18 @@ function StationCancel({
           setTarget({ ...line, netQuantity: line.quantity, lineVersion: version, preparationStatus: ticket.status })
         }}
       >
-        Hủy món
+        {leaderOrders ? "Xin trả đồ" : "Hủy món"}
       </Button>
+      <ReturnDialog
+        line={leaderOrders ? target : null}
+        access={{ canDecide: false, mayUseVenueFault: false }}
+        submitting={cancel.isPending}
+        error={cancel.error}
+        onCancel={() => setTarget(null)}
+        onSubmit={(draft) => cancel.mutate(draft)}
+      />
       <CancelRequestDialog
-        line={target}
+        line={leaderOrders ? null : target}
         submitting={cancel.isPending}
         wasteNeedsApproval={wasteNeedsApproval}
         errorMessage={cancel.isError ? (isApiError(cancel.error) ? cancel.error.message : "Không hủy được món.") : null}

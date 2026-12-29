@@ -1,6 +1,7 @@
 /** Chữ của các dòng báo đơn chờ gửi. */
 import type { CartLine } from "./cart-model"
-import { ORDER_WAIT_MS, type PendingOrder } from "./order-outbox"
+import { fmtTime } from "@/lib/time"
+import { ORDER_WAIT_MS, type PendingOrder, type SentOrder } from "./order-outbox"
 import { refusalReason } from "./order-refusal"
 
 const quantity = (lines: readonly CartLine[]) => lines.reduce((total, line) => total + line.quantity, 0)
@@ -18,6 +19,12 @@ export function waitingText(entry: PendingOrder, now: number): string {
   const seconds = Math.min(Math.ceil((entry.pressedAt + ORDER_WAIT_MS - now) / 1000), ORDER_WAIT_MS / 1000)
   const when = seconds > 0 ? `gửi sau ${seconds} giây` : "đang gửi"
   return `${entry.place} · ${quantity(entry.lines)} món, ${when}`
+}
+
+/** Dòng báo khi máy chủ đã nhận đơn. Đơn chờ leader chưa xuống quầy, nên không được nói "đã lên đơn". */
+export function sentText(place: string, order: SentOrder): string {
+  const what = order.orderId === null ? "Đã gửi, chờ leader duyệt" : "Đã lên đơn cho"
+  return `${what}${order.orderId === null ? ":" : ""} ${place} · ${fmtTime(new Date(order.submittedAt))}`
 }
 
 /** Đơn cần nhân viên để mắt: bị từ chối, chưa rõ, để quá lâu. Đang gửi lại một đơn chưa rõ vẫn tính. */

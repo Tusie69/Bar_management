@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input"
 import { formatVnd } from "@/features/waiter-menu/menu-price"
 import { PREPARATION_LABEL, POLICY_LABEL, STATION_LABEL } from "@/features/waiter-menu/order-board-model"
 import type { CancellationQueueEntry } from "@/features/waiter-menu/waiter-order-api"
+import { RETURN_KIND_TEXT } from "@/features/leader/return-kind"
 import { CancellationApproveDialog } from "./cancellation-approve-dialog"
 import { useFocusFallbackOnUnmount } from "./cancellation-focus"
 import { visitPlaceName } from "@/domain/social"
@@ -78,6 +79,9 @@ export function CancellationCard({
         {entry.requestedByDisplayName} xin lúc {timeLabel(entry.requestedAt)}
         {entry.decidedAt ? ` · ${entry.decidedByDisplayName ?? "—"} quyết định lúc ${timeLabel(entry.decidedAt)}` : ""}
       </p>
+      {entry.returnKind ? (
+        <p className="text-xs text-muted-foreground">Món lúc trả: {RETURN_KIND_TEXT[entry.returnKind].label}</p>
+      ) : null}
       {entry.decisionNote ? (
         <p className="text-xs text-muted-foreground">Ghi chú quyết định: {entry.decisionNote}</p>
       ) : null}

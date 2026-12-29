@@ -50,7 +50,8 @@ export interface PendingOrder {
 }
 
 export interface SentOrder {
-  orderId: number
+  /** `null`: máy chủ đã nhận đơn nhưng đơn còn chờ leader duyệt, chưa xuống quầy. */
+  orderId: number | null
   submittedAt: string
   billRequestCleared?: boolean
 }

@@ -6,7 +6,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
-import { fetchCancellationQueue } from "@/features/waiter-menu/waiter-order-api"
+import { fetchCancellationQueue, type CancellationStatus } from "@/features/waiter-menu/waiter-order-api"
 import { useVenueSettings } from "@/hooks/use-data"
 import { api } from "@/services"
 import { useCan, useSession } from "@/state/session"
@@ -32,6 +32,13 @@ export function useWasteNeedsApproval(): boolean {
 export function announceCancellation(pending: boolean): void {
   if (pending) toast.info("Đã gửi yêu cầu hủy, đang chờ duyệt. Món đã làm xong vẫn tính tiền.")
   else toast.success("Đã hủy món.")
+}
+
+/** Đợt 4 — kết quả của hộp Trả đồ. */
+export function announceReturn(status: CancellationStatus): void {
+  if (status === "PENDING") toast.info("Đã gửi leader. Món vẫn tính tiền tới khi leader đồng ý.")
+  else if (status === "REJECTED") toast.success("Đã ghi. Khách vẫn trả tiền món này.")
+  else toast.success("Đã bỏ món khỏi bill.")
 }
 
 /** Báo cho người duyệt ở bất kỳ màn nào họ đang mở. Gắn một lần, sau đăng nhập. */

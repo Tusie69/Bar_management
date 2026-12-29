@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 import type { ClaimView, FloorTableState, WaiterVisitPhase } from "@/domain/models"
-import { WAITER_PHASE_ORDER, WAITER_PHASE_TONE, waiterCellTones, waiterPhaseCounts } from "./waiter-phase"
+import {
+  WAITER_PHASE_ORDER,
+  WAITER_PHASE_TONE,
+  waiterCellTones,
+  waiterPendingLeaderCount,
+  waiterPhaseCounts,
+} from "./waiter-phase"
 
 function claim(visitId: number | null): ClaimView {
   return {
@@ -94,6 +100,28 @@ describe("waiterPhaseCounts", () => {
   it("bàn có khách nhưng chưa có visitId vẫn được đếm theo ô bàn", () => {
     const counts = waiterPhaseCounts(floor(table(1, "ARRIVED", null), table(2, "ARRIVED", null)))
     expect(counts.ARRIVED).toBe(2)
+  })
+})
+
+describe("đơn chờ leader trên sơ đồ", () => {
+  const now = new Date("2027-01-04T14:43:10.000Z")
+  const waiting = (tableId: number, visitId = tableId): FloorTableState => ({
+    ...table(tableId, "AWAITING_FOOD", visitId),
+    pendingOrderCount: 1,
+    oldestPendingAt: new Date("2027-01-04T14:40:00.000Z"),
+    billRequest: { requestedAt: now, byName: "Lan" },
+  })
+
+  it("ô bàn nói đang chờ leader mấy phút, đè lên màu báo tính tiền", () => {
+    const tones = waiterCellTones(floor(waiting(1), table(2, "DINING")), new Set(), now)
+    expect(tones.get(1)).toMatchObject({ label: "Chờ leader", short: "leader 3p" })
+    expect(tones.get(2)).toBe(WAITER_PHASE_TONE.DINING)
+  })
+
+  it("chú giải đếm riêng một lần cho cả cụm, không đếm lại ở trạng thái khác", () => {
+    const states = floor(waiting(1, 50), waiting(2, 50), table(3, "AWAITING_FOOD"))
+    expect(waiterPendingLeaderCount(states)).toBe(1)
+    expect(waiterPhaseCounts(states).AWAITING_FOOD).toBe(1)
   })
 })
 

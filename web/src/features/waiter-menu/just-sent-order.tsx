@@ -2,6 +2,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { announceCancellation, useWasteNeedsApproval } from "@/features/orders/ready-cancel"
+import { useLeaderOrdersOn } from "@/features/leader/use-leader"
 import { isApiError, newIdempotencyKey } from "@/services"
 import { useCan, useSession } from "@/state/session"
 import { CancelOrderDialog, OrderJustSentSheet } from "./order-just-sent-sheet"
@@ -23,7 +24,8 @@ export function JustSentOrder({ target, onClose }: { target: JustSentTarget; onC
   const { orderId, visitId, place } = target
   const queryClient = useQueryClient()
   const venueId = useSession((state) => state.principal?.venueId ?? null)
-  const canRequestCancel = useCan("order.cancel.request")
+  // Quán bật leader duyệt đơn thì trả từng món ở Đơn của bàn, vì mỗi món phải nói đang ra sao.
+  const canRequestCancel = useCan("order.cancel.request") && !useLeaderOrdersOn()
   const wasteNeedsApproval = useWasteNeedsApproval()
   const [order, setOrder] = useState<WaiterOrderDetail | null>(null)
   const [error, setError] = useState<string | null>(null)

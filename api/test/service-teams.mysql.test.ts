@@ -162,7 +162,7 @@ mysqlDescribe('nhóm phục vụ và lịch xoay khu', () => {
     const mine = await ok<{ zones: string[]; isManager: boolean; people: { membershipId: number }[] }>(get(lan, '/service-teams/mine'))
     expect(mine).toMatchObject({ zones: ['A'], isManager: false })
     expect(mine.people.map((person) => person.membershipId)).toEqual(expect.arrayContaining([LAN, MINH, HOA]))
-    expect(await ok(get(minh, '/service-teams/mine'))).toMatchObject({ zones: ['B'], isManager: false })
+    expect(await ok(get(minh, '/service-teams/mine'))).toMatchObject({ zones: ['B'], isManager: false, membershipId: MINH })
   })
 
   it('chỉ bật được khi mọi khu trong chu kỳ có leader; bật, tắt và sửa lịch đều vào nhật ký', async () => {

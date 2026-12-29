@@ -79,6 +79,11 @@ export interface CartLinePayload {
 export interface CartPayload {
   visitId: number
   idempotencyKey: string
+  /**
+   * Máy này hiểu câu trả lời "đơn đang chờ leader". Nằm trong nội dung đã lưu của đơn chứ không gắn thêm lúc gửi: đơn lưu
+   * từ bản web cũ phải được gửi lại y nguyên, nếu không máy chủ coi là một đơn khác dùng chung mã.
+   */
+  acceptsPending?: true
   lines: CartLinePayload[]
 }
 
@@ -338,6 +343,7 @@ export function cartPayload(cart: Cart): CartPayload {
   return {
     visitId: cart.visitId,
     idempotencyKey: cart.submitKey,
+    acceptsPending: true,
     lines: cart.lines.map((line) => {
       // Ghi chú trong giỏ có thể còn dấu cách cuối của lần gõ dở; cắt tại đây.
       const note = normalizeNote(line.note)

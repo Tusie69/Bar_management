@@ -30,6 +30,11 @@ import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import type { BillRequestView, FloorTableState, TableView } from "@/domain/models"
 import { useVisitShortage } from "@/features/bottle-events/bottle-event-api"
+import { PendingOrderList } from "@/features/leader/pending-order-card"
+import { waitingLabel } from "@/features/leader/pending-order-model"
+import { TableAssignee } from "@/features/leader/table-assignee"
+import { useVisitPendingOrders } from "@/features/leader/use-leader"
+import { useNow } from "@/hooks/use-data"
 import { fmtTime } from "@/lib/time"
 import { SplitDialog } from "../floor/floor-dialogs"
 import { isPaymentAvailable } from "@/services/payment"
@@ -46,7 +51,13 @@ import {
 import { BillRequestControl, canRequestBill } from "./bill-request-control"
 import { WaiterBillSheet } from "./waiter-bill-sheet"
 import { useVisitItems, WaiterOrderedItems } from "./waiter-ordered-items"
-import { BILL_REQUEST_TONE, showsBillRequest, WAITER_PHASE_TONE, type WaiterPhaseTone } from "./waiter-phase"
+import {
+  PENDING_LEADER_TONE,
+  BILL_REQUEST_TONE,
+  showsBillRequest,
+  WAITER_PHASE_TONE,
+  type WaiterPhaseTone,
+} from "./waiter-phase"
 import { waiterCurrentTables } from "./waiter-rearrange"
 
 export interface WaiterSheetView {
@@ -69,6 +80,10 @@ export interface WaiterSheetView {
   currentTableIds: number[]
   /** Bàn đã báo tính tiền; `null` khi chưa, hoặc khi báo không còn nghĩa (đã trả). */
   billRequest: BillRequestView | null
+  /** Đợt 4: số đơn chờ leader, giờ gửi của đơn cũ nhất, và phục vụ phụ trách bàn. */
+  pendingOrderCount: number
+  oldestPendingAt: Date | null
+  assignee: FloorTableState["assignee"]
 }
 
 /**
@@ -110,6 +125,9 @@ export function buildWaiterSheetView(input: {
     currentTableIds,
     billRequest:
       capability.phase === "serving" && state && showsBillRequest(state) ? (state.billRequest ?? null) : null,
+    pendingOrderCount: capability.visitId === null ? 0 : (state?.pendingOrderCount ?? 0),
+    oldestPendingAt: state?.oldestPendingAt ?? null,
+    assignee: state?.assignee,
   }
 }
 
@@ -180,6 +198,9 @@ export function WaiterTableSheetBody({
   const visitItems = useVisitItems(capability.visitId)
   const hasOrders = (visitItems.data?.items.length ?? 0) > 0
   const shortage = useVisitShortage(capability.visitId)
+  const waits = view.pendingOrderCount > 0
+  const pendingOrders = useVisitPendingOrders(capability.visitId ?? 0, waits)
+  const now = useNow(15_000)
 
   return (
     <div className="grid gap-4" data-waiter-phase={capability.phase}>
@@ -192,6 +213,9 @@ export function WaiterTableSheetBody({
             chiếu bằng mắt. Bàn đã báo tính tiền thì ô bàn mang màu của báo, nên
             nhãn đó đứng trước.
           */}
+          {waits ? (
+            <ToneChip tone={{ ...PENDING_LEADER_TONE, label: waitingLabel(view.oldestPendingAt ?? now, now) }} />
+          ) : null}
           {view.billRequest ? <ToneChip tone={BILL_REQUEST_TONE} /> : null}
           {tone ? <ToneChip tone={tone} /> : <Badge variant="secondary">{WAITER_PHASE_LABEL[capability.phase]}</Badge>}
         </div>
@@ -222,7 +246,11 @@ export function WaiterTableSheetBody({
           <span>{view.zoneName}</span>
           {view.tableCodes.length > 1 ? <span>{view.tableCodes.join(" + ")}</span> : null}
         </p>
+        {/* Máy chủ chỉ gửi trường này khi quán bật leader duyệt đơn. */}
+        {view.assignee === undefined ? null : <TableAssignee tables={sessionTables} assignee={view.assignee} />}
       </section>
+
+      {waits ? <PendingOrderList orders={pendingOrders.data ?? []} now={now} /> : null}
 
       {capability.notice ? (
         <p className="flex gap-2 rounded-lg border border-border bg-surface-2 p-3 text-sm leading-relaxed" role="note">

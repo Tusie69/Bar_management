@@ -24,6 +24,7 @@ import {
   type CancellationQueueEntry,
   type CancellationStatus,
 } from "@/features/waiter-menu/waiter-order-api"
+import { ReturnRequestList } from "@/features/leader/return-requests"
 import { paymentApi } from "@/services/payment"
 import { VisitOrders } from "@/features/waiter-menu/waiter-orders-page"
 import { CancellationCard } from "./cancellation-card"
@@ -219,6 +220,8 @@ export default function CancellationQueuePage({ embedded = false }: { embedded?:
             {status === "PENDING" ? "Không có yêu cầu nào đang chờ." : "Chưa có yêu cầu nào ở trạng thái này."}
           </p>
         </div>
+      ) : status === "PENDING" && queue.data?.returnKindRequired ? (
+        <ReturnRequestList entries={queue.data.entries} />
       ) : (
         <ul className="grid gap-3">
           {groupCancellationEntries(queue.data!.entries).map((item) =>

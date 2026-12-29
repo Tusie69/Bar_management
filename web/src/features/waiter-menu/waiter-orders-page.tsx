@@ -34,7 +34,11 @@ import {
   type WaiterOrderSummary,
 } from "./waiter-order-api"
 import { visitPlaceText } from "@/domain/social"
-import { announceCancellation, useWasteNeedsApproval } from "@/features/orders/ready-cancel"
+import { PendingOrderList } from "@/features/leader/pending-order-card"
+import { ReturnDialog, type ReturnDraft } from "@/features/leader/return-dialog"
+import { useVisitPendingOrders } from "@/features/leader/use-leader"
+import { useNow } from "@/hooks/use-data"
+import { announceCancellation, announceReturn, useWasteNeedsApproval } from "@/features/orders/ready-cancel"
 
 function submittedAtLabel(value: string): string {
   const date = new Date(value)
@@ -52,7 +56,7 @@ export default function WaiterOrdersPage() {
 export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () => void }) {
   const navigate = useNavigate()
   const venueId = useSession((state) => state.principal?.venueId ?? null)
-  const canAdjust = useCan("order.line.adjust") && !!onBack
+  const mayAdjust = useCan("order.line.adjust") && !!onBack
   const canRequestCancel = useCan("order.cancel.request")
   const canRequestWaste = canRequestCancel
   const canApprove = useCan("order.cancel.approve")
@@ -61,6 +65,8 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
   const queryClient = useQueryClient()
   const [cancelTarget, setCancelTarget] = useState<{ line: WaiterOrderLine; orderId: number } | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const now = useNow(15_000)
+  const pendingOrders = useVisitPendingOrders(visitId).data ?? []
 
   const orders = useQuery({
     queryKey: ["waiter-orders", venueId, visitId],
@@ -95,6 +101,11 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
     void queryClient.invalidateQueries({ queryKey: ["cancellation-queue", venueId, "PENDING"] })
   }
 
+  const view = orders.data
+  // Đợt 4: quán bật leader duyệt đơn thì không sửa số lượng hay hủy thẳng nữa, chỉ còn trả đồ.
+  const returns = view?.returns ?? null
+  const canAdjust = mayAdjust && !returns
+
   const adjust = useMutation({
     mutationFn: (input: { line: WaiterOrderLine; orderId: number; quantity: number }) =>
       adjustOrderLineQuantity(input.orderId, input.line.lineNo, {
@@ -113,16 +124,21 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
   })
 
   const requestCancel = useMutation({
-    mutationFn: (input: { draft: CancelRequestDraft; orderId: number }) =>
-      requestLineCancellation(input.orderId, input.draft.line.lineNo, {
-        expectedLineVersion: input.draft.line.lineVersion,
-        quantity: input.draft.quantity,
-        reason: input.draft.reason,
-        ...(input.draft.acknowledgeWaste ? { acknowledgeWaste: true } : {}),
+    mutationFn: ({
+      draft: { line, ...draft },
+      orderId,
+    }: {
+      draft: CancelRequestDraft | ReturnDraft
+      orderId: number
+    }) =>
+      requestLineCancellation(orderId, line.lineNo, {
+        ...draft,
+        expectedLineVersion: line.lineVersion,
         idempotencyKey: newIdempotencyKey(),
       }),
     onSuccess: (result) => {
-      announceCancellation(result.status === "PENDING")
+      if (returns) announceReturn(result.status)
+      else announceCancellation(result.status === "PENDING")
       setCancelTarget(null)
       setActionError(null)
       refresh()
@@ -162,7 +178,6 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
     )
   }
 
-  const view = orders.data
   const totals = orderBoardTotals(view)
   const visitReady = readyNotificationsForVisit(ready.data, visitId)
   return (
@@ -197,6 +212,8 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
           </Button>
         ) : null}
       </header>
+
+      <PendingOrderList orders={pendingOrders} now={now} />
 
       <ReadyBanner count={readyBadgeCount(visitReady)} />
 
@@ -233,10 +250,12 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
               canRequestCancel={canRequestCancel}
               canRequestWaste={canRequestWaste}
               wasteNeedsApproval={wasteNeedsApproval}
+              returnLabel={returns ? (returns.canDecide ? "Trả đồ" : "Xin trả đồ") : undefined}
               busy={adjust.isPending || requestCancel.isPending}
               onAdjust={(line, quantity) => adjust.mutate({ line, orderId: order.orderId, quantity })}
               onRequestCancel={(line) => {
                 setActionError(null)
+                requestCancel.reset()
                 if (
                   (line.preparationStatus === "READY" || line.preparationStatus === "COLLECTED") &&
                   !canRequestWaste
@@ -249,7 +268,7 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
             />
           ))}
         </ul>
-      ) : (
+      ) : pendingOrders.length ? null : (
         <div className="grid min-h-48 place-items-center rounded-2xl border border-dashed border-border bg-surface-1 p-8 text-center">
           <div>
             <ReceiptText className="mx-auto size-8 text-subtle" aria-hidden />
@@ -259,8 +278,19 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
         </div>
       )}
 
+      {returns ? (
+        <ReturnDialog
+          line={canRequestCancel && cancelTarget ? cancelTarget.line : null}
+          access={returns}
+          submitting={requestCancel.isPending}
+          error={requestCancel.error}
+          onCancel={() => setCancelTarget(null)}
+          onSubmit={(draft) => cancelTarget && requestCancel.mutate({ draft, orderId: cancelTarget.orderId })}
+        />
+      ) : null}
       <CancelRequestDialog
         line={
+          !returns &&
           cancelTarget &&
           canRequestCancel &&
           ((cancelTarget.line.preparationStatus !== "READY" && cancelTarget.line.preparationStatus !== "COLLECTED") ||
@@ -294,6 +324,7 @@ function OrderCard({
   canRequestCancel,
   canRequestWaste,
   wasteNeedsApproval,
+  returnLabel,
   busy,
   onAdjust,
   onRequestCancel,
@@ -303,6 +334,7 @@ function OrderCard({
   canRequestCancel: boolean
   canRequestWaste: boolean
   wasteNeedsApproval: boolean
+  returnLabel?: string
   busy: boolean
   onAdjust: (line: WaiterOrderLine, quantity: number) => void
   onRequestCancel: (line: WaiterOrderLine) => void
@@ -361,6 +393,7 @@ function OrderCard({
                 canRequestCancel={canRequestCancel}
                 canRequestWaste={canRequestWaste}
                 wasteNeedsApproval={wasteNeedsApproval}
+                returnLabel={returnLabel}
                 busy={busy}
                 onAdjust={onAdjust}
                 onRequestCancel={onRequestCancel}

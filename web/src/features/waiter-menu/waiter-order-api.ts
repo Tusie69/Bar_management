@@ -15,6 +15,15 @@ export type PreparationStatus = "SUBMITTED" | "ACCEPTED" | "PREPARING" | "READY"
 export type CancellationStatus = "PENDING" | "APPROVED" | "REJECTED"
 export type CancellationPolicy = "STANDARD" | "READY_WASTE"
 
+/** Đợt 4 — món đang ra sao khi khách trả lại. Xem `features/leader/return-kind.ts`. */
+export type ReturnKind = "NOT_MADE" | "UNOPENED" | "MADE" | "VENUE_FAULT"
+
+/** Người đang xem quyết được việc trả đồ của lượt khách này không. */
+export interface ReturnAccess {
+  canDecide: boolean
+  mayUseVenueFault: boolean
+}
+
 export interface PendingCancellationView {
   cancellationId: number
   quantity: number
@@ -113,6 +122,8 @@ export interface WaiterOrderListView {
   cancelledAmountVnd: number
   netAmountVnd: number
   orders: WaiterOrderSummary[]
+  /** Có khi quán bật leader duyệt đơn: hủy món thành trả đồ. `null` hoặc vắng = luật cũ. */
+  returns?: ReturnAccess | null
 }
 
 export interface CancellationQueueEntry {
@@ -148,6 +159,11 @@ export interface CancellationQueueEntry {
   decisionNote: string | null
   /** Đang chờ nhưng không duyệt được nữa vì món đã thu tiền hoặc bàn đã đóng; chỉ còn từ chối. Máy chủ cũ không trả. */
   blockedReason?: "PAID" | "VISIT_CLOSED" | null
+  /** Đợt 4; máy chủ cũ không trả bốn trường này. */
+  unitCode?: string
+  returnKind?: ReturnKind | null
+  canDecide?: boolean
+  mayUseVenueFault?: boolean
 }
 
 export interface CancellationQueueView {
@@ -157,6 +173,8 @@ export interface CancellationQueueView {
   decidableCount?: number
   /** Người đang xem có quyết định được yêu cầu hủy món đã làm xong không. */
   canDecideReadyWaste?: boolean
+  /** Quán bật leader duyệt đơn: đồng ý trả thì phải nói món đang ra sao. */
+  returnKindRequired?: boolean
   entries: CancellationQueueEntry[]
 }
 
@@ -195,17 +213,26 @@ export function requireHttp(): NonNullable<typeof httpClient> {
  * `idempotencyKey` nằm trong body (hợp đồng của endpoint). Nó cũng được gắn vào
  * header `Idempotency-Key` để lớp HTTP chung và máy chủ nhìn thấy cùng một mã;
  * máy chủ từ chối nếu hai chỗ lệch nhau.
+ *
+ * `orderId: null` là đơn đã được nhận và đang chờ leader duyệt.
  */
 export async function submitWaiterOrder(
   payload: CartPayload,
   { keepalive = false }: { keepalive?: boolean } = {},
-): Promise<WaiterOrderDetail & { billRequestCleared?: boolean }> {
-  const response = await requireHttp().post<{ order: WaiterOrderDetail & { billRequestCleared?: boolean } }>(
-    "/waiter/orders",
-    payload,
-    { idempotencyKey: payload.idempotencyKey, ...(keepalive ? { keepalive } : {}) },
-  )
-  return response.order
+): Promise<{ orderId: number | null; submittedAt: string; billRequestCleared?: boolean }> {
+  const response = await requireHttp().post<
+    | { order: WaiterOrderDetail & { billRequestCleared?: boolean }; pendingOrder?: undefined }
+    | { pendingOrder: { submittedAt: string }; billRequestCleared?: boolean }
+  >("/waiter/orders", payload, {
+    idempotencyKey: payload.idempotencyKey,
+    ...(keepalive ? { keepalive } : {}),
+  })
+  if (!response.pendingOrder) return response.order
+  return {
+    orderId: null,
+    submittedAt: response.pendingOrder.submittedAt,
+    billRequestCleared: response.billRequestCleared,
+  }
 }
 
 export async function fetchVisitOrders(visitId: number): Promise<WaiterOrderListView> {
@@ -251,6 +278,8 @@ export async function requestLineCancellation(
     quantity: number
     reason: string
     acknowledgeWaste?: boolean
+    returnKind?: ReturnKind
+    confirmMismatch?: boolean
     idempotencyKey: string
   },
 ): Promise<{ cancellationId: number; status: CancellationStatus; policy: CancellationPolicy; version: number }> {
@@ -268,10 +297,15 @@ export async function fetchCancellationQueue(status: CancellationStatus = "PENDI
   return requireHttp().get<CancellationQueueView>(`/orders/cancellations?status=${status}`)
 }
 
+interface ReturnDecisionInput {
+  returnKind?: ReturnKind
+  confirmMismatch?: boolean
+}
+
 export async function decideCancellation(
   cancellationId: number,
   decision: "approve" | "reject",
-  input: { expectedVersion: number; note?: string; idempotencyKey: string },
+  input: { expectedVersion: number; note?: string; idempotencyKey: string } & ReturnDecisionInput,
 ): Promise<{ cancellationId: number; status: CancellationStatus; version: number; order: WaiterOrderDetail }> {
   return requireHttp().post(`/orders/cancellations/${cancellationId}/${decision}`, input, {
     idempotencyKey: input.idempotencyKey,
@@ -287,7 +321,7 @@ export async function decideCancellation(
 export async function decideCancellationGroup(
   groupId: number,
   decision: "approve" | "reject",
-  input: { note?: string; idempotencyKey: string },
+  input: { note?: string; idempotencyKey: string } & ReturnDecisionInput,
 ): Promise<{ groupId: number; status: CancellationStatus; decidedCount: number; order: WaiterOrderDetail }> {
   return requireHttp().post(`/orders/cancellations/groups/${groupId}/${decision}`, input, {
     idempotencyKey: input.idempotencyKey,
@@ -401,12 +435,12 @@ export async function requestOrderCancellation(
 
 export interface StaffNotification {
   notificationId: number
-  kind: "CANCELLATION_DECIDED"
+  kind: "CANCELLATION_DECIDED" | "PENDING_ORDER_DECIDED"
   visitId: number | null
   orderId: number | null
   cancellationGroupId: number | null
   cancellationId: number | null
-  decision: "APPROVED" | "REJECTED" | null
+  decision: "APPROVED" | "REJECTED" | "APPROVED_PARTIAL" | "CANCELLED" | "EXPIRED" | null
   lineCount: number
   quantity: number
   /** Số phần bị ghi hao; 0 nghĩa là không món nào đã làm xong. */
@@ -422,6 +456,15 @@ export interface StaffNotification {
   visitSequence: number | null
   createdAt: string
   acknowledgedAt: string | null
+  /** Đợt 4 — chỉ có ở tin `PENDING_ORDER_DECIDED`. */
+  pendingOrderId?: number | null
+  items?: {
+    itemName: string
+    variantDisplayName: string
+    quantity: number
+    approvedQuantity: number | null
+    dropReason: string | null
+  }[]
 }
 
 export async function fetchStaffNotifications(): Promise<StaffNotification[]> {

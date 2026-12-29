@@ -140,12 +140,13 @@ describe("giỏ gọi món", () => {
     expect(cartPayload(setLineNote(cartWithGlass(2), LINE_1, " ", KEY_A)).lines[0]).not.toHaveProperty("note")
   })
 
-  it("payload chỉ mang bảy trường được phép gửi, không mang cartLineId", () => {
+  it("payload chỉ mang những trường được phép gửi, không mang cartLineId", () => {
     const cart = setLineNote(cartWithGlass(2), LINE_1, "ít đá", KEY_A)
     const payload = cartPayload(cart)
     expect(payload).toEqual({
       visitId: 5,
       idempotencyKey: KEY_A,
+      acceptsPending: true,
       lines: [{ variantId: 1, priceId: 11, priceVersion: 1, quantity: 2, note: "ít đá" }],
     })
     expect(Object.keys(payload.lines[0]!).sort()).toEqual(["note", "priceId", "priceVersion", "quantity", "variantId"])

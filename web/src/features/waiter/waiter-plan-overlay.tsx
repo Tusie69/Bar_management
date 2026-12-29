@@ -3,13 +3,14 @@
  * viền tường. Quán nào có hàng bàn sát tường trên (`MENU_IN_DOCK`, `RECEPTION_TOOLS_IN_DOCK`) thì ☰ và chuông
  * dồn vào dọc nút bên phải.
  */
-import { Combine, ListOrdered, Menu } from "lucide-react"
+import { Combine, ListOrdered, Menu, UserRoundCheck } from "lucide-react"
 import type { ComponentProps, CSSProperties, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import type { TableView } from "@/domain/models"
 import { MENU_IN_DOCK, RECEPTION_TOOLS_IN_DOCK, RELOAD_IN_DOCK } from "@/domain/venue-layout"
 import { planRectScale, planUiScale } from "@/features/floor/phone-plan-fit"
 import { PlanCorner, RightPlanColumn, type ReportChrome } from "@/features/floor/plan-chrome"
+import { LeaderQueueButton } from "@/features/leader/leader-queue-button"
 import { StandaloneReloadButton } from "@/features/mobile/reload-button"
 import { UndoRedoButtons } from "@/features/operations/undo-redo-buttons"
 import { cn } from "@/lib/utils"
@@ -67,6 +68,8 @@ export interface WaiterPlanOverlayProps {
   /** Vắng = không có quyền ghép bàn. */
   onMerge?: () => void
   canUndo: boolean
+  /** Vắng = chưa có bàn nào được giao cho người này. */
+  myTables?: { active: boolean; onToggle: () => void }
 }
 
 export function WaiterPlanOverlay({
@@ -79,6 +82,7 @@ export function WaiterPlanOverlay({
   queue,
   onMerge,
   canUndo,
+  myTables,
 }: WaiterPlanOverlayProps) {
   const scale = planUiScale(planRectScale(rect))
   const menu = (className: string) => (
@@ -115,6 +119,21 @@ export function WaiterPlanOverlay({
           >
             {day}
           </p>
+          <LeaderQueueButton className={WAITER_DOCK_BUTTON} />
+          {myTables ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={cn(WAITER_DOCK_BUTTON, myTables.active && "bg-primary text-primary-foreground")}
+              aria-pressed={myTables.active}
+              aria-label="Bàn của tôi"
+              title="Bàn của tôi"
+              onClick={myTables.onToggle}
+            >
+              <UserRoundCheck className="size-5" aria-hidden="true" />
+            </Button>
+          ) : null}
           {queue ? <WaiterQueueButton count={queue.count} onClick={queue.onOpen} /> : null}
           {onMerge ? (
             <Button

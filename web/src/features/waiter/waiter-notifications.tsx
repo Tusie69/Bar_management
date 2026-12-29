@@ -97,6 +97,83 @@ export function CancellationDecisionCard({
   )
 }
 
+const PENDING_DECISION_TITLE: Partial<Record<NonNullable<StaffNotification["decision"]>, string>> = {
+  APPROVED: "Leader đã duyệt đơn",
+  APPROVED_PARTIAL: "Leader duyệt bớt món",
+  CANCELLED: "Leader huỷ đơn",
+  EXPIRED: "Đơn tự huỷ, chưa ai duyệt",
+}
+
+/** Đợt 4 — leader đã xử lý đơn chờ của mình: món nào bị bớt và vì sao, để quay lại nói với khách. */
+export function PendingDecisionCard({
+  notification,
+  onOpen,
+  onAcknowledge,
+  busy,
+}: {
+  notification: StaffNotification
+  onOpen: () => void
+  onAcknowledge: () => void
+  busy: boolean
+}) {
+  const { decision } = notification
+  const lost = decision === "CANCELLED" || decision === "EXPIRED"
+  const changed = decision === "APPROVED" ? [] : (notification.items ?? [])
+  return (
+    <li
+      className={cn(
+        "grid gap-1.5 rounded-xl border px-3 py-2.5 text-sm",
+        decision === "APPROVED" ? "border-border bg-surface-1" : "border-destructive/40 bg-destructive/5",
+      )}
+    >
+      <p className="flex items-start gap-2 font-semibold">
+        {lost ? (
+          <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+        ) : (
+          <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
+        )}
+        <span className={lost ? "text-destructive" : undefined}>
+          {`${(decision && PENDING_DECISION_TITLE[decision]) ?? "Đơn chờ đã được xử lý"} · ${visitPlaceText(notification) || "—"}`}
+        </span>
+      </p>
+      {changed.length ? (
+        <ul className="grid gap-0.5 text-xs">
+          {changed
+            .filter((item) => lost || (item.approvedQuantity ?? item.quantity) < item.quantity)
+            .map((item, index) => (
+              <li key={index}>
+                {lost
+                  ? `${item.quantity}× ${item.itemName} (${item.variantDisplayName})`
+                  : `${item.itemName} (${item.variantDisplayName}): ${item.quantity} còn ${item.approvedQuantity}. ${item.dropReason ?? ""}`}
+              </li>
+            ))}
+        </ul>
+      ) : null}
+      {notification.reason ? <p className="text-xs">{`Lý do: ${notification.reason}`}</p> : null}
+      <p className="text-xs text-muted-foreground">
+        {[notification.decidedByDisplayName, timeLabel(notification.decidedAt ?? notification.createdAt)]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      {decision === "APPROVED" ? null : (
+        <p className="text-xs font-medium text-destructive">
+          {lost ? "Quầy bar và Bếp không nhận món nào của đơn này." : "Báo lại khách món đã bớt."}
+        </p>
+      )}
+      <div className="flex gap-2">
+        {notification.visitId !== null ? (
+          <Button type="button" variant="outline" className="min-h-11 flex-1" onClick={onOpen}>
+            Mở bàn
+          </Button>
+        ) : null}
+        <Button type="button" className="min-h-11 flex-1" disabled={busy} onClick={onAcknowledge}>
+          Đã đọc
+        </Button>
+      </div>
+    </li>
+  )
+}
+
 /**
  * Một phiếu món vừa làm xong.
  *
@@ -195,15 +272,19 @@ export function WaiterNotificationsButton({
                 onOpen={() => navigate(waiterOrdersViewPath(entry.visitId))}
               />
             ))}
-            {decisionList.map((notification) => (
-              <CancellationDecisionCard
-                key={notification.notificationId}
-                notification={notification}
-                busy={acknowledge.isPending}
-                onOpen={() => notification.visitId !== null && navigate(waiterOrdersViewPath(notification.visitId))}
-                onAcknowledge={() => acknowledge.mutate(notification.notificationId)}
-              />
-            ))}
+            {decisionList.map((notification) => {
+              const Card =
+                notification.kind === "PENDING_ORDER_DECIDED" ? PendingDecisionCard : CancellationDecisionCard
+              return (
+                <Card
+                  key={notification.notificationId}
+                  notification={notification}
+                  busy={acknowledge.isPending}
+                  onOpen={() => notification.visitId !== null && navigate(waiterOrdersViewPath(notification.visitId))}
+                  onAcknowledge={() => acknowledge.mutate(notification.notificationId)}
+                />
+              )
+            })}
           </ul>
         )}
       </PopoverContent>

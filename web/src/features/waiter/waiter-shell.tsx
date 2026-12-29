@@ -16,6 +16,7 @@ import { UserRound } from "lucide-react"
 import { Outlet, useMatch, useNavigate } from "react-router"
 import { Button } from "@/components/ui/button"
 import { useWaiterCatalogQuery } from "./use-waiter-floor"
+import { LeaderAlert, LeaderQueueButton } from "@/features/leader/leader-queue-button"
 import { OrderOutboxBar } from "@/features/waiter-menu/order-outbox-bar"
 import { cn } from "@/lib/utils"
 import { useSession } from "@/state/session"
@@ -56,6 +57,7 @@ export function WaiterShell() {
             <span className="max-w-[4.5rem] truncate text-sm text-muted-foreground sm:max-w-[14rem]">
               {session.displayName}
             </span>
+            <LeaderQueueButton />
             <WaiterNotificationsButton />
             <WaiterAccountMenu>
               <Button type="button" variant="ghost" size="icon" aria-label="Tài khoản">
@@ -65,6 +67,7 @@ export function WaiterShell() {
           </div>
         </header>
       )}
+      <LeaderAlert />
       <OrderOutboxBar />
       <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden">
         <Outlet />

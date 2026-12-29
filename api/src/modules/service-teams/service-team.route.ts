@@ -61,7 +61,7 @@ serviceTeamRouter.get('/mine', requireAuthentication, requirePermission('order.r
   const zones = await zonesLedBy(actor, await serviceBusinessDate(actor))
   const isManager = await isServiceManager(actor)
   response.set('Cache-Control', 'private, no-store')
-    .json({ zones, isManager, people: zones.length || isManager ? await listServicePeople(actor) : [] })
+    .json({ zones, isManager, membershipId: actor.membershipId, people: zones.length || isManager ? await listServicePeople(actor) : [] })
 })
 
 serviceTeamRouter.post('/', ...change, async (request, response) => {

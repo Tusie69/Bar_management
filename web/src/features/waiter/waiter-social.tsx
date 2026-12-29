@@ -38,6 +38,9 @@ export function buildSocialSheetView(group: SocialGroupView, serverNow: Date, ca
     groupId: null,
     visitVersion: group.version,
     currentTableIds: [],
+    pendingOrderCount: 0,
+    oldestPendingAt: null,
+    assignee: undefined,
     billRequest: group.billRequest ?? null,
   }
 }

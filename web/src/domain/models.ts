@@ -168,6 +168,8 @@ export interface VenueSettingsView {
   ordering?: VenueOrdering
   /** Q35 (25/12/2026): hủy món đã làm xong phải có người duyệt. Máy chủ cũ không trả = tắt. */
   orderCancellation?: { readyNeedsApproval: boolean }
+  /** Đợt 4: đơn của Phục vụ phải chờ leader duyệt. Máy chủ cũ không trả = tắt. */
+  leaderOrders?: { enabled: boolean }
 }
 
 export interface VenueOrdering {
@@ -427,6 +429,11 @@ export interface FloorTableState {
   nextBookingAt?: Date | null
   /** Chỉ có trong phép chiếu của Phục vụ: bàn đã báo tính tiền. Vắng ở máy chủ cũ và ở màn Lễ tân. */
   billRequest?: BillRequestView | null
+  /** Đợt 4, chỉ ở phép chiếu của Phục vụ: số đơn chờ leader duyệt của lượt khách và giờ gửi của đơn cũ nhất. */
+  pendingOrderCount?: number
+  oldestPendingAt?: Date | null
+  /** Đợt 4: phục vụ được leader giao bàn này. */
+  assignee?: { membershipId: number; name: string } | null
 }
 
 /** One row of table_allocations, resolved for display (history + timeline). */

@@ -47,6 +47,7 @@ export function OrderLineRow({
   canRequestCancel,
   canRequestWaste,
   wasteNeedsApproval = false,
+  returnLabel,
   onAdjust,
   onRequestCancel,
   busy = false,
@@ -60,6 +61,8 @@ export function OrderLineRow({
   canRequestWaste: boolean
   /** Q35: người này bấm hủy món đã làm xong thì chỉ gửi được yêu cầu. */
   wasteNeedsApproval?: boolean
+  /** Đợt 4: chữ trên nút khi quán bật leader duyệt đơn, "Trả đồ" hoặc "Xin trả đồ". Vắng = luật cũ. */
+  returnLabel?: string
   onAdjust: (line: WaiterOrderLine, quantity: number) => void
   onRequestCancel: (line: WaiterOrderLine) => void
   busy?: boolean
@@ -73,7 +76,9 @@ export function OrderLineRow({
   const notice =
     capability.needsWasteAcknowledgement && !canRequestWaste && line.pendingCancellation === null
       ? "Món đã làm xong. Bạn không có quyền ghi hao; hãy báo Thu ngân hoặc quản lý."
-      : capability.notice
+      : returnLabel && line.pendingCancellation === null && line.netQuantity > 0
+        ? null
+        : capability.notice
   return (
     <li className="grid gap-2 border-t border-border px-4 py-3 first:border-t-0">
       <div className="flex items-start justify-between gap-3">
@@ -133,7 +138,12 @@ export function OrderLineRow({
             onClick={() => onRequestCancel(line)}
           >
             <Trash2 className="size-4" aria-hidden />
-            {!capability.needsWasteAcknowledgement ? "Hủy món" : wasteNeedsApproval ? "Xin hủy món" : "Hủy và ghi hao"}
+            {returnLabel ??
+              (!capability.needsWasteAcknowledgement
+                ? "Hủy món"
+                : wasteNeedsApproval
+                  ? "Xin hủy món"
+                  : "Hủy và ghi hao")}
           </Button>
         ) : null}
       </div>
