@@ -23,14 +23,16 @@ import { MergedNote, MergePaper, NewItemsPrompt } from "./merge-bill"
 import { PaymentFlowWorkspace } from "./payment-page"
 import { submitPaymentConfirm } from "./payment-submit"
 import { SeatedChoice } from "./seated-choice"
-import { SplitColumns } from "./split-bill"
+import { SplitColumns, UnpaidSplits } from "./split-bill"
 import {
   billToolsFor,
   clampPicks,
   keepSeatedFor,
+  keptVisitIds,
   mergeableSessions,
   mergeSeats,
   mergedText,
+  recalculatedText,
   roundingText,
   seatingOf,
   selectionOf,
@@ -331,6 +333,40 @@ describe("thu xong một tờ thì đi đâu", () => {
     expect(hasNextBill(unpaid({}, 1))).toBe(true)
     expect(hasNextBill(unpaid({}, 0))).toBe(false)
     expect(hasNextBill(null)).toBe(false)
+  })
+})
+
+describe("tờ tách chưa thu", () => {
+  it("màn tách ghi tờ nào đang chờ khách trả và cho bỏ tách từng tờ", () => {
+    const html = renderToStaticMarkup(
+      <UnpaidSplits
+        bills={[{ billId: 9, billCode: "B9", totalVnd: 51_000, note: "Khách A" }]}
+        busy={false}
+        onUndo={() => undefined}
+      />,
+    )
+    expect(html).toContain("B9 · Khách A")
+    expect(html).toContain('aria-label="Bỏ tách bill B9"')
+  })
+
+  it("tính lại: nói đúng bill nào đổi, bill nào giữ nguyên", () => {
+    expect(recalculatedText("B9", { billCode: "B9", dueVnd: 51_000 })).toBe(
+      "Bill tách B9 giữ nguyên. Món vừa trả đã trừ vào phần còn lại của bàn.",
+    )
+    expect(recalculatedText("B9", { billCode: "B11", dueVnd: 51_000 })).toContain("Đã thay bill B9 bằng B11")
+    expect(recalculatedText("B9", null)).toContain("không còn gì để thu")
+  })
+})
+
+describe("bill gộp: bàn nào giữ lại", () => {
+  it("bàn còn món mới luôn gửi khách còn ngồi, dù món đó vừa thu hoặc trả ở máy khác", () => {
+    const seat = (visitId: number, newItemCount: number) => ({
+      visitId,
+      tableLabel: `B${visitId}`,
+      newItemCount,
+      newTotalVnd: 0,
+    })
+    expect(keptVisitIds([seat(6, 0), seat(7, 2), seat(8, 0)], [8])).toEqual([7, 8])
   })
 })
 

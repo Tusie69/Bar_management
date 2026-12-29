@@ -147,8 +147,9 @@ function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
     guests: bill.guests,
     roundCount: bill.roundCount,
     // Mã QR của máy chủ đi kèm tờ hoá đơn: màn Chuyển khoản vẽ đúng chuỗi này.
-    qr: bill.qr,
-    backupQr: bill.backupQr ?? null,
+    // Bill đang gộp thì khách quét mã của tờ gộp; mã riêng còn hiện ra là bàn này bị trả hai lần.
+    qr: bill.merge?.status === "OPEN" ? null : bill.qr,
+    backupQr: bill.merge?.status === "OPEN" ? null : (bill.backupQr ?? null),
     settledPayment: bill.settledPayment ?? null,
     ...(bill.paidAt ? { paidAt: hhmm(bill.paidAt) } : {}),
     ...(bill.paidBy ? { paidBy: bill.paidBy.displayName } : {}),

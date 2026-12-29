@@ -4,7 +4,7 @@
  * - B6 có 5 món, 2 món trả trước: tách, thu tiền mặt, khách còn ngồi, gọi thêm, thu nốt thì bàn trống.
  * - B6 trả hộ B7: gộp thành một tờ, B7 gọi thêm món thì không tự vào, thu một lần. Doanh thu vẫn theo từng bàn,
  *   két và báo cáo khớp tổng các bill.
- * - B7 đã có tạm tính: thu tờ còn lại trước, thu tờ tách sau cùng ở màn thu tiền cũ thì được hỏi, bàn vẫn mở.
+ * - B7 đã có tạm tính: tách tiếp thì tờ tách trước giữ nguyên, bỏ tách thì món về tờ còn lại. Thu tờ còn lại trước, thu tờ tách sau cùng ở màn thu tiền cũ thì được hỏi, bàn vẫn mở.
  *
  * Kịch bản XOÁ SẠCH database `DB_NAME`, nên phải ghi lại đúng tên đó ở `E2E_WIPE_DB`.
  * Chạy: DB_NAME=x_test E2E_WIPE_DB=x_test pnpm -C web exec node e2e/split-merge.mjs
@@ -313,6 +313,39 @@ try {
     await button(phone.page, "Tách bill").click()
     await button(phone.page, "Thêm Bia thử").click()
     await split.click()
+    const open = () => billsOf(last).filter((bill) => bill.status === "AWAITING_PAYMENT")
+    await expect.poll(() => open().length, { intervals: [1_000] }).toBe(2)
+    const kept = open().find((bill) => bill.isSplit)
+    await button(phone.page, "Tách bill").click()
+    await expect(button(phone.page, /^Bỏ tách bill /)).toHaveCount(1)
+    await button(phone.page, "Thêm Bia thử").click()
+    await split.click()
+    await expect.poll(() => open().length, { intervals: [1_000] }).toBe(3)
+    assert.deepEqual(
+      open().map((bill) => [bill.isSplit, bill.items]),
+      [
+        [true, "Bia thửx1"],
+        [true, "Bia thửx1"],
+        [false, "Cocktail thửx1"],
+      ],
+    )
+    assert.deepEqual(open()[0], kept, "tách tiếp không đụng tờ tách trước")
+    await button(phone.page, "Tách bill").click()
+    await expect(button(phone.page, /^Bỏ tách bill /)).toHaveCount(2)
+    await phone.shot("13a-tach-tiep-bo-tach-390")
+    await button(phone.page, /^Bỏ tách bill /)
+      .last()
+      .click()
+    await expect(button(phone.page, /^Bỏ tách bill /)).toHaveCount(1)
+    assert.deepEqual(
+      open()
+        .map((bill) => bill.items)
+        .sort(),
+      ["Bia thửx1", "Bia thửx1,Cocktail thửx1"],
+    )
+    assert.deepEqual(open()[0], kept, "bỏ tách tờ sau không đụng tờ trước")
+    await button(phone.page, "Quay lại").click()
+    console.log("PASS tách tiếp giữ tờ trước, bỏ tách trả món về tờ còn lại")
     await button(phone.page, /^Còn lại /).click()
     await expect(button(phone.page, /^Còn lại /)).toHaveAttribute("aria-pressed", "true")
     await phone.shot("13-hai-to-chua-thu-390")

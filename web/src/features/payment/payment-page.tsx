@@ -66,7 +66,7 @@ import { MergeBillScreen, MergedBillScreen, MergedTableNote } from "./merge-bill
 import { RecalculateBanner } from "./recalculate-banner"
 import { BillSeating } from "./seated-choice"
 import { SplitBillScreen } from "./split-bill"
-import { keepSeatedFor, openMergeOf, seatingOf, tableText } from "./split-merge-model"
+import { keepSeatedFor, openMergeOf, recalculatedText, seatingOf, tableText } from "./split-merge-model"
 import { usePaymentFeatures } from "./use-payment-features"
 import { SettledPaymentNote } from "./transfer-proofs"
 import { PaymentFloorMap } from "./payment-floor-map"
@@ -702,13 +702,7 @@ export function PaymentFlowWorkspace({
         navigate(homePath)
         return
       }
-      showFeedback(
-        "success",
-        next
-          ? `Đã thay bill ${selectedBill.billCode} bằng ${next.billCode}: ${formatVnd(next.dueVnd)}.`
-          : `Mọi món trên bill ${selectedBill.billCode} đã huỷ, không còn gì để thu.`,
-        `${sessionBills.visitId}:detail`,
-      )
+      showFeedback("success", recalculatedText(selectedBill.billCode, next), `${sessionBills.visitId}:detail`)
       goToStep(sessionBills.visitId, "detail", { billCode: next?.billCode ?? null, replace: true })
     } catch (err) {
       showFeedback("error", err instanceof Error ? err.message : "Không tính lại được bill.")

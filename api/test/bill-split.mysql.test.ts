@@ -120,16 +120,64 @@ mysqlDescribe('Đợt 4 — tách bill theo từng phần món', () => {
     expect(quantities({ lines: (await sessionOf(bar.cashier, visitId)).unbilledLines })).toEqual({ BIA: 3 })
   })
 
-  it('hai bill cùng bị báo cũ vì chung một dòng đơn: tính lại một bill thì bill kia hết bị báo', async () => {
+  it('hai bill cùng bị báo cũ vì chung một dòng đơn: món trả trừ vào phần còn lại, bill tách giữ nguyên', async () => {
     await issue(bar.cashier, visitId)
     const { now, rest } = await splitOk(bar.cashier, visitId, pick([beer, 2]))
     await returned(beer, 1)
     const stale = async () => Object.fromEntries((await sessionOf(bar.cashier, visitId)).bills.map((bill) => [bill.id, bill.needsRecalculation]))
     expect(await stale()).toEqual({ [now.id]: true, [rest!.id]: true })
     const { bill } = await ok<RecalculatedBillView>(recalculate(now.id))
-    expect(quantities(bill!)).toEqual({ BIA: 1 })
-    expect(await stale()).toEqual({ [rest!.id]: false, [bill!.id]: false })
+    expect(bill).toMatchObject({ id: now.id, billCode: now.billCode, totalVnd: now.totalVnd, needsRecalculation: false })
+    const { bills } = await sessionOf(bar.cashier, visitId)
+    expect(bills.map((item) => [item.isSplit, quantities(item)])).toEqual(expect.arrayContaining([[true, { BIA: 2 }], [false, { COCKTAIL: 1 }]]))
+    expect(Object.values(await stale())).toEqual([false, false])
     expect(await billedOf(beer)).toBe(2)
+  })
+
+  it('phần còn lại không đủ để trừ thì bill tách mới giảm', async () => {
+    await issue(bar.cashier, visitId)
+    const { now } = await splitOk(bar.cashier, visitId, pick([beer, 2]))
+    await returned(beer, 2)
+    const { bill } = await ok<RecalculatedBillView>(recalculate(now.id))
+    expect(quantities(bill!)).toEqual({ BIA: 1 })
+    expect(await billedOf(beer)).toBe(1)
+  })
+
+  it('tách tiếp khi tờ tách trước chưa thu: tờ trước và mã QR của nó giữ nguyên, món của nó không chọn lại được', async () => {
+    await issue(bar.cashier, visitId)
+    const { now: first } = await splitOk(bar.cashier, visitId, pick([beer, 1]), { note: 'Khách A' })
+    await ok(post(bar.cashier, `/bills/${first.id}/payments`, { method: 'BANK_TRANSFER', idempotencyKey: key() }))
+    const draft = await draftOf(bar.cashier, visitId)
+    expect(draft.items.map((item) => [item.orderLineId, item.quantity])).toEqual([[beer, 2], [cocktail, 1]])
+    expect(draft.splitBills).toEqual([{ billId: first.id, billCode: first.billCode, totalVnd: 51_000, note: 'Khách A' }])
+
+    const { now: second, rest } = await splitOk(bar.cashier, visitId, pick([beer, 1]))
+    expect([quantities(second), quantities(rest!)]).toEqual([{ BIA: 1 }, { BIA: 1, COCKTAIL: 1 }])
+    expect(await rows('SELECT status FROM bills WHERE id = ?', [first.id])).toEqual([{ status: 'AWAITING_PAYMENT' }])
+    expect(await rows('SELECT status FROM bill_payments')).toEqual([{ status: 'PENDING' }])
+    expect([await billedOf(beer), await billedOf(cocktail)]).toEqual([3, 1])
+  })
+
+  it('bỏ tách: món về lại phần còn lại; bill đã thu hoặc bill thường thì không bỏ được', async () => {
+    const undo = (billId: number) => post(bar.cashier, `/bills/${billId}/unsplit`, { idempotencyKey: key() })
+    const issued = await issue(bar.cashier, visitId)
+    expect(errorCode(await undo(issued.id))).toBe('BILL_NOT_SPLIT')
+    const { now } = await splitOk(bar.cashier, visitId, pick([beer, 1]))
+    const { rest } = await ok<{ rest: BillView | null }>(undo(now.id))
+    expect(quantities(rest!)).toEqual({ BIA: 3, COCKTAIL: 1 })
+    expect(rest).toMatchObject({ isSplit: false, totalVnd: issued.totalVnd })
+    expect((await statuses()).filter((status) => status !== 'VOIDED')).toEqual(['AWAITING_PAYMENT'])
+    expect(await rows("SELECT id FROM operation_log WHERE action = 'BILL_UNSPLIT'")).toHaveLength(1)
+
+    const { now: again } = await splitOk(bar.cashier, visitId, pick([beer, 1]))
+    await ok(pay(bar.cashier, again.id))
+    expect(errorCode(await undo(again.id))).toBe('BILL_ALREADY_PAID')
+  })
+
+  it('bỏ tách khi bàn chưa có tạm tính: món về lại chờ lên bill', async () => {
+    const { now } = await splitOk(bar.cashier, visitId, pick([beer, 1]))
+    expect(await ok<{ rest: BillView | null }>(post(bar.cashier, `/bills/${now.id}/unsplit`, { idempotencyKey: key() }))).toEqual({ rest: null })
+    expect(quantities({ lines: (await sessionOf(bar.cashier, visitId)).unbilledLines })).toEqual({ BIA: 3, COCKTAIL: 1 })
   })
 
   it('bill tách hết món thì mất, không kéo món còn lại vào', async () => {

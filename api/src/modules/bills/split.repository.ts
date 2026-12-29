@@ -1,8 +1,9 @@
 /**
  * Đợt 4, phiên F — tách bill: chọn từng phần món để một số khách trả trước.
  *
- * Không sửa bill đã xuất. Tách là chia lại MỌI món chưa thu của bàn: tạm tính chưa thu bị thay (`VOIDED`), phần được chọn thành
- * một bill `is_split`, phần còn lại thành một bill nữa. Bàn chưa có tạm tính thì phần còn lại để nguyên, chưa lên bill.
+ * Không sửa bill đã xuất. Tách là chia lại món chưa thu của bàn: tạm tính chưa thu bị thay (`VOIDED`), phần được chọn thành một
+ * bill `is_split`, phần còn lại thành một bill nữa. Bàn chưa có tạm tính thì phần còn lại để nguyên, chưa lên bill. Tờ tách trước
+ * mà chưa thu thì giữ nguyên, vì khách của tờ đó có thể đang quét mã; muốn chia lại thì bỏ tách trước.
  *
  * Mọi việc ghi chạy dưới khoá lượt khách, cùng khoá với gửi đơn, trả đồ, xuất bill và thu tiền. `openBillIds` là những tạm tính mà
  * người bấm đã thấy: máy khác vừa tách, xuất hay thu thì danh sách lệch, và lần tách này bị từ chối thay vì bỏ bill của máy kia.
@@ -18,13 +19,13 @@ import { splitLines, type BillableOrderLine } from './bill-grouping.js'
 import type { BillLineState, BillLineView, BillView, SplitSelection } from './bill.model.js'
 import {
   assertNoPendingCancellations, assertSeated, groupConsistently, issueBill, lockVenue, readBillableOrderLines, readVisit,
-  splitLinesChanged, toLineView, type VisitRow,
+  reissueBill, splitLinesChanged, toLineView, type VisitRow,
 } from './bill.repository.js'
 import { buildBillTotals, type BillTotals } from './bill-total.js'
-import { assertNotInMerge } from './merge-state.js'
+import { assertNotInMerge, readBillMerges } from './merge-state.js'
 import { requirePaymentFeature } from './payment-features.js'
 import { logPaymentAction } from './payment-log.js'
-import { replaceUnpaidBill } from './payment.repository.js'
+import { assertPayable, bumpVenue, lockBill, replaceUnpaidBill } from './payment.repository.js'
 import { inTransaction } from './transaction.js'
 
 /** Một dòng đơn còn phần chưa thu. */
@@ -41,8 +42,17 @@ export interface SplittableItem {
   quantity: number
 }
 
+/** Tờ tách chưa thu của bàn. */
+export interface UnpaidSplitView {
+  billId: number
+  billCode: string
+  totalVnd: number
+  note: string | null
+}
+
 export interface SplitDraftView {
   items: SplittableItem[]
+  splitBills: UnpaidSplitView[]
   /** Tạm tính chưa thu của bàn; gửi lại nguyên vẹn khi tách. */
   openBillIds: number[]
 }
@@ -84,13 +94,24 @@ function assertVisitPayable(visit: VisitRow): void {
     : new AppError(409, 'VISIT_ALREADY_CLOSED', 'Phiên bàn đã kết thúc, không tách bill được.')
 }
 
+interface OpenBillRow extends RowDataPacket {
+  id: number | string
+  bill_code: string
+  is_split: number
+  split_note: string | null
+  total_vnd: number | string
+}
+
 /** Đọc thường là đủ: người ghi đang giữ khoá lượt khách, và mọi đường đổi bill đều khoá lượt khách trước. */
-async function readOpenBillIds(
+async function readOpenBills(
   executor: Pick<PoolConnection, 'execute'>, actor: AuthenticatedActor, visitId: number,
-): Promise<number[]> {
-  const [rows] = await executor.execute<(RowDataPacket & { id: number | string })[]>(
-    "SELECT id FROM bills WHERE venue_id = ? AND visit_id = ? AND status = 'AWAITING_PAYMENT' ORDER BY id", [actor.venueId, visitId])
-  return rows.map((row) => Number(row.id))
+): Promise<(UnpaidSplitView & { isSplit: boolean })[]> {
+  const [rows] = await executor.execute<OpenBillRow[]>(
+    `SELECT id, bill_code, is_split, split_note, total_vnd FROM bills
+      WHERE venue_id = ? AND visit_id = ? AND status = 'AWAITING_PAYMENT' ORDER BY id`, [actor.venueId, visitId])
+  return rows.map((row) => ({
+    billId: Number(row.id), billCode: row.bill_code, totalVnd: Number(row.total_vnd), note: row.split_note, isSplit: Number(row.is_split) === 1,
+  }))
 }
 
 function divide(lines: readonly BillableOrderLine[], selection: readonly SplitSelection[]) {
@@ -105,11 +126,12 @@ function divide(lines: readonly BillableOrderLine[], selection: readonly SplitSe
 export async function readSplitDraft(actor: AuthenticatedActor, visitId: number): Promise<SplitDraftView> {
   await requirePaymentFeature(actor, 'splitMerge')
   assertVisitPayable(await readVisit(databasePool, actor, visitId, false))
-  const [lines, openBillIds] = await Promise.all([
-    readBillableOrderLines(databasePool, actor, visitId, 'PAID'), readOpenBillIds(databasePool, actor, visitId),
+  const [lines, open] = await Promise.all([
+    readBillableOrderLines(databasePool, actor, visitId, 'SPLIT'), readOpenBills(databasePool, actor, visitId),
   ])
   return {
-    openBillIds,
+    openBillIds: open.map((bill) => bill.billId),
+    splitBills: open.filter((bill) => bill.isSplit).map(({ billId, billCode, totalVnd, note }) => ({ billId, billCode, totalVnd, note })),
     items: lines.map((line) => ({
       orderLineId: line.orderLineId, orderRound: line.orderRound, state: line.state, itemName: line.itemName,
       variantDisplayName: line.variantDisplayName, unitCode: line.unitCode, note: line.note, unitPriceVnd: line.unitPriceVnd,
@@ -124,7 +146,7 @@ export async function previewSplit(
   await requirePaymentFeature(actor, 'splitMerge')
   assertVisitPayable(await readVisit(databasePool, actor, visitId, false))
   const [lines, [venues]] = await Promise.all([
-    readBillableOrderLines(databasePool, actor, visitId, 'PAID'),
+    readBillableOrderLines(databasePool, actor, visitId, 'SPLIT'),
     databasePool.execute<(RowDataPacket & { vat: number | string })[]>(
       'SELECT vat_rate_basis_points AS vat FROM venues WHERE organization_id = ? AND id = ?', [actor.organizationId, actor.venueId]),
   ])
@@ -152,29 +174,60 @@ export async function splitBill(
       await assertSeated(connection, actor, input.visitId)
       await assertPendingOrdersAcknowledged(connection, actor, [input.visitId], input.acknowledgePendingOrders)
     }
-    const openBillIds = await readOpenBillIds(connection, actor, input.visitId)
+    const open = await readOpenBills(connection, actor, input.visitId)
+    const openBillIds = open.map((bill) => bill.billId)
     await assertNotInMerge(connection, actor, openBillIds)
     if (openBillIds.join() !== [...input.openBillIds].sort((a, b) => a - b).join()) throw splitLinesChanged()
-    divide(await readBillableOrderLines(connection, actor, input.visitId, 'PAID'), input.selection)
+    divide(await readBillableOrderLines(connection, actor, input.visitId, 'SPLIT'), input.selection)
 
-    for (const billId of openBillIds) await replaceUnpaidBill(connection, actor, billId, 'BILL_SPLIT')
+    const replacedBillIds = open.filter((bill) => !bill.isSplit).map((bill) => bill.billId)
+    for (const billId of replacedBillIds) await replaceUnpaidBill(connection, actor, billId, 'BILL_SPLIT')
     const vatRateBasisPoints = await lockVenue(connection, actor)
     const base = { visitId: input.visitId, idempotencyKey: input.idempotencyKey }
-    const fromBillId = openBillIds[0] ?? null
+    const fromBillId = replacedBillIds[0] ?? null
     const now = await issueBill(connection, actor, visit, { ...base, expectedTotalVnd: input.expectedNowTotalVnd }, vatRateBasisPoints, {
       selection: input.selection,
       origin: { isSplit: true, fromBillId, note: redactPhoneNumbersInNote(input.note ?? null)?.slice(0, 100) ?? null },
     })
-    const rest = openBillIds.length
+    const rest = replacedBillIds.length
       ? await issueBill(connection, actor, visit, base, vatRateBasisPoints, { origin: { isSplit: false, fromBillId, note: null } })
       : null
     await logPaymentAction(connection, actor, {
       action: 'BILL_SPLIT', entityType: 'bill', entityId: now.id, idempotencyKey: input.idempotencyKey,
       changes: {
         type: 'bill_split', visitId: input.visitId, billCode: now.billCode, totalVnd: now.totalVnd, itemCount: now.itemCount,
-        restBillCode: rest?.billCode ?? null, restTotalVnd: rest?.totalVnd ?? null, replacedBillIds: openBillIds,
+        restBillCode: rest?.billCode ?? null, restTotalVnd: rest?.totalVnd ?? null, replacedBillIds,
       },
     })
     return { now, rest }
+  })
+}
+
+/**
+ * Bỏ một tờ tách chưa thu: món của nó về lại phần còn lại. Bàn chưa có tạm tính, hoặc tạm tính đang ở bill gộp, thì món về lại chờ
+ * lên bill. Không đọc công tắc: quán vừa tắt vẫn phải chữa được tờ tách nhầm.
+ */
+export async function undoSplit(
+  actor: AuthenticatedActor, input: { billId: number; idempotencyKey: string }, transaction?: PoolConnection,
+): Promise<{ rest: BillView | null }> {
+  return inTransaction(transaction, async (connection) => {
+    const bill = await lockBill(connection, actor, input.billId)
+    await assertPayable(connection, actor, bill)
+    if (Number(bill.is_split) !== 1) throw new AppError(409, 'BILL_NOT_SPLIT', 'Bill này không phải bill tách.')
+    await assertNotInMerge(connection, actor, [input.billId])
+    const visitId = Number(bill.visit_id)
+    const normal = (await readOpenBills(connection, actor, visitId)).filter((open) => !open.isSplit).map((open) => open.billId)
+    const merged = await readBillMerges(connection, actor, normal)
+    const restId = normal.find((billId) => merged.get(billId)?.status !== 'OPEN')
+
+    await replaceUnpaidBill(connection, actor, input.billId, 'BILL_UNSPLIT')
+    if (restId !== undefined) await replaceUnpaidBill(connection, actor, restId, 'BILL_UNSPLIT')
+    const rest = restId === undefined ? null : await reissueBill(connection, actor, { visitId, idempotencyKey: input.idempotencyKey })
+    await logPaymentAction(connection, actor, {
+      action: 'BILL_UNSPLIT', entityType: 'bill', entityId: input.billId, idempotencyKey: input.idempotencyKey,
+      changes: { type: 'bill_unsplit', visitId, billCode: bill.bill_code, restBillCode: rest?.billCode ?? null, restTotalVnd: rest?.totalVnd ?? null },
+    })
+    await bumpVenue(connection, actor)
+    return { rest }
   })
 }

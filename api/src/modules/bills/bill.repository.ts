@@ -153,13 +153,14 @@ interface BillableLineRow extends RowDataPacket {
  * Câu này KHÔNG join `menu_variant_prices`: bill đọc snapshot trên dòng đơn, nên
  * một lần đổi giá lúc 23h không viết lại tờ bill của đơn gửi lúc 21h.
  *
- * `except = 'PAID'`: mọi món CHƯA THU, kể cả món đang nằm trên tạm tính. Tách bill chia lại từ đây.
+ * `except = 'SPLIT'`: mọi món chia lại được khi tách bill: chưa thu và chưa nằm trên một tờ tách khác, kể cả món đang nằm trên
+ * tạm tính. Tờ tách chưa thu là của khách đang cầm nó, nên lần tách sau không được đụng tới.
  */
 export async function readBillableOrderLines(
   connection: Queryable,
   actor: AuthenticatedActor,
   visitId: number,
-  except: 'BILLED' | 'PAID' = 'BILLED',
+  except: 'BILLED' | 'SPLIT' = 'BILLED',
 ): Promise<BillableOrderLine[]> {
   const [rows] = await connection.execute<BillableLineRow[]>(
     `SELECT l.id AS order_line_id,
@@ -178,7 +179,7 @@ export async function readBillableOrderLines(
          SELECT s.order_line_id, SUM(s.quantity) AS quantity
            FROM bill_line_sources s
            JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
-          WHERE s.venue_id = ? AND b.status ${except === 'PAID' ? "= 'PAID'" : "<> 'VOIDED'"}
+          WHERE s.venue_id = ? AND b.status <> 'VOIDED'${except === 'SPLIT' ? " AND (b.status = 'PAID' OR b.is_split = 1)" : ''}
           GROUP BY s.order_line_id
        ) AS billed ON billed.order_line_id = l.id
       WHERE l.venue_id = ? AND o.visit_id = ?
@@ -938,7 +939,7 @@ export const splitLinesChanged = () => new AppError(
  * Bill chưa thu mà có món vừa bị huỷ hoặc giảm số lượng: tổng số đã lên bill của một dòng món vượt số còn hiệu lực.
  * Gọi thêm món không làm bill cũ sai, vì món mới lên bill khác.
  */
-function staleBillSql(bill: string): string {
+export function staleBillSql(bill: string): string {
   return `(${bill}.status = 'AWAITING_PAYMENT' AND EXISTS (
       SELECT 1 FROM bill_line_sources stale_s
         JOIN sales_order_lines stale_l ON stale_l.id = stale_s.order_line_id

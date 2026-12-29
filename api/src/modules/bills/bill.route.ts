@@ -44,7 +44,7 @@ import { readPaymentFeatures } from './payment-features.js'
 import { parseProofImage } from './proof-image.js'
 import { addTransferProof, listTransferProofs, readTransferProof } from './proof.repository.js'
 import { cardReference, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod, seatedChoice } from './request-values.js'
-import { previewSplit, readSplitDraft, splitBill } from './split.repository.js'
+import { previewSplit, readSplitDraft, splitBill, undoSplit } from './split.repository.js'
 import { listSettledBills, voidPaidBill } from './void.repository.js'
 
 export const billRouter: Router = Router()
@@ -232,6 +232,21 @@ billRouter.post(
     }, idempotencyTransaction(response))
     afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
     response.status(201).json(result)
+  },
+)
+
+/** Bỏ một tờ tách chưa thu: món về lại phần còn lại của bàn. */
+billRouter.post(
+  '/:billId/unsplit', requireAuthentication, requireCsrfProtection, requirePermission('payment.collect'),
+  requireBodyIdempotencyKey('idempotencyKey'), idempotent('POST /bills/:id/unsplit'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    const result = await undoSplit(actor, {
+      billId: positiveInteger(request.params.billId, 'INVALID_BILL_ID', 'Mã bill không hợp lệ.'),
+      idempotencyKey: objectBody(request.body).idempotencyKey as string,
+    }, idempotencyTransaction(response))
+    afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
+    response.json(result)
   },
 )
 

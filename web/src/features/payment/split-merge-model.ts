@@ -92,6 +92,18 @@ export interface MergeSeat {
   newTotalVnd: number
 }
 
+/** Bàn giữ lại sau khi thu bill gộp. Bàn còn món mới thì không ai được hỏi, nên luôn giữ dù món đó vừa thu hay trả ở máy khác. */
+export const keptVisitIds = (seats: readonly MergeSeat[], chosen: readonly number[]): number[] =>
+  seats.filter((seat) => seat.newItemCount > 0 || chosen.includes(seat.visitId)).map((seat) => seat.visitId)
+
+/** Câu báo sau khi tính lại. Tờ tách giữ nguyên nghĩa là món trả đã trừ vào phần còn lại. */
+export const recalculatedText = (before: string, next: Pick<PayBill, "billCode" | "dueVnd"> | null): string =>
+  next === null
+    ? `Mọi món trên bill ${before} đã huỷ, không còn gì để thu.`
+    : next.billCode === before
+      ? `Bill tách ${before} giữ nguyên. Món vừa trả đã trừ vào phần còn lại của bàn.`
+      : `Đã thay bill ${before} bằng ${next.billCode}: ${formatVnd(next.dueVnd)}.`
+
 /** Mỗi bàn một dòng, dù bàn có hai bill trong nhóm. */
 export const mergeSeats = (merge: Pick<BillMerge, "parts">): MergeSeat[] => [
   ...new Map(

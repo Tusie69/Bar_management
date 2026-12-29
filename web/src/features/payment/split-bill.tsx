@@ -9,8 +9,10 @@ import {
   formatVnd,
   previewSplit,
   splitBill,
+  undoSplit,
   type SplitItem,
   type SplitResult,
+  type UnpaidSplit,
 } from "@/services/payment"
 import { clampPicks, roundingText, selectionOf, splitIssue, type Picks } from "./split-merge-model"
 
@@ -97,6 +99,43 @@ export function SplitColumns({
   )
 }
 
+/** Các tờ tách đang chờ khách trả. Tách tiếp thì giữ nguyên; tách nhầm thì bỏ tách rồi tách lại. */
+export function UnpaidSplits({
+  bills,
+  busy,
+  onUndo,
+}: {
+  bills: readonly UnpaidSplit[]
+  busy: boolean
+  onUndo: (billId: number) => void
+}) {
+  if (!bills.length) return null
+  return (
+    <section aria-label="Bill tách chưa thu" className="sm-col">
+      <h2>Bill tách chưa thu</h2>
+      <ul>
+        {bills.map((bill) => (
+          <li key={bill.billId}>
+            <span className="sm-name">
+              {formatVnd(bill.totalVnd)}
+              <small>{[bill.billCode, bill.note].filter(Boolean).join(" · ")}</small>
+            </span>
+            <button
+              type="button"
+              className="pay-btn pay-btn-s"
+              disabled={busy}
+              aria-label={`Bỏ tách bill ${bill.billCode}`}
+              onClick={() => onUndo(bill.billId)}
+            >
+              Bỏ tách
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export function SplitBillScreen({
   visitId,
   place,
@@ -122,18 +161,21 @@ export function SplitBillScreen({
     retry: false,
   })
   const action = useMoneyAction(splitBill, onSplit)
+  const undo = useMoneyAction(undoSplit)
+  const busy = action.busy || undo.busy
   const totals = issue === null && !preview.isFetching ? preview.data : undefined
-  const error = action.error ?? (issue === null && preview.error ? moneyErrorText(preview.error) : null)
+  const error = undo.error ?? action.error ?? (issue === null && preview.error ? moneyErrorText(preview.error) : null)
 
   return (
     <section aria-label="Tách bill" className="qc sm-wide pay-card">
       <header className="qc-head">
-        <button type="button" className="pay-back" disabled={action.busy} onClick={onBack}>
+        <button type="button" className="pay-back" disabled={busy} onClick={onBack}>
           <ChevronLeft className="pay-i" aria-hidden />
           Quay lại
         </button>
         <h1>{`Tách bill · ${place}`}</h1>
       </header>
+      <UnpaidSplits bills={draft.data?.splitBills ?? []} busy={busy} onUndo={(billId) => undo.submit({ billId })} />
       {draft.isError ? (
         <div role="alert" className="pay-bn pay-bn-err">
           <span>
@@ -148,7 +190,11 @@ export function SplitBillScreen({
       ) : !draft.data ? (
         <span className="pay-sk" style={{ height: 160 }} aria-label="Đang tải món" />
       ) : items.length === 0 ? (
-        <Notice>Bàn này không còn món nào chưa thu.</Notice>
+        <Notice>
+          {draft.data.splitBills.length
+            ? "Món còn lại đã nằm hết trên bill tách."
+            : "Bàn này không còn món nào chưa thu."}
+        </Notice>
       ) : (
         <>
           <SplitColumns
@@ -156,7 +202,7 @@ export function SplitBillScreen({
             picks={picks}
             nowVnd={totals?.now.totals.totalVnd ?? null}
             restVnd={totals?.rest.totals.totalVnd ?? null}
-            busy={action.busy}
+            busy={busy}
             onPick={(orderLineId, quantity) => setPicked({ ...picks, [orderLineId]: quantity })}
           />
           <TextField
@@ -177,7 +223,7 @@ export function SplitBillScreen({
             <button
               type="button"
               className="pay-btn pay-btn-p pay-btn-xl pay-btn-w"
-              disabled={action.busy || !totals}
+              disabled={busy || !totals}
               onClick={() =>
                 totals &&
                 action.submit({

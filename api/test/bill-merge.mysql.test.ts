@@ -10,6 +10,7 @@ import type { BillMergeView, MergePreviewView } from '../src/modules/bills/merge
 import { updatePaymentFeatures } from '../src/modules/bills/payment-features.js'
 import { businessReport, dailyReconciliation } from '../src/modules/reports/report.repository.js'
 import { createSocialGroup, setSocialEnabled } from '../src/modules/social/social.repository.js'
+import { moveVisit } from '../src/modules/visits/visit.repository.js'
 import {
   issue, pay, pick, resetBar, returned, serve, sessionOf, split, splitOk, type Bar,
 } from './support/bill-split-fixture.js'
@@ -175,6 +176,20 @@ mysqlDescribe('Đợt 4 — gộp bill nhiều bàn', () => {
     expect(partOf(after, b7)[0]).toMatchObject({ billId: bill!.id, mergedAt: old.mergedAt, mergedBy: old.mergedBy, newItemCount: 1 })
   })
 
+  it('tờ tách và tờ còn lại cùng ở bill gộp, khách trả đồ: tính lại ở tờ tách thì trừ vào tờ còn lại, cả hai vẫn ở trong nhóm', async () => {
+    const [cider] = await serve(b7, [bar.beer, 2]) as [number]
+    await issue(bar.cashier, b7)
+    const { now, rest } = await splitOk(bar.cashier, b7, pick([cider, 1]))
+    const { id } = await mergeOk({ expectedTotalVnd: COCKTAIL + now.totalVnd + rest!.totalVnd })
+    await returned(cider, 1)
+    const { bill } = await ok<RecalculatedBillView>(post(bar.cashier, `/bills/${now.id}/recalculate`, { idempotencyKey: key() }))
+    expect(bill).toMatchObject({ id: now.id, totalVnd: BEER, needsRecalculation: false, merge: { id, status: 'OPEN' } })
+    const view = await read(id)
+    expect(view).toMatchObject({ status: 'OPEN', totalVnd: COCKTAIL + BEER + BEER })
+    expect(partOf(view, b7).map((part) => part.totalVnd)).toEqual([BEER, BEER])
+    await ok(collect(id, view.totalVnd))
+  })
+
   it('tính lại mà hết món thì bill rời nhóm, còn một bàn thì nhóm rã', async () => {
     const view = await mergeOk()
     await returned(beer, 1)
@@ -259,6 +274,17 @@ mysqlDescribe('Đợt 4 — gộp bill nhiều bàn', () => {
     expect(partOf(view, b7)).toHaveLength(2)
     expect(partOf(view, socialVisit)[0]!.tableLabel).toContain('Áo đỏ')
     expect((await ok<Collected>(collect(view.id, view.totalVnd))).releasedTables).toEqual(expect.arrayContaining(['B6', 'B7']))
+  })
+
+  it('đổi bàn sau khi gộp: tờ bill ghi bàn mới, vẫn thu một lần và trả đúng bàn khách đang ngồi', async () => {
+    const { id, totalVnd } = await mergeOk()
+    await moveVisit(actor, { visitId: b7, expectedVersion: Number((await rows('SELECT version FROM visits WHERE id = ?', [b7]))[0]!.version), tableIds: [await addTable(9843, 'B8')] })
+    await moveVisit(actor, { visitId: b6, expectedVersion: Number((await rows('SELECT version FROM visits WHERE id = ?', [b6]))[0]!.version), tableIds: [9842] })
+    const view = await read(id)
+    expect(view).toMatchObject({ status: 'OPEN', totalVnd, payer: { visitId: b6, tableLabel: 'B7' } })
+    expect(view.parts.map((part) => [part.tableLabel, part.totalVnd])).toEqual([['B7', COCKTAIL], ['B8', BEER]])
+    expect((await ok<Collected>(collect(id, totalVnd))).releasedTables.sort()).toEqual(['B7', 'B8'])
+    expect((await businessReport(actor, { from: today(), to: today() })).totals.revenueVnd).toBe(totalVnd)
   })
 
   it('lượt đã đóng còn nợ cũng trả hộ được', async () => {

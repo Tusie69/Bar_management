@@ -2400,9 +2400,10 @@ Mỗi phần món luôn nằm trên đúng một bill. Bill không sửa tại c
 
 | Method, path | Thân | Trả về |
 |---|---|---|
-| GET `/bills/session/:visitId/split` | | `draft`: món chưa thu (`items`) và các tạm tính đang mở (`openBillIds`) |
+| GET `/bills/session/:visitId/split` | | `draft`: món tách được (`items`), các tờ tách chưa thu (`splitBills`) và mọi bill đang mở (`openBillIds`) |
 | POST `/bills/split/preview` | `visitId`, `selection: [{orderLineId, quantity}]` | `preview`: tiền hai phần và `extraRoundingVnd` (0 hoặc 1.000) |
 | POST `/bills/split` | như trên, thêm `openBillIds`, `expectedNowTotalVnd`, `note?` | `now` (`isSplit: true`) và `rest` (bill thường) |
+| POST `/bills/:id/unsplit` | | `rest`: phần còn lại sau khi nhận lại món; `null` khi bàn chưa có tạm tính |
 | POST `/bill-merges/preview` | `payerVisitId`, `visitIds` | `preview`: từng bàn, từng món, tổng |
 | POST `/bill-merges` | như trên, thêm `expectedTotalVnd` | `merge` |
 | GET `/bill-merges/:id` | | `merge`; mỗi phần có `newItemCount`, `newTotalVnd` là món gọi sau khi gộp |
@@ -2413,6 +2414,10 @@ Mỗi phần món luôn nằm trên đúng một bill. Bill không sửa tại c
 - **Khách còn ngồi.** Thu bill tách mà bàn hết nợ thì phải gửi `keepSeated`, thiếu là `409 SEATED_CHOICE_REQUIRED` và chưa
   ghi đồng nào. `true` giữ bàn mở, `false` trả bàn. Áp dụng cho mọi cách thu; "Thu chung" chỉ áp cho bàn có bill tách. Bill
   thường vẫn trả bàn như cũ.
+- **Tách tiếp** không đụng tờ tách trước mà chưa thu; món của tờ đó không chọn lại được. Tách nhầm thì `unsplit` rồi tách lại;
+  bill thường thì `409 BILL_NOT_SPLIT`.
+- **Tính lại tờ tách sau khi trả đồ:** món trả trừ vào phần còn lại trước. Đủ để trừ thì `bill` trả về là chính tờ tách, mã bill
+  không đổi.
 - **Bill đang gộp** không thu lẻ, không tách, không ghi nợ riêng được: `409 BILL_IN_MERGE`. Mỗi bàn giữ bill của mình, nên
   doanh thu tính cho bàn gọi món. Món gọi sau khi gộp không tự vào bill gộp.
 - **Trả đồ.** Món đã thu một phần thì chỉ phần chưa thu trả được. Trả cả đơn vẫn bị chặn khi đơn có món đã thu.

@@ -30,7 +30,7 @@ import {
 } from "@/services/payment"
 import { RecalculateBanner } from "./recalculate-banner"
 import { SeatedChoice } from "./seated-choice"
-import { mergeableSessions, mergeSeats, mergedText, tableText, type MergeSeat } from "./split-merge-model"
+import { keptVisitIds, mergeableSessions, mergeSeats, mergedText, tableText, type MergeSeat } from "./split-merge-model"
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
@@ -447,7 +447,7 @@ export function MergedBillScreen({
       ...input,
       mergeId,
       expectedTotalVnd: merge.totalVnd,
-      keepSeatedVisitIds: seats.map((seat) => seat.visitId).filter((id) => keepSeated.includes(id)),
+      keepSeatedVisitIds: keptVisitIds(seats, keepSeated),
     })
   const error = remove.error ?? add.error ?? recalculate.error ?? collect.error
 

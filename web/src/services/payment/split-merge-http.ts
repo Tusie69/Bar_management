@@ -16,8 +16,17 @@ export interface SplitItem {
   quantity: number
 }
 
+/** Tờ tách chưa thu của bàn; lần tách sau không đụng tới nó. */
+export interface UnpaidSplit {
+  billId: number
+  billCode: string
+  totalVnd: number
+  note: string | null
+}
+
 export interface SplitDraft {
   items: SplitItem[]
+  splitBills: UnpaidSplit[]
   /** Tạm tính chưa thu người bấm đã thấy; gửi lại nguyên vẹn để máy chủ biết không ai vừa đổi bill. */
   openBillIds: number[]
 }
@@ -66,6 +75,11 @@ export async function splitBill(
   return acknowledgingPending(idempotencyKey, (ack) =>
     requireHttp().post<SplitResult>("/bills/split", { ...input, idempotencyKey, ...ack }),
   )
+}
+
+/** Bỏ một tờ tách chưa thu: món về lại phần còn lại của bàn. */
+export async function undoSplit({ billId }: { billId: number }, idempotencyKey: string): Promise<void> {
+  await requireHttp().post(`/bills/${billId}/unsplit`, { idempotencyKey })
 }
 
 /* ----------------------------------- gộp ----------------------------------- */

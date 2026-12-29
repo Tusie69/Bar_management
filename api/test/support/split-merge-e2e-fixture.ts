@@ -59,9 +59,14 @@ async function setup(): Promise<void> {
   console.log(`menu=${JSON.stringify(menu)}`)
 }
 
+interface BillRow extends RowDataPacket {
+  visitId: number | string; status: string; isSplit: number; totalVnd: number | string
+  groupId: number | null; visitStatus: string; items: string
+}
+
 /** Bill, nhóm thu và lượt ngồi trong database: nguồn đối chiếu độc lập với màn hình. */
 async function state(): Promise<void> {
-  const [bills] = await databasePool.query<RowDataPacket[]>(
+  const [bills] = await databasePool.query<BillRow[]>(
     `SELECT b.id, b.visit_id AS visitId, b.status, b.is_split AS isSplit, b.total_vnd AS totalVnd,
        p.collection_group_id AS groupId, IF(v.ended_at IS NULL, 'SEATED', 'ENDED') AS visitStatus,
        (SELECT GROUP_CONCAT(CONCAT(l.item_name, 'x', l.quantity) ORDER BY l.id) FROM bill_lines l WHERE l.bill_id = b.id) AS items

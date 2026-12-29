@@ -14,6 +14,11 @@ Ví dụ B6 có 5 khách, 2 người về trước và muốn trả phần của
 
 Bàn còn món chưa thu thì app không hỏi, bàn vẫn giữ. Khách ở lại gọi thêm bình thường, lúc về thu phần còn lại.
 
+- **Nhóm khác cũng muốn về trước:** tách tiếp bình thường. Bill tách trước chưa thu vẫn giữ nguyên, mã QR vẫn dùng được.
+- **Tách nhầm món:** bấm **Tách bill**, ở **Bill tách chưa thu** bấm **Bỏ tách**, rồi tách lại.
+- **Trả đồ khi chưa thu bill tách:** app trừ vào phần còn lại trước. Nếu món trả là của khách về trước thì bỏ tách rồi tách lại.
+- **Khách về hết mà bàn vẫn hiện có khách:** nhờ Lễ tân trả bàn trên sơ đồ. App giữ bàn vì lúc thu đã chọn **Khách còn ngồi**.
+
 App báo món vừa thay đổi nghĩa là máy khác vừa tách, thu hoặc bớt món của bàn này. Xem lại số mới rồi làm lại.
 
 ## 2. Gộp bill: một bàn trả hộ bàn khác

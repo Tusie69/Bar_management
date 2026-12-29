@@ -32,7 +32,7 @@ import { leaderOrdersEnabled } from '../orders/leader-orders.settings.js'
 import { assertPendingOrdersAcknowledged } from '../orders/pending-order.repository.js'
 import { clearBillRequest } from '../tables/visit-bill-request.repository.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
-import { billNeedsRecalculation, qrFor, readBillSources, readBillView, reissueBill } from './bill.repository.js'
+import { billNeedsRecalculation, qrFor, readBillSources, readBillView, reissueBill, staleBillSql } from './bill.repository.js'
 import { openCashShiftId } from './cash-drawer.repository.js'
 import { clearCredit, insertDebt, prepareCredit } from './debt.repository.js'
 import { readPaymentFeatures, requirePaymentFeature } from './payment-features.js'
@@ -166,7 +166,7 @@ async function findPendingPayment(
   return rows[0]
 }
 
-type CancelReason = 'METHOD_SWITCHED' | 'BILL_RECALCULATED' | 'GROUP_COLLECTED' | 'BILL_SPLIT' | 'BILL_MERGED'
+type CancelReason = 'METHOD_SWITCHED' | 'BILL_RECALCULATED' | 'GROUP_COLLECTED' | 'BILL_SPLIT' | 'BILL_UNSPLIT' | 'BILL_MERGED'
 
 async function cancelPayment(
   connection: PoolConnection,
@@ -934,9 +934,24 @@ export async function confirmPayment(
   }
 }
 
+/** Tạm tính thường của bàn đang giữ thừa đúng món mà tờ tách này cũng có. Gọi khi đã khoá lượt khách, nên số đã commit là số mới nhất. */
+async function staleRestIds(actor: AuthenticatedActor, visitId: number, splitBillId: number): Promise<number[]> {
+  const [rows] = await committedReadPool.execute<(RowDataPacket & { id: number | string })[]>(
+    `SELECT DISTINCT b.id FROM bills b
+       JOIN bill_line_sources s ON s.venue_id = b.venue_id AND s.bill_id = b.id
+       JOIN bill_line_sources mine ON mine.venue_id = s.venue_id AND mine.order_line_id = s.order_line_id AND mine.bill_id = ?
+      WHERE b.venue_id = ? AND b.visit_id = ? AND b.is_split = 0 AND ${staleBillSql('b')} ORDER BY b.id`,
+    [splitBillId, actor.venueId, visitId],
+  )
+  return rows.map((row) => Number(row.id))
+}
+
 /**
  * Tính lại một bill chưa thu sau khi có món bị huỷ: huỷ bill cũ rồi xuất bill mới cho phần món còn hiệu lực, trong một
  * transaction. Bill cũ giữ nguyên dòng và số tiền để tra lại; bill đã thu không bao giờ bị đụng tới.
+ *
+ * Tờ tách và phần còn lại chung một dòng đơn thì món trả trừ vào phần còn lại trước, dù người thu bấm tính lại ở tờ nào: khách trả
+ * trước đã chốt món của mình. Phần còn lại đủ để trừ thì trả về chính tờ tách, không đổi gì.
  */
 export async function recalculateBill(
   actor: AuthenticatedActor,
@@ -950,11 +965,25 @@ export async function recalculateBill(
 
     const old = await lockBill(connection, actor, input.billId)
     // Bill đang gộp thì giữ dòng nhóm trước mọi lệnh đọc thường, như lúc thu cả nhóm.
-    const member = (await readBillMerges(committedReadPool, actor, [input.billId])).get(input.billId)
-    const locked = member ? await lockMerge(connection, actor, member.id) : null
+    const restIds = Number(old.is_split) === 1 ? await staleRestIds(actor, Number(old.visit_id), input.billId) : []
+    const members = await readBillMerges(committedReadPool, actor, [input.billId, ...restIds])
+    let locked: Awaited<ReturnType<typeof lockMerge>> | null = null
+    for (const mergeId of [...new Set([...members.values()].map((merge) => merge.id))].sort((a, b) => a - b)) {
+      const merge = await lockMerge(connection, actor, mergeId)
+      if (members.get(input.billId)?.id === mergeId) locked = merge
+    }
     await assertPayable(connection, actor, old)
     if (!await billNeedsRecalculation(connection, actor, input.billId)) {
       throw new AppError(409, 'BILL_UP_TO_DATE', 'Bill không có thay đổi nào cần tính lại.')
+    }
+    const replacedBill = {
+      id: input.billId, billCode: old.bill_code, totalVnd: readMoney(old.total_vnd, 'total_vnd'),
+    }
+    for (const billId of restIds) await recalculateBill(actor, { billId, idempotencyKey: input.idempotencyKey }, connection)
+    if (restIds.length && !await billNeedsRecalculation(connection, actor, input.billId)) {
+      const kept = await readBillView(connection, actor, input.billId)
+      if (ownsTransaction) await connection.commit()
+      return { bill: kept, replacedBill }
     }
 
     // Nhóm có thể vừa rã trong lúc chờ khoá, nên đọc lại.
@@ -977,9 +1006,6 @@ export async function recalculateBill(
       } else await dissolveIfAlone(connection, actor, merge)
     }
 
-    const replacedBill = {
-      id: input.billId, billCode: old.bill_code, totalVnd: readMoney(old.total_vnd, 'total_vnd'),
-    }
     await connection.execute(
       `INSERT INTO operation_log
          (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,

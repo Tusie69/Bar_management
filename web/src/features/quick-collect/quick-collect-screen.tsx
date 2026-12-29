@@ -22,7 +22,7 @@ import { PaymentErrorBanner, type PaymentErrorState } from "../payment/pay-actio
 import { MergedTableNote } from "../payment/merge-bill"
 import { RecalculateBanner } from "../payment/recalculate-banner"
 import { BillSeating } from "../payment/seated-choice"
-import { keepSeatedFor, openMergeOf, seatingOf } from "../payment/split-merge-model"
+import { keepSeatedFor, openMergeOf, recalculatedText, seatingOf } from "../payment/split-merge-model"
 import { BillTools } from "../payment/bill-tools"
 import { createCollector, type CollectInput } from "./collector"
 import { MoneyPanel } from "./money-panel"
@@ -162,6 +162,11 @@ export function QuickCollectScreen({
   async function openExtra(kind: "card" | "credit") {
     const issued = payable && (await collector.issue(payable))
     if (issued?.billId !== undefined) setExtra({ kind, bill: { ...issued, billId: issued.billId } })
+  }
+
+  const recalculate = async (stale: PayBill) => {
+    const result = await collector.recalculate(stale)
+    if (result) toast.info(recalculatedText(stale.billCode, result.bill))
   }
 
   const collect = (input: CollectInput) => {
@@ -308,11 +313,7 @@ export function QuickCollectScreen({
       ) : null}
 
       {bill?.needsRecalculation ? (
-        <RecalculateBanner
-          billCode={bill.billCode}
-          busy={busy}
-          onRecalculate={() => void collector.recalculate(bill)}
-        />
+        <RecalculateBanner billCode={bill.billCode} busy={busy} onRecalculate={() => void recalculate(bill)} />
       ) : null}
 
       <BillSeating
