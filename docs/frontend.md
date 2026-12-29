@@ -314,3 +314,18 @@ hai màn hiện một thẻ giải thích, không phải một thông báo lỗi
 Trên màn Đối soát, **thu thừa cũng là bất thường**, không chỉ thu thiếu: nó
 thường là giao dịch gắn nhầm ngày kinh doanh. Không trạng thái nào khác 0 được
 hiện màu "ổn".
+
+---
+
+## 12. Nút Back và ghi chú trên sơ đồ (29/12/2026)
+
+- **Back lùi từng lớp:** mọi form, cửa sổ và hộp thoại trên điện thoại dùng
+  `useBackLayer` (`web/src/lib/use-back-layer.ts`). Thêm hộp thoại mới thì gọi hook
+  này; không tự nghe `popstate` hay gọi `history.pushState`, vì hai cơ chế sẽ tranh
+  nhau lịch sử. `onBack` trả `close` khi lớp đã tự đóng, `stay` khi còn phải giữ
+  (đang lưu, hoặc vừa hiện hộp hỏi).
+- **Form mở từ cửa sổ bàn** mang `returnTableId` và giữ sẵn một lớp cho cửa sổ đó.
+  Back đóng form thì cửa sổ bàn nhận lại lớp này nên lịch sử không thêm mục mới:
+  Chrome trên Android bỏ qua mục được thêm khi người dùng chưa chạm màn hình.
+- **Bong bóng ghi chú** chỉ hiện khi `FloorCanvas` nhận `onOpenNote`. Vùng chạm là
+  phần tử riêng đứng cạnh ô bàn, không lồng trong nút của bàn.

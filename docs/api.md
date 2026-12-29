@@ -281,6 +281,10 @@ ADMIN grants are resolved on every request. For `READ_ONLY`, the backend returns
 | PUT    | `/settings` | Session + CSRF + `venue.configure` | Full body and response use the same camelCase shape                 |
 | PUT    | `/settings/auto-counts` | Session + CSRF + `guest_count.auto.configure` | One or more `{<count>:boolean}`; response is the full settings |
 | PUT    | `/settings/social` | Session + CSRF + `venue.social.configure` | `{enabled:boolean}`; response is the full settings; see **Khu Social** |
+| GET    | `/settings/optional-tables` | Authenticated session | `{available,visible,codes}`; `available` is false outside 21GAM |
+| PUT    | `/settings/optional-tables` | Session + CSRF + `table.spare.configure` | `{visible:boolean}`; shows or hides tables C3 and A7 of 21GAM; response as GET |
+
+**Optional tables (29/12/2026, migration `0106_optional_tables.sql`).** Hidden means `dining_tables.status = 'RETIRED'`: the table leaves the catalog and the floor, and moving a booking that still holds one to another time is refused `TABLE_HIDDEN` until its table is changed. Hiding is all or nothing: any table in use answers 409 `OPTIONAL_TABLE_IN_USE` with `tables:[{code,reason,date?}]`, `reason` being `OCCUPIED`, `BOOKED` or `GROUPED`. Other venues get 404 `OPTIONAL_TABLES_UNAVAILABLE`; a non-boolean gets 400 `INVALID_OPTIONAL_TABLES`.
 
 Both endpoints derive organization and venue exclusively from the authenticated actor. There is no venue selector in the URL or body. `GET` is read-only, sends `Cache-Control: no-store`, never initializes missing rows and uses `['21:00','21:30','22:00','22:30']` only as the fallback when the venue has no valid `quick_times` row. The existing `GET /venues/:id/settings` compatibility endpoint and its snake_case wrapper remain unchanged.
 
@@ -390,7 +394,7 @@ accepts `Idempotency-Key`, so a retry with the same key and payload replays the 
 with a different payload is refused `IDEMPOTENCY_KEY_REUSED`. A split is not undoable, so its audit row carries
 `is_undoable = 0` and undo stays closed with `NOT_UNDOABLE`.
 
-`claim` is null or a whitelisted `{kind,reservationId,visitId,waitlistEntryId,holdId,guestName,phoneLast3,partySize,guestMix,turnNo,flags,groupId,groupDisplayCode,groupMemberTableIds,startsAt,deadlineAt,holdOverdue,paid,origin,sourceCode,version}`. `kind` is `RESERVATION`, `VISIT` or `WAITLIST_HOLD`. `turnNo` is currently null. `flags` only contains the structured values `BIRTHDAY`, `NEW` or `RETURNING`; notes are never parsed. A `VISIT` claim that was checked in from a booking keeps that booking's `reservationId`, `flags`, `sourceCode` and masked `phoneLast3`, resolved through `reservations.visit_id`; an independent Walk-in or Waitlist visit reports `reservationId` null, no flags and no source. `canCall` is true for any claim that has somewhere to log a call - a `reservationId`, a `waitlistEntryId` or a `visitId` - together with a `phoneLast3`. It no longer depends on the claim kind or the derived display state. The response never includes raw notes, full phone numbers, ciphertext or HMAC fields.
+`claim` is null or a whitelisted `{kind,reservationId,visitId,waitlistEntryId,holdId,guestName,phoneLast3,partySize,guestMix,note,turnNo,flags,groupId,groupDisplayCode,groupMemberTableIds,startsAt,deadlineAt,holdOverdue,paid,origin,sourceCode,version}`. `kind` is `RESERVATION`, `VISIT` or `WAITLIST_HOLD`. `turnNo` is currently null. `flags` only contains the structured values `BIRTHDAY`, `NEW` or `RETURNING`; notes are never parsed. A `VISIT` claim that was checked in from a booking keeps that booking's `reservationId`, `flags`, `sourceCode` and masked `phoneLast3`, resolved through `reservations.visit_id`; an independent Walk-in or Waitlist visit reports `reservationId` null, no flags and no source. `canCall` is true for any claim that has somewhere to log a call - a `reservationId`, a `waitlistEntryId` or a `visitId` - together with a `phoneLast3`. It no longer depends on the claim kind or the derived display state. `note` (29/12/2026) is the booking, waitlist or visit note with every phone number redacted, `null` when blank; a visit without a note of its own shows the note of the booking or waitlist entry it came from. The response never includes raw notes, full phone numbers, ciphertext or HMAC fields.
 
 ### Floor projection for WAITER — `GET /tables/service?date=`
 
@@ -404,12 +408,13 @@ identity **before the payload leaves the server**. This is the enforcement point
 with CSS or a `hideGuestNames` flag in the browser still sends it over the wire, into DevTools, into the query cache and
 to anyone who calls the endpoint directly with their own session cookie.
 
-`claim` keeps only `{kind,visitId,partySize,startsAt,deadlineAt,holdOverdue,paid,version,groupId,groupDisplayCode,groupMemberTableIds}`,
+`claim` keeps only `{kind,visitId,partySize,note,startsAt,deadlineAt,holdOverdue,paid,version,groupId,groupDisplayCode,groupMemberTableIds}`,
 plus `flags: []`, `origin: null`, `sourceCode: null` and `turnNo: null` to keep the shared projection contract shape.
-Absent at any depth: `guestName`, `phoneLast3`, `honorific`, `iconKeys`, booking notes, `canCall`, `reservationId`,
+Absent at any depth: `guestName`, `phoneLast3`, `honorific`, `iconKeys`, `canCall`, `reservationId`,
 `waitlistEntryId`, `holdId`, `lateConfirmedAt` and the legacy `activeVisit` block. The claim field list is written by
 hand as an **allow-list**, not as `Omit<...>`, so a future guest field added to `FloorClaimProjection` does not flow
-into the WAITER payload on its own. One exception since 22/12/2026: `social.groups` carries
+into the WAITER payload on its own. `note` is on that list since 29/12/2026 (Phục vụ reads the table note), with phone
+numbers already redacted by the shared projection. One exception since 22/12/2026: `social.groups` carries
 `label` and `guestName`, because standing groups have no table code to be told apart by; never a phone, never `guestMix`.
 
 Every table keeps the operational fields Phục vụ works from: `tableId`, `tableCode`, `catalogStatus`, `isSpare`,
