@@ -265,7 +265,19 @@ export interface BillView extends BillAmounts, BillVisitContext {
   splitFromBillId: number | null
   /** Ghi chú của phần tách, đã lược số điện thoại. */
   splitNote: string | null
+  /** Đợt 4: tờ bill gộp mà bill này đang nằm trong. Nhóm `OPEN` thì chỉ thu được ở bill gộp. `null` khi không gộp hoặc đã bỏ gộp. */
+  merge: BillMergeRef | null
   version: number
+}
+
+/** Bill nằm trong bill gộp nào, bàn nào đứng ra trả, ai gộp lúc nào. */
+export interface BillMergeRef {
+  id: number
+  status: 'OPEN' | 'COLLECTED' | 'DISSOLVED'
+  payerVisitId: number
+  payerTableLabel: string
+  mergedAt: string
+  mergedBy: string
 }
 
 export type ReceivingAccount = 'PRIMARY' | 'BACKUP'
@@ -315,6 +327,10 @@ export interface BillListItem extends BillAmounts, BillVisitContext, VisitSignal
    * thu tờ 1 và còn gọi tiếp mà chỉ hiện tờ 2 là báo thiếu tiền cho Thu ngân.
    */
   dueTotalVnd: number
+  /** Đợt 4: bill gộp đang mở mà bàn này tham gia, kể cả bàn đứng ra trả. */
+  merge: BillMergeRef | null
+  /** Đợt 4: còn bill tách chưa thu, nên lúc thu phải chọn khách còn ngồi hay trả bàn. */
+  hasSplitBill: boolean
 }
 
 /**

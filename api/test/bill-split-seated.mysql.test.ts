@@ -11,7 +11,7 @@ import {
   billedOf, issue, pay, pick, resetBar, serve, sessionOf, splitOk, type Bar,
 } from './support/bill-split-fixture.js'
 import {
-  enable, errorCode, key, mysqlDescribe, ok, openVisit, post, rows, type Session,
+  enable, errorCode, get, key, mysqlDescribe, ok, openVisit, post, rows, type Session,
 } from './support/cashier-fixture.js'
 import { actor, clearFixture, initializeFixture, seedFixtureAccount, signInAtPortal } from './support/integration-fixture.js'
 import { pend, resetLeaderFixture, submit, visitAt, type LeaderFixture } from './support/leader-fixture.js'
@@ -119,6 +119,9 @@ mysqlDescribe('Đợt 4 — thu bill tách mà khách còn ngồi', () => {
       billIds: [now.id, rest!.id], expectedTotalVnd: now.totalVnd + rest!.totalVnd, method: 'CASH', tenderedAmountVnd: 900_000,
     }
     const collect = (patch: object) => post(bar.cashier, '/bill-groups', { ...body, idempotencyKey: key(), ...patch })
+    const { bills } = await ok<{ bills: { billId: number; isSplit: boolean }[] }>(
+      get(bar.cashier, `/bill-groups/preview?billIds=${now.id},${rest!.id}`))
+    expect(bills.map((bill) => [bill.billId, bill.isSplit])).toEqual([[now.id, true], [rest!.id, false]])
     expect(errorCode(await collect({}))).toBe('SEATED_CHOICE_REQUIRED')
     expect(await captured()).toBe(0)
     expect(await ok<{ releasedTables: string[] }>(collect({ keepSeated: true }))).toMatchObject({ releasedTables: [] })

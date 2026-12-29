@@ -8,6 +8,7 @@ import { env } from './config/env.js'
 import { errorHandler } from './middleware/error-handler.js'
 import { notFoundHandler } from './middleware/not-found.js'
 import { billGroupRouter } from './modules/bills/group.route.js'
+import { billMergeRouter } from './modules/bills/merge.route.js'
 import { billRouter } from './modules/bills/bill.route.js'
 import { bottleEventRouter } from './modules/bottle-events/bottle-event.route.js'
 import { cashDrawerRouter } from './modules/bills/cash-drawer.route.js'
@@ -83,6 +84,7 @@ app.use('/api/v1/waiter/pending-orders', pendingOrderRouter)
 app.use('/api/v1/orders', orderCancellationRouter)
 app.use('/api/v1/bills', billRouter)
 app.use('/api/v1/bill-groups', billGroupRouter)
+app.use('/api/v1/bill-merges', billMergeRouter)
 app.use('/api/v1/cash-drawer', cashDrawerRouter)
 app.use('/api/v1/debts', debtRouter)
 app.use('/api/v1/preparation', preparationRouter)

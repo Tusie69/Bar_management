@@ -7,7 +7,7 @@
  * Thứ tự khoá: lượt khách tăng dần, bill của lượt đó, rồi `cash_shifts` → `venues`. Hai máy thu hai nhóm có chung bill không
  * khoá chéo nhau; máy sau báo bill đã thu.
  */
-import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
 import { createHash } from 'node:crypto'
 
@@ -15,12 +15,11 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { assertPendingOrdersAcknowledged } from '../orders/pending-order.repository.js'
-import { tableCodesSql } from '../reports/report-sql.js'
-import { socialLabelSql } from '../tables/social-table.js'
 import { businessDateString } from './bill-code.js'
 import type { PaymentQrView, ReceivingAccount, SeatedChoice } from './bill.model.js'
 import { qrFor } from './bill.repository.js'
 import { openCashShiftId } from './cash-drawer.repository.js'
+import { assertNotInMerge, placeSql } from './merge-state.js'
 import { requirePaymentFeature } from './payment-features.js'
 import { logPaymentAction } from './payment-log.js'
 import {
@@ -44,6 +43,8 @@ export interface GroupBillView {
   tableLabel: string
   businessDate: string
   totalVnd: number
+  /** Bill tách: thu xong phải chọn khách còn ngồi hay trả bàn. */
+  isSplit: boolean
 }
 
 export interface GroupPreviewView {
@@ -70,8 +71,8 @@ export interface BillGroupView {
   void: { by: string; at: string; reason: string; refundMethod: RefundMethod } | null
 }
 
-export interface CollectGroupInput extends SeatedChoice {
-  billIds: number[]
+/** Cách khách trả, chung cho "Thu chung" và bill gộp. */
+export interface CollectionInput {
   /** Tổng màn hình đang hiện cho khách. Lệch thì không thu. */
   expectedTotalVnd: number
   method: GroupMethod
@@ -87,6 +88,10 @@ export interface CollectGroupInput extends SeatedChoice {
   idempotencyKey: string
 }
 
+export interface CollectGroupInput extends CollectionInput, SeatedChoice {
+  billIds: number[]
+}
+
 interface GroupBillRow extends RowDataPacket {
   id: number | string
   bill_code: string
@@ -94,6 +99,7 @@ interface GroupBillRow extends RowDataPacket {
   business_date: Date | string
   total_vnd: number | string
   place: string | null
+  is_split: number | string
 }
 
 const iso = (value: Date | string) => (value instanceof Date ? value : new Date(`${value}Z`)).toISOString()
@@ -105,17 +111,17 @@ const toBill = (row: GroupBillRow): GroupBillView => ({
   tableLabel: row.place ?? '—',
   businessDate: businessDateString(row.business_date),
   totalVnd: Number(row.total_vnd),
+  isSplit: Boolean(Number(row.is_split)),
 })
 
-const placeSql = `COALESCE(${socialLabelSql('v.venue_id', 'v.id')}, ${tableCodesSql('v')})`
-
-/** Bill đã xuất, chưa thu của quán, kể cả của ca trước và của khách đứng. */
+/** Bill đã xuất, chưa thu của quán, kể cả của ca trước và của khách đứng. Bill đang gộp thì thu ở bill gộp, nên không có ở đây. */
 export async function listGroupCandidates(actor: AuthenticatedActor): Promise<GroupBillView[]> {
   await requirePaymentFeature(actor, 'groupCollect')
   const [rows] = await databasePool.execute<GroupBillRow[]>(
-    `SELECT b.id, b.bill_code, b.visit_id, b.business_date, b.total_vnd, ${placeSql} AS place
+    `SELECT b.id, b.bill_code, b.visit_id, b.business_date, b.total_vnd, b.is_split, ${placeSql()} AS place
        FROM bills AS b JOIN visits AS v ON v.venue_id = b.venue_id AND v.id = b.visit_id
       WHERE b.organization_id = ? AND b.venue_id = ? AND b.status = 'AWAITING_PAYMENT'
+        AND NOT EXISTS (SELECT 1 FROM bill_merge_members AS mm WHERE mm.venue_id = b.venue_id AND mm.active_slot = b.id)
       ORDER BY b.business_date DESC, b.id LIMIT 300`,
     [actor.organizationId, actor.venueId],
   )
@@ -134,21 +140,26 @@ export async function previewGroup(actor: AuthenticatedActor, billIds: readonly 
   }
   const chosen = bills as GroupBillView[]
   const totalVnd = chosen.reduce((sum, bill) => sum + bill.totalVnd, 0)
-  const [primary, backup] = await Promise.all([
-    readQrConfiguration(databasePool, actor), readBackupQrConfiguration(databasePool, actor),
-  ])
+  return { totalVnd, bills: chosen, ...await groupQrs(databasePool, actor, chosen, totalVnd) }
+}
+
+/** Hai mã QR đúng bằng tổng. `bills` xếp theo mã bill tăng dần, như lúc thu, để mã khách quét trùng mã ghi vào lần thu. */
+export async function groupQrs(
+  executor: Pool | PoolConnection, actor: AuthenticatedActor, bills: readonly { billCode: string }[], totalVnd: number,
+): Promise<{ qr: PaymentQrView | null; backupQr: PaymentQrView | null }> {
+  const [primary, backup] = await Promise.all([readQrConfiguration(executor, actor), readBackupQrConfiguration(executor, actor)])
   const view = (config: typeof primary): PaymentQrView | null => {
-    const qr = qrFor(config, groupNote(chosen), totalVnd)
+    const qr = qrFor(config, groupNote(bills), totalVnd)
     return qr && {
       provider: qr.provider, payload: qr.payload, transferNote: qr.transferNote,
       ...savedQrBeneficiary(qr.payload, config), amountVnd: totalVnd,
     }
   }
-  return { totalVnd, bills: chosen, qr: view(primary), backupQr: view(backup) }
+  return { qr: view(primary), backupQr: view(backup) }
 }
 
 /** Khoá từng lượt rồi bill của lượt đó, theo mã tăng dần. Trả về theo mã bill tăng dần. */
-async function lockBills(
+export async function lockBills(
   connection: PoolConnection, actor: AuthenticatedActor, billIds: readonly number[],
 ): Promise<LockedBillRow[]> {
   const visits = await billOwners(actor, billIds)
@@ -163,115 +174,131 @@ export async function collectGroup(
 ): Promise<{ group: BillGroupView; releasedTables: string[] }> {
   // Đọc cấu hình bằng kết nối khác: lệnh đọc đầu tiên của transaction phải là khoá lượt khách (xem `lockBill`).
   await requirePaymentFeature(actor, 'groupCollect')
+  const businessDate = await prepareCollection(actor, input)
+  return inTransaction(transaction, async (connection) => {
+    const bills = await lockBills(connection, actor, input.billIds)
+    await assertNotInMerge(connection, actor, input.billIds)
+    // Lựa chọn khách còn ngồi chỉ dành cho bàn có bill tách; bàn trả bill thường vẫn đóng như trước.
+    const splitVisits = new Set(bills.filter((bill) => Number(bill.is_split)).map((bill) => Number(bill.visit_id)))
+    const { groupId, releasedTables } = await collectBills(connection, actor, businessDate, input, bills,
+      (visitId) => (splitVisits.has(visitId) ? input.keepSeated : false))
+    return { group: await readGroup(connection, actor, groupId), releasedTables }
+  })
+}
+
+/** Kiểm phần không cần khoá, trả về ngày kinh doanh của lần thu. Đọc trước transaction: xem `lockBill`. */
+export async function prepareCollection(actor: AuthenticatedActor, input: CollectionInput): Promise<string> {
   if (input.method === 'CARD') await requirePaymentFeature(actor, 'card')
-  const businessDate = await currentBusinessDate(actor)
   if (input.method === 'BANK_TRANSFER' && input.observedTransfer !== true) {
     throw new AppError(422, 'TRANSFER_NOT_OBSERVED', 'Phải xác nhận đã thấy tiền về trước khi ghi nhận thanh toán.')
   }
+  return currentBusinessDate(actor)
+}
 
-  return inTransaction(transaction, async (connection) => {
-    const bills = await lockBills(connection, actor, input.billIds)
-    for (const bill of bills) {
-      await assertPayable(connection, actor, bill)
-      await assertBillIsCurrent(connection, actor, bill)
+/** Lõi của một lần thu nhiều bill. Mọi bill đang được khoá; `keepSeated` trả lời khách của từng lượt còn ngồi hay không. */
+export async function collectBills(
+  connection: PoolConnection, actor: AuthenticatedActor, businessDate: string, input: CollectionInput,
+  bills: readonly LockedBillRow[], keepSeated: (visitId: number) => boolean | undefined,
+): Promise<{ groupId: number; releasedTables: string[] }> {
+  const billIds = bills.map((bill) => Number(bill.id))
+  for (const bill of bills) {
+    await assertPayable(connection, actor, bill)
+    await assertBillIsCurrent(connection, actor, bill)
+  }
+  await assertNoReturnWaiting(connection, actor, billIds)
+  await assertPendingOrdersAcknowledged(
+    connection, actor, [...new Set(bills.map((bill) => Number(bill.visit_id)))], input.acknowledgePendingOrders,
+  )
+  const totalVnd = bills.reduce((sum, bill) => sum + readMoney(bill.total_vnd, 'total_vnd'), 0)
+  if (totalVnd !== input.expectedTotalVnd) {
+    throw new AppError(409, 'GROUP_TOTAL_CHANGED', 'Tổng tiền vừa thay đổi. Xem lại số mới rồi thu.', {
+      totalVnd, expectedTotalVnd: input.expectedTotalVnd,
+    })
+  }
+
+  let payload: string | null = null
+  let transferNote: string | null = null
+  let overpaidVnd = 0
+  let proofSkipReason: string | null = null
+  const account = input.method === 'BANK_TRANSFER' ? input.account ?? 'PRIMARY' : null
+  if (input.method === 'CASH') {
+    if (input.tenderedAmountVnd === undefined) {
+      throw new AppError(400, 'CASH_AMOUNT_REQUIRED', 'Phải nhập số tiền khách đưa.')
     }
-    await assertNoReturnWaiting(connection, actor, input.billIds)
-    await assertPendingOrdersAcknowledged(
-      connection, actor, [...new Set(bills.map((bill) => Number(bill.visit_id)))], input.acknowledgePendingOrders,
-    )
-    const totalVnd = bills.reduce((sum, bill) => sum + readMoney(bill.total_vnd, 'total_vnd'), 0)
-    if (totalVnd !== input.expectedTotalVnd) {
-      throw new AppError(409, 'GROUP_TOTAL_CHANGED', 'Tổng tiền vừa thay đổi. Xem lại số mới rồi thu.', {
-        totalVnd, expectedTotalVnd: input.expectedTotalVnd,
+    if (input.tenderedAmountVnd < totalVnd) {
+      throw new AppError(422, 'CASH_AMOUNT_INSUFFICIENT', 'Khách đưa chưa đủ tiền.', {
+        amountVnd: totalVnd, tenderedAmountVnd: input.tenderedAmountVnd, shortfallVnd: totalVnd - input.tenderedAmountVnd,
       })
     }
-
-    let payload: string | null = null
-    let transferNote: string | null = null
-    let overpaidVnd = 0
-    let proofSkipReason: string | null = null
-    const account = input.method === 'BANK_TRANSFER' ? input.account ?? 'PRIMARY' : null
-    if (input.method === 'CASH') {
-      if (input.tenderedAmountVnd === undefined) {
-        throw new AppError(400, 'CASH_AMOUNT_REQUIRED', 'Phải nhập số tiền khách đưa.')
-      }
-      if (input.tenderedAmountVnd < totalVnd) {
-        throw new AppError(422, 'CASH_AMOUNT_INSUFFICIENT', 'Khách đưa chưa đủ tiền.', {
-          amountVnd: totalVnd, tenderedAmountVnd: input.tenderedAmountVnd, shortfallVnd: totalVnd - input.tenderedAmountVnd,
-        })
-      }
-    } else if (input.method === 'BANK_TRANSFER') {
-      const config = account === 'BACKUP'
-        ? await readBackupQrConfiguration(connection, actor)
-        : await readQrConfiguration(connection, actor)
-      const qr = qrFor(config, groupNote(bills.map((bill) => ({ billCode: bill.bill_code }))), totalVnd)
-      if (!qr) {
-        throw new AppError(409, 'PAYMENT_QR_NOT_CONFIGURED', 'Quán chưa khai tài khoản nhận tiền này. Hãy thu tiền mặt.')
-      }
-      payload = qr.payload
-      transferNote = qr.transferNote
-      overpaidVnd = overpaidOf(totalVnd, input.receivedAmountVnd)
-      proofSkipReason = await requireTransferProof(connection, actor, input.billIds, input.proofSkipReason)
+  } else if (input.method === 'BANK_TRANSFER') {
+    const config = account === 'BACKUP'
+      ? await readBackupQrConfiguration(connection, actor)
+      : await readQrConfiguration(connection, actor)
+    const qr = qrFor(config, groupNote(bills.map((bill) => ({ billCode: bill.bill_code }))), totalVnd)
+    if (!qr) {
+      throw new AppError(409, 'PAYMENT_QR_NOT_CONFIGURED', 'Quán chưa khai tài khoản nhận tiền này. Hãy thu tiền mặt.')
     }
+    payload = qr.payload
+    transferNote = qr.transferNote
+    overpaidVnd = overpaidOf(totalVnd, input.receivedAmountVnd)
+    proofSkipReason = await requireTransferProof(connection, actor, billIds, input.proofSkipReason)
+  }
 
-    // Trả lại tiền thừa của lần chuyển khoản cũng lấy từ két đang mở.
-    const cashShiftId = input.method === 'CASH' || overpaidVnd ? await openCashShiftId(connection, actor) : null
-    const [created] = await connection.execute<ResultSetHeader>(
-      `INSERT INTO bill_collection_groups
-         (organization_id, venue_id, business_date, method, bill_count, total_vnd, tendered_vnd, collected_by_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  // Trả lại tiền thừa của lần chuyển khoản cũng lấy từ két đang mở.
+  const cashShiftId = input.method === 'CASH' || overpaidVnd ? await openCashShiftId(connection, actor) : null
+  const [created] = await connection.execute<ResultSetHeader>(
+    `INSERT INTO bill_collection_groups
+       (organization_id, venue_id, business_date, method, bill_count, total_vnd, tendered_vnd, collected_by_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      actor.organizationId, actor.venueId, businessDate, input.method, bills.length, totalVnd,
+      input.method === 'CASH' ? input.tenderedAmountVnd! : null, actor.userId,
+    ],
+  )
+  const groupId = created.insertId
+
+  const releasedTables: string[] = []
+  for (const [index, bill] of bills.entries()) {
+    const billId = Number(bill.id)
+    const amountVnd = readMoney(bill.total_vnd, 'total_vnd')
+    await cancelPendingPayment(connection, actor, billId, 'GROUP_COLLECTED')
+    // Khách trả một lần cho cả nhóm: tiền đưa và tiền thối nằm ở bảng nhóm, phần chuyển thừa ghi vào bill đầu tiên.
+    const overpaidHere = index === 0 && overpaidVnd > 0
+    const [payment] = await connection.execute<ResultSetHeader>(
+      `INSERT INTO bill_payments
+         (organization_id, venue_id, bill_id, business_date, method, status, amount_vnd, tendered_amount_vnd,
+          confirmation_mode, qr_provider, qr_payload, qr_payload_sha256, qr_transfer_note, receiving_account,
+          overpaid_vnd, proof_skip_reason, card_reference, cash_shift_id, collection_group_id,
+          collected_by_user_id, confirmed_by_user_id, confirmed_at, idempotency_key)
+       VALUES (?, ?, ?, ?, ?, 'CAPTURED', ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
       [
-        actor.organizationId, actor.venueId, businessDate, input.method, bills.length, totalVnd,
-        input.method === 'CASH' ? input.tenderedAmountVnd! : null, actor.userId,
+        actor.organizationId, actor.venueId, billId, businessDateString(bill.business_date), input.method, amountVnd,
+        input.method === 'CASH' ? amountVnd : null,
+        payload === null ? null : 'VIETQR_DYNAMIC', payload,
+        payload === null ? null : createHash('sha256').update(payload).digest('hex'), transferNote, account,
+        overpaidHere ? overpaidVnd : null, proofSkipReason,
+        input.method === 'CARD' ? input.cardReference! : null,
+        input.method === 'CASH' || overpaidHere ? cashShiftId : null, groupId,
+        actor.userId, actor.userId, input.idempotencyKey,
       ],
     )
-    const groupId = created.insertId
-
-    // Lựa chọn khách còn ngồi chỉ dành cho bàn có bill tách; bàn trả bill thường vẫn đóng như trước.
-    const splitVisits = new Set(bills.filter((bill) => Number(bill.is_split)).map((bill) => Number(bill.visit_id)))
-    const releasedTables: string[] = []
-    for (const [index, bill] of bills.entries()) {
-      const billId = Number(bill.id)
-      const amountVnd = readMoney(bill.total_vnd, 'total_vnd')
-      await cancelPendingPayment(connection, actor, billId, 'GROUP_COLLECTED')
-      // Khách trả một lần cho cả nhóm: tiền đưa và tiền thối nằm ở bảng nhóm, phần chuyển thừa ghi vào bill đầu tiên.
-      const overpaidHere = index === 0 && overpaidVnd > 0
-      const [payment] = await connection.execute<ResultSetHeader>(
-        `INSERT INTO bill_payments
-           (organization_id, venue_id, bill_id, business_date, method, status, amount_vnd, tendered_amount_vnd,
-            confirmation_mode, qr_provider, qr_payload, qr_payload_sha256, qr_transfer_note, receiving_account,
-            overpaid_vnd, proof_skip_reason, card_reference, cash_shift_id, collection_group_id,
-            collected_by_user_id, confirmed_by_user_id, confirmed_at, idempotency_key)
-         VALUES (?, ?, ?, ?, ?, 'CAPTURED', ?, ?, 'MANUAL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?)`,
-        [
-          actor.organizationId, actor.venueId, billId, businessDateString(bill.business_date), input.method, amountVnd,
-          input.method === 'CASH' ? amountVnd : null,
-          payload === null ? null : 'VIETQR_DYNAMIC', payload,
-          payload === null ? null : createHash('sha256').update(payload).digest('hex'), transferNote, account,
-          overpaidHere ? overpaidVnd : null, proofSkipReason,
-          input.method === 'CARD' ? input.cardReference! : null,
-          input.method === 'CASH' || overpaidHere ? cashShiftId : null, groupId,
-          actor.userId, actor.userId, input.idempotencyKey,
-        ],
-      )
-      const settlement = await finalizeBill(connection, actor, bill, splitVisits.has(Number(bill.visit_id)) ? input.keepSeated : false)
-      releasedTables.push(...settlement?.releasedTables ?? [])
-      await logPaymentAction(connection, actor, {
-        action: 'BILL_PAYMENT_CAPTURED', entityType: 'bill_payment', entityId: payment.insertId,
-        idempotencyKey: input.idempotencyKey,
-        changes: {
-          type: 'bill_payment_captured', billId, billCode: bill.bill_code, method: input.method, amountVnd,
-          collectionGroupId: groupId, groupTotalVnd: totalVnd, groupBillCount: bills.length,
-          ...(input.method === 'CARD' ? { cardReference: input.cardReference } : {}),
-          ...(account ? { receivingAccount: account, observedTransfer: true } : {}),
-          ...(overpaidHere ? { overpaidVnd } : {}),
-          ...(proofSkipReason ? { proofSkipReason } : {}),
-        },
-      })
-    }
-    await bumpVenue(connection, actor)
-    return { group: await readGroup(connection, actor, groupId), releasedTables }
-  })
+    const settlement = await finalizeBill(connection, actor, bill, keepSeated(Number(bill.visit_id)))
+    releasedTables.push(...settlement?.releasedTables ?? [])
+    await logPaymentAction(connection, actor, {
+      action: 'BILL_PAYMENT_CAPTURED', entityType: 'bill_payment', entityId: payment.insertId,
+      idempotencyKey: input.idempotencyKey,
+      changes: {
+        type: 'bill_payment_captured', billId, billCode: bill.bill_code, method: input.method, amountVnd,
+        collectionGroupId: groupId, groupTotalVnd: totalVnd, groupBillCount: bills.length,
+        ...(input.method === 'CARD' ? { cardReference: input.cardReference } : {}),
+        ...(account ? { receivingAccount: account, observedTransfer: true } : {}),
+        ...(overpaidHere ? { overpaidVnd } : {}),
+        ...(proofSkipReason ? { proofSkipReason } : {}),
+      },
+    })
+  }
+  await bumpVenue(connection, actor)
+  return { groupId, releasedTables }
 }
 
 export async function getBillGroup(actor: AuthenticatedActor, groupId: number): Promise<BillGroupView> {
@@ -309,7 +336,7 @@ export async function voidGroup(
   })
 }
 
-async function readGroup(
+export async function readGroup(
   executor: Pick<PoolConnection, 'execute'>, actor: AuthenticatedActor, groupId: number,
 ): Promise<BillGroupView> {
   const [groups] = await executor.execute<(RowDataPacket & {
@@ -337,8 +364,8 @@ async function readGroup(
     reason: string
     refund_method: RefundMethod
   })[]>(
-    `SELECT b.id, b.bill_code, b.visit_id, b.business_date, b.total_vnd, p.receiving_account, p.overpaid_vnd, p.card_reference,
-            COALESCE(vo.table_label, ${placeSql}) AS place, vo.voided_at, vu.display_name AS voided_by, vo.reason, vo.refund_method
+    `SELECT b.id, b.bill_code, b.visit_id, b.business_date, b.total_vnd, b.is_split, p.receiving_account, p.overpaid_vnd, p.card_reference,
+            COALESCE(vo.table_label, ${placeSql()}) AS place, vo.voided_at, vu.display_name AS voided_by, vo.reason, vo.refund_method
        FROM bill_payments AS p
        JOIN bills AS b ON b.venue_id = p.venue_id AND b.id = p.bill_id
        JOIN visits AS v ON v.venue_id = b.venue_id AND v.id = b.visit_id

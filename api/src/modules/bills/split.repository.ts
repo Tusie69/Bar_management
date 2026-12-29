@@ -21,6 +21,7 @@ import {
   splitLinesChanged, toLineView, type VisitRow,
 } from './bill.repository.js'
 import { buildBillTotals, type BillTotals } from './bill-total.js'
+import { assertNotInMerge } from './merge-state.js'
 import { requirePaymentFeature } from './payment-features.js'
 import { logPaymentAction } from './payment-log.js'
 import { replaceUnpaidBill } from './payment.repository.js'
@@ -152,6 +153,7 @@ export async function splitBill(
       await assertPendingOrdersAcknowledged(connection, actor, [input.visitId], input.acknowledgePendingOrders)
     }
     const openBillIds = await readOpenBillIds(connection, actor, input.visitId)
+    await assertNotInMerge(connection, actor, openBillIds)
     if (openBillIds.join() !== [...input.openBillIds].sort((a, b) => a - b).join()) throw splitLinesChanged()
     divide(await readBillableOrderLines(connection, actor, input.visitId, 'PAID'), input.selection)
 

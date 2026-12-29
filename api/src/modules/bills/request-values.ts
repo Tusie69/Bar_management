@@ -2,6 +2,7 @@
 import { AppError } from '../../errors/app-error.js'
 import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
 import type { ReceivingAccount } from './bill.model.js'
+import type { CollectionInput } from './group.repository.js'
 import type { RefundMethod } from './void.repository.js'
 
 export function positiveInteger(value: unknown, code: string, message: string): number {
@@ -77,4 +78,26 @@ export function cardReference(value: unknown): string {
     throw new AppError(422, 'INVALID_CARD_REFERENCE', 'Nhập mã giao dịch in trên phiếu của máy thẻ, từ 4 đến 40 chữ và số.')
   }
   return reference
+}
+
+/** Cách khách trả một lần cho nhiều bill, chung cho "Thu chung" và bill gộp. */
+export function collectionInput(body: Record<string, unknown>): CollectionInput {
+  const { method } = body
+  if (method !== 'CASH' && method !== 'BANK_TRANSFER' && method !== 'CARD') {
+    throw new AppError(400, 'INVALID_PAYMENT_METHOD', 'Thu chung chỉ nhận tiền mặt, chuyển khoản hoặc thẻ.')
+  }
+  const input: CollectionInput = {
+    expectedTotalVnd: moneyValue(body.expectedTotalVnd, 'INVALID_EXPECTED_TOTAL', 1),
+    method, idempotencyKey: body.idempotencyKey as string,
+  }
+  if (method === 'CASH') input.tenderedAmountVnd = moneyValue(body.tenderedAmountVnd, 'INVALID_TENDERED_AMOUNT', 1)
+  if (method === 'CARD') input.cardReference = cardReference(body.cardReference)
+  if (body.acknowledgePendingOrders === true) input.acknowledgePendingOrders = true
+  if (method === 'BANK_TRANSFER') {
+    input.account = receivingAccount(body.account)
+    input.observedTransfer = body.observedTransfer === true
+    if (body.receivedAmountVnd !== undefined) input.receivedAmountVnd = moneyValue(body.receivedAmountVnd, 'INVALID_RECEIVED_AMOUNT', 1)
+    if (body.proofSkipReason !== undefined) input.proofSkipReason = reasonText(body.proofSkipReason, 'INVALID_PROOF_SKIP_REASON')
+  }
+  return input
 }

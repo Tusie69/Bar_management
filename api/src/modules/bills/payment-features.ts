@@ -6,6 +6,7 @@
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { countOpenMerges } from './merge-state.js'
 import {
   changeVenueConfig, readConfigObject, saveConfigObject, type ConfigChange, type QueryExecutor, type VenueScope,
 } from '../venues/venue-config.js'
@@ -57,6 +58,12 @@ export async function updatePaymentFeatures(actor: AuthenticatedActor, input: Pa
   await changeVenueConfig(actor, async (connection) => {
     const before = await readPaymentFeatures(actor, connection)
     const after = { ...before, ...input }
+    if (before.splitMerge && !after.splitMerge) {
+      const open = await countOpenMerges(connection, actor)
+      if (open) {
+        throw new AppError(409, 'BILL_MERGES_OPEN', `Còn ${open} bill gộp chưa thu. Thu hoặc bỏ gộp trước khi tắt.`, { count: open })
+      }
+    }
     const changes = FEATURES.filter((key) => before[key] !== after[key]).map((key): ConfigChange => ({
       type: 'payment_feature', key, before: before[key], value: after[key],
       setting: `${LABELS[key]}: ${onOff(before[key])} → ${onOff(after[key])}`,

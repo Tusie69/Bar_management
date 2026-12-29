@@ -36,6 +36,7 @@ import { billNeedsRecalculation, qrFor, readBillSources, readBillView, reissueBi
 import { openCashShiftId } from './cash-drawer.repository.js'
 import { clearCredit, insertDebt, prepareCredit } from './debt.repository.js'
 import { readPaymentFeatures, requirePaymentFeature } from './payment-features.js'
+import { assertNotInMerge, dissolveIfAlone, joinMerge, leaveMerge, lockMerge, readBillMerges } from './merge-state.js'
 import { logPaymentAction } from './payment-log.js'
 import {
   missingQrSettings,
@@ -542,6 +543,7 @@ export async function capturePayment(
 
     const bill = await lockBill(connection, actor, input.billId)
     await assertPayable(connection, actor, bill)
+    await assertNotInMerge(connection, actor, [input.billId])
     await assertBillIsCurrent(connection, actor, bill)
     await assertNoReturnWaiting(connection, actor, [input.billId])
     await assertPendingOrdersAcknowledged(connection, actor, [Number(bill.visit_id)], input.acknowledgePendingOrders)
@@ -855,6 +857,7 @@ export async function confirmPayment(
 
     const bill = await lockBill(connection, actor, input.billId)
     await assertPayable(connection, actor, bill)
+    await assertNotInMerge(connection, actor, [input.billId])
 
     const [rows] = await connection.execute<(RowDataPacket & {
       id: number | string
@@ -946,20 +949,33 @@ export async function recalculateBill(
     if (ownsTransaction) await connection.beginTransaction()
 
     const old = await lockBill(connection, actor, input.billId)
+    // Bill đang gộp thì giữ dòng nhóm trước mọi lệnh đọc thường, như lúc thu cả nhóm.
+    const member = (await readBillMerges(committedReadPool, actor, [input.billId])).get(input.billId)
+    const locked = member ? await lockMerge(connection, actor, member.id) : null
     await assertPayable(connection, actor, old)
     if (!await billNeedsRecalculation(connection, actor, input.billId)) {
       throw new AppError(409, 'BILL_UP_TO_DATE', 'Bill không có thay đổi nào cần tính lại.')
     }
 
-    // Bill tách chỉ được giữ món của chính nó; bill thường gom luôn món chưa lên bill như trước.
+    // Nhóm có thể vừa rã trong lúc chờ khoá, nên đọc lại.
+    const merge = locked?.status === 'OPEN' && (await readBillMerges(connection, actor, [input.billId])).has(input.billId) ? locked : null
+
+    // Bill tách và bill đang gộp chỉ được giữ món của chính nó; bill thường gom luôn món chưa lên bill như trước.
     const isSplit = Number(old.is_split) === 1
-    const own = isSplit ? await readBillSources(connection, actor, input.billId) : undefined
+    const own = isSplit || merge ? await readBillSources(connection, actor, input.billId) : undefined
     await replaceUnpaidBill(connection, actor, input.billId, 'BILL_RECALCULATED')
-    const bill = await reissueBill(connection, actor, {
+    let bill = await reissueBill(connection, actor, {
       visitId: Number(old.visit_id), idempotencyKey: input.idempotencyKey,
     }, own, {
       isSplit, note: old.split_note, fromBillId: old.split_from_bill_id === null ? null : Number(old.split_from_bill_id),
     })
+    if (merge) {
+      await leaveMerge(connection, actor, input.billId)
+      if (bill) {
+        await joinMerge(connection, actor, merge.id, bill.id, input.billId)
+        bill = await readBillView(connection, actor, bill.id)
+      } else await dissolveIfAlone(connection, actor, merge)
+    }
 
     const replacedBill = {
       id: input.billId, billCode: old.bill_code, totalVnd: readMoney(old.total_vnd, 'total_vnd'),

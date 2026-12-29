@@ -64,6 +64,7 @@ import {
   type BillBlocker,
   type BillChargeView,
   type BillLineView,
+  type BillMergeRef,
   type BillListItem,
   type BillListView,
   type SessionBillsView,
@@ -76,6 +77,7 @@ import {
   type OutstandingBillsView,
   type VisitSignals,
 } from './bill.model.js'
+import { readBillMerges, readVisitMerges } from './merge-state.js'
 import { readPaymentFeatures } from './payment-features.js'
 
 type Queryable = Pool | PoolConnection
@@ -1115,13 +1117,14 @@ export async function readBillView(
     [actor.venueId, billId],
   )
 
-  const [context, orderCount, qrConfig, backupConfig, settledPayment, features] = await Promise.all([
+  const [context, orderCount, qrConfig, backupConfig, settledPayment, features, merges] = await Promise.all([
     readVisitContext(connection, actor, visitId),
     countOrders(connection, actor, visitId),
     readQrConfiguration(connection, actor),
     readBackupQrConfiguration(connection, actor),
     readSettledPayment(connection, actor, billId),
     readPaymentFeatures(actor, connection),
+    readBillMerges(connection, actor, [billId]),
   ])
   const totalVnd = readMoney(row.total_vnd, 'total_vnd')
   const backupQr = row.status === 'AWAITING_PAYMENT' ? qrFor(backupConfig, row.bill_code, totalVnd) : null
@@ -1210,6 +1213,7 @@ export async function readBillView(
     isSplit: Number(row.is_split) === 1,
     splitFromBillId: row.split_from_bill_id === null ? null : Number(row.split_from_bill_id),
     splitNote: row.split_note,
+    merge: merges.get(billId) ?? null,
     version: Number(row.version),
   }
 }
@@ -1309,6 +1313,7 @@ interface ListRow extends RowDataPacket, VisitSignalRow {
   unpaid_bill_count: number | string | null
   unpaid_total_vnd: number | string | null
   unpaid_item_count: number | string | null
+  unpaid_split: number | string | null
 }
 
 /**
@@ -1336,7 +1341,8 @@ export async function listOpenBills(
     [businessDate],
   )
   const items: BillListItem[] = []
-  for (const row of rows) items.push(await toListItem(actor, row))
+  const merges = await readVisitMerges(databasePool, actor, rows.map((row) => Number(row.visit_id)))
+  for (const row of rows) items.push(await toListItem(actor, row, merges))
 
   const awaitingPayment = items.filter((item) => item.status === 'AWAITING_PAYMENT').length
   return {
@@ -1364,10 +1370,11 @@ export async function listOutstandingBills(actor: AuthenticatedActor): Promise<O
       ORDER BY COALESCE(v.ended_at, v.started_at) DESC, v.id DESC LIMIT ${OUTSTANDING_LIMIT}`,
     [currentDate],
   )
+  const merges = await readVisitMerges(databasePool, actor, rows.map((row) => Number(row.visit_id)))
   const items: OutstandingBillsView['items'] = []
   for (const row of rows) {
     items.push({
-      ...await toListItem(actor, row),
+      ...await toListItem(actor, row, merges),
       businessDate: businessDateString(row.business_date),
       endedAt: row.ended_at === null ? null : isoDateTime(row.ended_at),
       note: row.unpaid_note,
@@ -1385,7 +1392,7 @@ async function readListRows(actor: AuthenticatedActor, condition: string, values
             b.subtotal_vnd, b.vat_vnd, b.pre_round_total_vnd, b.rounding_adjustment_vnd, b.total_vnd,
             unpaid.bill_count AS unpaid_bill_count,
             unpaid.total_vnd AS unpaid_total_vnd,
-            unpaid.item_count AS unpaid_item_count, vn.note AS unpaid_note, ${VISIT_SIGNAL_COLUMNS}
+            unpaid.item_count AS unpaid_item_count, unpaid.has_split AS unpaid_split, vn.note AS unpaid_note, ${VISIT_SIGNAL_COLUMNS}
        FROM visits v
        ${VISIT_SIGNAL_JOINS}
        LEFT JOIN visit_unpaid_notes AS vn ON vn.venue_id = v.venue_id AND vn.visit_id = v.id
@@ -1395,6 +1402,7 @@ async function readListRows(actor: AuthenticatedActor, condition: string, values
                      COUNT(*) AS bill_count,
                      SUM(total_vnd) AS total_vnd,
                      SUM(item_count) AS item_count,
+                     MAX(is_split) AS has_split,
                      MIN(id) AS oldest_bill_id
                 FROM bills
                WHERE venue_id = ? AND status = 'AWAITING_PAYMENT'
@@ -1407,7 +1415,9 @@ async function readListRows(actor: AuthenticatedActor, condition: string, values
   return rows
 }
 
-async function toListItem(actor: AuthenticatedActor, row: ListRow): Promise<BillListItem> {
+async function toListItem(
+  actor: AuthenticatedActor, row: ListRow, merges: ReadonlyMap<number, BillMergeRef>,
+): Promise<BillListItem> {
   const visitId = Number(row.visit_id)
   const [context, orderCount] = await Promise.all([
     readVisitContext(databasePool, actor, visitId),
@@ -1441,6 +1451,8 @@ async function toListItem(actor: AuthenticatedActor, row: ListRow): Promise<Bill
     unpaidBillCount,
     version: Number(row.visit_version ?? 1),
     dueTotalVnd: unpaidBillsTotalVnd + live.totalVnd,
+    merge: merges.get(visitId) ?? null,
+    hasSplitBill: Boolean(Number(row.unpaid_split ?? 0)),
     subtotalVnd: closed ? readMoney(row.subtotal_vnd, 'subtotal_vnd') : live.subtotalVnd,
     // Bill đã xuất giữ thuế suất của chính nó, kể cả khi quán đổi cấu hình sau đó.
     vatRateBasisPoints: Number(closed ? row.bill_vat_rate_basis_points : row.vat_rate_basis_points),

@@ -10,9 +10,8 @@ import {
 import { publishCommittedFloorChange } from '../tables/floor-change-stream.js'
 import {
   collectGroup, getBillGroup, listGroupCandidates, MAX_GROUP_BILLS, previewGroup, voidGroup,
-  type CollectGroupInput, type GroupMethod,
 } from './group.repository.js'
-import { cardReference, moneyValue, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod, seatedChoice } from './request-values.js'
+import { collectionInput, objectBody, positiveInteger, reasonText, refundMethod, seatedChoice } from './request-values.js'
 
 export const billGroupRouter: Router = Router()
 
@@ -25,13 +24,6 @@ function billIds(value: unknown): number[] {
 }
 
 const groupId = (value: unknown) => positiveInteger(value, 'INVALID_GROUP_ID', 'Mã lần thu chung không hợp lệ.')
-
-function groupMethod(value: unknown): GroupMethod {
-  if (value !== 'CASH' && value !== 'BANK_TRANSFER' && value !== 'CARD') {
-    throw new AppError(400, 'INVALID_PAYMENT_METHOD', 'Thu chung chỉ nhận tiền mặt, chuyển khoản hoặc thẻ.')
-  }
-  return value
-}
 
 billGroupRouter.get(
   '/candidates', requireAuthentication, requirePermission('payment.collect'),
@@ -66,26 +58,7 @@ billGroupRouter.post(
   async (request, response) => {
     const body = objectBody(request.body)
     const actor = requireAuthenticatedActor(request)
-    const input: CollectGroupInput = {
-      billIds: billIds(body.billIds),
-      expectedTotalVnd: moneyValue(body.expectedTotalVnd, 'INVALID_EXPECTED_TOTAL', 1),
-      method: groupMethod(body.method),
-      ...seatedChoice(body.keepSeated),
-      idempotencyKey: body.idempotencyKey as string,
-    }
-    if (input.method === 'CASH') input.tenderedAmountVnd = moneyValue(body.tenderedAmountVnd, 'INVALID_TENDERED_AMOUNT', 1)
-    if (input.method === 'CARD') input.cardReference = cardReference(body.cardReference)
-    if (body.acknowledgePendingOrders === true) input.acknowledgePendingOrders = true
-    if (input.method === 'BANK_TRANSFER') {
-      input.account = receivingAccount(body.account)
-      input.observedTransfer = body.observedTransfer === true
-      if (body.receivedAmountVnd !== undefined) {
-        input.receivedAmountVnd = moneyValue(body.receivedAmountVnd, 'INVALID_RECEIVED_AMOUNT', 1)
-      }
-      if (body.proofSkipReason !== undefined) {
-        input.proofSkipReason = reasonText(body.proofSkipReason, 'INVALID_PROOF_SKIP_REASON')
-      }
-    }
+    const input = { ...collectionInput(body), billIds: billIds(body.billIds), ...seatedChoice(body.keepSeated) }
     const result = await collectGroup(actor, input, idempotencyTransaction(response))
     afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
     response.status(201).json(result)
