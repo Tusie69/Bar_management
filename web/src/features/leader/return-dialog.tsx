@@ -38,6 +38,8 @@ interface ReturnFormProps {
   error: unknown
   onCancel: () => void
   onSubmit: (draft: ReturnDraft) => void
+  /** Quản lý mở hộp hoàn tiền của các bill đã thu có món này. Vắng khi người này không hoàn tiền được. */
+  onRefund?: (billIds: number[]) => void
 }
 
 export function ReturnDialog({ line, ...props }: Omit<ReturnFormProps, "line"> & { line: ReturnLine | null }) {
@@ -58,7 +60,7 @@ export function ReturnDialog({ line, ...props }: Omit<ReturnFormProps, "line"> &
 }
 
 /** Thân hộp, tách ra để test render được không cần DOM. */
-export function ReturnForm({ line, access, submitting, error, onCancel, onSubmit }: ReturnFormProps) {
+export function ReturnForm({ line, access, submitting, error, onCancel, onSubmit, onRefund }: ReturnFormProps) {
   const [quantity, setQuantity] = useState(1)
   const [reason, setReason] = useState("")
   const [choice, setChoice] = useState<ReturnChoice>({ confirmMismatch: false })
@@ -67,6 +69,7 @@ export function ReturnForm({ line, access, submitting, error, onCancel, onSubmit
   const mismatch =
     needsMismatchConfirm(choice.returnKind, [line.preparationStatus]) ||
     (choice.returnKind === "NOT_MADE" && isApiError(error) && error.code === "RETURN_KIND_MISMATCH")
+  const paidBillIds = isApiError(error) && error.code === "ORDER_LINE_BILLED" ? error.details.billIds : undefined
   const blocked = returnDraftBlocker({ ...choice, reason }, { canDecide, mismatch }) || submitting
 
   return (
@@ -110,6 +113,11 @@ export function ReturnForm({ line, access, submitting, error, onCancel, onSubmit
           <p role="alert" className="text-sm text-destructive">
             {isApiError(error) ? error.message : "Không gửi được. Thử lại sau."}
           </p>
+        ) : null}
+        {onRefund && Array.isArray(paidBillIds) && paidBillIds.length > 0 ? (
+          <Button type="button" className="h-11" onClick={() => onRefund(paidBillIds.map(Number))}>
+            Mở hoàn tiền
+          </Button>
         ) : null}
       </div>
       <div className="grid grid-cols-2 gap-2">

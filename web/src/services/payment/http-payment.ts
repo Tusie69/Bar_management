@@ -127,6 +127,7 @@ function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
     ...(bill.isSplit ? { isSplit: true as const } : {}),
     ...(bill.splitNote ? { splitNote: bill.splitNote } : {}),
     ...(bill.merge ? { merge: bill.merge } : {}),
+    ...(bill.refunds?.length ? { refunds: bill.refunds } : {}),
     visitId: String(bill.visitId),
     sessionCode: bill.sessionCode,
     ...placeOf(bill),

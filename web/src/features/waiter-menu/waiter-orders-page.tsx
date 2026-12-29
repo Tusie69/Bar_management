@@ -35,6 +35,7 @@ import {
 } from "./waiter-order-api"
 import { visitPlaceText } from "@/domain/social"
 import { PendingOrderList } from "@/features/leader/pending-order-card"
+import { RefundItemsDialog } from "@/features/cashier-tools/refund-items"
 import { ReturnDialog, type ReturnDraft } from "@/features/leader/return-dialog"
 import { useVisitPendingOrders } from "@/features/leader/use-leader"
 import { useNow } from "@/hooks/use-data"
@@ -60,6 +61,8 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
   const canRequestCancel = useCan("order.cancel.request")
   const canRequestWaste = canRequestCancel
   const canApprove = useCan("order.cancel.approve")
+  const mayRefund = useCan("payment.void")
+  const [refundBillIds, setRefundBillIds] = useState<number[] | null>(null)
   const wasteNeedsApproval = useWasteNeedsApproval()
   const validVisitId = Number.isSafeInteger(visitId) && visitId > 0
   const queryClient = useQueryClient()
@@ -286,8 +289,19 @@ export function VisitOrders({ visitId, onBack }: { visitId: number; onBack?: () 
           error={requestCancel.error}
           onCancel={() => setCancelTarget(null)}
           onSubmit={(draft) => cancelTarget && requestCancel.mutate({ draft, orderId: cancelTarget.orderId })}
+          onRefund={
+            // Chỉ quản lý được chọn "Lỗi của quán", cũng chỉ quản lý hoàn được tiền.
+            returns.mayUseVenueFault && mayRefund
+              ? (billIds) => {
+                  setCancelTarget(null)
+                  setActionError(null)
+                  setRefundBillIds(billIds)
+                }
+              : undefined
+          }
         />
       ) : null}
+      {refundBillIds ? <RefundItemsDialog billIds={refundBillIds} onClose={() => setRefundBillIds(null)} /> : null}
       <CancelRequestDialog
         line={
           !returns &&

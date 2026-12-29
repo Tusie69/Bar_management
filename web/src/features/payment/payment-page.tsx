@@ -1453,7 +1453,7 @@ export function PaymentFlowWorkspace({
               {step === "detail" ? <SettledPaymentNote bill={selectedBill} /> : null}
               {step === "detail" &&
               sessionBills &&
-              (features.splitMerge || selectedBill.merge || selectedBill.isSplit) ? (
+              (features.splitMerge || selectedBill.merge || selectedBill.isSplit || selectedBill.refunds) ? (
                 <BillFacts
                   bill={selectedBill}
                   bills={sessionBills.bills}

@@ -114,6 +114,14 @@ export const REFUND_TEXT: Record<RefundMethod, string> = {
   DEBT_CANCEL: "Xoá khoản nợ",
 }
 
+/** Dạng ngắn, để ghép vào câu hoặc làm nhãn nút. */
+export const REFUND_SHORT_TEXT: Record<RefundMethod, string> = {
+  CASH: "Tiền mặt",
+  BANK_TRANSFER: "Chuyển khoản",
+  CARD: "Máy thẻ",
+  DEBT_CANCEL: "Giảm nợ",
+}
+
 export interface BillVoid {
   billId: number
   billCode: string
@@ -138,12 +146,17 @@ export interface SettledBill {
   /** Có khi bill thu chung với bill khác; chỉ huỷ được cả lần thu. */
   groupId?: number | null
   void: BillVoid | null
+  /** Đợt 4: hoàn tiền từng món. `totalVnd` vẫn là số lúc thu. Vắng ở máy chủ cũ. */
+  refunds?: BillRefund[]
+  refundedVnd?: number
 }
 
 export interface SettledBills {
   businessDate: string
   currentBusinessDate: string
   canVoid: boolean
+  /** Đợt 4: quản lý, ở quán bật leader duyệt đơn. Vắng ở máy chủ cũ. */
+  canRefund?: boolean
   items: SettledBill[]
 }
 
@@ -157,6 +170,84 @@ export async function voidBill(
   idempotencyKey: string,
 ): Promise<BillVoid> {
   return (await requireHttp().post<{ void: BillVoid }>(`/bills/${billId}/void`, { ...input, idempotencyKey })).void
+}
+
+/* --------------------------- hoàn tiền từng món --------------------------- */
+
+/** Món đã pha hoặc đã mở thì khách vẫn trả, nên không có ở đây. */
+export type RefundKind = "NOT_MADE" | "UNOPENED" | "VENUE_FAULT"
+
+export interface BillRefund {
+  id: number
+  billId: number
+  billCode: string
+  /** Ca đang chạy lúc hoàn, có thể sau ngày của bill. */
+  businessDate: string
+  method: RefundMethod
+  amountVnd: number
+  reason: string
+  refundedBy: string
+  refundedAt: string
+  items: {
+    orderLineId: number
+    itemName: string
+    variantDisplayName: string
+    quantity: number
+    returnKind: RefundKind
+  }[]
+}
+
+export interface RefundOptionItem {
+  orderLineId: number
+  itemName: string
+  variantDisplayName: string
+  note: string | null
+  orderRound: number
+  unitCode: string
+  unitPriceVnd: number
+  /** Số còn hoàn được ở chính bill này. */
+  quantity: number
+  ticketStatus: "SUBMITTED" | "ACCEPTED" | "PREPARING" | "READY" | "COLLECTED" | null
+}
+
+export interface RefundOptions {
+  billId: number
+  billCode: string
+  /** Khách còn đang trả bao nhiêu, đã trừ các lần hoàn trước. */
+  netTotalVnd: number
+  methods: RefundMethod[]
+  items: RefundOptionItem[]
+}
+
+export interface RefundItemInput {
+  orderLineId: number
+  quantity: number
+  returnKind: RefundKind
+  confirmMismatch?: boolean
+}
+
+export interface RefundPreview {
+  amountVnd: number
+  keptTotalVnd: number
+  methods: RefundMethod[]
+}
+
+export async function fetchRefundOptions(billId: number): Promise<RefundOptions> {
+  return (await requireHttp().get<{ options: RefundOptions }>(`/bills/${billId}/refund-options`)).options
+}
+
+export async function previewItemRefund(billId: number, items: RefundItemInput[]): Promise<RefundPreview> {
+  return (await requireHttp().post<{ preview: RefundPreview }>(`/bills/${billId}/refunds/preview`, { items })).preview
+}
+
+export async function refundBillItems(
+  billId: number,
+  /** `expectedAmountVnd` là số người bấm đang nhìn; khác số thật thì máy chủ từ chối. */
+  input: { items: RefundItemInput[]; method: RefundMethod; reason: string; expectedAmountVnd: number },
+  idempotencyKey: string,
+): Promise<BillRefund> {
+  return (await requireHttp().post<{ refund: BillRefund }>(`/bills/${billId}/refunds`, { ...input, idempotencyKey }))
+    .refund
 }
 
 /* -------------------------------- két tiền mặt ------------------------------- */
@@ -417,6 +508,8 @@ export interface BillGroup {
   method: GroupMethod
   receivingAccount: ReceivingAccount | null
   totalVnd: number
+  /** Đợt 4: đã hoàn từng món sau khi thu; huỷ cả lần thu chỉ trả phần còn lại. Vắng ở máy chủ cũ. */
+  refundedVnd?: number
   tenderedVnd: number | null
   changeVnd: number
   overpaidVnd: number

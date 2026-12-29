@@ -160,6 +160,12 @@ export function GroupReceipt({ group }: { group: BillGroup }) {
       <MoneyLines
         rows={[
           { label: `Tổng ${group.bills.length} bill`, amountVnd: group.totalVnd, strong: true },
+          ...(group.refundedVnd
+            ? [
+                { label: "Đã hoàn món", amountVnd: -group.refundedVnd },
+                { label: "Khách còn trả", amountVnd: group.totalVnd - group.refundedVnd },
+              ]
+            : []),
           ...(group.tenderedVnd === null
             ? []
             : [

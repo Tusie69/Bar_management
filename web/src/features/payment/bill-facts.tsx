@@ -1,4 +1,5 @@
-/** Đợt 4 — một bill trong lịch sử của bàn: bill thứ mấy, tách hay gộp, ai thu, lúc nào, cách nào. */
+/** Đợt 4 — một bill trong lịch sử của bàn: bill thứ mấy, tách hay gộp, ai thu, lúc nào, cách nào, đã hoàn món gì. */
+import { refundText } from "@/features/cashier-tools/refund-model"
 import { fmtTime } from "@/lib/time"
 import { METHOD_TEXT, type PayBill } from "@/services/payment"
 import { tableText } from "./split-merge-model"
@@ -27,6 +28,7 @@ export function BillFacts({
           .filter(Boolean)
           .join(" · ")
       : null,
+    ...(bill.refunds ?? []).map(refundText),
   ].filter(Boolean)
   return (
     <div className="sm-facts">

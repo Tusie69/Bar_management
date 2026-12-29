@@ -520,6 +520,24 @@ export interface ReconciliationView {
     /** Tiền mặt của ca lệch bao nhiêu so với dòng tiền mặt "đã thu" vì huỷ bill. */
     cashEffectVnd: number
   }
+  /** Đợt 4: hoàn tiền từng món. Mọi số "đã thu" đã trừ, ở ngày của bill. Vắng ở máy chủ cũ. */
+  refunds?: {
+    items: {
+      refundId: number
+      billId: number
+      billCode: string
+      billBusinessDate: string
+      refundBusinessDate: string
+      tableLabel: string
+      paymentMethod: string
+      refundMethod: string
+      amountVnd: number
+      reason: string
+      refundedBy: string
+      items: { itemName: string; variantDisplayName: string; quantity: number }[]
+    }[]
+    cashEffectVnd: number
+  }
   /** Đợt 3: khách trả nợ cũ trong ca này; không phải doanh thu của ca. */
   debtRepayments?: { method: PaymentMethod; count: number; amountVnd: number }[]
   /** Đợt 3: các lần mở két của ca này. Vắng ở máy chủ cũ, rỗng khi quán không dùng két. */

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { usePaymentFeatures } from "@/features/payment/use-payment-features"
 import { fmtBusinessDate, fmtTime } from "@/lib/time"
 import {
   fetchSettledBills,
@@ -20,6 +21,8 @@ import {
 } from "@/services/payment"
 import { GroupReceipt } from "./group-collect"
 import { Choice, Loaded, Notice, Panel, reasonOk, SubmitButton, TextField } from "./parts"
+import { RefundItemsDialog } from "./refund-items"
+import { keptVnd, refundText } from "./refund-model"
 import { useMoneyAction } from "./use-money-action"
 
 /** Bill ghi nợ chưa có tiền để trả lại: chỉ xoá khoản nợ. */
@@ -36,13 +39,15 @@ export function refundOptions(method: SettledBill["method"]): { value: RefundMet
 export function SettledBills() {
   const [date, setDate] = useState<string | null>(null)
   const [target, setTarget] = useState<SettledBill | null>(null)
+  const [refunding, setRefunding] = useState<number | null>(null)
+  const mayVoid = usePaymentFeatures().voidPaid
   const query = useQuery({ queryKey: ["settled-bills", date], queryFn: () => fetchSettledBills(date ?? undefined) })
   const shownDate = date ?? query.data?.businessDate ?? ""
 
   return (
     <Panel
       title="Bill đã thu"
-      description="Huỷ bill thì trả lại tiền cho khách. Món quay về danh sách chưa thu của lượt cũ, không gắn lại vào bàn."
+      description="Huỷ bill thì trả lại tiền cho khách. Món quay về danh sách chưa thu của lượt cũ, không gắn lại vào bàn. Hoàn món thì bill vẫn là đã thu, chỉ trả tiền món đó."
       actions={
         <TextField
           id="settled-date"
@@ -58,7 +63,7 @@ export function SettledBills() {
           <>
             {data.items.length === 0 ? <Notice>Chưa có bill nào đã thu trong ca này.</Notice> : null}
             {data.items.length > 0 && !data.canVoid && data.businessDate < data.currentBusinessDate ? (
-              <Notice>Bill của ca trước chỉ Chủ quán hoặc Admin có quyền sửa mới huỷ được.</Notice>
+              <Notice>Bill của ca trước chỉ Chủ quán hoặc Admin có quyền sửa mới huỷ hoặc hoàn tiền được.</Notice>
             ) : null}
             {data.items.length > 0 ? (
               <div className="min-w-0 overflow-x-auto">
@@ -84,9 +89,19 @@ export function SettledBills() {
                           <span className="block text-xs text-muted-foreground">
                             {`${fmtTime(new Date(bill.paidAt))} · ${bill.paidBy}`}
                           </span>
+                          {bill.refunds?.map((refund) => (
+                            <span key={refund.id} className="block text-xs whitespace-normal">
+                              {refundText(refund)}
+                            </span>
+                          ))}
                         </TableCell>
                         <TableCell className="text-right font-semibold tabular-nums">
                           {formatVnd(bill.totalVnd)}
+                          {bill.refundedVnd && !bill.void ? (
+                            <span className="block text-xs font-normal text-muted-foreground">
+                              {`Còn ${formatVnd(keptVnd(bill))}`}
+                            </span>
+                          ) : null}
                         </TableCell>
                         <TableCell className="text-right">
                           {bill.void ? (
@@ -96,11 +111,31 @@ export function SettledBills() {
                                 {`${REFUND_TEXT[bill.void.refundMethod]}, ${fmtTime(new Date(bill.void.voidedAt))} · ${bill.void.voidedBy}. ${bill.void.reason}`}
                               </span>
                             </span>
-                          ) : data.canVoid ? (
-                            <Button type="button" variant="outline" className="h-11" onClick={() => setTarget(bill)}>
-                              {bill.groupId ? "Huỷ cả lần thu chung" : "Huỷ bill"}
-                            </Button>
-                          ) : null}
+                          ) : (
+                            <span className="flex flex-wrap justify-end gap-2">
+                              {data.canRefund && keptVnd(bill) > 0 ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  className="h-11"
+                                  onClick={() => setRefunding(bill.billId)}
+                                >
+                                  Hoàn món
+                                </Button>
+                              ) : null}
+                              {/* Bill đã hoàn hết không còn gì để huỷ; trong lần thu chung thì các bill kia vẫn còn. */}
+                              {data.canVoid && mayVoid && (bill.groupId || keptVnd(bill) > 0) ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  className="h-11"
+                                  onClick={() => setTarget(bill)}
+                                >
+                                  {bill.groupId ? "Huỷ cả lần thu chung" : "Huỷ bill"}
+                                </Button>
+                              ) : null}
+                            </span>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -111,6 +146,9 @@ export function SettledBills() {
           </>
         )}
       </Loaded>
+      {refunding === null ? null : (
+        <RefundItemsDialog key={refunding} billIds={[refunding]} onClose={() => setRefunding(null)} />
+      )}
       {target?.groupId ? (
         <VoidGroupDialog key={`group-${target.groupId}`} groupId={target.groupId} onClose={() => setTarget(null)} />
       ) : target ? (
@@ -124,7 +162,7 @@ export function SettledBills() {
 function VoidGroupDialog({ groupId, onClose }: { groupId: number; onClose: () => void }) {
   const query = useQuery({ queryKey: ["bill-group", groupId], queryFn: () => fetchBillGroup(groupId) })
   const action = useMoneyAction(voidBillGroup, (group) => {
-    toast.success(`Đã huỷ ${group.bills.length} bill, hoàn ${formatVnd(group.totalVnd)}.`)
+    toast.success(`Đã huỷ ${group.bills.length} bill, hoàn ${formatVnd(group.totalVnd - (group.refundedVnd ?? 0))}.`)
     onClose()
   })
   return (
@@ -140,7 +178,7 @@ function VoidGroupDialog({ groupId, onClose }: { groupId: number; onClose: () =>
               <GroupReceipt group={group} />
               <VoidForm
                 method={group.method}
-                amountVnd={group.totalVnd}
+                amountVnd={group.totalVnd - (group.refundedVnd ?? 0)}
                 busy={action.busy}
                 error={action.error}
                 onClose={onClose}
@@ -210,12 +248,12 @@ function VoidDialog({ bill, date, onClose }: { bill: SettledBill; date: string; 
         <DialogHeader>
           <DialogTitle>{`Huỷ bill ${bill.billCode}`}</DialogTitle>
           <DialogDescription>
-            {`${bill.tableLabel} · ${fmtBusinessDate(date)} · đã thu ${formatVnd(bill.totalVnd)} bằng ${METHOD_TEXT[bill.method].toLowerCase()}. Huỷ rồi không mở lại được.`}
+            {`${bill.tableLabel} · ${fmtBusinessDate(date)} · đã thu ${formatVnd(bill.totalVnd)} bằng ${METHOD_TEXT[bill.method].toLowerCase()}${bill.refundedVnd ? `, đã hoàn món ${formatVnd(bill.refundedVnd)}` : ""}. Huỷ rồi không mở lại được.`}
           </DialogDescription>
         </DialogHeader>
         <VoidForm
           method={bill.method}
-          amountVnd={bill.totalVnd}
+          amountVnd={keptVnd(bill)}
           busy={action.busy}
           error={action.error}
           onClose={onClose}

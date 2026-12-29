@@ -415,6 +415,37 @@ describe("Đối soát cuối ngày", () => {
       expect(output).toContain(text)
   })
 
+  it("liệt kê lần hoàn tiền từng món: món, tiền, người hoàn", () => {
+    mockState.result = {
+      ...mockState.result,
+      data: {
+        ...RECONCILIATION,
+        refunds: {
+          items: [
+            {
+              refundId: 1,
+              billId: 9,
+              billCode: "B261126-0009",
+              billBusinessDate: "2026-11-26",
+              refundBusinessDate: "2026-11-27",
+              tableLabel: "A5",
+              paymentMethod: "CASH",
+              refundMethod: "CASH",
+              amountVnd: 165_000,
+              reason: "Khách trả lại",
+              refundedBy: "Lan",
+              items: [{ itemName: "Bia", variantDisplayName: "Chai", quantity: 3 }],
+            },
+          ],
+          cashEffectVnd: -165_000,
+        },
+      } satisfies ReconciliationView,
+    }
+    const output = reconciliation()
+    for (const text of ["Hoàn tiền từng món", "3 Bia (Chai)", "Lan. Khách trả lại", "ít hơn"])
+      expect(output).toContain(text)
+  })
+
   it("chuyển khoản không có khái niệm khách đưa / thối lại", () => {
     const output = reconciliation()
     expect(output).toContain("Tiền mặt")

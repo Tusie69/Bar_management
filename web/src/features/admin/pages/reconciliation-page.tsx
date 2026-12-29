@@ -24,6 +24,7 @@ import { useBusinessDate } from "@/hooks/use-data"
 import { addDays, fmtBusinessDate, fmtTime } from "@/lib/time"
 import { api } from "@/services"
 import type { ReconciliationView } from "@/services/contracts"
+import { itemRefundMethodText, refundedItemsText } from "@/features/cashier-tools/refund-model"
 import { METHOD_TEXT, REFUND_TEXT, type CashShift, type RefundMethod } from "@/services/payment/cashier-http"
 import type { PaymentMethod } from "@/services/payment/bills-http-client"
 import { Kpi, ReportProblem } from "./reports-page"
@@ -139,6 +140,70 @@ function VoidsSection({ data, voids }: { data: ReconciliationView; voids: NonNul
         <p className="adm-body">
           Vì các bill này, tiền mặt trong két của ca {voids.cashEffectVnd > 0 ? "nhiều hơn" : "ít hơn"} dòng tiền mặt
           "đã thu" {money(Math.abs(voids.cashEffectVnd))}.
+        </p>
+      ) : null}
+    </section>
+  )
+}
+
+/** Đợt 4 — hoàn tiền từng món. Cùng luật với huỷ bill: doanh thu trừ ở ngày của bill, tiền ra khỏi két của ca đã hoàn. */
+function RefundsSection({
+  data,
+  refunds,
+}: {
+  data: ReconciliationView
+  refunds: NonNullable<ReconciliationView["refunds"]>
+}) {
+  const otherDate = (date: string, text: string) =>
+    date === data.businessDate ? "" : ` (${text} ${fmtBusinessDate(date)})`
+  return (
+    <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-refunds">
+      <div className="grid gap-1">
+        <h3 id="adm-recon-refunds" className="adm-h3">
+          Hoàn tiền từng món
+        </h3>
+        <p className="adm-supporting">
+          Bill vẫn là đã thu. "Đã thu" và doanh thu đã trừ các khoản này ở ngày của bill.
+        </p>
+      </div>
+      <div className="min-w-0 overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Mã bill</TableHead>
+              <TableHead>Bàn / nhóm</TableHead>
+              <TableHead>Món</TableHead>
+              <TableHead>Đã thu bằng</TableHead>
+              <TableHead>Hoàn</TableHead>
+              <TableHead>Người hoàn, lý do</TableHead>
+              <TableHead className="text-right">Số tiền</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {refunds.items.map((item) => (
+              <TableRow key={item.refundId}>
+                <TableCell className="font-mono text-sm font-medium">
+                  {item.billCode}
+                  {otherDate(item.billBusinessDate, "bill ngày")}
+                </TableCell>
+                <TableCell>{item.tableLabel}</TableCell>
+                <TableCell className="whitespace-normal">{refundedItemsText(item.items)}</TableCell>
+                <TableCell>{METHOD_TEXT[item.paymentMethod as PaymentMethod]}</TableCell>
+                <TableCell>
+                  {itemRefundMethodText(item.refundMethod as RefundMethod)}
+                  {otherDate(item.refundBusinessDate, "ca")}
+                </TableCell>
+                <TableCell className="whitespace-normal">{`${item.refundedBy}. ${item.reason}`}</TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">{money(item.amountVnd)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      {refunds.cashEffectVnd !== 0 ? (
+        <p className="adm-body">
+          Vì các lần hoàn này, tiền mặt trong két của ca {refunds.cashEffectVnd > 0 ? "nhiều hơn" : "ít hơn"} dòng tiền
+          mặt "đã thu" {money(Math.abs(refunds.cashEffectVnd))}.
         </p>
       ) : null}
     </section>
@@ -468,6 +533,8 @@ function ReconciliationBody({
       </section>
 
       {data.voids && data.voids.items.length > 0 ? <VoidsSection data={data} voids={data.voids} /> : null}
+
+      {data.refunds && data.refunds.items.length > 0 ? <RefundsSection data={data} refunds={data.refunds} /> : null}
 
       {data.debtRepayments && data.debtRepayments.length > 0 ? (
         <p className="adm-card adm-body p-4 sm:p-5">

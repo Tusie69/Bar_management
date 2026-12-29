@@ -13,6 +13,7 @@
  * gọi sai endpoint.
  */
 import { ApiError, httpClient } from "@/services"
+import type { BillRefund } from "./cashier-http"
 import { acknowledgingPending } from "./pending-acknowledgement"
 
 export function requireHttp(): NonNullable<typeof httpClient> {
@@ -199,6 +200,8 @@ export interface Bill extends BillAmounts, BillVisitContext {
   isSplit?: boolean
   splitNote?: string | null
   merge?: BillMergeRef | null
+  /** Đợt 4: các lần hoàn tiền từng món. Vắng ở máy chủ cũ. */
+  refunds?: BillRefund[]
   paymentMethods: PaymentMethodOption[]
   notAvailable: BillFeatureFlag[]
   version: number

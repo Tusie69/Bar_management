@@ -12,6 +12,7 @@
  */
 
 import type { BillMergeRef, ReceivingAccount, SettledPayment } from "./bills-http-client"
+import type { BillRefund } from "./cashier-http"
 
 export type VisitPayStatus = "SERVING" | "AWAITING_PAYMENT" | "PAID" | "CLOSED_UNPAID"
 export type BillPayStatus = "UNPAID" | "PAID"
@@ -152,6 +153,8 @@ export interface PayBill {
   splitNote?: string
   /** Đợt 4: bill gộp mà bill này nằm trong. */
   merge?: BillMergeRef
+  /** Đợt 4: các lần hoàn tiền từng món; `dueVnd` vẫn là số lúc thu. */
+  refunds?: BillRefund[]
   billCode: string
   visitId: string
   sessionCode: string

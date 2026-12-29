@@ -32,7 +32,7 @@ const FEATURES: readonly { key: keyof PaymentFeatures; label: string; hint: stri
   {
     key: "voidPaid",
     label: "Huỷ bill đã thu",
-    hint: "Chỉ người được tích quyền huỷ. Bắt buộc lý do và cách hoàn tiền. Bill ca trước chỉ Chủ quán, Admin huỷ được.",
+    hint: "Chỉ người được tích quyền huỷ. Bắt buộc lý do và cách hoàn tiền. Bill ca trước chỉ Chủ quán, Admin huỷ hoặc hoàn tiền được.",
   },
   {
     key: "cashDrawer",
