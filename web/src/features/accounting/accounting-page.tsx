@@ -16,6 +16,7 @@ import { formatQuantity } from "@/features/inventory/inventory-data"
 import { CARD, momentText } from "@/features/inventory/keeper-format"
 import { LoadGate, Notice } from "@/features/inventory/keeper-ui"
 import { CurrentVenueVat } from "@/features/inventory/vat-panel"
+import SpendingPage from "@/features/spending/spending-page"
 import { WorkAreaButton } from "@/features/work-areas/work-area-menu"
 import { useCan, useSession } from "@/state/session"
 import {
@@ -50,6 +51,7 @@ const TABS = [
   { key: "doi-soat", label: "Đối soát" },
   { key: "nhap-kho", label: "Phiếu nhập" },
   { key: "vat", label: "Mức VAT" },
+  { key: "de-xuat-chi", label: "Đề xuất chi" },
 ] as const
 type TabKey = (typeof TABS)[number]["key"]
 
@@ -59,7 +61,8 @@ const dateText = (date: string) => date.split("-").reverse().join("/")
 export default function AccountingPage() {
   const [params, setParams] = useSearchParams()
   const canSeeStock = useCan("stock.read")
-  const tabs = TABS.filter((tab) => tab.key !== "vat" || canSeeStock)
+  const canSeeSpending = useCan("spending.read")
+  const tabs = TABS.filter(({ key }) => (key === "vat" ? canSeeStock : key === "de-xuat-chi" ? canSeeSpending : true))
   const tab: TabKey = tabs.find((item) => item.key === params.get("xem"))?.key ?? "doanh-thu"
   const today = useAccountingToday()
 
@@ -82,6 +85,8 @@ export default function AccountingPage() {
         </nav>
         {tab === "vat" ? (
           <CurrentVenueVat />
+        ) : tab === "de-xuat-chi" ? (
+          <SpendingPage />
         ) : (
           <LoadGate query={today}>{({ businessDate }) => <Reports tab={tab} today={businessDate} />}</LoadGate>
         )}
@@ -123,7 +128,7 @@ function PageHeader() {
 }
 
 /** Khoảng ngày nằm ở đây nên đổi thẻ vẫn giữ nguyên kỳ đang xem. */
-function Reports({ tab, today }: { tab: Exclude<TabKey, "vat">; today: string }) {
+function Reports({ tab, today }: { tab: Exclude<TabKey, "vat" | "de-xuat-chi">; today: string }) {
   const [range, setRange] = useState<DateRange>(() => periodRange("month", today))
   const [date, setDate] = useState(today)
   if (tab === "doi-soat") {

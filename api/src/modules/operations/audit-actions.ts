@@ -56,6 +56,9 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   RESERVATION_CUSTOMER_LINKED: { type: null, label: 'Gắn khách (booking)' },
   // Q42 (25/12/2026): trước đó dòng này bị giấu khỏi Nhật ký.
   ENTRY_PURGED: { type: 'booking_cancel', label: 'Xóa hẳn lượt nhập nhầm' },
+  // Đợt 4 (29/12/2026): đề xuất chi trong nhóm Telegram.
+  SPENDING_AMOUNT_UPDATED: { type: null, label: 'Sửa số tiền đề xuất chi' },
+  SPENDING_PERSON_UPDATED: { type: null, label: 'Đổi người duyệt chi' },
   WAITLIST_CANCELLED: { type: 'booking_cancel', label: 'Hủy mục chờ' },
 
   VISIT_TABLES_MOVED: { type: 'table_move', label: 'Đổi bàn' },
