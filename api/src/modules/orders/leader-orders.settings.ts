@@ -13,6 +13,7 @@ import {
   changeVenueConfig, configBody, readConfigObject, saveConfigObject, type QueryExecutor, type VenueScope,
 } from '../venues/venue-config.js'
 import { getVenueShift } from '../venues/venue-shift.js'
+import { openPendingOrders } from './pending-order.repository.js'
 
 export const LEADER_ORDERS_KEY = 'leader_orders'
 
@@ -45,12 +46,21 @@ export async function updateLeaderOrders(actor: AuthenticatedActor, input: { ena
     const before = await leaderOrdersEnabled(actor, connection)
     if (before === input.enabled) return []
     if (input.enabled) await assertEveryZoneHasLeader(actor, getBusinessDate(applicationNow(), shift), connection)
+    else await assertNoPendingOrders(actor, connection)
     await saveConfigObject(actor, LEADER_ORDERS_KEY, { enabled: input.enabled }, connection)
     return [{
       type: 'leader_orders', key: 'enabled', before, value: input.enabled,
       setting: `Leader duyệt đơn: ${onOff(before)} → ${onOff(input.enabled)}`,
     }]
   })
+}
+
+/** Tắt khi còn đơn chờ thì những đơn đó không ai duyệt được nữa: món khách đã gọi biến mất. */
+async function assertNoPendingOrders(actor: VenueScope, executor: QueryExecutor): Promise<void> {
+  const open = await openPendingOrders(actor, executor)
+  if (!open.count) return
+  throw new AppError(409, 'PENDING_ORDERS_OPEN',
+    `Còn ${open.count} đơn chờ leader ở bàn ${open.tableCodes.join(', ')}. Duyệt hoặc huỷ hết rồi mới tắt được.`, open)
 }
 
 async function assertEveryZoneHasLeader(actor: VenueScope, businessDate: string, executor: QueryExecutor): Promise<void> {

@@ -155,6 +155,45 @@ export interface PlacedWaiterOrder extends WaiterOrderDetail {
   billRequestCleared: boolean
 }
 
+/** Đợt 4 — một đơn chờ leader duyệt. Chưa phải đơn thật: không có phiếu Bar/Bếp, không vào tạm tính hay bill. */
+export interface PendingOrderView {
+  id: number
+  version: number
+  status: 'WAITING' | 'APPROVED' | 'CANCELLED' | 'WITHDRAWN' | 'EXPIRED'
+  visitId: number
+  /** Bàn và khu khách đang ngồi LÚC XEM, không phải lúc gửi. */
+  tableCodes: string[]
+  zoneCodes: string[]
+  orderedByUserId: number
+  orderedByDisplayName: string
+  submittedAt: string
+  itemCount: number
+  totalAmountVnd: number
+  lines: {
+    lineNo: number
+    variantId: number
+    itemName: string
+    variantDisplayName: string
+    unitCode: MenuUnitCode
+    preparationStation: PreparationStation
+    unitPriceVnd: number
+    quantity: number
+    /** Số leader cho qua; 0 là bỏ món, `null` là chưa quyết. */
+    approvedQuantity: number | null
+    dropReason: string | null
+    note: string | null
+  }[]
+  /** Người đang xem duyệt hoặc huỷ được đơn này. */
+  canDecide: boolean
+  canWithdraw: boolean
+  /** Món vừa hết, giá vừa đổi trong lúc chờ. */
+  warnings: OrderRejectionDetails
+  decidedByDisplayName: string | null
+  decidedAt: string | null
+  reason: string | null
+  orderId: number | null
+}
+
 export interface WaiterOrderListView {
   visitId: number
   tableCodes: string[]

@@ -86,7 +86,7 @@ interface LockedCustomer extends RowDataPacket {
 /** Dòng ở các bảng này nghĩa là lượt khách đã gọi món hoặc có hóa đơn, dù đơn hay hóa đơn đã hủy. */
 const SALES_TABLES = [
   'sales_orders', 'bills', 'sales_order_cancellations', 'preparation_tickets', 'preparation_ready_events',
-  'preparation_ready_notifications', 'staff_notifications',
+  'preparation_ready_notifications', 'staff_notifications', 'pending_orders',
 ] as const
 
 /**

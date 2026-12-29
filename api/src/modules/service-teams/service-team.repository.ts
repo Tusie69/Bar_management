@@ -52,10 +52,11 @@ export interface ServicePerson {
 }
 
 /** Quản lý: Chủ quán, Admin có quyền sửa, và ai được cấp riêng `service_team.manage`. */
-export const isServiceManager = (actor: AuthenticatedActor): Promise<boolean> => hasPermission(actor, 'service_team.manage')
+export const isServiceManager = (actor: AuthenticatedActor, executor: QueryExecutor = databasePool): Promise<boolean> =>
+  hasPermission(actor, 'service_team.manage', executor)
 
-export const serviceBusinessDate = async (scope: VenueScope): Promise<string> =>
-  getBusinessDate(applicationNow(), await getVenueShift(scope))
+export const serviceBusinessDate = async (scope: VenueScope, executor: QueryExecutor = databasePool): Promise<string> =>
+  getBusinessDate(applicationNow(), await getVenueShift(scope, executor))
 
 /** Các khu tham gia xoay, theo mã khu và quầy Bar đứng cuối (21GAM: A → B → C → BAR). Khu chờ và khu Social không tính. */
 export async function readServiceZones(

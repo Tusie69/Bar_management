@@ -26,12 +26,12 @@ import {
   MAX_LINE_NOTE_LENGTH,
   MAX_LINE_QUANTITY,
   MAX_ORDER_LINES,
-  createWaiterOrder,
   getVisitBill,
   getWaiterOrder,
   listVisitItems,
   listVisitOrders,
 } from './order.repository.js'
+import { submitWaiterOrder } from './pending-order.repository.js'
 
 /**
  * Module Phục vụ 3 — ba endpoint của giỏ gọi món.
@@ -152,9 +152,11 @@ waiterOrderRouter.post(
   idempotent('waiter.order.create'),
   async (request, response) => {
     const input = orderBody(request.body)
-    const order = await createWaiterOrder(
+    // `acceptsPending`: máy này biết đơn có thể nằm chờ leader. Bản web cũ không gửi trường này.
+    const acceptsPending = objectBody(request.body).acceptsPending === true
+    const result = await submitWaiterOrder(
       requireAuthenticatedActor(request),
-      input,
+      { ...input, acceptsPending },
       idempotencyTransaction(response),
     )
     const actor = requireAuthenticatedActor(request)
@@ -166,7 +168,11 @@ waiterOrderRouter.post(
       await clearVisitOrdering(actor, input.visitId)
       await publishCommittedFloorChange(actor.organizationId, actor.venueId)
     })
-    response.status(201).json({ order })
+    if (result.kind === 'WAITING') {
+      response.status(202).json({ pendingOrder: result.pendingOrder, billRequestCleared: result.billRequestCleared })
+      return
+    }
+    response.status(201).json({ order: result.order })
   },
 )
 

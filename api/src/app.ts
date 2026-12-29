@@ -28,6 +28,7 @@ import { customerHistoryRouter } from './modules/visits/customer-history.route.j
 import { receptionistCustomerLookupRouter } from './modules/visits/receptionist-customer-lookup.route.js'
 import { waiterMenuRouter } from './modules/menu/menu.route.js'
 import { waiterOrderRouter } from './modules/orders/order.route.js'
+import { pendingOrderRouter } from './modules/orders/pending-order.route.js'
 import { orderCancellationRouter } from './modules/orders/order-cancellation.route.js'
 import { preparationRouter } from './modules/preparation/preparation.route.js'
 import { reportRouter } from './modules/reports/report.route.js'
@@ -78,6 +79,7 @@ app.use('/api/v1/reception', receptionRouter)
 app.use('/api/v1/le-tan', receptionistCustomerLookupRouter)
 app.use('/api/v1/waiter', waiterMenuRouter)
 app.use('/api/v1/waiter', waiterOrderRouter)
+app.use('/api/v1/waiter/pending-orders', pendingOrderRouter)
 app.use('/api/v1/orders', orderCancellationRouter)
 app.use('/api/v1/bills', billRouter)
 app.use('/api/v1/bill-groups', billGroupRouter)

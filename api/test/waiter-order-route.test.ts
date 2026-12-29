@@ -17,10 +17,10 @@ import { errorHandler } from '../src/middleware/error-handler.js'
 vi.mock('../src/auth/auth.service.js', () => ({ hasPermission: vi.fn() }))
 vi.mock('../src/modules/orders/order.repository.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/modules/orders/order.repository.js')>(),
-  createWaiterOrder: vi.fn(),
   listVisitOrders: vi.fn(),
   getWaiterOrder: vi.fn(),
 }))
+vi.mock('../src/modules/orders/pending-order.repository.js', () => ({ submitWaiterOrder: vi.fn() }))
 vi.mock('../src/auth/auth.middleware.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/auth/auth.middleware.js')>(),
   requireAuthentication: (_request: unknown, _response: unknown, next: () => void) => next(),
@@ -37,7 +37,8 @@ vi.mock('../src/middleware/idempotency.js', async (importOriginal) => ({
 
 import { hasPermission } from '../src/auth/auth.service.js'
 import { waiterOrderRouter } from '../src/modules/orders/order.route.js'
-import { createWaiterOrder, getWaiterOrder, listVisitOrders } from '../src/modules/orders/order.repository.js'
+import { getWaiterOrder, listVisitOrders } from '../src/modules/orders/order.repository.js'
+import { submitWaiterOrder } from '../src/modules/orders/pending-order.repository.js'
 
 const actor = { organizationId: 1, venueId: 2, userId: 3, membershipId: 4, portal: 'waiter' as const }
 const app = express()
@@ -85,7 +86,7 @@ function postOrder(body: unknown) {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(hasPermission).mockResolvedValue(true)
-  vi.mocked(createWaiterOrder).mockResolvedValue({ ...order, billRequestCleared: false })
+  vi.mocked(submitWaiterOrder).mockResolvedValue({ kind: 'PLACED', order: { ...order, billRequestCleared: false } })
 })
 
 describe('POST /waiter/orders', () => {
@@ -93,9 +94,9 @@ describe('POST /waiter/orders', () => {
     const response = await postOrder({ visitId: 5, idempotencyKey: key, venueId: 999, lines: [line] })
     expect(response.status).toBe(201)
     expect(hasPermission).toHaveBeenCalledWith(actor, 'order.create')
-    expect(createWaiterOrder).toHaveBeenCalledWith(
+    expect(submitWaiterOrder).toHaveBeenCalledWith(
       actor,
-      { visitId: 5, idempotencyKey: key, lines: [line] },
+      { visitId: 5, idempotencyKey: key, lines: [line], acceptsPending: false },
       undefined,
     )
   })
@@ -103,7 +104,7 @@ describe('POST /waiter/orders', () => {
   it('từ chối session không có order.create trước khi chạm vào đơn', async () => {
     vi.mocked(hasPermission).mockResolvedValue(false)
     expect((await postOrder({ visitId: 5, idempotencyKey: key, lines: [line] })).status).toBe(403)
-    expect(createWaiterOrder).not.toHaveBeenCalled()
+    expect(submitWaiterOrder).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -122,7 +123,7 @@ describe('POST /waiter/orders', () => {
       { visitId: 5, idempotencyKey: key, lines: [{ ...line, note: 'Ít Đá' }, { ...line, note: 'it  da' }] }],
   ])('từ chối payload: %s', async (_name, body) => {
     expect((await postOrder(body)).status).toBe(400)
-    expect(createWaiterOrder).not.toHaveBeenCalled()
+    expect(submitWaiterOrder).not.toHaveBeenCalled()
   })
 
   it('cắt khoảng trắng ghi chú và bỏ ghi chú rỗng', async () => {
@@ -131,12 +132,13 @@ describe('POST /waiter/orders', () => {
       idempotencyKey: key,
       lines: [{ ...line, note: '  ít đá  ' }, { variantId: 8, priceId: 12, priceVersion: 1, quantity: 1, note: '   ' }],
     })
-    expect(createWaiterOrder).toHaveBeenCalledWith(
+    expect(submitWaiterOrder).toHaveBeenCalledWith(
       actor,
       {
         visitId: 5,
         idempotencyKey: key,
         lines: [{ ...line, note: 'ít đá' }, { variantId: 8, priceId: 12, priceVersion: 1, quantity: 1 }],
+        acceptsPending: false,
       },
       undefined,
     )
@@ -149,7 +151,7 @@ describe('POST /waiter/orders', () => {
       lines: [{ ...line, quantity: 2, note: 'ít đá' }, { ...line, quantity: 1, note: 'không đá' }],
     })
     expect(response.status, JSON.stringify(response.body)).toBe(201)
-    const [, input] = vi.mocked(createWaiterOrder).mock.calls[0]!
+    const [, input] = vi.mocked(submitWaiterOrder).mock.calls[0]!
     expect(input.lines).toEqual([
       { ...line, quantity: 2, note: 'ít đá' },
       { ...line, quantity: 1, note: 'không đá' },
@@ -158,7 +160,7 @@ describe('POST /waiter/orders', () => {
 
   it('gộp khoảng trắng bên trong ghi chú trước khi lưu', async () => {
     await postOrder({ visitId: 5, idempotencyKey: key, lines: [{ ...line, note: '  ít   đá  ' }] })
-    const [, input] = vi.mocked(createWaiterOrder).mock.calls[0]!
+    const [, input] = vi.mocked(submitWaiterOrder).mock.calls[0]!
     expect(input.lines[0]!.note).toBe('ít đá')
   })
 
@@ -168,14 +170,14 @@ describe('POST /waiter/orders', () => {
       idempotencyKey: key,
       lines: [{ ...line, amountVnd: 1, itemName: 'Giả', preparationStation: 'KITCHEN', unitCode: 'BOTTLE' }],
     })
-    const [, input] = vi.mocked(createWaiterOrder).mock.calls[0]!
+    const [, input] = vi.mocked(submitWaiterOrder).mock.calls[0]!
     expect(Object.keys(input.lines[0]!).sort()).toEqual(['priceId', 'priceVersion', 'quantity', 'variantId'])
   })
 })
 
 describe('báo tính tiền', () => {
   it('đơn mới trả cho máy gửi biết nó vừa bỏ báo tính tiền của bàn', async () => {
-    vi.mocked(createWaiterOrder).mockResolvedValue({ ...order, billRequestCleared: true })
+    vi.mocked(submitWaiterOrder).mockResolvedValue({ kind: 'PLACED', order: { ...order, billRequestCleared: true } })
     const response = await postOrder({ visitId: 5, idempotencyKey: key, lines: [line] })
     expect(response.body).toMatchObject({ order: { orderId: 55, billRequestCleared: true } })
   })
