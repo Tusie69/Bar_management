@@ -6,6 +6,7 @@
  */
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
+import { databasePool } from '../../database/pool.js'
 import { inTransaction } from '../bills/transaction.js'
 import type { VenueScope } from '../venues/venue-config.js'
 import { parseAmountVnd } from './amount.js'
@@ -274,4 +275,12 @@ export async function linkChat(chatId: number, venueId: number): Promise<{ title
       [venues[0].organization_id, venueId, chatId])
     return { title: chat.title, venueName: venues[0].name, replaced: replaced.map((row) => row.title) }
   })
+}
+
+/** Nhóm bot đã thấy. Nhóm đã đổi mã thì không còn dùng nên không liệt kê. */
+export async function listChats(): Promise<{ chatId: number; title: string; venueName: string | null }[]> {
+  const [rows] = await databasePool.execute<(RowDataPacket & { chat_id: string; title: string; name: string | null })[]>(
+    `SELECT c.chat_id, c.title, v.name FROM telegram_chats c LEFT JOIN venues v ON v.id = c.venue_id
+      WHERE c.migrated_to_chat_id IS NULL ORDER BY c.first_seen_at`)
+  return rows.map((row) => ({ chatId: Number(row.chat_id), title: row.title, venueName: row.name }))
 }

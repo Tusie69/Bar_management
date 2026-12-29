@@ -25,3 +25,6 @@ export interface IncomingMessage {
 }
 
 export interface MessageEffect { reaction: Reaction; onMessageId: number }
+
+/** Lỗi mà thử lại cũng vậy: bot phải dừng để người sửa. */
+export class FatalBotError extends Error {}
