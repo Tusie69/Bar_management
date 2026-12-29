@@ -19,5 +19,8 @@ export default defineConfig({
      * còn chặn cổng deploy vì một lý do không liên quan gì tới code.
      */
     env: { VITE_API_MODE: "mock" },
+    // Máy chủ giả lập ngủ thật 50–320 ms mỗi lần gọi. Test gọi 25 lần đã ngủ khoảng 4 giây, nên hạn
+    // 5 giây mặc định hỏng ngẫu nhiên khi máy bận. Cùng mức với bộ test của api.
+    testTimeout: 20_000,
   },
 })
