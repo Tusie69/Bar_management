@@ -1,0 +1,5 @@
+# Gói riêng, không nằm trong workspace ở gốc: máy chủ không cần thư viện vẽ phiếu này.
+packages:
+  - .
+allowBuilds:
+  esbuild: true
