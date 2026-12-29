@@ -2420,9 +2420,34 @@ Mỗi phần món luôn nằm trên đúng một bill. Bill không sửa tại c
   không đổi.
 - **Bill đang gộp** không thu lẻ, không tách, không ghi nợ riêng được: `409 BILL_IN_MERGE`. Mỗi bàn giữ bill của mình, nên
   doanh thu tính cho bàn gọi món. Món gọi sau khi gộp không tự vào bill gộp.
-- **Trả đồ.** Món đã thu một phần thì chỉ phần chưa thu trả được. Trả cả đơn vẫn bị chặn khi đơn có món đã thu.
+- **Trả đồ.** Món đã thu một phần thì chỉ phần chưa thu trả được; phần đã thu thì quản lý hoàn tiền (mục dưới). Trả cả đơn vẫn bị chặn khi đơn có món đã thu.
 - **Lỗi khi máy khác vừa đổi:** `SPLIT_LINES_CHANGED`, `GROUP_TOTAL_CHANGED`, `MERGE_CHANGED`, `MERGE_CLOSED`. Tải lại rồi làm lại.
 - **Web cần biết khi nào hỏi:** `isSplit` ở `/bill-groups/preview`, `hasSplitBill` và `merge` ở danh sách bàn cần thu.
+
+### Hoàn tiền từng món (đợt 4, migration 0110)
+
+Quản lý trả tiền vài món trên bill đã thu. Bill vẫn `PAID`, dòng món và tổng giữ số lúc thu. Cần quyền `payment.void`, là quản
+lý (`service_team.manage`) và quán đã bật Leader duyệt đơn; không phụ thuộc công tắc `voidPaid`.
+
+| Method, path | Thân | Trả về |
+|---|---|---|
+| GET `/bills/:id/refund-options` | | `options`: món còn hoàn được ở chính bill này, `methods`, `netTotalVnd` |
+| POST `/bills/:id/refunds/preview` | `items: [{orderLineId, quantity, returnKind, confirmMismatch?}]` | `preview`: `amountVnd`, `keptTotalVnd`, `methods` |
+| POST `/bills/:id/refunds` | như trên, thêm `method`, `reason`, `expectedAmountVnd`, `idempotencyKey` | `201`, `refund` |
+
+- **Số tiền** = tiền khách đang trả trừ tổng tính lại của phần giữ lại, gồm VAT và làm tròn. Hoàn nhiều lần rồi huỷ bill thì tổng
+  trả lại đúng bằng số đã thu.
+- **`returnKind`**: `NOT_MADE`, `UNOPENED` (chỉ món bán theo chai), `VENUE_FAULT`. `MADE` bị từ chối (`409 REFUND_ITEM_MADE`). Mỗi
+  món hoàn ghi một dòng `sales_order_cancellations` đã duyệt, nên kho và hao hụt đi theo đường trả đồ.
+- **Bill trong lần thu chung hay bill gộp** hoàn riêng được. Huỷ cả lần thu chỉ trả phần còn lại; đã hoàn hết thì `409 BILL_FULLY_REFUNDED`.
+- **Bill ghi nợ** chỉ có `DEBT_CANCEL`: giảm nợ. Nợ còn lại ít hơn số hoàn thì `409 DEBT_PARTLY_REPAID`.
+- **Bill ca trước** theo đúng luật huỷ bill (`VOID_EARLIER_SHIFT_FORBIDDEN`).
+- **Lỗi khác:** `REFUND_NOT_ENABLED`, `REFUND_NEEDS_MANAGER`, `REFUND_ITEM_NOT_ON_BILL`, `REFUND_QUANTITY_EXCEEDED`,
+  `REFUND_AMOUNT_CHANGED` (tải lại), `REFUND_AMOUNT_ZERO` (làm tròn về 0đ), `RETURN_KIND_MISMATCH` (gửi lại với `confirmMismatch`).
+- **Trả đồ trên món đã thu** trả `409 ORDER_LINE_BILLED` kèm `details.billIds`, để màn hình mở thẳng hộp hoàn tiền.
+- **Đọc lại:** `refunds`, `refundedVnd` có ở bill, `/bills/settled` (kèm `canRefund`) và `/bill-groups/:id` (chỉ `refundedVnd`).
+- **Báo cáo:** mọi số "đã thu" và doanh thu trừ tiền hoàn ở ngày của bill; tiền mặt ra khỏi két đang mở lúc hoàn. Đối soát có
+  `refunds.items` và `refunds.cashEffectVnd`. Kế toán có `refundedVnd` ở bill và `refundedQuantity` ở dòng món.
 
 ### The browser side: one adapter, no second source of truth
 

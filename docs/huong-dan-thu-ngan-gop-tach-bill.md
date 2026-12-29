@@ -35,3 +35,4 @@ Ví dụ B6 trả hộ B7.
 - **Mở B7 khi đang gộp:** app ghi "Đã gộp vào bill bàn B6" và nút **Mở bill gộp**. Không thu riêng B7 được.
 - **Doanh thu:** món của bàn nào vẫn tính cho bàn đó.
 - **Huỷ bill đã thu:** huỷ cả tờ, không huỷ riêng một bàn.
+- **Khách trả vài món sau khi đã thu:** quản lý hoàn từng món, xem [hướng dẫn hoàn tiền](huong-dan-hoan-tien-tung-mon.md). Bill tách và bill gộp đều hoàn được.
