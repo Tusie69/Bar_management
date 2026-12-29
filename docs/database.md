@@ -134,6 +134,17 @@ File có ba `ALTER`, lần lượt trên `reservations`, `visits`, `waitlist_ent
 - Không có CHECK ràng bốn cột với `guests_asian`, để lùi code được: bản cũ sửa `guests_asian` mà không biết cột mới. Tổng kiểm ở `modules/visits/guest-mix.ts`; đọc thấy tổng chi tiết lớn hơn `guests_asian` thì coi là chưa tách.
 - Từ 27/12/2026 lượt chỉ có tên để `customer_id` NULL và tên ở `contact_name`. Hồ sơ chỉ có tên đã tạo trước đó giữ nguyên.
 
+## Leader duyệt đơn (migration 0107)
+
+Chỉ thêm bảng, thêm cột cho phép NULL và nới CHECK, nên bản code cũ chạy được trên database mới.
+
+- `service_teams`, `service_team_members`: nhóm, leader, thành viên. Một người ở một nhóm.
+- `service_zone_weeks`: chỉ lưu tuần quản lý sửa tay. Tuần không có dòng thì tính bằng cách xoay từ tuần gần nhất đã lưu.
+- `service_zone_covers`: người giữ khu thay trong một ngày kinh doanh. `service_table_assignments`: ai phụ trách bàn nào trong ngày.
+- `pending_orders`, `pending_order_lines`: đơn chờ leader. Tách khỏi `sales_orders` để bill, kho, phiếu và báo cáo không thể đọc nhầm món chưa duyệt.
+- `sales_orders.approval_kind`: `LEADER` là có người thứ hai duyệt, `SELF` là leader hoặc quản lý tự lên, NULL là đơn lên lúc tắt.
+- `sales_order_cancellations.return_kind`: món trả đang ra sao. NULL là hủy món theo luật cũ.
+
 ## Bảng lưu trữ của "Xóa hẳn" (migration 0084)
 
 "Xóa hẳn" gỡ lượt nhập nhầm khỏi các bảng vận hành, nên mọi màn và mọi con số như chưa từng nhập. Trong cùng transaction, nguyên từng dòng được chép sang hai bảng lưu trữ. Từ 25/12/2026 (Q42) trang Nhật ký đọc được chúng:

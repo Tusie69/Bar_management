@@ -17,6 +17,7 @@ import { databasePool } from '../../src/database/pool.js'
 import { provisionVenue, type VenueData } from '../../src/database/provision-venue.js'
 import { clearFixture, initializeFixture, resetFixture } from './integration-fixture.js'
 import { insertMenuCategory, insertMenuItem, insertMenuPrice, insertMenuVariant } from './menu-fixture.js'
+import { seed21Gam } from './seed-21gam.js'
 
 const VENUE_ID = Number(process.env.E2E_FIXTURE_VENUE_ID ?? 11)
 const PREFIX = VENUE_ID === 11 ? 'mid9' : `v${VENUE_ID}`
@@ -24,18 +25,6 @@ const ROLES = { bar: 'BAR', reception: 'RECEPTIONIST', cashier: 'CASHIER', waite
 
 if (env.database.host !== '127.0.0.1' || env.database.port === 3306 || !env.database.name.endsWith('_test')) {
   throw new Error('Refusing E2E fixture outside a local throwaway database')
-}
-
-/** Khu và bàn của 21GAM, lấy đúng các lệnh trong dữ liệu demo (`provisionVenue` không bao giờ đụng quán 1). */
-async function seed21Gam(): Promise<void> {
-  await databasePool.execute('DELETE FROM dining_tables WHERE venue_id = 1')
-  await databasePool.execute('DELETE FROM zones WHERE venue_id = 1')
-  const demo = readFileSync(new URL('../../database/seeds/demo.sql', import.meta.url), 'utf8')
-  for (const statement of demo.match(/^INSERT INTO (?:zones|dining_tables)\b[^;]+;/gm) ?? []) {
-    // Demo còn một khu và một bàn của tổ chức khác (2), không có trong dữ liệu này.
-    await databasePool.query(statement.replace(/,\s*\(\d+,2,2,[^\n]*\)(?=;|,\s*\n)/g, ''))
-  }
-  await databasePool.execute("UPDATE dining_tables SET status = 'RETIRED' WHERE venue_id = 1 AND code = 'A7'")
 }
 
 async function setup(): Promise<void> {

@@ -1878,6 +1878,46 @@ Both require Origin/CSRF protection and take no body. PUT is refused with `404 V
   is the employee. It is deliberately **not** a `waiterPhase` value: devices still running an older web build have no
   colour for an unknown phase.
 
+### Leader approval (đợt 4, 29/12/2026)
+
+Requires migration `0107_leader_orders.sql`. Per venue, off by default; with the switch off every endpoint behaves as
+described elsewhere in this file. `PUT /settings/leader-orders {enabled}` (settings permission) is refused with
+`409 LEADER_ZONES_INCOMPLETE` while a zone has no leader today and with
+`409 PENDING_ORDERS_OPEN` while an order is still waiting.
+
+With the switch on, `POST /waiter/orders` must carry `acceptsPending: true` (otherwise `409 APP_UPDATE_REQUIRED`, nothing
+is written). It answers `201 {order}` when the order goes straight through (the zone's leader, a manager, or a standing
+Social group) and `202 {pendingOrder, billRequestCleared}` when it waits. A waiting order is in no bill, ticket, stock
+figure or report. Approval runs the normal order code in the same transaction.
+
+| Method | Path | Who | Response |
+| --- | --- | --- | --- |
+| GET | `/waiter/pending-orders?scope=mine\|zone` or `?visitId=` | `order.read` | `{pendingOrders}`, WAITING only |
+| POST | `/waiter/pending-orders/:id/approve` | leader of the zone or today's cover | `{pendingOrder, order}` |
+| POST | `/waiter/pending-orders/:id/cancel` | same | `{pendingOrder}` |
+| POST | `/waiter/pending-orders/:id/withdraw` | the person who sent it | `{pendingOrder}` |
+| GET, POST, PUT | `/service-teams`, `/service-teams/:id`, `/service-teams/weeks/:weekStart`, `/service-teams/covers/:businessDate/:zoneCode` | `service_team.manage` | the whole schedule |
+| GET | `/service-teams/mine` | `order.read` | `{zones, isManager, membershipId, people}` |
+| PUT | `/service-teams/tables/:tableId/assignee` | leader of the zone or manager | 204 |
+
+- Approve takes `{expectedVersion, lines: [{lineNo, quantity, reason?}], confirmedPrices?, idempotencyKey}`. Quantities may
+  only go down (`PENDING_LINE_INCREASED`), and a reduced line needs a reason (`DROP_REASON_REQUIRED`).
+- Whoever decides second gets `409 PENDING_ORDER_DECIDED`. Someone who does not hold the zone gets `403 NOT_ZONE_LEADER`,
+  managers included: a manager covers the zone for the day first.
+- Closing a bill, capturing, confirming a transfer or collecting a group with orders still waiting answers
+  `409 PENDING_ORDERS_WAITING` with the items in `details.tables`; repeat with `acknowledgePendingOrders: true`.
+  Orders still waiting when the visit ends, or at 05:00, become `EXPIRED`.
+- `GET /tables/service` adds `pendingOrderCount`, `oldestPendingAt` and `assignee`.
+- Lock order: `visits`, `pending_orders`, `sales_orders`, lines, tickets, `venues`.
+
+**Returns before payment.** While the switch is on, both cancellation endpoints and both decide endpoints take
+`returnKind`: `NOT_MADE` and `UNOPENED` take the item off the bill, `MADE` keeps it on the bill, `VENUE_FAULT` (managers)
+takes it off and records waste. `NOT_MADE` on a ticket the station has accepted needs `confirmMismatch: true`
+(`409 RETURN_KIND_MISMATCH`). A waiter's request carries no kind and waits for the leader. The rules live in
+`api/src/modules/orders/order-returns.ts`.
+
+`GET /reports/reconciliation` adds `selfApproved`, the day's orders nobody else approved.
+
 ## Waiter order tracking and adjustment (Module 5)
 
 Requires migration `0040_order_adjustment_and_cancellation.sql`. Four endpoints on top of Module 3's order list:

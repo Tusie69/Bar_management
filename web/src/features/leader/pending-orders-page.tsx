@@ -1,5 +1,5 @@
 /** Đợt 4 — màn "Đơn chờ" của leader: đơn cũ nhất ở trên, yêu cầu trả đồ ở dưới. */
-import { ArrowLeft, Bell, BellOff, RefreshCw } from "lucide-react"
+import { ArrowLeft, RefreshCw, Volume2, VolumeX } from "lucide-react"
 import { useNavigate } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -50,7 +50,7 @@ export default function PendingOrdersPage() {
           aria-label={sound.enabled ? "Tắt chuông đơn mới" : "Bật chuông đơn mới"}
           onClick={() => sound.setEnabled(!sound.enabled)}
         >
-          {sound.enabled ? <Bell /> : <BellOff />}
+          {sound.enabled ? <Volume2 /> : <VolumeX />}
         </Button>
       </header>
 
