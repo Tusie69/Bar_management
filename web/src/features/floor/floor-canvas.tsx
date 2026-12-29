@@ -1326,6 +1326,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
   // marker off every table (badges and corner icons included) is to place it by
   // hand in the gap between Khu B and Khu A and check it against the layout test.
   // Nút "Chờ" neo trong không gian sơ đồ nên phải giãn theo bản vẽ, để nó giữ đúng chỗ so với khu C.
+  // 29/12/2026: 21GAM chỉ còn 68 đơn vị bên phải C3, nên chữ rút còn "Chờ"; vùng chạm giữ nguyên 44.
+  const waitlistNarrow = WAITLIST_MARKER.width < 100
   const waitlistPos = useMemo(() => ({ ...WAITLIST_MARKER, y: sy(WAITLIST_MARKER.y) }), [sy])
 
   // Single representative member ID per multi-table booking or group (K1 Section 7: one guest badge per group)
@@ -1665,11 +1667,14 @@ export function FloorCanvas(props: FloorCanvasProps) {
               >
                 <span
                   style={{ height: waitlistPos.height, width: waitlistPos.width }}
-                  className="pointer-events-none flex items-center justify-center gap-2 rounded-full border border-border/80 bg-background/95 px-3 text-foreground shadow-lg backdrop-blur transition-transform group-active:scale-95 dark:border-slate-700/80 dark:bg-[#1e232d]/95"
+                  className={cn(
+                    "pointer-events-none flex items-center justify-center rounded-full border border-border/80 bg-background/95 text-foreground shadow-lg backdrop-blur transition-transform group-active:scale-95 dark:border-slate-700/80 dark:bg-[#1e232d]/95",
+                    waitlistNarrow ? "gap-1 px-1" : "gap-2 px-3",
+                  )}
                 >
-                  <List className="size-4 shrink-0 text-foreground" />
+                  <List className={cn("shrink-0 text-foreground", waitlistNarrow ? "size-3.5" : "size-4")} />
                   <span className="text-xs font-bold whitespace-nowrap">
-                    {waitingCount && waitingCount > 0 ? `Bàn chờ +${waitingCount}` : "Bàn chờ"}
+                    {`${waitlistNarrow ? "Chờ" : "Bàn chờ"}${waitingCount && waitingCount > 0 ? ` +${waitingCount}` : ""}`}
                   </span>
                 </span>
               </button>

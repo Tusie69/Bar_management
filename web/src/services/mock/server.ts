@@ -70,7 +70,7 @@ import { GROUP_SYMBOL_COUNT_MAX, symbolByNo } from "@/domain/symbols"
 import { groupCodeFromSymbol } from "@/domain/group-code"
 import { socialLabel, type SocialPayment } from "@/domain/social"
 import { addToGuestTotals, emptyGuestMixTotals, guestMixError, type GuestMix } from "@/domain/guest-mix"
-import { HIGHLIGHT_TABLES } from "@/domain/venue-layout"
+import { HIGHLIGHT_TABLES, TABLES } from "@/domain/venue-layout"
 import { clock } from "../clock"
 import {
   ApiError,
@@ -102,6 +102,8 @@ import {
   type EntryRef,
   type LinkCustomerInput,
   type LinkedCustomerView,
+  type OptionalTableBlocker,
+  type OptionalTablesView,
   type UpdateGuestsInput,
 } from "../contracts"
 import {
@@ -5148,6 +5150,64 @@ export class MockGamApi implements GamApi, DemoControls {
         summary: enabled ? "Bật khu Social" : "Tắt khu Social",
       }))
       return this.readVenueSettings()
+    })
+  }
+
+  private optionalTables() {
+    const codes = TABLES.flatMap((t) => (t.optional ? [t.code] : []))
+    return [...this.db.tables.values()]
+      .filter((t) => codes.includes(t.code))
+      .sort((a, b) => a.code.localeCompare(b.code))
+  }
+
+  private readOptionalTables(): OptionalTablesView {
+    const tables = this.optionalTables()
+    return {
+      available: tables.length > 0,
+      visible: tables.some((t) => t.status !== "RETIRED"),
+      codes: tables.map((t) => t.code),
+    }
+  }
+
+  private optionalTableBlockers(): OptionalTableBlocker[] {
+    const today = businessDateOf(this.now)
+    return this.optionalTables().flatMap((t): OptionalTableBlocker[] => {
+      const rows = activeAllocations(this.db).filter((a) => a.tableId === t.id)
+      if (rows.some((a) => a.kind === "USAGE")) return [{ code: t.code, reason: "OCCUPIED" }]
+      const dates = [...this.db.reservations.values()]
+        .filter((r) => r.status === "BOOKED" && r.businessDate >= today)
+        .filter((r) => {
+          const hold = activeReservationHold(this.db, r.id)
+          return hold !== null && holdTableIds(this.db, hold.id).includes(t.id)
+        })
+        .map((r) => r.businessDate)
+        .sort()
+      if (dates[0]) return [{ code: t.code, reason: "BOOKED", date: dates[0] }]
+      return rows.length || layoutGroupsOn(this.db, today).some((g) => g.layoutTableIds!.includes(t.id))
+        ? [{ code: t.code, reason: "GROUPED" }]
+        : []
+    })
+  }
+
+  async getOptionalTables() {
+    await this.latency("q")
+    return this.readOptionalTables()
+  }
+
+  async setOptionalTablesVisible(visible: boolean) {
+    return this.runSerializedMutation("m", () => {
+      this.require("table.spare.configure")
+      const tables = this.optionalTables()
+      if (!tables.length) throw new ApiError(404, "OPTIONAL_TABLES_UNAVAILABLE", "Quán này không có bàn tuỳ chọn.")
+      const blockers = visible ? [] : this.optionalTableBlockers()
+      if (blockers.length)
+        throw new ApiError(409, "OPTIONAL_TABLE_IN_USE", "Bàn đang dùng nên chưa ẩn được.", { tables: blockers })
+      if (this.readOptionalTables().visible !== visible)
+        this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, (tx) => {
+          for (const t of tables) tx.edit("tables", t.id).status = visible ? "ACTIVE" : "RETIRED"
+          return { entityId: this.venue.id, summary: visible ? "Hiện bàn C3, A7" : "Ẩn bàn C3, A7" }
+        })
+      return this.readOptionalTables()
     })
   }
 

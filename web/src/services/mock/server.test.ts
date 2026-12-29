@@ -22,10 +22,10 @@ async function expectApiError(p: Promise<unknown>, code: string) {
 }
 
 describe("venue layout", () => {
-  it("has exactly 44 positions: 23 tables + 21 bar seats in order", () => {
-    expect(TABLES).toHaveLength(23)
+  it("has exactly 45 positions: 24 tables (2 optional) + 21 bar seats in order", () => {
+    expect(TABLES).toHaveLength(24)
     expect(BAR_SEATS).toHaveLength(21)
-    expect(POSITION_COUNT).toBe(44)
+    expect(POSITION_COUNT).toBe(45)
     expect(BAR_SEATS.map((s) => s.no)).toEqual(Array.from({ length: 21 }, (_, i) => i + 1))
   })
 })

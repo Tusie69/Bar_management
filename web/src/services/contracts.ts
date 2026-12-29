@@ -129,6 +129,21 @@ export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError
 export const isNotSupported = (error: unknown): error is ApiError =>
   isApiError(error) && error.status === 501 && error.code === "NOT_SUPPORTED_BY_BACKEND"
 
+/** 29/12/2026: hai bàn Lễ tân hiện hoặc ẩn khi cần (C3, A7 của 21GAM). */
+export interface OptionalTablesView {
+  available: boolean
+  visible: boolean
+  codes: string[]
+}
+
+/** Lý do một bàn chưa ẩn được, trong `details.tables` của lỗi `OPTIONAL_TABLE_IN_USE`. */
+export interface OptionalTableBlocker {
+  code: string
+  reason: "OCCUPIED" | "GROUPED" | "BOOKED"
+  /** Ngày kinh doanh của booking gần nhất; chỉ có khi `reason` là BOOKED. */
+  date?: string
+}
+
 /* ---------------- Inputs ---------------- */
 
 export interface CreateReservationInput {
@@ -1122,6 +1137,10 @@ export interface GamApi {
   updateAutoCounts(input: Partial<AutoCounts>): Promise<VenueSettingsView>
   /** 22/12/2026: bật/tắt khu Social (quyền `venue.social.configure`). 409 `SOCIAL_HAS_OPEN_GROUPS` khi còn nhóm mở. */
   setSocialEnabled(enabled: boolean): Promise<VenueSettingsView>
+  /** 29/12/2026: bàn C3, A7 của 21GAM. Quán khác nhận `available: false`. */
+  getOptionalTables(): Promise<OptionalTablesView>
+  /** Quyền `table.spare.configure`. 409 `OPTIONAL_TABLE_IN_USE` kèm `details.tables` khi bàn còn vướng. */
+  setOptionalTablesVisible(visible: boolean): Promise<OptionalTablesView>
   /** 402: quyền `venue.settings.manage`. */
   getPaymentAccount(): Promise<PaymentAccountView>
   /** 207: quyền `venue.settings.manage`. */
@@ -1146,6 +1165,7 @@ export const REST_ENDPOINTS = {
   mergeDuplicateCustomers: "POST /customers/duplicates/merge",
   dismissDuplicateCustomers: "POST /customers/duplicates/dismiss",
   settings: "GET, PUT /settings; PUT /settings/auto-counts",
+  optionalTables: "GET, PUT /settings/optional-tables",
   venueSection: "PUT /settings/vat|features|payment-account|invoice|ordering|order-cancellation; GET /settings/ordering-categories; GET /settings/payment-account",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",

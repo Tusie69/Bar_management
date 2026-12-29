@@ -52,6 +52,8 @@ vi.mock("@/hooks/use-data", () => ({
   useReceptionGuestCount: () => ({ data: undefined }),
   useUpdateReceptionGuestCount: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useDayBookingsExport: () => ({ isFetching: false, refetch: vi.fn() }),
+  useOptionalTables: () => ({ data: undefined }),
+  useSetOptionalTablesVisible: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
 vi.mock("../reservations/zalo-booking-export", () => ({

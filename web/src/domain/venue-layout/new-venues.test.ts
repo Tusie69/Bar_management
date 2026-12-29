@@ -12,7 +12,7 @@ interface Box {
 
 function boxesOf(l: VenueLayout): Box[] {
   const boxes: Box[] = []
-  for (const t of l.tables.filter((t) => !t.retired)) {
+  for (const t of l.tables) {
     boxes.push({ id: t.code, left: t.x - t.w / 2, top: t.y - t.h / 2, right: t.x + t.w / 2, bottom: t.y + t.h / 2 })
   }
   for (const s of l.barSeats) {

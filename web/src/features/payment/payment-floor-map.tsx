@@ -12,6 +12,8 @@ interface SpotBox {
   y: number
   w: number
   h: number
+  /** Chỉ vẽ khi máy chủ trả về bàn này (C3, A7). */
+  optional?: boolean
 }
 
 interface ViewBox {
@@ -31,7 +33,7 @@ interface Geo {
 function buildSpots(): SpotBox[] {
   // venue-layout.ts stores centres (x, y); convert to top-left (x - w/2, y - h/2)
   // so A10 (right edge 138) stays clear of bar seats 1-2 (left edge 146).
-  const tableSpots: SpotBox[] = TABLES.filter((t) => !t.retired).map((t) => ({
+  const tableSpots: SpotBox[] = TABLES.map((t) => ({
     code: t.code,
     label: t.code,
     seat: false,
@@ -39,6 +41,7 @@ function buildSpots(): SpotBox[] {
     y: t.y - t.h / 2,
     w: t.w,
     h: t.h,
+    optional: t.optional,
   }))
   const seatSpots: SpotBox[] = BAR_SEATS.map((s) => ({
     code: barSeatCode(s.no),
@@ -116,11 +119,14 @@ export function PaymentFloorMap({
   selectedId,
   onSelectSession,
   onClearSelection,
+  tableCodes,
 }: {
   sessions: PayBillSummary[]
   selectedId: string | null
   onSelectSession: (visitId: string) => void
   onClearSelection: () => void
+  /** Mã bàn máy chủ đang trả về. Vắng thì bàn tuỳ chọn không vẽ, trừ khi đang có bill. */
+  tableCodes?: ReadonlySet<string>
 }) {
   const [legendOpen, setLegendOpen] = useState(false)
   const target = useMemo(
@@ -440,6 +446,7 @@ export function PaymentFloorMap({
 
                 {SPOTS.map((spot) => {
                   const session = sessionByTable.get(spot.code)
+                  if (spot.optional && !session && !tableCodes?.has(spot.code)) return null
                   const baseCls = cn("pay-ft", spot.seat && "pay-ft-seat")
                   if (!session) {
                     return (

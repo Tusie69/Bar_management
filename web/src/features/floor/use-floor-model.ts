@@ -11,6 +11,11 @@ import { setTableCodeResolver } from "@/services/error-messages"
  */
 export type FloorHealth = "ready" | "stale" | "loading" | "error"
 
+/** Sơ đồ và danh mục có cùng một bộ bàn không. */
+export function sameTables(catalog: ReadonlyMap<number, unknown>, floor: ReadonlyMap<number, unknown>): boolean {
+  return catalog.size === floor.size && [...floor.keys()].every((id) => catalog.has(id))
+}
+
 /**
  * `keepLastKnown`: khi tải lại hỏng vẫn giữ trạng thái bàn gần nhất của đúng ngày đang xem. Chỉ bật ở
  * màn có hiện `FloorStaleBanner`; màn khác vẫn nhận trạng thái rỗng kèm `error` như trước.
@@ -95,6 +100,12 @@ export function useFloorModel(
   const refetchFloor = floor.refetch
   const refetchCatalog = catalog.refetch
   const hasCatalog = Boolean(catalog.data)
+  // 29/12/2026: máy khác vừa hiện hoặc ẩn C3, A7 thì danh mục ở đây cũ hơn sơ đồ; tải lại để bàn mới được vẽ ngay.
+  const catalogOutdated = Boolean(model.floor) && hasCatalog && !sameTables(model.byId, model.states)
+  const floorLoadedAt = floor.dataUpdatedAt
+  useEffect(() => {
+    if (catalogOutdated) void refetchCatalog()
+  }, [catalogOutdated, floorLoadedAt, refetchCatalog])
   const refetch = useCallback(() => {
     if (!hasCatalog) void refetchCatalog()
     void refetchFloor()

@@ -185,7 +185,7 @@ export function seedDb(now: Date): MockDb {
       capacity: t.capacity,
       seqNo: null,
       isSpare: t.isSpare,
-      status: t.retired ? "RETIRED" : "ACTIVE",
+      status: t.optional ? "RETIRED" : "ACTIVE",
       posX: t.x,
       posY: t.y,
       width: t.w,
@@ -230,8 +230,8 @@ export function seedDb(now: Date): MockDb {
       venueId: VENUE_ID,
       code: c.code,
       displayName: c.displayName,
-      // Cấu hình có bàn đã bỏ khỏi sơ đồ (A6L chứa A7) không còn dùng được.
-      isActive: !c.members.some((m) => TABLES.find((t) => t.code === m)?.retired),
+      // Cấu hình có bàn tuỳ chọn (A6L chứa A7) không dùng.
+      isActive: !c.members.some((m) => TABLES.find((t) => t.code === m)?.optional),
       version: 1,
       members: c.members.map((m) => tableId[m]),
       pendingConfirmation: c.pendingConfirmation,
@@ -293,7 +293,7 @@ export function seedDb(now: Date): MockDb {
   const nameOf = (cid: number) => db.customers.get(cid)?.displayName ?? null
 
   /* ---------- helpers ---------- */
-  const abTables = TABLES.filter((t) => !t.isSpare && !t.retired && t.zone !== "C").map((t) => tableId[t.code])
+  const abTables = TABLES.filter((t) => !t.isSpare && !t.optional && t.zone !== "C").map((t) => tableId[t.code])
   const barSeatIds = BAR_SEATS.filter((s) => s.no !== 21).map((s) => tableId[barSeatCode(s.no)])
 
   function addReservation(p: {

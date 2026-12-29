@@ -30,6 +30,7 @@ import {
   togglePickGroup,
   removedFromEditGroup,
 } from "./layout-merge"
+import { OptionalTablesButton } from "./optional-tables-button"
 import { StatusLegend } from "./status-legend"
 import { ShareholderStarButton } from "./shareholder-star"
 import { useShareholderSpotlight } from "./use-shareholder-spotlight"
@@ -476,7 +477,10 @@ export function FloorPage() {
 
           {view === "map" ? <FloorStaleBanner model={model} className="rounded-xl" /> : null}
           {view === "map" && planReady && !ui.pick && !draft ? (
-            <StatusLegend tables={model.tables} states={model.states} />
+            <div className="flex shrink-0 items-center gap-2">
+              <StatusLegend tables={model.tables} states={model.states} className="min-w-0 flex-1" />
+              <OptionalTablesButton />
+            </div>
           ) : null}
 
           {view === "map" ? (

@@ -49,6 +49,7 @@ import {
   type ReconciliationView,
   type GamApi,
   type LayoutMutationResult,
+  type OptionalTablesView,
   type EntryRef,
   type LinkedCustomerView,
   type UndoState,
@@ -205,11 +206,22 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     }
     return structuredClone(await pending)
   }
+  /**
+   * 29/12/2026: máy khác vừa hiện hoặc ẩn C3, A7 thì sơ đồ mới không khớp danh mục đang giữ. Đọc lại danh mục một lần,
+   * nếu không bàn mới thành "bàn lạ" và cả sơ đồ báo lỗi tới khi danh mục hết hạn. Danh mục đã mới bằng sơ đồ thì thôi.
+   */
+  const matchingCatalog = async (catalog: Catalog, projection: BackendFloorProjection, withSources: boolean) => {
+    const ids = new Set(catalog.tables.map((table) => table.id))
+    const same = projection.tables.length === ids.size && projection.tables.every((table) => ids.has(table.tableId))
+    if (same || Number(projection.changeSeq) <= catalog.venue.changeSeq) return catalog
+    catalogGeneration += 1
+    cachedCatalog = null
+    catalogLoads.clear()
+    return loadCatalog(withSources)
+  }
   const floor = async (date: BusinessDate) => {
-    const [catalog, projection] = await Promise.all([
-      loadCatalog(),
-      get<BackendFloorProjection>(`/tables?date=${date}`),
-    ])
+    const [held, projection] = await Promise.all([loadCatalog(), get<BackendFloorProjection>(`/tables?date=${date}`)])
+    const catalog = await matchingCatalog(held, projection, true)
     if (projection.businessDate !== date) {
       throw new ApiError(502, "BUSINESS_DATE_RESPONSE_MISMATCH", "Unexpected business date in floor response.")
     }
@@ -235,10 +247,11 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
    * adapter thứ hai có thể lệch luật trạng thái bàn.
    */
   const waiterFloor = async (date: BusinessDate) => {
-    const [catalog, projection] = await Promise.all([
+    const [held, projection] = await Promise.all([
       loadCatalog(false),
       get<BackendFloorProjection>(`/tables/service?date=${date}`),
     ])
+    const catalog = await matchingCatalog(held, projection, false)
     if (projection.businessDate !== date) {
       throw new ApiError(502, "BUSINESS_DATE_RESPONSE_MISMATCH", "Unexpected business date in floor response.")
     }
@@ -903,6 +916,15 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
     },
     updateAutoCounts: (input) => put<VenueSettingsView>("/settings/auto-counts", input),
     setSocialEnabled: (enabled) => put<VenueSettingsView>("/settings/social", { enabled }),
+    getOptionalTables: () => get<OptionalTablesView>("/settings/optional-tables"),
+    setOptionalTablesVisible: async (visible) => {
+      try {
+        return await put<OptionalTablesView>("/settings/optional-tables", { visible })
+      } finally {
+        // Phản hồi hỏng vẫn có thể là máy chủ đã lưu xong.
+        invalidateCatalog()
+      }
+    },
     getPaymentAccount: () => get<PaymentAccountView>("/settings/payment-account"),
     listOrderingCategories: () => get<OrderingCategory[]>("/settings/ordering-categories"),
     updateVenueSection: (section, input) => put<VenueSettingsView>(`/settings/${section}`, input),

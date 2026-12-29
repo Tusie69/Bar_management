@@ -41,6 +41,8 @@ import { CreditDialog } from "@/features/cashier-tools/credit-dialog"
 import { useCan, useSession } from "@/state/session"
 import { billRequestLine, requestedMs } from "@/features/cashier/bill-request-alert"
 import { usePaymentShell } from "@/features/cashier/payment-shell-context"
+import { TABLES } from "@/domain/venue-layout"
+import { useWaiterCatalogQuery } from "@/features/waiter/use-waiter-floor"
 import { useNow } from "@/hooks/use-data"
 import { paymentCancelFlowConnected } from "@/services/connected"
 import { BillRoundsCard, DetailActionPane, ProvisionalPreviewView } from "./bill-pane"
@@ -355,6 +357,12 @@ export function PaymentFlowWorkspace({
     queryFn: () => fetchSessionBills(activeApi, visitIdParam!),
     enabled: isPaymentAvailable && canViewAny && Boolean(visitIdParam) && step !== "list",
   })
+
+  // 29/12/2026: C3, A7 chỉ vẽ khi quán đang hiện hai bàn đó. Quán không có bàn tuỳ chọn thì không gọi.
+  const floorCatalog = useWaiterCatalogQuery(
+    isPaymentAvailable && canViewAny && step === "list" && TABLES.some((table) => table.optional),
+  ).data
+  const tableCodes = useMemo(() => new Set(floorCatalog?.tables.map((table) => table.code)), [floorCatalog])
 
   const sessionBills = sessionBillsQuery.data
   const isProvisionalPreviewStep = step === "preview" && previewKind !== "invoice"
@@ -1077,6 +1085,7 @@ export function PaymentFlowWorkspace({
                 selectedId={selectedId}
                 onSelectSession={handleSessionPick}
                 onClearSelection={() => setSelectedId(null)}
+                tableCodes={tableCodes}
               />
             )}
             {selection.active ? (

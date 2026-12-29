@@ -77,7 +77,7 @@ export function buildVenueData(layout: VenueLayout, meta: VenueMeta): VenueData 
     zones: layout.zones.map((z, i) => ({ code: z.code, name: z.name, sortOrder: i, isBookable: z.isBookable })),
     tables: [
       ...layout.tables
-        .filter((t) => !t.retired)
+        .filter((t) => !t.optional)
         .map((t) => ({
           code: t.code,
           displayName: `Bàn ${t.label ?? t.code}`,

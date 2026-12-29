@@ -30,6 +30,8 @@ export interface StatusLegendProps {
    * "admin": round "!" button for Admin Shift Overview (desktop Popover, phone Sheet).
    */
   variant?: "card" | "badge" | "admin"
+  /** Nút đặt ở đầu bảng chú giải (29/12/2026: hiện, ẩn bàn C3 và A7). */
+  action?: ReactNode
 }
 
 export type { LegendStatusKey }
@@ -407,7 +409,7 @@ export function StatusLegendContent({
   )
 }
 
-export function StatusLegend({ tables = [], states, className, variant = "card" }: StatusLegendProps) {
+export function StatusLegend({ tables = [], states, className, variant = "card", action }: StatusLegendProps) {
   const [popoverOpen, setPopoverOpen] = useState(false)
   const [page, setPage] = useState<LegendPage>("symbols")
   // The popover renders through the house Popover portal (document.body), so it escapes the
@@ -626,6 +628,7 @@ export function StatusLegend({ tables = [], states, className, variant = "card" 
           </Button>
         </div>
 
+        {action}
         <StatusLegendContent
           chipsGrid={chipsGrid}
           showStatusChips={variant === "badge"}

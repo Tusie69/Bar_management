@@ -1,5 +1,6 @@
 // Hình học venue 1 chụp ngày 12/12/2026 TRƯỚC khi tách sơ đồ theo cơ sở. Không sửa tay.
 // 17/12/2026 (Hưng chốt): cập nhật Khu B (cột B3/B4 +18, cột B21–B12 +10) và Khu C (ô 58 x 40, giãn sang trái, nhãn nhích lên).
+// 29/12/2026: thêm C3, A7 thành bàn tuỳ chọn, nút Bàn chờ dời sang phải C3.
 export const venue1Geometry = {
   "FLOOR_W": 374,
   "FLOOR_H": 732,
@@ -10,9 +11,9 @@ export const venue1Geometry = {
     "h": 702
   },
   "WAITLIST_MARKER": {
-    "x": 304,
-    "y": 105,
-    "width": 120,
+    "x": 337,
+    "y": 74,
+    "width": 68,
     "height": 34,
     "touchHeight": 44
   },
@@ -27,7 +28,7 @@ export const venue1Geometry = {
       "capacity": 4,
       "isSpare": false,
       "seating": "none",
-      "retired": true
+      "optional": true
     },
     {
       "code": "A6",
@@ -270,6 +271,18 @@ export const venue1Geometry = {
       "capacity": 4,
       "isSpare": false,
       "seating": "none"
+    },
+    {
+      "code": "C3",
+      "zone": "C",
+      "x": 271,
+      "y": 74,
+      "w": 58,
+      "h": 40,
+      "capacity": 4,
+      "isSpare": false,
+      "seating": "none",
+      "optional": true
     }
   ],
   "BAR_SEATS": [

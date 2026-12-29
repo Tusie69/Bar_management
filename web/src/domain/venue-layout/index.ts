@@ -119,5 +119,5 @@ export function zoneBounds(code: ZoneCode) {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
 }
 
-/** Số vị trí (bàn + ghế bar) của cơ sở đang build; venue 1: 23 + 21 = 44. */
+/** Số vị trí (bàn + ghế bar) của cơ sở đang build; venue 1: 24 + 21 = 45, tính cả C3 và A7. */
 export const POSITION_COUNT = TABLES.length + BAR_SEATS.length

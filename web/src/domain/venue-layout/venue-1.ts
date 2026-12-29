@@ -42,14 +42,14 @@ export const FLOOR_H = 732
 export const WALL_BOUNDS = { x: 2, y: 2, w: 370, h: 702 } as const
 
 /**
- * Waitlist marker. The mockup puts it top right, under C1/C2 and clear of
- * every table - not in the Khu B / Khu A gap, where it covered B5.
- * Mockup rect: left 244, top 88, 120 x 34; x/y here are its centre.
+ * Waitlist marker, top right and clear of every table - not in the Khu B /
+ * Khu A gap, where it covered B5. x/y here are its centre.
+ * 29/12/2026: dời từ (304, 105) sang bên phải C3 và thu còn 68, vì C3 có thể hiện ở chỗ cũ.
  * `height` is the pill people see; `touchHeight` is the invisible area around it
  * that catches the tap, because mobile.css enforces a 44px minimum on buttons
  * inside a foreignObject.
  */
-export const WAITLIST_MARKER = { x: 304, y: 105, width: 120, height: 34, touchHeight: 44 } as const
+export const WAITLIST_MARKER = { x: 337, y: 74, width: 68, height: 34, touchHeight: 44 } as const
 
 /** Khu A is one banquette run down the west wall; every table is the same box. */
 const A = (code: string, y: number, isSpare = false): TableSpec => ({
@@ -94,8 +94,8 @@ const C = (code: string, x: number, y: number): TableSpec => ({
 
 export const TABLES: TableSpec[] = [
   // Khu A: banquette run along the west wall, mockup pitch 44, + A10 (spare)
-  // 08/12/2026 (a Hưng): bỏ bàn A7 khỏi sơ đồ (migration 0056).
-  { ...A("A7", 319), retired: true },
+  // 08/12/2026 (a Hưng): bỏ bàn A7 khỏi sơ đồ (migration 0056). 29/12/2026: Lễ tân hiện lại được khi cần (0106).
+  { ...A("A7", 319), optional: true },
   A("A6", 363),
   A("A5", 407),
   A("A4", 451),
@@ -123,6 +123,8 @@ export const TABLES: TableSpec[] = [
   C("C5", 131, 74),
   C("C1", 201, 28),
   C("C2", 271, 28),
+  // 29/12/2026: bàn thêm, mặc định ẩn. Đứng cuối để id các bàn khác trong dữ liệu mock không xê dịch.
+  { ...C("C3", 271, 74), optional: true },
 ]
 
 /**
@@ -200,7 +202,7 @@ export const ZONES: ZoneSpec[] = [
 export const COMBINATIONS: CombinationSpec[] = [
   { code: "B1", displayName: "B1 (B11 + B12)", members: ["B11", "B12"], pendingConfirmation: true },
   { code: "B2", displayName: "B2 (B21 + B22)", members: ["B21", "B22"], pendingConfirmation: true },
-  // 08/12/2026: A7 đã bỏ nên cấu hình này tắt (isActive = false trong dữ liệu).
+  // 08/12/2026: A7 không phải bàn cố định nên cấu hình này tắt (isActive = false trong dữ liệu).
   { code: "A6L", displayName: "A6 dài (A6 + A7)", members: ["A6", "A7"], pendingConfirmation: true },
 ]
 

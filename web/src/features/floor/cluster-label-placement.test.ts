@@ -15,7 +15,7 @@ import {
 const K = 357 / 370
 
 function plan(stretch: number): TableView[] {
-  const cells = TABLES.filter((t) => !t.retired).map((t) => ({ ...t, kind: "TABLE", zoneCode: t.zone }))
+  const cells = TABLES.map((t) => ({ ...t, kind: "TABLE", zoneCode: t.zone }))
   const seats = BAR_SEATS.map((s) => ({
     code: barSeatCode(s.no),
     seqNo: s.no,

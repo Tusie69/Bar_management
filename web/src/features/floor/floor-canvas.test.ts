@@ -748,7 +748,8 @@ describe("waitlist marker display per zone mode (Section MARKER)", () => {
     expect(countMarkers(html)).toBe(1)
     // Rendered inside SVG foreignObject camera group
     expect(html).toContain("<foreignObject")
-    expect(html).toContain("Bàn chờ +5")
+    // 29/12/2026: cạnh C3 chỉ còn chỗ cho chữ ngắn; trình đọc màn hình vẫn đọc đủ.
+    expect(html).toContain("Chờ +5")
     expect(html).toContain('aria-label="Bàn chờ, 5 khách đang chờ"')
     // No floating HTML overlay
     expect(html).not.toContain("pointer-events-auto absolute bottom-3 right-3 z-10")

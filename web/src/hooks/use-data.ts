@@ -22,6 +22,7 @@ import type { AutoCounts } from "@/domain/auto-counts"
 import { applyVenueFeatures } from "@/domain/venue-features"
 import { isApiError, type ReferrerInput, type ReferrerUpdate, type VenueSectionUpdates } from "@/services/contracts"
 import { businessDateOf, FALLBACK_BUSINESS_SHIFT, shiftHour, type BusinessDate, type BusinessShift } from "@/lib/time"
+import { TABLES } from "@/domain/venue-layout"
 import { api, clock } from "@/services"
 import { liveRefresh, refreshAll } from "@/services/live-refresh"
 import { useCan, useSession } from "@/state/session"
@@ -30,6 +31,7 @@ import { sessionEndMessage } from "@/domain/session-end"
 export const qk = {
   catalog: ["catalog"] as const,
   settings: ["settings"] as const,
+  optionalTables: ["optional-tables"] as const,
   paymentAccount: ["payment-account"] as const,
   accounts: ["accounts"] as const,
   floor: (at: string) => ["floor", at] as const,
@@ -131,6 +133,27 @@ export function useSetSocialEnabled() {
       void client.invalidateQueries({ queryKey: ["floor"] })
       void client.invalidateQueries({ queryKey: ["waiter-floor"] })
     },
+  })
+}
+
+/** 29/12/2026: bàn C3, A7. Quán không khai bàn tuỳ chọn trong sơ đồ thì không gọi máy chủ. */
+export function useOptionalTables(enabled = true) {
+  return useQuery({
+    queryKey: qk.optionalTables,
+    retry: api.mode === "mock" ? 1 : false,
+    queryFn: () => api.getOptionalTables(),
+    enabled: enabled && TABLES.some((table) => table.optional),
+    staleTime: 60_000,
+  })
+}
+
+export function useSetOptionalTablesVisible() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (visible: boolean) => api.setOptionalTablesVisible(visible),
+    onSuccess: (view) => client.setQueryData(qk.optionalTables, view),
+    // Cả khi hỏng: máy khác có thể vừa đổi trước.
+    onSettled: () => refreshAll(client),
   })
 }
 

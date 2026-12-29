@@ -17,10 +17,10 @@ export interface TableSpec {
   isSpare: boolean
   seating: SeatingStyle
   /**
-   * Bàn đã bỏ khỏi sơ đồ (máy chủ: `status = 'RETIRED'`). Giữ trong danh sách để id của các bàn
-   * khác trong dữ liệu mock không xê dịch; mọi chỗ vẽ sơ đồ đều bỏ qua bàn này.
+   * 29/12/2026: bàn Lễ tân hiện hoặc ẩn khi cần (C3, A7 của 21GAM), mặc định ẩn (máy chủ: `status = 'RETIRED'`).
+   * Chỉ vẽ khi máy chủ trả về bàn này; đừng vẽ thẳng từ danh sách ở đây.
    */
-  retired?: boolean
+  optional?: boolean
   /**
    * Tên ngắn hiện trên ô bàn và trong "Bàn …" thay cho mã, khi mã chỉ là chữ không dấu
    * (Blank: mã `DUNG1` hiện là "Đứng 1"). Mã vẫn dùng ở ô chọn bàn và text Zalo.
