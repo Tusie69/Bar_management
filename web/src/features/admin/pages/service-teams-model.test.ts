@@ -71,6 +71,14 @@ describe("trang Nhóm và khu", () => {
     expect(teamIssue(form)).toBeNull()
   })
 
+  it("người đã khoá không còn trong form: leader về trống để chọn lại, số người đếm đúng", () => {
+    const people = schedule.people.filter((entry) => entry.membershipId !== 13)
+    expect(teamFormOf(schedule.teams[1]!, schedule.teams, people)).toMatchObject({
+      leaderMembershipId: null,
+      memberIds: [],
+    })
+  })
+
   it("nhóm mới đứng sau cùng", () => {
     expect(teamFormOf(null, schedule.teams)).toMatchObject({ name: "", memberIds: [], sortOrder: 2, isActive: true })
   })

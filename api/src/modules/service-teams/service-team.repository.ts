@@ -73,11 +73,18 @@ export async function readServiceZones(
   return rows.map(({ code, name }) => ({ code, name }))
 }
 
-/** Người còn làm ở quán: tài khoản chưa khoá và còn ít nhất một vai tại quán này. */
+/**
+ * Người giữ khu, vào nhóm hay lo bàn được: tài khoản chưa khoá, là Phục vụ hoặc Bartender tại quán này và chưa bị tắt quyền
+ * xem đơn. Vai khác không mở được màn "Đơn chờ" (`PORTAL_CONFIG.waiter` ở web), giao khu cho họ thì đơn nằm im mà trang quản lý
+ * vẫn báo đã có người giữ.
+ */
 const WORKS_HERE = `m.status = 'ACTIVE' AND u.status = 'ACTIVE' AND EXISTS (
-  SELECT 1 FROM membership_roles AS mr
+  SELECT 1 FROM membership_roles AS mr JOIN roles AS r ON r.id = mr.role_id
   WHERE mr.organization_id = m.organization_id AND mr.membership_id = m.id AND mr.revoked_at IS NULL
-    AND (mr.venue_id IS NULL OR mr.venue_id = ?))`
+    AND r.code IN ('WAITER', 'BAR') AND (mr.venue_id IS NULL OR mr.venue_id = ?))
+  AND NOT EXISTS (
+    SELECT 1 FROM user_permission_overrides AS o JOIN permissions AS p ON p.id = o.permission_id
+    WHERE o.organization_id = m.organization_id AND o.user_id = m.user_id AND p.code = 'order.read' AND o.is_enabled = 0)`
 
 async function readPeople(
   scope: VenueScope, executor: QueryExecutor, ids?: readonly number[],
@@ -210,21 +217,29 @@ export async function readServiceSchedule(scope: VenueScope) {
   }
 }
 
+const personNotFound = () =>
+  new AppError(404, 'SERVICE_PERSON_NOT_FOUND', 'Chỉ chọn được Phục vụ hoặc Bartender đang làm ở quán.')
+
 async function requirePeople(
   actor: VenueScope, connection: PoolConnection, ids: readonly number[],
 ): Promise<Map<number, ServicePerson>> {
   const people = await readPeople(actor, connection, ids)
   if (ids.some((id) => !people.has(id))) {
-    throw new AppError(404, 'SERVICE_PERSON_NOT_FOUND', 'Người này không còn làm ở quán hoặc đã bị khoá tài khoản.')
+    throw personNotFound()
   }
   return people
 }
 
-/** Tạo nhóm (`id` là `null`) hoặc sửa nhóm. Leader luôn nằm trong nhóm của mình. */
+/**
+ * Tạo nhóm (`id` là `null`) hoặc sửa nhóm. Leader luôn nằm trong nhóm của mình.
+ *
+ * Người đã ở trong nhóm mà nay bị khoá hoặc đổi vai thì tự rời nhóm ở lần lưu này, trừ khi vẫn đang là leader. Bắt lỗi ở đây
+ * thì quản lý không đổi được leader đúng lúc leader cũ nghỉ.
+ */
 export async function saveServiceTeam(
   actor: AuthenticatedActor, id: number | null, input: ServiceTeamInput, expectedVersion?: number,
 ): Promise<void> {
-  const memberIds = [...new Set([...(input.leaderMembershipId === null ? [] : [input.leaderMembershipId]), ...input.memberIds])]
+  const wantedIds = [...new Set([...(input.leaderMembershipId === null ? [] : [input.leaderMembershipId]), ...input.memberIds])]
   await changeVenueConfig(actor, async (connection) => {
     const teams = await readTeams(actor, connection)
     const before = id === null ? null : teams.find((team) => team.id === id)
@@ -232,11 +247,16 @@ export async function saveServiceTeam(
     if (before && before.version !== expectedVersion) {
       throw new AppError(409, 'VERSION_CONFLICT', 'Nhóm vừa được sửa trên máy khác. Vui lòng tải lại.')
     }
-    const people = await requirePeople(actor, connection, memberIds)
+    const known = new Set(before?.memberIds ?? [])
+    const people = await requirePeople(actor, connection, wantedIds.filter((member) => !known.has(member)))
+    for (const [member, person] of await readPeople(actor, connection, wantedIds.filter((entry) => known.has(entry)))) people.set(member, person)
+    if (input.leaderMembershipId !== null && !people.has(input.leaderMembershipId)
+      && input.leaderMembershipId !== before?.leaderMembershipId) throw personNotFound()
+    const memberIds = wantedIds.filter((member) => people.has(member) || member === input.leaderMembershipId)
     for (const other of teams) {
       const clash = other.id === id ? undefined : memberIds.find((member) => other.memberIds.includes(member))
       if (clash !== undefined) {
-        throw new AppError(409, 'MEMBER_IN_OTHER_TEAM', `${people.get(clash)!.displayName} đang ở ${other.name}.`)
+        throw new AppError(409, 'MEMBER_IN_OTHER_TEAM', `${people.get(clash)?.displayName ?? 'Người này'} đang ở ${other.name}.`)
       }
     }
     let teamId = id
@@ -262,7 +282,7 @@ export async function saveServiceTeam(
         [actor.venueId, member, actor.organizationId, teamId],
       )
     }
-    const leader = input.leaderMembershipId === null ? NOBODY : people.get(input.leaderMembershipId)!.displayName
+    const leader = input.leaderMembershipId === null ? NOBODY : people.get(input.leaderMembershipId)?.displayName ?? 'giữ nguyên'
     return [{
       type: 'service_team', key: String(teamId), before, value: { ...input, memberIds },
       setting: `${input.name}${input.isActive ? '' : ' (ngưng)'}: leader ${leader}, ${memberIds.length} người`,

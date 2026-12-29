@@ -28,6 +28,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { leaderOrdersEnabled } from '../orders/leader-orders.settings.js'
 import { assertPendingOrdersAcknowledged } from '../orders/pending-order.repository.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
 import { billNeedsRecalculation, qrFor, readBillView, reissueBill } from './bill.repository.js'
@@ -286,6 +287,28 @@ export async function assertBillIsCurrent(
   }
 }
 
+/**
+ * Đợt 4: khách đang xin trả một món trên bill này mà leader chưa quyết thì chưa thu, giống lúc xuất bill. Thu xong là món đã
+ * trả tiền, leader không bỏ được nữa. Quán tắt leader duyệt đơn thì giữ cách cũ.
+ */
+export async function assertNoReturnWaiting(
+  connection: PoolConnection, actor: AuthenticatedActor, billIds: readonly number[],
+): Promise<void> {
+  const [rows] = await connection.execute<(RowDataPacket & { bill_code: string; total: number | string })[]>(
+    `SELECT b.bill_code, COUNT(DISTINCT c.id) AS total
+       FROM bills b
+       JOIN bill_line_sources s ON s.venue_id = b.venue_id AND s.bill_id = b.id
+       JOIN sales_order_cancellations c ON c.venue_id = s.venue_id AND c.line_id = s.order_line_id AND c.status = 'PENDING'
+      WHERE b.organization_id = ? AND b.venue_id = ? AND b.id IN (${billIds.map(() => '?').join(', ')})
+      GROUP BY b.id, b.bill_code ORDER BY b.id`,
+    [actor.organizationId, actor.venueId, ...billIds],
+  )
+  if (!rows.length || !await leaderOrdersEnabled(actor, connection)) return
+  throw new AppError(409, 'ORDER_CANCELLATION_PENDING',
+    `Bill ${rows.map((row) => row.bill_code).join(', ')} có món khách đang xin trả. Nhờ leader quyết xong rồi thu tiền.`,
+    { pendingCount: rows.reduce((sum, row) => sum + Number(row.total), 0) })
+}
+
 /* -------------------------- đóng Phiên sau khi thu ------------------------ */
 
 interface LockedVisitVersionRow extends RowDataPacket {
@@ -501,6 +524,7 @@ export async function capturePayment(
     const bill = await lockBill(connection, actor, input.billId)
     await assertPayable(connection, actor, bill)
     await assertBillIsCurrent(connection, actor, bill)
+    await assertNoReturnWaiting(connection, actor, [input.billId])
     await assertPendingOrdersAcknowledged(connection, actor, [Number(bill.visit_id)], input.acknowledgePendingOrders)
 
     const amountVnd = readMoney(bill.total_vnd, 'total_vnd')
@@ -810,6 +834,7 @@ export async function confirmPayment(
     }
 
     await assertBillIsCurrent(connection, actor, bill)
+    await assertNoReturnWaiting(connection, actor, [input.billId])
     await assertPendingOrdersAcknowledged(connection, actor, [Number(bill.visit_id)], input.acknowledgePendingOrders)
     const amountVnd = readMoney(payment.amount_vnd, 'amount_vnd')
     const overpaidVnd = overpaidOf(amountVnd, input.receivedAmountVnd)

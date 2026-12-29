@@ -117,6 +117,36 @@ mysqlDescribe('nhóm phục vụ và lịch xoay khu', () => {
     expect(await zonesLedBy({ ...actor, membershipId: LAN }, today())).toEqual([])
   })
 
+  it('leader nghỉ hẳn, bị khoá tài khoản: vẫn sửa được nhóm và đổi leader; người đã khoá tự rời nhóm', async () => {
+    const created = (await team('Nhóm 1', LAN, [HOA])).teams[0]!
+    await databasePool.execute("UPDATE users SET status = 'DISABLED' WHERE id = ?", [LAN])
+    const save = (leaderMembershipId: number | null, expectedVersion: number, name = 'Nhóm 1') =>
+      put(owner, `/service-teams/${created.id}`, { name, leaderMembershipId, memberIds: [LAN, HOA], sortOrder: 0, isActive: true, expectedVersion })
+    const renamed = (await ok<Schedule>(save(LAN, created.version, 'Nhóm Một'))).teams[0]!
+    expect(renamed).toMatchObject({ name: 'Nhóm Một', leaderMembershipId: LAN, memberIds: [LAN, HOA] })
+    const saved = (await ok<Schedule>(save(HOA, renamed.version))).teams[0]!
+    expect(saved).toMatchObject({ leaderMembershipId: HOA, memberIds: [HOA] })
+    // Người đã khoá không được đưa vào lại.
+    expect(errorCode(await save(LAN, saved.version))).toBe('SERVICE_PERSON_NOT_FOUND')
+  })
+
+  it('chỉ Phục vụ và Bartender còn quyền xem đơn mới giữ khu được, vì chỉ họ mở được màn Đơn chờ', async () => {
+    await seedFixtureAccount(9875, 'dot4_letan', 'RECEPTIONIST')
+    await seedFixtureAccount(9876, 'dot4_bar', 'BAR')
+    const { one, two, three } = await threeTeams()
+    const schedule = await ok<Schedule>(put(owner, `/service-teams/weeks/${week}`, { teams: { A: one, B: two, BAR: three } }))
+    expect(schedule.people.map((person) => person.membershipId).sort()).toEqual([LAN, MINH, HOA, 9876])
+    expect(errorCode(await put(owner, `/service-teams/covers/${today()}/A`, { membershipId: 9875 }))).toBe('SERVICE_PERSON_NOT_FOUND')
+
+    await databasePool.execute(
+      "UPDATE membership_roles SET role_id = (SELECT id FROM roles WHERE code = 'CASHIER') WHERE membership_id = ?", [LAN])
+    await databasePool.execute(
+      `INSERT INTO user_permission_overrides (organization_id, user_id, permission_id, is_enabled)
+       SELECT ?, ?, id, 0 FROM permissions WHERE code = 'order.read'`, [actor.organizationId, MINH])
+    const leaders = await readZoneLeaders(actor, today())
+    expect([leaders.get('A'), leaders.get('B'), leaders.get('BAR')?.membershipId]).toEqual([null, null, HOA])
+  })
+
   it('mỗi người một nhóm; leader luôn thuộc nhóm của mình; sửa bản cũ bị từ chối', async () => {
     const schedule = await team('Nhóm 1', LAN, [HOA])
     const first = schedule.teams[0]!

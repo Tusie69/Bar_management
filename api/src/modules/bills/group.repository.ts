@@ -24,7 +24,7 @@ import { openCashShiftId } from './cash-drawer.repository.js'
 import { requirePaymentFeature } from './payment-features.js'
 import { logPaymentAction } from './payment-log.js'
 import {
-  assertBillIsCurrent, assertPayable, billOwners, bumpVenue, cancelPendingPayment, finalizeBill, lockBill, overpaidOf,
+  assertBillIsCurrent, assertNoReturnWaiting, assertPayable, billOwners, bumpVenue, cancelPendingPayment, finalizeBill, lockBill, overpaidOf,
   readMoney, requireTransferProof, type LockedBillRow,
 } from './payment.repository.js'
 import { readBackupQrConfiguration, readQrConfiguration, savedQrBeneficiary } from './qr-config.js'
@@ -175,6 +175,7 @@ export async function collectGroup(
       await assertPayable(connection, actor, bill)
       await assertBillIsCurrent(connection, actor, bill)
     }
+    await assertNoReturnWaiting(connection, actor, input.billIds)
     await assertPendingOrdersAcknowledged(
       connection, actor, [...new Set(bills.map((bill) => Number(bill.visit_id)))], input.acknowledgePendingOrders,
     )

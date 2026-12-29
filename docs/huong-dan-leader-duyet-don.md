@@ -11,9 +11,9 @@ Làm đủ bốn bước ở Trang Quản trị. Thiếu leader ở một khu th
 3. Xem ô đỏ ở đầu trang. Không còn dòng "chưa có leader" là đủ.
 4. Mở **Cấu hình**, bật **Đơn phải qua leader**. Nhắc các máy Phục vụ tải lại app.
 
-**Leader nghỉ:** ở **Giữ khu hôm nay**, chọn người giữ thay. Việc này chỉ có hiệu lực tới 05:00 sáng hôm sau. App không tự báo ai khi leader vắng, nên phải giao ngay đầu ca.
+**Leader nghỉ:** ở **Giữ khu hôm nay**, chọn người giữ thay. Việc này chỉ có hiệu lực tới 05:00 sáng hôm sau. App không tự báo ai khi leader vắng, nên phải giao ngay đầu ca. Chỉ chọn được Phục vụ hoặc Bartender, vì chỉ hai vai này mở được màn Đơn chờ.
 
-**Khoá tài khoản của leader:** khu của người đó thành chưa có leader, đơn sẽ nằm chờ. Đổi leader của nhóm hoặc giao người giữ thay ngay.
+**Khoá tài khoản của leader:** khu của người đó thành chưa có leader, đơn sẽ nằm chờ. Đổi leader của nhóm hoặc giao người giữ thay ngay. Người bị khoá tự rời nhóm khi bạn lưu nhóm.
 
 **Tắt:** app không cho tắt khi còn đơn đang chờ. Nhờ leader duyệt hoặc huỷ hết rồi tắt.
 
@@ -60,4 +60,6 @@ Lúc xuất bill hoặc thu tiền, app hỏi "Bàn còn 1 đơn chờ leader" v
 - **Quay lại:** chưa thu gì. Nhờ leader duyệt trước nếu khách vẫn muốn món.
 - **Vẫn tiếp tục:** thu tiền các món đã duyệt. Thu xong, bàn đóng thì đơn chờ tự huỷ, quầy không làm.
 
-Đơn còn chờ lúc 05:00 sáng cũng tự huỷ.
+Đơn còn chờ lúc 05:00 sáng cũng tự huỷ. Bàn còn nợ được giữ lại; khách gọi thêm sau 05:00 thì đơn mới vẫn chờ leader.
+
+**Bàn có món đang xin trả:** app chưa cho thu, kể cả khi đã xuất bill. Nhờ leader mở **Đơn chờ** quyết xong rồi thu.

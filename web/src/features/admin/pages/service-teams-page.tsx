@@ -294,7 +294,7 @@ function TeamForm({
   onClose,
 }: SectionProps & { team: ServiceTeam | null; onClose?: () => void }) {
   const id = useId()
-  const stored = teamFormOf(team, schedule.teams)
+  const stored = teamFormOf(team, schedule.teams, schedule.people)
   const [form, setForm] = useState(stored)
   const choices = personChoices(schedule, team?.id ?? null)
   const issue = teamIssue(form)

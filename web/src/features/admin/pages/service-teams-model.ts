@@ -41,13 +41,24 @@ export function personChoices(
   }))
 }
 
-export function teamFormOf(team: ServiceTeam | null, teams: readonly ServiceTeam[] = []): ServiceTeamInput {
+/** Người đã khoá hoặc đổi vai không còn trong `people`: bỏ khỏi form, vì không có dòng nào để bỏ tích. */
+export function teamFormOf(
+  team: ServiceTeam | null,
+  teams: readonly ServiceTeam[] = [],
+  people?: readonly ServicePerson[],
+): ServiceTeamInput {
   if (!team) {
     const sortOrder = teams.reduce((last, entry) => Math.max(last, entry.sortOrder + 1), 0)
     return { name: "", leaderMembershipId: null, memberIds: [], sortOrder, isActive: true }
   }
   const { id: _id, version: _version, ...form } = team
-  return form
+  if (!people) return form
+  const here = new Set(people.map((person) => person.membershipId))
+  return {
+    ...form,
+    leaderMembershipId: here.has(form.leaderMembershipId ?? 0) ? form.leaderMembershipId : null,
+    memberIds: form.memberIds.filter((member) => here.has(member)),
+  }
 }
 
 export function teamIssue(form: ServiceTeamInput): string | null {

@@ -502,20 +502,21 @@ export async function withdrawPendingOrder(
 }
 
 /**
- * Tự huỷ mọi đơn còn chờ của một lượt khách. Người gọi ĐANG khoá lượt khách và sẽ tự tăng `change_seq`.
+ * Tự huỷ mọi đơn còn chờ của một lượt khách, hoặc chỉ các đơn gửi trước `submittedBefore`. Người gọi ĐANG khoá lượt khách và sẽ tự tăng `change_seq`.
  *
  * Tìm đơn bằng kết nối khác rồi mới khoá đúng dòng theo mã. Mọi thay đổi của đơn chờ đều khoá lượt khách trước, nên bản đã
  * commit là bản mới nhất. Lý do: transaction thu tiền và tiến trình 05:00 chưa được mở ảnh chụp dữ liệu ở bước này, còn
  * `FOR UPDATE` lọc theo lượt khách mà không khớp dòng nào thì khoá khoảng trống chỉ mục và chặn đơn của bàn khác.
  */
 export async function expirePendingOrders(
-  connection: PoolConnection, scope: VenueScope, visitId: number, reason: ExpireReason,
+  connection: PoolConnection, scope: VenueScope, visitId: number, reason: ExpireReason, submittedBefore?: Date,
 ): Promise<number> {
   const [found] = await committedReadPool.execute<(RowDataPacket & { id: number; amount_vnd: string | number; quantity: string | number; line_count: number })[]>(
     `SELECT p.id, COUNT(*) AS line_count, SUM(l.quantity) AS quantity, SUM(l.quantity * l.unit_price_vnd) AS amount_vnd
      FROM pending_orders AS p JOIN pending_order_lines AS l ON l.venue_id = p.venue_id AND l.pending_order_id = p.id
-     WHERE p.organization_id = ? AND p.venue_id = ? AND p.visit_id = ? AND p.status = 'WAITING' GROUP BY p.id ORDER BY p.id`,
-    [scope.organizationId, scope.venueId, visitId],
+     WHERE p.organization_id = ? AND p.venue_id = ? AND p.visit_id = ? AND p.status = 'WAITING'${submittedBefore ? ' AND p.submitted_at < ?' : ''}
+     GROUP BY p.id ORDER BY p.id`,
+    [scope.organizationId, scope.venueId, visitId, ...(submittedBefore ? [submittedBefore] : [])],
   )
   for (const entry of found) {
     const id = Number(entry.id)

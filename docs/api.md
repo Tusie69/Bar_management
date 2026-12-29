@@ -1903,10 +1903,14 @@ figure or report. Approval runs the normal order code in the same transaction.
 - Approve takes `{expectedVersion, lines: [{lineNo, quantity, reason?}], confirmedPrices?, idempotencyKey}`. Quantities may
   only go down (`PENDING_LINE_INCREASED`), and a reduced line needs a reason (`DROP_REASON_REQUIRED`).
 - Whoever decides second gets `409 PENDING_ORDER_DECIDED`. Someone who does not hold the zone gets `403 NOT_ZONE_LEADER`,
-  managers included: a manager covers the zone for the day first.
+  managers included: a manager assigns someone to the zone for the day. Only WAITER and BAR accounts that can still read
+  orders may lead, cover or be in a team (`SERVICE_PERSON_NOT_FOUND`), because nobody else can open the queue.
 - Closing a bill, capturing, confirming a transfer or collecting a group with orders still waiting answers
   `409 PENDING_ORDERS_WAITING` with the items in `details.tables`; repeat with `acknowledgePendingOrders: true`.
-  Orders still waiting when the visit ends, or at 05:00, become `EXPIRED`.
+  Orders still waiting when the visit ends, or at 05:00, become `EXPIRED`. On a table kept past 05:00 because it still
+  owes money, orders sent after 05:00 keep waiting.
+- While a return is undecided on a line of the bill, capturing, confirming and group collecting answer
+  `409 ORDER_CANCELLATION_PENDING`, like closing the bill does. With the switch off only closing is refused, as before.
 - `GET /tables/service` adds `pendingOrderCount`, `oldestPendingAt` and `assignee`.
 - Lock order: `visits`, `pending_orders`, `sales_orders`, lines, tickets, `venues`.
 

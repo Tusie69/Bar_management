@@ -183,7 +183,10 @@ export async function listStaffNotifications(actor: AuthenticatedActor): Promise
                JOIN dining_tables dt ON dt.organization_id = ta.organization_id AND dt.venue_id = ta.venue_id
                 AND dt.id = ta.table_id
               WHERE ta.organization_id = n.organization_id AND ta.venue_id = n.venue_id
-                AND ta.visit_id = n.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes,
+                AND ta.visit_id = n.visit_id AND ta.kind = 'USAGE'
+                -- Đơn chờ tự huỷ đúng lúc bàn đóng: nói theo bàn khách vừa rời.
+                AND (ta.released_at IS NULL OR (n.pending_order_id IS NOT NULL AND ta.released_at >= (
+                  SELECT v.ended_at FROM visits v WHERE v.venue_id = n.venue_id AND v.id = n.visit_id)))) AS table_codes,
             ${socialLabelSql('n.venue_id', 'n.visit_id')} AS social_label
        FROM staff_notifications n
        LEFT JOIN users du ON du.id = n.decided_by_user_id

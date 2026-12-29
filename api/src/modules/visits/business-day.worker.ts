@@ -148,16 +148,17 @@ export async function processBusinessDayEndCandidate(
       return 'SKIPPED'
     }
 
-    // Hết ca thì không leader nào còn duyệt đơn của đêm qua, kể cả khi bàn được giữ lại vì còn nợ.
-    const expired = await expirePendingOrders(connection, { organizationId, venueId }, candidate.id, 'SHIFT_END')
     // Giữ lượt và bàn để Thu ngân truy được cả đơn chưa lên bill lẫn bill chưa thu.
     if (await hasUnpaidItems({ organizationId, venueId }, candidate.id)) {
+      // Đơn của đêm qua hết ca là huỷ. Khách còn ngồi mà gọi thêm sau 05:00 thì đơn đó là của ca mới, vẫn chờ leader.
+      const expired = await expirePendingOrders(connection, { organizationId, venueId }, candidate.id, 'SHIFT_END', endsAt)
       if (expired) {
         await nextSystemChangeSequence(connection, organizationId, venueId, now)
         await connection.commit()
       } else await connection.rollback()
       return 'SKIPPED'
     }
+    await expirePendingOrders(connection, { organizationId, venueId }, candidate.id, 'SHIFT_END')
     if (visit.social_no !== null) await lockSocialTable(connection, { organizationId, venueId })
     const [allocationRows] = await connection.execute<(RowDataPacket & {
       id: number; table_id: number; table_code: string; group_id: number | null; shared_table: number
