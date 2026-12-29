@@ -20,6 +20,7 @@ import {
   LARGE_CELL_MIN_WIDTH,
   type RectBox,
   estimateSvgTextWidth,
+  shiftCellLayout,
   fitSvgTextToWidth,
   normalizeGuestDisplay,
   type RegularCellLabelLayout,
@@ -58,17 +59,24 @@ function round(value: number): number {
 }
 
 /** Tên dài thì cắt dần (giữ đầu tên) và thêm "…", tới khi vừa bề rộng. */
-function fitTitle(code: string, names: string[], fontSize: number, maxWidth: number, extra = 0): string {
+function fitTitle(
+  code: string,
+  names: string[],
+  fontSize: number,
+  maxWidth: number,
+  extra = 0,
+  separator = " - ",
+): string {
   const fits = (text: string) =>
     (estimateSvgTextWidth(text, fontSize, TITLE_LETTER_SPACING, 700) + extra) * MIN_SQUEEZE <= maxWidth
   for (const name of names) {
     if (!name) continue
-    const text = `${code} - ${name}`
+    const text = `${code}${separator}${name}`
     if (fits(text)) return text
   }
   const shortest = Array.from(names[names.length - 1] ?? "")
   for (let keep = shortest.length - 1; keep >= 1; keep -= 1) {
-    const text = `${code} - ${shortest.slice(0, keep).join("").trimEnd()}…`
+    const text = `${code}${separator}${shortest.slice(0, keep).join("").trimEnd()}…`
     if (fits(text)) return text
   }
   return code
@@ -99,7 +107,25 @@ export function resolveReceptionCellLayout(params: {
    * mã to thêm 12%. Bàn khác không truyền thì bố cục y như cũ.
    */
   highlight?: boolean
+  /**
+   * 29/12/2026: bề rộng dải bong bóng ghi chú bên phải ô (`noteBubbleBox`). Chữ dồn vào phần còn lại:
+   * tên bàn và tên khách cách nhau một dấu cách ("A3 Tùng"), đuôi số bỏ đi khi không đủ chỗ (xem trong cửa sổ bàn).
+   */
+  noteStrip?: number
+  /** Nội bộ: đang xếp chữ trong ô đã thu hẹp vì ghi chú. */
+  narrowed?: boolean
 }): RegularCellLabelLayout {
+  if (params.noteStrip) {
+    const { noteStrip, table: cell, obstacles, ...rest } = params
+    const dx = noteStrip / 2
+    const layout = resolveReceptionCellLayout({
+      ...rest,
+      table: { ...cell, w: cell.w - noteStrip },
+      obstacles: obstacles?.map((o) => ({ ...o, left: o.left + dx, right: o.right + dx })),
+      narrowed: true,
+    })
+    return shiftCellLayout(layout, -dx)
+  }
   if (params.large ?? LARGE_CELLS) return resolveLargeCellLayout(params)
   const { table, strokeWidth, claim, timeIcon, suppressGuestName } = params
   const phoneDigits = params.phoneDigits ?? ""
@@ -156,11 +182,13 @@ export function resolveReceptionCellLayout(params: {
       if (split) return split
     }
     // Không có đuôi số, hoặc ô hẹp quá cho biểu tượng: một dòng chữ, đuôi số dạng "•785".
-    const subText = phoneDigits
+    const withDigits = phoneDigits
       ? params.subText
         ? `${params.subText} •${phoneDigits}`
         : `•${phoneDigits}`
       : params.subText
+    const dropDigits = params.narrowed && Boolean(params.subText) && est(withDigits) * 0.85 > maxWidth
+    const subText = dropDigits ? params.subText : withDigits
     if (!subText) return undefined
     const textW = estimateSvgTextWidth(subText, subFont, SUB_LETTER_SPACING, 600)
     const withIcon = timeIcon && textW * 0.88 + CLOCK_GAP + CLOCK_W <= maxWidth
@@ -203,7 +231,8 @@ export function resolveReceptionCellLayout(params: {
   }
 
   const guest = normalizeGuestDisplay(claim.displayName, claim.honorific)
-  const title = fitTitle(table.code, [guest.full, guest.rawName], titleFont, maxWidth)
+  const separator = params.narrowed ? " " : undefined
+  const title = fitTitle(table.code, [guest.full, guest.rawName], titleFont, maxWidth, 0, separator)
   return {
     mode: "single",
     primaryLine: {
@@ -357,8 +386,10 @@ function resolveLargeCellLayout(
       }
     }
     const span = free
-    const text = phoneDigits ? `${subText} •${phoneDigits}`.trim() : subText
     const f = LARGE_SUB_FLOOR
+    const withDigits = phoneDigits ? `${subText} •${phoneDigits}`.trim() : subText
+    const dropDigits = params.narrowed && Boolean(subText) && est(withDigits, f) * 0.85 > span.width
+    const text = dropDigits ? subText : withDigits
     return {
       text,
       x: centerIn(span, Math.min(span.width, est(text, f))),
@@ -405,13 +436,14 @@ function resolveLargeCellLayout(
     return { left, right, width: right - left }
   }
   const floor = Math.min(titleMax, LARGE_TITLE_FLOOR)
-  const full = guest.full ? `${table.code} - ${guest.full}` : table.code
+  const separator = params.narrowed ? " " : " - "
+  const full = guest.full ? `${table.code}${separator}${guest.full}` : table.code
   const fullWidth = (f: number) => estimateSvgTextWidth(full, f, TITLE_LETTER_SPACING, 700) + extraAt(f)
   const steps = fontSteps(titleMax, floor)
   const centeredFont = steps.find((f) => fullWidth(f) * MIN_SQUEEZE <= centered(titleSpan(f)).width)
   const font = centeredFont ?? steps.find((f) => fullWidth(f) <= titleSpan(f).width) ?? floor
   const span = centeredFont === undefined ? titleSpan(font) : centered(titleSpan(font))
-  const text = fitTitle(table.code, [guest.full, guest.rawName], font, span.width, extraAt(font))
+  const text = fitTitle(table.code, [guest.full, guest.rawName], font, span.width, extraAt(font), separator)
   const primaryLine = title(text, font, titleY, span)
   return { mode: "single", primaryLine, subLine: subLine() }
 }

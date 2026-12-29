@@ -80,6 +80,9 @@ import {
   getHighlightIconBox,
   getTableCornerGeometry,
   getTableCornerObstacleBoxes,
+  hasNote,
+  noteBubbleBox,
+  noteBubbleHitBox,
   GUEST_BADGE_HEIGHT,
   GUEST_BADGE_STROKE,
   GUEST_FLAG_META,
@@ -99,6 +102,7 @@ import {
   otherReservedSessionView,
   type GuestFlag,
 } from "./floor-visual-rules"
+import { NoteBubbleGlyph, NoteBubbleHit } from "./note-bubble"
 import { resolveReceptionCellLayout, sharedGroupObstacles } from "./reception-cell-layout"
 import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
@@ -216,6 +220,11 @@ type InteractiveProps = BaseProps & {
    */
   onTableSessionClick?: (tableId: number, sessionNo: SessionNo) => void
   /**
+   * 29/12/2026: bàn có ghi chú hiện bong bóng ở phần bên phải ô; chạm vào gọi hàm này thay cho `onTableClick`.
+   * Không truyền thì ô bàn y như cũ. Đang chọn bàn (`pickable`, `onTableSweep`) thì bong bóng chỉ để nhìn.
+   */
+  onOpenNote?: (tableId: number) => void
+  /**
    * 13/12/2026: bàn mà chạm đúp có việc để làm. Chạm đầu lên bàn này chờ `DOUBLE_TAP_MS` rồi mới gọi
    * `onTableClick`, để cửa sổ bàn không bật lên che bàn trước khi kịp chạm lần hai. Bàn khác mở ngay.
    */
@@ -264,6 +273,7 @@ type ReadOnlyProps = BaseProps & {
   readOnly: true
   onTableClick?: never
   onTableSessionClick?: never
+  onOpenNote?: never
   onBlockedTableClick?: never
   onBackgroundClick?: never
   waitingCount?: never
@@ -452,6 +462,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
   const zoneFocus: ZoneCode | "ALL" = isReadOnly ? "ALL" : (props.zoneFocus ?? "ALL")
   const onTableClick = isReadOnly ? undefined : props.onTableClick
   const onTableSessionClick = isReadOnly ? undefined : props.onTableSessionClick
+  const onOpenNote = isReadOnly ? undefined : props.onOpenNote
   const onBlockedTableClick = isReadOnly ? undefined : props.onBlockedTableClick
   const onTableDoubleTap = isReadOnly ? undefined : props.onTableDoubleTap
   const tableAcceptsDoubleTap = isReadOnly ? undefined : props.tableAcceptsDoubleTap
@@ -1317,6 +1328,13 @@ export function FloorCanvas(props: FloorCanvasProps) {
     onTableSessionClick(id, sessionNo)
   }
 
+  const notesOpen = Boolean(onOpenNote) && !pickable && !onTableSweep
+  const handleNote = (id: number) => {
+    cancelDeferredClick()
+    lastTap.current = null
+    onOpenNote?.(id)
+  }
+
   const zoneOf = useMemo(() => new Map(zones.map((z) => [z.code, z])), [zones])
   const focusZone = zoneFocus === "ALL" ? null : zoneFocus
   const isAllZone = zoneFocus === "ALL"
@@ -1453,6 +1471,13 @@ export function FloorCanvas(props: FloorCanvasProps) {
       },
     )
   }, [groupRepresentativeMap, states, tableById, tableClusterPadMap, tableGroupMap, tables])
+
+  const noteHitBoxes = useMemo(() => {
+    if (!notesOpen || !states) return null
+    const out = new Map<number, RectBox>()
+    for (const t of tables) if (hasNote(states.get(t.id)?.claim?.note)) out.set(t.id, noteBubbleHitBox(t, tables))
+    return out
+  }, [notesOpen, states, tables])
 
   // Zone tracking chip state (Item 2b)
   const isZoomed = userView !== null && Math.abs(userView.view.k - baseK) > 0.05
@@ -1767,6 +1792,9 @@ export function FloorCanvas(props: FloorCanvasProps) {
                 hideGuestNames={hideGuestNames}
                 tone={props.cellTones?.get(t.id)}
                 onSessionActivate={onTableSessionClick && !dim ? handleTableSession : undefined}
+                showNote={Boolean(onOpenNote)}
+                noteHit={notesOpen && !dim ? noteHitBoxes?.get(t.id) : undefined}
+                onOpenNote={handleNote}
               />
             )
           })}
@@ -1865,6 +1893,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
           fitToRows={isPhone && !BAR_GUEST_LIST_FILL}
           readOnly={isReadOnly}
           hideGuestNames={hideGuestNames}
+          onOpenNote={notesOpen ? handleNote : undefined}
           onRowClick={
             isReadOnly
               ? undefined
@@ -2554,7 +2583,7 @@ function HighlightTableIcon({ w, h, strokeWidth, color }: { w: number; h: number
 function largeCellObstacles(
   t: TableView,
   fs: FloorTableState | undefined,
-  opts: { isAnchor: boolean; turnCount?: number | null; clusterPad?: number },
+  opts: { isAnchor: boolean; turnCount?: number | null; clusterPad?: number; noteStrip?: number },
 ): RectBox[] {
   const claim = fs?.claim
   const boxes = getTableCornerObstacleBoxes(
@@ -2567,6 +2596,7 @@ function largeCellObstacles(
       staleFromPreviousDay: Boolean(fs?.staleFromPreviousDay),
       clusterPad: opts.clusterPad,
       sessionFold: Boolean(otherReservedSessionView(fs?.sessions, claim?.sessionNo)),
+      noteStrip: opts.noteStrip,
     },
     1,
   )
@@ -2593,6 +2623,9 @@ const LiveGlyph = memo(function LiveGlyph({
   hideGuestNames = false,
   tone,
   onSessionActivate,
+  showNote = false,
+  noteHit,
+  onOpenNote,
 }: GlyphBase & {
   state?: FloorTableState
   now: Date
@@ -2605,6 +2638,11 @@ const LiveGlyph = memo(function LiveGlyph({
   tone?: FloorCellTone
   /** 14/12/2026: chạm góc gấp phiên khác. Không có thì góc gấp chỉ để nhìn. */
   onSessionActivate?: (tableId: number, sessionNo: SessionNo) => void
+  /** 29/12/2026: màn này có bong bóng ghi chú. */
+  showNote?: boolean
+  /** Vùng chạm bong bóng (quanh tâm ô); vắng = bong bóng chỉ để nhìn. */
+  noteHit?: RectBox
+  onOpenNote?: (tableId: number) => void
 }) {
   const rawState: TableLiveState = fs?.state ?? "free"
   const state = rawState === "late_confirmed" ? "late" : rawState
@@ -2921,10 +2959,14 @@ const LiveGlyph = memo(function LiveGlyph({
 
   const hw = t.w / 2
   const hh = t.h / 2
-  const cornerGeo = getTableCornerGeometry(t.w, t.h, clusterPad, { sessionFold: Boolean(otherSession) })
+  // Bàn ghép chỉ có một bong bóng, ở ô mang số khách.
+  const noteBox = showNote && isAnchor && hasActiveClaim && hasNote(claim?.note) ? noteBubbleBox(t) : null
+  const noteStrip = noteBox ? noteBox.right - noteBox.left : 0
+  const cornerGeo = getTableCornerGeometry(t.w, t.h, clusterPad, { sessionFold: Boolean(otherSession), noteStrip })
   const hasStaleMark = Boolean(fs?.staleFromPreviousDay)
   const cellObstacles = LARGE_CELLS
-    ? (groupObstacles ?? largeCellObstacles(t, fs, { isAnchor, turnCount, clusterPad }))
+    ? ((noteBox ? undefined : groupObstacles) ??
+      largeCellObstacles(t, fs, { isAnchor, turnCount, clusterPad, noteStrip }))
     : []
   const cellLayout = cellTone && !LARGE_CELLS
     ? resolveRegularCellLabelLayout({
@@ -2943,6 +2985,7 @@ const LiveGlyph = memo(function LiveGlyph({
         hasActiveClaim,
         cornerIcons,
         hasSessionFold: Boolean(otherSession),
+        noteStrip,
       })
     : resolveReceptionCellLayout({
         table: { code: tableLabel(t.code), w: t.w, h: t.h },
@@ -2954,6 +2997,7 @@ const LiveGlyph = memo(function LiveGlyph({
         obstacles: cellObstacles,
         timeIcon: preferTimeIcon,
         suppressGuestName,
+        noteStrip,
       })
   const oosHaloProps =
     state === "oos"
@@ -3074,6 +3118,15 @@ const LiveGlyph = memo(function LiveGlyph({
           tableLabel={tableLabel(t.code)}
           interactive={false}
           onActivate={activateOtherSession}
+        />
+      ) : null}
+      {noteBox ? (
+        <NoteBubbleGlyph
+          box={noteBox}
+          foldLeg={otherSession ? cornerGeo.sessionFold?.leg : 0}
+          strokeWidth={strokeWidth}
+          color={textColor}
+          background={fill}
         />
       ) : null}
       {highlighted ? <HighlightTableIcon w={t.w} h={t.h} strokeWidth={strokeWidth} color={textColor} /> : null}
@@ -3245,6 +3298,15 @@ const LiveGlyph = memo(function LiveGlyph({
         />
       ) : null}
     </g>
+    {noteBox && noteHit && onOpenNote ? (
+      <NoteBubbleHit
+        x={t.x}
+        y={t.y}
+        box={noteHit}
+        label={`bàn ${tableLabel(t.code)}`}
+        onOpen={() => onOpenNote(t.id)}
+      />
+    ) : null}
     {otherSession && cornerGeo.sessionFold && sessionFoldInteractive ? (
       <SessionFoldHit
         x={t.x}

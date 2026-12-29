@@ -54,6 +54,7 @@ import { GuestCountCard, GuestCountStepButton } from "../floor/guest-count-card"
 import { useLayoutSweep } from "../floor/use-layout-sweep"
 import { useGuestCountStep } from "../floor/use-guest-count-step"
 import { OptionalTablesButton } from "../floor/optional-tables-button"
+import { NoteDialog } from "../floor/note-dialog"
 import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
 import { CallCustomerControl } from "../bookings/call-customer"
@@ -140,6 +141,7 @@ export function MapScreen({
    */
   const [searchOpen, setSearchOpen] = useState(false)
   const [standingOpen, setStandingOpen] = useState(false)
+  const [noteTableId, setNoteTableId] = useState<number | null>(null)
   const zone = useUi((s) => (receptionist ? "ALL" : s.zone))
   const setZone = useUi((s) => s.setZone)
   const d = useBookingDraft(m.model)
@@ -805,6 +807,7 @@ export function MapScreen({
                         else onSelectSession(id, sessionNo)
                       }
                 }
+                onOpenNote={layoutPick || draft || pick ? undefined : setNoteTableId}
                 tableDrag={tableDrag}
                 onBackgroundClick={() => (pick || draft || layoutPick ? undefined : onSelect(null))}
                 ariaLabel={
@@ -820,6 +823,12 @@ export function MapScreen({
             </div>
           ) : null}
         </div>
+        <NoteDialog
+          tableId={noteTableId}
+          states={m.model.states}
+          label={m.model.label}
+          onClose={() => setNoteTableId(null)}
+        />
         {m.model.floor?.social && m.businessDate === m.today && !pick && !draft && !layoutPick ? (
           <ReceptionSocial
             social={m.model.floor.social}

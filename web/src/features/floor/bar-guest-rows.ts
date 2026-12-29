@@ -50,6 +50,9 @@ export interface BarGuestRow {
   phoneLast3: string | null
   state: TableLiveState
   icons: BarGuestRowIcons
+  /** 29/12/2026: ghế đầu tiên của khách, để mở ghi chú; `note` là `null` khi trống. */
+  tableId?: number
+  note?: string | null
 }
 
 export interface BuildBarGuestRowsOptions {
@@ -458,6 +461,8 @@ export function buildBarGuestRows(
       phoneLast3,
       state: item.state,
       icons,
+      tableId: item.tableIds[0],
+      note: item.claim.note?.trim() ? item.claim.note : null,
     })
   }
 

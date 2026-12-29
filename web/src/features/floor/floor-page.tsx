@@ -30,6 +30,7 @@ import {
   togglePickGroup,
   removedFromEditGroup,
 } from "./layout-merge"
+import { NoteDialog } from "./note-dialog"
 import { OptionalTablesButton } from "./optional-tables-button"
 import { StatusLegend } from "./status-legend"
 import { ShareholderStarButton } from "./shareholder-star"
@@ -114,6 +115,7 @@ export function FloorPage() {
   const waitlist = useWaitlist(receptionist ? selectedDate : "")
   const [waitOpen, setWaitOpen] = useState(false)
   const [standingOpen, setStandingOpen] = useState(false)
+  const [noteTableId, setNoteTableId] = useState<number | null>(null)
   const wide = useMediaQuery("(min-width: 1024px)")
   const xl = useMediaQuery("(min-width: 1280px)")
   const [listOpen, setListOpen] = useState(false)
@@ -529,6 +531,7 @@ export function FloorPage() {
                   pendingIds={pendingCheckInIds}
                   removedIds={removedFromGroup}
                   onTableSweep={onTableSweep}
+                  onOpenNote={live && !ui.pick && !draft ? setNoteTableId : undefined}
                   onBackgroundClick={() => !ui.pick && !draft && live && ui.selectTable(null)}
                   ariaLabel={
                     bookingDraft
@@ -566,6 +569,12 @@ export function FloorPage() {
               ) : null}
             </div>
           ) : null}
+          <NoteDialog
+            tableId={noteTableId}
+            states={model.states}
+            label={model.label}
+            onClose={() => setNoteTableId(null)}
+          />
           {view === "map" && live && !ui.pick && !draft && model.floor?.social ? (
             <ReceptionSocial
               social={model.floor.social}

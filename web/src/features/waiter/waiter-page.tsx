@@ -27,6 +27,7 @@ import { useWaiterSession } from "./use-waiter-session"
 import { canOrderByDoubleTap, WAITER_QUEUE_ABSOLUTE_PATH, waiterOrderPath, waiterOrdersViewPath } from "./waiter-access"
 import { useUi } from "@/state/ui"
 import { LayoutMergeControls } from "../floor/layout-merge-controls"
+import { NoteDialog } from "../floor/note-dialog"
 import {
   layoutMembers,
   removedFromEditGroup,
@@ -65,6 +66,7 @@ export function WaiterPage() {
   const barQueue = usePreparationQueue("BAR", canReadBarQueue, true)
   const barQueueCount = outstandingPreparationCount(barQueue.data?.tickets)
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null)
+  const [noteTableId, setNoteTableId] = useState<number | null>(null)
   const [socialOpen, setSocialOpen] = useState(false)
   const [socialVisitId, setSocialVisitId] = useState<number | null>(null)
   const { run, pending } = useAction()
@@ -247,6 +249,7 @@ export function WaiterPage() {
           onTableDoubleTap={move || layout ? undefined : doubleTap.run}
           tableAcceptsDoubleTap={move || layout ? undefined : doubleTap.accepts}
           onTableSweep={sweep}
+          onOpenNote={move || layout ? undefined : setNoteTableId}
           flashIds={flashIds}
           removedIds={removedFromEditGroup(model.groups, layout ? pick.editGroupId : undefined, selection)}
           cellTones={cellTones}
@@ -282,6 +285,12 @@ export function WaiterPage() {
         />
       </div>
 
+      <NoteDialog
+        tableId={noteTableId}
+        states={model.states}
+        label={actions.label}
+        onClose={() => setNoteTableId(null)}
+      />
       {social ? (
         <WaiterSocialSheet
           social={social}

@@ -15,7 +15,7 @@
 
 import { EVENT_GUEST_EMOJI, EVENT_GUEST_LABEL, EventStickerIcon } from "./event-sticker"
 import { barGuestListPixelScale, planUiScale } from "./phone-plan-fit"
-import { Maximize2, Users } from "lucide-react"
+import { Maximize2, MessageCircleMore, Users } from "lucide-react"
 import { CancelDropBox } from "./cancel-drop-zone"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react"
 import { STATE_META } from "@/components/status-meta"
@@ -30,6 +30,7 @@ import {
   isPhoneLikeGuestName,
   type BarGuestRow,
 } from "./bar-guest-rows"
+import { hasNote } from "./floor-visual-rules"
 
 /**
  * Chiều cao thật của từng phần, tính bằng pixel màn hình (xem markup bên dưới).
@@ -103,6 +104,8 @@ export interface BarGuestListProps {
   ariaLabel?: string
   /** Click handler for selecting a row */
   onRowClick?: (row: BarGuestRow) => void
+  /** 29/12/2026: chạm bong bóng ghi chú ở dòng khách. Vắng = không có bong bóng. */
+  onOpenNote?: (tableId: number) => void
   /** Read-only mode: render static non-interactive rows (never <button>) and ignore clicks. */
   readOnly?: boolean
   /** Redact guest names from text, title, and accessible labels. */
@@ -133,6 +136,7 @@ function BarGuestRowItem({
   readOnly,
   hideGuestNames,
   onRowClick,
+  onOpenNote,
   minHeight,
   paddingRight,
   variant = "compact",
@@ -141,6 +145,7 @@ function BarGuestRowItem({
   readOnly: boolean
   hideGuestNames: boolean
   onRowClick?: (row: BarGuestRow) => void
+  onOpenNote?: (tableId: number) => void
   minHeight: number
   paddingRight?: number
   variant?: "compact" | "full"
@@ -268,13 +273,21 @@ function BarGuestRowItem({
     </>
   )
 
+  const noteTableId = onOpenNote && hasNote(row.note) ? row.tableId : undefined
   const boxStyle: CSSProperties = {
     minHeight: `${minHeight}px`,
-    paddingRight: paddingRight ? `${paddingRight}px` : undefined,
+    paddingRight: paddingRight && noteTableId === undefined ? `${paddingRight}px` : undefined,
   }
 
   return (
-    <li role="listitem" className="min-w-0 overflow-hidden rounded-none text-xs leading-[1.25]">
+    <li
+      role="listitem"
+      className={cn(
+        "min-w-0 overflow-hidden rounded-none text-xs leading-[1.25]",
+        noteTableId !== undefined && "flex items-stretch",
+      )}
+      style={noteTableId !== undefined && paddingRight ? { paddingRight: `${paddingRight}px` } : undefined}
+    >
       {readOnly ? (
         <div
           aria-label={rowAriaLabel}
@@ -299,6 +312,19 @@ function BarGuestRowItem({
           {rowBody}
         </button>
       )}
+      {noteTableId !== undefined ? (
+        // 29/12/2026: nút ghi chú đứng cạnh nút của dòng, không lồng vào trong.
+        <button
+          type="button"
+          data-bar-guest-note=""
+          onClick={() => onOpenNote?.(noteTableId)}
+          aria-label={`Ghi chú ${row.seatsLabel}`}
+          style={{ minWidth: `${full ? 44 : Math.max(32, minHeight)}px` }}
+          className="grid shrink-0 place-items-center border-l border-border-subtle/80 text-foreground hover:bg-surface-2/80 focus-visible:bg-surface-2 focus-visible:ring-1 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
+        >
+          <MessageCircleMore className={full ? "size-5" : "size-4"} aria-hidden />
+        </button>
+      ) : null}
     </li>
   )
 }
@@ -322,6 +348,7 @@ export function BarGuestList({
   title = "Khách quầy bar",
   ariaLabel = title,
   onRowClick,
+  onOpenNote,
   readOnly = false,
   hideGuestNames = false,
   className,
@@ -540,6 +567,7 @@ export function BarGuestList({
                 readOnly={readOnly}
                 hideGuestNames={hideGuestNames}
                 onRowClick={onRowClick}
+                onOpenNote={onOpenNote}
                 minHeight={rowMinPixelHeight}
                 // Dòng đầu chừa chỗ cho nút phóng to ở góc trên phải, nên nút không đè lên ký hiệu.
                 paddingRight={index === 0 && canExpand ? expandSizePx : undefined}
@@ -576,6 +604,14 @@ export function BarGuestList({
                     ? (picked) => {
                         setExpanded(false)
                         onRowClick(picked)
+                      }
+                    : undefined
+                }
+                onOpenNote={
+                  onOpenNote
+                    ? (tableId) => {
+                        setExpanded(false)
+                        onOpenNote(tableId)
                       }
                     : undefined
                 }

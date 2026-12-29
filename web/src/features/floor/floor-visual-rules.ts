@@ -597,6 +597,83 @@ interface ExclusionBox {
   bottom: number
 }
 
+/** 29/12/2026: ghi chú chỉ có khoảng trắng thì coi như không có. */
+export function hasNote(note?: string | null): boolean {
+  return Boolean(note?.trim())
+}
+
+/** Phần bề ngang ô dành cho bong bóng ghi chú. */
+const NOTE_STRIP_RATIO = 0.4
+/** Vùng chạm nới ra ngoài ô tối đa chừng này (đơn vị sơ đồ). */
+const NOTE_HIT_PAD = 4
+
+/** Dải bong bóng ghi chú: 40% bên phải ô, toạ độ quanh tâm ô. */
+export function noteBubbleBox(table: { w: number; h: number }): RectBox {
+  const right = table.w / 2
+  return { left: right - table.w * NOTE_STRIP_RATIO, right, top: -table.h / 2, bottom: table.h / 2 }
+}
+
+/** Vùng chạm của bong bóng: nới ra ngoài ô nhưng chỉ tới giữa khe với ô bên cạnh. */
+export function noteBubbleHitBox(
+  table: { id: number; x: number; y: number; w: number; h: number },
+  tables: readonly { id: number; x: number; y: number; w: number; h: number }[],
+): RectBox {
+  const box = noteBubbleBox(table)
+  const pad = { right: NOTE_HIT_PAD, top: NOTE_HIT_PAD, bottom: NOTE_HIT_PAD }
+  for (const other of tables) {
+    if (other.id === table.id) continue
+    const dx = other.x - table.x
+    const dy = other.y - table.y
+    const gapX = Math.abs(dx) - (table.w + other.w) / 2
+    const gapY = Math.abs(dy) - (table.h + other.h) / 2
+    if (gapX >= NOTE_HIT_PAD * 2 || gapY >= NOTE_HIT_PAD * 2) continue
+    // Ô chéo góc: chỉ cần thu một phía, chọn phía có khe rộng hơn.
+    if (gapX > gapY) {
+      if (dx > 0) pad.right = Math.min(pad.right, Math.max(0, gapX / 2))
+    } else if (dy > 0) pad.bottom = Math.min(pad.bottom, Math.max(0, gapY / 2))
+    else pad.top = Math.min(pad.top, Math.max(0, gapY / 2))
+  }
+  return { left: box.left, right: box.right + pad.right, top: box.top - pad.top, bottom: box.bottom + pad.bottom }
+}
+
+/** Ô đã thu hẹp vì ghi chú: dòng trạng thái của Phục vụ nhỏ chữ lại (tới 6,4) thay vì tràn vào bong bóng. */
+function shrinkSubLine(line: RegularCellLabelLayout["subLine"]): RegularCellLabelLayout["subLine"] {
+  if (!line) return undefined
+  let fontSize = line.fontSize
+  const tooWide = (f: number) =>
+    estimateSvgTextWidth(line.text, f, line.letterSpacing, line.fontWeight) * MIN_TEXT_SQUEEZE_RATIO > line.maxWidth
+  while (fontSize > 6.4 && tooWide(fontSize)) fontSize = Number((fontSize - 0.4).toFixed(1))
+  if (fontSize === line.fontSize) return line
+  return {
+    ...line,
+    fontSize,
+    fit: fitSvgTextToWidth(line.text, fontSize, line.maxWidth, line.letterSpacing, line.fontWeight),
+  }
+}
+
+/** Dời cả bố cục chữ theo chiều ngang (dồn sang trái nhường chỗ cho bong bóng ghi chú). */
+export function shiftCellLayout(layout: RegularCellLabelLayout, dx: number): RegularCellLabelLayout {
+  const at = (x: number) => Number((x + dx).toFixed(2))
+  const { codeLine, primaryLine, subLine } = layout
+  return {
+    ...layout,
+    ...(codeLine ? { codeLine: { ...codeLine, x: at(codeLine.x) } } : {}),
+    primaryLine: { ...primaryLine, x: at(primaryLine.x) },
+    ...(subLine
+      ? {
+          subLine: {
+            ...subLine,
+            x: at(subLine.x),
+            iconX: at(subLine.iconX),
+            ...(subLine.phone
+              ? { phone: { ...subLine.phone, x: at(subLine.phone.x), iconX: at(subLine.phone.iconX) } }
+              : {}),
+          },
+        }
+      : {}),
+  }
+}
+
 /**
  * Computes NA-50 Option (B) layout for regular rectangular tables:
  * - Inner padding >= 2.0 SVG units from table inner stroke AND from all corner badges/icons.
@@ -627,7 +704,16 @@ export function resolveRegularCellLabelLayout(params: {
   cornerIcons: CellCornerIcons
   /** Bàn còn phiên khác đã đặt (góc gấp ở góc trên phải). */
   hasSessionFold?: boolean
+  /** Bề rộng dải bong bóng ghi chú: chữ dồn vào phần còn lại bên trái. */
+  noteStrip?: number
 }): RegularCellLabelLayout {
+  if (params.noteStrip) {
+    // Góc gấp nằm trong dải bong bóng, nên phần còn lại không phải né nó nữa.
+    const { noteStrip, table: cell, ...rest } = params
+    const narrow = { ...cell, w: cell.w - noteStrip }
+    const layout = resolveRegularCellLabelLayout({ ...rest, table: narrow, hasSessionFold: false })
+    return shiftCellLayout({ ...layout, subLine: shrinkSubLine(layout.subLine) }, -noteStrip / 2)
+  }
   const {
     table,
     strokeWidth,
@@ -1494,9 +1580,11 @@ export function getTableCornerGeometry(
   w: number,
   h: number,
   clusterPad?: number,
-  options: { sessionFold?: boolean; large?: boolean } = {},
+  options: { sessionFold?: boolean; large?: boolean; noteStrip?: number } = {},
 ): TableCornerGeometry {
   const large = options.large ?? LARGE_CELLS
+  // 29/12/2026: dải bong bóng ghi chú bên phải ô; huy hiệu và icon phải lùi về trước dải này.
+  const noteStrip = options.noteStrip ?? 0
   const hw = w / 2
   const hh = h / 2
 
@@ -1546,7 +1634,16 @@ export function getTableCornerGeometry(
   // Outer right edge of turn badge stays aligned with icon circle outer right edge.
   // Có góc gấp phiên khác thì huy hiệu lượt lùi sang trái, đứng ngay trước góc gấp.
   const foldLeg = options.sessionFold ? sessionFoldLeg(w, h, large) : 0
-  const turnRightInner = foldLeg > 0 ? hw - foldLeg - 1 : hw - insetX + cornerRadius
+  const turnRightInner =
+    noteStrip > 0
+      ? hw - noteStrip - TURN_BADGE_STROKE
+      : foldLeg > 0
+        ? hw - foldLeg - 1
+        : hw - insetX + cornerRadius
+  const iconRadius = large ? cornerRadius : Math.min(TABLE_ICON_RADIUS, cornerRadius)
+  const rightIconX = noteStrip > 0 ? hw - noteStrip - iconRadius - TABLE_ICON_STROKE : hw - insetX
+  /** Bề ngang giữa tâm icon trái và tâm icon phải ngoài cùng. */
+  const iconSpan = noteStrip > 0 ? rightIconX + hw - insetX : w - 2 * insetX
 
   const totalIntervalsFor = (count: number, oppositeCount = 0): number => {
     const total = count + oppositeCount
@@ -1556,8 +1653,7 @@ export function getTableCornerGeometry(
   const iconStepFor = (count: number, oppositeCount = 0): number => {
     if (large) return Number((iconRadiusFor(count, oppositeCount) * 2 + 1).toFixed(2))
     if (count <= 1) return TABLE_ICON_MAX_STEP
-    const fullSpan = w - 2 * insetX
-    const candidate = fullSpan / totalIntervalsFor(count, oppositeCount)
+    const candidate = iconSpan / totalIntervalsFor(count, oppositeCount)
     return Math.min(TABLE_ICON_MAX_STEP, Number(candidate.toFixed(2)))
   }
 
@@ -1565,20 +1661,19 @@ export function getTableCornerGeometry(
     if (large) {
       // Hai icon đầu giữ cỡ lớn; từ ba icon trở lên co dần để hàng icon chừa chỗ cho dòng giờ.
       const crowded = count > 2 ? Math.max(TABLE_ICON_RADIUS, (w * 0.2) / count) : cornerRadius
-      const perIcon = (w - 2 * (insetX - cornerRadius)) / (count + oppositeCount)
+      const room = noteStrip > 0 ? w - noteStrip - (insetX - cornerRadius) - 3 : w - 2 * (insetX - cornerRadius)
+      const perIcon = room / (count + oppositeCount)
       return Number(Math.min(cornerRadius, crowded, (perIcon - 1) / 2).toFixed(2))
     }
     const baseRadius = Math.min(TABLE_ICON_RADIUS, cornerRadius)
     const total = count + oppositeCount
     if (total <= 1) return baseRadius
-    const fullSpan = w - 2 * insetX
-    const minCenterStep = fullSpan / (total - 1)
+    const minCenterStep = iconSpan / (total - 1)
     const maxRadiusForGap = (minCenterStep - TABLE_ICON_STROKE - 0.12) / 2
     return Math.min(baseRadius, Number(maxRadiusForGap.toFixed(2)))
   }
 
   const staleRadius = large ? Number((cornerRadius * 0.9).toFixed(2)) : Math.min(5, cornerRadius)
-  const iconRadius = large ? cornerRadius : Math.min(TABLE_ICON_RADIUS, cornerRadius)
 
   return {
     hw,
@@ -1611,7 +1706,7 @@ export function getTableCornerGeometry(
       stepFor: iconStepFor,
     },
     bottomRightIcons: {
-      x: hw - insetX,
+      x: rightIconX,
       y: bottomY,
       radius: iconRadius,
       strokeWidth: TABLE_ICON_STROKE,
@@ -1654,6 +1749,8 @@ export function getTableCornerObstacleBoxes(
     clusterPad?: number
     /** Bàn còn phiên khác đã đặt: có góc gấp ở góc trên phải. */
     sessionFold?: boolean
+    /** Bề rộng dải bong bóng ghi chú bên phải ô (`noteBubbleBox`); 0 hoặc vắng = không có. */
+    noteStrip?: number
   },
   margin = 0.5,
 ): TableCornerObstacleBoxes {
@@ -1668,7 +1765,10 @@ export function getTableCornerObstacleBoxes(
   }
   if (isRoundBarSeat(table)) return empty
 
-  const geo = getTableCornerGeometry(table.w, table.h, opts.clusterPad, { sessionFold: opts.sessionFold })
+  const geo = getTableCornerGeometry(table.w, table.h, opts.clusterPad, {
+    sessionFold: opts.sessionFold,
+    noteStrip: opts.noteStrip,
+  })
   const isAnchor = opts.isAnchor ?? true
   const hasActiveClaim = opts.hasActiveClaim ?? Boolean(opts.claim)
   const claim = opts.claim ?? null
