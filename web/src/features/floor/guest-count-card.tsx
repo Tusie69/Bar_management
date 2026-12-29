@@ -17,6 +17,7 @@ import type { BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { ApiError } from "@/services/contracts"
 import { useCan } from "@/state/session"
+import { useBackLayer } from "@/lib/use-back-layer"
 import {
   draftGuestCountTotal,
   guestCountDraft,
@@ -741,7 +742,7 @@ function GuestCountSheetInner({
   initialMode: "view" | "edit"
   onClose: () => void
   isReceptionist: boolean
-  closeRef: { current: (() => void) | null }
+  closeRef: { current: (() => boolean) | null }
 }): ReactElement {
   const query = useReceptionGuestCount(businessDate)
   const update = useUpdateReceptionGuestCount()
@@ -794,10 +795,11 @@ function GuestCountSheetInner({
     void query.refetch()
   }
   const requestClose = () => {
-    if (editing && !discard()) return
+    if (editing && !discard()) return false
     setEditing(false)
     setDraft(null)
     onClose()
+    return true
   }
   useEffect(() => {
     closeRef.current = requestClose
@@ -884,7 +886,7 @@ export function GuestCountSheet({
   onClose: () => void
   isReceptionist: boolean
 }): ReactElement {
-  const closeRef = useRef<(() => void) | null>(null)
+  const closeRef = useRef<(() => boolean) | null>(null)
   const [sessionId, setSessionId] = useState(0)
   const [wasOpen, setWasOpen] = useState(false)
 
@@ -894,6 +896,15 @@ export function GuestCountSheet({
   } else if (!open && wasOpen) {
     setWasOpen(false)
   }
+
+  useBackLayer({
+    open: open,
+    onBack: () => {
+      if (closeRef.current) return closeRef.current() ? "close" : "stay"
+      onClose()
+      return "close"
+    },
+  })
 
   return (
     <Sheet open={open} onOpenChange={(next) => !next && (closeRef.current ?? onClose)()}>

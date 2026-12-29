@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils"
 import { api, isApiError } from "@/services"
 import type { EntryRef } from "@/services/contracts"
 import { useCan } from "@/state/session"
+import { useBackLayer } from "@/lib/use-back-layer"
 
 /** Booking hoặc lượt khách của một bàn. `null` khi chỗ giữ chưa có booking. */
 export function claimEntry(claim: ClaimView): EntryRef | null {
@@ -158,6 +159,13 @@ export function LinkCustomerButton({
   className?: string
 }) {
   const [open, setOpen] = useState(false)
+  useBackLayer({
+    open: open,
+    onBack: () => {
+      setOpen(false)
+      return "close"
+    },
+  })
   const canLookup = useCan("customer.directory.lookup")
   if (!canLookup) return null
   return (

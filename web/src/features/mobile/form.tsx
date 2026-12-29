@@ -10,7 +10,7 @@ import { GUESTS_REQUIRED_TEXT, guestMixTotal, newGuestMix } from "@/domain/guest
 import { useGuestMixEnabled } from "@/domain/use-guest-mix-enabled"
 import { chosenClassification, suggestedClassification, useCustomerLink } from "@/hooks/use-customer-link"
 import { AlertTriangle, ChevronLeft } from "lucide-react"
-import { useEffect, useMemo, useState, type FocusEvent, type MutableRefObject } from "react"
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type MutableRefObject } from "react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -61,6 +61,7 @@ import { useM, type FormRequest } from "./context"
 import { codesOf } from "./model"
 import { useRestoreTriggerFocus } from "./overlay-focus"
 import { BottleEventReminder } from "@/features/bottle-events/bottle-event-reminder"
+import { useBackLayer } from "@/lib/use-back-layer"
 import { selectedCapacity, walkInBlockReason, walkInPickableIds, walkInSelectionIssues } from "./walk-in-selection"
 import { bookingSelectionIssues, bookingTableBadge, isTableAvailableForBooking } from "./booking-table-selection"
 
@@ -89,11 +90,14 @@ export function FormScreen({
   onClose,
   parentOpen = true,
   requestCloseRef,
+  onBackToTable,
 }: {
   req: FormRequest
   onClose: () => void
   parentOpen?: boolean
   requestCloseRef?: MutableRefObject<(() => void) | null>
+  /** Nút Back đóng form mở từ cửa sổ bàn: mở lại cửa sổ đó. */
+  onBackToTable?: (tableId: number) => void
 }) {
   const m = useM()
   const isReceptionist = m.role === "RECEPTIONIST"
@@ -130,10 +134,12 @@ export function FormScreen({
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [selectionMessage, setSelectionMessage] = useState<string | null>(null)
   const leaveFocus = useRestoreTriggerFocus(confirmLeave, { suppressRestore: !parentOpen })
+  const leavingByBackRef = useRef(false)
 
   useEffect(() => {
     if (!requestCloseRef) return
     requestCloseRef.current = () => {
+      leavingByBackRef.current = false
       if (dirty) setConfirmLeave(true)
       else onClose()
     }
@@ -141,6 +147,34 @@ export function FormScreen({
       requestCloseRef.current = null
     }
   }, [dirty, onClose, requestCloseRef])
+
+  const returnTableId = onBackToTable ? req.returnTableId : undefined
+  const leaveByBack = () => {
+    if (returnTableId !== undefined) onBackToTable?.(returnTableId)
+    else onClose()
+  }
+  // Giữ sẵn chỗ của cửa sổ bàn dưới form, xem `use-back-layer.ts`.
+  useBackLayer({ open: parentOpen && returnTableId !== undefined, onBack: () => "close" })
+  useBackLayer({
+    open: parentOpen,
+    onBack: () => {
+      if (pending) return "stay"
+      if (dirty) {
+        leavingByBackRef.current = true
+        setConfirmLeave(true)
+        return "stay"
+      }
+      leaveByBack()
+      return "close"
+    },
+  })
+  useBackLayer({
+    open: parentOpen && confirmLeave,
+    onBack: () => {
+      setConfirmLeave(false)
+      return "close"
+    },
+  })
 
   const isBooking = mode === "booking"
   const bd = addDays(m.today, dateIdx)
@@ -988,7 +1022,7 @@ export function FormScreen({
               <AlertTriangle className="size-5" aria-hidden />
             </AlertDialogMedia>
             <AlertDialogTitle className="text-[17px] font-semibold tracking-[-0.015em] text-tx-strong">
-              Bỏ đơn đang nhập?
+              Bỏ thông tin đã nhập?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-[14px] leading-relaxed text-[var(--text-muted)]">
               Thông tin vừa nhập sẽ không được lưu.
@@ -996,17 +1030,18 @@ export function FormScreen({
           </AlertDialogHeader>
           <AlertDialogFooter className="grid grid-cols-2 gap-2.5 pt-1">
             <AlertDialogCancel className="h-12 rounded-xl border-border-strong text-[15px] font-medium">
-              Tiếp tục nhập
+              Ở lại
             </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
                 setConfirmLeave(false)
-                onClose()
+                if (leavingByBackRef.current) leaveByBack()
+                else onClose()
               }}
               className="h-12 rounded-xl text-[15px] font-semibold"
             >
-              Bỏ đơn
+              Bỏ
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

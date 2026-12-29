@@ -22,6 +22,7 @@ import { STATE_META } from "@/components/status-meta"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { FloorGroup, FloorTableState, TableView } from "@/domain/models"
 import { cn } from "@/lib/utils"
+import { useBackLayer } from "@/lib/use-back-layer"
 import {
   BAR_GUEST_LIST_GAP_PX,
   barTopSeatRowBottom,
@@ -380,6 +381,13 @@ export function BarGuestList({
   const [measuredPixelHeight, setMeasuredPixelHeight] = useState<number | null>(null)
   /** a Luân 05/12/2026: nút phóng to mở cửa sổ xem TOÀN BỘ danh sách, không phải cuộn trong khung nhỏ. */
   const [expanded, setExpanded] = useState(false)
+  useBackLayer({
+    open: expanded,
+    onBack: () => {
+      setExpanded(false)
+      return "close"
+    },
+  })
 
   /** svg và overlay cùng tính trong hệ toạ độ sơ đồ, nội dung vẽ ở pixel màn hình thật. */
   const isScaled = as === "svg" || as === "overlay"

@@ -19,6 +19,7 @@ import { CANCEL_REASONS, type BookingCancelReason } from "@/domain/enums"
 import { PURGE_ENTRY_TEXT } from "@/domain/entry-purge"
 import { fmtTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { useBackLayer } from "@/lib/use-back-layer"
 import { CANCEL_NOTE_MAX_LENGTH, DEFAULT_CANCEL_REASON, validateCancelBookingInput } from "./cancel-booking"
 import { useM, type CancelBookingRequest } from "./context"
 import { useRestoreTriggerFocus } from "./overlay-focus"
@@ -59,6 +60,15 @@ export function CancelBookingDialog({ req, onClose }: { req: CancelBookingReques
     document.addEventListener("pointerdown", onPointerDown)
     return () => document.removeEventListener("pointerdown", onPointerDown)
   }, [inProgress, onClose, req])
+
+  useBackLayer({
+    open: Boolean(req),
+    onBack: () => {
+      if (inProgress) return "stay"
+      onClose()
+      return "close"
+    },
+  })
 
   const active = req ?? cachedReq
   const r = active?.reservation

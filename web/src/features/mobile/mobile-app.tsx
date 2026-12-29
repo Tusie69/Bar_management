@@ -19,6 +19,7 @@ import { useUi } from "@/state/ui"
 import { toast } from "sonner"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { NAV } from "@/app/nav"
+import { useBackLayer } from "@/lib/use-back-layer"
 import { useShiftAlerts, type Alert } from "../floor/alerts"
 import { GuestCountSheet } from "../floor/guest-count-card"
 import { useFloorModel } from "../floor/use-floor-model"
@@ -74,6 +75,14 @@ function FullScreenPresence({
   children: ReactNode
 }) {
   const focus = useRestoreTriggerFocus(open)
+  // Màn có `onRequestClose` tự lo nút Back, vì còn phải hỏi trước khi bỏ thông tin.
+  useBackLayer({
+    open: open && !onRequestClose,
+    onBack: () => {
+      onClose()
+      return "close"
+    },
+  })
 
   return (
     <Sheet
@@ -184,6 +193,13 @@ export default function MobileApp() {
   const bookingEditRequestCloseRef = useRef<(() => void) | null>(null)
   const focusTableAfterAccountClose = useRef(false)
   const waitFocus = useRestoreTriggerFocus(overlay === "wait")
+  useBackLayer({
+    open: overlay === "wait",
+    onBack: () => {
+      setOverlay(null)
+      return "close"
+    },
+  })
   const hasFullScreenModal = Boolean(detail || bookingEdit || entryDetail || form)
 
   useEffect(() => {
@@ -300,22 +316,24 @@ export default function MobileApp() {
         toast.info("Walk-in chỉ áp dụng cho ngày kinh doanh hiện tại.")
         return
       }
+      const returnTableId = tableSel ?? undefined
       setOverlay(null)
       setTableSel(null)
       setBookingEdit(null)
       setPickReturnEdit(null)
       if (isReceptionist) {
-        if (f.mode === "walkin") ui.openWalkIn(f.tableIds)
+        if (f.mode === "walkin") ui.openWalkIn(f.tableIds, returnTableId)
         else
           ui.openBooking({
             tableIds: f.tableIds,
             date: f.date ?? selectedDate,
             toWaitlist: f.toWaitlist,
+            returnTableId,
             ...(f.sessionNo ? { sessionNo: f.sessionNo } : {}),
           })
         return
       }
-      setForm({ ...f, date: f.date ?? selectedDate })
+      setForm({ ...f, date: f.date ?? selectedDate, returnTableId })
     },
     openTable: (id) => {
       setDetail(null)
@@ -361,7 +379,13 @@ export default function MobileApp() {
   const other = NAV.find((n) => loc.pathname.startsWith(n.to))
   const otherTitle = isReceptionist && other?.to === "/cancel-payment" ? "Huỷ thanh toán" : (other?.label ?? "21GAM")
   const tableSheetSuperseded = Boolean(
-    detail || bookingEdit || entryDetail || form || ui.draft || ui.pick?.intent === "layout",
+    detail ||
+    bookingEdit ||
+    entryDetail ||
+    form ||
+    // Form đang trượt xuống vẫn còn `draft`; lúc đó cửa sổ bàn đã được mở lại.
+    (ui.draft && (ui.bookingOpen || ui.walkInOpen)) ||
+    ui.pick?.intent === "layout",
   )
 
   return (
@@ -534,6 +558,10 @@ export default function MobileApp() {
               parentOpen={Boolean(form)}
               requestCloseRef={formRequestCloseRef}
               onClose={() => setForm(null)}
+              onBackToTable={(id) => {
+                setForm(null)
+                setTableSel(id)
+              }}
             />
           ) : null}
         </FullScreenPresence>

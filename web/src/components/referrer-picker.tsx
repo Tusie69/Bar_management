@@ -22,6 +22,7 @@ import { useReferrers, useSaveReferrer } from "@/hooks/use-data"
 import { cn } from "@/lib/utils"
 import { ApiError } from "@/services/contracts"
 import { useCan } from "@/state/session"
+import { useBackLayer } from "@/lib/use-back-layer"
 
 const chipBase = cn(
   "inline-flex h-10 min-w-0 items-center justify-center gap-1 rounded-md border px-2.5 text-[13px] whitespace-nowrap outline-none select-none",
@@ -67,6 +68,13 @@ export function ReferrerPicker({ source, value, onChange, error, stored = [], cl
   const canManageShareholders = useCan("booking.shareholder.manage")
   const canEditHere = kind === "SHAREHOLDER" ? canManageShareholders : canManageStaff
   const [managing, setManaging] = useState(false)
+  useBackLayer({
+    open: managing && kind !== null,
+    onBack: () => {
+      setManaging(false)
+      return "close"
+    },
+  })
   if (!kind) return null
 
   const listed = (referrers.data ?? []).filter((item) => item.kind === kind)

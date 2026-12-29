@@ -52,6 +52,7 @@ import { useSession } from "@/state/session"
 import { NAV, navVisible, REPORTS_PATH } from "@/app/nav"
 import { switchableAreas, WORK_AREA } from "@/domain/work-areas"
 import { useWorkAreas } from "@/features/work-areas/use-work-areas"
+import { useBackLayer } from "@/lib/use-back-layer"
 import type { Alert } from "../floor/alerts"
 import { useMobileActions } from "./actions"
 import { useM, type Confirm } from "./context"
@@ -267,6 +268,13 @@ export function CreateSheet({ open, onClose }: { open: boolean; onClose: () => v
       go: () => m.openForm({ mode: "walkin" }),
     },
   ]
+  useBackLayer({
+    open: open,
+    onBack: () => {
+      onClose()
+      return "close"
+    },
+  })
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent
@@ -338,6 +346,13 @@ export function AlertsSheet({
   const m = useM()
   const isReceptionist = m.role === "RECEPTIONIST"
   const focus = useRestoreTriggerFocus(open)
+  useBackLayer({
+    open: open,
+    onBack: () => {
+      onClose()
+      return "close"
+    },
+  })
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent
@@ -433,6 +448,17 @@ export function AccountSheet({
   // 22/12/2026: "Danh sách nhân sự" ra khỏi Cài đặt, thành màn con riêng ngay dưới "Cổ đông".
   const [view, setView] = useState<"main" | "settings" | "staff">("main")
   if (!open && view !== "main") setView("main")
+  useBackLayer({
+    open: open,
+    onBack: () => {
+      if (view !== "main") {
+        setView("main")
+        return "stay"
+      }
+      onClose()
+      return "close"
+    },
+  })
   const settingsNav = NAV.find((n) => n.to === "/settings")
   const canOpenVenueSettings =
     !isReceptionist &&
@@ -592,6 +618,13 @@ export function StatusDialog({ r, onClose }: { r: ReservationView | null; onClos
   const isReceptionist = m.role === "RECEPTIONIST"
   const focus = useRestoreTriggerFocus(Boolean(r))
   const [cachedR, setCachedR] = useState<ReservationView | null>(r)
+  useBackLayer({
+    open: Boolean(r),
+    onBack: () => {
+      onClose()
+      return "close"
+    },
+  })
   if (r && r !== cachedR) {
     setCachedR(r)
   }
@@ -697,6 +730,15 @@ export function ConfirmDialog({ c, onClose }: { c: Confirm | null; onClose: () =
     setEditedMix(null)
     if (inProgress) setInProgress(false)
   }
+
+  useBackLayer({
+    open: Boolean(c),
+    onBack: () => {
+      if (inProgress) return "stay"
+      onClose()
+      return "close"
+    },
+  })
 
   const active = c ?? cachedC
 

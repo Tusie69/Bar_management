@@ -54,6 +54,7 @@ import { qk, useReferrers, useReservations, useVenueSettings, useWaitlist } from
 import { addDays, fmtBusinessDate, fmtDayMonth, fmtTime, type BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
+import { useBackLayer } from "@/lib/use-back-layer"
 import { CapacityWarning } from "../floor/capacity-warning"
 import { useMobileActions } from "./actions"
 import {
@@ -442,9 +443,6 @@ function BookingEditBody({
     [source, draft, diff, m.now, quickTimes, m.model.byId, m.model.states, bookableZoneIds, isSameBusinessDate],
   )
 
-  const historyToken = useId()
-  const hasSentinelRef = useRef(false)
-  const ignoreNextPopRef = useRef(false)
   const isDirtyRef = useRef(diff.isDirty)
   const pendingRef = useRef(pending)
   const savingRef = useRef(false)
@@ -465,20 +463,11 @@ function BookingEditBody({
 
   const isPendingNow = useCallback(() => pendingRef.current || savingRef.current, [])
 
-  const releaseHistorySentinel = useCallback(() => {
-    if (hasSentinelRef.current && typeof window !== "undefined") {
-      hasSentinelRef.current = false
-      ignoreNextPopRef.current = true
-      window.history.back()
-    }
-  }, [])
-
   const leaveImmediately = useCallback(() => {
     setConfirmLeave(false)
     setConfirmTableChange(false)
-    releaseHistorySentinel()
     onClose()
-  }, [onClose, releaseHistorySentinel])
+  }, [onClose])
 
   const requestLeave = useCallback(() => {
     const action = resolveBookingEditBackAction({
@@ -501,45 +490,30 @@ function BookingEditBody({
     }
   }, [requestCloseRef, requestLeave])
 
-  // Intercept browser/hardware back button while the edit screen is open.
-  useEffect(() => {
-    if (!parentOpen || typeof window === "undefined") return
-    const currentState = window.history.state as { __gmBookingEdit?: string } | null
-    if (currentState?.__gmBookingEdit !== historyToken) {
-      window.history.pushState({ ...currentState, __gmBookingEdit: historyToken }, "")
-    }
-    hasSentinelRef.current = true
-
-    const onPopState = () => {
-      if (ignoreNextPopRef.current) {
-        ignoreNextPopRef.current = false
-        return
-      }
-      if (!hasSentinelRef.current) return
-      const action = resolveBookingEditBackAction({
-        pending: isPendingNow(),
-        isDirty: isDirtyRef.current,
-      })
-      if (action === "block_pending") {
-        const state = window.history.state as Record<string, unknown> | null
-        window.history.pushState({ ...state, __gmBookingEdit: historyToken }, "")
-        return
-      }
-      if (action === "confirm_discard") {
-        const state = window.history.state as Record<string, unknown> | null
-        window.history.pushState({ ...state, __gmBookingEdit: historyToken }, "")
-        setConfirmLeave(true)
-        return
-      }
-      hasSentinelRef.current = false
-      onClose()
-    }
-
-    window.addEventListener("popstate", onPopState)
-    return () => {
-      window.removeEventListener("popstate", onPopState)
-    }
-  }, [historyToken, isPendingNow, onClose, parentOpen])
+  useBackLayer({
+    open: parentOpen,
+    onBack: () => {
+      const action = resolveBookingEditBackAction({ pending: isPendingNow(), isDirty: isDirtyRef.current })
+      if (action === "confirm_discard") setConfirmLeave(true)
+      if (action !== "leave") return "stay"
+      leaveImmediately()
+      return "close"
+    },
+  })
+  useBackLayer({
+    open: parentOpen && confirmLeave && !pending,
+    onBack: () => {
+      setConfirmLeave(false)
+      return "close"
+    },
+  })
+  useBackLayer({
+    open: parentOpen && confirmTableChange && !pending && versionConfirmed,
+    onBack: () => {
+      setConfirmTableChange(false)
+      return "close"
+    },
+  })
 
   const hold = a.bookingPolicy(source)
   const hasTableLoadError =
@@ -598,7 +572,6 @@ function BookingEditBody({
 
   const openTablePicker = useCallback(
     (target: ReservationView) => {
-      releaseHistorySentinel()
       const targetPolicy = a.bookingPolicy(target)
       if (targetPolicy.entry) {
         a.reassignHold(targetPolicy.entry, target)
@@ -606,7 +579,7 @@ function BookingEditBody({
         a.assign(target)
       }
     },
-    [a, releaseHistorySentinel],
+    [a],
   )
 
   const runTablePickerPreparation = async (target: ReservationView, fromSave: boolean) => {

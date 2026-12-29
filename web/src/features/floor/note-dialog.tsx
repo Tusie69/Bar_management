@@ -3,6 +3,7 @@ import { useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { FloorTableState } from "@/domain/models"
 import { fmtTime } from "@/lib/time"
+import { useBackLayer } from "@/lib/use-back-layer"
 import { hasNote } from "./floor-visual-rules"
 
 export interface NoteDialogContent {
@@ -57,6 +58,13 @@ export function NoteDialog({
   const [last, setLast] = useState<NoteDialogContent | null>(null)
   if (content && JSON.stringify(content) !== JSON.stringify(last)) setLast(content)
   const shown = content ?? last
+  useBackLayer({
+    open: content !== null,
+    onBack: () => {
+      onClose()
+      return "close"
+    },
+  })
   return (
     <Dialog open={content !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent className="gap-3 sm:max-w-[440px]" data-testid="note-dialog">

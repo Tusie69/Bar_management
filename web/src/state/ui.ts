@@ -73,6 +73,8 @@ export interface BookingPrefill {
   sessionNo?: SessionNo
   /** Flow B: an advance booking without a table goes straight into Bàn chờ. */
   toWaitlist?: boolean
+  /** 29/12/2026: bàn đang mở cửa sổ lúc bấm Đặt bàn; nút Back đưa về lại cửa sổ đó. */
+  returnTableId?: number
 }
 
 /** v2 inline form on Điều phối (right column). Tables are picked on the map. */
@@ -89,6 +91,8 @@ export interface QuickDraft {
    */
   sessionNo?: SessionNo
   toWaitlist?: boolean
+  /** Bàn mà nút Back mở lại cửa sổ sau khi đóng form; thiếu thì về sơ đồ. */
+  returnTableId?: number
   /** "Đổi bàn": the next table tapped replaces the selection instead of joining it. */
   replacing?: boolean
 }
@@ -163,7 +167,7 @@ interface UiState {
 
   openBooking: (prefill?: BookingPrefill) => void
   closeBooking: () => void
-  openWalkIn: (tableIds?: number[]) => void
+  openWalkIn: (tableIds?: number[], returnTableId?: number) => void
   closeWalkIn: () => void
   setDraft: (patch: Partial<QuickDraft>) => void
   toggleDraftTable: (id: number) => void
@@ -283,11 +287,12 @@ export const useUi = create<UiState>((set, get) => ({
           // 05/12/2026: bấm số phiên trên cửa sổ bàn mở form ở đúng phiên đó.
           ...(bookingPrefill.sessionNo ? { sessionNo: bookingPrefill.sessionNo } : {}),
           toWaitlist: bookingPrefill.toWaitlist,
+          returnTableId: bookingPrefill.returnTableId,
         },
       }
     }),
   closeBooking: () => set({ bookingOpen: false, draft: null }),
-  openWalkIn: (walkInPrefill = []) =>
+  openWalkIn: (walkInPrefill = [], returnTableId) =>
     set((s) => {
       const activeDraft = activeQuickDraft(s)
       return {
@@ -304,6 +309,7 @@ export const useUi = create<UiState>((set, get) => ({
           time: defaultTime(),
           party: guestMixEnabled ? (activeDraft?.kind === "walkin" ? activeDraft.party : 0) : (activeDraft?.party ?? 2),
           tableIds: walkInPrefill,
+          returnTableId,
         },
       }
     }),

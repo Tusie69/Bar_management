@@ -37,6 +37,7 @@ import type { BusinessDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { api } from "@/services"
 import { useCan } from "@/state/session"
+import { useBackLayer } from "@/lib/use-back-layer"
 import { useStandingGuestsSupported } from "./social-venue"
 import { SocialGroupLine } from "./social-group-line"
 
@@ -68,7 +69,15 @@ export function ReceptionSocial({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  if (!useStandingGuestsSupported()) return null
+  const supported = useStandingGuestsSupported()
+  useBackLayer({
+    open: open && supported,
+    onBack: () => {
+      onOpenChange(false)
+      return "close"
+    },
+  })
+  if (!supported) return null
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -104,6 +113,13 @@ export function SocialGroups({ social, businessDate, startPick, onClose }: Socia
   const byNationality = useGuestMixEnabled()
 
   const editing = typeof form === "number" ? social.groups.find((group) => group.visitId === form) : undefined
+  useBackLayer({
+    open: form === "new" || editing !== undefined,
+    onBack: () => {
+      setForm(null)
+      return "close"
+    },
+  })
   // Nhóm đang sửa vừa đóng ở máy khác thì quay về danh sách.
   if (form === "new" || editing)
     return (

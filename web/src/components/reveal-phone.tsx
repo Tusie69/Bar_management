@@ -16,6 +16,7 @@ import { maskedPhone } from "@/lib/text"
 import { revealTarget } from "./reveal-phone-target"
 import { api } from "@/services"
 import { useCan } from "@/state/session"
+import { useBackLayer } from "@/lib/use-back-layer"
 
 const REASONS = [
   { value: "CALLBACK", label: "Gọi lại cho khách trong danh sách chờ" },
@@ -48,6 +49,13 @@ export function RevealPhone({
   const [reason, setReason] = useState(REASONS[0].value)
   const [phone, setPhone] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  useBackLayer({
+    open: open,
+    onBack: () => {
+      setOpen(false)
+      return "close"
+    },
+  })
 
   if (!last3) return <span className="text-sm text-subtle">Không có SĐT</span>
 

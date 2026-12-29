@@ -27,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { NOTE_PHONE_ERROR, noteHasPhoneNumber } from "@/lib/text"
 import { cn } from "@/lib/utils"
 import { useUi } from "@/state/ui"
+import { useBackLayer } from "@/lib/use-back-layer"
 
 /** Global conflict dialog (409s): who changed what, and what to do next. */
 export function ConflictDialog() {
@@ -37,6 +38,13 @@ export function ConflictDialog() {
     void refreshAll(qc)
     close()
   }
+  useBackLayer({
+    open: !!conflict,
+    onBack: () => {
+      handleClose()
+      return "close"
+    },
+  })
   return (
     <AlertDialog open={!!conflict} onOpenChange={(open) => !open && handleClose()}>
       <AlertDialogContent>
@@ -71,6 +79,13 @@ export function ConflictDialog() {
 export function ConfirmDialog() {
   const request = useUi((s) => s.confirmRequest)
   const resolve = useUi((s) => s.resolveConfirm)
+  useBackLayer({
+    open: !!request,
+    onBack: () => {
+      resolve(false)
+      return "close"
+    },
+  })
   return (
     <AlertDialog open={!!request} onOpenChange={(open) => !open && resolve(false)}>
       <AlertDialogContent>
@@ -114,6 +129,13 @@ export function OverrideDialog() {
     setWasOpen(false)
   }
 
+  useBackLayer({
+    open: !!req,
+    onBack: () => {
+      resolve(null)
+      return "close"
+    },
+  })
   return (
     <Dialog open={!!req} onOpenChange={(open) => !open && resolve(null)}>
       <DialogContent>
@@ -212,6 +234,13 @@ export function ConfirmAction({
     setWasOpen(false)
   }
 
+  useBackLayer({
+    open: open,
+    onBack: () => {
+      onOpenChange(false)
+      return "close"
+    },
+  })
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent

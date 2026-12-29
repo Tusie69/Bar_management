@@ -58,6 +58,8 @@ export interface FormRequest {
   toWaitlist?: boolean
   /** Phiên mở sẵn trong form (05/12/2026: bấm số phiên trên cửa sổ bàn). Thiếu thì phiên 1. */
   sessionNo?: SessionNo
+  /** Bàn đang mở cửa sổ lúc bấm; `openForm` tự điền, nơi gọi không cần truyền. */
+  returnTableId?: number
 }
 
 export interface MobileCtx {

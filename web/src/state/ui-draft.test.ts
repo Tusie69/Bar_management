@@ -35,6 +35,22 @@ describe("useUi quick-form draft party sync (P4-07)", () => {
     expect(useUi.getState().draft).toMatchObject({ kind: "walkin", party: 2, tableIds: [] })
   })
 
+  it("29/12/2026: form nhớ cửa sổ bàn đã mở nó, đổi Đặt bàn sang Walk-in vẫn nhớ", () => {
+    useUi.getState().openBooking({ tableIds: [21], returnTableId: 21 })
+    expect(useUi.getState().draft?.returnTableId).toBe(21)
+    useUi.getState().switchDraft("walkin")
+    expect(useUi.getState().draft?.returnTableId).toBe(21)
+
+    useUi.getState().openWalkIn([22], 22)
+    expect(useUi.getState().draft?.returnTableId).toBe(22)
+
+    // Mở không qua bàn nào thì không giữ bàn của lần trước.
+    useUi.getState().openBooking({ tableIds: [] })
+    expect(useUi.getState().draft?.returnTableId).toBeUndefined()
+    useUi.getState().openWalkIn()
+    expect(useUi.getState().draft?.returnTableId).toBeUndefined()
+  })
+
   it("05/12/2026: bấm số phiên trên cửa sổ bàn thì form Đặt bàn mở đúng phiên đó", () => {
     useUi.getState().openBooking({ tableIds: [21], sessionNo: 3 })
     expect(useUi.getState().draft).toMatchObject({ kind: "booking", tableIds: [21], sessionNo: 3 })

@@ -7,6 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { useMediaQuery } from "@/hooks/use-media"
 import { prewarmMotionController } from "@/lib/motion"
 import { cn } from "@/lib/utils"
+import { useBackLayer } from "@/lib/use-back-layer"
 import { EVENT_GUEST_LABEL, EventStickerIcon } from "./event-sticker"
 import { CHECK_IN_DELAY_MS } from "./deferred-check-in"
 import { DROP_VOCAB } from "./drop-preview"
@@ -440,6 +441,13 @@ export function StatusLegend({ tables = [], states, className, variant = "card",
     setPopoverOpen(false)
     triggerRef.current?.focus()
   }
+  useBackLayer({
+    open: popoverOpen,
+    onBack: () => {
+      setPopoverOpen(false)
+      return "close"
+    },
+  })
 
   /** Chips: 3-column grid on mobile (exact 2 rows of 3), 1 compact row on desktop if it fits */
   const chipsGrid = <LegendChipsGrid chips={chips} />

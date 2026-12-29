@@ -86,11 +86,11 @@ export function useQuickFormPresence(): {
         setSessionKey((k) => k + 1)
         orig.openBooking(prefill)
       },
-      openWalkIn: (prefill) => {
+      openWalkIn: (prefill, returnTableId) => {
         exitingKindRef.current = null
         setExitingKind(null)
         setSessionKey((k) => k + 1)
-        orig.openWalkIn(prefill)
+        orig.openWalkIn(prefill, returnTableId)
       },
       closeBooking: () => {
         const cur = useUi.getState().draft

@@ -75,6 +75,7 @@ import { ShareholderStarButton } from "../floor/shareholder-star"
 import { useShareholderSpotlight } from "../floor/use-shareholder-spotlight"
 import { ReferrerBadges } from "@/components/referrer-picker"
 import { claimHasShareholder } from "@/domain/referrers"
+import { useBackLayer } from "@/lib/use-back-layer"
 import { CapacityWarning } from "../floor/capacity-warning"
 import { isFreedBySplit, isWaitingForTable, selectedTablesCapacity } from "../floor/reception-rules"
 import { useBookingDraft } from "../floor/use-booking-draft"
@@ -304,6 +305,8 @@ export function MapScreen({
     quickFormPresentRef.current = quickForm.present
   }, [quickForm.present])
 
+  /** Hộp hỏi đang mở do nút Back, nên bấm "Bỏ" thì về cửa sổ bàn thay vì về sơ đồ. */
+  const leavingByBackRef = useRef(false)
   const closeQuickFormNow = useCallback(() => {
     const kind = useUi.getState().draft?.kind
     if (kind === "walkin") useUi.getState().closeWalkIn()
@@ -313,11 +316,63 @@ export function MapScreen({
   const requestQuickFormClose = useCallback(() => {
     if (!quickForm.isOpen || confirmLeave) return
     if (isQuickFormDirty(draftContentEl)) {
+      leavingByBackRef.current = false
       setConfirmLeave(true)
     } else {
       closeQuickFormNow()
     }
   }, [closeQuickFormNow, confirmLeave, draftContentEl, quickForm.isOpen])
+
+  // 29/12/2026: nút Back lùi từng lớp: hộp hỏi, form, cửa sổ bàn đã mở form, rồi mới tới sơ đồ.
+  const returnTableId = draft?.returnTableId
+  const leaveQuickFormByBack = () => {
+    closeQuickFormNow()
+    if (returnTableId !== undefined) onSelect(returnTableId)
+  }
+  useBackLayer({
+    open: Boolean(pick),
+    onBack: () => {
+      if (pickBusy) return "stay"
+      onPickCancel()
+      return "close"
+    },
+  })
+  useBackLayer({
+    open: layoutPick,
+    onBack: () => {
+      useUi.getState().cancelPick()
+      return "close"
+    },
+  })
+  useBackLayer({
+    open: searchPanelOpen,
+    onBack: () => {
+      closeSearch()
+      return "close"
+    },
+  })
+  // Giữ sẵn chỗ của cửa sổ bàn dưới form: Back đóng form thì cửa sổ bàn nhận lại chỗ này, lịch sử
+  // không phải thêm mục mới (Chrome Android bỏ qua mục thêm khi người dùng chưa chạm màn hình).
+  useBackLayer({ open: quickForm.isOpen && returnTableId !== undefined, onBack: () => "close" })
+  useBackLayer({
+    open: quickForm.isOpen,
+    onBack: () => {
+      if (isQuickFormDirty(draftContentEl)) {
+        leavingByBackRef.current = true
+        setConfirmLeave(true)
+        return "stay"
+      }
+      leaveQuickFormByBack()
+      return "close"
+    },
+  })
+  useBackLayer({
+    open: confirmLeave,
+    onBack: () => {
+      setConfirmLeave(false)
+      return "close"
+    },
+  })
 
   // Move keyboard focus into the quick-form container on entry without opening the virtual keyboard.
   useEffect(() => {
@@ -927,6 +982,7 @@ export function MapScreen({
                   if (target.closest('button[aria-label="Đóng form"]') && isQuickFormDirty(draftContentEl)) {
                     e.preventDefault()
                     e.stopPropagation()
+                    leavingByBackRef.current = false
                     setConfirmLeave(true)
                   }
                 }}
@@ -996,7 +1052,7 @@ export function MapScreen({
                 <AlertTriangle className="size-5" aria-hidden />
               </AlertDialogMedia>
               <AlertDialogTitle className="text-[17px] font-semibold tracking-[-0.015em] text-tx-strong">
-                Bỏ đơn đang nhập?
+                Bỏ thông tin đã nhập?
               </AlertDialogTitle>
               <AlertDialogDescription className="text-[14px] leading-relaxed text-[var(--text-muted)]">
                 Thông tin vừa nhập sẽ không được lưu.
@@ -1004,17 +1060,18 @@ export function MapScreen({
             </AlertDialogHeader>
             <AlertDialogFooter className="grid grid-cols-2 gap-2.5 pt-1">
               <AlertDialogCancel className="h-12 rounded-xl border-border-strong text-[15px] font-medium">
-                Tiếp tục nhập
+                Ở lại
               </AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 onClick={() => {
                   setConfirmLeave(false)
-                  closeQuickFormNow()
+                  if (leavingByBackRef.current) leaveQuickFormByBack()
+                  else closeQuickFormNow()
                 }}
                 className="h-12 rounded-xl text-[15px] font-semibold"
               >
-                Bỏ đơn
+                Bỏ
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -1082,6 +1139,13 @@ export function TableSheet({
 
   const isOpen = Boolean(id && !superseded && m.model.byId.has(id))
   const { present, markExited } = usePresenceController({ open: isOpen })
+  useBackLayer({
+    open: isOpen,
+    onBack: () => {
+      onClose()
+      return "close"
+    },
+  })
   const [cachedId, setCachedId] = useState<number | null>(id)
   const [reopenOpen, setReopenOpen] = useState(false)
   /** Feedback 05/12/2026: phiên được chọn bằng ô số phiên; null = phiên mặc định của bàn. */
