@@ -1,7 +1,7 @@
-import { Router } from 'express'
+import { Router, type RequestHandler } from 'express'
 
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
-import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
+import { requireAuthentication, requireCsrfProtection } from '../../auth/auth.middleware.js'
 import { AppError } from '../../errors/app-error.js'
 import { idempotencyTransaction, idempotent, requireBodyIdempotencyKey } from '../../middleware/idempotency.js'
 import type { CancellationStatus } from './order.model.js'
@@ -10,7 +10,9 @@ import {
   decideOrderCancellationGroup,
   decideOrderLineCancellation,
   listCancellations,
+  mayOpenCancellations,
 } from './order-adjustment.repository.js'
+import { parseReturnDecision } from './order-returns.js'
 
 /**
  * Module Phục vụ 5 — hàng chờ phê duyệt hủy món.
@@ -25,6 +27,14 @@ import {
  * code ở đây.
  */
 export const orderCancellationRouter: Router = Router()
+
+/** Đợt 4: leader không có `order.cancel.approve`; quyền của họ đến từ khu đang giữ, và repository kiểm lại đúng bàn đó. */
+const requireCancellationAccess: RequestHandler = async (request, _response, next) => {
+  if (!await mayOpenCancellations(requireAuthenticatedActor(request))) {
+    throw new AppError(403, 'PERMISSION_DENIED', 'Tài khoản không có quyền thực hiện thao tác này.')
+  }
+  next()
+}
 
 const statuses = new Set<CancellationStatus>(['PENDING', 'APPROVED', 'REJECTED'])
 const MAX_QUEUE_LIMIT = 100
@@ -56,7 +66,7 @@ function decisionNote(value: unknown): string | undefined {
 orderCancellationRouter.get(
   '/cancellations',
   requireAuthentication,
-  requirePermission('order.cancel.approve'),
+  requireCancellationAccess,
   async (request, response) => {
     const rawStatus = request.query.status
     if (rawStatus !== undefined && typeof rawStatus !== 'string') {
@@ -82,7 +92,7 @@ for (const [path, decision] of [['approve', 'APPROVED'], ['reject', 'REJECTED']]
     `/cancellations/:cancellationId/${path}`,
     requireAuthentication,
     requireCsrfProtection,
-    requirePermission('order.cancel.approve'),
+    requireCancellationAccess,
     requireBodyIdempotencyKey('idempotencyKey'),
     idempotent(`order.cancellation.${path}`),
     async (request, response) => {
@@ -99,6 +109,7 @@ for (const [path, decision] of [['approve', 'APPROVED'], ['reject', 'REJECTED']]
           decision,
           expectedVersion: positiveInteger(raw.expectedVersion, 'INVALID_VERSION', 'Phiên bản không hợp lệ.'),
           ...(note === undefined ? {} : { note }),
+          ...parseReturnDecision(raw),
           idempotencyKey: String(raw.idempotencyKey),
         },
         idempotencyTransaction(response),
@@ -121,7 +132,7 @@ for (const [path, decision] of [['approve', 'APPROVED'], ['reject', 'REJECTED']]
     `/cancellations/groups/:groupId/${path}`,
     requireAuthentication,
     requireCsrfProtection,
-    requirePermission('order.cancel.approve'),
+    requireCancellationAccess,
     requireBodyIdempotencyKey('idempotencyKey'),
     idempotent(`order.cancellation.group.${path}`),
     async (request, response) => {
@@ -133,6 +144,7 @@ for (const [path, decision] of [['approve', 'APPROVED'], ['reject', 'REJECTED']]
           groupId: positiveInteger(request.params.groupId, 'INVALID_CANCELLATION_ID', 'Mã yêu cầu hủy không hợp lệ.'),
           decision,
           ...(note === undefined ? {} : { note }),
+          ...parseReturnDecision(raw),
           idempotencyKey: String(raw.idempotencyKey),
         },
         idempotencyTransaction(response),

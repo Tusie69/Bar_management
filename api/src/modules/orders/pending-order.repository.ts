@@ -61,7 +61,7 @@ interface SeatRow extends RowDataPacket {
 }
 
 /** Bàn khách đang ngồi cùng khu của nó, gom theo lượt khách. */
-async function readSeats(scope: VenueScope, visitIds: readonly number[], executor: QueryExecutor): Promise<Map<number, SeatRow[]>> {
+export async function readSeats(scope: VenueScope, visitIds: readonly number[], executor: QueryExecutor): Promise<Map<number, SeatRow[]>> {
   const seats = new Map<number, SeatRow[]>()
   if (!visitIds.length) return seats
   const [rows] = await executor.execute<SeatRow[]>(

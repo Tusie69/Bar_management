@@ -82,6 +82,9 @@ export interface WaiterOrderLine {
 
 export type PreparationStatus = 'SUBMITTED' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'COLLECTED'
 export type CancellationStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+/** Đợt 4: món đang ra sao khi khách trả. Luật của từng loại nằm ở `order-returns.ts`. */
+export type ReturnKind = 'NOT_MADE' | 'UNOPENED' | 'MADE' | 'VENUE_FAULT'
+
 export type CancellationPolicy = 'STANDARD' | 'READY_WASTE'
 
 export interface PendingCancellationView {
