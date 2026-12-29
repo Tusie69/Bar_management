@@ -25,7 +25,8 @@ export function JustSentOrder({ target, onClose }: { target: JustSentTarget; onC
   const queryClient = useQueryClient()
   const venueId = useSession((state) => state.principal?.venueId ?? null)
   // Quán bật leader duyệt đơn thì trả từng món ở Đơn của bàn, vì mỗi món phải nói đang ra sao.
-  const canRequestCancel = useCan("order.cancel.request") && !useLeaderOrdersOn()
+  const leaderOrders = useLeaderOrdersOn()
+  const canRequestCancel = useCan("order.cancel.request") && !leaderOrders
   const wasteNeedsApproval = useWasteNeedsApproval()
   const [order, setOrder] = useState<WaiterOrderDetail | null>(null)
   const [error, setError] = useState<string | null>(null)

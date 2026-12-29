@@ -37,6 +37,7 @@ const config = {
   vatRateBasisPoints: 1000, features: { guestMix: false }, invoice: { address: '' },
   ordering: { defaultCategoryCode: null, quickNotes: null },
   orderCancellation: { readyNeedsApproval: false },
+  leaderOrders: { enabled: false },
 }
 
 const allAuto = Object.fromEntries(AUTO_COUNT_KEYS.map((key) => [key, true]))
