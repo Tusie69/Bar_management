@@ -86,7 +86,7 @@ Trang Đối soát có mục lọc các đơn "Leader tự duyệt" trong ngày:
 | Đã pha hoặc đã mở, khách đổi ý | Không bỏ được | Khách trả | Trừ như đã bán |
 | Chai còn nguyên | Leader xác nhận "chưa mở" | Bỏ khỏi bill | Trả lại kho |
 | Lỗi của quán, ví dụ pha sai | Quản lý | Bỏ khỏi bill | Ghi hao hụt |
-| Đã thu tiền, chai nguyên hoặc lỗi của quán | Quản lý | Hoàn tiền từng món | Như dòng tương ứng ở trên |
+| Đã thu tiền: chưa pha, chai nguyên hoặc lỗi của quán | Quản lý | Hoàn tiền từng món | Như dòng tương ứng ở trên |
 
 - Tạm tính không khoá gì: trước và sau khi xuất tạm tính theo cùng một luật.
 - Bill đã xuất nhưng chưa thu: bỏ món xong thì Thu ngân phải tính lại bill trước khi nhận tiền, như hiện nay.

@@ -16,7 +16,7 @@
 
 - Nhánh gốc: nhánh của phiên F. Migration `0110`, chỉ thêm.
 - Chỉ khi quán bật leader duyệt đơn. Người làm: quản lý có `payment.void` (`isServiceManager`). Hạn làm theo `assertWithinVoidWindow` như huỷ bill.
-- Loại hoàn: `UNOPENED` (chỉ món bán theo chai, về kho) và `VENUE_FAULT` (ghi hao hụt). `MADE` không hoàn. `NOT_MADE`: **chờ người dùng quyết**, xem Task 1.
+- Loại hoàn: `NOT_MADE` (không trừ kho, không ghi hao hụt), `UNOPENED` (chỉ món bán theo chai, về kho) và `VENUE_FAULT` (ghi hao hụt). `MADE` không hoàn. Người dùng chốt `NOT_MADE` ngày 30/12.
 - Số hoàn = số khách còn đã trả − tổng tính lại của phần món còn giữ, bằng `buildBillTotals` với đúng VAT của bill. Không nhập số tay.
 - Cách hoàn theo `assertRefundMethod`. Tiền mặt ra khỏi két đang mở. Doanh thu trừ ở ngày của bill, kể cả khi hoàn hôm sau.
 - Repo công khai. Không `git add -A`. Không push, không mở PR, không merge.
@@ -44,7 +44,7 @@ refundBillItems(actor, { billId, items, method, reason, expectedAmountVnd, idemp
 billedQuantitySql(alias): string   // số đã lên bill trừ số đã hoàn; thay mọi chỗ đang cộng bill_line_sources
 ```
 
-- [ ] Trước khi viết: xác nhận câu trả lời của người dùng cho món đã thu tiền mà chưa pha.
+- [ ] Test `NOT_MADE`: hoàn được, hao hụt 0, kho không trừ; phiếu đang làm hoặc đã xong thì cảnh báo và cần `confirmMismatch`, như trả đồ trước khi thu.
 - [ ] Test tiền theo Review Focus 1, 3, 4, 5 và một bill có VAT 8%; hoàn trên bill tách và một bill trong lần thu gộp; két của ca đang mở giảm đúng số tiền mặt; huỷ bill hoặc huỷ cả lần thu chung chỉ trả phần còn lại.
 - [ ] Test món theo Review Focus 2; thay mọi chỗ dùng `bill_line_sources` để tính "chưa lên bill" bằng `billedQuantitySql` (`bill.repository`, `payment.repository`, `report.repository`, `social-table`, `waiter-visit-phase`).
 - [ ] Test quyền, hạn, công tắc tắt, hai máy hoàn cùng một món, gửi lại cùng mã chống trùng.
@@ -59,7 +59,7 @@ billedQuantitySql(alias): string   // số đã lên bill trừ số đã hoàn;
 
 ### Task 3: Màn hình
 
-- [ ] Trong `Bill đã thu`: nút `Hoàn món`, chọn món, số lượng, `Chai còn nguyên` hoặc `Lỗi của quán`, thấy số tiền trước, chọn cách trả, lý do. Bill và lịch sử bàn hiện lần hoàn: món, tiền, ai, lúc nào.
+- [ ] Trong `Bill đã thu`: nút `Hoàn món`, chọn món, số lượng, `Chưa pha`, `Chai còn nguyên` hoặc `Lỗi của quán`, thấy số tiền trước, chọn cách trả, lý do. Bill và lịch sử bàn hiện lần hoàn: món, tiền, ai, lúc nào.
 - [ ] Màn trả đồ gặp món đã thu: thay câu `Hoàn tiền từng món sẽ có ở đợt sau` bằng chỉ dẫn nhờ quản lý hoàn, quản lý có nút mở thẳng.
 - [ ] Commit `feat(thu ngân): hoàn tiền từng món`
 
