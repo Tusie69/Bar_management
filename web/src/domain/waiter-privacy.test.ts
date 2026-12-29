@@ -128,6 +128,19 @@ describe("redactFloorForWaiter — nextBookingAt", () => {
     )
   })
 
+  it("29/12/2026: giữ ghi chú của bàn đang ngồi; bàn chỉ mới đặt hoặc cụm chưa tới thì không", () => {
+    const seated = redactFloorForWaiter(
+      floorOf(tableOf({ state: "seated", claim: claim({ kind: "visit", visitId: 9 }) })),
+    )
+    expect(seated.tables[0]!.claim).toMatchObject({ note: "ghi chú", displayName: "", phoneLast3: null })
+    expect(isRedactedForWaiter(seated)).toBe(true)
+    const booked = redactFloorForWaiter({
+      ...floorOf(tableOf({}), tableOf({ tableId: 12, state: "spare" })),
+      groups: [{ id: 1, symbolNo: 1, tableIds: [11, 12], claim: claim({}) } as never],
+    })
+    expect(JSON.stringify(booked)).not.toContain("ghi chú")
+  })
+
   it("vẫn qua kiểm tra không lộ khách", () => {
     expect(
       isRedactedForWaiter(

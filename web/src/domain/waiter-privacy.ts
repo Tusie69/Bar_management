@@ -27,7 +27,6 @@ export const WAITER_REDACTED_CLAIM_FIELDS = [
   "flags",
   "sourceCode",
   "origin",
-  "note",
   "canCall",
   "contactStatus",
   "contactedAt",
@@ -49,7 +48,8 @@ function redactClaim(claim: ClaimView | null | undefined): ClaimView | null {
     flags: [],
     sourceCode: null,
     origin: null,
-    note: null,
+    // 29/12/2026: Phục vụ đọc được ghi chú của bàn đang ngồi, như máy chủ gửi.
+    note: claim.kind === "visit" ? claim.note : null,
     canCall: false,
     contactStatus: null,
     contactedAt: null,
@@ -162,7 +162,7 @@ export function isRedactedForWaiter(floor: FloorState): boolean {
       (claim.flags?.length ?? 0) === 0 &&
       claim.sourceCode === null &&
       claim.origin === null &&
-      claim.note === null &&
+      (claim.note === null || claim.kind === "visit") &&
       claim.canCall !== true &&
       (claim.guestMix ?? null) === null &&
       (claim.contactStatus ?? null) === null &&

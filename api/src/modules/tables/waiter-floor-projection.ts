@@ -14,12 +14,13 @@
  * phiên của mình. Hàm dưới đây xoá các trường đó khỏi payload trước khi nó rời
  * máy chủ, nên frontend không có gì để lỡ tay hiển thị.
  *
- * Có đúng HAI ngoại lệ, theo quyết định sản phẩm. Từ 21/12/2026 mỗi bàn mang
+ * Có đúng BA ngoại lệ, theo quyết định sản phẩm. Từ 21/12/2026 mỗi bàn mang
  * `nextBookingAt`, giờ đặt sớm nhất của bàn, để Phục vụ được nhắc "A4 có lịch
  * đặt 21:30" khi đổi/ghép bàn. Đó chỉ là một thời điểm: không tên, không SĐT,
  * không mã booking, không `holdId`, và ô bàn vẫn trắng như bàn trống.
  * Từ 22/12/2026 nhóm Social mang tên khách (`label`, `guestName`): khách đứng
  * không có mã bàn, Phục vụ chỉ nhận ra nhóm qua tên. Vẫn không SĐT, không tệp khách.
+ * Từ 29/12/2026 bàn đang ngồi mang `note`, ghi chú đã che SĐT.
  *
  * Hàm là THUẦN và nhận vào `FloorProjection` đã dựng sẵn: nó không truy vấn
  * lại database, không nhân đôi câu SQL dài 200 dòng của Lễ tân, và vì thế
@@ -32,6 +33,7 @@ import type {
   FloorProjection,
   FloorTableProjection,
 } from './floor-projection.repository.js'
+import { redactPhoneNumbersInNote } from '../../security/note-privacy.js'
 import type { SocialGroupView } from '../social/social.repository.js'
 import type { VisitBillRequest } from './visit-bill-request.js'
 import type { WaiterVisitPhase } from './waiter-visit-phase.js'
@@ -70,6 +72,8 @@ export interface WaiterFloorClaim {
   holdOverdue: false
   /** Đã bấm "đã thanh toán": Phục vụ chỉ còn được xem. */
   paid: boolean
+  /** 29/12/2026: ghi chú của bàn đang ngồi, đã che SĐT. Không kèm bất cứ điều gì khác về khách. */
+  note: string | null
   /** Phiên bản của Phiên, cho optimistic concurrency khi đổi/ghép/tách. */
   version: number
   groupId: number | null
@@ -219,6 +223,7 @@ function toWaiterClaim(claim: FloorClaimProjection | null): WaiterFloorClaim | n
     deadlineAt: null,
     holdOverdue: false,
     paid: claim.paid,
+    note: redactPhoneNumbersInNote(claim.note),
     version: claim.version,
     groupId: claim.groupId,
     groupDisplayCode: claim.groupDisplayCode,
@@ -344,7 +349,6 @@ export const WAITER_FORBIDDEN_KEYS: readonly string[] = [
   'iconKeys',
   'contactName',
   'customerName',
-  'note',
   'notes',
   'activeVisit',
   // v1.1: lịch đặt bàn rời khỏi sơ đồ Phục vụ. Hai khoá dưới VẪN có trong

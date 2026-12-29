@@ -137,6 +137,8 @@ export interface BackendFloorClaimProjection {
   honorific?: ClaimView["honorific"]
   /** 20/12/2026: tag phụ (cổ đông / nhân viên). Vắng ở sơ đồ Phục vụ. */
   referrers?: ClaimView["referrers"]
+  /** 29/12/2026: ghi chú đã che SĐT. Sơ đồ Phục vụ chỉ có ở bàn đang ngồi. */
+  note?: string | null
 }
 
 export interface BackendFloorTableProjection {
@@ -473,8 +475,8 @@ function projectionClaim(
     warning: table.displayState === "LATE" ? "late" : table.displayState === "NO_SHOW" ? "noshow" : null,
     minutesLate: table.minutesLate,
     sourceCode: claim.sourceCode as BookingSourceCode | null,
-    // Floor projection intentionally never carries raw notes.
-    note: null,
+    // 29/12/2026: máy chủ đã che SĐT trong ghi chú; máy chủ cũ chưa gửi thì coi như không có.
+    note: claim.note ?? null,
     version: claim.version,
     lateConfirmedAt: claim.lateConfirmedAt ?? null,
     canCall: claim.canCall ?? false,

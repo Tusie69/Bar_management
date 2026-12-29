@@ -149,7 +149,7 @@ describe("Phase 2A floor adapter", () => {
       contactStatus: "CONTACTED" as const,
       iconKeys: ["star", "pin"],
       honorific: "MS" as const,
-      note: "must not cross the adapter",
+      note: "Gần sân khấu",
     }
     const projection: BackendFloorProjection = {
       businessDate: "2026-10-28",
@@ -205,7 +205,7 @@ describe("Phase 2A floor adapter", () => {
       symbolNo: 27,
       groupDisplayCode: "G27",
       flags: ["RETURNING"],
-      note: null,
+      note: "Gần sân khấu",
       version: 3,
       reservedExpectedAt: claim.reservedExpectedAt,
       contactedAt: claim.contactedAt,
@@ -224,7 +224,7 @@ describe("Phase 2A floor adapter", () => {
         reservedExpectedAt: claim.reservedExpectedAt,
         iconKeys: ["star", "pin"],
         honorific: "MS",
-        note: null,
+        note: "Gần sân khấu",
       },
     })
     expect(JSON.stringify(floor)).not.toContain("+84901234123")

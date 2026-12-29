@@ -6,6 +6,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { sqlBoolean } from '../../database/row-value.js'
 import { AppError } from '../../errors/app-error.js'
+import { redactPhoneNumbersInNote } from '../../security/note-privacy.js'
 import { businessDateAt } from '../bookings/business-date.js'
 import { shiftFromCutoff } from '../venues/venue-shift.js'
 import {
@@ -108,6 +109,8 @@ export interface FloorClaimProjection {
   canCall: boolean
   /** 20/12/2026 (migration 0068): tag phụ của booking — cổ đông / nhân viên giới thiệu. */
   referrers: BookingReferrerView[]
+  /** 29/12/2026: ghi chú, đã che SĐT; `null` khi trống. Khách đặt trước đã ngồi vẫn dùng ghi chú của booking. */
+  note: string | null
 }
 
 export interface FloorTableProjection {
@@ -241,6 +244,9 @@ interface ProjectionRow extends RowDataPacket, GuestMixRow {
   allocation_business_date: Date | string | null
   hold_id: number | null
   visit_id: number | null
+  visit_note: string | null
+  reservation_note: string | null
+  offer_note: string | null
   group_id: number | null
   group_symbol_no: number | null
   group_dissolved_at: Date | null
@@ -443,6 +449,7 @@ function buildClaim(
       // Gán sau trong readProjection.
       canCall: false,
       referrers: [],
+      note: claimNote(row.visit_note),
     }
   }
 
@@ -500,6 +507,7 @@ function buildClaim(
       // Gán sau trong readProjection, khi đã biết reservationId và phoneLast3.
       canCall: false,
       referrers: [],
+      note: claimNote(directOffer ? row.offer_note : row.reservation_note),
     }
   }
 
@@ -536,8 +544,11 @@ function buildClaim(
     // Gán sau trong readProjection.
     canCall: false,
     referrers: [],
+    note: claimNote(row.reservation_note),
   }
 }
+
+const claimNote = (note: string | null) => (note?.trim() ? redactPhoneNumbersInNote(note) : null)
 
 /** Cột của đúng dòng cho ra `partySize` trong `buildClaim`: lượt khách, booking của mục chờ, mục chờ, booking. */
 const claimColumn = (column: string) => `CASE WHEN v.id IS NOT NULL THEN v.${column}
@@ -603,6 +614,9 @@ async function readProjection(
        vc.display_name AS visit_customer_name, vc.phone_last3 AS visit_phone_last3,
        ${claimGuestMixSelect},
        ${claimColumn('customer_id')} AS claim_customer_id,
+       COALESCE(NULLIF(TRIM(v.note), ''), vr.note) AS visit_note,
+       COALESCE(NULLIF(TRIM(r.note), ''), lw.note) AS reservation_note,
+       COALESCE(NULLIF(TRIM(ow.note), ''), orr.note) AS offer_note,
        v.guest_count AS visit_guest_count, v.started_at AS visit_started_at,
        v.business_date AS visit_business_date, v.origin AS visit_origin,
        (v.paid_marked_at IS NOT NULL) AS visit_paid,

@@ -51,6 +51,7 @@ function claim(overrides: Partial<FloorClaimProjection> = {}): FloorClaimProject
     version: 3,
     lateConfirmedAt: null,
     canCall: true,
+    note: 'Gần sân khấu',
     referrers: [{ id: 1, kind: 'SHAREHOLDER', label: 'Mr Việt' }],
     ...overrides,
   }
@@ -196,6 +197,17 @@ describe('toWaiterFloorProjection — dữ liệu khách không rời máy chủ
     }
   })
 
+  it('29/12/2026: ghi chú của bàn đang ngồi được gửi, đã che SĐT; bàn chỉ mới đặt thì không', () => {
+    const seated = toWaiterFloorProjection(projection({ tables: [table({ claim: claim({ note: 'Gọi 0900000123' }) })] }))
+    expect(seated.tables[0]!.claim).toMatchObject({ note: 'Gọi •••• ••• 123' })
+    const booked = toWaiterFloorProjection(projection({
+      tables: [table({ displayState: 'BOOKED', claim: claim({ kind: 'RESERVATION', visitId: null }) })],
+    }))
+    expect(booked.tables[0]).toMatchObject({ displayState: 'EMPTY', claim: null })
+    expect(JSON.stringify(booked)).not.toContain('Gần sân khấu')
+    for (const key of ['guestName', 'phoneLast3', 'reservationId']) expect(WAITER_FORBIDDEN_KEYS).toContain(key)
+  })
+
   it('nhóm Social giữ tên để Phục vụ nhận ra khách, bỏ ba số cuối và khách theo tệp', () => {
     const shared = {
       visitId: 9100, version: 2, socialNo: 1, label: 'Anh Nam', guestName: 'Anh Nam', partySize: 4,
@@ -246,6 +258,7 @@ describe('toWaiterFloorProjection — dữ liệu khách không rời máy chủ
       deadlineAt: null,
       holdOverdue: false,
       paid: false,
+      note: 'Gần sân khấu',
       version: 3,
       groupId: null,
       groupDisplayCode: null,
