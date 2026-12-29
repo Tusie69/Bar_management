@@ -143,8 +143,9 @@ export function useBackLayer({ open, onBack }: { open: boolean; onBack: () => Ba
     latest.current = onBack
   })
   useSafeLayoutEffect(() => {
-    if (!open) return
+    // Dựng ngay cả khi chưa mở lớp nào, để dấu còn sót sau khi tải lại trang được dọn trước.
     sharedStack ??= createBackStack(browserHistory)
+    if (!open) return
     return sharedStack.open(() => latest.current())
   }, [open])
 }
