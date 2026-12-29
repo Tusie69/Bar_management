@@ -194,6 +194,13 @@ export interface PendingOrderView {
   orderId: number | null
 }
 
+/** Đơn chờ leader ở dạng gọn, cho tạm tính và màn thu tiền. */
+export interface WaitingOrderSummary {
+  id: number
+  itemCount: number
+  items: { itemName: string; variantDisplayName: string; quantity: number }[]
+}
+
 export interface WaiterOrderListView {
   visitId: number
   tableCodes: string[]

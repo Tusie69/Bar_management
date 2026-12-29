@@ -28,6 +28,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { assertPendingOrdersAcknowledged } from '../orders/pending-order.repository.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
 import { billNeedsRecalculation, qrFor, readBillView, reissueBill } from './bill.repository.js'
 import { openCashShiftId } from './cash-drawer.repository.js'
@@ -500,6 +501,7 @@ export async function capturePayment(
     const bill = await lockBill(connection, actor, input.billId)
     await assertPayable(connection, actor, bill)
     await assertBillIsCurrent(connection, actor, bill)
+    await assertPendingOrdersAcknowledged(connection, actor, [Number(bill.visit_id)], input.acknowledgePendingOrders)
 
     const amountVnd = readMoney(bill.total_vnd, 'total_vnd')
     const businessDate = typeof bill.business_date === 'string'
@@ -808,6 +810,7 @@ export async function confirmPayment(
     }
 
     await assertBillIsCurrent(connection, actor, bill)
+    await assertPendingOrdersAcknowledged(connection, actor, [Number(bill.visit_id)], input.acknowledgePendingOrders)
     const amountVnd = readMoney(payment.amount_vnd, 'amount_vnd')
     const overpaidVnd = overpaidOf(amountVnd, input.receivedAmountVnd)
     const proofSkipReason = await requireTransferProof(connection, actor, [input.billId], input.proofSkipReason)

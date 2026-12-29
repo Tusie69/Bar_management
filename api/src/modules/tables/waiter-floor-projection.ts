@@ -113,6 +113,11 @@ export interface WaiterFloorTable {
    * giá trị của `waiterPhase`: máy còn chạy bản web cũ không có màu cho giá trị lạ.
    */
   billRequest: VisitBillRequest | null
+  /** Đợt 4: số đơn của bàn còn chờ leader duyệt và lúc gửi của đơn chờ lâu nhất. Đứng riêng, cùng lý do với `billRequest`. */
+  pendingOrderCount: number
+  oldestPendingAt: string | null
+  /** Phục vụ được leader giao lo bàn này trong ngày; có cả khi bàn đang trống. Đây là tên nhân viên, không phải khách. */
+  assignee: { membershipId: number; name: string } | null
   staleFromPreviousDay: boolean
   seatedTurnCount: number
   claimOwner: FloorTableProjection['claimOwner']
@@ -230,6 +235,12 @@ function toWaiterClaim(claim: FloorClaimProjection | null): WaiterFloorClaim | n
   }
 }
 
+/** Đợt 4: đơn chờ theo lượt khách và phục vụ lo bàn theo bàn. Trống khi quán không bật leader duyệt đơn. */
+export interface WaiterFloorLeaderData {
+  pendingOrders?: ReadonlyMap<number, { count: number; oldestAt: string | null }>
+  assignees?: ReadonlyMap<number, { membershipId: number; name: string }>
+}
+
 /**
  * Phép chiếu an toàn cho Phục vụ. Không đọc database, không đổi dữ liệu gốc.
  *
@@ -241,12 +252,13 @@ function toWaiterClaim(claim: FloorClaimProjection | null): WaiterFloorClaim | n
  * trị an toàn nhất khi thiếu số liệu: "khách vừa ngồi xuống, chưa gọi gì" làm
  * Phục vụ đi tới hỏi bàn, còn đoán nhầm thành "Đang dùng" thì không ai ra cả.
  *
- * `billRequests` là bản đồ `visitId → báo tính tiền`, truyền vào cùng lý do.
+ * `billRequests` là bản đồ `visitId → báo tính tiền`, `leader` là đơn chờ và người lo bàn; truyền vào cùng lý do.
  */
 export function toWaiterFloorProjection(
   projection: FloorProjection,
   phases: ReadonlyMap<number, WaiterVisitPhase> = new Map(),
   billRequests: ReadonlyMap<number, VisitBillRequest> = new Map(),
+  { pendingOrders, assignees }: WaiterFloorLeaderData = {},
 ): WaiterFloorProjection {
   const seatedGroups = new Set(projection.tables.filter(isSeated).map((table) => table.claim?.groupId))
   const groups = projection.groups.filter((group) => group.origin === 'LAYOUT' || seatedGroups.has(group.id))
@@ -269,6 +281,9 @@ export function toWaiterFloorProjection(
           table.displayState === 'OUT_OF_SERVICE' ? ('OUT_OF_SERVICE' as const) : seated ? ('IN_USE' as const) : ('EMPTY' as const),
         waiterPhase: visitId === null ? null : (phases.get(visitId) ?? 'ARRIVED'),
         billRequest: visitId === null ? null : (billRequests.get(visitId) ?? null),
+        pendingOrderCount: (visitId === null ? undefined : pendingOrders?.get(visitId)?.count) ?? 0,
+        oldestPendingAt: (visitId === null ? undefined : pendingOrders?.get(visitId)?.oldestAt) ?? null,
+        assignee: assignees?.get(table.tableId) ?? null,
         staleFromPreviousDay: table.staleFromPreviousDay,
         seatedTurnCount: table.seatedTurnCount,
         claimOwner: hidden ? null : table.claimOwner,

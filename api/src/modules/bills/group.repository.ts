@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { assertPendingOrdersAcknowledged } from '../orders/pending-order.repository.js'
 import { tableCodesSql } from '../reports/report-sql.js'
 import { socialLabelSql } from '../tables/social-table.js'
 import { businessDateString } from './bill-code.js'
@@ -81,6 +82,8 @@ export interface CollectGroupInput {
   proofSkipReason?: string
   /** Bắt buộc với `CARD`; ghi vào từng lần thu của nhóm. */
   cardReference?: string
+  /** Người thu đã xem bàn còn đơn chờ leader và vẫn đi tiếp. Vắng mà còn đơn chờ thì 409 `PENDING_ORDERS_WAITING`. */
+  acknowledgePendingOrders?: boolean
   idempotencyKey: string
 }
 
@@ -172,6 +175,9 @@ export async function collectGroup(
       await assertPayable(connection, actor, bill)
       await assertBillIsCurrent(connection, actor, bill)
     }
+    await assertPendingOrdersAcknowledged(
+      connection, actor, [...new Set(bills.map((bill) => Number(bill.visit_id)))], input.acknowledgePendingOrders,
+    )
     const totalVnd = bills.reduce((sum, bill) => sum + readMoney(bill.total_vnd, 'total_vnd'), 0)
     if (totalVnd !== input.expectedTotalVnd) {
       throw new AppError(409, 'GROUP_TOTAL_CHANGED', 'Tổng tiền vừa thay đổi. Xem lại số mới rồi thu.', {

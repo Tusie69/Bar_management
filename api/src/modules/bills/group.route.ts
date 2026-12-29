@@ -74,6 +74,7 @@ billGroupRouter.post(
     }
     if (input.method === 'CASH') input.tenderedAmountVnd = moneyValue(body.tenderedAmountVnd, 'INVALID_TENDERED_AMOUNT', 1)
     if (input.method === 'CARD') input.cardReference = cardReference(body.cardReference)
+    if (body.acknowledgePendingOrders === true) input.acknowledgePendingOrders = true
     if (input.method === 'BANK_TRANSFER') {
       input.account = receivingAccount(body.account)
       input.observedTransfer = body.observedTransfer === true

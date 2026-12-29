@@ -31,6 +31,7 @@ import { applicationNow } from '../../time/application-clock.js'
 import { createHash } from 'node:crypto'
 
 import { businessDateAt } from '../bookings/business-date.js'
+import { assertPendingOrdersAcknowledged, readWaitingOrders } from '../orders/pending-order.repository.js'
 import { groupDisplayCode } from '../tables/floor-projection.repository.js'
 import { socialLabel, socialVisitSql, unpaidVisitSql } from '../tables/social-table.js'
 import { toBillRequest } from '../tables/visit-bill-request.js'
@@ -446,12 +447,13 @@ export async function previewBill(actor: AuthenticatedActor, visitId: number): P
   const venue = venues[0]
   if (!venue) throw new AppError(404, 'VENUE_NOT_FOUND', 'Không tìm thấy địa điểm vận hành.')
 
-  const [lines, context, orderCount, pendingCancellations, openBill] = await Promise.all([
+  const [lines, context, orderCount, pendingCancellations, openBill, waiting] = await Promise.all([
     readBillableLines(databasePool, actor, visitId),
     readVisitContext(databasePool, actor, visitId),
     countOrders(databasePool, actor, visitId),
     countPendingCancellations(databasePool, actor, visitId),
     findOpenBill(databasePool, actor, visitId),
+    readWaitingOrders(actor, [visitId]),
   ])
 
   // Lượt đã đóng mà còn món chưa lên bill thì vẫn xem và thu bù được; hết món thì không còn gì để xem.
@@ -494,6 +496,7 @@ export async function previewBill(actor: AuthenticatedActor, visitId: number): P
     version: Number(visit.version ?? 1),
     previewedAt: applicationNow().toISOString(),
     blockers,
+    pendingOrders: waiting.get(visitId) ?? [],
     notAvailable: BILL_FEATURES_IN_DEVELOPMENT,
   }
 }
@@ -762,6 +765,7 @@ export async function closeBill(
     if (!ended) {
       await assertNoPendingCancellations(connection, actor, input.visitId)
       await assertSeated(connection, actor, input.visitId)
+      await assertPendingOrdersAcknowledged(connection, actor, [input.visitId], input.acknowledgePendingOrders)
     }
 
     const view = await issueBill(connection, actor, visit, input, vatRateBasisPoints)
@@ -1178,7 +1182,7 @@ export async function getSessionBills(
   visitId: number,
 ): Promise<SessionBillsView> {
   const visit = await readVisit(databasePool, actor, visitId, false)
-  const [context, signals, unbilled, billRows] = await Promise.all([
+  const [context, signals, unbilled, billRows, waiting] = await Promise.all([
     readVisitContext(databasePool, actor, visitId),
     databasePool.execute<(RowDataPacket & VisitSignalRow)[]>(
       `SELECT v.ended_at, ${VISIT_SIGNAL_COLUMNS} FROM visits v ${VISIT_SIGNAL_JOINS}
@@ -1190,6 +1194,7 @@ export async function getSessionBills(
       `SELECT id FROM bills WHERE venue_id = ? AND visit_id = ? AND status <> 'VOIDED' ORDER BY revision`,
       [actor.venueId, visitId],
     ).then(([rows]) => rows),
+    readWaitingOrders(actor, [visitId]),
   ])
 
   const bills: BillView[] = []
@@ -1212,6 +1217,7 @@ export async function getSessionBills(
     status,
     unbilledLineCount: unbilled.length,
     unbilledLines: unbilled.map(toLineView),
+    pendingOrders: waiting.get(visitId) ?? [],
     bills,
     version: Number(visit.version ?? 1),
   }

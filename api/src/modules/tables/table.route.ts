@@ -15,6 +15,8 @@ import { hasPermission, inspectSession } from '../../auth/auth.service.js'
 import { AppError } from '../../errors/app-error.js'
 import { afterIdempotencyCommit, idempotent, idempotencyTransaction } from '../../middleware/idempotency.js'
 import { resolveRequestBusinessDate } from '../bookings/business-date.js'
+import { leaderOrdersEnabled } from '../orders/leader-orders.settings.js'
+import { readTableAssignees, type ServicePerson } from '../service-teams/service-team.repository.js'
 import { getFloorProjection } from './floor-projection.repository.js'
 import { toWaiterFloorProjection, waiterVisitIds } from './waiter-floor-projection.js'
 import { readWaiterVisitActivity } from './waiter-visit-phase.repository.js'
@@ -103,7 +105,12 @@ tableRouter.get(
     const phases = waiterVisitPhases(activity, new Date(projection.serverNow))
     const billRequests = new Map(activity.flatMap((visit) =>
       visit.billRequest === null ? [] : [[visit.visitId, visit.billRequest] as const]))
-    response.json(toWaiterFloorProjection(projection, phases, billRequests))
+    const assignees = await leaderOrdersEnabled(actor) ? await readTableAssignees(actor, businessDate) : new Map<number, ServicePerson>()
+    response.json(toWaiterFloorProjection(projection, phases, billRequests, {
+      pendingOrders: new Map(activity.map((visit) => [visit.visitId, { count: visit.pendingOrderCount, oldestAt: visit.oldestPendingAt }])),
+      assignees: new Map([...assignees].map(([tableId, person]) =>
+        [tableId, { membershipId: person.membershipId, name: person.displayName }])),
+    }))
   },
 )
 

@@ -133,6 +133,7 @@ billRouter.post(
 
     const input: CloseBillInput = { visitId, idempotencyKey: body.idempotencyKey as string }
     if (expectedTotalVnd !== undefined) input.expectedTotalVnd = expectedTotalVnd
+    if (body.acknowledgePendingOrders === true) input.acknowledgePendingOrders = true
     const bill = await closeBill(actor, input, idempotencyTransaction(response))
 
     // Phát SSE chỉ SAU KHI transaction chống trùng đã bền. Transaction đó được
@@ -279,6 +280,7 @@ billRouter.post(
     if (method === 'BANK_TRANSFER') input.account = receivingAccount(body.account)
     if (method === 'CREDIT' && body.credit !== undefined) input.credit = creditInput(body.credit)
     if (method === 'CARD') input.cardReference = cardReference(body.cardReference)
+    if (body.acknowledgePendingOrders === true) input.acknowledgePendingOrders = true
 
     const result = await capturePayment(actor, input, idempotencyTransaction(response))
     afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
@@ -313,6 +315,7 @@ billRouter.post(
           'paymentId phải là số nguyên dương.',
         ),
         observedTransfer: body.observedTransfer === true,
+        ...(body.acknowledgePendingOrders === true ? { acknowledgePendingOrders: true } : {}),
         ...(body.receivedAmountVnd === undefined ? {} : {
           receivedAmountVnd: positiveInteger(
             body.receivedAmountVnd, 'INVALID_RECEIVED_AMOUNT', 'Số tiền đã nhận không hợp lệ.',

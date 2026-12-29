@@ -62,6 +62,8 @@ export interface WaiterVisitActivity {
   orderCount: number
   /** Số phiếu Bar/Bếp của Phiên chưa ở trạng thái `COLLECTED`. */
   pendingTicketCount: number
+  /** Đợt 4: số đơn còn chờ leader duyệt. Bàn đã gọi món rồi, chỉ là món chưa tới quầy. */
+  pendingOrderCount?: number
   /**
    * Thời điểm một máy mở màn Gọi món của Phiên, hoặc `null` khi không máy nào
    * đang mở. Đây là PRESENCE, không phải lịch sử: nó bị xoá khi người dùng
@@ -111,7 +113,7 @@ export function waiterVisitPhase(activity: WaiterVisitActivity, now: Date): Wait
   if (activity.orderingSince !== null && now.getTime() - activity.orderingSince.getTime() < ORDERING_PRESENCE_TTL_MS) {
     return 'ORDERING'
   }
-  if (activity.pendingTicketCount > 0) return 'AWAITING_FOOD'
+  if (activity.pendingTicketCount > 0 || (activity.pendingOrderCount ?? 0) > 0) return 'AWAITING_FOOD'
   if (activity.orderCount > 0) return 'DINING'
   return 'ARRIVED'
 }

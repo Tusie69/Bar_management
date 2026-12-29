@@ -15,6 +15,7 @@
  * canh đúng danh sách này.
  */
 
+import type { WaitingOrderSummary } from '../orders/order.model.js'
 import type { VisitBillRequest } from '../tables/visit-bill-request.js'
 
 export type BillStatus = 'AWAITING_PAYMENT' | 'PAID' | 'VOIDED' | 'SUPERSEDED'
@@ -181,6 +182,8 @@ export interface BillPreview {
   previewedAt: string
   /** Rỗng nghĩa là chốt bill được ngay. */
   blockers: BillBlocker[]
+  /** Đơn còn chờ leader: chưa có trong số tiền ở trên. */
+  pendingOrders: WaitingOrderSummary[]
   notAvailable: readonly BillFeatureFlag[]
 }
 
@@ -324,6 +327,8 @@ export interface SessionBillsView extends BillVisitContext, VisitSignals {
   unbilledLineCount: number
   /** Món chưa lên hoá đơn, để màn hình hiện trước khi bấm Xuất hóa đơn. */
   unbilledLines: BillLineView[]
+  /** Đơn còn chờ leader: chưa nằm trong hoá đơn nào. */
+  pendingOrders: WaitingOrderSummary[]
   bills: BillView[]
   /** `visits.version`, để client gửi kèm khi ghi. */
   version: number
@@ -432,6 +437,8 @@ export interface CapturePaymentInput {
   credit?: CreditInput
   /** Bắt buộc với `CARD`: mã giao dịch in trên phiếu của máy thẻ. Không bao giờ là số thẻ. */
   cardReference?: string
+  /** Người thu đã xem bàn còn đơn chờ leader và vẫn đi tiếp. Vắng mà còn đơn chờ thì 409 `PENDING_ORDERS_WAITING`. */
+  acknowledgePendingOrders?: boolean
   idempotencyKey: string
 }
 
@@ -453,6 +460,8 @@ export interface ConfirmPaymentInput {
   receivedAmountVnd?: number
   /** Lý do không có ảnh, khi quán bắt buộc ảnh chuyển khoản. */
   proofSkipReason?: string
+  /** Người thu đã xem bàn còn đơn chờ leader và vẫn đi tiếp. Vắng mà còn đơn chờ thì 409 `PENDING_ORDERS_WAITING`. */
+  acknowledgePendingOrders?: boolean
   idempotencyKey: string
 }
 
@@ -468,4 +477,6 @@ export interface CloseBillInput {
    * khác con số khách vừa đồng ý, và không ai biết điều đó đã xảy ra.
    */
   expectedTotalVnd?: number
+  /** Người thu đã xem bàn còn đơn chờ leader và vẫn đi tiếp. Vắng mà còn đơn chờ thì 409 `PENDING_ORDERS_WAITING`. */
+  acknowledgePendingOrders?: boolean
 }

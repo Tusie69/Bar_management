@@ -25,7 +25,7 @@ import type { QueryExecutor, VenueScope } from '../venues/venue-config.js'
 import { LEADER_ORDERS_KEY, leaderOrdersEnabled } from './leader-orders.settings.js'
 import type {
   MenuPriceChange, MenuUnavailableVariant, PendingOrderView, PlacedWaiterOrder, PreparationStation, WaiterOrderDetail,
-  WaiterOrderInput, WaiterOrderLineInput,
+  WaiterOrderInput, WaiterOrderLineInput, WaitingOrderSummary,
 } from './order.model.js'
 import {
   inspectLines, lockOrderableVisit, placeOrder, readCatalogRows, resolveLines, type CatalogRow, type OrderAttribution, type VisitRow,
@@ -504,33 +504,81 @@ export async function withdrawPendingOrder(
 /**
  * Tự huỷ mọi đơn còn chờ của một lượt khách. Người gọi ĐANG khoá lượt khách và sẽ tự tăng `change_seq`.
  *
- * Chỉ dùng câu đọc có khoá, để không mở ảnh chụp dữ liệu sớm trong transaction thu tiền và của tiến trình 05:00.
+ * Tìm đơn bằng kết nối khác rồi mới khoá đúng dòng theo mã. Mọi thay đổi của đơn chờ đều khoá lượt khách trước, nên bản đã
+ * commit là bản mới nhất. Lý do: transaction thu tiền và tiến trình 05:00 chưa được mở ảnh chụp dữ liệu ở bước này, còn
+ * `FOR UPDATE` lọc theo lượt khách mà không khớp dòng nào thì khoá khoảng trống chỉ mục và chặn đơn của bàn khác.
  */
 export async function expirePendingOrders(
   connection: PoolConnection, scope: VenueScope, visitId: number, reason: ExpireReason,
 ): Promise<number> {
-  const [rows] = await connection.execute<(RowDataPacket & { id: number; version: number; ordered_by_user_id: number })[]>(
-    `SELECT id, version, ordered_by_user_id FROM pending_orders
-     WHERE organization_id = ? AND venue_id = ? AND visit_id = ? AND status = 'WAITING' ORDER BY id FOR UPDATE`,
+  const [found] = await committedReadPool.execute<(RowDataPacket & { id: number; amount_vnd: string | number; quantity: string | number; line_count: number })[]>(
+    `SELECT p.id, COUNT(*) AS line_count, SUM(l.quantity) AS quantity, SUM(l.quantity * l.unit_price_vnd) AS amount_vnd
+     FROM pending_orders AS p JOIN pending_order_lines AS l ON l.venue_id = p.venue_id AND l.pending_order_id = p.id
+     WHERE p.organization_id = ? AND p.venue_id = ? AND p.visit_id = ? AND p.status = 'WAITING' GROUP BY p.id ORDER BY p.id`,
     [scope.organizationId, scope.venueId, visitId],
   )
-  for (const row of rows) {
-    const id = Number(row.id)
-    await settlePending(connection, scope, id, { status: 'EXPIRED', byUserId: null, reason: EXPIRE_TEXT[reason] })
-    const [lines] = await connection.execute<(RowDataPacket & { quantity: number; unit_price_vnd: string | number })[]>(
-      'SELECT quantity, unit_price_vnd FROM pending_order_lines WHERE venue_id = ? AND pending_order_id = ? FOR UPDATE',
-      [scope.venueId, id],
+  for (const entry of found) {
+    const id = Number(entry.id)
+    const [rows] = await connection.execute<(RowDataPacket & { version: number; ordered_by_user_id: number })[]>(
+      'SELECT version, ordered_by_user_id FROM pending_orders WHERE venue_id = ? AND id = ? FOR UPDATE', [scope.venueId, id],
     )
+    await settlePending(connection, scope, id, { status: 'EXPIRED', byUserId: null, reason: EXPIRE_TEXT[reason] })
     await recordPendingOrder(connection, { organizationId: scope.organizationId, venueId: scope.venueId },
-      'PENDING_ORDER_EXPIRED', id, row.version + 1, EXPIRE_TEXT[reason], { visitId, reason })
+      'PENDING_ORDER_EXPIRED', id, rows[0]!.version + 1, EXPIRE_TEXT[reason], { visitId, reason })
     await createPendingOrderNotification(connection, scope, {
-      targetUserId: Number(row.ordered_by_user_id), visitId, orderId: null, pendingOrderId: id, decision: 'EXPIRED',
-      lineCount: lines.length, quantity: lines.reduce((total, line) => total + line.quantity, 0),
-      amountVnd: lines.reduce((total, line) => total + line.quantity * Number(line.unit_price_vnd), 0),
+      targetUserId: Number(rows[0]!.ordered_by_user_id), visitId, orderId: null, pendingOrderId: id, decision: 'EXPIRED',
+      lineCount: Number(entry.line_count), quantity: Number(entry.quantity), amountVnd: Number(entry.amount_vnd),
       reason: EXPIRE_TEXT[reason], decidedByUserId: null,
     })
   }
-  return rows.length
+  return found.length
+}
+
+/** Đơn còn chờ của từng lượt khách, dạng gọn cho màn thu tiền. Lượt không có đơn chờ thì vắng mặt. */
+export async function readWaitingOrders(
+  scope: VenueScope, visitIds: readonly number[], executor: QueryExecutor = databasePool,
+): Promise<Map<number, WaitingOrderSummary[]>> {
+  const waiting = new Map<number, WaitingOrderSummary[]>()
+  if (!visitIds.length) return waiting
+  const [rows] = await executor.execute<(RowDataPacket & {
+    id: number; visit_id: number; item_name: string; variant_display_name: string; quantity: number
+  })[]>(
+    `SELECT p.id, p.visit_id, l.item_name, l.variant_display_name, l.quantity
+     FROM pending_orders AS p JOIN pending_order_lines AS l ON l.venue_id = p.venue_id AND l.pending_order_id = p.id
+     WHERE p.organization_id = ? AND p.venue_id = ? AND p.status = 'WAITING'
+       AND p.visit_id IN (${visitIds.map(() => '?').join(', ')})
+     ORDER BY p.submitted_at, p.id, l.line_no`,
+    [scope.organizationId, scope.venueId, ...visitIds],
+  )
+  for (const row of rows) {
+    const visitId = Number(row.visit_id)
+    const orders = waiting.get(visitId) ?? []
+    waiting.set(visitId, orders)
+    let order = orders.find((entry) => entry.id === Number(row.id))
+    if (!order) orders.push(order = { id: Number(row.id), itemCount: 0, items: [] })
+    order.itemCount += row.quantity
+    order.items.push({ itemName: row.item_name, variantDisplayName: row.variant_display_name, quantity: row.quantity })
+  }
+  return waiting
+}
+
+/**
+ * Xuất bill hoặc thu tiền khi bàn còn đơn chờ: Thu ngân phải biết trước, vì thu xong thì đơn đó tự huỷ. Gọi sau khi đã khoá
+ * các lượt khách này.
+ */
+export async function assertPendingOrdersAcknowledged(
+  connection: PoolConnection, scope: VenueScope, visitIds: readonly number[], acknowledged: boolean | undefined,
+): Promise<void> {
+  if (acknowledged) return
+  const waiting = await readWaitingOrders(scope, visitIds, connection)
+  if (!waiting.size) return
+  const seats = await readSeats(scope, [...waiting.keys()], connection)
+  const tables = [...waiting].map(([visitId, pendingOrders]) =>
+    ({ visitId, tableCodes: (seats.get(visitId) ?? []).map((seat) => seat.table_code), pendingOrders }))
+    .sort((a, b) => a.tableCodes.join().localeCompare(b.tableCodes.join()))
+  throw new AppError(409, 'PENDING_ORDERS_WAITING',
+    `${tables.map((table) => `Bàn ${table.tableCodes.join(', ')} còn ${table.pendingOrders.length} đơn chờ leader`).join('. ')}.`,
+    { tables })
 }
 
 /** Đơn còn chờ trên cả quán, để không cho tắt công tắc khi còn đơn chưa ai quyết. */

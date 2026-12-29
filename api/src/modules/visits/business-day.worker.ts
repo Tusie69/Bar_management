@@ -3,6 +3,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import { env } from '../../config/env.js'
 import { committedReadPool, databasePool } from '../../database/pool.js'
 import { hasUnpaidItems, lockSocialTable } from '../tables/social-table.js'
+import { expirePendingOrders } from '../orders/pending-order.repository.js'
 import { recordTableTurn } from './table-turn.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 
@@ -147,9 +148,14 @@ export async function processBusinessDayEndCandidate(
       return 'SKIPPED'
     }
 
+    // Hết ca thì không leader nào còn duyệt đơn của đêm qua, kể cả khi bàn được giữ lại vì còn nợ.
+    const expired = await expirePendingOrders(connection, { organizationId, venueId }, candidate.id, 'SHIFT_END')
     // Giữ lượt và bàn để Thu ngân truy được cả đơn chưa lên bill lẫn bill chưa thu.
     if (await hasUnpaidItems({ organizationId, venueId }, candidate.id)) {
-      await connection.rollback()
+      if (expired) {
+        await nextSystemChangeSequence(connection, organizationId, venueId, now)
+        await connection.commit()
+      } else await connection.rollback()
       return 'SKIPPED'
     }
     if (visit.social_no !== null) await lockSocialTable(connection, { organizationId, venueId })
