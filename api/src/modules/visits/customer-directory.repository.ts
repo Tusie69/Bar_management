@@ -18,6 +18,7 @@ import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { normalizeSearchText } from '../../lib/search-text.js'
 import { redactPhoneNumbersInNote } from '../../security/note-privacy.js'
+import { netCapturedSql } from '../bills/refund-sql.js'
 import { listBookingsByCustomer, type BookingView } from '../bookings/booking.repository.js'
 import { socialVisitSql } from '../tables/social-table.js'
 import { revealPhoneNumber } from '../bookings/phone-security.js'
@@ -154,7 +155,7 @@ function toSummary(row: SummaryRow): CustomerSummaryView {
 const summaryGroupBy = `GROUP BY c.id, c.display_name, c.phone_last3, c.version, c.created_at`
 
 /**
- * Tiền đã thu theo khách. Cộng từ `bill_payments` CAPTURED: mỗi bill có đúng một lần thu và mỗi bill thuộc đúng một lượt,
+ * Tiền đã thu theo khách, đã trừ tiền hoàn từng món. Cộng từ `bill_payments` CAPTURED: mỗi bill có đúng một lần thu và mỗi bill thuộc đúng một lượt,
  * nên không nối bàn hay cụm bàn vào đây (bàn ghép có nhiều dòng `table_allocations` cho một lượt và sẽ nhân tiền lên).
  */
 async function spendByCustomer(
@@ -162,7 +163,7 @@ async function spendByCustomer(
 ): Promise<Map<number, { totalVnd: number; paidVisits: number }>> {
   if (customerIds.length === 0) return new Map()
   const [rows] = await databasePool.execute<(RowDataPacket & { customer_id: number; total_vnd: string; paid_visits: number })[]>(
-    `SELECT v.customer_id, SUM(p.amount_vnd) AS total_vnd, COUNT(DISTINCT v.id) AS paid_visits
+    `SELECT v.customer_id, SUM(${netCapturedSql('p')}) AS total_vnd, COUNT(DISTINCT v.id) AS paid_visits
      FROM visits AS v
      JOIN bills AS b ON b.venue_id = v.venue_id AND b.visit_id = v.id
      JOIN bill_payments AS p ON p.venue_id = b.venue_id AND p.bill_id = b.id AND p.status = 'CAPTURED'

@@ -1,7 +1,7 @@
 /**
  * Số liệu cho Kế toán của một quán (Q47, Q48). Chỉ đọc.
  *
- * Doanh thu chỉ tính bill `PAID`, cùng luật với `reports/report.repository.ts`. Không câu trả lời nào ở đây có tên hay
+ * Doanh thu chỉ tính bill `PAID` và trừ tiền hoàn từng món, cùng luật với `reports/report.repository.ts`. Không câu trả lời nào ở đây có tên hay
  * số điện thoại khách: kế toán không cần, mà file xuất ra thì đi khỏi hệ thống.
  */
 import type { RowDataPacket } from 'mysql2/promise'
@@ -9,6 +9,7 @@ import type { RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { netBillSql, netCapturedSql, refundedSql } from '../bills/refund-sql.js'
 import { dailyReconciliation } from '../reports/report.repository.js'
 
 type Scope = Pick<AuthenticatedActor, 'organizationId' | 'venueId'>
@@ -34,13 +35,13 @@ interface MethodRow extends RowDataPacket { business_date: Date | string; method
 /** Từng ngày có bill đã thu. `methods` là tiền đã nhận theo hình thức, xếp theo ngày của bill. */
 export async function accountingRevenue(scope: Scope, range: DateRange) {
   const [days] = await databasePool.execute<DayRow[]>(
-    `SELECT business_date, COUNT(*) AS bills, SUM(subtotal_vnd) AS subtotal, SUM(vat_vnd) AS vat,
-            SUM(rounding_adjustment_vnd) AS rounding, SUM(total_vnd) AS total
-       FROM bills
-      WHERE organization_id = ? AND venue_id = ? AND business_date BETWEEN ? AND ? AND status = 'PAID'
+    `SELECT b.business_date, COUNT(*) AS bills, SUM(${netBillSql('b', 'subtotal_vnd')}) AS subtotal, SUM(${netBillSql('b', 'vat_vnd')}) AS vat,
+            SUM(${netBillSql('b', 'rounding_adjustment_vnd')}) AS rounding, SUM(${netBillSql('b')}) AS total
+       FROM bills AS b
+      WHERE b.organization_id = ? AND b.venue_id = ? AND b.business_date BETWEEN ? AND ? AND b.status = 'PAID'
       GROUP BY business_date ORDER BY business_date`, values(scope, range))
   const [methods] = await databasePool.execute<MethodRow[]>(
-    `SELECT b.business_date, p.method, SUM(p.amount_vnd) AS amount
+    `SELECT b.business_date, p.method, SUM(${netCapturedSql('p')}) AS amount
        FROM bills AS b
        JOIN bill_payments AS p ON p.venue_id = b.venue_id AND p.bill_id = b.id AND p.status = 'CAPTURED'
       WHERE b.organization_id = ? AND b.venue_id = ? AND b.business_date BETWEEN ? AND ? AND b.status = 'PAID'
@@ -64,14 +65,19 @@ export async function accountingRevenue(scope: Scope, range: DateRange) {
 interface BillRow extends RowDataPacket {
   id: string; bill_code: string; business_date: Date | string; status: string; table_codes: string | null
   vat_rate_basis_points: number; subtotal_vnd: Amount; vat_vnd: Amount; rounding_adjustment_vnd: Amount; total_vnd: Amount
+  refunded_vnd: Amount
   closed_at: Date | string; closed_by: string; paid_at: Date | string | null; paid_by: string | null; method: string | null
 }
 
-/** Mọi bill trong khoảng, kể cả bill chưa thu và bill đã hủy, để số bill không bị hụt mà không ai biết vì sao. */
+/**
+ * Mọi bill trong khoảng, kể cả bill chưa thu và bill đã hủy, để số bill không bị hụt mà không ai biết vì sao. Bill đã thu ghi số sau
+ * khi trừ `refundedVnd` (hoàn tiền từng món), nên cộng các bill lại đúng bằng dòng doanh thu của ngày.
+ */
 export async function accountingBills(scope: Scope, range: DateRange) {
   const [rows] = await databasePool.execute<BillRow[]>(
-    `SELECT b.id, b.bill_code, b.business_date, b.status, b.vat_rate_basis_points, b.subtotal_vnd, b.vat_vnd,
-            b.rounding_adjustment_vnd, b.total_vnd, b.closed_at, cu.display_name AS closed_by, b.paid_at,
+    `SELECT b.id, b.bill_code, b.business_date, b.status, b.vat_rate_basis_points, ${netBillSql('b', 'subtotal_vnd')} AS subtotal_vnd,
+            ${netBillSql('b', 'vat_vnd')} AS vat_vnd, ${netBillSql('b', 'rounding_adjustment_vnd')} AS rounding_adjustment_vnd,
+            ${netBillSql('b')} AS total_vnd, ${refundedSql('b')} AS refunded_vnd, b.closed_at, cu.display_name AS closed_by, b.paid_at,
             pu.display_name AS paid_by, p.method,
             (SELECT GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.code SEPARATOR ', ')
                FROM table_allocations AS ta
@@ -89,7 +95,7 @@ export async function accountingBills(scope: Scope, range: DateRange) {
       billId: Number(row.id), billCode: row.bill_code, businessDate: dateOnly(row.business_date), status: row.status,
       tables: row.table_codes ?? '', vatRateBasisPoints: Number(row.vat_rate_basis_points),
       subtotalVnd: vnd(row.subtotal_vnd), vatVnd: vnd(row.vat_vnd), roundingVnd: vnd(row.rounding_adjustment_vnd),
-      totalVnd: vnd(row.total_vnd), closedAt: instant(row.closed_at), closedBy: row.closed_by,
+      totalVnd: vnd(row.total_vnd), refundedVnd: vnd(row.refunded_vnd), closedAt: instant(row.closed_at), closedBy: row.closed_by,
       paidAt: instant(row.paid_at), paidBy: row.paid_by, method: row.method,
     })),
   }
@@ -97,6 +103,7 @@ export async function accountingBills(scope: Scope, range: DateRange) {
 
 interface LineRow extends RowDataPacket {
   item_name: string; variant_display_name: string; quantity: number; unit_price_vnd: Amount
+  refunded: number | string
 }
 
 export async function accountingBillLines(scope: Scope, billId: number) {
@@ -104,15 +111,22 @@ export async function accountingBillLines(scope: Scope, billId: number) {
     'SELECT id FROM bills WHERE organization_id = ? AND venue_id = ? AND id = ?', [scope.organizationId, scope.venueId, billId])
   if (!bills.length) throw new AppError(404, 'BILL_NOT_FOUND', 'Không tìm thấy bill này ở quán của bạn.')
   const [rows] = await databasePool.execute<LineRow[]>(
-    `SELECT item_name, variant_display_name, quantity, unit_price_vnd FROM bill_lines
-      WHERE organization_id = ? AND venue_id = ? AND bill_id = ? ORDER BY line_no`,
+    `SELECT bl.item_name, bl.variant_display_name, bl.quantity, bl.unit_price_vnd,
+            (SELECT IFNULL(SUM(rfl.quantity), 0) FROM bill_refund_lines AS rfl JOIN bills AS b ON b.id = bl.bill_id AND b.status = 'PAID'
+              WHERE rfl.bill_line_id = bl.id) AS refunded
+       FROM bill_lines AS bl
+      WHERE bl.organization_id = ? AND bl.venue_id = ? AND bl.bill_id = ? ORDER BY bl.line_no`,
     [scope.organizationId, scope.venueId, billId])
   return {
     billId,
-    lines: rows.map((row) => ({
-      itemName: row.item_name, variantName: row.variant_display_name, quantity: Number(row.quantity),
-      unitPriceVnd: vnd(row.unit_price_vnd), amountVnd: Number(row.quantity) * vnd(row.unit_price_vnd),
-    })),
+    lines: rows.map((row) => {
+      const refundedQuantity = Number(row.refunded)
+      const quantity = Number(row.quantity) - refundedQuantity
+      return {
+        itemName: row.item_name, variantName: row.variant_display_name, quantity, refundedQuantity,
+        unitPriceVnd: vnd(row.unit_price_vnd), amountVnd: quantity * vnd(row.unit_price_vnd),
+      }
+    }),
   }
 }
 
