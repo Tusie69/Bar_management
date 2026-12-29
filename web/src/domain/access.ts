@@ -91,6 +91,8 @@ export type Permission =
   | "stock.recipe.manage"
   // Q47 (migration 0101): Kế toán xem và xuất số liệu của quán mình.
   | "accounting.read"
+  // Đợt 4 (migration 0107): nhóm phục vụ, leader và lịch khu.
+  | "service_team.manage"
 
 const O: RoleCode = "OWNER"
 const A: RoleCode = "ADMIN"
@@ -186,6 +188,7 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "stock.vat.manage": M,
   "stock.recipe.manage": M,
   "accounting.read": [...M, AC],
+  "service_team.manage": M,
 }
 
 export const PERMISSION_LABEL: Record<Permission, string> = {
@@ -254,6 +257,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "stock.vat.manage": "Khai mức VAT cho hàng và món",
   "stock.recipe.manage": "Khai công thức món, bật trừ hàng đã bán",
   "accounting.read": "Xem và xuất số liệu kế toán",
+  "service_team.manage": "Khai nhóm phục vụ, leader và lịch khu",
 }
 
 export function roleCan(role: RoleCode, permission: Permission): boolean {
@@ -321,7 +325,14 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
   },
   {
     title: "Quản trị",
-    items: ["venue.configure", "venue.settings.manage", "user.read", "user.manage", "operation.undo"],
+    items: [
+      "venue.configure",
+      "venue.settings.manage",
+      "service_team.manage",
+      "user.read",
+      "user.manage",
+      "operation.undo",
+    ],
   },
   // Nhóm này hiện chỉ để đối chiếu phân quyền sáu cấp. Chưa có màn hình nào
   // trong web đọc ba permission đó vì module order chưa tồn tại.

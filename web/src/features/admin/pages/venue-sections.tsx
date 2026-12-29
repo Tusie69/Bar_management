@@ -92,6 +92,46 @@ export function FeaturesSection({ view, canEdit }: SectionProps) {
   )
 }
 
+/**
+ * Đợt 4 — đơn của Phục vụ chờ leader của khu duyệt rồi mới xuống quầy. Mặc định tắt. Máy chủ không cho bật khi còn khu
+ * thiếu leader, và không cho tắt khi còn đơn chờ; câu từ chối nói rõ khu nào, bàn nào.
+ */
+export function LeaderOrdersSection({ view, canEdit }: SectionProps) {
+  const update = useUpdateVenueSection("leader-orders")
+  if (!view.leaderOrders) return null
+  const on = update.isPending ? update.variables.enabled : view.leaderOrders.enabled
+  return (
+    <Group
+      title="Leader duyệt đơn"
+      description="Bật thì đơn của Phục vụ chờ leader của khu duyệt rồi Quầy bar và Bếp mới nhận. Đơn leader tự lên trong khu của mình đi thẳng và nằm ở mục “Leader tự duyệt” của trang Đối soát. Khai nhóm và khu trước khi bật."
+    >
+      <div className="flex min-h-12 items-center gap-3">
+        <Label htmlFor="adm-leader-orders" className="adm-label min-w-0 flex-1">
+          Đơn phải qua leader
+        </Label>
+        <span className="adm-caption" aria-hidden>
+          {on ? "Bật" : "Tắt"}
+        </span>
+        <Switch
+          id="adm-leader-orders"
+          checked={on}
+          disabled={!canEdit || update.isPending}
+          onCheckedChange={(next) =>
+            update.mutate(
+              { enabled: next },
+              savedToast(
+                next
+                  ? "Đã bật leader duyệt đơn. Máy Phục vụ nào chưa đổi thì tải lại app."
+                  : "Đã tắt leader duyệt đơn. Đơn đi thẳng xuống quầy.",
+              ),
+            )
+          }
+        />
+      </div>
+    </Group>
+  )
+}
+
 /** Q35 — hủy món đã làm xong phải có người duyệt. Mặc định tắt. */
 export function OrderCancellationSection({ view, canEdit }: SectionProps) {
   const update = useUpdateVenueSection("order-cancellation")

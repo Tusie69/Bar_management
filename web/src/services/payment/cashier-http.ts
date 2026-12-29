@@ -4,6 +4,7 @@
  */
 import { httpClient } from "@/services"
 import { requireHttp, type BillQr, type PaymentMethod, type ReceivingAccount } from "./bills-http-client"
+import { acknowledgingPending } from "./pending-acknowledgement"
 
 export interface PaymentFeatures {
   transferProof: boolean
@@ -308,14 +309,18 @@ export async function payByCredit(
   }: { billId: number; referrerId: number; customerName: string; phoneNumber: string; overLimitReason?: string },
   idempotencyKey: string,
 ): Promise<void> {
-  await requireHttp().post(`/bills/${billId}/payments`, { method: "CREDIT", credit, idempotencyKey })
+  await acknowledgingPending(idempotencyKey, (ack) =>
+    requireHttp().post(`/bills/${billId}/payments`, { method: "CREDIT", credit, idempotencyKey, ...ack }),
+  )
 }
 
 export async function payByCard(
   { billId, cardReference }: { billId: number; cardReference: string },
   idempotencyKey: string,
 ): Promise<void> {
-  await requireHttp().post(`/bills/${billId}/payments`, { method: "CARD", cardReference, idempotencyKey })
+  await acknowledgingPending(idempotencyKey, (ack) =>
+    requireHttp().post(`/bills/${billId}/payments`, { method: "CARD", cardReference, idempotencyKey, ...ack }),
+  )
 }
 
 export async function setDebtLimit(input: { referrerId: number; limitVnd: number | null }): Promise<void> {
@@ -429,7 +434,10 @@ export async function fetchBillGroup(groupId: number): Promise<BillGroup> {
 }
 
 export async function collectGroup(input: CollectGroupInput, idempotencyKey: string): Promise<BillGroup> {
-  return (await requireHttp().post<{ group: BillGroup }>("/bill-groups", { ...input, idempotencyKey })).group
+  const response = await acknowledgingPending(idempotencyKey, (ack) =>
+    requireHttp().post<{ group: BillGroup }>("/bill-groups", { ...input, idempotencyKey, ...ack }),
+  )
+  return response.group
 }
 
 export async function voidBillGroup(

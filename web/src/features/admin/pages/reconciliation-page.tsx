@@ -27,6 +27,7 @@ import type { ReconciliationView } from "@/services/contracts"
 import { METHOD_TEXT, REFUND_TEXT, type CashShift, type RefundMethod } from "@/services/payment/cashier-http"
 import type { PaymentMethod } from "@/services/payment/bills-http-client"
 import { Kpi, ReportProblem } from "./reports-page"
+import { SelfApprovedSection } from "./self-approved-section"
 import {
   count,
   MISMATCH_REASON_TEXT,
@@ -278,7 +279,11 @@ function ReconciliationBody({
         ) : null}
       </section>
 
-      <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-receivable">
+      <section
+        data-adm-reveal
+        className="adm-card grid min-w-0 gap-3 p-4 sm:p-5"
+        aria-labelledby="adm-recon-receivable"
+      >
         <div className="grid gap-1">
           <h3 id="adm-recon-receivable" className="adm-h3">
             Toàn bộ tiền của ca
@@ -324,10 +329,10 @@ function ReconciliationBody({
                   <TableCell className="font-medium">{PAYMENT_METHOD_LABEL[row.method]}</TableCell>
                   <TableCell className="text-right tabular-nums">{count(row.capturedCount)}</TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{money(row.capturedVnd)}</TableCell>
-                  <TableCell className="text-right tabular-nums text-[var(--adm-text-muted)]">
+                  <TableCell className="text-right text-[var(--adm-text-muted)] tabular-nums">
                     {row.method === "CASH" ? money(row.tenderedVnd) : "—"}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums text-[var(--adm-text-muted)]">
+                  <TableCell className="text-right text-[var(--adm-text-muted)] tabular-nums">
                     {row.method === "CASH" ? money(row.changeVnd) : "—"}
                   </TableCell>
                 </TableRow>
@@ -342,8 +347,8 @@ function ReconciliationBody({
         </p>
         {data.lateCaptured.count > 0 ? (
           <p className="adm-body">
-            {count(data.lateCaptured.count)} giao dịch, {money(data.lateCaptured.amountVnd)} của ca này được thu sau giờ cắt
-            ca (tiền mặt {money(data.lateCaptured.cashVnd)}). Tiền mặt đó nằm ở két ca sau.
+            {count(data.lateCaptured.count)} giao dịch, {money(data.lateCaptured.amountVnd)} của ca này được thu sau giờ
+            cắt ca (tiền mặt {money(data.lateCaptured.cashVnd)}). Tiền mặt đó nằm ở két ca sau.
           </p>
         ) : null}
         {data.collectedForEarlierShifts.count > 0 ? (
@@ -356,7 +361,11 @@ function ReconciliationBody({
       </section>
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-        <section data-adm-reveal className="adm-card grid min-w-0 content-start gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-cashiers">
+        <section
+          data-adm-reveal
+          className="adm-card grid min-w-0 content-start gap-3 p-4 sm:p-5"
+          aria-labelledby="adm-recon-cashiers"
+        >
           <h3 id="adm-recon-cashiers" className="adm-h3">
             Theo người thu
           </h3>
@@ -377,9 +386,7 @@ function ReconciliationBody({
                   {data.byCashier.map((row) => (
                     <TableRow key={`${row.userId}-${row.method}`}>
                       <TableCell className="font-medium">{row.displayName}</TableCell>
-                      <TableCell className="text-[var(--adm-text-muted)]">
-                        {PAYMENT_METHOD_LABEL[row.method]}
-                      </TableCell>
+                      <TableCell className="text-[var(--adm-text-muted)]">{PAYMENT_METHOD_LABEL[row.method]}</TableCell>
                       <TableCell className="text-right tabular-nums">{count(row.capturedCount)}</TableCell>
                       <TableCell className="text-right font-semibold tabular-nums">{money(row.capturedVnd)}</TableCell>
                     </TableRow>
@@ -390,7 +397,11 @@ function ReconciliationBody({
           )}
         </section>
 
-        <section data-adm-reveal className="adm-card grid min-w-0 content-start gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-exceptions">
+        <section
+          data-adm-reveal
+          className="adm-card grid min-w-0 content-start gap-3 p-4 sm:p-5"
+          aria-labelledby="adm-recon-exceptions"
+        >
           <h3 id="adm-recon-exceptions" className="adm-h3 flex items-center gap-2">
             <Clock3 className="size-4 text-[var(--adm-text-muted)]" aria-hidden />
             Việc còn treo
@@ -408,7 +419,11 @@ function ReconciliationBody({
               sub={money(data.outstandingVnd)}
               alert={data.openBillCount > 0}
             />
-            <Kpi label="Giao dịch hỏng / hủy" value={count(data.failedCount + data.cancelledCount)} sub="không tính vào tiền đã thu" />
+            <Kpi
+              label="Giao dịch hỏng / hủy"
+              value={count(data.failedCount + data.cancelledCount)}
+              sub="không tính vào tiền đã thu"
+            />
             <Kpi label="Bill đã bỏ" value={count(data.voidedBills)} sub={money(data.voidedVnd)} />
           </dl>
         </section>
@@ -439,10 +454,8 @@ function ReconciliationBody({
                 {data.openBills.map((bill) => (
                   <TableRow key={bill.billId}>
                     <TableCell className="font-mono text-sm font-medium">{bill.billCode}</TableCell>
-                    <TableCell>
-                      {placeLabel(bill)}
-                    </TableCell>
-                    <TableCell className="tabular-nums text-[var(--adm-text-muted)]">
+                    <TableCell>{placeLabel(bill)}</TableCell>
+                    <TableCell className="text-[var(--adm-text-muted)] tabular-nums">
                       {bill.closedAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
                     </TableCell>
                     <TableCell className="text-right font-semibold tabular-nums">{money(bill.totalVnd)}</TableCell>
@@ -464,8 +477,14 @@ function ReconciliationBody({
 
       {data.cashShifts && data.cashShifts.length > 0 ? <CashShiftsSection shifts={data.cashShifts} /> : null}
 
+      {data.selfApproved ? <SelfApprovedSection orders={data.selfApproved} /> : null}
+
       {data.unbilledVisits.length > 0 ? (
-        <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-recon-unbilled">
+        <section
+          data-adm-reveal
+          className="adm-card grid min-w-0 gap-3 p-4 sm:p-5"
+          aria-labelledby="adm-recon-unbilled"
+        >
           <h3 id="adm-recon-unbilled" className="adm-h3">
             Món đã gọi nhưng chưa lên bill
           </h3>
@@ -482,9 +501,7 @@ function ReconciliationBody({
               <TableBody>
                 {data.unbilledVisits.map((visit) => (
                   <TableRow key={visit.visitId}>
-                    <TableCell className="font-medium">
-                      {placeLabel(visit)}
-                    </TableCell>
+                    <TableCell className="font-medium">{placeLabel(visit)}</TableCell>
                     <TableCell className="text-right tabular-nums">{count(visit.itemCount)}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(visit.subtotalVnd)}</TableCell>
                     <TableCell className="text-right font-semibold tabular-nums">

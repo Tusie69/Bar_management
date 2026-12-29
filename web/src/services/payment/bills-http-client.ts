@@ -13,6 +13,7 @@
  * gọi sai endpoint.
  */
 import { ApiError, httpClient } from "@/services"
+import { acknowledgingPending } from "./pending-acknowledgement"
 
 export function requireHttp(): NonNullable<typeof httpClient> {
   if (!httpClient) {
@@ -264,9 +265,10 @@ export interface CloseBillPayload {
 }
 
 export async function closeBill(payload: CloseBillPayload): Promise<Bill> {
-  const response = await requireHttp().post<{ bill: Bill }>("/bills", payload, {
-    idempotencyKey: payload.idempotencyKey,
-  })
+  const { idempotencyKey } = payload
+  const response = await acknowledgingPending(idempotencyKey, (ack) =>
+    requireHttp().post<{ bill: Bill }>("/bills", { ...payload, ...ack }, { idempotencyKey }),
+  )
   return response.bill
 }
 
@@ -323,9 +325,10 @@ export interface CapturePaymentPayload {
 
 export async function capturePayment(payload: CapturePaymentPayload): Promise<PaymentResult> {
   const { billId, ...body } = payload
-  return requireHttp().post<PaymentResult>(`/bills/${billId}/payments`, body, {
-    idempotencyKey: payload.idempotencyKey,
-  })
+  const { idempotencyKey } = payload
+  return acknowledgingPending(idempotencyKey, (ack) =>
+    requireHttp().post<PaymentResult>(`/bills/${billId}/payments`, { ...body, ...ack }, { idempotencyKey }),
+  )
 }
 
 export interface ConfirmPaymentPayload {
@@ -340,9 +343,14 @@ export interface ConfirmPaymentPayload {
 
 export async function confirmPayment(payload: ConfirmPaymentPayload): Promise<PaymentResult> {
   const { billId, paymentId, ...body } = payload
-  return requireHttp().post<PaymentResult>(`/bills/${billId}/payments/${paymentId}/confirm`, body, {
-    idempotencyKey: payload.idempotencyKey,
-  })
+  const { idempotencyKey } = payload
+  return acknowledgingPending(idempotencyKey, (ack) =>
+    requireHttp().post<PaymentResult>(
+      `/bills/${billId}/payments/${paymentId}/confirm`,
+      { ...body, ...ack },
+      { idempotencyKey },
+    ),
+  )
 }
 
 /** Nút "Kiểm tra" của Màn 6 đọc cái này. Nó KHÔNG bao giờ tự đóng bill. */

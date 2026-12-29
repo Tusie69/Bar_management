@@ -194,8 +194,7 @@ export interface UpdateReservationInput {
 
 /** Cổ đông chỉ có tên; nhân viên có thêm vai. */
 export type ReferrerInput =
-  | { kind: "STAFF"; displayName: string; staffRole: StaffRole }
-  | { kind: "SHAREHOLDER"; displayName: string }
+  { kind: "STAFF"; displayName: string; staffRole: StaffRole } | { kind: "SHAREHOLDER"; displayName: string }
 
 export interface ReferrerUpdate {
   id: number
@@ -525,6 +524,19 @@ export interface ReconciliationView {
   debtRepayments?: { method: PaymentMethod; count: number; amountVnd: number }[]
   /** Đợt 3: các lần mở két của ca này. Vắng ở máy chủ cũ, rỗng khi quán không dùng két. */
   cashShifts?: CashShift[]
+  /** Đợt 4: đơn leader tự lên và gửi thẳng trong ngày. Vắng khi quán không dùng leader duyệt đơn. */
+  selfApproved?: {
+    orderId: number
+    visitId: number
+    approvedBy: string
+    submittedAt: string
+    tableCodes: string[]
+    socialLabel: string | null
+    /** Tiền món còn trong bill, chưa gồm VAT. */
+    amountVnd: number
+    /** `quantity` là số đã gọi, gồm cả phần đã trả. */
+    lines: { itemName: string; variantDisplayName: string; quantity: number; cancelledQuantity: number }[]
+  }[]
 }
 
 /** Q42: một booking hoặc lượt khách đã xóa hẳn, chỉ trang Nhật ký đọc được. */
@@ -680,7 +692,13 @@ export type SplitInput = {
   /** SPL-03: same key + same payload on a retry replays the committed split. */
   idempotencyKey?: string
 } & (
-  | { keepTableIds: number[]; expectedTableIds?: number[]; mode?: never; version?: never; owner?: { kind: "VISIT" | "HOLD"; id: number } }
+  | {
+      keepTableIds: number[]
+      expectedTableIds?: number[]
+      mode?: never
+      version?: never
+      owner?: { kind: "VISIT" | "HOLD"; id: number }
+    }
   | {
       version: number
       mode: "ALL_TO_SINGLE"
@@ -798,6 +816,7 @@ export interface VenueSectionUpdates {
   invoice: { address: string }
   ordering: VenueOrdering
   "order-cancellation": { readyNeedsApproval: boolean }
+  "leader-orders": { enabled: boolean }
   /** Vắng `accountNumber` = giữ số đang lưu; máy chủ bắt nhập lại khi đổi ngân hàng. */
   "payment-account": {
     bankBin: string
@@ -1013,7 +1032,9 @@ export interface GamApi {
    * 27/12/2026: gắn, đổi hoặc bỏ khách của một booking hay lượt khách. 409 `CUSTOMER_TRANSFER_CONFIRM_REQUIRED` khi lượt
    * đang gắn người khác (`details.customerId` là hồ sơ sẽ chuyển sang): hỏi Lễ tân rồi gửi lại với `confirmTransfer`.
    */
-  linkCustomer(input: LinkCustomerInput): Promise<MutationResult & { version: number; customer: LinkedCustomerView | null }>
+  linkCustomer(
+    input: LinkCustomerInput,
+  ): Promise<MutationResult & { version: number; customer: LinkedCustomerView | null }>
   /** Booking và lượt khách chưa gắn hồ sơ, theo ngày kinh doanh, theo tên hoặc cả hai. Lượt có tên lên trước. */
   listUnlinkedEntries(filter: { date?: BusinessDate | null; name?: string }): Promise<UnlinkedEntry[]>
   assignTables(
@@ -1146,7 +1167,8 @@ export const REST_ENDPOINTS = {
   mergeDuplicateCustomers: "POST /customers/duplicates/merge",
   dismissDuplicateCustomers: "POST /customers/duplicates/dismiss",
   settings: "GET, PUT /settings; PUT /settings/auto-counts",
-  venueSection: "PUT /settings/vat|features|payment-account|invoice|ordering|order-cancellation; GET /settings/ordering-categories; GET /settings/payment-account",
+  venueSection:
+    "PUT /settings/vat|features|payment-account|invoice|ordering|order-cancellation|leader-orders; GET /settings/ordering-categories; GET /settings/payment-account",
   accounts: "GET /accounts",
   createAccount: "POST /accounts",
   removeAccount: "POST /accounts/:id/remove",

@@ -25,6 +25,7 @@ import { listCashShifts, type CashShiftView } from '../bills/cash-drawer.reposit
 import { buildBillTotals } from '../bills/bill-total.js'
 import { tableCodesSql } from './report-sql.js'
 import { socialLabelSql } from '../tables/social-table.js'
+import { leaderOrdersEnabled } from '../orders/leader-orders.settings.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import { businessDayEndInstant } from '../visits/business-day.worker.js'
 import {
@@ -436,6 +437,21 @@ export interface DailyReconciliation {
   debtRepayments: { method: string; count: number; amountVnd: number }[]
   /** Các lần mở két của ca này; rỗng khi quán không dùng két. */
   cashShifts: CashShiftView[]
+  /** Đợt 4: đơn leader tự lên và gửi thẳng. Vắng khi quán không bật leader duyệt đơn và ngày đó không có đơn nào. */
+  selfApproved?: ReconciliationSelfApproved[]
+}
+
+export interface ReconciliationSelfApproved {
+  orderId: number
+  visitId: number
+  approvedBy: string
+  submittedAt: string
+  tableCodes: string[]
+  socialLabel: string | null
+  /** Tiền món còn trong bill, chưa gồm VAT. */
+  amountVnd: number
+  /** `quantity` là số đã gọi, gồm cả phần đã trả. */
+  lines: { itemName: string; variantDisplayName: string; quantity: number; cancelledQuantity: number }[]
 }
 
 export interface ReconciliationVoids {
@@ -710,6 +726,8 @@ async function readReconciliation(
 
   const voids = await readVoids(connection, scope)
   const cashShifts = await listCashShifts(actor, businessDate, connection)
+  const selfApproved = await readSelfApproved(connection, scope)
+  const showsSelfApproved = selfApproved.length > 0 || await leaderOrdersEnabled(actor, connection)
   const [repaymentRows] = await connection.execute<(RowDataPacket & {
     method: string
     payments: number | string
@@ -842,7 +860,60 @@ async function readReconciliation(
       method: row.method, count: readCount(row.payments), amountVnd: readMoney(row.amount, 'debtRepayments'),
     })),
     cashShifts,
+    ...(showsSelfApproved ? { selfApproved } : {}),
   }
+}
+
+async function readSelfApproved(connection: PoolConnection, scope: (string | number)[]): Promise<ReconciliationSelfApproved[]> {
+  const [rows] = await connection.execute<(RowDataPacket & {
+    order_id: number | string
+    visit_id: number | string
+    display_name: string
+    submitted_at: Date | string
+    table_codes: string | null
+    social_label: string | null
+    item_name: string
+    variant_display_name: string
+    unit_price_vnd: number | string
+    quantity: number | string
+    net_quantity: number | string
+  })[]>(
+    `SELECT o.id AS order_id, o.visit_id, u.display_name, o.submitted_at, ${tableCodesSql('v')} AS table_codes,
+            ${socialLabelSql('v.venue_id', 'v.id')} AS social_label,
+            l.item_name, l.variant_display_name, l.unit_price_vnd, l.quantity, l.net_quantity
+       FROM sales_orders AS o
+       JOIN visits AS v ON v.venue_id = o.venue_id AND v.id = o.visit_id
+       JOIN users AS u ON u.id = o.approved_by_user_id
+       JOIN sales_order_lines AS l ON l.venue_id = o.venue_id AND l.order_id = o.id
+      WHERE o.organization_id = ? AND o.venue_id = ? AND o.business_date = ? AND o.approval_kind = 'SELF'
+      ORDER BY o.submitted_at, o.id, l.line_no`,
+    scope,
+  )
+  const orders = new Map<number, ReconciliationSelfApproved>()
+  for (const row of rows) {
+    const orderId = Number(row.order_id)
+    const order = orders.get(orderId) ?? {
+      orderId,
+      visitId: Number(row.visit_id),
+      approvedBy: row.display_name,
+      submittedAt: isoDateTime(row.submitted_at),
+      tableCodes: splitCodes(row.table_codes),
+      socialLabel: row.social_label,
+      amountVnd: 0,
+      lines: [],
+    }
+    orders.set(orderId, order)
+    const quantity = readCount(row.quantity)
+    const netQuantity = readCount(row.net_quantity)
+    order.amountVnd += netQuantity * readMoney(row.unit_price_vnd, 'selfApproved')
+    order.lines.push({
+      itemName: row.item_name,
+      variantDisplayName: row.variant_display_name,
+      quantity,
+      cancelledQuantity: quantity - netQuantity,
+    })
+  }
+  return [...orders.values()]
 }
 
 async function readVoids(connection: PoolConnection, scope: (string | number)[]): Promise<ReconciliationVoids> {

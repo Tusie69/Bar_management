@@ -190,6 +190,7 @@ describe("nhóm quyền của tài khoản", () => {
       "Quản lý tài khoản nhân viên",
       "Cấu hình vận hành",
       "Sửa VAT, tài khoản nhận tiền, bill, gọi món",
+      "Khai nhóm phục vụ, leader và lịch khu",
       "Huỷ bill đã thu, hoàn tiền",
       "Mở két, chi từ két, đếm két",
       "Khai định mức nợ nhân viên",

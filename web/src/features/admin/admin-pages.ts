@@ -136,6 +136,15 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Danh sách cổ đông và nhân viên riêng của từng quán, dùng làm tag phụ của nguồn đặt bàn.",
   },
   {
+    // Đợt 4 (migration 0107): leader nào giữ khu nào, theo tuần và theo ngày.
+    path: "service-teams",
+    label: "Nhóm và khu",
+    title: "Nhóm phục vụ và lịch khu",
+    permission: "service_team.manage",
+    status: "integrated",
+    note: "Nhóm, leader, người trong nhóm, lịch xoay khu theo tuần và người giữ khu thay trong ngày.",
+  },
+  {
     path: "settings",
     label: "Cấu hình",
     title: "Cấu hình vận hành",
