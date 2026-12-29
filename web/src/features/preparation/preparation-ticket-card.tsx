@@ -30,6 +30,7 @@ import {
   type PreparationStationCode,
 } from "./preparation-presentation"
 import type { PreparationTicket } from "./preparation-queue-data"
+import { PrintFailedStrip } from "./print-failed-strip"
 import {
   isGroupedPendingCancellation,
   preparationGroupedCancellationDetail,
@@ -149,6 +150,7 @@ export function PreparationTicketCard({
           </ul>
         ) : null}
         <p className="text-xs break-words text-muted-foreground">{preparationMetaLine(ticket)}</p>
+        <PrintFailedStrip ticket={ticket} canRetry={canRetry} retrying={pending} onRetry={onRetry} />
         {showIncompleteWarning ? (
           <p
             id={incompleteWarningId}

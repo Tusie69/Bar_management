@@ -1941,7 +1941,8 @@ lượng sau khi in thì cả phiếu in lại.
 Trang Cấu hình, quyền `venue.settings.manage`: `GET`/`PUT /settings/printers`, `POST /settings/printers/:station/test`,
 `POST /settings/print-agents {name}` → `{agent, token}` (mã chỉ trả một lần), `DELETE /settings/print-agents/:id`.
 
-`GET /preparation/:station/tickets` có thêm `printing.configured` và `printStatus` của từng phiếu: `NOT_PRINTED`, `PRINTED`, `FAILED`.
+`POST /preparation/:station/tickets/:id/complete {expectedVersion}` chuyển thẳng phiếu tới `READY`, ghi đủ các mốc trung gian;
+phiếu đã xong thì trả 200 và không ghi thêm. `GET /preparation/:station/tickets` có thêm `printing.configured` và `printStatus` của từng phiếu: `NOT_PRINTED`, `PRINTED`, `FAILED`.
 
 ## Waiter order tracking and adjustment (Module 5)
 

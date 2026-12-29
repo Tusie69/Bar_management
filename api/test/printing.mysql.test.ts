@@ -375,6 +375,65 @@ mysqlDescribe('In phiếu Bar và Bếp', () => {
     })
   })
 
+  describe('nút Xong của màn dùng kèm phiếu giấy', () => {
+    const complete = (order: Placed, expectedVersion = 1, station = 'BAR') => {
+      const { ticketId } = order.tickets.find((ticket) => ticket.station === station)!
+      return post(f.bartender, `/preparation/${station}/tickets/${ticketId}/complete`, { expectedVersion, idempotencyKey: key() })
+    }
+    const events = () => rows<{ from: string; to: string; user: number }>(
+      'SELECT from_status AS `from`, to_status AS `to`, actor_user_id AS user FROM preparation_ticket_events WHERE from_status IS NOT NULL ORDER BY id')
+
+    it('một lần chạm chuyển thẳng sang READY, ghi đủ các mốc và báo món xong đúng một lần', async () => {
+      const order = await place([f.beer])
+      const done = await ok<{ status: string; version: number; changeCursor: string }>(complete(order))
+      expect(done).toMatchObject({ status: 'READY', version: 4 })
+      expect((await events()).map((row) => [row.from, row.to])).toEqual([
+        ['SUBMITTED', 'ACCEPTED'], ['ACCEPTED', 'PREPARING'], ['PREPARING', 'READY']])
+      const [ticket] = await rows<{ missing: number }>(
+        `SELECT accepted_at IS NULL OR started_at IS NULL OR ready_at IS NULL OR accepted_by_user_id IS NULL
+            OR started_by_user_id IS NULL OR ready_by_user_id IS NULL AS missing FROM preparation_tickets`)
+      expect(Number(ticket!.missing)).toBe(0)
+      const notices = await ok<{ notifications: { ticketId: number }[] }>(get(f.lan, '/preparation/ready-notifications'))
+      expect(notices.notifications.map((item) => item.ticketId)).toEqual([order.tickets[0]!.ticketId])
+    })
+
+    it('bấm hai lần, hai máy cùng bấm: lần sau vẫn báo xong nhưng không ghi thêm gì', async () => {
+      const order = await place([f.beer])
+      const answers = await Promise.all([complete(order), complete(order), complete(order)])
+      expect(answers.map((response) => response.status)).toEqual([200, 200, 200])
+      expect(await events()).toHaveLength(3)
+      const { ticketId } = order.tickets[0]!
+      await ok(post(f.bartender, `/preparation/BAR/tickets/${ticketId}/transition`, {
+        toStatus: 'COLLECTED', expectedVersion: 4, idempotencyKey: key() }))
+      expect(await ok(complete(order))).toMatchObject({ status: 'COLLECTED' })
+      expect(await events()).toHaveLength(4)
+    })
+
+    it('phiếu đang làm dở thì chỉ ghi các mốc còn thiếu', async () => {
+      const order = await place([f.beer])
+      await ok(post(f.bartender, `/preparation/BAR/tickets/${order.tickets[0]!.ticketId}/transition`, {
+        toStatus: 'ACCEPTED', expectedVersion: 1, idempotencyKey: key() }))
+      await ok(complete(order, 2))
+      expect((await events()).map((row) => row.to)).toEqual(['ACCEPTED', 'PREPARING', 'READY'])
+    })
+
+    it('phiếu vừa đổi (bỏ món) thì không báo xong thay người đang xem số cũ', async () => {
+      const order = await place([{ ...f.beer, quantity: 2 }])
+      await cancel(order, 1, 1)
+      const stale = await complete(order)
+      expect([stale.status, errorCode(stale)]).toEqual([409, 'PREPARATION_VERSION_CONFLICT'])
+      expect(await events()).toEqual([])
+      expect((await queue()).tickets).toMatchObject([{ status: 'SUBMITTED' }])
+    })
+
+    it('sai quầy, sai quyền thì không làm được', async () => {
+      const order = await place([f.beer])
+      const { ticketId } = order.tickets[0]!
+      expect((await post(f.owner, `/preparation/KITCHEN/tickets/${ticketId}/complete`, { expectedVersion: 1, idempotencyKey: key() })).status).toBe(404)
+      expect((await post(f.hoa, `/preparation/BAR/tickets/${ticketId}/complete`, { expectedVersion: 1, idempotencyKey: key() })).status).toBe(403)
+    })
+  })
+
   describe('mã của chương trình in', () => {
     it('chỉ hiện một lần, database chỉ có bản băm, nhật ký không có mã', async () => {
       await install()
