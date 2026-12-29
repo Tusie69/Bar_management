@@ -134,8 +134,8 @@ function memoryStore() {
 describe('vòng lặp của bot', () => {
   const logs: string[] = []
   const waits: number[] = []
-  /** Chạy tới khi `done` đúng rồi dừng bot như systemd dừng. */
-  async function run(store: BotStore, done: () => boolean) {
+  /** Chạy tới khi `done` đúng rồi dừng bot như systemd dừng, hoặc tới khi bot tự dừng. */
+  async function run(store: BotStore, done: () => boolean = () => false) {
     logs.length = 0
     waits.length = 0
     const stop = new AbortController()
@@ -144,9 +144,10 @@ describe('vòng lặp của bot', () => {
       log: (line) => { logs.push(line) },
       sleep: (ms) => { waits.push(ms); return new Promise((resolve) => setTimeout(resolve, 1)) },
     })
-    const outcome = bot.then(() => null, (error: unknown) => error)
+    let ended = false
+    const outcome = bot.then(() => null, (error: unknown) => error).finally(() => { ended = true })
     try {
-      await vi.waitFor(() => { if (!done()) throw new Error('chưa xong') }, { timeout: 4000, interval: 5 })
+      await vi.waitFor(() => { if (!ended && !done()) throw new Error('chưa xong') }, { timeout: 4000, interval: 5 })
     } finally {
       stop.abort()
     }
@@ -215,7 +216,7 @@ describe('vòng lặp của bot', () => {
   it('mã bot sai hoặc đã đổi thì dừng hẳn, để systemd chạy lại với mã mới', async () => {
     const { store } = memoryStore()
     telegram.fail('getUpdates', { status: 401, body: { ok: false, error_code: 401 } })
-    const error = await run(store, () => telegram.calls.length > 0)
+    const error = await run(store)
     expect(String(error)).toContain('Mã bot')
   })
 
