@@ -9,7 +9,12 @@ import type { PaymentErrorState } from "../payment/pay-actions"
 import type { PayBill, PaymentApi, Receipt, TransferOptions } from "@/services/payment"
 import type { CollectTarget } from "./quick-collect-model"
 
-export type CollectInput = { method: "CASH"; givenVnd: number } | { method: "TRANSFER"; transfer?: TransferOptions }
+export type CollectInput = (
+  { method: "CASH"; givenVnd: number } | { method: "TRANSFER"; transfer?: TransferOptions }
+) & {
+  /** Chỉ với bill tách. */
+  keepSeated?: boolean
+}
 
 export interface CollectorDeps {
   api: Pick<PaymentApi, "issueInvoice" | "confirmCash" | "confirmTransfer" | "recalculateBill">
@@ -91,6 +96,7 @@ export function createCollector(deps: CollectorDeps) {
           canCollect: true,
           method: input.method,
           ...(input.method === "CASH" ? { givenVnd: input.givenVnd } : { transfer: input.transfer }),
+          keepSeated: input.keepSeated,
           busy: false,
           inFlightRef: { current: false },
           idempotencyKeyRef: paySlot,

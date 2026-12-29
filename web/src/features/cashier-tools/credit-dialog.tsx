@@ -27,10 +27,13 @@ export function overLimitVnd(staff: { limitVnd: number | null; outstandingVnd: n
 
 export function CreditDialog({
   bill,
+  keepSeated,
   onClose,
   onDone,
 }: {
   bill: PayBill & { billId: number }
+  /** Bill tách: khách còn ngồi hay trả bàn. */
+  keepSeated?: boolean
   onClose: () => void
   onDone: (text: string) => void
 }) {
@@ -42,11 +45,11 @@ export function CreditDialog({
         <DialogHeader>
           <DialogTitle>{`Ghi nợ ${formatVnd(bill.dueVnd)}`}</DialogTitle>
           <DialogDescription>
-            {`Bill ${bill.billCode}. Phải có một nhân viên đứng ra. Bill đóng và bàn được trả như bill đã thu.`}
+            {`Bill ${bill.billCode}. Phải có một nhân viên đứng ra. ${keepSeated ? "Bill đóng, khách vẫn ngồi." : "Bill đóng và bàn được trả như bill đã thu."}`}
           </DialogDescription>
         </DialogHeader>
         <Loaded query={book}>
-          {(data) => <CreditForm bill={bill} book={data} onClose={onClose} onDone={onDone} />}
+          {(data) => <CreditForm bill={bill} keepSeated={keepSeated} book={data} onClose={onClose} onDone={onDone} />}
         </Loaded>
       </DialogContent>
     </Dialog>
@@ -55,11 +58,13 @@ export function CreditDialog({
 
 function CreditForm({
   bill,
+  keepSeated,
   book,
   onClose,
   onDone,
 }: {
   bill: PayBill & { billId: number }
+  keepSeated: boolean | undefined
   book: DebtBook
   onClose: () => void
   onDone: (text: string) => void
@@ -156,6 +161,7 @@ function CreditForm({
                 customerName: customerName.trim(),
                 phoneNumber: digits(phone),
                 ...(needsReason ? { overLimitReason: reason.trim() } : {}),
+                ...(keepSeated === undefined ? {} : { keepSeated }),
               })
             }
           >

@@ -11,7 +11,7 @@
  * - Money values are always integer VND (never floating point).
  */
 
-import type { ReceivingAccount, SettledPayment } from "./bills-http-client"
+import type { BillMergeRef, ReceivingAccount, SettledPayment } from "./bills-http-client"
 
 export type VisitPayStatus = "SERVING" | "AWAITING_PAYMENT" | "PAID" | "CLOSED_UNPAID"
 export type BillPayStatus = "UNPAID" | "PAID"
@@ -72,6 +72,10 @@ export interface PayBillSummary {
   billRequest?: VisitBillRequest
   /** Tên người đang mở Gọi món cho bàn này. */
   orderingBy?: string
+  /** Đợt 4: bill gộp đang mở mà bàn này tham gia. */
+  merge?: BillMergeRef
+  /** Đợt 4: còn bill tách chưa thu. */
+  hasSplitBill?: true
 }
 
 /** Khoản chưa thu của ca trước hoặc của lượt đã đóng. */
@@ -125,6 +129,8 @@ export interface TransferOptions {
   /** Số tiền thật thấy trên tài khoản, khi khách chuyển thừa. */
   receivedAmountVnd?: number
   proofSkipReason?: string
+  /** Đợt 4: bill tách, khách còn ngồi hay trả bàn. */
+  keepSeated?: boolean
 }
 
 export interface PayBill {
@@ -141,6 +147,11 @@ export interface PayBill {
   lateCollection?: true
   /** Món trên bill vừa bị huỷ: phải tính lại mới thu được. */
   needsRecalculation?: boolean
+  /** Đợt 4: phần khách trả trước khi tách bill. */
+  isSplit?: true
+  splitNote?: string
+  /** Đợt 4: bill gộp mà bill này nằm trong. */
+  merge?: BillMergeRef
   billCode: string
   visitId: string
   sessionCode: string
@@ -324,6 +335,7 @@ export interface PaymentApi {
     version: number,
     idempotencyKey: string,
     billCode?: string,
+    options?: Pick<TransferOptions, "keepSeated">,
   ): Promise<Receipt>
   confirmTransfer(
     visitId: string,

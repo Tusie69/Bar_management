@@ -15,6 +15,8 @@ export interface PaymentFeatures {
   card: boolean
   /** Thu nhanh một màn. */
   quickCollect: boolean
+  /** Gộp và tách bill. */
+  splitMerge: boolean
 }
 
 export const PAYMENT_FEATURES_OFF: PaymentFeatures = {
@@ -25,6 +27,7 @@ export const PAYMENT_FEATURES_OFF: PaymentFeatures = {
   groupCollect: false,
   card: false,
   quickCollect: false,
+  splitMerge: false,
 }
 
 export async function fetchPaymentFeatures(): Promise<PaymentFeatures> {
@@ -305,21 +308,35 @@ export async function fetchDebtBook(): Promise<DebtBook> {
 export async function payByCredit(
   {
     billId,
+    keepSeated,
     ...credit
-  }: { billId: number; referrerId: number; customerName: string; phoneNumber: string; overLimitReason?: string },
+  }: {
+    billId: number
+    referrerId: number
+    customerName: string
+    phoneNumber: string
+    overLimitReason?: string
+    keepSeated?: boolean
+  },
   idempotencyKey: string,
 ): Promise<void> {
   await acknowledgingPending(idempotencyKey, (ack) =>
-    requireHttp().post(`/bills/${billId}/payments`, { method: "CREDIT", credit, idempotencyKey, ...ack }),
+    requireHttp().post(`/bills/${billId}/payments`, {
+      method: "CREDIT",
+      credit,
+      ...(keepSeated === undefined ? {} : { keepSeated }),
+      idempotencyKey,
+      ...ack,
+    }),
   )
 }
 
 export async function payByCard(
-  { billId, cardReference }: { billId: number; cardReference: string },
+  { billId, ...body }: { billId: number; cardReference: string; keepSeated?: boolean },
   idempotencyKey: string,
 ): Promise<void> {
   await acknowledgingPending(idempotencyKey, (ack) =>
-    requireHttp().post(`/bills/${billId}/payments`, { method: "CARD", cardReference, idempotencyKey, ...ack }),
+    requireHttp().post(`/bills/${billId}/payments`, { method: "CARD", ...body, idempotencyKey, ...ack }),
   )
 }
 
@@ -383,6 +400,8 @@ export interface GroupBill {
   tableLabel: string
   businessDate: string
   totalVnd: number
+  /** Đợt 4: bill tách; vắng ở máy chủ cũ. */
+  isSplit?: boolean
 }
 
 export interface GroupPreview {
@@ -419,6 +438,8 @@ export interface CollectGroupInput {
   receivedAmountVnd?: number
   proofSkipReason?: string
   cardReference?: string
+  /** Chỉ áp cho bàn có bill tách trong nhóm. */
+  keepSeated?: boolean
 }
 
 export async function fetchGroupCandidates(): Promise<GroupBill[]> {

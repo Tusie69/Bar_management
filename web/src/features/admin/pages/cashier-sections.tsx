@@ -59,6 +59,11 @@ const FEATURES: readonly { key: keyof PaymentFeatures; label: string; hint: stri
     label: "Thu nhanh một màn",
     hint: "Chạm bàn là mở màn thu, giữ nút 0,8 giây để ghi nhận tiền. Tiền ghi rồi không hoàn tác được, nên bật luôn Huỷ bill đã thu.",
   },
+  {
+    key: "splitMerge",
+    label: "Gộp và tách bill",
+    hint: "Một bàn trả hộ bàn khác trên một tờ bill, hoặc tách vài món cho khách về trước. Còn bill gộp chưa thu thì chưa tắt được.",
+  },
 ]
 
 export function PaymentFeaturesSection({ allowed, canEdit }: { allowed: boolean; canEdit: boolean }) {

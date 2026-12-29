@@ -154,6 +154,18 @@ export interface SettledPayment {
   cardReference?: string | null
 }
 
+/** Đợt 4: bill nằm trong bill gộp nào, bàn nào đứng ra trả, ai gộp lúc nào. */
+export interface BillMergeRef {
+  id: number
+  /** `OPEN`: chỉ thu được ở bill gộp. */
+  status: "OPEN" | "COLLECTED" | "DISSOLVED"
+  payerVisitId: number
+  payerTableLabel: string
+  /** Mốc ISO. */
+  mergedAt: string
+  mergedBy: string
+}
+
 export interface Bill extends BillAmounts, BillVisitContext {
   id: number
   billCode: string
@@ -183,6 +195,10 @@ export interface Bill extends BillAmounts, BillVisitContext {
   settledPayment?: SettledPayment | null
   /** Món trên bill vừa bị huỷ: thu tiền sẽ bị từ chối tới khi tính lại. */
   needsRecalculation: boolean
+  /** Đợt 4: phần khách trả trước khi tách bill. Ba trường dưới vắng ở máy chủ cũ. */
+  isSplit?: boolean
+  splitNote?: string | null
+  merge?: BillMergeRef | null
   paymentMethods: PaymentMethodOption[]
   notAvailable: BillFeatureFlag[]
   version: number
@@ -205,6 +221,9 @@ export interface BillListItem extends BillAmounts, BillVisitContext, VisitSignal
   version: number
   /** Tổng mọi hoá đơn chưa thu CỘNG món chưa lên hoá đơn: số nợ của cả Phiên. */
   dueTotalVnd: number
+  /** Đợt 4; vắng ở máy chủ cũ. */
+  merge?: BillMergeRef | null
+  hasSplitBill?: boolean
 }
 
 export interface BillList {
@@ -320,6 +339,8 @@ export interface CapturePaymentPayload {
   tenderedAmountVnd?: number
   /** Chỉ với chuyển khoản; vắng = tài khoản chính. */
   account?: ReceivingAccount
+  /** Bill tách làm bàn hết nợ: khách còn ngồi (`true`) hay trả bàn (`false`). */
+  keepSeated?: boolean
   idempotencyKey: string
 }
 
@@ -338,6 +359,7 @@ export interface ConfirmPaymentPayload {
   observedTransfer: boolean
   receivedAmountVnd?: number
   proofSkipReason?: string
+  keepSeated?: boolean
   idempotencyKey: string
 }
 

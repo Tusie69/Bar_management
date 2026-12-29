@@ -11,8 +11,9 @@ export interface CollectSelection {
   stop(): void
 }
 
-/** Bàn chưa gọi món thì không có gì để thu chung. */
-export const canJoin = (session: PayBillSummary): boolean => session.hasOrderLines !== false && session.dueVnd > 0
+/** Bàn chưa gọi món thì không có gì để thu chung; bàn đang gộp thì thu ở bill gộp. */
+export const canJoin = (session: PayBillSummary): boolean =>
+  session.hasOrderLines !== false && session.dueVnd > 0 && !session.merge
 
 export const addVisits = (current: readonly string[], more: readonly string[]): string[] => [
   ...new Set([...current, ...more]),

@@ -124,6 +124,9 @@ function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
     venueAddress: bill.venueAddress,
     ...lateFlag(sessionStatus),
     needsRecalculation: bill.needsRecalculation,
+    ...(bill.isSplit ? { isSplit: true as const } : {}),
+    ...(bill.splitNote ? { splitNote: bill.splitNote } : {}),
+    ...(bill.merge ? { merge: bill.merge } : {}),
     visitId: String(bill.visitId),
     sessionCode: bill.sessionCode,
     ...placeOf(bill),
@@ -232,6 +235,8 @@ function toSummary(item: BillListItem): PayBillSummary {
     ...(item.closedAt ? { issuedAt: hhmm(item.closedAt) } : {}),
     version: item.version,
     ...signalsOf(item),
+    ...(item.merge ? { merge: item.merge } : {}),
+    ...(item.hasSplitBill ? { hasSplitBill: true as const } : {}),
   }
 }
 
@@ -347,6 +352,7 @@ export const httpPaymentApi: PaymentApi = {
     _version: number,
     idempotencyKey: string,
     billCode?: string,
+    options: Pick<TransferOptions, "keepSeated"> = {},
   ): Promise<Receipt> {
     const session = await fetchSessionBills(Number(visitId))
     const target = pickTargetBill(session, billCode)
@@ -354,6 +360,7 @@ export const httpPaymentApi: PaymentApi = {
       billId: target.id,
       method: "CASH",
       tenderedAmountVnd: givenVnd,
+      ...options,
       idempotencyKey,
     })
     return {
