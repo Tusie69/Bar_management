@@ -2376,7 +2376,7 @@ Two things in the sections above have **not** moved to v1.1, because the decisio
 
 ### Đợt 3: các tính năng thu tiền theo từng quán
 
-Bảy công tắc nằm trong `venue_settings`, khoá `payment_features`, đổi bằng `PUT /settings/payment-features`. Tất cả
+Tám công tắc nằm trong `venue_settings`, khoá `payment_features`, đổi bằng `PUT /settings/payment-features`. Tất cả
 **mặc định tắt**. Gọi API của tính năng chưa bật thì `409 PAYMENT_FEATURE_DISABLED` (riêng huỷ bill giữ `501` cũ).
 Mọi lệnh ghi tiền cần `idempotencyKey` trong thân.
 
@@ -2389,9 +2389,35 @@ Mọi lệnh ghi tiền cần `idempotencyKey` trong thân.
 | `groupCollect` | GET `/bill-groups/candidates`, `/bill-groups/preview`, `/bill-groups/:id`; POST `/bill-groups`, `/bill-groups/:id/void` | `payment.collect`; huỷ: `payment.void` | Tối đa 30 bill. Bill trong nhóm chỉ huỷ được cả nhóm (`409 BILL_IN_GROUP`) |
 | `quickCollect` | không có API riêng | `payment.collect` | 26/12/2026, "Thu nhanh một màn": chỉ đổi màn hình Thu ngân. Các API thu tiền giữ nguyên |
 | `card` | dùng chung các API thu tiền, `method: "CARD"` | `payment.collect` | `cardReference` 4–40 ký tự. Chuỗi 13–19 chữ số bị từ chối: không nhận số thẻ |
+| `splitMerge` | `/bills/session/:visitId/split`, `/bills/split`, `/bill-merges` (xem "Gộp và tách bill" dưới đây) | `payment.collect` | 30/12/2026. Còn bill gộp chưa thu thì không tắt được (`409 BILL_MERGES_OPEN`) |
 
 Tiền ghi nợ tính vào doanh thu của ngày xuất bill; lúc khách trả nợ không cộng thêm. Tiền hoàn trừ vào két của ca
 đang mở, còn doanh thu giảm ở ngày của bill.
+
+### Gộp và tách bill (đợt 4, migration 0109)
+
+Mỗi phần món luôn nằm trên đúng một bill. Bill không sửa tại chỗ: tách hay tính lại đều huỷ tạm tính cũ và ra bill mới.
+
+| Method, path | Thân | Trả về |
+|---|---|---|
+| GET `/bills/session/:visitId/split` | | `draft`: món chưa thu (`items`) và các tạm tính đang mở (`openBillIds`) |
+| POST `/bills/split/preview` | `visitId`, `selection: [{orderLineId, quantity}]` | `preview`: tiền hai phần và `extraRoundingVnd` (0 hoặc 1.000) |
+| POST `/bills/split` | như trên, thêm `openBillIds`, `expectedNowTotalVnd`, `note?` | `now` (`isSplit: true`) và `rest` (bill thường) |
+| POST `/bill-merges/preview` | `payerVisitId`, `visitIds` | `preview`: từng bàn, từng món, tổng |
+| POST `/bill-merges` | như trên, thêm `expectedTotalVnd` | `merge` |
+| GET `/bill-merges/:id` | | `merge`; mỗi phần có `newItemCount`, `newTotalVnd` là món gọi sau khi gộp |
+| POST `/bill-merges/:id/bills` | `visitId`, `expectedAddedVnd` | `merge` |
+| POST `/bill-merges/:id/bills/:billId/remove` | | `merge`; còn một bàn, hoặc bỏ bill của bàn trả, thì cả nhóm rã |
+| POST `/bill-merges/:id/collect` | như `/bill-groups`, thêm `keepSeatedVisitIds` | `merge`, `group`, `releasedTables` |
+
+- **Khách còn ngồi.** Thu bill tách mà bàn hết nợ thì phải gửi `keepSeated`, thiếu là `409 SEATED_CHOICE_REQUIRED` và chưa
+  ghi đồng nào. `true` giữ bàn mở, `false` trả bàn. Áp dụng cho mọi cách thu; "Thu chung" chỉ áp cho bàn có bill tách. Bill
+  thường vẫn trả bàn như cũ.
+- **Bill đang gộp** không thu lẻ, không tách, không ghi nợ riêng được: `409 BILL_IN_MERGE`. Mỗi bàn giữ bill của mình, nên
+  doanh thu tính cho bàn gọi món. Món gọi sau khi gộp không tự vào bill gộp.
+- **Trả đồ.** Món đã thu một phần thì chỉ phần chưa thu trả được. Trả cả đơn vẫn bị chặn khi đơn có món đã thu.
+- **Lỗi khi máy khác vừa đổi:** `SPLIT_LINES_CHANGED`, `GROUP_TOTAL_CHANGED`, `MERGE_CHANGED`, `MERGE_CLOSED`. Tải lại rồi làm lại.
+- **Web cần biết khi nào hỏi:** `isSplit` ở `/bill-groups/preview`, `hasSplitBill` và `merge` ở danh sách bàn cần thu.
 
 ### The browser side: one adapter, no second source of truth
 

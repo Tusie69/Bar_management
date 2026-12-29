@@ -145,6 +145,14 @@ Chỉ thêm bảng, thêm cột cho phép NULL và nới CHECK, nên bản code 
 - `sales_orders.approval_kind`: `LEADER` là có người thứ hai duyệt, `SELF` là leader hoặc quản lý tự lên, NULL là đơn lên lúc tắt.
 - `sales_order_cancellations.return_kind`: món trả đang ra sao. NULL là hủy món theo luật cũ.
 
+## Gộp và tách bill (migration 0109)
+
+Chỉ thêm cột có mặc định và thêm bảng, nên bản code cũ chạy được trên database mới.
+
+- `bills.is_split`, `split_from_bill_id`, `split_note`: phần khách trả trước. Phần còn lại là bill thường.
+- `bill_merges`: tờ chung, bàn đứng ra trả (`payer_visit_id`) và nhóm thu sau khi đã thu (`collection_group_id`).
+- `bill_merge_members`: bill nào vào nhóm lúc nào, ai gộp. Rời nhóm thì ghi `removed_at`; khoá duy nhất trên `active_slot` giữ mỗi bill chỉ ở một nhóm.
+
 ## Bảng lưu trữ của "Xóa hẳn" (migration 0084)
 
 "Xóa hẳn" gỡ lượt nhập nhầm khỏi các bảng vận hành, nên mọi màn và mọi con số như chưa từng nhập. Trong cùng transaction, nguyên từng dòng được chép sang hai bảng lưu trữ. Từ 25/12/2026 (Q42) trang Nhật ký đọc được chúng:
