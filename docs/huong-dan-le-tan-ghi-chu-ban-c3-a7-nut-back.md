@@ -4,7 +4,7 @@
 
 ## 1. Ghi chú trên sơ đồ (cả ba quán)
 
-- Bàn có ghi chú hiện một bong bóng ba chấm ở nửa phải của ô. Bàn không có ghi chú thì ô như cũ.
+- Bàn có ghi chú hiện một bong bóng ba chấm: ở 21GAM là bong bóng nhỏ ở góc trên bên phải ô, ở MID9 và Blank là bong bóng lớn ở phần bên phải ô. Bàn không có ghi chú thì ô như cũ.
 - Chạm bong bóng để đọc ghi chú. Chạm phần còn lại của ô thì mở cửa sổ bàn như trước.
 - Khách ngồi quầy bar ở 21GAM: bong bóng nằm trong danh sách khách bar.
 - Phục vụ cũng đọc được ghi chú này. Phục vụ không thấy số điện thoại của khách; số điện thoại nằm trong ghi chú luôn bị che.

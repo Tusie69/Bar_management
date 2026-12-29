@@ -13,6 +13,8 @@ import {
   hasNote,
   noteBubbleBox,
   noteBubbleHitBox,
+  noteCornerBubble,
+  reachCornerBubble,
   type RectBox,
   type RegularCellLabelLayout,
   resolveRegularCellLabelLayout,
@@ -116,8 +118,8 @@ function textBoxes(layout: RegularCellLabelLayout): RectBox[] {
   return out
 }
 
-/** Cỡ ô thật của ba quán, kèm giãn dọc của điện thoại. */
-const cells = [1, 11, 12].flatMap((venue) => {
+/** Cỡ ô thật của hai quán ô lớn, kèm giãn dọc của điện thoại. */
+const cells = [11, 12].flatMap((venue) => {
   const l = getVenueLayout(venue)
   const sizes = l.tables.filter((t) => t.w > 24).map((t) => `${t.w}x${t.h}`)
   return [...new Set(sizes)].flatMap((s) =>
@@ -193,39 +195,6 @@ describe("dải bong bóng ghi chú trong ô", () => {
     }
   })
 
-  it("mã và tên ngắn vẫn đọc đủ trên ô nhỏ nhất của 21GAM", () => {
-    const layout = resolveReceptionCellLayout({
-      table: { code: "A3", w: 56, h: 34 },
-      strokeWidth: 2,
-      claim: { displayName: "Tùng" },
-      subText: "20:30",
-      timeIcon: true,
-      suppressGuestName: false,
-      noteStrip: 22.4,
-    })
-    expect(layout.primaryLine.text).toBe("A3 Tùng")
-  })
-
-  it("ô Phục vụ (21GAM) cũng dồn chữ sang trái", () => {
-    const layout = resolveRegularCellLabelLayout({
-      table: { code: "A3", w: 56, h: 34 },
-      strokeWidth: 2,
-      claim: null,
-      subText: "đang gọi",
-      preferTimeIcon: false,
-      suppressGuestName: true,
-      showCountBadge: true,
-      turnCount: 2,
-      isTurnAnchor: true,
-      hasStaleMark: false,
-      isAnchor: true,
-      hasActiveClaim: true,
-      cornerIcons: { bottomLeft: [], topRight: [], bottomRight: [] },
-      noteStrip: 22.4,
-    })
-    for (const text of textBoxes(layout)) expect(text.right).toBeLessThanOrEqual(28 - 22.4 + EPS)
-  })
-
   it("không truyền noteStrip thì mọi hình học giữ nguyên", () => {
     const params = {
       table: { code: "A3", w: 56, h: 34 },
@@ -245,16 +214,119 @@ describe("dải bong bóng ghi chú trong ô", () => {
   })
 })
 
+describe("21GAM: bong bóng nhỏ ở góc trên phải", () => {
+  const sizes = ["56x34", "54x34", "55x41", "58x40"].map((s) => s.split("x").map(Number) as [number, number])
+  const edges = (b: { x: number; y: number; w: number; h: number }): RectBox => ({
+    left: b.x - b.w / 2,
+    right: b.x + b.w / 2,
+    top: b.y - b.h / 2,
+    bottom: b.y + b.h / 2,
+  })
+
+  it("không chạm số khách, số lượt, dấu khách ngày trước và chữ trong ô", () => {
+    for (const [w, h] of sizes) {
+      for (const pad of [undefined, 4]) {
+        for (const sessionFold of [false, true]) {
+          for (const turns of [null, 2, 12]) {
+            const g = getTableCornerGeometry(w, h, pad, { large: false, sessionFold })
+            const bubble = edges(noteCornerBubble(g, turns))
+            const name = `${w}x${h} nhóm ${pad} gấp ${sessionFold} lượt ${turns}`
+            expect(bubble.left, name).toBeGreaterThanOrEqual(g.guestBadge.centerXFor(8) + g.guestBadge.widthFor(8) / 2)
+            if (turns)
+              expect(bubble.right, name).toBeLessThanOrEqual(
+                g.turnBadge.centerXFor(turns) - g.turnBadge.widthFor(turns) / 2,
+              )
+            if (g.sessionFold) expect(bubble.right, name).toBeLessThanOrEqual(w / 2 - g.sessionFold.leg)
+            const layout = resolveReceptionCellLayout({
+              table: { code: "A3", w, h },
+              strokeWidth: 2,
+              claim: { displayName: "Nguyễn Hoàng Bảo Trâm" },
+              subText: "20:30",
+              phoneDigits: "257",
+              timeIcon: true,
+              suppressGuestName: false,
+              large: false,
+            })
+            for (const text of textBoxes(layout)) expect(overlaps(text, bubble), name).toBe(false)
+          }
+        }
+      }
+    }
+  })
+
+  it("ô Phục vụ: chữ không chạm bong bóng", () => {
+    for (const [w, h] of sizes) {
+      for (const hasSessionFold of [false, true]) {
+        for (const turnCount of [null, 2]) {
+          const layout = resolveRegularCellLabelLayout({
+            table: { code: "B11", w, h },
+            strokeWidth: 2,
+            claim: null,
+            subText: "đang gọi",
+            preferTimeIcon: false,
+            suppressGuestName: true,
+            showCountBadge: true,
+            turnCount,
+            isTurnAnchor: true,
+            hasStaleMark: false,
+            isAnchor: true,
+            hasActiveClaim: true,
+            cornerIcons: { bottomLeft: [], topRight: [], bottomRight: [] },
+            hasSessionFold,
+          })
+          const g = getTableCornerGeometry(w, h, undefined, { large: false, sessionFold: hasSessionFold })
+          const b = noteCornerBubble(g, turnCount)
+          const k = b.h / 13.2
+          const body = { ...edges(b), bottom: b.y + 3.8 * k }
+          const tail = { left: b.x - 3 * k, right: b.x + 0.4 * k, top: body.bottom, bottom: b.y + 6.8 * k }
+          expect(b.tail).toBe(!(hasSessionFold && turnCount))
+          for (const shape of b.tail ? [body, tail] : [body])
+            for (const text of textBoxes(layout)) expect(overlaps(text, shape)).toBe(false)
+        }
+      }
+    }
+  })
+
+  it("chữ trong ô y hệt lúc không có ghi chú", () => {
+    const texts = (html: string) => html.match(/<text[^>]*data-cell-label[^>]*>.*?<\/text>/g)
+    const withNote = texts(render({ onOpenNote: () => {} }))
+    expect(withNote).not.toBeNull()
+    expect(withNote).toEqual(
+      texts(render({ onOpenNote: () => {} }, undefined, [seatedState(1, claim({ note: null }))])),
+    )
+  })
+
+  it("vùng chạm phủ hết bong bóng, chừa nửa dưới ô cho cửa sổ bàn", () => {
+    for (const [w, h] of sizes) {
+      const cell = { id: 1, x: 100, y: 100, w, h }
+      const corner = noteBubbleHitBox(cell, [cell], false)
+      for (const sessionFold of [false, true]) {
+        for (const turns of [null, 2]) {
+          const bubble = noteCornerBubble(getTableCornerGeometry(w, h, undefined, { large: false, sessionFold }), turns)
+          const b = edges(bubble)
+          const hit = reachCornerBubble(corner, bubble)
+          expect(hit.left).toBeLessThanOrEqual(b.left)
+          expect(hit.right).toBeGreaterThanOrEqual(b.right)
+          expect(hit.top).toBeLessThanOrEqual(b.top)
+          expect(hit.bottom).toBeGreaterThanOrEqual(b.bottom)
+        }
+      }
+      expect(corner.right - corner.left).toBeGreaterThanOrEqual(30)
+      expect(corner.bottom).toBeLessThanOrEqual(h * 0.15)
+    }
+  })
+})
+
 describe("vùng chạm bong bóng", () => {
   const cell = { id: 1, x: 100, y: 100, w: 56, h: 34 }
   it("nới 4 đơn vị ra ngoài ô khi chung quanh trống, không nới vào phần chữ", () => {
     const strip = noteBubbleBox(cell)
-    expect(noteBubbleHitBox(cell, [cell])).toEqual({ left: strip.left, right: 32, top: -21, bottom: 21 })
+    expect(noteBubbleHitBox(cell, [cell], true)).toEqual({ left: strip.left, right: 32, top: -21, bottom: 21 })
   })
   it("không lấn ô bên cạnh: chỉ nới tới giữa khe", () => {
     const right = { id: 2, x: 159, y: 100, w: 56, h: 34 }
     const below = { id: 3, x: 100, y: 136, w: 56, h: 34 }
-    const hit = noteBubbleHitBox(cell, [cell, right, below])
+    const hit = noteBubbleHitBox(cell, [cell, right, below], true)
     expect(hit.right).toBeCloseTo(28 + 1.5)
     expect(hit.bottom).toBeCloseTo(17 + 1)
     expect(hit.top).toBe(-21)
@@ -263,7 +335,7 @@ describe("vùng chạm bong bóng", () => {
     for (const venue of [1, 11, 12]) {
       const all = getVenueLayout(venue).tables.map((t, id) => ({ id, x: t.x, y: t.y, w: t.w, h: t.h }))
       for (const t of all) {
-        const hit = noteBubbleHitBox(t, all)
+        const hit = noteBubbleHitBox(t, all, venue !== 1)
         const abs = { left: t.x + hit.left, right: t.x + hit.right, top: t.y + hit.top, bottom: t.y + hit.bottom }
         for (const o of all) {
           if (o.id === t.id) continue

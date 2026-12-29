@@ -328,4 +328,6 @@ hiện màu "ổn".
   Back đóng form thì cửa sổ bàn nhận lại lớp này nên lịch sử không thêm mục mới:
   Chrome trên Android bỏ qua mục được thêm khi người dùng chưa chạm màn hình.
 - **Bong bóng ghi chú** chỉ hiện khi `FloorCanvas` nhận `onOpenNote`. Vùng chạm là
-  phần tử riêng đứng cạnh ô bàn, không lồng trong nút của bàn.
+  phần tử riêng đứng cạnh ô bàn, không lồng trong nút của bàn. Ô lớn (MID9, Blank) dành
+  dải bên phải cho bong bóng (`noteBubbleBox`); ô nhỏ (21GAM) vẽ huy hiệu ở góc trên phải
+  (`noteCornerBubble`), chữ trong ô giữ nguyên.

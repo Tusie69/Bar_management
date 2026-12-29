@@ -1,5 +1,6 @@
 /**
- * 29/12/2026 — bong bóng ghi chú ở phần bên phải ô bàn. Hình vẽ nằm trong ô (không nhận chạm); vùng chạm là
+ * 29/12/2026 — bong bóng ghi chú trên ô bàn: dải bên phải ở ô lớn (MID9, Blank), huy hiệu góc trên phải ở ô nhỏ
+ * (21GAM). Hình vẽ nằm trong ô (không nhận chạm); vùng chạm là
  * phần tử ngang hàng với ô, như góc gấp phiên: ô bàn đã là một nút, nút lồng trong nút làm hỏng trình đọc màn hình.
  */
 import type { KeyboardEvent, MouseEvent } from "react"
@@ -8,8 +9,45 @@ import type { RectBox } from "./floor-visual-rules"
 /** Hình bong bóng trong khung 16 x 14, tâm ở (0, 0). */
 const BUBBLE_PATH =
   "M -5.6 -6.4 H 5.6 A 2.2 2.2 0 0 1 7.8 -4.2 V 1.6 A 2.2 2.2 0 0 1 5.6 3.8 H 0.4 L -3 6.8 V 3.8 H -5.6 A 2.2 2.2 0 0 1 -7.8 1.6 V -4.2 A 2.2 2.2 0 0 1 -5.6 -6.4 Z"
+const BUBBLE_BODY_PATH =
+  "M -5.6 -6.4 H 5.6 A 2.2 2.2 0 0 1 7.8 -4.2 V 1.6 A 2.2 2.2 0 0 1 5.6 3.8 H -5.6 A 2.2 2.2 0 0 1 -7.8 1.6 V -4.2 A 2.2 2.2 0 0 1 -5.6 -6.4 Z"
 const BUBBLE_W = 15.6
 const BUBBLE_H = 13.2
+
+const Bubble = ({ color, background, path = BUBBLE_PATH }: { color: string; background: string; path?: string }) => (
+  <>
+    <path d={path} fill={color} />
+    {[-3.4, 0, 3.4].map((cx) => (
+      <circle key={cx} cx={cx} cy={-1.3} r={1.05} fill={background} />
+    ))}
+  </>
+)
+
+/** Bong bóng cỡ huy hiệu, có viền trắng như số khách và số lượt để tách khỏi viền ô. */
+export function NoteCornerGlyph({
+  x,
+  y,
+  h,
+  tail,
+  color,
+  background,
+}: {
+  x: number
+  y: number
+  h: number
+  tail: boolean
+  color: string
+  background: string
+}) {
+  const scale = Number((h / BUBBLE_H).toFixed(3))
+  const path = tail ? BUBBLE_PATH : BUBBLE_BODY_PATH
+  return (
+    <g data-note-bubble="" aria-hidden pointerEvents="none" transform={`translate(${x} ${y}) scale(${scale})`}>
+      <path d={path} fill="none" stroke="#ffffff" strokeWidth={2} strokeLinejoin="round" />
+      <Bubble color={color} background={background} path={path} />
+    </g>
+  )
+}
 
 export function NoteBubbleGlyph({
   box,
@@ -43,10 +81,7 @@ export function NoteBubbleGlyph({
         strokeWidth={0.8}
       />
       <g transform={`translate(${x} ${y}) scale(${scale})`}>
-        <path d={BUBBLE_PATH} fill={color} />
-        {[-3.4, 0, 3.4].map((cx) => (
-          <circle key={cx} cx={cx} cy={-1.3} r={1.05} fill={background} />
-        ))}
+        <Bubble color={color} background={background} />
       </g>
     </g>
   )

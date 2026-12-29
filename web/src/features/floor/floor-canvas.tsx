@@ -83,6 +83,8 @@ import {
   hasNote,
   noteBubbleBox,
   noteBubbleHitBox,
+  noteCornerBubble,
+  reachCornerBubble,
   GUEST_BADGE_HEIGHT,
   GUEST_BADGE_STROKE,
   GUEST_FLAG_META,
@@ -102,7 +104,7 @@ import {
   otherReservedSessionView,
   type GuestFlag,
 } from "./floor-visual-rules"
-import { NoteBubbleGlyph, NoteBubbleHit } from "./note-bubble"
+import { NoteBubbleGlyph, NoteBubbleHit, NoteCornerGlyph } from "./note-bubble"
 import { resolveReceptionCellLayout, sharedGroupObstacles } from "./reception-cell-layout"
 import { TableIcons } from "./table-icons"
 import { TurnBadge } from "./turn-badge"
@@ -2960,10 +2962,12 @@ const LiveGlyph = memo(function LiveGlyph({
   const hw = t.w / 2
   const hh = t.h / 2
   // Bàn ghép chỉ có một bong bóng, ở ô mang số khách.
-  const noteBox = showNote && isAnchor && hasActiveClaim && hasNote(claim?.note) ? noteBubbleBox(t) : null
+  const noteShown = showNote && isAnchor && hasActiveClaim && hasNote(claim?.note)
+  const noteBox = noteShown && LARGE_CELLS ? noteBubbleBox(t) : null
   const noteStrip = noteBox ? noteBox.right - noteBox.left : 0
   const cornerGeo = getTableCornerGeometry(t.w, t.h, clusterPad, { sessionFold: Boolean(otherSession), noteStrip })
   const hasStaleMark = Boolean(fs?.staleFromPreviousDay)
+  const noteCorner = noteShown && !LARGE_CELLS ? noteCornerBubble(cornerGeo, isTurnAnchor ? turnCount : null) : null
   const cellObstacles = LARGE_CELLS
     ? ((noteBox ? undefined : groupObstacles) ??
       largeCellObstacles(t, fs, { isAnchor, turnCount, clusterPad, noteStrip }))
@@ -2985,7 +2989,6 @@ const LiveGlyph = memo(function LiveGlyph({
         hasActiveClaim,
         cornerIcons,
         hasSessionFold: Boolean(otherSession),
-        noteStrip,
       })
     : resolveReceptionCellLayout({
         table: { code: tableLabel(t.code), w: t.w, h: t.h },
@@ -3249,6 +3252,16 @@ const LiveGlyph = memo(function LiveGlyph({
         />
       ) : null}
 
+      {noteCorner ? (
+        <NoteCornerGlyph
+          x={noteCorner.x}
+          y={noteCorner.y}
+          h={noteCorner.h}
+          tail={noteCorner.tail}
+          color={textColor}
+          background={fill}
+        />
+      ) : null}
       {/* Top-right: TurnBadge showing checked-in turn count from 2 upwards */}
       <TurnBadge
         count={isTurnAnchor ? turnCount : null}
@@ -3298,11 +3311,11 @@ const LiveGlyph = memo(function LiveGlyph({
         />
       ) : null}
     </g>
-    {noteBox && noteHit && onOpenNote ? (
+    {noteShown && noteHit && onOpenNote ? (
       <NoteBubbleHit
         x={t.x}
         y={t.y}
-        box={noteHit}
+        box={noteCorner ? reachCornerBubble(noteHit, noteCorner) : noteHit}
         label={`bàn ${tableLabel(t.code)}`}
         onOpen={() => onOpenNote(t.id)}
       />

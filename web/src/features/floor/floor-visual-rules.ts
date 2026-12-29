@@ -602,12 +602,53 @@ export function hasNote(note?: string | null): boolean {
   return Boolean(note?.trim())
 }
 
+/** Rộng trên cao của hình bong bóng (`note-bubble.tsx`). */
+export const NOTE_BUBBLE_ASPECT = 15.6 / 13.2
 /** Phần bề ngang ô dành cho bong bóng ghi chú. */
 const NOTE_STRIP_RATIO = 0.4
 /** Vùng chạm nới ra ngoài ô tối đa chừng này (đơn vị sơ đồ). */
 const NOTE_HIT_PAD = 4
 
-/** Dải bong bóng ghi chú: 40% bên phải ô, toạ độ quanh tâm ô. */
+/**
+ * Ô nhỏ (21GAM, chốt 30/12/2026): bong bóng là một huy hiệu cỡ số lượt ở góc trên phải, đứng trước số lượt hoặc góc gấp
+ * phiên khác. Dải 40% của ô lớn làm tên khách ở đây chỉ còn vài chữ.
+ */
+export function noteCornerBubble(
+  geometry: TableCornerGeometry,
+  turnCount?: number | null,
+): { x: number; y: number; w: number; h: number; tail: boolean } {
+  const badge = geometry.turnBadge
+  const h = badge.r * 2 + 0.6
+  const w = h * NOTE_BUBBLE_ASPECT
+  const count = turnCount && turnCount >= 2 ? turnCount : null
+  const right = count
+    ? badge.centerXFor(count) - badge.widthFor(count) / 2 - 1.2
+    : badge.centerXFor(1) + badge.widthFor(1) / 2
+  return {
+    x: Number((right - w / 2).toFixed(2)),
+    y: badge.y,
+    w: Number(w.toFixed(2)),
+    h: Number(h.toFixed(2)),
+    // Có cả số lượt lẫn góc gấp thì bong bóng lùi vào giữa ô, đuôi sẽ đè lên mã bàn của ô Phục vụ.
+    tail: !(count && geometry.sessionFold),
+  }
+}
+
+/** Bong bóng bị số lượt và góc gấp đẩy sang trái thì vùng chạm theo tới đó. */
+export const reachCornerBubble = (hit: RectBox, bubble: { x: number; w: number }): RectBox => ({
+  ...hit,
+  left: Math.min(hit.left, bubble.x - bubble.w / 2 - 2),
+})
+
+/** Vùng chạm ở ô nhỏ: góc trên phải. */
+const cornerNoteHitBox = ({ w, h }: { w: number; h: number }): RectBox => ({
+  left: w / 2 - 28,
+  right: w / 2,
+  top: -h / 2,
+  bottom: h * 0.1,
+})
+
+/** Dải bong bóng ghi chú của ô lớn (MID9, Blank): 40% bên phải ô, toạ độ quanh tâm ô. */
 export function noteBubbleBox(table: { w: number; h: number }): RectBox {
   const right = table.w / 2
   return { left: right - table.w * NOTE_STRIP_RATIO, right, top: -table.h / 2, bottom: table.h / 2 }
@@ -617,8 +658,9 @@ export function noteBubbleBox(table: { w: number; h: number }): RectBox {
 export function noteBubbleHitBox(
   table: { id: number; x: number; y: number; w: number; h: number },
   tables: readonly { id: number; x: number; y: number; w: number; h: number }[],
+  large = LARGE_CELLS,
 ): RectBox {
-  const box = noteBubbleBox(table)
+  const box = large ? noteBubbleBox(table) : cornerNoteHitBox(table)
   const pad = { right: NOTE_HIT_PAD, top: NOTE_HIT_PAD, bottom: NOTE_HIT_PAD }
   for (const other of tables) {
     if (other.id === table.id) continue
@@ -633,22 +675,7 @@ export function noteBubbleHitBox(
     } else if (dy > 0) pad.bottom = Math.min(pad.bottom, Math.max(0, gapY / 2))
     else pad.top = Math.min(pad.top, Math.max(0, gapY / 2))
   }
-  return { left: box.left, right: box.right + pad.right, top: box.top - pad.top, bottom: box.bottom + pad.bottom }
-}
-
-/** Ô đã thu hẹp vì ghi chú: dòng trạng thái của Phục vụ nhỏ chữ lại (tới 6,4) thay vì tràn vào bong bóng. */
-function shrinkSubLine(line: RegularCellLabelLayout["subLine"]): RegularCellLabelLayout["subLine"] {
-  if (!line) return undefined
-  let fontSize = line.fontSize
-  const tooWide = (f: number) =>
-    estimateSvgTextWidth(line.text, f, line.letterSpacing, line.fontWeight) * MIN_TEXT_SQUEEZE_RATIO > line.maxWidth
-  while (fontSize > 6.4 && tooWide(fontSize)) fontSize = Number((fontSize - 0.4).toFixed(1))
-  if (fontSize === line.fontSize) return line
-  return {
-    ...line,
-    fontSize,
-    fit: fitSvgTextToWidth(line.text, fontSize, line.maxWidth, line.letterSpacing, line.fontWeight),
-  }
+  return { left: box.left, right: box.right + pad.right, top: box.top - pad.top, bottom: box.bottom + (large ? pad.bottom : 0) }
 }
 
 /** Dời cả bố cục chữ theo chiều ngang (dồn sang trái nhường chỗ cho bong bóng ghi chú). */
@@ -704,16 +731,7 @@ export function resolveRegularCellLabelLayout(params: {
   cornerIcons: CellCornerIcons
   /** Bàn còn phiên khác đã đặt (góc gấp ở góc trên phải). */
   hasSessionFold?: boolean
-  /** Bề rộng dải bong bóng ghi chú: chữ dồn vào phần còn lại bên trái. */
-  noteStrip?: number
 }): RegularCellLabelLayout {
-  if (params.noteStrip) {
-    // Góc gấp nằm trong dải bong bóng, nên phần còn lại không phải né nó nữa.
-    const { noteStrip, table: cell, ...rest } = params
-    const narrow = { ...cell, w: cell.w - noteStrip }
-    const layout = resolveRegularCellLabelLayout({ ...rest, table: narrow, hasSessionFold: false })
-    return shiftCellLayout({ ...layout, subLine: shrinkSubLine(layout.subLine) }, -noteStrip / 2)
-  }
   const {
     table,
     strokeWidth,

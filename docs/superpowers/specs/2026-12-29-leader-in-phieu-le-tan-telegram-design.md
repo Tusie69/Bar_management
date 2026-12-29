@@ -136,6 +136,7 @@ Máy in và máy tính bảng đặt phía trả đồ, xa bồn nước. Máy t
 ```
 
 - Phần bên phải ô bàn là vùng chạm của bong bóng, chữ dồn sang trái. Chạm bong bóng mở cửa sổ có toàn bộ ghi chú, tên bàn và giờ. Chạm phần còn lại vẫn mở cửa sổ bàn như cũ.
+- 21GAM (đổi ngày 30/12/2026 sau khi người dùng xem ảnh): ô nhỏ nên bong bóng thu lại thành huy hiệu ở góc trên phải, chữ trong ô giữ nguyên. MID9 và Blank vẫn như hình trên.
 - Bàn ghép chỉ có một bong bóng. Ghế quầy quá nhỏ, nên bong bóng nằm ở dòng của khách trong khung Khách quầy bar. *(tự chọn)*
 - Phục vụ cũng thấy và đọc được, nhưng không thấy tên khách. Số điện thoại trong ghi chú vẫn che.
 - Ghi chú trống thì không có bong bóng. Lễ tân gửi ảnh mẫu trên điện thoại thật cho người dùng xem trước khi hoàn thiện.
