@@ -29,8 +29,11 @@ interface Timing {
   statusMs: number
   /** Chờ máy in chạy xong giấy rồi mới hỏi lại. */
   settleMs: number
+  /** Tốc độ in chậm nhất chịu được, để phiếu dài không bị coi là máy in treo. */
+  bytesPerSecond: number
 }
-const TIMING: Timing = { timeoutMs: 10_000, statusMs: 500, settleMs: 1_500 }
+/** 50 mm giấy mỗi giây × 8 điểm mỗi mm × 48 byte mỗi hàng của giấy 58 mm. */
+const TIMING: Timing = { timeoutMs: 10_000, statusMs: 500, settleMs: 1_500, bytesPerSecond: 19_200 }
 
 export async function send(printer: Printer, data: Buffer, timing: Timing = TIMING): Promise<void> {
   if (printer.kind === 'NETWORK') {
@@ -89,11 +92,15 @@ function sendToNetwork(host: string, port: number, data: Buffer, timing: Timing)
         resolve()
       }
     }
-    const timer = setTimeout(() => { finish(connected ? 'PRINTER_TIMEOUT' : 'PRINTER_UNREACHABLE') }, timing.timeoutMs)
+    const paperMs = (data.length / timing.bytesPerSecond) * 1000
+    const expire = () => { finish(connected ? 'PRINTER_TIMEOUT' : 'PRINTER_UNREACHABLE') }
+    let timer = setTimeout(expire, timing.timeoutMs)
     socket.on('error', () => { finish(connected ? 'PRINTER_WRITE_FAILED' : 'PRINTER_UNREACHABLE') })
     socket.on('close', () => { finish('PRINTER_WRITE_FAILED') })
     socket.on('connect', () => {
       connected = true
+      clearTimeout(timer)
+      timer = setTimeout(expire, timing.timeoutMs + paperMs)
       void (async () => {
         const before = await askPaper(socket, timing.statusMs)
         if (before === 'EMPTY') { finish('PRINTER_OUT_OF_PAPER'); return }
@@ -102,8 +109,9 @@ function sendToNetwork(host: string, port: number, data: Buffer, timing: Timing)
           await new Promise<void>((written) => { socket.write(data.subarray(start, start + CHUNK), () => { written() }) })
         }
         if (before !== null) {
-          await wait(timing.settleMs)
-          const after = await askPaper(socket, timing.statusMs * 4)
+          // Máy nhanh đã xong sau nửa thời gian; máy chậm thì trả lời trễ hơn.
+          await wait(timing.settleMs + paperMs / 2)
+          const after = await askPaper(socket, timing.statusMs * 4 + paperMs / 2)
           // Lúc nãy trả lời được mà giờ im: máy in đã treo hoặc vừa mất điện.
           if (after !== 'OK') { finish(after === 'EMPTY' ? 'PRINTER_PAPER_ENDED' : 'PRINTER_TIMEOUT'); return }
         }

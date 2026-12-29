@@ -208,6 +208,18 @@ mysqlDescribe('In phiếu Bar và Bếp', () => {
       expect(await claim(token)).toMatchObject([{ reprint: true }])
     })
 
+    it('phiếu chờ in mà quầy đã làm xong theo màn hình thì không in nữa; bấm In lại thì vẫn in', async () => {
+      await report(token, job, false, 'PRINTER_UNREACHABLE')
+      const [order] = await rows<{ orderId: number; ticketId: number }>(
+        'SELECT order_id AS orderId, id AS ticketId FROM preparation_tickets')
+      await ok(post(f.bartender, `/preparation/BAR/tickets/${order!.ticketId}/complete`, { expectedVersion: 1, idempotencyKey: key() }))
+      await dueNow()
+      expect(await claim(token)).toEqual([])
+      expect(await outbox()).toMatchObject([{ status: 'SKIPPED', prints: 0 }])
+      expect((await retry({ orderId: order!.orderId, tickets: [{ ticketId: order!.ticketId, station: 'BAR' }] })).status).toBe(200)
+      expect(await claim(token)).toMatchObject([{ id: job.id, reprint: false }])
+    })
+
     it('mã lỗi lạ được lưu thành UNKNOWN, không lưu nguyên văn', async () => {
       await report(token, job, false, 'lỗi: ghi chú của khách')
       expect(await outbox()).toMatchObject([{ error: 'UNKNOWN' }])
@@ -348,15 +360,19 @@ mysqlDescribe('In phiếu Bar và Bếp', () => {
       // Chưa in thì chỉ đổi số trên phiếu sắp in.
       await adjust(2, 1)
       const [job, ...rest] = await claim(token)
-      expect([job!.reprint, job!.lines[0]!.quantity, rest]).toEqual([false, 2, []])
+      expect([job!.reprint, job!.revised, job!.lines[0]!.quantity, rest]).toEqual([false, false, 2, []])
       await report(token, job!)
       await adjust(4, 2)
       const [again] = await claim(token)
-      expect(again).toMatchObject({ reprint: true, lines: [{ quantity: 4 }] })
+      // Tờ mới thay tờ cũ: giấy phải nói "đã sửa", nếu không quầy tưởng là tờ trùng rồi bỏ đi.
+      expect(again).toMatchObject({ reprint: true, revised: true, lines: [{ quantity: 4 }] })
       await report(token, again!)
       // Bấm lưu mà số không đổi thì không in.
       await adjust(4, 3)
       expect(await claim(token)).toEqual([])
+      // In lại sau đó vẫn là tờ thay cho tờ số cũ.
+      expect((await retry(order)).status).toBe(200)
+      expect(await claim(token)).toMatchObject([{ reprint: true, revised: true }])
     })
 
     it('bàn đã trả trước khi in vẫn có tên bàn cuối; khách đứng chỉ có số thứ tự, không có tên', async () => {

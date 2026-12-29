@@ -1,4 +1,4 @@
-import { Clock3, Undo2 } from "lucide-react"
+import { Clock3, Printer, Undo2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -69,6 +69,20 @@ export function PaperTicketCard({
               <span aria-hidden="true">{preparationWaitLabel(waitSeconds)}</span>
               <span className="sr-only">{preparationWaitAccessibleLabel(waitSeconds)}</span>
             </span>
+            {/* Máy in cũ không báo hết giấy, nên phiếu "đã in" vẫn có thể chưa ai cầm. */}
+            {canRetry && !finishing && ticket.printStatus !== "FAILED" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="-mt-1 -mr-1 size-11 shrink-0"
+                aria-label={`In lại phiếu ${preparationTableLabel(ticket.tableCodes, ticket.socialLabel)}`}
+                disabled={retrying}
+                onClick={() => onRetry(ticket)}
+              >
+                <Printer className="size-4" aria-hidden="true" />
+              </Button>
+            ) : null}
           </div>
           <p className="text-xs break-words text-muted-foreground">{preparationMetaLine(ticket)}</p>
           {flags.length ? (

@@ -10,6 +10,7 @@ export interface Job {
   station: 'BAR' | 'KITCHEN'
   kind: 'TICKET' | 'CANCEL'
   reprint: boolean
+  revised: boolean
   paperMm: number
   printer: { kind: string; address: string }
   tableLabel: string

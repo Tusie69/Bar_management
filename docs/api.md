@@ -1930,7 +1930,8 @@ Chương trình in ở quán (`print-agent/`) gọi bằng `Authorization: Beare
 
 - `POST /print-agent/claim {stations?, limit?}` → `{jobs: PrintJob[]}`, tối đa 5, cũ nhất trước. Mỗi việc giữ 60 giây; quá hạn mà không
   báo thì lần hỏi sau nhận lại với `reprint: true`. Chỉ lấy phiếu tạo sau `station_printers.enabled_at` và chưa quá 2 giờ, trừ
-  khi có người bấm In lại. Nội dung đọc tại lúc nhận: số món còn hiệu lực, không có tên khách, số điện thoại hay giá.
+  khi có người bấm In lại. Phiếu đã `READY` hoặc `COLLECTED` trước khi kịp in thì bỏ qua. `revised: true`: số lượng đã đổi sau khi
+  giấy ra, tờ này thay tờ cũ. Nội dung đọc tại lúc nhận: số món còn hiệu lực, không có tên khách, số điện thoại hay giá.
 - `POST /print-agent/jobs/:id/result {leaseId, ok, errorCode?}` → `{accepted}`. `leaseId` cũ thì `accepted: false` và không đổi gì.
   Hỏng thì thử lại sau 5, 15, 60 giây, lần thứ tư là `FAILED`.
 - Mã sai, đã thu hồi hoặc thiếu: 401. Cùng một mã sai 5 lần, hoặc 20 mã sai khác nhau từ một địa chỉ, trong 15 phút: 429.

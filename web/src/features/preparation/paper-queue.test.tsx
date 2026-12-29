@@ -50,7 +50,8 @@ describe("màn dùng kèm phiếu giấy", () => {
     const html = render([ticket(1, "READY", 10), ticket(2, "SUBMITTED", 20)]).replace(/<!-- -->/g, "")
     expect(html).toContain("Đã xong, chờ lấy (1)")
     expect(html.match(/data-paper-ticket/g)).toHaveLength(1)
-    expect(html.match(/<button/g)).toHaveLength(2)
+    expect(html.match(/>Xong</g)).toHaveLength(1)
+    expect(html.match(/>Đã bàn giao món</g)).toHaveLength(1)
   })
 
   it("hết phiếu phải làm thì nói rõ", () => {

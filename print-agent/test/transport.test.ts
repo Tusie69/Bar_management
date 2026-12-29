@@ -15,7 +15,7 @@ const PAPER_OK = Buffer.from([0x12])
 const PAPER_OUT = Buffer.from([0x72])
 const network = (address: string) => ({ kind: 'NETWORK' as const, address })
 const failure = (pending: Promise<void>) => pending.then(() => 'OK', printerErrorCode)
-const fast = { timeoutMs: 400, statusMs: 60, settleMs: 40 }
+const fast = { timeoutMs: 400, statusMs: 60, settleMs: 40, bytesPerSecond: 1e9 }
 
 describe('gửi máy in mạng', () => {
   let printer: FakePrinter | undefined
@@ -54,6 +54,19 @@ describe('gửi máy in mạng', () => {
     let asked = 0
     printer = await fakePrinter((_chunk, socket) => { if ((asked += 1) === 1) socket.write(PAPER_OK) })
     expect(await failure(send(network(printer.address), Buffer.from('phiếu'), fast))).toBe('PRINTER_TIMEOUT')
+  })
+
+  it('phiếu dài: chờ máy in chạy hết giấy, không báo hỏng oan rồi in thêm bản nữa', async () => {
+    let asked = 0
+    // Máy in rẻ chỉ trả lời câu hỏi giấy sau khi in xong mọi thứ gửi trước đó.
+    printer = await fakePrinter((chunk, socket) => {
+      if (!chunk.subarray(-3).equals(ASK_PAPER)) return
+      asked += 1
+      setTimeout(() => { socket.write(PAPER_OK) }, asked === 1 ? 0 : 700)
+    })
+    const slip = Buffer.alloc(100 * 1024)
+    expect(await failure(send(network(printer.address), slip, { ...fast, bytesPerSecond: 100 * 1024 }))).toBe('OK')
+    expect(asked).toBe(2)
   })
 
   it('máy in tắt hoặc từ chối kết nối', async () => {

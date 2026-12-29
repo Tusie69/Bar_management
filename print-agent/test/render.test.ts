@@ -16,6 +16,8 @@ const CASES: [string, Partial<PrintJob>][] = [
   ['phieu-58', {}],
   ['phieu-80', { paperMm: 80 }],
   ['phieu-in-lai-58', { reprint: true, station: 'KITCHEN', tableLabel: 'B6 + B7', lines: [{ quantity: 3, name: 'Khoai tây chiên', note: null }] }],
+  ['phieu-sua-58', { reprint: true, revised: true, lines: [{ quantity: 3, name: 'Bia tươi (Ly)', note: null }] }],
+  ['phieu-bieu-tuong-58', { lines: [{ quantity: 1, name: 'Trà đào', note: 'không 🥛, thêm 🍋 ⭐ 🧊 ⚠️ 👉 sinh nhật 🎂' }] }],
   ['phieu-huy-58', cancel],
   ['phieu-huy-80', { ...cancel, paperMm: 80 }],
   ['phieu-dai-58', {
@@ -116,6 +118,20 @@ describe('vẽ phiếu', () => {
     for (const block of blocks) expect(block.text).not.toMatch(/^\u200d|\u200d$/)
     expect(blackCount(renderTicket(job({ lines: [{ quantity: 1, name: '🎂', note: null }] }))))
       .toBeGreaterThan(blackCount(renderTicket(job({ lines: [{ quantity: 1, name: ' ', note: null }] }))))
+  })
+
+  it('biểu tượng màu nhạt vẫn ra mực, không thành khoảng trắng', () => {
+    const ink = (note: string) => blackCount(renderTicket(job({ lines: [{ quantity: 1, name: 'x', note }] })))
+    const empty = ink('a a')
+    for (const symbol of ['🥛', '🍋', '⭐', '🟡', '👉', '🍺', '🎂', '🧂', '🧊', '⚠️', '🙏', '👶🏻'])
+      expect(ink(`a ${symbol} a`) - empty, symbol).toBeGreaterThan(60)
+  })
+
+  it('phiếu vừa sửa số lượng ghi ĐÃ SỬA, BỎ PHIẾU CŨ, không ghi IN LẠI', () => {
+    const bands = (extra: Partial<PrintJob>) => layoutTicket(job(extra)).blocks.filter((block) => block.inverted).map((block) => block.text)
+    expect(bands({ reprint: true, revised: true })).toEqual(['ĐÃ SỬA', 'BỎ PHIẾU CŨ'])
+    expect(bands({ reprint: true, revised: false })).toEqual(['IN LẠI'])
+    expect(bands({ reprint: true })).toEqual(['IN LẠI'])
   })
 
   it('chia dòng theo từ, từ quá dài mới bị cắt', () => {

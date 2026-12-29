@@ -35,6 +35,7 @@ Trên giấy có tên bàn, giờ gửi đơn, người gọi, món và ghi chú
 | Trên giấy | Nghĩa là |
 |---|---|
 | Dải đen **HUỶ** | Bớt món đã in trước đó. Số lớn là số phải bỏ, "Còn lại" là số vẫn phải làm |
+| Dải đen **ĐÃ SỬA, BỎ PHIẾU CŨ** | Phục vụ vừa đổi số lượng. Làm theo tờ này, bỏ tờ cũ cùng bàn, cùng giờ |
 | Dải đen **IN LẠI** | Phiếu này có thể đã ra trước đó. Tìm phiếu cũ cùng bàn, cùng giờ trước khi làm |
 | Giờ cũ hơn bây giờ | Giờ gửi đơn, không phải giờ in. Phiếu ra trễ vì vừa có mạng lại |
 
@@ -45,7 +46,8 @@ Món bị huỷ trước khi phiếu kịp in thì giấy chỉ ghi phần còn 
 Đơn luôn có đủ trên màn hình. Giấy và màn hình khác nhau thì **làm theo màn hình**.
 
 - **Dải đỏ "Chưa in được" trên một phiếu:** xem giấy, nắp máy in, dây mạng, rồi bấm **In lại**.
-- **Dòng đỏ "Máy in Bar mất kết nối, làm theo màn hình":** máy tính chạy chương trình in đã tắt, ngủ hoặc mất mạng hơn 2 phút. Cứ làm theo màn hình và báo Thu ngân mở lại máy đó. Có kết nối lại thì phiếu còn thiếu tự in bù, cũ nhất trước.
+- **Dòng đỏ "Máy in Bar mất kết nối, làm theo màn hình":** máy tính chạy chương trình in đã tắt, ngủ hoặc mất mạng hơn 2 phút. Cứ làm theo màn hình và báo Thu ngân mở lại máy đó. Làm xong phiếu nào thì bấm **Xong** phiếu đó: có kết nối lại, chỉ phiếu **chưa Xong** mới tự in bù, cũ nhất trước.
+- **Phiếu bị mất, ướt, hoặc hết giấy mà máy in không báo:** bấm biểu tượng máy in ở góc phiếu trên màn hình.
 - **Phiếu để quá 2 giờ chưa in:** không tự in nữa, hiện dải đỏ. Còn cần thì bấm **In lại**.
 
 ## 5. Bàn chuyển chỗ sau khi phiếu đã in

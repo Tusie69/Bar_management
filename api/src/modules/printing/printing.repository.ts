@@ -62,6 +62,9 @@ interface JobRow extends RowDataPacket {
   status: 'PENDING' | 'PROCESSING'
   attempt_count: number
   print_count: number
+  revised: number
+  /** Có người bấm In lại, hoặc số lượng vừa sửa. */
+  asked: number
   created_at: Date | string
 }
 
@@ -121,7 +124,8 @@ export async function claimPrintJobs(
     await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')
     await connection.beginTransaction()
     const [rows] = await connection.execute<JobRow[]>(
-      `SELECT o.id, o.station, o.event_type, o.ticket_id, o.cancellation_id, o.status, o.attempt_count, o.print_count, o.created_at
+      `SELECT o.id, o.station, o.event_type, o.ticket_id, o.cancellation_id, o.status, o.attempt_count, o.print_count, o.created_at, o.revised,
+              o.retry_requested_at IS NOT NULL AS asked
          FROM preparation_print_outbox o
         WHERE o.id IN (${candidates.map(() => '?').join(', ')}) AND ${CLAIMABLE}
         ORDER BY o.id FOR UPDATE SKIP LOCKED`,
@@ -165,6 +169,12 @@ async function takeJob(
       return null
     }
   }
+  // Máy in đứt một lúc thì quầy làm theo màn hình. Có lại máy in mà in cả phiếu đã làm xong là pha trùng món.
+  if (row.event_type === 'PRINT_TICKET' && Number(row.asked) === 0
+    && await isTicketDone(connection, agent.venueId, Number(row.ticket_id))) {
+    await settle('SKIPPED', null)
+    return null
+  }
   const content = await readContent(connection, agent.venueId, row)
   if (!content.lines.length) {
     await settle('SKIPPED', null)
@@ -188,9 +198,15 @@ async function takeJob(
       WHERE id = ?`, [leaseId, unreported, id])
   return {
     id, leaseId, station: row.station, kind: row.event_type === 'PRINT_CANCEL' ? 'CANCEL' : 'TICKET',
-    reprint, paperMm: Number(printer.paper_mm) === 80 ? 80 : 58,
+    reprint, revised: reprint && Number(row.revised) === 1, paperMm: Number(printer.paper_mm) === 80 ? 80 : 58,
     printer: { kind: printer.address_kind, address: printer.address }, ...content,
   }
+}
+
+async function isTicketDone(connection: PoolConnection, venueId: number, ticketId: number): Promise<boolean> {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    "SELECT 1 FROM preparation_tickets WHERE venue_id = ? AND id = ? AND status IN ('READY','COLLECTED')", [venueId, ticketId])
+  return rows.length > 0
 }
 
 function readContent(connection: PoolConnection, venueId: number, row: JobRow): Promise<PrintContent> | PrintContent {
@@ -292,7 +308,7 @@ export async function reprintAdjustedTicket(
   executor: QueryExecutor, scope: VenueScope, line: { orderId: number; lineNo: number; versionBefore: number },
 ): Promise<void> {
   await executor.execute(
-    `UPDATE preparation_print_outbox SET ${REQUEUE}
+    `UPDATE preparation_print_outbox SET ${REQUEUE}, revised = 1
       WHERE venue_id = ? AND event_type = 'PRINT_TICKET' AND (print_count > 0 OR status = 'PROCESSING')
         AND ticket_id = (SELECT t.id FROM preparation_tickets t
           JOIN sales_order_lines l ON l.venue_id = t.venue_id AND l.order_id = t.order_id AND l.preparation_station = t.station

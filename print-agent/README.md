@@ -100,6 +100,7 @@ Màn hình Bar/Bếp hiện **Chưa in được**: xử lý máy in rồi bấm 
 
 - Ra giấy trắng: lắp ngược cuộn giấy nhiệt. Lật cuộn lại.
 - Ra chữ lạ: máy in không nhận lệnh ESC/POS.
+- Phiếu có chữ **ĐÃ SỬA, BỎ PHIẾU CŨ**: số lượng vừa đổi, làm theo tờ này.
 - Phiếu có chữ **IN LẠI**: tờ này **có thể đã ra một lần**. So với phiếu đã có trước khi làm.
 - Màn Bar báo **mất kết nối**: xem máy tính có bật không, cửa sổ đen có còn không, mạng có vào web được không.
 - Máy in cũ không báo được hết giấy. Với máy đó, phần mềm chỉ biết là đã gửi, không biết giấy có ra hay không.

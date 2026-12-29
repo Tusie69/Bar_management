@@ -63,7 +63,7 @@ const card = (
 describe("thẻ phiếu khi dùng kèm giấy", () => {
   it("có đúng một nút Xong, cao ít nhất 64 px và rộng hết thẻ", () => {
     const html = card()
-    expect(html.match(/<button/g)).toHaveLength(1)
+    expect(html.match(/>Xong</g)).toHaveLength(1)
     expect(html).toMatch(/<button[^>]*class="[^"]*min-h-16[^"]*w-full[^"]*"[^>]*>Xong</)
   })
 
@@ -85,8 +85,17 @@ describe("thẻ phiếu khi dùng kèm giấy", () => {
     expect(failed).toMatch(/>Xong</)
   })
 
+  it("giấy mất hoặc ướt: phiếu đã in vẫn có nút In lại nhỏ; đã có dải đỏ thì không lặp nút", () => {
+    const reprint = /<button[^>]*aria-label="In lại phiếu A1"/
+    expect(card()).toMatch(reprint)
+    expect(card({ printStatus: "NOT_PRINTED" })).toMatch(reprint)
+    expect(card({ printStatus: "FAILED" })).not.toMatch(reprint)
+    expect(card({}, { canRetry: false })).not.toMatch(reprint)
+    expect(card({}, { done: { status: "waiting", since: 0 } })).not.toMatch(reprint)
+  })
+
   it("người chỉ được xem thì không có nút", () => {
-    expect(card({}, { canTransition: false })).not.toContain("<button")
+    expect(card({}, { canTransition: false, canRetry: false })).not.toContain("<button")
   })
 })
 

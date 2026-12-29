@@ -149,7 +149,7 @@ Chỉ thêm bảng, thêm cột cho phép NULL và nới CHECK, nên bản code 
 
 - `print_agents`: mỗi dòng là một máy tính ở quán chạy chương trình in. Chỉ lưu bản băm của mã; mã thật hiện một lần lúc tạo.
 - `station_printers`: máy in của Bar và Bếp. `enabled_at` là lúc bật gần nhất, phiếu tạo trước đó không bao giờ tự in. Không có dòng nào thì quán chạy như trước.
-- `preparation_print_outbox`: thêm loại `PRINT_CANCEL` (phiếu HUỶ) và `PRINT_TEST` (in thử), cột giữ việc `lease_id`, `lease_until`, và `print_count` là số lần giấy đã hoặc có thể đã ra. Trạng thái `SKIPPED` là tới lúc in thì không còn món nào.
+- `preparation_print_outbox`: thêm loại `PRINT_CANCEL` (phiếu HUỶ) và `PRINT_TEST` (in thử), cột giữ việc `lease_id`, `lease_until`, và `print_count` là số lần giấy đã hoặc có thể đã ra. `revised` là số lượng đã đổi sau khi giấy ra. Trạng thái `SKIPPED` là tới lúc in thì không còn món nào, hoặc quầy đã làm xong theo màn hình.
 
 ## Bảng lưu trữ của "Xóa hẳn" (migration 0084)
 

@@ -30,6 +30,8 @@ export interface PrintJob extends PrintContent {
   kind: 'TICKET' | 'CANCEL'
   /** Giấy của phiếu này có thể đã ra trước đó. */
   reprint: boolean
+  /** Số lượng đã đổi sau khi phiếu ra giấy: tờ này thay tờ cũ. */
+  revised: boolean
   paperMm: 58 | 80
   printer: { kind: 'NETWORK' | 'WINDOWS_SHARE'; address: string }
 }

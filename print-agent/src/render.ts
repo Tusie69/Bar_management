@@ -23,8 +23,9 @@ for (const weight of [500, 900] as const) {
     }
   }
 }
-// Chữ và biểu tượng ngoài Roboto thì mượn phông có sẵn của Windows.
-const font = (size: number, weight: Weight) => `${size}px ${family(weight)}, "Segoe UI Emoji", "Segoe UI Symbol", "Segoe UI", sans-serif`
+// Chữ và biểu tượng ngoài Roboto thì mượn phông có sẵn của Windows. Phông biểu tượng đen trắng đứng trước phông màu: bản màu
+// của 🍋 hay ⭐ nhạt tới mức in ra thành khoảng trắng.
+const font = (size: number, weight: Weight) => `${size}px ${family(weight)}, "Segoe UI Symbol", "Segoe UI Emoji", "Segoe UI", sans-serif`
 
 const pen = createCanvas(8, 8).getContext('2d')
 function measureWith(size: number, weight: Weight): (text: string) => number {
@@ -59,6 +60,18 @@ const clean = (text: string) =>
   text.normalize('NFC').replace(/\s+/g, ' ').replace(/[\p{Cc}\u200b\u200e\u200f\u2060\ufeff]/gu, '').replace(/ {2,}/g, ' ').trim()
 
 const graphemes = new Intl.Segmenter('vi', { granularity: 'grapheme' })
+
+/** Các khoảng ngang có biểu tượng trong một dòng: chỗ đó chấm điểm theo độ đậm, vì phông màu có nhiều nét nhạt. */
+function pictureSpans({ text, x, size, weight }: Block): [from: number, to: number][] {
+  if (!/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(text)) return []
+  const measure = measureWith(size, weight)
+  return [...graphemes.segment(text)]
+    .filter(({ segment }) => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(segment))
+    .map(({ segment, index }) => [x + measure(text.slice(0, index)), x + measure(text.slice(0, index + segment.length))])
+}
+
+/** Ma trận Bayer 4×4: ngưỡng thay đổi theo vị trí để vùng xám thành chấm thưa hay dày. */
+const DITHER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((step) => 110 + ((step + 0.5) / 16) * 140)
 
 /** Xuống dòng theo từ; một từ dài hơn cả dòng mới bị cắt, và không cắt giữa một ký tự nhìn thấy. */
 export function wrapText(text: string, limit: number, measure: (text: string) => number): string[] {
@@ -109,7 +122,10 @@ export function layoutTicket(job: PrintJob): Layout {
   }
 
   if (job.kind === 'CANCEL') write('HUỶ', 76, 900, { inverted: true })
-  if (job.reprint) write('IN LẠI', 40, 900, { inverted: true })
+  if (job.reprint && job.revised) {
+    write('ĐÃ SỬA', 56, 900, { inverted: true })
+    write('BỎ PHIẾU CŨ', 40, 900, { inverted: true })
+  } else if (job.reprint) write('IN LẠI', 40, 900, { inverted: true })
   y += 4
   // Roboto có chữ hoa cao 0,71 cỡ chữ: cỡ 92 cho tên bàn cao hơn 8 mm.
   write(job.tableLabel, 92, 900)
@@ -155,9 +171,22 @@ export function renderTicket(job: PrintJob): Bitmap {
 
   const { data } = context.getImageData(0, 0, width, height)
   const bits = new Uint8Array((width / 8) * height)
-  for (let index = 0; index < width * height; index += 1) {
-    const at = index * 4
-    if (data[at]! * 0.3 + data[at + 1]! * 0.59 + data[at + 2]! * 0.11 < 140) bits[index >> 3]! |= 128 >> (index & 7)
+  const threshold = (area: { left: number; right: number; top: number; bottom: number }, limit: (x: number, y: number) => number) => {
+    for (let row = area.top; row < Math.min(area.bottom, height); row += 1) {
+      for (let column = area.left; column < Math.min(area.right, width); column += 1) {
+        const index = row * width + column
+        const at = index * 4
+        const mask = 128 >> (index & 7)
+        if (data[at]! * 0.3 + data[at + 1]! * 0.59 + data[at + 2]! * 0.11 < limit(column, row)) bits[index >> 3]! |= mask
+        else bits[index >> 3]! &= ~mask
+      }
+    }
+  }
+  threshold({ left: 0, right: width, top: 0, bottom: height }, () => 140)
+  for (const block of blocks) {
+    for (const [left, right] of pictureSpans(block)) {
+      threshold({ left, right, top: block.y, bottom: block.y + block.lineHeight }, (x, y) => DITHER[(x & 3) + (y & 3) * 4]!)
+    }
   }
   return { width, height, bits }
 }

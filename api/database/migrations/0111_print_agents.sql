@@ -54,6 +54,7 @@ CREATE TABLE station_printers (
 -- PRINT_CANCEL: phiếu HUỶ cho một lần bỏ món đã in. PRINT_TEST: phiếu thử từ trang Cấu hình, không thuộc phiếu nào.
 -- SKIPPED: tới lúc in thì không còn gì để in.
 -- `print_count` là số lần giấy ĐÃ hoặc CÓ THỂ đã ra; lớn hơn 0 thì lần in sau mang chữ IN LẠI.
+-- `revised`: số lượng đã đổi sau khi phiếu ra giấy, nên tờ sau thay tờ trước chứ không phải tờ trùng.
 -- `retry_requested_at` là lúc có người bấm In lại; phiếu cũ quá 2 giờ chỉ in khi có mốc này.
 ALTER TABLE preparation_print_outbox
   MODIFY COLUMN ticket_id BIGINT UNSIGNED NULL,
@@ -61,7 +62,8 @@ ALTER TABLE preparation_print_outbox
   ADD COLUMN lease_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL AFTER claimed_at,
   ADD COLUMN lease_until DATETIME(3) NULL AFTER lease_id,
   ADD COLUMN print_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER retry_request_count,
-  ADD COLUMN retry_requested_at DATETIME(3) NULL AFTER print_count,
+  ADD COLUMN revised TINYINT(1) NOT NULL DEFAULT 0 AFTER print_count,
+  ADD COLUMN retry_requested_at DATETIME(3) NULL AFTER revised,
   DROP CHECK ck_preparation_print_outbox_event,
   DROP CHECK ck_preparation_print_outbox_status,
   DROP KEY uq_preparation_print_outbox_ticket,
