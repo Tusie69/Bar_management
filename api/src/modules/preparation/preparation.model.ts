@@ -1,4 +1,5 @@
 import type { MenuUnitCode } from '../menu/menu.model.js'
+import type { PrintStatus } from '../printing/printing.repository.js'
 
 export type PreparationStation = 'BAR' | 'KITCHEN'
 export type PreparationStatus = 'SUBMITTED' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'COLLECTED'
@@ -71,9 +72,10 @@ export interface PreparationQueueSnapshot {
   station: PreparationStation
   changeCursor: string
   generatedAt: string
-  printing: { enabled: boolean }
+  /** `configured`: quán đã khai máy in cho quầy này. `enabled`: chương trình in còn báo về trong 2 phút qua. */
+  printing: { enabled: boolean; configured: boolean }
   limit: number
-  tickets: PreparationTicketView[]
+  tickets: (PreparationTicketView & { printStatus: PrintStatus })[]
 }
 
 export type ReadyAudience = 'ORDERED_BY_USER' | 'CASHIER_ROLE'

@@ -21,6 +21,8 @@ import { waitlistRouter } from './modules/waitlist/waitlist.route.js'
 import { referrerRouter } from './modules/referrers/referrer.route.js'
 import { socialRouter } from './modules/social/social.route.js'
 import { serviceTeamRouter } from './modules/service-teams/service-team.route.js'
+import { printAgentRouter } from './modules/printing/print-agent.route.js'
+import { printerSettingsRouter } from './modules/printing/printer-settings.route.js'
 import { settingsRouter, venueSettingsRouter } from './modules/venues/venue-settings.route.js'
 import { healthRouter } from './routes/health.route.js'
 import { receptionRouter } from './modules/reception/guest-count.route.js'
@@ -48,6 +50,8 @@ app.use(cors<express.Request>((request, callback) => {
   callback(null, { origin: isAdminHub(request) ? false : env.webOrigin, credentials: true })
 }))
 app.use(express.json({ limit: '1mb' }))
+// Chương trình in ở quán không phải trình duyệt nên không có Origin; nó không dùng cookie mà dùng mã riêng.
+app.use('/api/v1/print-agent', printAgentRouter)
 app.use('/api/v1', requireTrustedOrigin)
 
 app.use('/api/v1/health', healthRouter)
@@ -70,6 +74,7 @@ app.use('/api/v1/social', socialRouter)
 app.use('/api/v1/waitlist', waitlistRouter)
 app.use('/api/v1/referrers', referrerRouter)
 app.use('/api/v1/settings', settingsRouter)
+app.use('/api/v1/settings', printerSettingsRouter)
 app.use('/api/v1/venues', venueSettingsRouter)
 app.use('/api/v1/service-teams', serviceTeamRouter)
 app.use('/api/v1/bottle-events', bottleEventRouter)

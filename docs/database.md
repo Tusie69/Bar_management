@@ -145,6 +145,12 @@ Chỉ thêm bảng, thêm cột cho phép NULL và nới CHECK, nên bản code 
 - `sales_orders.approval_kind`: `LEADER` là có người thứ hai duyệt, `SELF` là leader hoặc quản lý tự lên, NULL là đơn lên lúc tắt.
 - `sales_order_cancellations.return_kind`: món trả đang ra sao. NULL là hủy món theo luật cũ.
 
+## In phiếu Bar/Bếp (migration 0111)
+
+- `print_agents`: mỗi dòng là một máy tính ở quán chạy chương trình in. Chỉ lưu bản băm của mã; mã thật hiện một lần lúc tạo.
+- `station_printers`: máy in của Bar và Bếp. `enabled_at` là lúc bật gần nhất, phiếu tạo trước đó không bao giờ tự in. Không có dòng nào thì quán chạy như trước.
+- `preparation_print_outbox`: thêm loại `PRINT_CANCEL` (phiếu HUỶ) và `PRINT_TEST` (in thử), cột giữ việc `lease_id`, `lease_until`, và `print_count` là số lần giấy đã hoặc có thể đã ra. Trạng thái `SKIPPED` là tới lúc in thì không còn món nào.
+
 ## Bảng lưu trữ của "Xóa hẳn" (migration 0084)
 
 "Xóa hẳn" gỡ lượt nhập nhầm khỏi các bảng vận hành, nên mọi màn và mọi con số như chưa từng nhập. Trong cùng transaction, nguyên từng dòng được chép sang hai bảng lưu trữ. Từ 25/12/2026 (Q42) trang Nhật ký đọc được chúng:

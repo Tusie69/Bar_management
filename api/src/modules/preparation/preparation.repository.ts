@@ -3,6 +3,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { readPrintState, requeueTicketPrints } from '../printing/printing.repository.js'
 import { socialLabelSql } from '../tables/social-table.js'
 import type { MenuUnitCode } from '../menu/menu.model.js'
 import type {
@@ -224,7 +225,10 @@ export async function getPreparationQueue(
     [actor.organizationId, actor.venueId, station],
   )
   const lineMap = await ticketLinesBatch(databasePool, actor, rows)
-  const tickets = rows.map((row) => baseTicket(row, lineMap.get(String(Number(row.id))) ?? []))
+  const prints = await readPrintState(actor, station, rows.map((row) => Number(row.id)))
+  const tickets = rows.map((row) => ({
+    ...baseTicket(row, lineMap.get(String(Number(row.id))) ?? []), printStatus: prints.statusOf(Number(row.id)),
+  }))
   const [capabilities] = await databasePool.execute<(RowDataPacket & { enabled: number })[]>(
     `SELECT EXISTS(SELECT 1 FROM preparation_print_capabilities
       WHERE organization_id = ? AND venue_id = ? AND station = ? AND is_enabled = 1
@@ -233,7 +237,7 @@ export async function getPreparationQueue(
     [actor.organizationId, actor.venueId, station],
   )
   return { station, changeCursor: await readCursor(databasePool, actor), generatedAt: applicationNow().toISOString(),
-    printing: { enabled: Number(capabilities[0]?.enabled ?? 0) === 1 }, limit: PREPARATION_QUEUE_LIMIT, tickets }
+    printing: { enabled: Number(capabilities[0]?.enabled ?? 0) === 1, configured: prints.configured }, limit: PREPARATION_QUEUE_LIMIT, tickets }
 }
 
 export async function getPreparationHistory(
@@ -621,7 +625,8 @@ export async function retryPreparationPrint(
        JOIN preparation_tickets t ON t.venue_id = o.venue_id AND t.id = o.ticket_id
        LEFT JOIN preparation_print_capabilities c ON c.organization_id = o.organization_id
          AND c.venue_id = o.venue_id AND c.station = o.station
-       WHERE o.organization_id = ? AND o.venue_id = ? AND o.ticket_id = ? AND o.station = ? FOR UPDATE`,
+       WHERE o.organization_id = ? AND o.venue_id = ? AND o.ticket_id = ? AND o.station = ?
+         AND o.event_type = 'PRINT_TICKET' FOR UPDATE`,
       [actor.organizationId, actor.venueId, input.ticketId, input.station],
     )
     const outbox = rows[0]
@@ -629,12 +634,7 @@ export async function retryPreparationPrint(
     if (Number(outbox.printing_enabled ?? 0) !== 1) {
       throw new AppError(503, 'PRINT_NOT_CONFIGURED', 'Chưa có print adapter/worker hoạt động cho quầy này.')
     }
-    await connection.execute(
-      `UPDATE preparation_print_outbox SET status = 'PENDING', retry_request_count = retry_request_count + 1,
-       available_at = UTC_TIMESTAMP(3), claimed_at = NULL, delivered_at = NULL, last_error_code = NULL,
-       updated_at = UTC_TIMESTAMP(3) WHERE id = ?`,
-      [outbox.id],
-    )
+    await requeueTicketPrints(connection, actor, input.ticketId)
     await connection.execute(
       `INSERT INTO preparation_print_retry_events
         (organization_id, venue_id, outbox_id, actor_user_id, actor_membership_id, idempotency_key)

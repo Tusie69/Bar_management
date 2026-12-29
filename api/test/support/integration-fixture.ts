@@ -41,7 +41,7 @@ function serializeFixture<T>(operation: () => Promise<T>): Promise<T> {
 
 /** The destructive body, already inside the fixture queue when it runs. */
 async function truncateFixtureTables(): Promise<void> {
-  if (!['gam21_platform_it_test', 'gam21_platform_module4_test', 'gam21_dot4b_test', 'gam21_dot4b2_test', 'gam21_dot4b3_test'].includes(env.database.name)) {
+  if (!['gam21_platform_it_test', 'gam21_platform_module4_test', 'gam21_dot4b_test', 'gam21_dot4b2_test', 'gam21_dot4b3_test', 'gam21_dot4e_test', 'gam21_dot4e2_test', 'gam21_dot4e3_test'].includes(env.database.name)) {
     throw new Error('Refusing destructive fixture outside integration database')
   }
   // TU-38: venues are deleted and reinserted under the same ids, so a shift cached from the
@@ -57,6 +57,10 @@ async function truncateFixtureTables(): Promise<void> {
   await databasePool.execute('DELETE FROM staff_notifications')
   // Migration 0107: đơn chờ trỏ về đơn, lượt khách, món; nhóm và lịch khu trỏ về bàn, memberships và users.
   for (const table of ['pending_order_lines', 'pending_orders', 'service_table_assignments', 'service_zone_covers', 'service_zone_weeks', 'service_team_members', 'service_teams']) {
+    await databasePool.execute(`DELETE FROM ${table}`)
+  }
+  // Migration 0111: việc in trỏ về yêu cầu huỷ; máy in và chương trình in trỏ về venues và users.
+  for (const table of ['preparation_print_retry_events', 'preparation_print_outbox', 'station_printers', 'print_agents']) {
     await databasePool.execute(`DELETE FROM ${table}`)
   }
   // Migration 0091: ngày sự kiện và lý do trỏ về venues, visits và users.
@@ -104,8 +108,6 @@ async function truncateFixtureTables(): Promise<void> {
   await databasePool.execute('DELETE FROM cash_shifts')
   await databasePool.execute('DELETE FROM venue_settings')
   await databasePool.execute('DELETE FROM preparation_ready_notifications')
-  await databasePool.execute('DELETE FROM preparation_print_retry_events')
-  await databasePool.execute('DELETE FROM preparation_print_outbox')
   await databasePool.execute('DELETE FROM preparation_print_capabilities')
   await databasePool.execute('DELETE FROM preparation_ticket_events')
   await databasePool.execute('DELETE FROM preparation_line_progress_events')

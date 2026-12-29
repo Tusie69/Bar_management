@@ -1922,6 +1922,27 @@ takes it off and records waste. `NOT_MADE` on a ticket the station has accepted 
 
 `GET /reports/reconciliation` adds `selfApproved`, the day's orders nobody else approved.
 
+### In phiếu Bar/Bếp (đợt 4, 30/12/2026)
+
+Cần migration `0111_print_agents.sql`. Quán chưa khai máy in thì không có gì đổi. Màn Bar/Bếp không bao giờ phụ thuộc máy in.
+
+Chương trình in ở quán (`print-agent/`) gọi bằng `Authorization: Bearer <mã>`, không cookie, không `Origin`:
+
+- `POST /print-agent/claim {stations?, limit?}` → `{jobs: PrintJob[]}`, tối đa 5, cũ nhất trước. Mỗi việc giữ 60 giây; quá hạn mà không
+  báo thì lần hỏi sau nhận lại với `reprint: true`. Chỉ lấy phiếu tạo sau `station_printers.enabled_at` và chưa quá 2 giờ, trừ
+  khi có người bấm In lại. Nội dung đọc tại lúc nhận: số món còn hiệu lực, không có tên khách, số điện thoại hay giá.
+- `POST /print-agent/jobs/:id/result {leaseId, ok, errorCode?}` → `{accepted}`. `leaseId` cũ thì `accepted: false` và không đổi gì.
+  Hỏng thì thử lại sau 5, 15, 60 giây, lần thứ tư là `FAILED`.
+- Mã sai, đã thu hồi hoặc thiếu: 401. Cùng một mã sai 5 lần, hoặc 20 mã sai khác nhau từ một địa chỉ, trong 15 phút: 429.
+
+Bỏ một món đã in thì có thêm đúng một phiếu `CANCEL`; bỏ trước khi in thì phiếu món tự trừ. Quán không dùng leader mà sửa số
+lượng sau khi in thì cả phiếu in lại.
+
+Trang Cấu hình, quyền `venue.settings.manage`: `GET`/`PUT /settings/printers`, `POST /settings/printers/:station/test`,
+`POST /settings/print-agents {name}` → `{agent, token}` (mã chỉ trả một lần), `DELETE /settings/print-agents/:id`.
+
+`GET /preparation/:station/tickets` có thêm `printing.configured` và `printStatus` của từng phiếu: `NOT_PRINTED`, `PRINTED`, `FAILED`.
+
 ## Waiter order tracking and adjustment (Module 5)
 
 Requires migration `0040_order_adjustment_and_cancellation.sql`. Four endpoints on top of Module 3's order list:

@@ -358,7 +358,7 @@ mysqlDescribe('Module 4 preparation queue', () => {
     const historical = json<{ tickets: Array<typeof ticket> }>(history).tickets[0]!
     expect(historical.orderedByDisplayName).toBe(ticket.orderedByDisplayName)
     expect(historical.guestFlags).toEqual(ticket.guestFlags)
-    expect(Object.keys(historical).sort()).toEqual(Object.keys(ticket).sort())
+    expect([...Object.keys(historical), 'printStatus'].sort()).toEqual(Object.keys(ticket).sort())
     expect(Object.keys(historical.lines[0]!).sort()).toEqual(Object.keys(ticket.lines[0]!).sort())
     expectPreparationPrivacy(historical)
   })
@@ -507,7 +507,7 @@ mysqlDescribe('Module 4 preparation queue', () => {
       menuItemVariantId: identity.variantId,
       unitCode: identity.unitCode,
     })))
-    expect(Object.keys(historical).sort()).toEqual(Object.keys(queued).sort())
+    expect([...Object.keys(historical), 'printStatus'].sort()).toEqual(Object.keys(queued).sort())
     expect(historical.lines.map((line) => Object.keys(line).sort()))
       .toEqual(queued.lines.map((line) => Object.keys(line).sort()))
   })
@@ -791,7 +791,7 @@ mysqlDescribe('Module 4 preparation queue', () => {
     const bar = await signIn('module4_bar')
     const snapshot = await get(bar, '/api/v1/preparation/BAR/tickets')
     expect(snapshot.status).toBe(200)
-    expect(json<{ printing: { enabled: boolean } }>(snapshot).printing).toEqual({ enabled: false })
+    expect(json<{ printing: { enabled: boolean; configured: boolean } }>(snapshot).printing).toEqual({ enabled: false, configured: false })
     const response = await post(bar, `/api/v1/preparation/BAR/tickets/${seeded.barId}/print-retry`, { idempotencyKey: idem() })
     expect(response.status).toBe(503)
     expect(json<{ error: { code: string } }>(response).error.code).toBe('PRINT_NOT_CONFIGURED')

@@ -5,6 +5,7 @@ import { hasPermission } from '../../auth/auth.service.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import type { MenuUnitCode } from '../menu/menu.model.js'
+import { queueCancelSlip } from '../printing/printing.repository.js'
 import { socialLabelSql } from '../tables/social-table.js'
 import type {
   CancellationPolicy,
@@ -894,6 +895,7 @@ export async function decideOrderLineCancellation(
          WHERE venue_id = ? AND id = ?`,
         [quantity, actor.venueId, Number(line.ticket_id)],
       )
+      await queueCancelSlip(connection, actor, Number(line.ticket_id), input.cancellationId)
     }
     await connection.execute(
       `INSERT INTO sales_order_line_changes
