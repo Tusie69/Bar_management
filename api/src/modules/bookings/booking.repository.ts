@@ -2,7 +2,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { env } from '../../config/env.js'
-import { databasePool } from '../../database/pool.js'
+import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { assertNoteHasNoPhoneNumber, redactPhoneNumbersInNote } from '../../security/note-privacy.js'
 import { applicationNow } from '../../time/application-clock.js'
@@ -944,6 +944,16 @@ export async function updateBooking(
     const allocationIds = holdRows.map((row) => Number(row.allocation_id))
     const tableIds = holdRows.map((row) => Number(row.table_id))
     if (scheduleChanged && allocationIds.length) {
+      // 29/12/2026: bàn đã ẩn khỏi sơ đồ thì không nhận booking dời ngày tới. Đang giữ khoá chỗ giữ mà lệnh ẩn bàn cũng
+      // phải khoá, nên trạng thái đã commit là mới nhất; không khoá bàn ở đây vì ngược thứ tự với đặt bàn.
+      const [hidden] = await committedReadPool.execute<(RowDataPacket & { code: string })[]>(
+        `SELECT code FROM dining_tables WHERE organization_id = ? AND venue_id = ? AND status = 'RETIRED'
+           AND id IN (${tableIds.map(() => '?').join(',')})`,
+        [actor.organizationId, actor.venueId, ...tableIds],
+      )
+      if (hidden.length) {
+        throw new AppError(409, 'TABLE_HIDDEN', `Bàn ${hidden.map((row) => row.code).join(', ')} đang ẩn khỏi sơ đồ. Đổi bàn trước khi đổi giờ.`)
+      }
       const allocationPlaceholders = allocationIds.map(() => '?').join(',')
       // REC-BUG-003 (15/12/2026): sửa giờ chỉ va với CÙNG phiên của booking, như lúc gán bàn
       // (`writeBookingAssignment`). Trước đây không truyền số phiên nên phiên 2 trên bàn chặn sửa

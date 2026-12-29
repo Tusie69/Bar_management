@@ -11,6 +11,7 @@ import {
   parseOrderCancellationUpdate, readReadyCancelApproval, updateOrderCancellation,
 } from '../orders/ready-cancel-approval.js'
 import { setSocialEnabled } from '../social/social.repository.js'
+import { readOptionalTables, setOptionalTablesVisible } from '../tables/optional-tables.repository.js'
 import { parseAutoCountsUpdate, updateAutoCounts } from './auto-counts.js'
 import { type BookingWindow, DEFAULT_BOOKING_WINDOW } from './booking-window.js'
 import { parseFeaturesUpdate, readVenueFeatures, updateVenueFeatures } from './venue-features.js'
@@ -187,6 +188,25 @@ settingsRouter.put(
     if (typeof enabled !== 'boolean') throw new AppError(400, 'INVALID_SOCIAL_ENABLED', 'enabled phải là true hoặc false.')
     await setSocialEnabled(actor, enabled)
     response.set('Cache-Control', 'no-store').json(await publicSettings(actor, await getVenueSettings(actor)))
+  },
+)
+
+/** 29/12/2026: hiện, ẩn bàn C3 và A7 của 21GAM. Quyền của bàn sơ cua vì cùng là việc Lễ tân sửa sơ đồ trong ca. */
+settingsRouter.get('/optional-tables', requireAuthentication, async (request, response) => {
+  response.set('Cache-Control', 'no-store').json(await readOptionalTables(requireAuthenticatedActor(request)))
+})
+
+settingsRouter.put(
+  '/optional-tables',
+  requireAuthentication,
+  requireCsrfProtection,
+  requirePermission('table.spare.configure'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    const visible = (request.body as { visible?: unknown } | null)?.visible
+    if (typeof visible !== 'boolean') throw new AppError(400, 'INVALID_OPTIONAL_TABLES', 'visible phải là true hoặc false.')
+    await setOptionalTablesVisible(actor, visible)
+    response.set('Cache-Control', 'no-store').json(await readOptionalTables(actor))
   },
 )
 

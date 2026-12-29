@@ -119,6 +119,9 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   // Q27: cho xem tạm tính dù bàn chưa đủ số chai của ngày sự kiện. Lý do nằm ở `bottle_waivers`.
   BOTTLE_MINIMUM_WAIVED: { type: null, label: 'Cho qua số chai tối thiểu' },
 
+  // Cấu hình theo quán; tên mục nằm ở `setting` của `changes`.
+  VENUE_SETTINGS_UPDATED: { type: null, label: 'Đổi cài đặt quán' },
+
   // Việc 505: kho. Biên bản chưa có nhóm lọc cho kho, nên đọc ở "Tất cả".
   STOCK_ITEM_CREATED: { type: null, label: 'Thêm mặt hàng kho' },
   STOCK_ITEM_UPDATED: { type: null, label: 'Sửa mặt hàng kho' },

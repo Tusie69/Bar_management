@@ -181,6 +181,9 @@ INSERT INTO table_combination_members (venue_id,combination_id,table_id) VALUES
 -- 08/12/2026: bàn A7 đã bỏ khỏi sơ đồ (migration 0056) — giữ dòng để id các bàn khác không đổi.
 UPDATE dining_tables SET status='RETIRED' WHERE id=1;
 UPDATE table_combinations SET is_active=0 WHERE id=3;
+-- 29/12/2026: bàn C3 (migration 0106), ẩn cho tới khi Lễ tân bấm hiện. Cùng công tắc với A7.
+INSERT INTO dining_tables (id,organization_id,venue_id,zone_id,code,display_name,kind,capacity,status,pos_x,pos_y,width,height)
+  VALUES (24,1,1,1,'C3','Bàn C3','TABLE',4,'RETIRED',271,74,58,40);
 INSERT INTO booking_sources (id,organization_id,code,name,sort_order) VALUES
   (1,1,'HOTLINE','Hotline',0), (2,1,'FANPAGE','Fanpage',1), (3,1,'ZALO','Zalo',2),
   (4,1,'SHAREHOLDER','Cổ đông',3), (5,1,'STAFF','Nhân viên',4), (6,1,'SOCIAL','Social',5),
