@@ -41,7 +41,7 @@ function serializeFixture<T>(operation: () => Promise<T>): Promise<T> {
 
 /** The destructive body, already inside the fixture queue when it runs. */
 async function truncateFixtureTables(): Promise<void> {
-  if (!['gam21_platform_it_test', 'gam21_platform_module4_test', 'gam21_dot4b_test', 'gam21_dot4b2_test', 'gam21_dot4b3_test'].includes(env.database.name)) {
+  if (!['gam21_platform_it_test', 'gam21_platform_module4_test', 'gam21_dot4b_test', 'gam21_dot4b2_test', 'gam21_dot4b3_test', 'gam21_dot4f_test', 'gam21_dot4f2_test', 'gam21_dot4f3_test'].includes(env.database.name)) {
     throw new Error('Refusing destructive fixture outside integration database')
   }
   // TU-38: venues are deleted and reinserted under the same ids, so a shift cached from the
@@ -90,6 +90,9 @@ async function truncateFixtureTables(): Promise<void> {
   for (const table of ['customer_debt_payments', 'customer_debts', 'debt_limit_requests', 'staff_debt_limits', 'visit_unpaid_notes']) {
     await databasePool.execute(`DELETE FROM ${table}`)
   }
+  // Migration 0109: nhóm bill gộp trỏ về bills, lượt khách và lần thu chung.
+  await databasePool.execute('DELETE FROM bill_merge_members')
+  await databasePool.execute('DELETE FROM bill_merges')
   await databasePool.execute('DELETE FROM bill_transfer_proofs')
   await databasePool.execute('DELETE FROM bill_voids')
   await databasePool.execute('DELETE FROM bill_payments')

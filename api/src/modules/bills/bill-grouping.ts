@@ -132,6 +132,24 @@ export function groupBillableLines(lines: readonly BillableOrderLine[]): Grouped
 }
 
 /**
+ * Chia các dòng còn lại theo phần được chọn; `null` khi chọn một dòng không còn, hoặc nhiều hơn số còn lại.
+ * Hai bên cộng lại luôn bằng đúng số ban đầu.
+ */
+export function splitLines(
+  lines: readonly BillableOrderLine[], selection: readonly BillLineSource[],
+): { chosen: BillableOrderLine[]; rest: BillableOrderLine[] } | null {
+  const wanted = new Map(selection.map((entry) => [entry.orderLineId, entry.quantity]))
+  const take = (line: BillableOrderLine) => wanted.get(line.orderLineId) ?? 0
+  const matched = lines.filter((line) => take(line) > 0)
+  if (matched.length !== wanted.size || matched.some((line) => take(line) > line.remainingQuantity)) return null
+  return {
+    chosen: matched.map((line) => ({ ...line, remainingQuantity: take(line) })),
+    rest: lines.map((line) => ({ ...line, remainingQuantity: line.remainingQuantity - take(line) }))
+      .filter((line) => line.remainingQuantity > 0),
+  }
+}
+
+/**
  * Bất biến phải đúng trước khi ghi bill: mỗi dòng bill cộng đúng bằng các nguồn
  * của nó, và thành tiền bằng đơn giá nhân số lượng.
  *

@@ -31,7 +31,7 @@ import { AppError } from '../../errors/app-error.js'
 import { leaderOrdersEnabled } from '../orders/leader-orders.settings.js'
 import { assertPendingOrdersAcknowledged } from '../orders/pending-order.repository.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
-import { billNeedsRecalculation, qrFor, readBillView, reissueBill } from './bill.repository.js'
+import { billNeedsRecalculation, qrFor, readBillSources, readBillView, reissueBill } from './bill.repository.js'
 import { openCashShiftId } from './cash-drawer.repository.js'
 import { clearCredit, insertDebt, prepareCredit } from './debt.repository.js'
 import { readPaymentFeatures, requirePaymentFeature } from './payment-features.js'
@@ -89,6 +89,9 @@ export interface LockedBillRow extends RowDataPacket {
   total_vnd: number | string
   qr_payload: string | null
   qr_transfer_note: string | null
+  is_split: number | string
+  split_from_bill_id: number | string | null
+  split_note: string | null
   version: number | string
 }
 
@@ -125,7 +128,7 @@ export async function lockBill(
   }
   const [rows] = await connection.execute<LockedBillRow[]>(
     `SELECT id, visit_id, business_date, bill_code, status, total_vnd,
-            qr_payload, qr_transfer_note, version FROM bills
+            qr_payload, qr_transfer_note, is_split, split_from_bill_id, split_note, version FROM bills
       WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
     [actor.organizationId, actor.venueId, billId],
   )
@@ -161,7 +164,7 @@ async function findPendingPayment(
   return rows[0]
 }
 
-type CancelReason = 'METHOD_SWITCHED' | 'BILL_RECALCULATED' | 'GROUP_COLLECTED'
+type CancelReason = 'METHOD_SWITCHED' | 'BILL_RECALCULATED' | 'GROUP_COLLECTED' | 'BILL_SPLIT' | 'BILL_MERGED'
 
 async function cancelPayment(
   connection: PoolConnection,
@@ -186,6 +189,21 @@ export async function cancelPendingPayment(
 ): Promise<void> {
   const pending = await findPendingPayment(connection, actor, billId)
   if (pending) await cancelPayment(connection, actor, Number(pending.id), reason)
+}
+
+/** Bỏ một bill chưa thu để thay bằng bill khác: huỷ mã QR đang chờ, giữ nguyên dòng và số tiền cũ. Chỉ gọi khi đang giữ khoá lượt khách. */
+export async function replaceUnpaidBill(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  billId: number,
+  reason: CancelReason,
+): Promise<void> {
+  await cancelPendingPayment(connection, actor, billId, reason)
+  await connection.execute(
+    `UPDATE bills SET status = 'VOIDED', updated_at = UTC_TIMESTAMP(3), version = version + 1
+      WHERE organization_id = ? AND venue_id = ? AND id = ? AND status = 'AWAITING_PAYMENT'`,
+    [actor.organizationId, actor.venueId, billId],
+  )
 }
 
 interface SettledRow extends RowDataPacket {
@@ -911,14 +929,14 @@ export async function recalculateBill(
       throw new AppError(409, 'BILL_UP_TO_DATE', 'Bill không có thay đổi nào cần tính lại.')
     }
 
-    await cancelPendingPayment(connection, actor, input.billId, 'BILL_RECALCULATED')
-    await connection.execute(
-      `UPDATE bills SET status = 'VOIDED', updated_at = UTC_TIMESTAMP(3), version = version + 1
-        WHERE organization_id = ? AND venue_id = ? AND id = ? AND status = 'AWAITING_PAYMENT'`,
-      [actor.organizationId, actor.venueId, input.billId],
-    )
+    // Bill tách chỉ được giữ món của chính nó; bill thường gom luôn món chưa lên bill như trước.
+    const isSplit = Number(old.is_split) === 1
+    const own = isSplit ? await readBillSources(connection, actor, input.billId) : undefined
+    await replaceUnpaidBill(connection, actor, input.billId, 'BILL_RECALCULATED')
     const bill = await reissueBill(connection, actor, {
       visitId: Number(old.visit_id), idempotencyKey: input.idempotencyKey,
+    }, own, {
+      isSplit, note: old.split_note, fromBillId: old.split_from_bill_id === null ? null : Number(old.split_from_bill_id),
     })
 
     const replacedBill = {

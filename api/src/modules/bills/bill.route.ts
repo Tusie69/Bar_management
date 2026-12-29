@@ -34,6 +34,7 @@ import {
   type CloseBillInput,
   type CreditInput,
   type PaymentMethod,
+  type SplitSelection,
 } from './bill.model.js'
 import {
   closeBill, getBill, getSessionBills, listOpenBills, listOutstandingBills, previewBill,
@@ -43,6 +44,7 @@ import { readPaymentFeatures } from './payment-features.js'
 import { parseProofImage } from './proof-image.js'
 import { addTransferProof, listTransferProofs, readTransferProof } from './proof.repository.js'
 import { cardReference, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod } from './request-values.js'
+import { previewSplit, readSplitDraft, splitBill } from './split.repository.js'
 import { listSettledBills, voidPaidBill } from './void.repository.js'
 
 export const billRouter: Router = Router()
@@ -163,6 +165,73 @@ billRouter.get(
     const visitId = positiveInteger(request.params.visitId, 'INVALID_VISIT_ID', 'visitId phải là số nguyên dương.')
     response.setHeader('Cache-Control', 'private, no-store')
     response.json({ session: await getSessionBills(requireAuthenticatedActor(request), visitId) })
+  },
+)
+
+/* ------------------------- đợt 4: tách bill theo món ------------------------ */
+
+const visitIdOf = (value: unknown) => positiveInteger(value, 'INVALID_VISIT_ID', 'visitId phải là số nguyên dương.')
+
+function splitSelection(value: unknown): SplitSelection[] {
+  const invalid = () => new AppError(400, 'INVALID_SPLIT_SELECTION', 'Chọn ít nhất một phần món để tách.')
+  if (!Array.isArray(value) || !value.length || value.length > 500) throw invalid()
+  const selection = value.map((entry) => {
+    const { orderLineId, quantity } = objectBody(entry)
+    if (typeof orderLineId !== 'number' || typeof quantity !== 'number'
+      || !Number.isSafeInteger(orderLineId) || !Number.isSafeInteger(quantity) || orderLineId < 1 || quantity < 1) throw invalid()
+    return { orderLineId, quantity }
+  })
+  if (new Set(selection.map((entry) => entry.orderLineId)).size !== selection.length) throw invalid()
+  return selection
+}
+
+function splitNote(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined
+  const note = typeof value === 'string' ? value.trim() : null
+  if (note === null || note.length > 100) throw new AppError(422, 'INVALID_SPLIT_NOTE', 'Ghi chú tối đa 100 ký tự.')
+  return note || undefined
+}
+
+/** Món chưa thu của bàn, theo từng dòng đơn, để chọn phần trả trước. */
+billRouter.get(
+  '/session/:visitId/split', requireAuthentication, requirePermission('payment.collect'),
+  async (request, response) => {
+    response.setHeader('Cache-Control', 'private, no-store')
+    response.json({ draft: await readSplitDraft(requireAuthenticatedActor(request), visitIdOf(request.params.visitId)) })
+  },
+)
+
+/** Chỉ tính, không ghi gì. `POST` vì phần món được chọn dài hơn một đường dẫn. */
+billRouter.post(
+  '/split/preview', requireAuthentication, requireCsrfProtection, requirePermission('payment.collect'),
+  async (request, response) => {
+    const body = objectBody(request.body)
+    response.setHeader('Cache-Control', 'private, no-store')
+    response.json({
+      preview: await previewSplit(requireAuthenticatedActor(request), visitIdOf(body.visitId), splitSelection(body.selection)),
+    })
+  },
+)
+
+billRouter.post(
+  '/split', requireAuthentication, requireCsrfProtection, requirePermission('payment.collect'),
+  requireBodyIdempotencyKey('idempotencyKey'), idempotent('POST /bills/split'),
+  async (request, response) => {
+    const body = objectBody(request.body)
+    const actor = requireAuthenticatedActor(request)
+    const note = splitNote(body.note)
+    if (!Array.isArray(body.openBillIds)) throw new AppError(400, 'INVALID_OPEN_BILLS', 'Thiếu danh sách tạm tính đang mở của bàn.')
+    const result = await splitBill(actor, {
+      visitId: visitIdOf(body.visitId),
+      selection: splitSelection(body.selection),
+      openBillIds: body.openBillIds.map((id) => positiveInteger(id, 'INVALID_BILL_ID', 'Mã bill không hợp lệ.')),
+      expectedNowTotalVnd: positiveInteger(body.expectedNowTotalVnd, 'INVALID_EXPECTED_TOTAL', 'Tổng tiền mong đợi không hợp lệ.'),
+      ...(note === undefined ? {} : { note }),
+      ...(body.acknowledgePendingOrders === true ? { acknowledgePendingOrders: true } : {}),
+      idempotencyKey: body.idempotencyKey as string,
+    }, idempotencyTransaction(response))
+    afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
+    response.status(201).json(result)
   },
 )
 

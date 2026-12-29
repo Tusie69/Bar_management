@@ -5,7 +5,7 @@ process.env.ADMIN_ORIGIN = ''
 
 // Loaded before application imports. Never borrow deployment phone keys for tests.
 if (process.env.RUN_MYSQL_INTEGRATION === '1') {
-  if (!['gam21_platform_it_test', 'gam21_platform_module4_test', 'gam21_dot4b_test', 'gam21_dot4b2_test', 'gam21_dot4b3_test'].includes(process.env.DB_NAME ?? '')) {
+  if (!['gam21_platform_it_test', 'gam21_platform_module4_test', 'gam21_dot4b_test', 'gam21_dot4b2_test', 'gam21_dot4b3_test', 'gam21_dot4f_test', 'gam21_dot4f2_test', 'gam21_dot4f3_test'].includes(process.env.DB_NAME ?? '')) {
     throw new Error('MySQL integration tests require an approved isolated integration database')
   }
   process.env.PHONE_ENCRYPTION_KEYS = `1:${randomBytes(32).toString('base64')}`

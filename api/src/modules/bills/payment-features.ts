@@ -18,6 +18,7 @@ const LABELS = {
   groupCollect: 'Thu chung nhiều bàn',
   card: 'Quẹt thẻ',
   quickCollect: 'Thu nhanh một màn',
+  splitMerge: 'Gộp và tách bill',
 } as const
 
 export type PaymentFeature = keyof typeof LABELS

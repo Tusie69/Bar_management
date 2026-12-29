@@ -259,6 +259,12 @@ export interface BillView extends BillAmounts, BillVisitContext {
   needsRecalculation: boolean
   paymentMethods: readonly PaymentMethodOption[]
   notAvailable: readonly BillFeatureFlag[]
+  /** Đợt 4: phần khách trả trước, chỉ gồm các món đã chọn lúc tách. Thu nó làm bàn hết nợ thì phải chọn khách còn ngồi hay trả bàn. */
+  isSplit: boolean
+  /** Tạm tính cũ bị thay khi tách; có ở cả phần tách lẫn phần còn lại. `null` khi lúc tách bàn chưa có tạm tính. */
+  splitFromBillId: number | null
+  /** Ghi chú của phần tách, đã lược số điện thoại. */
+  splitNote: string | null
   version: number
 }
 
@@ -440,6 +446,12 @@ export interface CapturePaymentInput {
   /** Người thu đã xem bàn còn đơn chờ leader và vẫn đi tiếp. Vắng mà còn đơn chờ thì 409 `PENDING_ORDERS_WAITING`. */
   acknowledgePendingOrders?: boolean
   idempotencyKey: string
+}
+
+/** Một phần của một dòng đơn được chọn khi tách bill. */
+export interface SplitSelection {
+  orderLineId: number
+  quantity: number
 }
 
 /** Phần nợ gửi kèm khi thu một bill bằng `CREDIT`. */

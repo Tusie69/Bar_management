@@ -41,6 +41,7 @@ import { billShortCode, buildBillCode, businessDateString, buildTransferNote } f
 import {
   assertGroupingIsConsistent,
   groupBillableLines,
+  splitLines,
   type BillableOrderLine,
   type GroupedBillLine,
 } from './bill-grouping.js'
@@ -68,6 +69,7 @@ import {
   type SessionBillsView,
   type BillPreviewView,
   type SettledPaymentView,
+  type SplitSelection,
   type BillStatus,
   type BillView,
   type CloseBillInput,
@@ -100,7 +102,7 @@ function readMoney(value: unknown, field: string): number {
   return parsed
 }
 
-interface VisitRow extends RowDataPacket {
+export interface VisitRow extends RowDataPacket {
   id: number | string
   business_date: Date | string
   started_at: Date | string
@@ -148,11 +150,14 @@ interface BillableLineRow extends RowDataPacket {
  *
  * Câu này KHÔNG join `menu_variant_prices`: bill đọc snapshot trên dòng đơn, nên
  * một lần đổi giá lúc 23h không viết lại tờ bill của đơn gửi lúc 21h.
+ *
+ * `except = 'PAID'`: mọi món CHƯA THU, kể cả món đang nằm trên tạm tính. Tách bill chia lại từ đây.
  */
-async function readBillableOrderLines(
+export async function readBillableOrderLines(
   connection: Queryable,
   actor: AuthenticatedActor,
   visitId: number,
+  except: 'BILLED' | 'PAID' = 'BILLED',
 ): Promise<BillableOrderLine[]> {
   const [rows] = await connection.execute<BillableLineRow[]>(
     `SELECT l.id AS order_line_id,
@@ -171,11 +176,11 @@ async function readBillableOrderLines(
          SELECT s.order_line_id, SUM(s.quantity) AS quantity
            FROM bill_line_sources s
            JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
-          WHERE s.venue_id = ? AND b.status <> 'VOIDED'
+          WHERE s.venue_id = ? AND b.status ${except === 'PAID' ? "= 'PAID'" : "<> 'VOIDED'"}
           GROUP BY s.order_line_id
        ) AS billed ON billed.order_line_id = l.id
       WHERE l.venue_id = ? AND o.visit_id = ?
-        AND (l.net_quantity - IFNULL(billed.quantity, 0)) > 0
+        AND CAST(l.net_quantity AS SIGNED) > IFNULL(billed.quantity, 0)
       ORDER BY l.id`,
     [actor.venueId, actor.venueId, visitId],
   )
@@ -203,13 +208,17 @@ async function readBillableLines(
   actor: AuthenticatedActor,
   visitId: number,
 ): Promise<GroupedBillLine[]> {
-  const grouped = groupBillableLines(await readBillableOrderLines(connection, actor, visitId))
+  return groupConsistently(await readBillableOrderLines(connection, actor, visitId))
+}
+
+export function groupConsistently(lines: readonly BillableOrderLine[]): GroupedBillLine[] {
+  const grouped = groupBillableLines(lines)
   assertGroupingIsConsistent(grouped)
   return grouped
 }
 
 /** Dòng bill dưới dạng hợp đồng API (bỏ `sources`, thứ chỉ máy chủ cần). */
-function toLineView(line: GroupedBillLine): BillLineView {
+export function toLineView(line: GroupedBillLine): BillLineView {
   return {
     lineNo: line.lineNo,
     orderRound: line.orderRound,
@@ -325,7 +334,7 @@ async function findOpenBill(
   return { billId: Number(row.id), billCode: row.bill_code, totalVnd: readMoney(row.total_vnd, 'total_vnd') }
 }
 
-async function readVisit(
+export async function readVisit(
   connection: Queryable,
   actor: AuthenticatedActor,
   visitId: number,
@@ -510,7 +519,7 @@ export async function previewBill(actor: AuthenticatedActor, visitId: number): P
  * đổi thuế đang chạy song song không được chen vào giữa), và khóa này cũng là
  * thứ serialize việc cấp `daily_seq` giữa các Phiên khác nhau của cùng quán.
  */
-async function lockVenue(connection: PoolConnection, actor: AuthenticatedActor): Promise<number> {
+export async function lockVenue(connection: PoolConnection, actor: AuthenticatedActor): Promise<number> {
   const [rows] = await connection.execute<VenueRow[]>(
     `SELECT vat_rate_basis_points FROM venues
       WHERE organization_id = ? AND id = ? FOR UPDATE`,
@@ -610,6 +619,7 @@ async function insertBill(
   lines: GroupedBillLine[],
   totals: BillTotals,
   itemCount: number,
+  origin: BillOrigin = { isSplit: false, fromBillId: null, note: null },
 ): Promise<number> {
   const businessDate = businessDateString(visit.business_date)
   const dailySeq = await nextDailySeq(connection, actor, businessDate)
@@ -630,8 +640,8 @@ async function insertBill(
        (organization_id, venue_id, visit_id, business_date, bill_code, daily_seq, revision, status,
         vat_rate_basis_points, subtotal_vnd, vat_vnd, pre_round_total_vnd, rounding_adjustment_vnd, total_vnd,
         line_count, item_count, pricing_policy_snapshot, closed_by_user_id, idempotency_key,
-        qr_provider, qr_payload, qr_payload_sha256, qr_transfer_note)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'AWAITING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?, ?, ?)`,
+        qr_provider, qr_payload, qr_payload_sha256, qr_transfer_note, is_split, split_from_bill_id, split_note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'AWAITING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       actor.organizationId, actor.venueId, Number(visit.id), businessDate, billCode, dailySeq, revision,
       totals.vatRateBasisPoints, totals.subtotalVnd, totals.vatVnd, totals.preRoundTotalVnd,
@@ -640,6 +650,7 @@ async function insertBill(
       JSON.stringify(buildPricingPolicySnapshot(totals.vatRateBasisPoints)),
       actor.userId, input.idempotencyKey,
       qr?.provider ?? null, qr?.payload ?? null, qr?.sha256 ?? null, qr?.transferNote ?? null,
+      origin.isSplit ? 1 : 0, origin.fromBillId, origin.note,
     ],
   )
   const billId = Number(result.insertId)
@@ -710,6 +721,7 @@ async function insertBill(
         preRoundTotalVnd: totals.preRoundTotalVnd,
         roundingAdjustmentVnd: totals.roundingAdjustmentVnd,
         totalVnd: totals.totalVnd,
+        ...(origin.isSplit ? { isSplit: true } : {}),
       }]),
     ],
   )
@@ -779,7 +791,7 @@ export async function closeBill(
   }
 }
 
-async function assertNoPendingCancellations(
+export async function assertNoPendingCancellations(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   visitId: number,
@@ -795,7 +807,7 @@ async function assertNoPendingCancellations(
   }
 }
 
-async function assertSeated(connection: PoolConnection, actor: AuthenticatedActor, visitId: number): Promise<void> {
+export async function assertSeated(connection: PoolConnection, actor: AuthenticatedActor, visitId: number): Promise<void> {
   const [allocations] = await connection.execute<RowDataPacket[]>(
     `SELECT 1 FROM table_allocations
       WHERE organization_id = ? AND venue_id = ? AND visit_id = ?
@@ -807,15 +819,32 @@ async function assertSeated(connection: PoolConnection, actor: AuthenticatedActo
   }
 }
 
-/** Dựng và ghi bill từ mọi món chưa lên bill. Người gọi đang giữ khoá lượt khách rồi khoá quán. */
-async function issueBill(
+/** Bill tách từ đâu. `isSplit` chỉ đúng với phần khách trả trước; phần còn lại vẫn nhớ tạm tính cũ của nó. */
+export interface BillOrigin {
+  isSplit: boolean
+  fromBillId: number | null
+  note: string | null
+}
+
+export interface IssueOptions {
+  /** Chỉ lấy phần món này; vắng thì lấy hết món chưa lên bill. */
+  selection?: readonly SplitSelection[]
+  origin?: BillOrigin
+}
+
+/** Dựng và ghi bill từ món chưa lên bill. Người gọi đang giữ khoá lượt khách rồi khoá quán. */
+export async function issueBill(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   visit: VisitRow,
   input: CloseBillInput,
   vatRateBasisPoints: number,
+  options: IssueOptions = {},
 ): Promise<BillView> {
-  const lines = await readBillableLines(connection, actor, input.visitId)
+  const available = await readBillableOrderLines(connection, actor, input.visitId)
+  const chosen = options.selection ? splitLines(available, options.selection)?.chosen : available
+  if (!chosen) throw splitLinesChanged()
+  const lines = groupConsistently(chosen)
   if (lines.length === 0) {
     if (visit.ended_at !== null) throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Phiên bàn đã kết thúc.')
     throw new AppError(
@@ -843,7 +872,7 @@ async function issueBill(
 
   let billId: number
   try {
-    billId = await insertBill(connection, actor, visit, input, lines, totals, itemCount)
+    billId = await insertBill(connection, actor, visit, input, lines, totals, itemCount, options.origin)
   } catch (error) {
     // Lưới cuối: `uq_bills_daily_seq`, `uq_bills_visit_revision` và
     // `uq_bill_line_sources_pair`. Cái cuối là cái quan trọng từ V12: nó chặn
@@ -865,18 +894,43 @@ async function issueBill(
 /**
  * Xuất lại bill cho phần món còn hiệu lực sau khi bill cũ đã `VOIDED`; `null` khi không còn món nào.
  * Người gọi đã khoá lượt khách và huỷ bill cũ trong cùng transaction.
+ *
+ * `own`: món của chính bill cũ. Có nó thì bill mới chỉ giữ phần của những món đó còn trống, không gom món khác của bàn vào.
  */
 export async function reissueBill(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   input: CloseBillInput,
+  own?: readonly SplitSelection[],
+  origin?: BillOrigin,
 ): Promise<BillView | null> {
   const visit = await readVisit(connection, actor, input.visitId, true)
   const vatRateBasisPoints = await lockVenue(connection, actor)
   if (visit.ended_at === null) await assertNoPendingCancellations(connection, actor, input.visitId)
-  if ((await readBillableOrderLines(connection, actor, input.visitId)).length === 0) return null
-  return issueBill(connection, actor, visit, input, vatRateBasisPoints)
+  const available = new Map((await readBillableOrderLines(connection, actor, input.visitId))
+    .map((line) => [line.orderLineId, line.remainingQuantity]))
+  const selection = own?.map(({ orderLineId, quantity }) =>
+    ({ orderLineId, quantity: Math.min(quantity, available.get(orderLineId) ?? 0) })).filter((line) => line.quantity > 0)
+  if ((selection ?? [...available]).length === 0) return null
+  return issueBill(connection, actor, visit, input, vatRateBasisPoints, {
+    ...(selection ? { selection } : {}), ...(origin ? { origin } : {}),
+  })
 }
+
+/** Món đang nằm trên một bill, theo dòng đơn. */
+export async function readBillSources(
+  connection: Queryable, actor: AuthenticatedActor, billId: number,
+): Promise<SplitSelection[]> {
+  const [rows] = await connection.execute<(RowDataPacket & { order_line_id: number | string; quantity: number | string })[]>(
+    `SELECT order_line_id, SUM(quantity) AS quantity FROM bill_line_sources
+      WHERE venue_id = ? AND bill_id = ? GROUP BY order_line_id ORDER BY order_line_id`,
+    [actor.venueId, billId],
+  )
+  return rows.map((row) => ({ orderLineId: Number(row.order_line_id), quantity: Number(row.quantity) }))
+}
+
+export const splitLinesChanged = () => new AppError(
+  409, 'SPLIT_LINES_CHANGED', 'Món của bàn vừa thay đổi trên máy khác. Tải lại rồi tách lại.')
 
 /**
  * Bill chưa thu mà có món vừa bị huỷ hoặc giảm số lượng: tổng số đã lên bill của một dòng món vượt số còn hiệu lực.
@@ -934,6 +988,9 @@ interface BillRow extends RowDataPacket {
   qr_payload: string | null
   qr_transfer_note: string | null
   needs_recalculation: number | string
+  is_split: number | string
+  split_from_bill_id: number | string | null
+  split_note: string | null
   version: number | string
 }
 
@@ -942,7 +999,7 @@ const billSelect = `SELECT b.id, b.visit_id, b.business_date, b.bill_code, b.dai
        b.rounding_adjustment_vnd, b.total_vnd, b.line_count, b.item_count,
        b.closed_by_user_id, cu.display_name AS closed_by_display_name, b.closed_at,
        b.paid_by_user_id, pu.display_name AS paid_by_display_name, b.paid_at,
-       b.qr_provider, b.qr_payload, b.qr_transfer_note, b.version,
+       b.qr_provider, b.qr_payload, b.qr_transfer_note, b.is_split, b.split_from_bill_id, b.split_note, b.version,
        ${staleBillSql('b')} AS needs_recalculation
      FROM bills b
      JOIN users cu ON cu.id = b.closed_by_user_id
@@ -1149,7 +1206,10 @@ export async function readBillView(
             reason: 'Chưa cấu hình tài khoản nhận tiền của quán.',
           }
         : option),
-    notAvailable: BILL_FEATURES_IN_DEVELOPMENT,
+    notAvailable: BILL_FEATURES_IN_DEVELOPMENT.filter((flag) => !(features.splitMerge && flag.feature === 'SPLIT_BILL')),
+    isSplit: Number(row.is_split) === 1,
+    splitFromBillId: row.split_from_bill_id === null ? null : Number(row.split_from_bill_id),
+    splitNote: row.split_note,
     version: Number(row.version),
   }
 }
