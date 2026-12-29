@@ -432,7 +432,15 @@ export interface SettlementView {
   turn: { turnNo: number; scope: 'TABLE' | 'GROUP'; counted: boolean } | null
 }
 
-export interface CapturePaymentInput {
+/**
+ * Người thu chọn khách còn ngồi (`true`) hay trả bàn (`false`). Chỉ có nghĩa khi lần thu này làm bàn hết nợ; bill tách mà vắng thì
+ * 409 `SEATED_CHOICE_REQUIRED`, bill thường mà vắng thì trả bàn.
+ */
+export interface SeatedChoice {
+  keepSeated?: boolean
+}
+
+export interface CapturePaymentInput extends SeatedChoice {
   billId: number
   method: PaymentMethod
   /** Bắt buộc với `CASH`, phải ≥ tổng bill. */
@@ -463,7 +471,7 @@ export interface CreditInput {
   overLimitReason?: string
 }
 
-export interface ConfirmPaymentInput {
+export interface ConfirmPaymentInput extends SeatedChoice {
   billId: number
   paymentId: number
   /** Phải là `true` tường minh. Không có mặc định cho một lời khẳng định về tiền. */

@@ -12,7 +12,7 @@ import {
   collectGroup, getBillGroup, listGroupCandidates, MAX_GROUP_BILLS, previewGroup, voidGroup,
   type CollectGroupInput, type GroupMethod,
 } from './group.repository.js'
-import { cardReference, moneyValue, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod } from './request-values.js'
+import { cardReference, moneyValue, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod, seatedChoice } from './request-values.js'
 
 export const billGroupRouter: Router = Router()
 
@@ -70,6 +70,7 @@ billGroupRouter.post(
       billIds: billIds(body.billIds),
       expectedTotalVnd: moneyValue(body.expectedTotalVnd, 'INVALID_EXPECTED_TOTAL', 1),
       method: groupMethod(body.method),
+      ...seatedChoice(body.keepSeated),
       idempotencyKey: body.idempotencyKey as string,
     }
     if (input.method === 'CASH') input.tenderedAmountVnd = moneyValue(body.tenderedAmountVnd, 'INVALID_TENDERED_AMOUNT', 1)

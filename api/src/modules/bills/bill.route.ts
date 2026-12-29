@@ -43,7 +43,7 @@ import { capturePayment, confirmPayment, getPayment, recalculateBill } from './p
 import { readPaymentFeatures } from './payment-features.js'
 import { parseProofImage } from './proof-image.js'
 import { addTransferProof, listTransferProofs, readTransferProof } from './proof.repository.js'
-import { cardReference, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod } from './request-values.js'
+import { cardReference, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod, seatedChoice } from './request-values.js'
 import { previewSplit, readSplitDraft, splitBill } from './split.repository.js'
 import { listSettledBills, voidPaidBill } from './void.repository.js'
 
@@ -338,7 +338,9 @@ billRouter.post(
     const billId = positiveInteger(request.params.billId, 'INVALID_BILL_ID', 'billId phải là số nguyên dương.')
     const method = paymentMethod(body.method)
 
-    const input: CapturePaymentInput = { billId, method, idempotencyKey: body.idempotencyKey as string }
+    const input: CapturePaymentInput = {
+      billId, method, ...seatedChoice(body.keepSeated), idempotencyKey: body.idempotencyKey as string,
+    }
     if (method === 'CASH') {
       input.tenderedAmountVnd = positiveInteger(
         body.tenderedAmountVnd,
@@ -384,6 +386,7 @@ billRouter.post(
           'paymentId phải là số nguyên dương.',
         ),
         observedTransfer: body.observedTransfer === true,
+        ...seatedChoice(body.keepSeated),
         ...(body.acknowledgePendingOrders === true ? { acknowledgePendingOrders: true } : {}),
         ...(body.receivedAmountVnd === undefined ? {} : {
           receivedAmountVnd: positiveInteger(

@@ -286,21 +286,39 @@ async function lockMutableOrder(
 }
 
 /**
+ * Chặn trả quá phần chưa thu tiền. Tách bill thì một món có thể mới thu một phần, phần chưa thu vẫn trả được. Không có `lineNo`
+ * thì xét cả đơn, và một món đã thu là đủ để chặn.
+ */
+async function assertUnpaidQuantity(
+  connection: PoolConnection, actor: AuthenticatedActor, orderId: number, paidMessage: string, lineNo?: number, quantity = 0,
+): Promise<void> {
+  const [paid] = await connection.execute<RowDataPacket[]>(
+    `SELECT l.net_quantity, s.quantity FROM sales_order_lines l
+     JOIN bill_line_sources s ON s.venue_id = l.venue_id AND s.order_line_id = l.id
+     JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
+     WHERE l.venue_id = ? AND l.order_id = ?${lineNo === undefined ? '' : ' AND l.line_no = ?'} AND b.status = 'PAID'
+     FOR SHARE`,
+    [actor.venueId, orderId, ...(lineNo === undefined ? [] : [lineNo])],
+  )
+  if (!paid.length) return
+  if (lineNo === undefined) throw new AppError(409, 'ORDER_LINE_BILLED', paidMessage)
+  const returnableQuantity = Math.max(0,
+    Number(paid[0]!.net_quantity) - paid.reduce((sum, row) => sum + Number(row.quantity), 0))
+  if (quantity <= returnableQuantity) return
+  throw new AppError(409, 'ORDER_LINE_BILLED',
+    returnableQuantity ? `Món này đã thu tiền một phần. Chỉ còn trả được ${returnableQuantity}.` : paidMessage,
+    { returnableQuantity })
+}
+
+/**
  * Trả đồ theo luật leader: nói "bill đã thu" trước khi nói bàn đã đóng, vì thu xong là bàn thường đóng luôn và người bấm cần biết
  * việc này thuộc về hoàn tiền, không phải về bàn.
  */
 async function assertOrderReturnable(
-  connection: PoolConnection, actor: AuthenticatedActor, orderId: number, visit: VisitRow, lineNo?: number,
+  connection: PoolConnection, actor: AuthenticatedActor, orderId: number, visit: VisitRow, lineNo?: number, quantity?: number,
 ): Promise<void> {
-  const [paid] = await connection.execute<RowDataPacket[]>(
-    `SELECT s.bill_id FROM sales_order_lines l
-     JOIN bill_line_sources s ON s.venue_id = l.venue_id AND s.order_line_id = l.id
-     JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
-     WHERE l.venue_id = ? AND l.order_id = ?${lineNo === undefined ? '' : ' AND l.line_no = ?'} AND b.status = 'PAID'
-     LIMIT 1 FOR SHARE`,
-    [actor.venueId, orderId, ...(lineNo === undefined ? [] : [lineNo])],
-  )
-  if (paid.length) throw new AppError(409, 'ORDER_LINE_BILLED', 'Bill đã thu. Hoàn tiền từng món sẽ có ở đợt sau.')
+  await assertUnpaidQuantity(
+    connection, actor, orderId, 'Bill đã thu. Hoàn tiền từng món sẽ có ở đợt sau.', lineNo, quantity)
   assertVisitAdjustable(visit)
 }
 
@@ -309,13 +327,13 @@ async function lockOrderLine(
   actor: AuthenticatedActor,
   orderId: number,
   lineNo: number,
-  // Hủy món chỉ bị chặn khi bill đã thu: bill chưa thu sẽ bắt Thu ngân tính lại trước khi nhận tiền.
-  // Sửa số lượng thì vẫn bị chặn ngay khi món đã lên bill.
-  allowUnpaidBill = false,
+  // Số muốn hủy. Hủy món chỉ bị chặn ở phần bill đã thu: bill chưa thu sẽ bắt Thu ngân tính lại trước khi nhận tiền.
+  // Vắng là sửa số lượng, vẫn bị chặn ngay khi món đã lên bill.
+  returnQuantity?: number,
   leaderRules = false,
 ): Promise<LockedLineRow> {
   const visit = await lockMutableOrder(connection, actor, orderId, !leaderRules)
-  if (leaderRules) await assertOrderReturnable(connection, actor, orderId, visit, lineNo)
+  if (leaderRules) await assertOrderReturnable(connection, actor, orderId, visit, lineNo, returnQuantity)
   const [rows] = await connection.execute<LockedLineRow[]>(
     `SELECT l.id AS line_id, l.order_id, o.visit_id, l.line_no, l.item_name, l.item_code, l.variant_display_name,
        l.preparation_station, l.unit_code, l.unit_price_vnd, l.quantity, l.cancelled_quantity, l.version,
@@ -332,15 +350,18 @@ async function lockOrderLine(
   )
   const line = rows[0]
   if (!line) throw new AppError(404, 'ORDER_LINE_NOT_FOUND', 'Không tìm thấy dòng món trong đơn này.')
+  if (returnQuantity !== undefined) {
+    await assertUnpaidQuantity(connection, actor, orderId, 'Món đã thu tiền. Không thể huỷ.', lineNo, returnQuantity)
+    return line
+  }
   const [sources] = await connection.execute<RowDataPacket[]>(
     `SELECT s.bill_id FROM bill_line_sources s
      JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
-     WHERE s.venue_id = ? AND s.order_line_id = ? AND ${allowUnpaidBill ? "b.status = 'PAID'" : "b.status <> 'VOIDED'"}
+     WHERE s.venue_id = ? AND s.order_line_id = ? AND b.status <> 'VOIDED'
      LIMIT 1 FOR UPDATE`,
     [actor.venueId, line.line_id],
   )
-  if (sources.length) throw new AppError(409, 'ORDER_LINE_BILLED', allowUnpaidBill
-    ? 'Món đã thu tiền. Không thể huỷ.' : 'Món đã lên bill. Không thể điều chỉnh.')
+  if (sources.length) throw new AppError(409, 'ORDER_LINE_BILLED', 'Món đã lên bill. Không thể điều chỉnh.')
   return line
 }
 
@@ -542,7 +563,7 @@ export async function requestOrderLineCancellation(
   return inTransaction(transaction, async (connection) => {
     const authority = await readReturnAuthority(actor, connection)
     assertReturnRulesCurrent(authority, input.returnKind)
-    const line = await lockOrderLine(connection, actor, input.orderId, input.lineNo, true, authority !== null)
+    const line = await lockOrderLine(connection, actor, input.orderId, input.lineNo, input.quantity, authority !== null)
     if (input.direct && !await hasPermission(actor, 'order.cancel.request')
       && !await hasPermission(actor, `preparation.${line.preparation_station.toLowerCase()}.transition`)) {
       throw new AppError(403, 'ORDER_CANCEL_STATION_DENIED', 'Bạn không được hủy món của trạm này.')
@@ -836,9 +857,9 @@ export async function decideOrderLineCancellation(
       }
     }
 
-    const line = await lockOrderLine(
-      connection, actor, Number(cancellation.order_id), Number(cancellation.line_no), true, authority !== null)
     const quantity = Number(cancellation.quantity)
+    const line = await lockOrderLine(
+      connection, actor, Number(cancellation.order_id), Number(cancellation.line_no), quantity, authority !== null)
     const remaining = Number(line.quantity) - Number(line.cancelled_quantity)
     if (quantity > remaining) {
       // Số lượng dòng có thể đã bị giảm sau khi yêu cầu được gửi. Duyệt mù sẽ
@@ -1003,9 +1024,9 @@ export async function listCancellations(
             AND ta.visit_id = c.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes,
        ${socialLabelSql('c.venue_id', 'c.visit_id')} AS social_label,
        (v.ended_at IS NOT NULL) AS visit_closed,
-       (v.paid_marked_at IS NOT NULL OR EXISTS (
-          SELECT 1 FROM bill_line_sources s JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
-           WHERE s.venue_id = c.venue_id AND s.order_line_id = c.line_id AND b.status = 'PAID')) AS line_paid
+       (v.paid_marked_at IS NOT NULL OR (
+          SELECT SUM(s.quantity) + c.quantity FROM bill_line_sources s JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
+           WHERE s.venue_id = c.venue_id AND s.order_line_id = c.line_id AND b.status = 'PAID') > l.net_quantity) AS line_paid
      FROM sales_order_cancellations c
      JOIN sales_order_lines l ON l.id = c.line_id
      JOIN sales_orders o ON o.venue_id = c.venue_id AND o.id = c.order_id

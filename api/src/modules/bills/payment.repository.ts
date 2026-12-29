@@ -30,6 +30,7 @@ import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { leaderOrdersEnabled } from '../orders/leader-orders.settings.js'
 import { assertPendingOrdersAcknowledged } from '../orders/pending-order.repository.js'
+import { clearBillRequest } from '../tables/visit-bill-request.repository.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
 import { billNeedsRecalculation, qrFor, readBillSources, readBillView, reissueBill } from './bill.repository.js'
 import { openCashShiftId } from './cash-drawer.repository.js'
@@ -667,7 +668,7 @@ export async function capturePayment(
 
     let settlement: SettlementView | null = null
     if (capturedNow) {
-      settlement = await finalizeBill(connection, actor, Number(bill.id), Number(bill.visit_id), bill.bill_code)
+      settlement = await finalizeBill(connection, actor, bill, input.keepSeated ?? defaultSeating(bill))
     }
 
     await logPayment(
@@ -708,6 +709,16 @@ export async function capturePayment(
   }
 }
 
+/** Bill thường trả bàn như trước; bill tách phải có người chọn. */
+const defaultSeating = (bill: LockedBillRow): false | undefined => (Number(bill.is_split) ? undefined : false)
+
+async function visitIsOpen(connection: PoolConnection, actor: AuthenticatedActor, visitId: number): Promise<boolean> {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    'SELECT id FROM visits WHERE venue_id = ? AND id = ? AND ended_at IS NULL', [actor.venueId, visitId],
+  )
+  return rows.length > 0
+}
+
 /**
  * Bill sang PAID, và — CHỈ KHI đây là bill cuối — Phiên đóng, bàn về Trống,
  * lượt khách +1.
@@ -725,14 +736,18 @@ export async function capturePayment(
  *
  * Trả `null` khi Phiên chưa đóng: màn hình đọc `settlement` để biết có hiện
  * "bàn đã về Trống" hay không.
+ *
+ * `keepSeated` quyết định khi cả hai điều kiện đúng: `true` thì khách trả xong vẫn ngồi, bàn giữ nguyên để gọi thêm;
+ * `false` thì trả bàn; `undefined` là chưa ai chọn nên không thu.
  */
 export async function finalizeBill(
   connection: PoolConnection,
   actor: AuthenticatedActor,
-  billId: number,
-  visitId: number,
-  billCode: string,
+  bill: LockedBillRow,
+  keepSeated: boolean | undefined,
 ): Promise<SettlementView | null> {
+  const billId = Number(bill.id)
+  const visitId = Number(bill.visit_id)
   await connection.execute(
     `UPDATE bills SET status = 'PAID', paid_at = UTC_TIMESTAMP(3), paid_by_user_id = ?,
             updated_at = UTC_TIMESTAMP(3), version = version + 1
@@ -764,7 +779,16 @@ export async function finalizeBill(
   )
   if (Number(unbilled[0]?.total ?? 0) > 0) return null
 
-  return settleVisit(connection, actor, visitId, billCode)
+  // Thu bù cho lượt đã đóng thì không còn ai ngồi để hỏi.
+  if (keepSeated !== false && await visitIsOpen(connection, actor, visitId)) {
+    if (keepSeated === undefined) {
+      throw new AppError(409, 'SEATED_CHOICE_REQUIRED',
+        'Khách còn ngồi hay trả bàn? Nếu không thấy chỗ chọn, tải lại ứng dụng.', { billId, visitId })
+    }
+    await clearBillRequest(connection, actor, visitId)
+    return null
+  }
+  return settleVisit(connection, actor, visitId, bill.bill_code)
 }
 
 async function readAccounts(connection: PoolConnection, actor: AuthenticatedActor): Promise<(QrConfiguration | null)[]> {
@@ -880,9 +904,7 @@ export async function confirmPayment(
       throw error
     }
 
-    const settlement = await finalizeBill(
-      connection, actor, input.billId, Number(bill.visit_id), bill.bill_code,
-    )
+    const settlement = await finalizeBill(connection, actor, bill, input.keepSeated ?? defaultSeating(bill))
     await logPayment(connection, actor, 'BILL_PAYMENT_CONFIRMED', input.paymentId, {
       type: 'bill_payment_confirmed',
       billId: input.billId,

@@ -49,6 +49,13 @@ export function refundMethod(value: unknown): RefundMethod {
   return value as RefundMethod
 }
 
+/** `keepSeated` của một lần thu: vắng là người bấm chưa được hỏi. */
+export function seatedChoice(value: unknown): { keepSeated?: boolean } {
+  if (value === undefined) return {}
+  if (typeof value !== 'boolean') throw new AppError(400, 'INVALID_SEATED_CHOICE', 'Chọn khách còn ngồi hoặc trả bàn.')
+  return { keepSeated: value }
+}
+
 export function receivingAccount(value: unknown): ReceivingAccount {
   if (value === undefined) return 'PRIMARY'
   if (value !== 'PRIMARY' && value !== 'BACKUP') {

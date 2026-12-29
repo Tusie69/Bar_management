@@ -18,7 +18,7 @@ import { assertPendingOrdersAcknowledged } from '../orders/pending-order.reposit
 import { tableCodesSql } from '../reports/report-sql.js'
 import { socialLabelSql } from '../tables/social-table.js'
 import { businessDateString } from './bill-code.js'
-import type { PaymentQrView, ReceivingAccount } from './bill.model.js'
+import type { PaymentQrView, ReceivingAccount, SeatedChoice } from './bill.model.js'
 import { qrFor } from './bill.repository.js'
 import { openCashShiftId } from './cash-drawer.repository.js'
 import { requirePaymentFeature } from './payment-features.js'
@@ -70,7 +70,7 @@ export interface BillGroupView {
   void: { by: string; at: string; reason: string; refundMethod: RefundMethod } | null
 }
 
-export interface CollectGroupInput {
+export interface CollectGroupInput extends SeatedChoice {
   billIds: number[]
   /** Tổng màn hình đang hiện cho khách. Lệch thì không thu. */
   expectedTotalVnd: number
@@ -227,6 +227,8 @@ export async function collectGroup(
     )
     const groupId = created.insertId
 
+    // Lựa chọn khách còn ngồi chỉ dành cho bàn có bill tách; bàn trả bill thường vẫn đóng như trước.
+    const splitVisits = new Set(bills.filter((bill) => Number(bill.is_split)).map((bill) => Number(bill.visit_id)))
     const releasedTables: string[] = []
     for (const [index, bill] of bills.entries()) {
       const billId = Number(bill.id)
@@ -252,7 +254,7 @@ export async function collectGroup(
           actor.userId, actor.userId, input.idempotencyKey,
         ],
       )
-      const settlement = await finalizeBill(connection, actor, billId, Number(bill.visit_id), bill.bill_code)
+      const settlement = await finalizeBill(connection, actor, bill, splitVisits.has(Number(bill.visit_id)) ? input.keepSeated : false)
       releasedTables.push(...settlement?.releasedTables ?? [])
       await logPaymentAction(connection, actor, {
         action: 'BILL_PAYMENT_CAPTURED', entityType: 'bill_payment', entityId: payment.insertId,
