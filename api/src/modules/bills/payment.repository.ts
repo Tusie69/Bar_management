@@ -38,6 +38,7 @@ import { clearCredit, insertDebt, prepareCredit } from './debt.repository.js'
 import { readPaymentFeatures, requirePaymentFeature } from './payment-features.js'
 import { assertNotInMerge, dissolveIfAlone, joinMerge, leaveMerge, lockMerge, readBillMerges } from './merge-state.js'
 import { logPaymentAction } from './payment-log.js'
+import { billedQuantitySql } from './refund-sql.js'
 import {
   missingQrSettings,
   readBackupQrConfiguration,
@@ -769,7 +770,7 @@ export async function finalizeBill(
        FROM sales_order_lines l
        JOIN sales_orders o ON o.venue_id = l.venue_id AND o.id = l.order_id
        LEFT JOIN (
-         SELECT s.order_line_id, SUM(s.quantity) AS quantity
+         SELECT s.order_line_id, SUM(${billedQuantitySql('s')}) AS quantity
            FROM bill_line_sources s
            JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
           WHERE s.venue_id = ? AND b.status <> 'VOIDED'

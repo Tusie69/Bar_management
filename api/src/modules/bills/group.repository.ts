@@ -27,9 +27,10 @@ import {
   readMoney, requireTransferProof, type LockedBillRow,
 } from './payment.repository.js'
 import { readBackupQrConfiguration, readQrConfiguration, savedQrBeneficiary } from './qr-config.js'
+import { refundedSql } from './refund-sql.js'
 import { inTransaction } from './transaction.js'
 import { assertWithinVoidWindow, currentBusinessDate } from './void-window.js'
-import { voidLockedBill, type RefundMethod } from './void.repository.js'
+import { fullyRefunded, voidLockedBill, type RefundMethod } from './void.repository.js'
 
 export type GroupMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD'
 
@@ -45,6 +46,8 @@ export interface GroupBillView {
   totalVnd: number
   /** Bill tách: thu xong phải chọn khách còn ngồi hay trả bàn. */
   isSplit: boolean
+  /** Đã hoàn từng món sau khi thu. Huỷ cả lần thu chỉ trả phần còn lại. */
+  refundedVnd: number
 }
 
 export interface GroupPreviewView {
@@ -61,6 +64,7 @@ export interface BillGroupView {
   method: GroupMethod
   receivingAccount: ReceivingAccount | null
   totalVnd: number
+  refundedVnd: number
   tenderedVnd: number | null
   changeVnd: number
   overpaidVnd: number
@@ -100,6 +104,8 @@ interface GroupBillRow extends RowDataPacket {
   total_vnd: number | string
   place: string | null
   is_split: number | string
+  /** Chỉ đọc khi bill đã thu. */
+  refunded_vnd?: number | string
 }
 
 const iso = (value: Date | string) => (value instanceof Date ? value : new Date(`${value}Z`)).toISOString()
@@ -112,6 +118,7 @@ const toBill = (row: GroupBillRow): GroupBillView => ({
   businessDate: businessDateString(row.business_date),
   totalVnd: Number(row.total_vnd),
   isSplit: Boolean(Number(row.is_split)),
+  refundedVnd: Number(row.refunded_vnd ?? 0),
 })
 
 /** Bill đã xuất, chưa thu của quán, kể cả của ca trước và của khách đứng. Bill đang gộp thì thu ở bill gộp, nên không có ở đây. */
@@ -322,12 +329,14 @@ export async function voidGroup(
   const { bills: members } = await getBillGroup(actor, input.groupId)
   return inTransaction(transaction, async (connection) => {
     const bills = await lockBills(connection, actor, members.map((bill) => bill.billId))
+    let returnedVnd = 0
     for (const bill of bills) {
       await assertWithinVoidWindow(actor, businessDateString(bill.business_date), currentDate)
-      await voidLockedBill(connection, actor, bill, {
+      returnedVnd += await voidLockedBill(connection, actor, bill, {
         billId: Number(bill.id), refundMethod: input.refundMethod, reason: input.reason, idempotencyKey: input.idempotencyKey,
       }, currentDate)
     }
+    if (returnedVnd === 0) throw fullyRefunded(bills.map((bill) => bill.bill_code).join(', '))
     await connection.execute(
       "UPDATE bill_collection_groups SET status = 'REFUNDED' WHERE venue_id = ? AND id = ?", [actor.venueId, input.groupId],
     )
@@ -364,7 +373,7 @@ export async function readGroup(
     reason: string
     refund_method: RefundMethod
   })[]>(
-    `SELECT b.id, b.bill_code, b.visit_id, b.business_date, b.total_vnd, b.is_split, p.receiving_account, p.overpaid_vnd, p.card_reference,
+    `SELECT b.id, b.bill_code, b.visit_id, b.business_date, b.total_vnd, b.is_split, ${refundedSql('b')} AS refunded_vnd, p.receiving_account, p.overpaid_vnd, p.card_reference,
             COALESCE(vo.table_label, ${placeSql()}) AS place, vo.voided_at, vu.display_name AS voided_by, vo.reason, vo.refund_method
        FROM bill_payments AS p
        JOIN bills AS b ON b.venue_id = p.venue_id AND b.id = p.bill_id
@@ -381,6 +390,7 @@ export async function readGroup(
     method: group.method,
     receivingAccount: first.receiving_account,
     totalVnd: Number(group.total_vnd),
+    refundedVnd: rows.reduce((sum, row) => sum + Number(row.refunded_vnd), 0),
     tenderedVnd: group.tendered_vnd === null ? null : Number(group.tendered_vnd),
     changeVnd: Number(group.change_vnd),
     overpaidVnd: Number(first.overpaid_vnd ?? 0),

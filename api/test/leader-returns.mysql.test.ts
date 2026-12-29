@@ -203,7 +203,7 @@ mysqlDescribe('Trả đồ khi quán bật leader duyệt đơn', () => {
     expect(notifications[0]).toMatchObject({ decision: 'REJECTED', decisionNote: 'Bàn không trả' })
   })
 
-  it('bill đã thu: từ chối và nói hoàn tiền từng món có ở đợt sau, dù bàn còn mở hay đã đóng', async () => {
+  it('bill đã thu: từ chối và nói nhờ quản lý hoàn tiền, dù bàn còn mở hay đã đóng', async () => {
     const visitId = await visitAt()
     const order = await place(visitId, [f.wine])
     const { bill } = await ok<{ bill: BillView }>(post(f.cashier, '/bills', { visitId, idempotencyKey: key() }))
@@ -214,7 +214,7 @@ mysqlDescribe('Trả đồ khi quán bật leader duyệt đơn', () => {
       const response = await ask(f.lan, order, { returnKind: 'UNOPENED' })
       expect([response.status, errorCode(response)]).toEqual([409, 'ORDER_LINE_BILLED'])
       expect((response.body as { error: { message: string } }).error.message)
-        .toBe('Bill đã thu. Hoàn tiền từng món sẽ có ở đợt sau.')
+        .toBe('Bill đã thu. Nhờ quản lý hoàn tiền món này.')
     }
     await refused()
     await pay((await ok<{ bill: BillView }>(post(f.cashier, '/bills', { visitId, idempotencyKey: key() }))).bill.id)

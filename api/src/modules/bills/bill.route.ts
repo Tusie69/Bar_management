@@ -43,7 +43,10 @@ import { capturePayment, confirmPayment, getPayment, recalculateBill } from './p
 import { readPaymentFeatures } from './payment-features.js'
 import { parseProofImage } from './proof-image.js'
 import { addTransferProof, listTransferProofs, readTransferProof } from './proof.repository.js'
-import { cardReference, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod, seatedChoice } from './request-values.js'
+import { getRefundOptions, previewRefund, refundBillItems } from './refund.repository.js'
+import {
+  cardReference, moneyValue, objectBody, positiveInteger, reasonText, receivingAccount, refundItems, refundMethod, seatedChoice,
+} from './request-values.js'
 import { previewSplit, readSplitDraft, splitBill, undoSplit } from './split.repository.js'
 import { listSettledBills, voidPaidBill } from './void.repository.js'
 
@@ -511,5 +514,45 @@ billRouter.post(
     }, idempotencyTransaction(response))
     afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
     response.json({ void: result })
+  },
+)
+
+const refundBillId = (value: unknown) => positiveInteger(value, 'INVALID_BILL_ID', 'billId phải là số nguyên dương.')
+
+/** Đợt 4: quản lý hoàn tiền từng món trên bill đã thu. Luật "chỉ quản lý, quán bật leader" nằm ở `refund-access.ts`. */
+billRouter.get(
+  '/:billId/refund-options', requireAuthentication, requirePermission('payment.void'),
+  async (request, response) => {
+    response.setHeader('Cache-Control', 'private, no-store')
+    response.json({ options: await getRefundOptions(requireAuthenticatedActor(request), refundBillId(request.params.billId)) })
+  },
+)
+
+/** Tính số tiền sẽ hoàn, không ghi gì. */
+billRouter.post(
+  '/:billId/refunds/preview', requireAuthentication, requireCsrfProtection, requirePermission('payment.void'),
+  async (request, response) => {
+    response.json({ preview: await previewRefund(requireAuthenticatedActor(request), {
+      billId: refundBillId(request.params.billId), items: refundItems(objectBody(request.body).items),
+    }) })
+  },
+)
+
+billRouter.post(
+  '/:billId/refunds', requireAuthentication, requireCsrfProtection, requirePermission('payment.void'),
+  requireBodyIdempotencyKey('idempotencyKey'), idempotent('POST /bills/:id/refunds'),
+  async (request, response) => {
+    const body = objectBody(request.body)
+    const actor = requireAuthenticatedActor(request)
+    const refund = await refundBillItems(actor, {
+      billId: refundBillId(request.params.billId),
+      items: refundItems(body.items),
+      method: refundMethod(body.method),
+      reason: reasonText(body.reason, 'INVALID_REFUND_REASON'),
+      expectedAmountVnd: moneyValue(body.expectedAmountVnd, 'INVALID_REFUND_AMOUNT'),
+      idempotencyKey: body.idempotencyKey as string,
+    }, idempotencyTransaction(response))
+    afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
+    response.status(201).json({ refund })
   },
 )

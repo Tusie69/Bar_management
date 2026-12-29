@@ -1,8 +1,12 @@
 /** Đọc giá trị người dùng gửi lên, dùng chung cho các route thu tiền. Chỉ kiểm hình dạng, không kiểm luật nghiệp vụ. */
 import { AppError } from '../../errors/app-error.js'
 import { assertNoteHasNoPhoneNumber } from '../../security/note-privacy.js'
+import { MAX_LINE_QUANTITY } from '../orders/order.repository.js'
+import { parseReturnDecision, requireReturnKind } from '../orders/order-returns.js'
+import { MAX_BILL_LINES } from './bill-total.js'
 import type { ReceivingAccount } from './bill.model.js'
 import type { CollectionInput } from './group.repository.js'
+import type { RefundItemInput } from './refund.repository.js'
 import type { RefundMethod } from './void.repository.js'
 
 export function positiveInteger(value: unknown, code: string, message: string): number {
@@ -48,6 +52,23 @@ export function refundMethod(value: unknown): RefundMethod {
     throw new AppError(400, 'INVALID_REFUND_METHOD', 'Chọn cách hoàn tiền cho khách.')
   }
   return value as RefundMethod
+}
+
+/** Các món muốn hoàn: mỗi dòng đơn một lần, có số lượng và tình trạng món. */
+export function refundItems(value: unknown): RefundItemInput[] {
+  const fail = (message = 'Chọn ít nhất một món và số lượng cần hoàn.') => new AppError(400, 'INVALID_REFUND_ITEMS', message)
+  if (!Array.isArray(value) || !value.length || value.length > MAX_BILL_LINES) throw fail()
+  const items = value.map((entry: unknown): RefundItemInput => {
+    const raw = objectBody(entry)
+    const { orderLineId, quantity } = raw
+    if (typeof orderLineId !== 'number' || !Number.isSafeInteger(orderLineId) || orderLineId <= 0) throw fail()
+    if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_LINE_QUANTITY) throw fail()
+    const decision = parseReturnDecision(raw)
+    requireReturnKind(decision.returnKind)
+    return { orderLineId, quantity, ...decision }
+  })
+  if (new Set(items.map((item) => item.orderLineId)).size !== items.length) throw fail('Mỗi món chỉ chọn một lần.')
+  return items
 }
 
 /** `keepSeated` của một lần thu: vắng là người bấm chưa được hỏi. */

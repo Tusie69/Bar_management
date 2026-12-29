@@ -17,6 +17,7 @@
 
 import type { WaitingOrderSummary } from '../orders/order.model.js'
 import type { VisitBillRequest } from '../tables/visit-bill-request.js'
+import type { BillRefundView } from './refund-history.js'
 
 export type BillStatus = 'AWAITING_PAYMENT' | 'PAID' | 'VOIDED' | 'SUPERSEDED'
 
@@ -267,6 +268,9 @@ export interface BillView extends BillAmounts, BillVisitContext {
   splitNote: string | null
   /** Đợt 4: tờ bill gộp mà bill này đang nằm trong. Nhóm `OPEN` thì chỉ thu được ở bill gộp. `null` khi không gộp hoặc đã bỏ gộp. */
   merge: BillMergeRef | null
+  /** Đợt 4: các lần hoàn tiền từng món. Dòng món và tổng ở trên vẫn là số lúc thu. */
+  refunds: BillRefundView[]
+  refundedVnd: number
   version: number
 }
 

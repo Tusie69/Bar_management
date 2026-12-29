@@ -23,7 +23,7 @@ export async function currentBusinessDate(actor: AuthenticatedActor): Promise<st
 export async function assertWithinVoidWindow(actor: AuthenticatedActor, billDate: string, currentDate: string): Promise<void> {
   if (billDate >= currentDate || await isManager(actor)) return
   throw new AppError(
-    403, 'VOID_EARLIER_SHIFT_FORBIDDEN', 'Bill của ca trước chỉ Chủ quán hoặc Admin có quyền sửa mới huỷ được.',
+    403, 'VOID_EARLIER_SHIFT_FORBIDDEN', 'Bill của ca trước chỉ Chủ quán hoặc Admin có quyền sửa mới huỷ hoặc hoàn tiền được.',
     { billBusinessDate: billDate, currentBusinessDate: currentDate },
   )
 }

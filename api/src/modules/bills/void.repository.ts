@@ -21,6 +21,8 @@ import { requirePaymentFeature } from './payment-features.js'
 import { logPaymentAction } from './payment-log.js'
 import { bumpVenue, lockBill, type LockedBillRow } from './payment.repository.js'
 import { inTransaction } from './transaction.js'
+import { mayRefundItems } from './refund-access.js'
+import { readRefunds, refundedTotal, type BillRefundView } from './refund-history.js'
 import { assertWithinVoidWindow, currentBusinessDate, isManager } from './void-window.js'
 
 export type RefundMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD' | 'DEBT_CANCEL'
@@ -58,7 +60,7 @@ export async function voidPaidBill(
     const bill = await lockBill(connection, actor, input.billId)
     await assertWithinVoidWindow(actor, dateOnly(bill.business_date), currentDate)
     await assertNotGrouped(connection, actor, input.billId)
-    await voidLockedBill(connection, actor, bill, input, currentDate)
+    if (await voidLockedBill(connection, actor, bill, input, currentDate) === 0) throw fullyRefunded(bill.bill_code)
     await bumpVenue(connection, actor)
     return (await readVoid(connection, actor, input.billId))!
   })
@@ -77,10 +79,16 @@ async function assertNotGrouped(connection: PoolConnection, actor: Authenticated
   })
 }
 
-/** Phần chung cho huỷ một bill và huỷ cả lần thu chung. Bill và lượt khách phải đang được khoá. */
+export const fullyRefunded = (billCode: string) =>
+  new AppError(409, 'BILL_FULLY_REFUNDED', `Bill ${billCode} đã hoàn hết tiền từng món, không còn gì để huỷ.`)
+
+/**
+ * Phần chung cho huỷ một bill và huỷ cả lần thu chung. Bill và lượt khách phải đang được khoá. Trả về số tiền trả lại: phần còn lại
+ * sau các lần hoàn từng món, có thể bằng 0 với một bill trong lần thu chung.
+ */
 export async function voidLockedBill(
   connection: PoolConnection, actor: AuthenticatedActor, bill: LockedBillRow, input: VoidBillInput, currentDate: string,
-): Promise<void> {
+): Promise<number> {
   const billId = Number(bill.id)
   if (bill.status === 'VOIDED') {
     const done = await readVoid(connection, actor, billId)
@@ -113,7 +121,7 @@ export async function voidLockedBill(
     [actor.organizationId, actor.venueId, bill.visit_id],
   )
   const tableLabel = (places[0]?.label ?? '—').slice(0, 200)
-  const amountVnd = Number(payment.amount_vnd)
+  const amountVnd = Number(payment.amount_vnd) - refundedTotal((await readRefunds(connection, actor, [billId])).get(billId))
 
   const cashShiftId = input.refundMethod === 'CASH' ? await openCashShiftId(connection, actor) : null
 
@@ -154,13 +162,16 @@ export async function voidLockedBill(
       refundMethod: input.refundMethod, refundAmountVnd: amountVnd, reason: input.reason,
     },
   })
+  return amountVnd
 }
 
 /** Hoàn tiền mặt hoặc chuyển khoản được cho mọi lần thu bằng tiền; hoàn trên máy thẻ chỉ khi khách đã quẹt thẻ; bill ghi nợ thì chỉ xoá nợ. */
-function assertRefundMethod(paid: PaymentMethod, refund: RefundMethod): void {
-  const allowed: RefundMethod[] = paid === 'CREDIT'
-    ? ['DEBT_CANCEL']
-    : ['CASH', 'BANK_TRANSFER', ...(paid === 'CARD' ? ['CARD' as const] : [])]
+export const allowedRefundMethods = (paid: PaymentMethod): RefundMethod[] => (paid === 'CREDIT'
+  ? ['DEBT_CANCEL']
+  : ['CASH', 'BANK_TRANSFER', ...(paid === 'CARD' ? ['CARD' as const] : [])])
+
+export function assertRefundMethod(paid: PaymentMethod, refund: RefundMethod): void {
+  const allowed = allowedRefundMethods(paid)
   if (!allowed.includes(refund)) {
     throw new AppError(422, 'REFUND_METHOD_NOT_ALLOWED', 'Cách hoàn tiền này không dùng được cho bill đã chọn.', {
       paymentMethod: paid, allowed,
@@ -227,6 +238,9 @@ export interface SettledBillItem {
   groupId: number | null
   /** Có khi bill đã bị huỷ. */
   void: BillVoidView | null
+  /** Các lần hoàn tiền từng món; `totalVnd` vẫn là số đã thu. */
+  refunds: BillRefundView[]
+  refundedVnd: number
 }
 
 export interface SettledBillsView {
@@ -234,6 +248,8 @@ export interface SettledBillsView {
   currentBusinessDate: string
   /** Người đang xem huỷ được bill của ngày này không; máy chủ vẫn kiểm lại lúc huỷ. */
   canVoid: boolean
+  /** Người đang xem hoàn được tiền từng món của ngày này không. */
+  canRefund: boolean
   items: SettledBillItem[]
 }
 
@@ -266,11 +282,13 @@ export async function listSettledBills(actor: AuthenticatedActor, businessDate?:
       ORDER BY p.confirmed_at DESC, b.id DESC`,
     [actor.organizationId, actor.venueId, date],
   )
+  const refunds = await readRefunds(databasePool, actor, rows.map((row) => Number(row.bill_id)))
   const canVoid = await hasPermission(actor, 'payment.void') && (date >= currentDate || await isManager(actor))
   return {
     businessDate: date,
     currentBusinessDate: currentDate,
     canVoid,
+    canRefund: canVoid && await mayRefundItems(actor),
     items: rows.map((row) => ({
       billId: Number(row.bill_id),
       billCode: row.bill_code,
@@ -284,6 +302,8 @@ export async function listSettledBills(actor: AuthenticatedActor, businessDate?:
       paidBy: row.paid_by,
       groupId: row.collection_group_id === null ? null : Number(row.collection_group_id),
       void: row.voided_at === null ? null : voidView(row),
+      refunds: refunds.get(Number(row.bill_id)) ?? [],
+      refundedVnd: refundedTotal(refunds.get(Number(row.bill_id))),
     })),
   }
 }

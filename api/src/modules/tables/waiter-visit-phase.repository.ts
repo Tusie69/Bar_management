@@ -14,6 +14,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { sqlBoolean } from '../../database/row-value.js'
 import { AppError } from '../../errors/app-error.js'
+import { billedQuantitySql } from '../bills/refund-sql.js'
 import { toBillRequest, type VisitBillRequest } from './visit-bill-request.js'
 import type { WaiterVisitActivity } from './waiter-visit-phase.js'
 
@@ -75,7 +76,7 @@ export async function readWaiterVisitActivity(
                  FROM sales_order_lines AS l
                  JOIN sales_orders AS so ON so.venue_id = l.venue_id AND so.id = l.order_id
                  LEFT JOIN (
-                   SELECT s.order_line_id, SUM(s.quantity) AS quantity
+                   SELECT s.order_line_id, SUM(${billedQuantitySql('s')}) AS quantity
                      FROM bill_line_sources s
                      JOIN bills bb ON bb.venue_id = s.venue_id AND bb.id = s.bill_id
                     WHERE s.venue_id = v.venue_id AND bb.status <> 'VOIDED'

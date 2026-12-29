@@ -79,6 +79,8 @@ import {
 } from './bill.model.js'
 import { readBillMerges, readVisitMerges } from './merge-state.js'
 import { readPaymentFeatures } from './payment-features.js'
+import { readRefunds, refundedTotal } from './refund-history.js'
+import { billedQuantitySql } from './refund-sql.js'
 
 type Queryable = Pool | PoolConnection
 
@@ -176,7 +178,7 @@ export async function readBillableOrderLines(
          ON pt.venue_id = l.venue_id AND pt.order_id = l.order_id
         AND pt.station = l.preparation_station
        LEFT JOIN (
-         SELECT s.order_line_id, SUM(s.quantity) AS quantity
+         SELECT s.order_line_id, SUM(${billedQuantitySql('s')}) AS quantity
            FROM bill_line_sources s
            JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
           WHERE s.venue_id = ? AND b.status <> 'VOIDED'${except === 'SPLIT' ? " AND (b.status = 'PAID' OR b.is_split = 1)" : ''}
@@ -920,7 +922,7 @@ export async function reissueBill(
   })
 }
 
-/** Món đang nằm trên một bill, theo dòng đơn. */
+/** Món đang nằm trên một bill CHƯA THU, theo dòng đơn. Chỉ bill đã thu mới có hoàn tiền, nên không phải trừ. */
 export async function readBillSources(
   connection: Queryable, actor: AuthenticatedActor, billId: number,
 ): Promise<SplitSelection[]> {
@@ -945,7 +947,7 @@ export function staleBillSql(bill: string): string {
         JOIN sales_order_lines stale_l ON stale_l.id = stale_s.order_line_id
        WHERE stale_s.venue_id = ${bill}.venue_id AND stale_s.bill_id = ${bill}.id
          AND stale_l.net_quantity < (
-           SELECT SUM(all_s.quantity) FROM bill_line_sources all_s
+           SELECT SUM(${billedQuantitySql('all_s')}) FROM bill_line_sources all_s
              JOIN bills all_b ON all_b.venue_id = all_s.venue_id AND all_b.id = all_s.bill_id
             WHERE all_s.venue_id = stale_s.venue_id AND all_s.order_line_id = stale_s.order_line_id
               AND all_b.status <> 'VOIDED')))`
@@ -1118,7 +1120,7 @@ export async function readBillView(
     [actor.venueId, billId],
   )
 
-  const [context, orderCount, qrConfig, backupConfig, settledPayment, features, merges] = await Promise.all([
+  const [context, orderCount, qrConfig, backupConfig, settledPayment, features, merges, refundsByBill] = await Promise.all([
     readVisitContext(connection, actor, visitId),
     countOrders(connection, actor, visitId),
     readQrConfiguration(connection, actor),
@@ -1126,6 +1128,7 @@ export async function readBillView(
     readSettledPayment(connection, actor, billId),
     readPaymentFeatures(actor, connection),
     readBillMerges(connection, actor, [billId]),
+    readRefunds(connection, actor, [billId]),
   ])
   const totalVnd = readMoney(row.total_vnd, 'total_vnd')
   const backupQr = row.status === 'AWAITING_PAYMENT' ? qrFor(backupConfig, row.bill_code, totalVnd) : null
@@ -1215,6 +1218,8 @@ export async function readBillView(
     splitFromBillId: row.split_from_bill_id === null ? null : Number(row.split_from_bill_id),
     splitNote: row.split_note,
     merge: merges.get(billId) ?? null,
+    refunds: refundsByBill.get(billId) ?? [],
+    refundedVnd: refundedTotal(refundsByBill.get(billId)),
     version: Number(row.version),
   }
 }

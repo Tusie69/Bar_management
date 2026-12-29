@@ -4,6 +4,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { hasPermission } from '../../auth/auth.service.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { billedQuantitySql } from '../bills/refund-sql.js'
 import type { MenuUnitCode } from '../menu/menu.model.js'
 import { socialLabelSql } from '../tables/social-table.js'
 import type {
@@ -292,22 +293,25 @@ async function lockMutableOrder(
 async function assertUnpaidQuantity(
   connection: PoolConnection, actor: AuthenticatedActor, orderId: number, paidMessage: string, lineNo?: number, quantity = 0,
 ): Promise<void> {
-  const [paid] = await connection.execute<RowDataPacket[]>(
-    `SELECT l.net_quantity, s.quantity FROM sales_order_lines l
+  const [sources] = await connection.execute<RowDataPacket[]>(
+    `SELECT l.net_quantity, s.bill_id, ${billedQuantitySql('s')} AS quantity FROM sales_order_lines l
      JOIN bill_line_sources s ON s.venue_id = l.venue_id AND s.order_line_id = l.id
      JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
      WHERE l.venue_id = ? AND l.order_id = ?${lineNo === undefined ? '' : ' AND l.line_no = ?'} AND b.status = 'PAID'
      FOR SHARE`,
     [actor.venueId, orderId, ...(lineNo === undefined ? [] : [lineNo])],
   )
+  // Phần đã hoàn tiền không còn nằm trên bill.
+  const paid = sources.filter((row) => Number(row.quantity) > 0)
   if (!paid.length) return
-  if (lineNo === undefined) throw new AppError(409, 'ORDER_LINE_BILLED', paidMessage)
+  const billIds = [...new Set(paid.map((row) => Number(row.bill_id)))]
+  if (lineNo === undefined) throw new AppError(409, 'ORDER_LINE_BILLED', paidMessage, { billIds })
   const returnableQuantity = Math.max(0,
     Number(paid[0]!.net_quantity) - paid.reduce((sum, row) => sum + Number(row.quantity), 0))
   if (quantity <= returnableQuantity) return
   throw new AppError(409, 'ORDER_LINE_BILLED',
     returnableQuantity ? `Món này đã thu tiền một phần. Chỉ còn trả được ${returnableQuantity}.` : paidMessage,
-    { returnableQuantity })
+    { returnableQuantity, billIds })
 }
 
 /**
@@ -318,8 +322,28 @@ async function assertOrderReturnable(
   connection: PoolConnection, actor: AuthenticatedActor, orderId: number, visit: VisitRow, lineNo?: number, quantity?: number,
 ): Promise<void> {
   await assertUnpaidQuantity(
-    connection, actor, orderId, 'Bill đã thu. Hoàn tiền từng món sẽ có ở đợt sau.', lineNo, quantity)
+    connection, actor, orderId, 'Bill đã thu. Nhờ quản lý hoàn tiền món này.', lineNo, quantity)
   assertVisitAdjustable(visit)
+}
+
+/** Khoá một dòng đơn cùng đơn và phiếu của quầy. `condition` do chính module này viết. */
+async function lockLine(connection: PoolConnection, condition: string, values: number[]): Promise<LockedLineRow> {
+  const [rows] = await connection.execute<LockedLineRow[]>(
+    `SELECT l.id AS line_id, l.order_id, o.visit_id, l.line_no, l.item_name, l.item_code, l.variant_display_name,
+       l.preparation_station, l.unit_code, l.unit_price_vnd, l.quantity, l.cancelled_quantity, l.version,
+       t.id AS ticket_id, t.status AS ticket_status, t.item_count AS ticket_item_count,
+       (SELECT c.id FROM sales_order_cancellations c WHERE c.line_id = l.id AND c.status = 'PENDING')
+         AS pending_cancellation_id
+     FROM sales_order_lines l
+     JOIN sales_orders o ON o.venue_id = l.venue_id AND o.id = l.order_id
+     LEFT JOIN preparation_tickets t
+       ON t.venue_id = l.venue_id AND t.order_id = l.order_id AND t.station = l.preparation_station
+     WHERE ${condition}
+     FOR UPDATE`,
+    values,
+  )
+  if (!rows[0]) throw new AppError(404, 'ORDER_LINE_NOT_FOUND', 'Không tìm thấy dòng món trong đơn này.')
+  return rows[0]
 }
 
 async function lockOrderLine(
@@ -334,27 +358,13 @@ async function lockOrderLine(
 ): Promise<LockedLineRow> {
   const visit = await lockMutableOrder(connection, actor, orderId, !leaderRules)
   if (leaderRules) await assertOrderReturnable(connection, actor, orderId, visit, lineNo, returnQuantity)
-  const [rows] = await connection.execute<LockedLineRow[]>(
-    `SELECT l.id AS line_id, l.order_id, o.visit_id, l.line_no, l.item_name, l.item_code, l.variant_display_name,
-       l.preparation_station, l.unit_code, l.unit_price_vnd, l.quantity, l.cancelled_quantity, l.version,
-       t.id AS ticket_id, t.status AS ticket_status, t.item_count AS ticket_item_count,
-       (SELECT c.id FROM sales_order_cancellations c WHERE c.line_id = l.id AND c.status = 'PENDING')
-         AS pending_cancellation_id
-     FROM sales_order_lines l
-     JOIN sales_orders o ON o.venue_id = l.venue_id AND o.id = l.order_id
-     LEFT JOIN preparation_tickets t
-       ON t.venue_id = l.venue_id AND t.order_id = l.order_id AND t.station = l.preparation_station
-     WHERE l.venue_id = ? AND l.order_id = ? AND l.line_no = ?
-     FOR UPDATE`,
-    [actor.venueId, orderId, lineNo],
-  )
-  const line = rows[0]
-  if (!line) throw new AppError(404, 'ORDER_LINE_NOT_FOUND', 'Không tìm thấy dòng món trong đơn này.')
+  const line = await lockLine(connection, 'l.venue_id = ? AND l.order_id = ? AND l.line_no = ?', [actor.venueId, orderId, lineNo])
   if (returnQuantity !== undefined) {
     await assertUnpaidQuantity(connection, actor, orderId, 'Món đã thu tiền. Không thể huỷ.', lineNo, returnQuantity)
     return line
   }
   const [sources] = await connection.execute<RowDataPacket[]>(
+    // Không trừ phần đã hoàn: món từng lên bill thì không sửa số lượng nữa, dù đã hoàn hết.
     `SELECT s.bill_id FROM bill_line_sources s
      JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
      WHERE s.venue_id = ? AND s.order_line_id = ? AND b.status <> 'VOIDED'
@@ -745,6 +755,84 @@ async function consumeCancelledProgress(
   )
 }
 
+/** Bỏ `quantity` phần khỏi dòng đơn, đơn và phiếu của quầy sau khi việc trả đã được duyệt. Dòng đơn đang được khoá. */
+async function applyApprovedReturn(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  line: LockedLineRow,
+  /** `madeQuantity`: trong số trả có bao nhiêu phần quầy đã làm xong. */
+  input: { cancellationId: number; quantity: number; madeQuantity: number; returnKind?: ReturnKind; note: string | null },
+): Promise<void> {
+  const { quantity, cancellationId } = input
+  const remaining = Number(line.quantity) - Number(line.cancelled_quantity)
+  const amountVnd = money(line.unit_price_vnd, 'unit_price_vnd') * quantity
+  await connection.execute(
+    `UPDATE sales_order_lines
+     SET cancelled_quantity = cancelled_quantity + ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
+     WHERE id = ?`,
+    [quantity, Number(line.line_id)],
+  )
+  // "Chưa pha": bỏ phần chưa làm trước, chỉ hạ số đã làm khi nó vượt phần còn lại. Các trường hợp khác bỏ phần đã làm.
+  await consumeCancelledProgress(connection, actor, line, (done) => (input.returnKind === 'NOT_MADE'
+    ? Math.min(done, remaining - quantity) : done - input.madeQuantity), cancellationId)
+  await connection.execute(
+    `UPDATE sales_orders
+     SET cancelled_item_count = cancelled_item_count + ?, cancelled_amount_vnd = cancelled_amount_vnd + ?,
+         version = version + 1, updated_at = UTC_TIMESTAMP(3)
+     WHERE venue_id = ? AND id = ?`,
+    [quantity, amountVnd, actor.venueId, Number(line.order_id)],
+  )
+  if (line.ticket_id !== null) {
+    await connection.execute(
+      `UPDATE preparation_tickets
+       SET cancelled_item_count = cancelled_item_count + ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
+       WHERE venue_id = ? AND id = ?`,
+      [quantity, actor.venueId, Number(line.ticket_id)],
+    )
+  }
+  await connection.execute(
+    `INSERT INTO sales_order_line_changes
+       (organization_id, venue_id, order_id, line_id, line_no, change_kind, quantity_before, quantity_after,
+        cancelled_before, cancelled_after, amount_delta_vnd, reason, cancellation_id,
+        actor_user_id, actor_membership_id)
+     VALUES (?, ?, ?, ?, ?, 'CANCELLATION_APPROVED', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [actor.organizationId, actor.venueId, Number(line.order_id), Number(line.line_id),
+      Number(line.line_no), Number(line.quantity), Number(line.quantity),
+      Number(line.cancelled_quantity), Number(line.cancelled_quantity) + quantity,
+      -amountVnd, input.note, cancellationId, actor.userId, actor.membershipId],
+  )
+}
+
+/**
+ * Phần món của một lần hoàn tiền trên bill đã thu: quản lý quyết ngay nên ghi thẳng một lần trả đã duyệt. Yêu cầu đang chờ cho phần
+ * chưa thu của cùng dòng (bill đã tách) không bị đụng tới. Bàn đã đóng vẫn hoàn được. Lượt khách phải đang được khoá.
+ */
+export async function returnPaidLine(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  input: { orderLineId: number; quantity: number; returnKind: ReturnKind; confirmMismatch: boolean; reason: string },
+): Promise<number> {
+  const line = await lockLine(connection, 'l.venue_id = ? AND l.id = ?', [actor.venueId, input.orderLineId])
+  assertReturnAllowed({ isManager: true, ledZones: [] }, input, {
+    itemName: line.item_name, unitCode: line.unit_code, lineNo: Number(line.line_no), ticketStatus: line.ticket_status,
+  })
+  const made = await resolveCancellationWaste(connection, actor, line, input.quantity)
+  const wasted = input.returnKind === 'VENUE_FAULT'
+  const [created] = await connection.execute<ResultSetHeader>(
+    `INSERT INTO sales_order_cancellations
+       (organization_id, venue_id, visit_id, order_id, line_id, line_no, quantity, reason, policy, return_kind, waste_quantity, status,
+        station, ticket_status_at_request, requested_by_user_id, requested_by_membership_id, decided_by_user_id, decided_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
+    [actor.organizationId, actor.venueId, Number(line.visit_id), Number(line.order_id), Number(line.line_id), Number(line.line_no),
+      input.quantity, input.reason, wasted ? 'READY_WASTE' : 'STANDARD', input.returnKind, wasted ? input.quantity : 0,
+      line.preparation_station, line.ticket_status ?? 'SUBMITTED', actor.userId, actor.membershipId, actor.userId],
+  )
+  await applyApprovedReturn(connection, actor, line, {
+    cancellationId: created.insertId, quantity: input.quantity, madeQuantity: made.wasteQuantity, returnKind: input.returnKind, note: null,
+  })
+  return created.insertId
+}
+
 /**
  * Phê duyệt hoặc từ chối một yêu cầu hủy.
  *
@@ -892,41 +980,10 @@ export async function decideOrderLineCancellation(
        WHERE id = ? AND version = ?`,
       [waste.policy, waste.wasteQuantity, input.returnKind ?? null, actor.userId, input.note ?? null, input.cancellationId, input.expectedVersion],
     )
-    await connection.execute(
-      `UPDATE sales_order_lines
-       SET cancelled_quantity = cancelled_quantity + ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
-       WHERE id = ?`,
-      [quantity, Number(line.line_id)],
-    )
-    // "Chưa pha": bỏ phần chưa làm trước, chỉ hạ số đã làm khi nó vượt phần còn lại. Các trường hợp khác bỏ phần đã làm.
-    await consumeCancelledProgress(connection, actor, line, (done) => (input.returnKind === 'NOT_MADE'
-      ? Math.min(done, remaining - quantity) : done - made.wasteQuantity), input.cancellationId)
-    await connection.execute(
-      `UPDATE sales_orders
-       SET cancelled_item_count = cancelled_item_count + ?, cancelled_amount_vnd = cancelled_amount_vnd + ?,
-           version = version + 1, updated_at = UTC_TIMESTAMP(3)
-       WHERE venue_id = ? AND id = ?`,
-      [quantity, amountVnd, actor.venueId, Number(cancellation.order_id)],
-    )
-    if (line.ticket_id !== null) {
-      await connection.execute(
-        `UPDATE preparation_tickets
-         SET cancelled_item_count = cancelled_item_count + ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
-         WHERE venue_id = ? AND id = ?`,
-        [quantity, actor.venueId, Number(line.ticket_id)],
-      )
-    }
-    await connection.execute(
-      `INSERT INTO sales_order_line_changes
-         (organization_id, venue_id, order_id, line_id, line_no, change_kind, quantity_before, quantity_after,
-          cancelled_before, cancelled_after, amount_delta_vnd, reason, cancellation_id,
-          actor_user_id, actor_membership_id)
-       VALUES (?, ?, ?, ?, ?, 'CANCELLATION_APPROVED', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [actor.organizationId, actor.venueId, Number(cancellation.order_id), Number(line.line_id),
-        Number(cancellation.line_no), Number(line.quantity), Number(line.quantity),
-        Number(line.cancelled_quantity), Number(line.cancelled_quantity) + quantity,
-        -amountVnd, input.note ?? null, input.cancellationId, actor.userId, actor.membershipId],
-    )
+    await applyApprovedReturn(connection, actor, line, {
+      cancellationId: input.cancellationId, quantity, madeQuantity: made.wasteQuantity,
+      ...(input.returnKind ? { returnKind: input.returnKind } : {}), note: input.note ?? null,
+    })
     await writeOperationLog(connection, actor, {
       action: 'SALES_ORDER_CANCELLATION_APPROVED',
       entityType: 'sales_order_cancellation',
@@ -1025,7 +1082,7 @@ export async function listCancellations(
        ${socialLabelSql('c.venue_id', 'c.visit_id')} AS social_label,
        (v.ended_at IS NOT NULL) AS visit_closed,
        (v.paid_marked_at IS NOT NULL OR (
-          SELECT SUM(s.quantity) + c.quantity FROM bill_line_sources s JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
+          SELECT SUM(${billedQuantitySql('s')}) + c.quantity FROM bill_line_sources s JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
            WHERE s.venue_id = c.venue_id AND s.order_line_id = c.line_id AND b.status = 'PAID') > l.net_quantity) AS line_paid
      FROM sales_order_cancellations c
      JOIN sales_order_lines l ON l.id = c.line_id

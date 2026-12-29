@@ -9,6 +9,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 
 import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { billedQuantitySql } from '../bills/refund-sql.js'
 
 interface VenueScope {
   organizationId: number
@@ -110,7 +111,7 @@ export function unpaidVisitSql(visit: string): string {
     OR EXISTS (SELECT 1 FROM sales_orders AS o
       JOIN sales_order_lines AS l ON l.venue_id = o.venue_id AND l.order_id = o.id
       WHERE o.venue_id = ${visit}.venue_id AND o.visit_id = ${visit}.id
-        AND l.net_quantity > (SELECT IFNULL(SUM(s.quantity), 0) FROM bill_line_sources AS s
+        AND l.net_quantity > (SELECT IFNULL(SUM(${billedQuantitySql('s')}), 0) FROM bill_line_sources AS s
           JOIN bills AS sb ON sb.venue_id = s.venue_id AND sb.id = s.bill_id AND sb.status <> 'VOIDED'
           WHERE s.venue_id = l.venue_id AND s.order_line_id = l.id)))`
 }
