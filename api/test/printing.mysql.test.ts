@@ -268,7 +268,7 @@ mysqlDescribe('In phiếu Bar và Bếp', () => {
       ])
       // Không có giá tiền, mã khách hay trường nào khác lọt ra.
       expect(Object.keys(jobs[0]!).sort()).toEqual([
-        'id', 'kind', 'leaseId', 'lines', 'orderedBy', 'paperMm', 'printer', 'reprint', 'sentAt', 'station', 'tableLabel'])
+        'id', 'kind', 'leaseId', 'lines', 'orderedBy', 'paperMm', 'printer', 'reprint', 'revised', 'sentAt', 'station', 'tableLabel'])
       expect(await claim(token)).toEqual([])
     })
 
