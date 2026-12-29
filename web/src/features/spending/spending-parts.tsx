@@ -77,7 +77,7 @@ export function ProposalDetailView({ data, canEditAmount }: { data: ProposalDeta
   return (
     <div className="grid min-w-0 gap-4">
       <p className="text-sm break-words whitespace-pre-wrap">{proposal.content}</p>
-      {canEditAmount ? <AmountForm key={proposal.id} proposal={proposal} /> : null}
+      {canEditAmount ? <AmountForm key={proposal.amountVnd} proposal={proposal} /> : null}
       {receipts.length ? (
         <section className="grid gap-2" aria-label="Ảnh chuyển khoản">
           <h4 className="text-sm font-semibold">Ảnh chuyển khoản</h4>

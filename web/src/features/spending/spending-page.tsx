@@ -138,17 +138,16 @@ function Filters({
   today: string
   senders: ProposalList["senders"]
 }) {
-  const money = (key: "minVnd" | "maxVnd", label: string) =>
-    filter.unknown ? null : (
-      <TextField
-        id={`spending-${key}`}
-        label={label}
-        inputMode="numeric"
-        maxLength={20}
-        value={filter[key] === null ? "" : formatNumberVnd(filter[key])}
-        onChange={(raw) => change({ [key]: parseAmountDigits(raw) })}
-      />
-    )
+  const money = (key: "minVnd" | "maxVnd", label: string) => (
+    <TextField
+      id={`spending-${key}`}
+      label={label}
+      inputMode="numeric"
+      maxLength={20}
+      value={filter[key] === null ? "" : formatNumberVnd(filter[key])}
+      onChange={(raw) => change({ [key]: parseAmountDigits(raw) })}
+    />
+  )
   return (
     <section className="grid gap-3" aria-label="Bộ lọc">
       <div className="flex flex-wrap gap-2">
@@ -169,7 +168,7 @@ function Filters({
           )
         })}
       </div>
-      <div className="grid gap-3 min-[340px]:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 min-[400px]:grid-cols-2 lg:grid-cols-5">
         <TextField
           id="spending-from"
           label="Từ ngày"
@@ -194,8 +193,12 @@ function Filters({
             ))}
           </select>
         </div>
-        {money("minVnd", "Số tiền từ")}
-        {money("maxVnd", "Số tiền đến")}
+        {filter.unknown ? null : (
+          <div className="grid grid-cols-2 gap-3 max-lg:col-span-full lg:col-span-2">
+            {money("minVnd", "Số tiền từ")}
+            {money("maxVnd", "Số tiền đến")}
+          </div>
+        )}
       </div>
       <Label className="min-h-11 w-fit gap-2 text-sm">
         <Checkbox checked={filter.unknown} onCheckedChange={(checked) => change({ unknown: checked === true })} />

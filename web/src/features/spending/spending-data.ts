@@ -130,7 +130,8 @@ export const useProposals = (filter: Filter) =>
     // Đổi bộ lọc thì giữ danh sách cũ tới khi có danh sách mới, để ô chọn người gửi không bị trống.
     placeholderData: keepPreviousData,
   })
-export const useProposal = (id: number) => useSpendingQuery<ProposalDetail>(`/proposals/${id}`)
+export const useProposal = (id: number) =>
+  useSpendingQuery<ProposalDetail>(`/proposals/${id}`, { refetchInterval: 30_000 })
 export const usePeople = () => useSpendingQuery<{ people: TelegramPerson[] }>("/people")
 
 export function useReceiptImage(proposalId: number, receiptId: number) {
