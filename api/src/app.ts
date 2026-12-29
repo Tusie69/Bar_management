@@ -20,6 +20,7 @@ import { visitRouter } from './modules/visits/visit.route.js'
 import { waitlistRouter } from './modules/waitlist/waitlist.route.js'
 import { referrerRouter } from './modules/referrers/referrer.route.js'
 import { socialRouter } from './modules/social/social.route.js'
+import { serviceTeamRouter } from './modules/service-teams/service-team.route.js'
 import { settingsRouter, venueSettingsRouter } from './modules/venues/venue-settings.route.js'
 import { healthRouter } from './routes/health.route.js'
 import { receptionRouter } from './modules/reception/guest-count.route.js'
@@ -69,6 +70,7 @@ app.use('/api/v1/waitlist', waitlistRouter)
 app.use('/api/v1/referrers', referrerRouter)
 app.use('/api/v1/settings', settingsRouter)
 app.use('/api/v1/venues', venueSettingsRouter)
+app.use('/api/v1/service-teams', serviceTeamRouter)
 app.use('/api/v1/bottle-events', bottleEventRouter)
 app.use('/api/v1/reception', receptionRouter)
 // NA-52: tra cứu khách của Lễ tân. Đường dẫn tiếng Việt khớp cổng /letan của
