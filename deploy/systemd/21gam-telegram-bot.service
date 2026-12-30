@@ -15,6 +15,8 @@ Group=gam21
 # dotenv đọc /srv/21gam/api/.env (database) từ thư mục này.
 WorkingDirectory=/srv/21gam/api
 Environment=TELEGRAM_TOKEN_FILE=/etc/21gam/telegram-bot-token
+# Telegram ở xa: nối mất hơn 200 ms, mà Node mặc định chỉ chờ 250 ms rồi bỏ sang IPv6, máy chủ lại không có IPv6.
+Environment=NODE_OPTIONS=--network-family-autoselection-attempt-timeout=5000
 ExecStart=/usr/bin/node dist/modules/spending/telegram.cli.js run
 KillSignal=SIGTERM
 TimeoutStopSec=60
