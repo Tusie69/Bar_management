@@ -13,4 +13,4 @@ ExecStart=/srv/21gam-dev/deploy/scripts/auto-deploy-dev.sh
 # Build nhường hẳn CPU và ổ đĩa cho Production đang phục vụ khách.
 Nice=15
 IOSchedulingClass=idle
-TimeoutStartSec=30min
+TimeoutStartSec=75min
