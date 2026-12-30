@@ -34,6 +34,10 @@
 #      một bản cho mỗi cơ sở; API của MỌI cơ sở phải health 200 thì mới
 #      publish web của bất kỳ cơ sở nào. Một cơ sở hỏng là lùi cả code lẫn web
 #      của tất cả, vì chúng dùng chung một bản build api.
+#   6. Lần chạy bị ngắt giữa chừng (quá hạn của systemd, máy khởi động lại) để
+#      lại HEAD ở commit mới dù bản đó chưa lên. $IN_PROGRESS ghi commit trước
+#      khi bắt đầu, nên lần sau biết mà làm lại. Mọi lần kết thúc có chủ ý,
+#      thành công hay thất bại, đều xoá file này.
 set -uo pipefail
 
 REPO=/srv/21gam
@@ -42,12 +46,15 @@ BRANCH="${DEPLOY_BRANCH:-develop}"
 SERVICE=21gam-api
 HEALTH_URL=http://127.0.0.1:3000/api/v1/health
 VENUE_DIR="${DEPLOY_VENUE_DIR:-/etc/21gam/venues}"
+IN_PROGRESS="${DEPLOY_STATE_DIR:-/var/lib/21gam-deploy}/in-progress"
+STARTED=0
 # Giờ mở cửa: không tự triển khai trong khoảng này, đợi tới sáng.
 QUIET_FROM="${DEPLOY_QUIET_FROM:-17}"
 QUIET_UNTIL="${DEPLOY_QUIET_UNTIL:-5}"
 
 log() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*"; }
-die() { log "THẤT BẠI: $*"; exit 1; }
+finish() { [ "$STARTED" = 0 ] || rm -f "$IN_PROGRESS"; }
+die() { finish; log "THẤT BẠI: $*"; exit 1; }
 as_app() { sudo -u "$APP_USER" env HOME="$(getent passwd "$APP_USER" | cut -d: -f6)" "$@"; }
 
 # Hai lần chạy chồng nhau sẽ build cùng một cây thư mục và phá nhau.
@@ -98,7 +105,13 @@ venue_file() { printf '%s/%s.env' "$VENUE_DIR" "$1"; }
 as_app git fetch -q origin "$BRANCH" || die "git fetch hỏng"
 current=$(as_app git rev-parse HEAD)
 target=$(as_app git rev-parse "origin/$BRANCH")
-if [ "$current" = "$target" ] && [ -z "${DEPLOY_REBUILD:-}" ]; then exit 0; fi
+before=$(cat "$IN_PROGRESS" 2>/dev/null)
+if [ -n "$before" ] && as_app git cat-file -e "$before^{commit}" 2>/dev/null; then
+  current=$before
+else
+  before=
+fi
+if [ "$current" = "$target" ] && [ -z "${DEPLOY_REBUILD:-}$before" ]; then exit 0; fi
 
 # Có thay đổi thật. Giờ mới xét cửa sổ giờ, để log nói rõ là đang hoãn chứ
 # không phải không thấy gì.
@@ -111,8 +124,9 @@ if [ -n "$(as_app git status --porcelain)" ]; then
   die "cây làm việc có thay đổi chưa commit, không tự ghi đè"
 fi
 
+[ -z "$before" ] || log "lần triển khai trước bị ngắt giữa chừng, làm lại từ đầu"
 if [ "$current" = "$target" ]; then
-  log "build lại tại chỗ ở ${current:0:7} (DEPLOY_REBUILD)"
+  log "build lại tại chỗ ở ${current:0:7}"
 else
   log "triển khai ${current:0:7} -> ${target:0:7}"
   as_app git log --oneline "$current..$target" | sed 's/^/    /'
@@ -155,6 +169,8 @@ rollback() {
   log "đã quay lại bản cũ"
 }
 
+mkdir -p "${IN_PROGRESS%/*}" && printf '%s\n' "$current" >"$IN_PROGRESS" || die "không ghi được $IN_PROGRESS"
+STARTED=1
 as_app git merge -q --ff-only "origin/$BRANCH" || die "không fast-forward được, cần xử lý tay"
 as_app pnpm install --frozen-lockfile >/dev/null || { rollback; die "pnpm install hỏng"; }
 
@@ -165,6 +181,8 @@ as_app pnpm install --frozen-lockfile >/dev/null || { rollback; die "pnpm instal
 # khi ghi — chính là thư mục nginx đang phục vụ. Hậu quả: một commit bị test
 # chặn vẫn kịp xoá sạch frontend, và quán chỉ còn trang trắng cho tới khi
 # rollback build xong. Dựng ở thư mục tạm thì build hỏng không ai nhìn thấy.
+# Bị ngắt đúng giữa hai lệnh đổi tên thì dist.prev là bản api duy nhất còn lại.
+[ -d "$REPO/api/dist" ] || as_app mv "$REPO/api/dist.prev" "$REPO/api/dist"
 as_app rm -rf "$REPO/api/dist.next" "$REPO/api/dist.prev" "$REPO/web/.dist-next"
 for slug in "${VENUES[@]}"; do as_app rm -rf "$REPO/web/.dist-next-$slug"; done
 for part in api web; do
@@ -281,5 +299,6 @@ for slug in "${VENUES[@]}"; do
   }
 done
 as_app rm -rf "$REPO/api/dist.prev"
+finish
 
 log "xong: ${target:0:7} đang chạy, health 200${VENUES[*]:+ (kèm ${VENUES[*]})}"

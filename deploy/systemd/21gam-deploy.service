@@ -17,4 +17,5 @@ ExecStart=/srv/21gam/deploy/scripts/auto-deploy.sh
 # Build và test ăn CPU; nhường chỗ cho API đang phục vụ khách.
 Nice=10
 IOSchedulingClass=idle
-TimeoutStartSec=30min
+# Test đầy đủ đã lâu hơn 30 phút từ 30/12/2026.
+TimeoutStartSec=90min
