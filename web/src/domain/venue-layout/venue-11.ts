@@ -19,9 +19,13 @@
  * là bàn lớn B10, tối đa 10 người; khu E, G mặc định 3 nhưng xếp thêm ghế được tới 5 nên sức
  * chứa (ngưỡng cảnh báo) là 5; khu V, D cũng 5 (Hưng chốt 22/12/2026, trước để 4).
  *
+ * 30/12/2026: bàn G4 (cạnh G3) và V8 ít dùng, Lễ tân bật khi cần. Đang bật thì V5–V8 chiếm hàng trên, V4 xuống đầu cột
+ * trái; cột trái thu ô còn 41 để D1 vẫn ở trên ô thả huỷ. Đang tắt thì sơ đồ như trước.
+ *
  * Sửa toạ độ ở đây rồi chạy `pnpm --dir web venues:export` và provisioning lại trên máy chủ.
  */
-import { type GridTable, gridVenue } from "./grid-venue"
+import { type GridTable, gridVenue, withOptionalTables } from "./grid-venue"
+import type { VenueLayout } from "./types"
 
 const H = 46
 const GAP = 4
@@ -97,7 +101,16 @@ const G_W = 89
 const G_GAP = 7
 const G_Y = 677
 
-const venue11Base = gridVenue({
+/** Cột trái lúc hiện V8: 10 ô cao 41, khe 4, vẫn bắt đầu ngang mép trên V3 cũ. */
+const TIGHT_H = 41
+const TIGHT_STEP = TIGHT_H + 4
+const TIGHT_V4_Y = V3_Y - H / 2 + TIGHT_H / 2
+const TIGHT_D6_Y = TIGHT_V4_Y + 4 * TIGHT_STEP + 14
+/** Hàng G lúc hiện G4: 4 ô trong đúng bề ngang của 3 ô. */
+const G4_W = 66
+const G4_GAP = 5
+
+const plan = (expanded: boolean) => gridVenue({
   venueId: 11,
   zones: [
     // 17/12/2026: nhãn "Khu V" canh trái, thẳng dọc với "Khu D".
@@ -108,13 +121,27 @@ const venue11Base = gridVenue({
     { code: "G", name: "Khu G" },
   ],
   tables: [
-    ...["V4", "V5", "V6", "V7"].map((code, i) => cell(code, "V", V_X0 + i * (V_W + V_GAP), V_ROW_Y, V_W, { capacity: 5 })),
-    ...["V3", "V2", "V1"].map((code, i) => cell(code, "V", LEFT_X, V3_Y + i * STEP_Y, LEFT_W, { capacity: 5 })),
-    ...["D6", "D5", "D4", "D3", "D2", "D1"].map((code, i) => cell(code, "D", LEFT_X, D6_Y + i * STEP_Y, LEFT_W, { capacity: 5 })),
+    ...(expanded ? ["V5", "V6", "V7", "V8"] : ["V4", "V5", "V6", "V7"]).map((code, i) =>
+      cell(code, "V", V_X0 + i * (V_W + V_GAP), V_ROW_Y, V_W, { capacity: 5, optional: code === "V8" }),
+    ),
+    ...(expanded ? ["V4", "V3", "V2", "V1"] : ["V3", "V2", "V1"]).map((code, i) =>
+      expanded
+        ? cell(code, "V", LEFT_X, TIGHT_V4_Y + i * TIGHT_STEP, LEFT_W, { h: TIGHT_H, capacity: 5 })
+        : cell(code, "V", LEFT_X, V3_Y + i * STEP_Y, LEFT_W, { capacity: 5 }),
+    ),
+    ...["D6", "D5", "D4", "D3", "D2", "D1"].map((code, i) =>
+      expanded
+        ? cell(code, "D", LEFT_X, TIGHT_D6_Y + i * TIGHT_STEP, LEFT_W, { h: TIGHT_H, capacity: 5 })
+        : cell(code, "D", LEFT_X, D6_Y + i * STEP_Y, LEFT_W, { capacity: 5 }),
+    ),
     // Bàn lớn ở đầu quầy, chỗ ghế bar 10 cũ (mã BAR10 trong DB đã cho nghỉ).
     cell("B10", "BAR", SEAT_L + SEAT_W / 2, B10_TOP + B10_H / 2, SEAT_W, { h: B10_H, capacity: 10 }),
     ...["E1", "E2"].map((code, i) => cell(code, "E", RIGHT_L + E_W / 2 + i * (E_W + E_GAP), E_Y, E_W, { capacity: 5 })),
-    ...["G1", "G2", "G3"].map((code, i) => cell(code, "G", G_L + G_W / 2 + i * (G_W + G_GAP), G_Y, G_W, { capacity: 5 })),
+    ...(expanded ? ["G1", "G2", "G3", "G4"] : ["G1", "G2", "G3"]).map((code, i) =>
+      expanded
+        ? cell(code, "G", G_L + G4_W / 2 + i * (G4_W + G4_GAP), G_Y, G4_W, { capacity: 5, optional: code === "G4" })
+        : cell(code, "G", G_L + G_W / 2 + i * (G_W + G_GAP), G_Y, G_W, { capacity: 5 }),
+    ),
   ],
   // Ghế 9 → 1 dọc quầy từ trên xuống.
   barSeats: Array.from({ length: 9 }, (_, i) => ({
@@ -136,8 +163,8 @@ const venue11Base = gridVenue({
  * 17/12/2026: ô thả để huỷ cố định, cùng thiết kế khung quầy bar 21GAM — chỗ trống giữa D1 và
  * khu G. Được đè lên biểu tượng lối vào, không chạm ô bàn (E1 từ x 152, G1 từ y 654).
  */
-export const venue11: typeof venue11Base = {
-  ...venue11Base,
+const finish = (base: VenueLayout): VenueLayout => ({
+  ...base,
   cancelZoneRect: { x: 14, y: 548, width: 128, height: 98 },
   // 28/12/2026: ô Khách đứng bên phải Bar1, trên E2, dưới dọc nút nổi; mép phải thẳng G3. Trước nằm dưới D1 nhưng bị ô
   // thả huỷ phủ lên lúc kéo bàn.
@@ -146,4 +173,6 @@ export const venue11: typeof venue11Base = {
   highlightTables: ["B10"],
   receptionToolsInDock: true,
   reloadInDock: true,
-}
+})
+
+export const venue11: VenueLayout = withOptionalTables(finish(plan(false)), finish(plan(true)))

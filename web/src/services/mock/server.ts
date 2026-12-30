@@ -5154,10 +5154,11 @@ export class MockGamApi implements GamApi, DemoControls {
   }
 
   private optionalTables() {
+    const labelOrder = ["C3", "A7", "G4", "V8", "N5", "N6"]
     const codes = TABLES.flatMap((t) => (t.optional ? [t.code] : []))
     return [...this.db.tables.values()]
       .filter((t) => codes.includes(t.code))
-      .sort((a, b) => a.code.localeCompare(b.code))
+      .sort((a, b) => labelOrder.indexOf(a.code) - labelOrder.indexOf(b.code))
   }
 
   private readOptionalTables(): OptionalTablesView {
@@ -5205,7 +5206,7 @@ export class MockGamApi implements GamApi, DemoControls {
       if (this.readOptionalTables().visible !== visible)
         this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, (tx) => {
           for (const t of tables) tx.edit("tables", t.id).status = visible ? "ACTIVE" : "RETIRED"
-          return { entityId: this.venue.id, summary: visible ? "Hiện bàn C3, A7" : "Ẩn bàn C3, A7" }
+          return { entityId: this.venue.id, summary: `${visible ? "Hiện" : "Ẩn"} bàn ${tables.map((t) => t.code).join(", ")}` }
         })
       return this.readOptionalTables()
     })

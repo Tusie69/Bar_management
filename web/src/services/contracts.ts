@@ -129,7 +129,7 @@ export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError
 export const isNotSupported = (error: unknown): error is ApiError =>
   isApiError(error) && error.status === 501 && error.code === "NOT_SUPPORTED_BY_BACKEND"
 
-/** 29/12/2026: hai bàn Lễ tân hiện hoặc ẩn khi cần (C3, A7 của 21GAM). */
+/** 29/12/2026: bàn Lễ tân hiện hoặc ẩn khi cần (21GAM: C3, A7; MID9: G4, V8; Blank: N5, N6). `codes` theo thứ tự ghi trên nút. */
 export interface OptionalTablesView {
   available: boolean
   visible: boolean
@@ -1176,7 +1176,7 @@ export interface GamApi {
   updateAutoCounts(input: Partial<AutoCounts>): Promise<VenueSettingsView>
   /** 22/12/2026: bật/tắt khu Social (quyền `venue.social.configure`). 409 `SOCIAL_HAS_OPEN_GROUPS` khi còn nhóm mở. */
   setSocialEnabled(enabled: boolean): Promise<VenueSettingsView>
-  /** 29/12/2026: bàn C3, A7 của 21GAM. Quán khác nhận `available: false`. */
+  /** 29/12/2026: bàn tuỳ chọn của quán. Quán không có nhận `available: false`. */
   getOptionalTables(): Promise<OptionalTablesView>
   /** Quyền `table.spare.configure`. 409 `OPTIONAL_TABLE_IN_USE` kèm `details.tables` khi bàn còn vướng. */
   setOptionalTablesVisible(visible: boolean): Promise<OptionalTablesView>

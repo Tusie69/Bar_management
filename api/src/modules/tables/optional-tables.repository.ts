@@ -1,6 +1,6 @@
 /**
- * Yêu cầu 29/12/2026 — hai bàn C3 và A7 của 21GAM, Lễ tân hiện hoặc ẩn khi cần. Ẩn là trạng thái RETIRED có sẵn (migration
- * 0106), nên mọi màn đang bỏ qua bàn RETIRED tự đúng.
+ * Yêu cầu 29/12/2026 — bàn ít dùng, Lễ tân hiện hoặc ẩn khi cần: C3, A7 của 21GAM; từ 30/12/2026 thêm G4, V8 của MID9 và N5, N6
+ * của Blank. Ẩn là trạng thái RETIRED có sẵn (migration 0106, 0112), nên mọi màn đang bỏ qua bàn RETIRED tự đúng.
  */
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 
@@ -35,11 +35,21 @@ interface OptionalTableRow extends RowDataPacket {
   status: string
 }
 
+/** Mã quán -> bàn tuỳ chọn, theo thứ tự ghi trên nút của Lễ tân. */
+const OPTIONAL_TABLE_CODES: Record<string, string[]> = { '21GAM': ['C3', 'A7'], MID9: ['G4', 'V8'], BLANK: ['N5', 'N6'] }
+
+const optionalPairs = Object.entries(OPTIONAL_TABLE_CODES)
+  .flatMap(([venue, codes]) => codes.map((code) => `('${venue}', '${code}')`)).join(', ')
+
+const labelOrder = Object.values(OPTIONAL_TABLE_CODES).flat()
+const codesOf = (tables: { code: string }[]) =>
+  tables.map((table) => table.code).sort((left, right) => labelOrder.indexOf(left) - labelOrder.indexOf(right))
+
 /** Khoá theo id như mọi lệnh khoá bàn (`lockTableRows`). */
 const optionalTablesSql = `SELECT dt.id, dt.code, dt.status FROM dining_tables AS dt
-  WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.code IN ('A7', 'C3') AND dt.kind = 'TABLE'
+  WHERE dt.organization_id = ? AND dt.venue_id = ? AND dt.kind = 'TABLE'
     AND EXISTS (SELECT 1 FROM venues AS v WHERE v.organization_id = dt.organization_id AND v.id = dt.venue_id
-      AND v.code = '21GAM' AND v.status = 'ACTIVE')
+      AND v.status = 'ACTIVE' AND (v.code, dt.code) IN (${optionalPairs}))
   ORDER BY dt.id`
 
 const isVisible = (table: OptionalTableRow) => table.status !== 'RETIRED'
@@ -49,7 +59,7 @@ export async function readOptionalTables(scope: VenueScope): Promise<OptionalTab
   return {
     available: tables.length > 0,
     visible: tables.some(isVisible),
-    codes: tables.map((table) => table.code).sort(),
+    codes: codesOf(tables),
   }
 }
 
@@ -140,7 +150,7 @@ async function changeVisibility(connection: PoolConnection, actor: Authenticated
      WHERE organization_id = ? AND id = ?`,
     [changeSeq, actor.organizationId, actor.venueId],
   )
-  const codes = changing.map((table) => table.code).sort()
+  const codes = codesOf(changing)
   await connection.execute(
     `INSERT INTO operation_log
       (organization_id, venue_id, change_seq, actor_kind, actor_user_id, actor_membership_id, auth_session_id,

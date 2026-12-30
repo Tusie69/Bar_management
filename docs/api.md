@@ -281,10 +281,10 @@ ADMIN grants are resolved on every request. For `READ_ONLY`, the backend returns
 | PUT    | `/settings` | Session + CSRF + `venue.configure` | Full body and response use the same camelCase shape                 |
 | PUT    | `/settings/auto-counts` | Session + CSRF + `guest_count.auto.configure` | One or more `{<count>:boolean}`; response is the full settings |
 | PUT    | `/settings/social` | Session + CSRF + `venue.social.configure` | `{enabled:boolean}`; response is the full settings; see **Khu Social** |
-| GET    | `/settings/optional-tables` | Authenticated session | `{available,visible,codes}`; `available` is false outside 21GAM |
-| PUT    | `/settings/optional-tables` | Session + CSRF + `table.spare.configure` | `{visible:boolean}`; shows or hides tables C3 and A7 of 21GAM; response as GET |
+| GET    | `/settings/optional-tables` | Authenticated session | `{available,visible,codes}`; `available` is false for a venue without optional tables |
+| PUT    | `/settings/optional-tables` | Session + CSRF + `table.spare.configure` | `{visible:boolean}`; shows or hides the venue's optional tables; response as GET |
 
-**Optional tables (29/12/2026, migration `0106_optional_tables.sql`).** Hidden means `dining_tables.status = 'RETIRED'`: the table leaves the catalog and the floor, and moving a booking that still holds one to another time is refused `TABLE_HIDDEN` until its table is changed. Hiding is all or nothing: any table in use answers 409 `OPTIONAL_TABLE_IN_USE` with `tables:[{code,reason,date?}]`, `reason` being `OCCUPIED`, `BOOKED` or `GROUPED`. Other venues get 404 `OPTIONAL_TABLES_UNAVAILABLE`; a non-boolean gets 400 `INVALID_OPTIONAL_TABLES`.
+**Optional tables (29/12/2026, migrations `0106_optional_tables.sql` and `0112_optional_tables_mid9_blank.sql`).** 21GAM: C3, A7; MID9: G4, V8; Blank: N5, N6. Hidden means `dining_tables.status = 'RETIRED'`: the table leaves the catalog and the floor, and moving a booking that still holds one to another time is refused `TABLE_HIDDEN` until its table is changed. Hiding is all or nothing: any table in use answers 409 `OPTIONAL_TABLE_IN_USE` with `tables:[{code,reason,date?}]`, `reason` being `OCCUPIED`, `BOOKED` or `GROUPED`. Other venues get 404 `OPTIONAL_TABLES_UNAVAILABLE`; a non-boolean gets 400 `INVALID_OPTIONAL_TABLES`.
 
 Both endpoints derive organization and venue exclusively from the authenticated actor. There is no venue selector in the URL or body. `GET` is read-only, sends `Cache-Control: no-store`, never initializes missing rows and uses `['21:00','21:30','22:00','22:30']` only as the fallback when the venue has no valid `quick_times` row. The existing `GET /venues/:id/settings` compatibility endpoint and its snake_case wrapper remain unchanged.
 

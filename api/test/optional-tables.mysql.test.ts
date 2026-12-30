@@ -34,16 +34,18 @@ const a7 = 9832
 const c2 = 9833
 const c5 = 9834
 
-const migration = readFileSync(new URL('../database/migrations/0106_optional_tables.sql', import.meta.url), 'utf8')
+const readMigration = (name: string) => readFileSync(new URL(`../database/migrations/${name}`, import.meta.url), 'utf8')
+const migration = readMigration('0106_optional_tables.sql')
+const migrationMid9Blank = readMigration('0112_optional_tables_mid9_blank.sql')
 
 /** Chạy đúng cách `migrate.ts` chạy: cả file trong một lệnh gọi. */
-async function migrate(): Promise<void> {
+async function migrate(sql = migration): Promise<void> {
   const connection = await mysql.createConnection({
     host: env.database.host, port: env.database.port, user: env.database.user,
     password: env.database.password, database: env.database.name, multipleStatements: true,
   })
   try {
-    await connection.query(migration)
+    await connection.query(sql)
   } finally {
     await connection.end()
   }
@@ -76,7 +78,7 @@ const visibleCodes = async () => {
   return catalog
 }
 
-mysqlDescribe('Bàn tuỳ chọn C3 và A7 của 21GAM (MySQL)', () => {
+mysqlDescribe('Bàn tuỳ chọn của ba quán (MySQL)', () => {
   beforeAll(initializeFixture)
   beforeEach(async () => {
     await resetFixture()
@@ -117,10 +119,10 @@ mysqlDescribe('Bàn tuỳ chọn C3 và A7 của 21GAM (MySQL)', () => {
   })
 
   it('mới migrate thì ẩn; bật thì có trong danh mục và sơ đồ, tắt thì không', async () => {
-    expect(await readOptionalTables(actor)).toEqual({ available: true, visible: false, codes: ['A7', 'C3'] })
+    expect(await readOptionalTables(actor)).toEqual({ available: true, visible: false, codes: ['C3', 'A7'] })
     expect(await visibleCodes()).not.toEqual(expect.arrayContaining(['C3']))
     await show()
-    expect(await readOptionalTables(actor)).toEqual({ available: true, visible: true, codes: ['A7', 'C3'] })
+    expect(await readOptionalTables(actor)).toEqual({ available: true, visible: true, codes: ['C3', 'A7'] })
     expect(await visibleCodes()).toEqual(expect.arrayContaining(['A7', 'C3']))
     await hide()
     const codes = await visibleCodes()
@@ -211,6 +213,47 @@ mysqlDescribe('Bàn tuỳ chọn C3 và A7 của 21GAM (MySQL)', () => {
     await hide()
   })
 
+  it.each([
+    { venue: 'MID9', near: [['G3', 5], ['V7', 5]], codes: ['G4', 'V8'], capacity: 5, at: [[330, 677, 66, 46], [277, 37, 70, 46]] },
+    { venue: 'BLANK', near: [['N4', 6]], codes: ['N5', 'N6'], capacity: 6, at: [[150, 681, 108, 41], [265, 681, 108, 41]] },
+  ] as const)('$venue: migration thêm $codes đang ẩn, hiện và ẩn được, chạy lại không đổi gì', async ({ venue, near, codes, capacity, at }) => {
+    await databasePool.execute('UPDATE venues SET code = ? WHERE id = ?', [venue, actor.venueId])
+    for (const [index, [code, seats]] of near.entries()) {
+      await databasePool.execute(
+        `INSERT INTO dining_tables
+          (id, organization_id, venue_id, zone_id, code, display_name, kind, capacity, pos_x, pos_y, width, height, status)
+         VALUES (?, ?, ?, ?, ?, ?, 'TABLE', ?, 10, 10, 50, 40, 'ACTIVE')`,
+        [9840 + index, actor.organizationId, actor.venueId, zoneC, code, `Bàn ${code}`, seats],
+      )
+    }
+    await migrate(migrationMid9Blank)
+    const added = () => rows<Record<string, unknown>>(
+      `SELECT venue_id, zone_id, code, display_name, kind, capacity, is_spare, status, pos_x, pos_y, width, height, version
+       FROM dining_tables WHERE code IN ('G4', 'V8', 'N5', 'N6') ORDER BY code`)
+    const first = await added()
+    expect(first).toEqual(codes.map((code, index) => expect.objectContaining({
+      code, display_name: `Bàn ${code}`, zone_id: String(zoneC), kind: 'TABLE', capacity, is_spare: 0, status: 'RETIRED',
+      pos_x: at[index]![0], pos_y: at[index]![1], width: at[index]![2], height: at[index]![3],
+    }) as unknown))
+    await migrate(migrationMid9Blank)
+    expect(await added()).toEqual(first)
+
+    expect(await readOptionalTables(actor)).toEqual({ available: true, visible: false, codes })
+    await show()
+    expect(await readOptionalTables(actor)).toEqual({ available: true, visible: true, codes })
+    expect(await visibleCodes()).toEqual(expect.arrayContaining([...codes]))
+    // Hai bàn C3, A7 trong cùng database không phải của quán này nên giữ nguyên.
+    expect([await statusOf('A7'), await statusOf('C3')]).toEqual(['RETIRED', 'RETIRED'])
+    const booking = await book([await idOf(codes[1])], nextDate)
+    await expect(hide()).rejects.toMatchObject({
+      code: 'OPTIONAL_TABLE_IN_USE', details: { tables: [{ code: codes[1], reason: 'BOOKED', date: nextDate }] },
+    })
+    await closeBooking(actor, booking.id, booking.version, 'CANCELLED')
+    await hide()
+    expect(await visibleCodes()).not.toEqual(expect.arrayContaining([codes[0]]))
+    expect(JSON.stringify((await settingLogs())[0]!.changes)).toContain(`Hiện bàn ${codes.join(', ')}`)
+  })
+
   it('đặt đúng trạng thái đang có thì không ghi nhật ký, không tăng change_seq', async () => {
     const before = await changeSeq()
     await hide()
@@ -228,12 +271,12 @@ mysqlDescribe('Bàn tuỳ chọn C3 và A7 của 21GAM (MySQL)', () => {
     const put = (session: Awaited<ReturnType<typeof login>>, body: object) => session.agent
       .put('/api/v1/settings/optional-tables').set('Origin', env.webOrigin).set('X-CSRF-Token', session.csrfToken).send(body)
     const read = await reception.agent.get('/api/v1/settings/optional-tables')
-    expect([read.status, read.body]).toEqual([200, { available: true, visible: false, codes: ['A7', 'C3'] }])
+    expect([read.status, read.body]).toEqual([200, { available: true, visible: false, codes: ['C3', 'A7'] }])
     const shown = await put(reception, { visible: true })
-    expect([shown.status, shown.body]).toEqual([200, { available: true, visible: true, codes: ['A7', 'C3'] }])
+    expect([shown.status, shown.body]).toEqual([200, { available: true, visible: true, codes: ['C3', 'A7'] }])
     expect((await put(reception, { visible: 'true' })).status).toBe(400)
     expect((await put(await login('integration_care'), { visible: false })).status).toBe(403)
-    await databasePool.execute("UPDATE venues SET code = 'BLANK' WHERE id = ?", [actor.venueId])
+    await databasePool.execute("UPDATE venues SET code = 'QUAN_KHAC' WHERE id = ?", [actor.venueId])
     const missing = await put(reception, { visible: false })
     expect([missing.status, (missing.body as { error: { code: string } }).error.code]).toEqual([404, 'OPTIONAL_TABLES_UNAVAILABLE'])
   })

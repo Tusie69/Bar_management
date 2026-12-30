@@ -15,10 +15,9 @@ import {
   FIXTURES,
   FLOOR_H,
   FLOOR_W,
-  WAITLIST_MARKER,
   LARGE_CELLS,
   WALL_BOUNDS,
-  ZONES,
+  layoutFor,
   getVenueLayout,
   isRoundBarSeat,
   stretchPlanY,
@@ -2015,10 +2014,11 @@ export function computeZoneBounds(tables: TableView[], zone: ZoneCode | "ALL", p
     }
 
     // The waitlist marker is drawn in floor space too, so it must stay in view.
-    minX = Math.min(minX, WAITLIST_MARKER.x - WAITLIST_MARKER.width / 2)
-    maxX = Math.max(maxX, WAITLIST_MARKER.x + WAITLIST_MARKER.width / 2)
-    minY = Math.min(minY, WAITLIST_MARKER.y - WAITLIST_MARKER.height / 2)
-    maxY = Math.max(maxY, WAITLIST_MARKER.y + WAITLIST_MARKER.height / 2)
+    const marker = layoutFor(tables.map((t) => t.code)).waitlistMarker
+    minX = Math.min(minX, marker.x - marker.width / 2)
+    maxX = Math.max(maxX, marker.x + marker.width / 2)
+    minY = Math.min(minY, marker.y - marker.height / 2)
+    maxY = Math.max(maxY, marker.y + marker.height / 2)
 
     // Union with all tables and seats
     for (const t of tables) {
@@ -2560,8 +2560,9 @@ export function computeClusterDecorations({
     }
   }
 
+  const layout = layoutFor(tables.map((t) => t.code))
   const zoneLabelBoxes: RectBox[] = []
-  for (const z of ZONES) {
+  for (const z of layout.zones) {
     if (!z.label) continue
     const ly = sy(z.label.y)
     const labelW = LARGE_CELLS ? z.name.length * 8 + 4 : 42
@@ -2588,11 +2589,12 @@ export function computeClusterDecorations({
   })
   for (const box of reservedBoxes) baseObstacles.push({ ...box })
   if (includeWaitlistMarker) {
+    const marker = layout.waitlistMarker
     baseObstacles.push({
-      left: WAITLIST_MARKER.x - WAITLIST_MARKER.width / 2,
-      top: sy(WAITLIST_MARKER.y) - WAITLIST_MARKER.height / 2,
-      right: WAITLIST_MARKER.x + WAITLIST_MARKER.width / 2,
-      bottom: sy(WAITLIST_MARKER.y) + WAITLIST_MARKER.height / 2,
+      left: marker.x - marker.width / 2,
+      top: sy(marker.y) - marker.height / 2,
+      right: marker.x + marker.width / 2,
+      bottom: sy(marker.y) + marker.height / 2,
     })
   }
 

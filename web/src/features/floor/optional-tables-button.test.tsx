@@ -20,7 +20,7 @@ import { OptionalTablesButton, optionalTablesError } from "./optional-tables-but
 const view = (patch: Partial<OptionalTablesView> = {}): OptionalTablesView => ({
   available: true,
   visible: false,
-  codes: ["A7", "C3"],
+  codes: ["C3", "A7"],
   ...patch,
 })
 
@@ -37,6 +37,11 @@ describe("nút hiện, ẩn bàn C3 và A7", () => {
     const html = renderToStaticMarkup(<OptionalTablesButton />)
     expect(html).toContain("Ẩn bàn C3, A7")
     expect(html).toContain('aria-pressed="true"')
+  })
+
+  it("ghi đúng bàn của quán, theo thứ tự máy chủ trả về", () => {
+    state.view = view({ codes: ["G4", "V8"] })
+    expect(renderToStaticMarkup(<OptionalTablesButton />)).toContain("Hiện bàn G4, V8")
   })
 
   it("vùng chạm cao ít nhất 44 px", () => {

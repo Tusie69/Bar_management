@@ -40,8 +40,7 @@ import {
   BAR_SEAT_STRIP,
   isRoundBarSeat,
   FLOOR_W,
-  TABLES,
-  WAITLIST_MARKER,
+  type TableSpec,
   entrancePath,
   outerWallPath,
   stretchPlanY,
@@ -51,7 +50,7 @@ import {
   HIGHLIGHT_TABLES,
   STANDING_RECT,
   WALL_BOUNDS,
-  ZONES,
+  layoutFor,
   type ZoneCode,
 } from "@/domain/venue-layout"
 import { formatHonorificName } from "@/domain/booking-identity"
@@ -415,7 +414,6 @@ const CANVAS_BOTTOM_GAP = 28
  * to the height does more harm than the scrollbar it avoids.
  */
 const MIN_FIT_MAP_WIDTH = 240
-const TABLE_SPEC_BY_CODE = new Map(TABLES.map((s) => [s.code, s]))
 
 /**
  * Ensure tables and Bar seats use the dimensions the layout declares, even if an
@@ -423,7 +421,7 @@ const TABLE_SPEC_BY_CODE = new Map(TABLES.map((s) => [s.code, s]))
  * a constant: a hardcoded 24 here silently overrode the declared 18 and left the
  * seats touching, because the seat pitch is 24 as well.
  */
-function normalizeTableGeometry(t: TableView): TableView {
+function normalizeTableGeometry(t: TableView, specs: ReadonlyMap<string, TableSpec>): TableView {
   // Ghế dạng dải (MID9): kích thước do sơ đồ quyết định, như ô bàn.
   if (t.kind === "BAR_SEAT" && BAR_SEAT_STRIP) {
     if (t.w === BAR_SEAT_STRIP.w && t.h === BAR_SEAT_STRIP.h) return t
@@ -433,7 +431,7 @@ function normalizeTableGeometry(t: TableView): TableView {
     if (t.w >= BAR_SEAT_SIZE && t.h >= BAR_SEAT_SIZE) return t
     return { ...t, w: Math.max(t.w, BAR_SEAT_SIZE), h: Math.max(t.h, BAR_SEAT_SIZE) }
   }
-  const spec = TABLE_SPEC_BY_CODE.get(t.code)
+  const spec = specs.get(t.code)
   if (!spec) return t
   if (t.w >= spec.w && t.h >= spec.h) return t
   return { ...t, w: Math.max(t.w, spec.w), h: Math.max(t.h, spec.h), seating: t.seating ?? spec.seating }
@@ -519,7 +517,8 @@ export function FloorCanvas(props: FloorCanvasProps) {
    * Chữ trong ô không bị kéo dài vì mỗi ô tự vẽ nội dung quanh tâm của nó, không scale cả nhóm.
    */
   const tables = useMemo(() => {
-    const normalized = rawTables.map(normalizeTableGeometry)
+    const specs = new Map(layoutFor(rawTables.map((t) => t.code)).tables.map((s) => [s.code, s]))
+    const normalized = rawTables.map((t) => normalizeTableGeometry(t, specs))
     if (planStretchY === 1) return normalized
     return normalized.map((t) => ({ ...t, y: stretchPlanY(t.y, planStretchY), h: t.h * planStretchY }))
   }, [rawTables, planStretchY])
@@ -1347,8 +1346,11 @@ export function FloorCanvas(props: FloorCanvasProps) {
   // hand in the gap between Khu B and Khu A and check it against the layout test.
   // Nút "Chờ" neo trong không gian sơ đồ nên phải giãn theo bản vẽ, để nó giữ đúng chỗ so với khu C.
   // 29/12/2026: 21GAM chỉ còn 68 đơn vị bên phải C3, nên chữ rút còn "Chờ"; vùng chạm giữ nguyên 44.
-  const waitlistNarrow = WAITLIST_MARKER.width < 100
-  const waitlistPos = useMemo(() => ({ ...WAITLIST_MARKER, y: sy(WAITLIST_MARKER.y) }), [sy])
+  // 30/12/2026: MID9, Blank có bàn tuỳ chọn; lúc hiện thì nhãn khu và nút này nhường chỗ.
+  const layout = useMemo(() => layoutFor(tables.map((t) => t.code)), [tables])
+  const marker = layout.waitlistMarker
+  const waitlistNarrow = marker.width < 100
+  const waitlistPos = useMemo(() => ({ ...marker, y: sy(marker.y) }), [marker, sy])
 
   // Single representative member ID per multi-table booking or group (K1 Section 7: one guest badge per group)
   const groupRepresentativeMap = useMemo(() => {
@@ -1634,7 +1636,7 @@ export function FloorCanvas(props: FloorCanvasProps) {
             height={WALL_BOUNDS.h * planStretchY}
             fill={mode === "availability" ? "url(#avail-lines)" : "url(#dot-grid)"}
           />
-          {ZONES.map((z) => {
+          {layout.zones.map((z) => {
             const zone = zoneOf.get(z.code)
             const dim = focusZone && focusZone !== z.code
             return (

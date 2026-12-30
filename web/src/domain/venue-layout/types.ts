@@ -17,7 +17,7 @@ export interface TableSpec {
   isSpare: boolean
   seating: SeatingStyle
   /**
-   * 29/12/2026: bàn Lễ tân hiện hoặc ẩn khi cần (C3, A7 của 21GAM), mặc định ẩn (máy chủ: `status = 'RETIRED'`).
+   * 29/12/2026: bàn Lễ tân hiện hoặc ẩn khi cần (21GAM: C3, A7; MID9: G4, V8; Blank: N5, N6), mặc định ẩn (máy chủ: `status = 'RETIRED'`).
    * Chỉ vẽ khi máy chủ trả về bàn này; đừng vẽ thẳng từ danh sách ở đây.
    */
   optional?: boolean
@@ -112,6 +112,11 @@ export interface VenueLayout {
   wallBounds: { x: number; y: number; w: number; h: number }
   waitlistMarker: { x: number; y: number; width: number; height: number; touchHeight: number }
   tables: TableSpec[]
+  /**
+   * 30/12/2026: sơ đồ lúc các bàn tuỳ chọn đang hiện, khi có bàn phải nhường chỗ (MID9, Blank); chọn bằng `layoutFor`.
+   * Chỉ được khác ở bàn, nhãn khu và nút Bàn chờ: tường, cửa, quầy, ô thả huỷ luôn vẽ theo sơ đồ gốc.
+   */
+  expanded?: VenueLayout
   barSeats: BarSeatSpec[]
   /** Thứ tự mảng = thứ tự khai báo; xem `displayOrder` cho thứ tự hiện trên màn hình. */
   zones: ZoneSpec[]

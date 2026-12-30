@@ -26,6 +26,13 @@ export function getVenueLayout(venueId: number): VenueLayout {
   return layout
 }
 
+/** Sơ đồ đúng với danh mục đang có: có bàn tuỳ chọn trong `codes` nghĩa là Lễ tân đang hiện các bàn đó. */
+export function layoutFor(codes: Iterable<string>, layout: VenueLayout = venueLayout): VenueLayout {
+  if (!layout.expanded) return layout
+  const listed = new Set(codes)
+  return layout.tables.some((t) => t.optional && listed.has(t.code)) ? layout.expanded : layout
+}
+
 export const venueLayout: VenueLayout = getVenueLayout(runtimeConfig.venueId)
 
 export const FLOOR_W = venueLayout.floorW

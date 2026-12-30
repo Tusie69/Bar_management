@@ -1,6 +1,6 @@
 import { Info } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { BAR_SEATS, BAR_SEAT_SIZE, FIXTURES, FLOOR_H, FLOOR_W, TABLES, ZONES, barSeatCode } from "@/domain/venue-layout"
+import { BAR_SEATS, BAR_SEAT_SIZE, FIXTURES, FLOOR_H, FLOOR_W, type TableSpec, barSeatCode, layoutFor } from "@/domain/venue-layout"
 import { cn } from "@/lib/utils"
 import { formatCompactVnd, formatVnd, type PayBillSummary } from "@/services/payment"
 
@@ -12,7 +12,7 @@ interface SpotBox {
   y: number
   w: number
   h: number
-  /** Chỉ vẽ khi máy chủ trả về bàn này (C3, A7). */
+  /** Chỉ vẽ khi máy chủ trả về bàn này (bàn tuỳ chọn). */
   optional?: boolean
 }
 
@@ -30,10 +30,10 @@ interface Geo {
   pt: number
 }
 
-function buildSpots(): SpotBox[] {
+function buildSpots(tables: TableSpec[]): SpotBox[] {
   // venue-layout.ts stores centres (x, y); convert to top-left (x - w/2, y - h/2)
   // so A10 (right edge 138) stays clear of bar seats 1-2 (left edge 146).
-  const tableSpots: SpotBox[] = TABLES.map((t) => ({
+  const tableSpots: SpotBox[] = tables.map((t) => ({
     code: t.code,
     label: t.code,
     seat: false,
@@ -55,8 +55,6 @@ function buildSpots(): SpotBox[] {
   return [...tableSpots, ...seatSpots]
 }
 
-const SPOTS = buildSpots()
-const SPOT_BY_CODE = new Map(SPOTS.map((s) => [s.code, s]))
 const FULL_VB: ViewBox = { x: 0, y: 0, w: FLOOR_W, h: FLOOR_H }
 
 function groupByProximity(boxes: SpotBox[]): SpotBox[][] {
@@ -144,10 +142,15 @@ export function PaymentFloorMap({
     return map
   }, [sessions])
 
+  // Bàn tuỳ chọn đang hiện (hoặc còn bill) thì vài bàn khác nhường chỗ (MID9).
+  const layout = useMemo(() => layoutFor([...(tableCodes ?? []), ...sessionByTable.keys()]), [tableCodes, sessionByTable])
+  const spots = useMemo(() => buildSpots(layout.tables), [layout])
+  const spotByCode = useMemo(() => new Map(spots.map((s) => [s.code, s])), [spots])
+
   const views = useMemo(() => {
     if (!target) return [{ vb: FULL_VB, label: "", full: true }]
     const boxes = target.tables
-      .map((code) => SPOT_BY_CODE.get(normalizeTableCode(code)))
+      .map((code) => spotByCode.get(normalizeTableCode(code)))
       .filter((b): b is SpotBox => Boolean(b))
     if (!boxes.length) return [{ vb: FULL_VB, label: "", full: true }]
     const groups = groupByProximity(boxes).slice(0, 2)
@@ -156,7 +159,7 @@ export function PaymentFloorMap({
       label: groups.length > 1 ? `Phần ${idx + 1}: ${g.map((r) => r.code).join(" + ")}` : "",
       full: false,
     }))
-  }, [target])
+  }, [target, spotByCode])
 
   const viewKey = target ? target.visitId : "full"
   const currentGeos = useMemo(() => views.map((v) => toGeo(v.vb)), [views])
@@ -193,7 +196,7 @@ export function PaymentFloorMap({
     const outlines: { tag: string; sideTag: boolean; selected: boolean; style: ReturnType<typeof boxStyle> }[] = []
     for (const s of sessions) {
       if (!s.clusterCode || s.tables.length < 2) continue
-      const boxes = s.tables.map((c) => SPOT_BY_CODE.get(normalizeTableCode(c))).filter((b): b is SpotBox => Boolean(b))
+      const boxes = s.tables.map((c) => spotByCode.get(normalizeTableCode(c))).filter((b): b is SpotBox => Boolean(b))
       for (const group of groupByProximity(boxes)) {
         const x0 = Math.min(...group.map((r) => r.x)) - 4
         const y0 = Math.min(...group.map((r) => r.y)) - 4
@@ -210,7 +213,7 @@ export function PaymentFloorMap({
       }
     }
     return outlines
-  }, [selectedId, sessions])
+  }, [selectedId, sessions, spotByCode])
 
   const isSplit = views.length > 1
 
@@ -317,7 +320,7 @@ export function PaymentFloorMap({
                   aria-label="Thu về toàn sơ đồ"
                   className="absolute inset-0 border-0 bg-transparent p-0 enabled:cursor-zoom-out disabled:cursor-default"
                 />
-                {ZONES.filter((z) => z.code !== "BAR").map((z) => {
+                {layout.zones.filter((z) => z.code !== "BAR").map((z) => {
                   const [rx, ry, rw, rh] = z.rects[0]
                   return (
                     <div
@@ -413,7 +416,7 @@ export function PaymentFloorMap({
                     </div>
                   )
                 })}
-                {ZONES.map((z) =>
+                {layout.zones.map((z) =>
                   z.label ? (
                     <div
                       key={`${z.code}-lbl`}
@@ -444,7 +447,7 @@ export function PaymentFloorMap({
                   </div>
                 ))}
 
-                {SPOTS.map((spot) => {
+                {spots.map((spot) => {
                   const session = sessionByTable.get(spot.code)
                   if (spot.optional && !session && !tableCodes?.has(spot.code)) return null
                   const baseCls = cn("pay-ft", spot.seat && "pay-ft-seat")
