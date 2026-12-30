@@ -396,7 +396,7 @@ UPDATE venues SET change_seq=8 WHERE id=1;
 -- Small self-check before commit: catalogue, status coverage, owner links,
 -- business dates, overlap, and the overdue hold that must STILL occupy A1.
 INSERT INTO _gam_seed_guard VALUES (IF(
-  (SELECT COUNT(*) FROM dining_tables WHERE venue_id=1) = 44
+  (SELECT COUNT(*) FROM dining_tables WHERE venue_id=1) = 45
   AND (SELECT COUNT(*) FROM dining_tables WHERE venue_id=1 AND kind='BAR_SEAT') = 21
   -- A10 và Ghế Bar 21 là sơ cua (0054); C4, C5 là bàn thường từ migration 0019.
   AND (SELECT COUNT(*) FROM dining_tables WHERE venue_id=1 AND is_spare=1) = 2
