@@ -9,7 +9,7 @@ import type {
   TableSessionView,
   WaiterVisitPhase,
 } from "@/domain/models"
-import { layoutTableGeometry, ZONES } from "@/domain/venue-layout"
+import { layoutFor, layoutTableGeometry, ZONES } from "@/domain/venue-layout"
 import { businessDateOf, type BusinessDate } from "@/lib/time"
 import { ApiError } from "../contracts"
 import type { GuestMix } from "@/domain/guest-mix"
@@ -260,6 +260,7 @@ export function mapCatalog(
     return { ...zone, code: zone.code }
   })
 
+  const layout = layoutFor(payload.tables.map((table) => table.code))
   const tables = payload.tables.map((table) => {
     if (!knownZones.includes(table.zoneCode)) {
       contractError("UNSUPPORTED_ZONE_CODE", `Bàn ${table.code} thuộc mã khu chưa được hỗ trợ '${table.zoneCode}'.`)
@@ -284,7 +285,7 @@ export function mapCatalog(
       w: table.width,
       h: table.height,
       // MID9, Blank: file sơ đồ thắng database, để bàn luôn thẳng với Bếp mở / quầy.
-      ...layoutTableGeometry(table.code),
+      ...layoutTableGeometry(table.code, layout),
       // Chair orientation is intentionally omitted: the schema does not store it.
       seating: table.kind === "BAR_SEAT" ? ("bar" as const) : undefined,
     }

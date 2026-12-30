@@ -1,4 +1,4 @@
-/** 29/12/2026: Lễ tân hiện hoặc ẩn bàn C3, A7 của 21GAM. Đổi là mọi máy của quán đổi theo. */
+/** 29/12/2026: Lễ tân hiện hoặc ẩn bàn ít dùng (21GAM: C3, A7; MID9: G4, V8; Blank: N5, N6). Đổi là mọi máy của quán đổi theo. */
 import { Eye, EyeOff, LoaderCircle } from "lucide-react"
 import { toast } from "sonner"
 import { useOptionalTables, useSetOptionalTablesVisible } from "@/hooks/use-data"
@@ -44,7 +44,7 @@ export function OptionalTablesButton({ className }: { className?: string }) {
       )}
     >
       <Icon className={cn("size-4 shrink-0", update.isPending && "animate-spin")} aria-hidden />
-      {`${view.visible ? "Ẩn" : "Hiện"} bàn ${view.codes.toReversed().join(", ")}`}
+      {`${view.visible ? "Ẩn" : "Hiện"} bàn ${view.codes.join(", ")}`}
     </button>
   )
 }

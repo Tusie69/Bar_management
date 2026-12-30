@@ -28,9 +28,8 @@ function boxesAt(stretch: number): Box[] {
 const overlap = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 
 describe("29/12/2026: bàn C3 và A7 của 21GAM", () => {
-  test("chỉ hai bàn này là tuỳ chọn; quán khác không có", () => {
+  test("chỉ hai bàn này là tuỳ chọn", () => {
     expect(layout.tables.filter((t) => t.optional).map((t) => t.code)).toEqual(["A7", "C3"])
-    for (const id of [11, 12]) expect(getVenueLayout(id).tables.filter((t) => t.optional)).toEqual([])
   })
 
   test("C3 dưới C2, ngang hàng C5; A7 ngay trên A6; mỗi bàn 4 chỗ", () => {

@@ -215,7 +215,7 @@ mysqlDescribe('Bàn tuỳ chọn của ba quán (MySQL)', () => {
 
   it.each([
     { venue: 'MID9', near: [['G3', 5], ['V7', 5]], codes: ['G4', 'V8'], capacity: 5, at: [[330, 677, 66, 46], [277, 37, 70, 46]] },
-    { venue: 'BLANK', near: [['N4', 6]], codes: ['N5', 'N6'], capacity: 6, at: [[136, 681, 116, 41], [261, 681, 116, 41]] },
+    { venue: 'BLANK', near: [['N4', 6]], codes: ['N5', 'N6'], capacity: 6, at: [[150, 681, 108, 41], [265, 681, 108, 41]] },
   ] as const)('$venue: migration thêm $codes đang ẩn, hiện và ẩn được, chạy lại không đổi gì', async ({ venue, near, codes, capacity, at }) => {
     await databasePool.execute('UPDATE venues SET code = ? WHERE id = ?', [venue, actor.venueId])
     for (const [index, [code, seats]] of near.entries()) {
@@ -231,7 +231,7 @@ mysqlDescribe('Bàn tuỳ chọn của ba quán (MySQL)', () => {
       `SELECT venue_id, zone_id, code, display_name, kind, capacity, is_spare, status, pos_x, pos_y, width, height, version
        FROM dining_tables WHERE code IN ('G4', 'V8', 'N5', 'N6') ORDER BY code`)
     const first = await added()
-    expect(first).toEqual(codes.map((code, index) => expect.objectContaining({
+    expect(first).toEqual(codes.map((code, index): unknown => expect.objectContaining({
       code, display_name: `Bàn ${code}`, zone_id: String(zoneC), kind: 'TABLE', capacity, is_spare: 0, status: 'RETIRED',
       pos_x: at[index]![0], pos_y: at[index]![1], width: at[index]![2], height: at[index]![3],
     })))

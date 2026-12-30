@@ -38,7 +38,7 @@ import type {
   WaitlistEntryView,
 } from "@/domain/models"
 import type { ReservationRow, TableHoldRow, VenueRow, VisitRow, WaitlistEntryRow } from "@/domain/schema"
-import { layoutTableGeometry, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
+import { layoutFor, layoutTableGeometry, type ZoneCode, zoneOptions } from "@/domain/venue-layout"
 import {
   VENUE_ID,
   layoutGroupsOn,
@@ -79,6 +79,7 @@ export function zoneCodeOf(db: MockDb, t: MockTable): ZoneCode {
 }
 
 export function tableView(db: MockDb, t: MockTable): TableView {
+  const visible = [...db.tables.values()].filter((other) => other.status !== "RETIRED").map((other) => other.code)
   return {
     id: t.id,
     version: t.version,
@@ -95,7 +96,7 @@ export function tableView(db: MockDb, t: MockTable): TableView {
     y: t.posY ?? 0,
     w: t.width ?? 20,
     h: t.height ?? 20,
-    ...layoutTableGeometry(t.code),
+    ...layoutTableGeometry(t.code, layoutFor(visible)),
     seating: t.seating,
   }
 }

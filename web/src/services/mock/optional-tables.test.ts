@@ -17,7 +17,7 @@ describe("bàn C3, A7 (mock)", () => {
   })
 
   it("mặc định ẩn; bật thì mọi sơ đồ có hai bàn, tắt thì mất", async () => {
-    expect(await api.getOptionalTables()).toEqual({ available: true, visible: false, codes: ["A7", "C3"] })
+    expect(await api.getOptionalTables()).toEqual({ available: true, visible: false, codes: ["C3", "A7"] })
     expect(await codes()).not.toContain("C3")
     expect((await api.setOptionalTablesVisible(true)).visible).toBe(true)
     expect(await codes()).toEqual(expect.arrayContaining(["A7", "C3"]))

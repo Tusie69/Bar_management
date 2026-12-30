@@ -11,9 +11,13 @@
  * Từ 15/12/2026 mọi ô bàn rộng 116 (thử 126 thì quá to) để chữ và icon góc vẽ to hơn mà vẫn đủ tên khách. Cột trái sát tường,
  * nhãn nhóm (G02…) nằm trong khe giữa hai cột; cột phải dừng trước cột nút nổi và chữ "Lối vào". Khối Bếp mở cũng là ô kéo để hủy.
  *
+ * 30/12/2026: N5, N6 ít dùng, Lễ tân bật khi cần. Hai ô nằm hàng dưới cùng nên không bàn nào phải dời; N5 lệch phải để
+ * không nằm dưới nút hoàn tác và làm lại, và nút Bàn chờ (chỗ cũ ở đúng hàng này) lên cạnh VIP trong lúc hai bàn đang hiện.
+ *
  * Sửa toạ độ ở đây rồi chạy `pnpm --dir web venues:export` và provisioning lại trên máy chủ.
  */
-import { type GridTable, gridVenue } from "./grid-venue"
+import { type GridTable, gridVenue, withOptionalTables } from "./grid-venue"
+import type { VenueLayout } from "./types"
 
 const TABLE_W = 116
 const LEFT_X = 72
@@ -30,8 +34,10 @@ const GROUP = 6
 const S_TOP_Y = 116
 /** Khu N dừng ở 657 để khung nhóm của N3 không chạm nút hoàn tác trên máy thấp. */
 const N_TOP_Y = 586
+/** Hàng N5, N6: từ 96 (sau nút hoàn tác và làm lại) tới mép phải của N4. */
+const N_LAST = { y: 681, w: 108, n5: 150, n6: 265 }
 
-const venue12Base = gridVenue({
+const plan = (expanded: boolean) => gridVenue({
   venueId: 12,
   zones: [
     { code: "VIP", name: "VIP" },
@@ -57,6 +63,12 @@ const venue12Base = gridVenue({
     at("N2", "N", RIGHT_X, N_TOP_Y, { capacity: GROUP }),
     at("N3", "N", LEFT_X, N_TOP_Y + STEP, { capacity: GROUP }),
     at("N4", "N", RIGHT_X, N_TOP_Y + STEP, { capacity: GROUP }),
+    ...(expanded
+      ? [
+          at("N5", "N", N_LAST.n5, N_LAST.y, { w: N_LAST.w, h: 41, capacity: GROUP, optional: true }),
+          at("N6", "N", N_LAST.n6, N_LAST.y, { w: N_LAST.w, h: 41, capacity: GROUP, optional: true }),
+        ]
+      : []),
   ],
   barSeats: [],
   bar: null,
@@ -67,12 +79,14 @@ const venue12Base = gridVenue({
   ],
   door: { wall: "right", y1: 506, y2: 562 },
   // Dưới cùng, giữa hai cột.
-  waitlistAt: { x: (LEFT_X + RIGHT_X) / 2, y: 682 },
+  waitlistAt: expanded ? { x: 280, y: 43, width: 96 } : { x: (LEFT_X + RIGHT_X) / 2, y: 682 },
 })
 
 /** 17/12/2026: Blank thả bàn vào khối Bếp mở để huỷ (không dùng thùng rác). */
-export const venue12: typeof venue12Base = {
-  ...venue12Base,
+const finish = (base: VenueLayout): VenueLayout => ({
+  ...base,
   cancelZoneRect: { x: RIGHT_X - TABLE_W / 2, y: 195, width: TABLE_W, height: 264 },
   receptionToolsInDock: true,
-}
+})
+
+export const venue12: VenueLayout = withOptionalTables(finish(plan(false)), finish(plan(true)))

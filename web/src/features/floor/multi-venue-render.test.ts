@@ -29,6 +29,78 @@ async function renderFloorFor(venueId: number, extra: object = {}) {
   )
 }
 
+/** Sơ đồ Lễ tân và Thu ngân sau khi đặt bàn tuỳ chọn hiện hoặc ẩn. */
+async function renderOptional(venueId: number, visible: boolean) {
+  vi.stubEnv("VITE_VENUE_ID", String(venueId))
+  vi.resetModules()
+  const { MockGamApi } = await import("@/services/mock/server")
+  const { DEMO_USERS } = await import("@/services/mock/seed")
+  const { FloorCanvas } = await import("./floor-canvas")
+  const { PaymentFloorMap } = await import("../payment/payment-floor-map")
+  const api = new MockGamApi({ businessDayWorkerEnabled: false })
+  api.setSession(DEMO_USERS.find((user) => user.role === "RECEPTIONIST")!)
+  if (visible) await api.setOptionalTablesVisible(true)
+  const view = await api.getOptionalTables()
+  const catalog = await api.getCatalog()
+  const noop = () => {}
+  const floor = renderToString(
+    createElement(FloorCanvas, {
+      tables: catalog.tables, zones: catalog.zones, mode: "live", selectedIds: [], zoneFocus: "ALL",
+      now: new Date("2026-12-12T13:00:00Z"), onTableClick: noop, waitingCount: 2, onOpenWaitlist: noop,
+    }),
+  )
+  const payment = renderToString(
+    createElement(PaymentFloorMap, {
+      sessions: [], selectedId: null, onSelectSession: noop, onClearSelection: noop,
+      tableCodes: new Set(catalog.tables.map((t) => t.code)),
+    }),
+  )
+  const at = (code: string) => catalog.tables.find((t) => t.code === code)
+  const label = (name: string) => floor.match(new RegExp(`<text x="[\\d.]+" y="([\\d.]+)"[^>]*>${name}<`))?.[1]
+  const marker = floor.match(/data-mobile-waitlist-marker="true" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/)?.slice(1)
+  return { view, floor, payment, at, label, marker }
+}
+
+describe("30/12/2026: hiện, ẩn bàn G4, V8 của MID9 và N5, N6 của Blank", () => {
+  test.each([
+    [11, ["G4", "V8"]],
+    [12, ["N5", "N6"]],
+  ])("quán %i: mặc định ẩn, hiện thì Lễ tân và Thu ngân cùng thấy", async (venueId, codes) => {
+    const off = await renderOptional(venueId, false)
+    expect(off.view).toEqual({ available: true, visible: false, codes })
+    const on = await renderOptional(venueId, true)
+    expect(on.view).toEqual({ available: true, visible: true, codes })
+    for (const code of codes) {
+      expect(off.at(code)).toBeUndefined()
+      expect(off.payment).not.toContain(`Bàn ${code}, trống`)
+      expect(on.at(code)).toBeDefined()
+      expect(on.floor).toContain(`>${code}<`)
+      expect(on.payment).toContain(`Bàn ${code}, trống`)
+    }
+  })
+
+  test("MID9: hiện thì V4 xuống cột trái, nhãn Khu D dời theo; ẩn thì về chỗ cũ", async () => {
+    const off = await renderOptional(11, false)
+    const on = await renderOptional(11, true)
+    expect([off.at("V4"), off.at("V5")]).toMatchObject([{ x: 49, y: 37 }, { x: 125, y: 37 }])
+    expect([on.at("V5"), on.at("V8")]).toMatchObject([{ x: 49, y: 37 }, { x: 277, y: 37 }])
+    expect(on.at("V4")).toMatchObject({ x: 68, y: 96.5 })
+    expect(Number(on.label("Khu D"))).toBeGreaterThan(Number(off.label("Khu D")))
+    expect(on.payment).not.toBe(off.payment)
+    // Ô vẽ đúng cỡ đã thu, không bị kéo về cỡ của sơ đồ gốc (89 x 46 ở khu G).
+    const sizes = (html: string) => new Set([...html.matchAll(/<rect x="[-\d.]+" y="[-\d.]+" width="([\d.]+)" height="([\d.]+)" rx="8"/g)].map((m) => `${m[1]}x${m[2]}`))
+    expect(sizes(off.floor)).toContain("89x46")
+    expect(sizes(on.floor)).toEqual(new Set(["70x46", "108x41", "66x46", "94x46", "120x41"]))
+  })
+
+  test("Blank: nút Bàn chờ nhường chỗ cho N5, N6; ẩn thì ở chỗ cũ", async () => {
+    const off = await renderOptional(12, false)
+    const on = await renderOptional(12, true)
+    expect(off.marker).toEqual(["106.5", "660", "120"])
+    expect(on.marker).not.toEqual(off.marker)
+  })
+})
+
 describe("sơ đồ lễ tân của cơ sở mới", () => {
   test.each([
     [11, true, true],

@@ -331,3 +331,6 @@ hiện màu "ổn".
   phần tử riêng đứng cạnh ô bàn, không lồng trong nút của bàn. Ô lớn (MID9, Blank) dành
   dải bên phải cho bong bóng (`noteBubbleBox`); ô nhỏ (21GAM) vẽ huy hiệu ở góc trên phải
   (`noteCornerBubble`), chữ trong ô giữ nguyên.
+- **Bàn tuỳ chọn** (`TableSpec.optional`): 21GAM C3, A7; MID9 G4, V8; Blank N5, N6. MID9 và Blank
+  có thêm sơ đồ `expanded` cho lúc các bàn này đang hiện, vì vài bàn hoặc nút phải nhường chỗ.
+  Lấy sơ đồ đúng bằng `layoutFor(mã bàn trong danh mục)`, không đọc thẳng `TABLES` hay `ZONES`.

@@ -15,8 +15,8 @@ SELECT near.organization_id, near.venue_id, near.zone_id, added.code, CONCAT('BÃ
 FROM (
   SELECT 'MID9' AS venue_code, 'G3' AS near_code, 'G4' AS code, 330 AS pos_x, 677 AS pos_y, 66 AS width, 46 AS height
   UNION ALL SELECT 'MID9', 'V7', 'V8', 277, 37, 70, 46
-  UNION ALL SELECT 'BLANK', 'N4', 'N5', 136, 681, 116, 41
-  UNION ALL SELECT 'BLANK', 'N4', 'N6', 261, 681, 116, 41
+  UNION ALL SELECT 'BLANK', 'N4', 'N5', 150, 681, 108, 41
+  UNION ALL SELECT 'BLANK', 'N4', 'N6', 265, 681, 108, 41
 ) AS added
 JOIN venues AS v ON v.code = added.venue_code
 JOIN dining_tables AS near

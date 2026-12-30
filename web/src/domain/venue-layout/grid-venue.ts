@@ -31,6 +31,8 @@ export interface GridTable {
   h?: number
   /** Tên ngắn trên ô bàn thay mã (xem `TableSpec.label`). */
   label?: string
+  /** Bàn Lễ tân hiện hoặc ẩn khi cần (xem `TableSpec.optional`). */
+  optional?: boolean
   /** Số khách tối đa (cảnh báo "Vượt sức chứa", gợi ý bàn). Mặc định 4. */
   capacity?: number
 }
@@ -68,8 +70,8 @@ export interface GridVenueOptions {
   blocks: GridBlock[]
   /** Cửa: khe trên tường trái hoặc phải, từ `y1` tới `y2` (hai cánh bằng nhau). */
   door: { wall: "left" | "right"; y1: number; y2: number }
-  /** Tâm nút "Danh sách chờ" (120 x 34). */
-  waitlistAt: { x: number; y: number }
+  /** Tâm nút "Danh sách chờ" (120 x 34); chỗ hẹp thì đặt `width`, dưới 100 chữ rút còn "Chờ". */
+  waitlistAt: { x: number; y: number; width?: number }
 }
 
 const WALL_BOUNDS = { x: 2, y: 2, w: 370, h: 702 } as const
@@ -92,6 +94,14 @@ function blockFixture(b: GridBlock): FixtureSpec {
   }
 }
 
+/**
+ * Sơ đồ của quán có bàn tuỳ chọn: `base` lúc ẩn, `expanded` lúc hiện. Bàn tuỳ chọn cũng nằm trong `tables` của sơ đồ gốc
+ * (để biết quán có những bàn nào), tại chỗ của nó lúc hiện.
+ */
+export function withOptionalTables(base: VenueLayout, expanded: VenueLayout): VenueLayout {
+  return { ...base, tables: [...base.tables, ...expanded.tables.filter((t) => t.optional)], expanded }
+}
+
 export function gridVenue(o: GridVenueOptions): VenueLayout {
   const tables: TableSpec[] = o.tables.map((t) => ({
     code: t.code,
@@ -104,6 +114,7 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
     isSpare: false,
     seating: "none",
     ...(t.label ? { label: t.label } : {}),
+    ...(t.optional ? { optional: true } : {}),
   }))
 
   const zones: ZoneSpec[] = o.zones.map(({ code, name, labelSide, labelAt }) => {
@@ -185,7 +196,7 @@ export function gridVenue(o: GridVenueOptions): VenueLayout {
     floorW: 374,
     floorH: 732,
     wallBounds: WALL_BOUNDS,
-    waitlistMarker: { ...o.waitlistAt, width: 120, height: 34, touchHeight: 44 },
+    waitlistMarker: { width: 120, ...o.waitlistAt, height: 34, touchHeight: 44 },
     tables,
     barSeats: o.barSeats,
     zones,

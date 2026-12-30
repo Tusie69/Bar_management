@@ -1,6 +1,6 @@
-# Hướng dẫn Lễ tân: ghi chú trên sơ đồ, bàn C3 và A7, nút Back
+# Hướng dẫn Lễ tân: ghi chú trên sơ đồ, bàn ít dùng, nút Back
 
-Áp dụng từ bản cập nhật 30/12/2026. Nếu không thấy các mục dưới đây, hãy tải lại app.
+Áp dụng từ bản cập nhật 30/12/2026 (bàn thêm của MID9 và Blank: bản ngay sau đó). Nếu không thấy các mục dưới đây, hãy tải lại app.
 
 ## 1. Ghi chú trên sơ đồ (cả ba quán)
 
@@ -10,10 +10,16 @@
 - Phục vụ cũng đọc được ghi chú này. Phục vụ không thấy số điện thoại của khách; số điện thoại nằm trong ghi chú luôn bị che.
 - Tên khách trong ghi chú không bị che, nên chỉ ghi điều Phục vụ cần biết.
 
-## 2. Hiện, ẩn bàn C3 và A7 (chỉ 21GAM)
+## 2. Hiện, ẩn bàn ít dùng (cả ba quán)
+
+| Quán | Bàn | Lúc hiện |
+|---|---|---|
+| 21GAM | C3, A7 | Không bàn nào phải dời |
+| MID9 | G4, V8 | V5 đến V8 ở hàng trên cùng, V4 xuống đầu cột trái, G1 đến G4 chung một hàng |
+| Blank | N5, N6 | Nằm ở hàng dưới cùng, không bàn nào phải dời |
 
 1. Chạm nút ⓘ trên sơ đồ.
-2. Bấm **Hiện bàn C3, A7** khi cần thêm chỗ, **Ẩn bàn C3, A7** khi không dùng nữa.
+2. Bấm **Hiện bàn …** khi cần thêm chỗ, **Ẩn bàn …** khi không dùng nữa. Lúc ẩn, sơ đồ về đúng như cũ.
 
 Mọi máy của quán đổi theo ngay. Hai bàn luôn hiện hoặc ẩn cùng nhau.
 

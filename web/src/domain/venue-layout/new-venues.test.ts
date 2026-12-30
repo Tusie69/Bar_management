@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { BAR_SEAT_SIZE, type VenueLayout, getVenueLayout } from "@/domain/venue-layout"
+import { BAR_SEAT_SIZE, type VenueLayout, getVenueLayout, layoutFor, layoutTableGeometry } from "@/domain/venue-layout"
 import { resolveReceptionCellLayout } from "@/features/floor/reception-cell-layout"
 
 interface Box {
@@ -33,11 +33,23 @@ function boxesOf(l: VenueLayout): Box[] {
   return boxes
 }
 
+/** Sơ đồ lúc bàn tuỳ chọn đang ẩn (mặc định). */
+const hidden = (id: number): VenueLayout => {
+  const l = getVenueLayout(id)
+  return { ...l, tables: l.tables.filter((t) => !t.optional) }
+}
+/** Sơ đồ lúc Lễ tân đang hiện bàn tuỳ chọn. */
+const shown = (id: number): VenueLayout => layoutFor(["N5", "V8"], getVenueLayout(id))
+const PLANS = [
+  ["11, bàn thêm đang ẩn", hidden(11)],
+  ["11, bàn thêm đang hiện", shown(11)],
+  ["12, bàn thêm đang ẩn", hidden(12)],
+  ["12, bàn thêm đang hiện", shown(12)],
+] as const
+
 const GAP = 2
 
-describe.each([11, 12])("cơ sở %i", (id) => {
-  const l = getVenueLayout(id)
-
+describe.each(PLANS)("cơ sở %s", (_name, l) => {
   test("mọi bàn, ghế, fixture nằm trong tường", () => {
     const w = l.wallBounds
     for (const b of boxesOf(l)) {
@@ -89,9 +101,7 @@ const phoneChrome = (l: ReturnType<typeof getVenueLayout>) => [
 const uniq = (xs: number[]) => [...new Set(xs)]
 const steps = (xs: number[]) => xs.slice(1).map((x, i) => x - xs[i]!)
 
-describe.each([11, 12])("cơ sở %i trên điện thoại", (id) => {
-  const l = getVenueLayout(id)
-
+describe.each(PLANS)("cơ sở %s, trên điện thoại", (_name, l) => {
   test("không bàn, ghế, nút chờ nào nằm dưới các nút nổi", () => {
     const hits: string[] = []
     for (const b of boxesOf(l)) {
@@ -116,7 +126,7 @@ describe.each([11, 12])("cơ sở %i trên điện thoại", (id) => {
 })
 
 describe("MID9", () => {
-  const l = getVenueLayout(11)
+  const l = hidden(11)
   const at = (code: string) => l.tables.find((t) => t.code === code)!
 
   /** Ô bàn và dải ghế bar, để kiểm không chồng nhau. */
@@ -260,8 +270,68 @@ describe("MID9", () => {
   })
 })
 
+describe("30/12/2026: bàn G4, V8 của MID9 và N5, N6 của Blank", () => {
+  const at = (l: VenueLayout, code: string) => l.tables.find((t) => t.code === code)!
+  const optional = (id: number) => getVenueLayout(id).tables.filter((t) => t.optional).map((t) => t.code)
+  const box = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) => ({ x, y, w, h })
+
+  test("mỗi quán hai bàn tuỳ chọn, cùng khu và sức chứa với dãy", () => {
+    expect([optional(11), optional(12)]).toEqual([["V8", "G4"], ["N5", "N6"]])
+    expect([at(shown(11), "V8"), at(shown(11), "G4")]).toMatchObject([{ zone: "V", capacity: 5 }, { zone: "G", capacity: 5 }])
+    for (const code of ["N5", "N6"]) expect(at(shown(12), code)).toMatchObject({ zone: "N", capacity: 6 })
+  })
+
+  test("layoutFor chỉ đổi khi danh mục có bàn tuỳ chọn", () => {
+    const mid9 = getVenueLayout(11)
+    expect(layoutFor(["V1", "G3"], mid9)).toBe(mid9)
+    expect(layoutFor(["V1", "G4"], mid9)).toBe(mid9.expanded)
+    expect(layoutFor(["C3"], getVenueLayout(1))).toBe(getVenueLayout(1))
+  })
+
+  test("MID9 đang hiện: V5–V8 một hàng trên cùng, V4 đầu cột trái, G4 cạnh G3", () => {
+    const l = shown(11)
+    const row = ["V5", "V6", "V7", "V8"].map((c) => at(l, c))
+    expect(row.map(box)).toEqual(["V4", "V5", "V6", "V7"].map((c) => box(at(hidden(11), c))))
+    const left = ["V4", "V3", "V2", "V1", "D6", "D5", "D4", "D3", "D2", "D1"].map((c) => at(l, c))
+    expect(uniq(left.map((t) => t.x))).toHaveLength(1)
+    expect(steps(left.map((t) => t.y)).every((d) => d > 0)).toBe(true)
+    expect(at(l, "V4").y - at(l, "V4").h / 2).toBe(at(hidden(11), "V3").y - at(hidden(11), "V3").h / 2)
+    const g = ["G1", "G2", "G3", "G4"].map((c) => at(l, c))
+    expect(uniq(g.map((t) => t.y))).toHaveLength(1)
+    expect(uniq(steps(g.map((t) => t.x)))).toHaveLength(1)
+    // Ô thả huỷ dưới D1 không chạm bàn nào.
+    expect(at(l, "D1").y + at(l, "D1").h / 2).toBeLessThan(l.cancelZoneRect!.y)
+    // Nhãn khu nằm trong khe trên bàn đầu của khu, không đè bàn nào.
+    for (const [zone, first, above] of [["V", "V4", "V5"], ["D", "D6", "V1"]] as const) {
+      const label = l.zones.find((z) => z.code === zone)!.label!
+      expect(label.y, zone).toBeLessThan(at(l, first).y - at(l, first).h / 2)
+      expect(label.y - 9, zone).toBeGreaterThanOrEqual(at(l, above).y + at(l, above).h / 2)
+    }
+  })
+
+  test("Blank đang hiện: N5, N6 ở hàng dưới cùng, không bàn nào khác phải dời", () => {
+    const l = shown(12)
+    expect(at(l, "N5").y).toBe(at(l, "N6").y)
+    expect(at(l, "N5").x).toBeLessThan(at(l, "N6").x)
+    expect(at(l, "N5").y - at(l, "N5").h / 2).toBeGreaterThan(at(l, "N3").y + at(l, "N3").h / 2)
+    // Nút hoàn tác và làm lại (đo ở máy 360 px) chiếm góc dưới trái tới ~92.
+    expect(at(l, "N5").x - at(l, "N5").w / 2).toBeGreaterThanOrEqual(94)
+    for (const t of hidden(12).tables) expect(at(l, t.code)).toEqual(t)
+  })
+
+  test("toạ độ bàn theo trạng thái đang hiện hay ẩn; bàn thêm khớp migration 0112", () => {
+    const mid9 = getVenueLayout(11)
+    expect(layoutTableGeometry("V4", mid9)).toEqual(box(at(hidden(11), "V4")))
+    expect(layoutTableGeometry("V4", layoutFor(["V8"], mid9))).toEqual(box(at(shown(11), "V4")))
+    expect(box(at(shown(11), "G4"))).toEqual({ x: 330, y: 677, w: 66, h: 46 })
+    expect(box(at(shown(11), "V8"))).toEqual({ x: 277, y: 37, w: 70, h: 46 })
+    expect(box(at(shown(12), "N5"))).toEqual({ x: 150, y: 681, w: 108, h: 41 })
+    expect(box(at(shown(12), "N6"))).toEqual({ x: 265, y: 681, w: 108, h: 41 })
+  })
+})
+
 describe("Blank", () => {
-  const l = getVenueLayout(12)
+  const l = hidden(12)
 
   test("có đúng bộ mã và không có ghế bar", () => {
     expect(l.tables.map((t) => t.code).sort()).toEqual(
