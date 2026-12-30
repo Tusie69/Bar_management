@@ -276,12 +276,34 @@ mysqlDescribe('BE-01/BF-03 table occupancy policy', () => {
     expect(await liveAllocations(tableId)).toEqual([`USAGE@${today}`])
   })
 
-  it('still lets only one of a concurrent walk-in and direct booking win', async () => {
-    const results = await Promise.allSettled([
-      createWalkIn(actor, { guestName: 'Race walk-in', partySize: 2, businessDate: today, tableIds: [secondTableId] }),
-      createAndAssignBooking(actor, { ...bookingInput(today), tableIds: [secondTableId] }, now),
-    ])
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
-    expect(await liveAllocations(secondTableId)).toHaveLength(1)
+  // Khách vãng lai tự chọn phiên trống, còn đặt bàn xin đúng phiên 1. Vì vậy thứ tự quyết định
+  // kết quả: đặt bàn trước thì cả hai cùng được, khác phiên; khách vào trước thì đặt bàn bị từ chối.
+  const walkInOnSecond = () => createWalkIn(actor, { guestName: 'Race walk-in', partySize: 2, businessDate: today, tableIds: [secondTableId] })
+  const bookSecond = () => createAndAssignBooking(actor, { ...bookingInput(today), tableIds: [secondTableId] }, now)
+  async function liveSessions(): Promise<string[]> {
+    const [rows] = await databasePool.execute<(RowDataPacket & { kind: string; session_no: number })[]>(
+      'SELECT kind, session_no FROM table_allocations WHERE table_id = ? AND released_at IS NULL ORDER BY session_no, id',
+      [secondTableId],
+    )
+    return rows.map((row) => `${row.kind}#${row.session_no}`)
+  }
+
+  it('đặt bàn trước, khách vãng lai sau: khách ngồi phiên 2', async () => {
+    await bookSecond()
+    await walkInOnSecond()
+    expect(await liveSessions()).toEqual(['HOLD#1', 'USAGE#2'])
+  })
+
+  it('khách vãng lai trước, đặt bàn sau: đặt bàn bị từ chối', async () => {
+    await walkInOnSecond()
+    await expect(bookSecond()).rejects.toMatchObject({ code: 'TABLE_ALREADY_OCCUPIED' })
+    expect(await liveSessions()).toEqual(['USAGE#1'])
+  })
+
+  it('never lets a concurrent walk-in and direct booking share one session', async () => {
+    const [walkIn, booking] = await Promise.allSettled([walkInOnSecond(), bookSecond()])
+    const expected = walkIn.status === 'rejected' ? ['HOLD#1']
+      : booking.status === 'rejected' ? ['USAGE#1'] : ['HOLD#1', 'USAGE#2']
+    expect(await liveSessions()).toEqual(expected)
   })
 })

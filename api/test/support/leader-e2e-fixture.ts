@@ -1,8 +1,8 @@
 /**
- * Dữ liệu cho `web/e2e/leader-orders.mjs`: quán 21GAM với sơ đồ thật, hai món thử và một tài khoản mỗi vai cần có.
+ * Dữ liệu cho `web/e2e/leader-orders.mjs` và `web/e2e/print-tickets.mjs`: quán 21GAM với sơ đồ thật, hai món thử và một tài khoản mỗi vai cần có.
  *
  * XOÁ SẠCH database nó trỏ tới, nên người chạy phải ghi lại đúng tên database vào `E2E_WIPE_DB`.
- * Chạy: tsx test/support/leader-e2e-fixture.ts setup|state|cleanup
+ * Chạy: tsx test/support/leader-e2e-fixture.ts setup|state|prints|hurry-prints|silence-printer|cleanup
  */
 import type { RowDataPacket } from 'mysql2/promise'
 
@@ -72,7 +72,33 @@ async function state(): Promise<void> {
   console.log(`state=${JSON.stringify({ orders: numbers(orders), pending: numbers(pending), payments: numbers(payments) })}`)
 }
 
-const commands: Record<string, () => Promise<void>> = { setup, state, cleanup: clearFixture }
+/** Hàng chờ in, theo thứ tự tạo. */
+async function prints(): Promise<void> {
+  const [rows] = await databasePool.query<RowDataPacket[]>(
+    `SELECT o.station, o.event_type AS kind, o.status, o.print_count AS printed, t.visit_id AS visitId, s.submitted_at AS sentAt
+       FROM preparation_print_outbox o LEFT JOIN preparation_tickets t ON t.id = o.ticket_id
+       LEFT JOIN sales_orders s ON s.id = t.order_id ORDER BY o.id`)
+  console.log(`state=${JSON.stringify(rows.map((row) => ({
+    ...row, printed: Number(row.printed), visitId: row.visitId === null ? null : Number(row.visitId),
+    sentAt: row.sentAt === null ? null : (row.sentAt instanceof Date ? row.sentAt : new Date(`${row.sentAt}Z`)).toISOString(),
+  })))}`)
+}
+
+/** Như thể chương trình in đã im ba phút, để kịch bản không phải ngồi chờ thật. */
+async function silencePrinter(): Promise<void> {
+  await databasePool.query('UPDATE print_agents SET last_seen_at = last_seen_at - INTERVAL 3 MINUTE')
+  await databasePool.query(
+    'UPDATE preparation_print_capabilities SET worker_heartbeat_at = worker_heartbeat_at - INTERVAL 3 MINUTE WHERE worker_heartbeat_at IS NOT NULL')
+}
+
+/** Bỏ thời gian chờ giữa các lần in lại (5, 15, 60 giây). */
+async function hurryPrints(): Promise<void> {
+  await databasePool.query("UPDATE preparation_print_outbox SET available_at = UTC_TIMESTAMP(3) WHERE status = 'PENDING'")
+}
+
+const commands: Record<string, () => Promise<void>> = {
+  setup, state, prints, 'hurry-prints': hurryPrints, 'silence-printer': silencePrinter, cleanup: clearFixture,
+}
 const command = commands[process.argv[2] ?? '']
-if (!command) throw new Error('Expected setup, state or cleanup')
+if (!command) throw new Error('Expected setup, state, prints, hurry-prints, silence-printer or cleanup')
 try { await command() } finally { await databasePool.end() }

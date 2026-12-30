@@ -6,6 +6,7 @@ import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { billedQuantitySql } from '../bills/refund-sql.js'
 import type { MenuUnitCode } from '../menu/menu.model.js'
+import { queueCancelSlip } from '../printing/printing.repository.js'
 import { socialLabelSql } from '../tables/social-table.js'
 import type {
   CancellationPolicy,
@@ -789,6 +790,7 @@ async function applyApprovedReturn(
        WHERE venue_id = ? AND id = ?`,
       [quantity, actor.venueId, Number(line.ticket_id)],
     )
+    await queueCancelSlip(connection, actor, Number(line.ticket_id), cancellationId)
   }
   await connection.execute(
     `INSERT INTO sales_order_line_changes

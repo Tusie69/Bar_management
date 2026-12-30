@@ -19,6 +19,7 @@ const mockState = vi.hoisted(() => ({
   backupAccount: null as unknown,
   canConfigure: true,
   canManage: true,
+  printers: undefined as unknown,
   settingsResult: {
     data: undefined as unknown,
     isPending: false,
@@ -60,6 +61,16 @@ vi.mock("@/features/bottle-events/bottle-event-api", () => ({
   useBottleWaivers: () => ({ data: [] }),
   useChangeBottleEvent: () => ({ mutate: vi.fn(), isPending: false }),
 }))
+vi.mock("./printers-api", () => {
+  const mutation = () => ({ mutate: vi.fn(), isPending: false })
+  return {
+    usePrinterSettings: (allowed: boolean) => ({ data: allowed ? mockState.printers : undefined }),
+    useSavePrinter: mutation,
+    useTestPrinter: mutation,
+    useRevokeAgent: mutation,
+    useCreateAgent: mutation,
+  }
+})
 vi.mock("@/hooks/use-action", () => ({ reportError: vi.fn() }))
 vi.mock("@/services", () => ({ api: { mode: "http", updateVenueSettings: vi.fn() } }))
 vi.mock("@/state/session", () => ({
@@ -86,6 +97,7 @@ const html = (element: ReactElement = createElement(AdminSettingsPage)) => rende
 beforeEach(() => {
   mockState.principal.venueId = 1
   mockState.account = undefined
+  mockState.printers = undefined
   mockState.paymentFeatures = { transferProof: false }
   mockState.backupAccount = null
   mockState.readOnly = false
@@ -176,6 +188,68 @@ describe("biểu mẫu", () => {
     const output = html()
     expect(output).toContain("Danh mục nguồn đặt bàn")
     expect(output).toContain("Mẫu text Zalo")
+  })
+})
+
+describe("Đợt 4 — máy in Bar, Bếp", () => {
+  const agent = { id: 3, name: "Máy Thu ngân", lastSeenAt: "2027-01-05T14:34:00.000Z", isOnline: true }
+  const bar = {
+    station: "BAR",
+    agentId: 3,
+    isEnabled: true,
+    paperMm: 58,
+    addressKind: "NETWORK",
+    address: "192.0.2.10",
+    lastError: null,
+    lastTest: null,
+  }
+  const section = () => {
+    const output = html().replace(/<!-- -->/g, "")
+    const start = output.indexOf("Máy in phiếu Bar, Bếp")
+    return start < 0 ? "" : output.slice(start, output.indexOf("</section>", start))
+  }
+
+  it("máy chủ chưa có phần in, hoặc người không có quyền, thì không hiện mục này", () => {
+    expect(section()).toBe("")
+    mockState.printers = { agents: [], printers: [] }
+    mockState.canManage = false
+    expect(section()).toBe("")
+  })
+
+  it("quán chưa khai gì vẫn thấy đủ hai trạm và chỗ tạo mã", () => {
+    mockState.printers = { agents: [], printers: [] }
+    const output = section()
+    for (const part of ["Chưa có máy nào.", "Tạo mã", "Máy in Bar", "Máy in Bếp"]) expect(output).toContain(part)
+    expect(output.match(/role="switch"[^>]*aria-checked="false"/g)).toHaveLength(2)
+  })
+
+  it("trạm đã khai: hiện địa chỉ đang lưu và bấm In thử được; trạm chưa bật thì chưa", () => {
+    mockState.printers = { agents: [agent], printers: [bar] }
+    const output = section()
+    expect(output).toContain("Đang kết nối")
+    expect(output).toContain('value="192.0.2.10"')
+    const button = (name: string) => output.match(new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`))![0]
+    expect(button("In thử ở Bar")).not.toContain('disabled=""')
+    expect(button("In thử ở Bếp")).toContain('disabled=""')
+    expect(button("Thu hồi mã của Máy Thu ngân")).toContain("h-11")
+  })
+
+  it("lỗi in và lỗi In thử hiện thành câu; đang in thử thì khoá nút", () => {
+    const lastTest = { status: "FAILED", requestedAt: "2027-01-05T14:34:00.000Z", errorCode: "PRINTER_UNREACHABLE" }
+    mockState.printers = { agents: [agent], printers: [{ ...bar, lastError: "PRINTER_OUT_OF_PAPER" }] }
+    expect(section()).toContain("Lần in gần nhất: Hết giấy.")
+    mockState.printers = { agents: [agent], printers: [{ ...bar, lastTest }] }
+    expect(section()).toContain("In thử lúc 21:34: Không gọi được máy in.")
+    mockState.printers = { agents: [agent], printers: [{ ...bar, lastTest: { ...lastTest, status: "PENDING" } }] }
+    expect(section()).toMatch(/<button[^>]*disabled=""[^>]*aria-label="In thử ở Bar"|<button[^>]*aria-label="In thử ở Bar"[^>]*disabled=""/)
+  })
+
+  it("Admin chỉ xem thì thấy cấu hình nhưng không có nút nào", () => {
+    mockState.readOnly = true
+    mockState.printers = { agents: [agent], printers: [bar] }
+    const output = section()
+    expect(output).toContain('value="192.0.2.10"')
+    for (const label of ["Tạo mã", "Thu hồi", "In thử ở"]) expect(output).not.toContain(label)
   })
 })
 

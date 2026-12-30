@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ArrowLeft, ChefHat, GlassWater, LogOut, RefreshCw, Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
 import { useNow } from "@/hooks/use-data"
 import { httpClient, newIdempotencyKey } from "@/services"
 import { useSession } from "@/state/session"
@@ -28,6 +30,8 @@ import {
   type PreparationStation,
   type PreparationTicket,
 } from "./preparation-queue-data"
+import { printerNotice, usePaperMode } from "./paper-mode"
+import { PaperQueue } from "./paper-queue"
 import { PreparationTicketCard } from "./preparation-ticket-card"
 import { planPreparationDrop } from "./preparation-drag"
 import { usePreparationDrag } from "./use-preparation-drag"
@@ -148,6 +152,11 @@ export function PreparationQueue({
   const snapshot = queue.data
   const audio = usePreparationAudio(venueId, station, snapshot?.tickets)
   const canRetry = canShowPrintRetry(hasRetryPermission, snapshot?.printing.enabled === true)
+  // Quán chưa khai máy in thì màn này y như trước: không công tắc, không dòng báo.
+  const [paperSetting, setPaperSetting] = usePaperMode(venueId, station)
+  const hasPrinter = snapshot?.printing.configured === true
+  const paperMode = hasPrinter && paperSetting
+  const notice = printerNotice(station, snapshot?.printing)
   const stationLabel = preparationStationLabel(station)
   const columns = useMemo(() => preparationColumns(station), [station])
   const sectionRef = useRef<HTMLElement>(null)
@@ -219,6 +228,7 @@ export function PreparationQueue({
         { idempotencyKey },
       )
       setActionError(null)
+      await refresh()
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : "Không yêu cầu in lại được.")
     } finally {
@@ -391,6 +401,23 @@ export function PreparationQueue({
           ) : null}
         </div>
       </header>
+      {notice ? (
+        <p
+          role="alert"
+          data-printer-notice
+          className="mb-3 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm font-semibold text-destructive"
+        >
+          {notice}
+        </p>
+      ) : null}
+      {hasPrinter ? (
+        <div className="mb-3 flex min-h-11 w-fit items-center gap-3 px-1">
+          <Switch id="preparation-paper" checked={paperSetting} onCheckedChange={setPaperSetting} />
+          <Label htmlFor="preparation-paper" className="min-h-11 text-sm font-semibold">
+            Dùng kèm phiếu giấy
+          </Label>
+        </div>
+      ) : null}
       {queue.error || actionError ? (
         <p role="alert" className="mb-3 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm">
           {actionError ?? (queue.error instanceof Error ? queue.error.message : "Không tải được hàng đợi.")}
@@ -402,6 +429,19 @@ export function PreparationQueue({
         <p className="rounded-2xl border border-border bg-surface-1 p-6 text-center text-sm text-muted-foreground">
           {PREPARATION_EMPTY_QUEUE_TEXT}
         </p>
+      ) : paperMode ? (
+        <PaperQueue
+          key={station}
+          station={station}
+          tickets={snapshot!.tickets}
+          now={now}
+          canTransition={canTransition}
+          canRetry={canRetry}
+          pendingId={pendingId}
+          onRetry={(item) => void retry(item)}
+          onTransition={(item, status) => void transition(item, status)}
+          onSettled={() => void refresh()}
+        />
       ) : (
         <>
           <PreparationQueueFilterBar

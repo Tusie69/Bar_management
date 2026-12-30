@@ -3,6 +3,7 @@ import { Router } from 'express'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { requireAnyPermission, requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { AppError } from '../../errors/app-error.js'
+import { databasePool } from '../../database/pool.js'
 import { normalizeSearchText } from '../../lib/search-text.js'
 import {
   afterIdempotencyCommit,
@@ -11,6 +12,7 @@ import {
   requireBodyIdempotencyKey,
 } from '../../middleware/idempotency.js'
 import { assertBottleMinimum } from '../bottle-events/bottle-event.repository.js'
+import { reprintAdjustedTicket } from '../printing/printing.repository.js'
 import { publishCommittedFloorChange } from '../tables/floor-change-stream.js'
 import { requestBill, withdrawBillRequest } from '../tables/visit-bill-request.repository.js'
 import { clearVisitOrdering, markVisitOrdering } from '../tables/waiter-visit-phase.repository.js'
@@ -336,22 +338,24 @@ waiterOrderRouter.patch(
       throw new AppError(400, 'INVALID_QUANTITY', `Số lượng mỗi món tối đa ${MAX_LINE_QUANTITY}.`)
     }
     const reason = optionalText(raw.reason, 'INVALID_ADJUST_REASON', MAX_CANCELLATION_REASON_LENGTH)
+    const actor = requireAuthenticatedActor(request)
+    const orderId = positiveInteger(request.params.orderId, 'INVALID_ORDER_ID', 'Mã đơn không hợp lệ.')
+    const lineNo = positiveInteger(request.params.lineNo, 'INVALID_LINE_NO', 'Số dòng món không hợp lệ.')
+    const expectedLineVersion = positiveInteger(raw.expectedLineVersion, 'INVALID_VERSION', 'Phiên bản dòng món không hợp lệ.')
+    const transaction = idempotencyTransaction(response)
     const order = await adjustOrderLineQuantity(
-      requireAuthenticatedActor(request),
+      actor,
       {
-        orderId: positiveInteger(request.params.orderId, 'INVALID_ORDER_ID', 'Mã đơn không hợp lệ.'),
-        lineNo: positiveInteger(request.params.lineNo, 'INVALID_LINE_NO', 'Số dòng món không hợp lệ.'),
-        expectedLineVersion: positiveInteger(
-          raw.expectedLineVersion,
-          'INVALID_VERSION',
-          'Phiên bản dòng món không hợp lệ.',
-        ),
+        orderId,
+        lineNo,
+        expectedLineVersion,
         quantity,
         ...(reason === undefined ? {} : { reason }),
         idempotencyKey: String(raw.idempotencyKey),
       },
-      idempotencyTransaction(response),
+      transaction,
     )
+    await reprintAdjustedTicket(transaction ?? databasePool, actor, { orderId, lineNo, versionBefore: expectedLineVersion })
     response.json({ order })
   },
 )

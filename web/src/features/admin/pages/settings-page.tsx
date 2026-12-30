@@ -31,6 +31,7 @@ import { useAdminSession } from "../use-admin-session"
 import { BackupAccountSection, PaymentFeaturesSection } from "./cashier-sections"
 import { FieldIssue, Group } from "./settings-group"
 import { BottleEventsSection } from "./bottle-events-section"
+import { PrintersSection } from "./printers-section"
 import {
   FeaturesSection,
   InvoiceSection,
@@ -260,6 +261,8 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
       <LeaderOrdersSection view={view} canEdit={canManage} />
 
       <OrderCancellationSection view={view} canEdit={canManage} />
+
+      <PrintersSection allowed={can("venue.settings.manage")} canEdit={canManage} />
 
       <BottleEventsSection allowed={can("venue.settings.manage")} canEdit={canManage} />
 

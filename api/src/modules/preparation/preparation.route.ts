@@ -13,6 +13,7 @@ import { publishFloorChange } from '../tables/floor-change-stream.js'
 import type { PreparationStation } from './preparation.model.js'
 import {
   acknowledgeReadyNotification,
+  completePreparationTicket,
   getPreparationHistory,
   getPreparationQueue,
   listReadyNotifications,
@@ -95,6 +96,32 @@ preparationRouter.post(
       ticketId: positiveInteger(request.params.ticketId, 'INVALID_TICKET_ID'),
       station: station(request.params.station),
       toStatus,
+      expectedVersion: positiveInteger(input.expectedVersion, 'INVALID_VERSION'),
+      idempotencyKey: String(input.idempotencyKey),
+    }, idempotencyTransaction(response))
+    afterIdempotencyCommit(response, () => publishFloorChange({
+      organizationId: actor.organizationId,
+      venueId: actor.venueId,
+      changeSeq: result.changeCursor,
+    }))
+    response.json(result)
+  },
+)
+
+/** Màn dùng kèm phiếu giấy: một lần chạm, chuyển thẳng tới READY. */
+preparationRouter.post(
+  '/:station/tickets/:ticketId/complete',
+  requireAuthentication,
+  requireCsrfProtection,
+  stationPermission('transition'),
+  requireBodyIdempotencyKey('idempotencyKey'),
+  idempotent('preparation.ticket.complete'),
+  async (request, response) => {
+    const input = body(request.body)
+    const actor = requireAuthenticatedActor(request)
+    const result = await completePreparationTicket(actor, {
+      ticketId: positiveInteger(request.params.ticketId, 'INVALID_TICKET_ID'),
+      station: station(request.params.station),
       expectedVersion: positiveInteger(input.expectedVersion, 'INVALID_VERSION'),
       idempotencyKey: String(input.idempotencyKey),
     }, idempotencyTransaction(response))

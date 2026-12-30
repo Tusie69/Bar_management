@@ -29,6 +29,8 @@ export interface PreparationTicket {
     birthday: boolean
     designated: boolean
   }
+  /** Chỉ có ở hàng chờ, và chỉ từ máy chủ bản có in phiếu. */
+  printStatus?: "NOT_PRINTED" | "PRINTED" | "FAILED"
   lines: Array<{
     lineVersion?: number
     lineNo: number
@@ -54,7 +56,8 @@ export interface PreparationQueueSnapshot {
   station: PreparationStation
   changeCursor: string
   generatedAt: string
-  printing: { enabled: boolean }
+  /** `configured`: quán có khai máy in cho quầy này. `enabled`: chương trình in còn báo về trong 2 phút qua. */
+  printing: { enabled: boolean; configured?: boolean }
   limit: number
   tickets: PreparationTicket[]
 }
@@ -75,6 +78,7 @@ export function usePreparationQueue(station: PreparationStation, enabled: boolea
     queryFn: () => fetchPreparationQueue(station),
     enabled: enabled && httpClient !== null,
     staleTime: 10_000,
-    refetchInterval: poll ? 20_000 : false,
+    // Chương trình in tắt thì không có sự kiện nào báo cho màn này, nên quán có máy in phải tự hỏi lại.
+    refetchInterval: (query) => (poll || query.state.data?.printing.configured ? 20_000 : false),
   })
 }

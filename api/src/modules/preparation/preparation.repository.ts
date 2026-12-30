@@ -3,6 +3,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { readPrintState, requeueTicketPrints } from '../printing/printing.repository.js'
 import { socialLabelSql } from '../tables/social-table.js'
 import type { MenuUnitCode } from '../menu/menu.model.js'
 import type {
@@ -224,7 +225,10 @@ export async function getPreparationQueue(
     [actor.organizationId, actor.venueId, station],
   )
   const lineMap = await ticketLinesBatch(databasePool, actor, rows)
-  const tickets = rows.map((row) => baseTicket(row, lineMap.get(String(Number(row.id))) ?? []))
+  const prints = await readPrintState(actor, station, rows.map((row) => Number(row.id)))
+  const tickets = rows.map((row) => ({
+    ...baseTicket(row, lineMap.get(String(Number(row.id))) ?? []), printStatus: prints.statusOf(Number(row.id)),
+  }))
   const [capabilities] = await databasePool.execute<(RowDataPacket & { enabled: number })[]>(
     `SELECT EXISTS(SELECT 1 FROM preparation_print_capabilities
       WHERE organization_id = ? AND venue_id = ? AND station = ? AND is_enabled = 1
@@ -233,7 +237,7 @@ export async function getPreparationQueue(
     [actor.organizationId, actor.venueId, station],
   )
   return { station, changeCursor: await readCursor(databasePool, actor), generatedAt: applicationNow().toISOString(),
-    printing: { enabled: Number(capabilities[0]?.enabled ?? 0) === 1 }, limit: PREPARATION_QUEUE_LIMIT, tickets }
+    printing: { enabled: Number(capabilities[0]?.enabled ?? 0) === 1, configured: prints.configured }, limit: PREPARATION_QUEUE_LIMIT, tickets }
 }
 
 export async function getPreparationHistory(
@@ -604,6 +608,52 @@ export async function updatePreparationLineProgress(
   }
 }
 
+/**
+ * Nút "Xong" của màn dùng kèm phiếu giấy: một lần chạm đi thẳng tới READY. Chạy đúng các bước bấm tay trong một transaction,
+ * nên mốc giờ, nhật ký và tin báo món xong không khác gì. Phiếu đã xong từ trước thì trả lời thành công và không ghi thêm:
+ * hai người cùng bấm một phiếu là chuyện thường ở quầy.
+ */
+export async function completePreparationTicket(
+  actor: AuthenticatedActor,
+  input: { ticketId: number; station: PreparationStation; expectedVersion: number; idempotencyKey: string },
+  transaction?: PoolConnection,
+): Promise<{ ticketId: number; status: PreparationStatus; version: number; changeCursor: string }> {
+  const connection = transaction ?? await databasePool.getConnection()
+  const owns = transaction === undefined
+  try {
+    if (owns) await connection.beginTransaction()
+    const [rows] = await connection.execute<(RowDataPacket & { status: PreparationStatus; version: number })[]>(
+      `SELECT status, version FROM preparation_tickets
+        WHERE organization_id = ? AND venue_id = ? AND id = ? AND station = ? FOR UPDATE`,
+      [actor.organizationId, actor.venueId, input.ticketId, input.station],
+    )
+    const current = rows[0]
+    if (!current) throw new AppError(404, 'PREPARATION_TICKET_NOT_FOUND', 'Không tìm thấy phiếu trong quầy và địa điểm này.')
+    let { status } = current
+    let version = Number(current.version)
+    if (status !== 'READY' && status !== 'COLLECTED' && version !== input.expectedVersion) {
+      throw new AppError(409, 'PREPARATION_VERSION_CONFLICT', 'Phiếu vừa thay đổi. Hãy xem lại món rồi bấm Xong.',
+        { expectedVersion: input.expectedVersion, currentVersion: version })
+    }
+    while (status !== 'READY' && status !== 'COLLECTED') {
+      const { ticket } = await transitionPreparationTicket(actor, {
+        ticketId: input.ticketId, station: input.station, toStatus: nextStatus[status], expectedVersion: version,
+        idempotencyKey: input.idempotencyKey,
+      }, connection)
+      status = ticket.status
+      version = ticket.version
+    }
+    const changeCursor = await readCursor(connection, actor)
+    if (owns) await connection.commit()
+    return { ticketId: input.ticketId, status, version, changeCursor }
+  } catch (error) {
+    if (owns) await connection.rollback()
+    throw error
+  } finally {
+    if (owns) connection.release()
+  }
+}
+
 export async function retryPreparationPrint(
   actor: AuthenticatedActor,
   input: { ticketId: number; station: PreparationStation; idempotencyKey: string },
@@ -621,20 +671,16 @@ export async function retryPreparationPrint(
        JOIN preparation_tickets t ON t.venue_id = o.venue_id AND t.id = o.ticket_id
        LEFT JOIN preparation_print_capabilities c ON c.organization_id = o.organization_id
          AND c.venue_id = o.venue_id AND c.station = o.station
-       WHERE o.organization_id = ? AND o.venue_id = ? AND o.ticket_id = ? AND o.station = ? FOR UPDATE`,
+       WHERE o.organization_id = ? AND o.venue_id = ? AND o.ticket_id = ? AND o.station = ?
+         AND o.event_type = 'PRINT_TICKET' FOR UPDATE`,
       [actor.organizationId, actor.venueId, input.ticketId, input.station],
     )
     const outbox = rows[0]
     if (!outbox) throw new AppError(404, 'PREPARATION_TICKET_NOT_FOUND', 'Không tìm thấy phiếu in trong quầy và địa điểm này.')
     if (Number(outbox.printing_enabled ?? 0) !== 1) {
-      throw new AppError(503, 'PRINT_NOT_CONFIGURED', 'Chưa có print adapter/worker hoạt động cho quầy này.')
+      throw new AppError(503, 'PRINT_NOT_CONFIGURED', 'Máy in của quầy này đang mất kết nối nên chưa in lại được. Hãy làm theo màn hình.')
     }
-    await connection.execute(
-      `UPDATE preparation_print_outbox SET status = 'PENDING', retry_request_count = retry_request_count + 1,
-       available_at = UTC_TIMESTAMP(3), claimed_at = NULL, delivered_at = NULL, last_error_code = NULL,
-       updated_at = UTC_TIMESTAMP(3) WHERE id = ?`,
-      [outbox.id],
-    )
+    await requeueTicketPrints(connection, actor, input.ticketId)
     await connection.execute(
       `INSERT INTO preparation_print_retry_events
         (organization_id, venue_id, outbox_id, actor_user_id, actor_membership_id, idempotency_key)
