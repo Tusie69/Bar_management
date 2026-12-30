@@ -231,10 +231,10 @@ mysqlDescribe('Bàn tuỳ chọn của ba quán (MySQL)', () => {
       `SELECT venue_id, zone_id, code, display_name, kind, capacity, is_spare, status, pos_x, pos_y, width, height, version
        FROM dining_tables WHERE code IN ('G4', 'V8', 'N5', 'N6') ORDER BY code`)
     const first = await added()
-    expect(first).toEqual(codes.map((code, index): unknown => expect.objectContaining({
+    expect(first).toEqual(codes.map((code, index) => expect.objectContaining({
       code, display_name: `Bàn ${code}`, zone_id: String(zoneC), kind: 'TABLE', capacity, is_spare: 0, status: 'RETIRED',
       pos_x: at[index]![0], pos_y: at[index]![1], width: at[index]![2], height: at[index]![3],
-    })))
+    }) as unknown))
     await migrate(migrationMid9Blank)
     expect(await added()).toEqual(first)
 
