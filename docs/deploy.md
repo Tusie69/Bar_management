@@ -755,6 +755,10 @@ từng cơ sở, bước 4 khởi động lại và health check thêm `21gam-ap
 publish thêm `web/dist-<slug>`; một cơ sở hỏng là lùi cả 3. Khi lùi, web chỉ
 quay lại ở những cơ sở mà lần này đã kịp publish.
 
+Mỗi lần chạy có tối đa 90 phút. Bị ngắt giữa chừng (quá hạn, máy khởi động lại) thì lần sau tự làm lại từ đầu, và
+nhật ký có dòng "lần triển khai trước bị ngắt giữa chừng". Đổi hạn này trong repo thì phải copy lại file service như
+lệnh ở trên; script không tự cài nó.
+
 ### Vì sao sắp xếp như vậy
 
 Migration của dự án này chỉ thêm bảng và cột, **không có `DOWN`**. Nên cách
