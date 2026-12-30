@@ -1232,8 +1232,10 @@ Tắt hẳn: `sudo systemctl disable --now 21gam-zalo-report.timer`.
 
 ## 21. Bot đề xuất chi trên Telegram
 
-Một bot nghe ba nhóm Telegram, mỗi quán một nhóm, và ghi đề xuất chi vào database chung. Bot không nhắn tin, chỉ thả biểu
-tượng: 👀 đã nhận, 👍 đã duyệt, 👎 từ chối, 🎉 đã chi, 🤔 chưa rõ lệnh nên không đổi gì. Quy tắc:
+Một bot nghe ba nhóm Telegram, mỗi quán một nhóm, và ghi đề xuất chi vào database chung. Mỗi lần đổi
+trạng thái, bot thả biểu tượng lên tin đề xuất (👀 đã nhận, 👍 đã duyệt, 👎 từ chối, 🎉 đã chi, 🤔 chưa rõ lệnh nên không đổi
+gì) và nhắn một dòng, ví dụ "Số 1 · mua đèn 700k đang ở trạng thái: Đã duyệt.". Trả lời dòng đó cũng như trả lời tin đề
+xuất. Quy tắc:
 [thiết kế](superpowers/specs/2026-12-29-leader-in-phieu-le-tan-telegram-design.md), Phần 5.
 
 Migration `0108_spending_proposals.sql` chỉ thêm bảng và quyền. Chạy migration và đưa code lên trước, rồi làm lần lượt:
@@ -1264,7 +1266,8 @@ Migration `0108_spending_proposals.sql` chỉ thêm bảng và quyền. Chạy m
    Thấy dòng "Group Privacy đang bật" thì làm lại bước 2, rồi `sudo systemctl restart 21gam-telegram-bot`.
 
 5. **Tạo ba nhóm và gắn quán.** Mời bot vào từng nhóm, nhắn một tin bất kỳ. Trong cài đặt nhóm, mục **Reactions** phải cho phép
-   mọi biểu tượng, hoặc ít nhất 👀 👍 👎 🎉 🤔. Rồi chạy:
+   mọi biểu tượng, hoặc ít nhất 👀 👍 👎 🎉 🤔. Mục **Permissions** phải cho thành viên gửi tin, không thì bot không nhắn được
+   dòng trạng thái. Rồi chạy:
 
    ```bash
    telegram() { sudo -u gam21 bash -c 'cd /srv/21gam/api && node dist/modules/spending/telegram.cli.js "$@"' _ "$@"; }
@@ -1283,7 +1286,7 @@ Migration `0108_spending_proposals.sql` chỉ thêm bảng và quyền. Chạy m
    **ẩn danh** trong nhóm, nếu không bot không biết ai đang duyệt.
 
 7. **Thử một vòng** ở một nhóm: `/đề xuất thử 10k` → trả lời tin đó bằng `/duyệt` → Kế toán trả lời tin đó bằng một ảnh. Bot
-   thả 👀, 👍, 🎉 và trang Đề xuất chi có đủ ảnh.
+   thả 👀, 👍, 🎉, nhắn ba dòng trạng thái, và trang Đề xuất chi có đủ ảnh.
 
 **Không thấy bot phản ứng:** `journalctl -u 21gam-telegram-bot -n 30`. Trang Đề xuất chi cũng ghi "Bot nhận tin lần cuối lúc ...",
 màu đỏ khi quá 10 phút. Telegram chỉ giữ tin khoảng 24 giờ: bot ngừng lâu hơn thì phải gửi lại đề xuất.
@@ -1293,6 +1296,7 @@ màu đỏ khi quá 10 phút. Telegram chỉ giữ tin khoảng 24 giờ: bot ng
 | `Mã bot sai hoặc đã bị đổi` | Đặt lại file mã ở bước 3 rồi `sudo systemctl restart 21gam-telegram-bot` |
 | `TELEGRAM_409` | Một chương trình khác đang dùng cùng mã bot. Không rõ là gì thì đổi mã ngay |
 | `TELEGRAM_400` khi thả biểu tượng | Nhóm không cho biểu tượng đó, xem bước 5. Đề xuất vẫn được ghi |
+| `Không nhắn được trạng thái: TELEGRAM_400` hoặc `TELEGRAM_403` | Nhóm không cho bot gửi tin, xem bước 5. Đề xuất vẫn được ghi |
 | `TELEGRAM_429` | Gọi quá nhiều, bot tự chờ đúng số giây Telegram yêu cầu |
 | `NO_REPLY`, `HTTP_5xx` | Mạng hoặc Telegram đang lỗi, bot tự thử lại |
 | `TOO_LARGE` | Ảnh gửi dạng file nặng quá 700 KB. Vẫn ghi "Đã chi", mở ảnh trong nhóm Telegram |

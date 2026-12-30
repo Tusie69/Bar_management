@@ -12,12 +12,14 @@ import type { VenueScope } from '../venues/venue-config.js'
 import { parseAmountVnd } from './amount.js'
 import { parseSpendingCommand } from './command.js'
 import type { IncomingMessage, MessageEffect, ProposalStatus } from './spending.model.js'
+import { statusLine, UNCHANGED, UNKNOWN_COMMAND, UNKNOWN_PROPOSAL } from './status-line.js'
 
 type EventKind =
   | 'PROPOSED' | 'EDITED' | 'EDITED_LATE' | 'APPROVED' | 'REJECTED' | 'PAID' | 'RECEIPT' | 'DENIED' | 'IGNORED'
 
 interface ProposalRow extends RowDataPacket {
   id: string
+  code: number
   chat_id: string
   message_id: string
   status: ProposalStatus
@@ -91,7 +93,7 @@ async function findProposals(
   { connection, scope }: Context, where: string, values: (string | number)[],
 ): Promise<ProposalRow[]> {
   const [rows] = await connection.execute<ProposalRow[]>(
-    `SELECT id, chat_id, message_id, status, content, amount_vnd, amount_is_manual
+    `SELECT id, code, chat_id, message_id, status, content, amount_vnd, amount_is_manual
        FROM spending_proposals WHERE venue_id = ? AND ${where} ORDER BY id LIMIT 2 FOR UPDATE`, [scope.venueId, ...values])
   return rows
 }
@@ -101,10 +103,22 @@ async function proposalOfMessage(context: Context, messageId: number): Promise<P
   return rows[0] ?? null
 }
 
+/**
+ * Đề xuất của tin được trả lời: tin đề xuất, hoặc dòng trạng thái bot đã nhắn về nó. Số chỉ đúng trong một quán, nên đòi thêm
+ * đúng nhóm: nhóm chuyển sang quán khác thì dòng cũ không trỏ nhầm sang đề xuất cùng số ở đó.
+ */
+async function repliedProposal(context: Context): Promise<ProposalRow | null> {
+  const { replyTo, replyToCode, chat } = context.message
+  if (replyTo === null) return null
+  if (replyToCode === null) return proposalOfMessage(context, replyTo)
+  const [row] = await findProposals(context, 'code = ? AND chat_id = ?', [replyToCode, chat.id])
+  return row ?? null
+}
+
 /** Đề xuất mà lệnh nói tới. `null` khi không chắc: không bao giờ đoán. */
 async function targetOf(context: Context, code: number | null, allowSolePending: boolean): Promise<ProposalRow | null> {
   const { replyTo } = context.message
-  const replied = replyTo === null ? null : await proposalOfMessage(context, replyTo)
+  const replied = await repliedProposal(context)
   if (code !== null) {
     const [named] = await findProposals(context, 'code = ?', [code])
     return named && (replied === null || replied.id === named.id) ? named : null
@@ -114,13 +128,13 @@ async function targetOf(context: Context, code: number | null, allowSolePending:
   return pending.length === 1 ? pending[0]! : null
 }
 
-/** Đề xuất ở nhóm cũ (trước khi nhóm đổi mã) không thả biểu tượng được nữa, nên thả lên tin vừa gửi. */
+/** Đề xuất ở nhóm cũ (trước khi nhóm đổi mã) không còn thả biểu tượng hay trả lời được, nên dùng tin vừa gửi. */
 const onProposal = ({ message }: Context, proposal: ProposalRow) =>
   Number(proposal.chat_id) === message.chat.id ? Number(proposal.message_id) : message.messageId
 
-async function unclear(context: Context, proposalId: string | null = null): Promise<MessageEffect> {
+async function unclear(context: Context, text: string, proposalId: string | null = null): Promise<MessageEffect> {
   await record(context, 'IGNORED', proposalId, { text: context.message.text })
-  return { reaction: '🤔', onMessageId: context.message.messageId }
+  return { reaction: '🤔', onMessageId: context.message.messageId, text }
 }
 
 async function propose(context: Context, content: string): Promise<MessageEffect> {
@@ -136,13 +150,14 @@ async function propose(context: Context, content: string): Promise<MessageEffect
       actorName, content, amount, message.sentAt],
   )
   await record(context, 'PROPOSED', created.insertId, { content, amount })
-  return { reaction: '👀', onMessageId: message.messageId }
+  return { reaction: '👀', onMessageId: message.messageId, text: statusLine({ code: Number(codes[0]!.next), content }, 'PENDING') }
 }
 
 async function decide(
   context: Context, decision: 'APPROVED' | 'REJECTED', proposal: ProposalRow | null, reason: string | null,
 ): Promise<MessageEffect> {
-  if (proposal?.status !== 'PENDING') return unclear(context, proposal?.id ?? null)
+  if (!proposal) return unclear(context, UNKNOWN_PROPOSAL)
+  if (proposal.status !== 'PENDING') return unclear(context, `${statusLine(proposal, proposal.status)} ${UNCHANGED}`, proposal.id)
   const { connection, message, actorName } = context
   await connection.execute(
     `UPDATE spending_proposals SET status = ?, decided_telegram_id = ?, decided_name = ?, decided_at = ?, reject_reason = ?,
@@ -150,7 +165,10 @@ async function decide(
     [decision, message.from!.id, actorName, message.sentAt, reason, proposal.id],
   )
   await record(context, decision, proposal.id, reason ? { reason } : {})
-  return { reaction: decision === 'APPROVED' ? '👍' : '👎', onMessageId: onProposal(context, proposal) }
+  return {
+    reaction: decision === 'APPROVED' ? '👍' : '👎', onMessageId: onProposal(context, proposal),
+    text: statusLine(proposal, decision, { reason }),
+  }
 }
 
 async function edit(context: Context, proposal: ProposalRow, content: string): Promise<null> {
@@ -173,7 +191,7 @@ async function edit(context: Context, proposal: ProposalRow, content: string): P
 /** Ảnh trả lời tin đề xuất. Ảnh khác của album có khi không mang tin trả lời, nên tìm theo mã album. */
 async function pay(context: Context, photoFileId: string, canPay: boolean): Promise<MessageEffect | null> {
   const { connection, scope, message, actorName } = context
-  const proposal = message.replyTo !== null ? await proposalOfMessage(context, message.replyTo) : await proposalOfAlbum(context)
+  const proposal = message.replyTo !== null ? await repliedProposal(context) : await proposalOfAlbum(context)
   if (!proposal) return null
   if (!canPay) {
     await record(context, 'DENIED', proposal.id, { photo: true, text: message.text })
@@ -188,7 +206,8 @@ async function pay(context: Context, photoFileId: string, canPay: boolean): Prom
   )
   if (proposal.status === 'PAID' || proposal.status === 'REJECTED') {
     await record(context, 'RECEIPT', proposal.id, { text: message.text })
-    return proposal.status === 'PAID' ? null : { reaction: '🤔', onMessageId: message.messageId }
+    return proposal.status === 'PAID' ? null
+      : { reaction: '🤔', onMessageId: message.messageId, text: `${statusLine(proposal, 'REJECTED')} ${UNCHANGED}` }
   }
   const early = proposal.status === 'PENDING'
   await connection.execute(
@@ -197,7 +216,7 @@ async function pay(context: Context, photoFileId: string, canPay: boolean): Prom
     [message.from!.id, actorName, message.sentAt, early ? 1 : 0, proposal.id],
   )
   await record(context, 'PAID', proposal.id, { beforeApproval: early, text: message.text })
-  return { reaction: '🎉', onMessageId: onProposal(context, proposal) }
+  return { reaction: '🎉', onMessageId: onProposal(context, proposal), text: statusLine(proposal, 'PAID', { early }) }
 }
 
 async function proposalOfAlbum(context: Context): Promise<ProposalRow | null> {
@@ -214,7 +233,7 @@ async function alreadyHandled({ connection, message }: Context): Promise<boolean
   return rows.length > 0
 }
 
-/** `null`: tin không cần thả biểu tượng. */
+/** `null`: tin không cần bot phản ứng. */
 export async function applyTelegramMessage(message: IncomingMessage, connection: PoolConnection): Promise<MessageEffect | null> {
   const { chat } = message
   if (message.migratedTo !== null || message.migratedFrom !== null) {
@@ -243,7 +262,7 @@ export async function applyTelegramMessage(message: IncomingMessage, connection:
     case 'APPROVE':
     case 'REJECT':
       if (!canApprove) {
-        const target = message.replyTo === null ? null : await proposalOfMessage(context, message.replyTo)
+        const target = await repliedProposal(context)
         await record(context, 'DENIED', target?.id ?? null, { text: message.text })
         return null
       }
@@ -251,7 +270,7 @@ export async function applyTelegramMessage(message: IncomingMessage, connection:
         ? decide(context, 'APPROVED', await targetOf(context, command.code, true), null)
         : decide(context, 'REJECTED', await targetOf(context, null, false), command.reason)
     case 'UNCLEAR':
-      return unclear(context)
+      return unclear(context, UNKNOWN_COMMAND)
     default:
       return message.photoFileId === null ? null : pay(context, message.photoFileId, canPay)
   }

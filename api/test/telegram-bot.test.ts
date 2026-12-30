@@ -16,13 +16,13 @@ afterEach(async () => { await telegram.close() })
 const group = { id: -100, type: 'supergroup', title: 'Nhóm thử' }
 const person = { id: 5, is_bot: false, first_name: 'An', last_name: 'Bình', username: 'an' }
 const raw = (over: object = {}) => ({ message_id: 9, date: 1_900_000_000, chat: group, from: person, text: 'chào', ...over })
-const read = (over: object = {}, key = 'message') => toUpdate({ update_id: 1, [key]: raw(over) })?.message
+const read = (over: object = {}, key = 'message') => toUpdate({ update_id: 1, [key]: raw(over) }, 123456)?.message
 
 describe('đọc tin Telegram', () => {
   it('tin thường, tin sửa', () => {
     expect(read()).toEqual({
       chat: { id: -100, title: 'Nhóm thử' }, messageId: 9, sentAt: new Date(1_900_000_000_000), isEdit: false,
-      from: { id: 5, name: 'An Bình (@an)' }, anonymousName: null, text: 'chào', replyTo: null, photoFileId: null, mediaGroupId: null,
+      from: { id: 5, name: 'An Bình (@an)' }, anonymousName: null, text: 'chào', replyTo: null, replyToCode: null, photoFileId: null, mediaGroupId: null,
       migratedTo: null, migratedFrom: null,
     })
     expect(read({ edit_date: 1_900_000_060 }, 'edited_message')).toMatchObject({ isEdit: true, sentAt: new Date(1_900_000_060_000) })
@@ -32,9 +32,9 @@ describe('đọc tin Telegram', () => {
     expect(read({ chat: { id: 5, type: 'private' } })).toBeNull()
     expect(read({}, 'channel_post')).toBeNull()
     expect(read({ message_id: 'x' })).toBeNull()
-    expect(toUpdate({ update_id: 4 })).toEqual({ updateId: 4, message: null })
-    expect(toUpdate({})).toBeNull()
-    expect(toUpdate(null)).toBeNull()
+    expect(toUpdate({ update_id: 4 }, 1)).toEqual({ updateId: 4, message: null })
+    expect(toUpdate({}, 1)).toBeNull()
+    expect(toUpdate(null, 1)).toBeNull()
   })
 
   it('admin ẩn danh và tin thay mặt kênh không có mã người', () => {
@@ -47,6 +47,14 @@ describe('đọc tin Telegram', () => {
     expect(read({ reply_to_message: { message_id: 3 } })).toMatchObject({ replyTo: 3 })
     expect(read({ external_reply: {} })).toMatchObject({ replyTo: 0 })
     expect(read({ reply_to_message: { message_id: 3, forum_topic_created: {} } })).toMatchObject({ replyTo: null })
+  })
+
+  it('trả lời dòng bot đã nhắn thì đọc được số đề xuất; tin của người khác chép y như vậy thì không', () => {
+    const line = { message_id: 3, text: 'Số 12 · mua đèn 700k đang ở trạng thái: Chờ duyệt.' }
+    expect(read({ reply_to_message: { ...line, from: { id: 123456, is_bot: true } } })).toMatchObject({ replyTo: 3, replyToCode: 12 })
+    expect(read({ reply_to_message: { ...line, from: { id: 5, is_bot: false } } })).toMatchObject({ replyTo: 3, replyToCode: null })
+    expect(read({ reply_to_message: { ...line, from: { id: 777, is_bot: true } } })).toMatchObject({ replyToCode: null })
+    expect(read({ reply_to_message: { message_id: 3, text: 'Chưa hiểu lệnh', from: { id: 123456, is_bot: true } } })).toMatchObject({ replyTo: 3, replyToCode: null })
   })
 
   it('ảnh: chọn cỡ lớn nhất không quá mức lưu được; nhận file JPEG và PNG; chú thích là chữ của tin', () => {
@@ -75,6 +83,14 @@ describe('gọi Telegram', () => {
     expect(telegram.calls[1]!.body).toEqual({ chat_id: -100, message_id: 9, reaction: [{ type: 'emoji', emoji: '👀' }] })
   })
 
+  it('nhắn một dòng trả lời đúng tin; tin đó đã bị xoá thì vẫn nhắn', async () => {
+    await client().reply(-100, 9, 'Số 1 · mua *đèn* <b>')
+    expect(telegram.calls[0]).toEqual({ method: 'sendMessage', body: {
+      chat_id: -100, text: 'Số 1 · mua *đèn* <b>', reply_parameters: { message_id: 9, allow_sending_without_reply: true },
+      link_preview_options: { is_disabled: true },
+    } })
+  })
+
   it.each([
     [{ status: 401, body: { ok: false, error_code: 401, description: FAKE_TOKEN } }, 'TELEGRAM_401', null],
     [{ status: 409, body: { ok: false, error_code: 409 } }, 'TELEGRAM_409', null],
@@ -84,7 +100,7 @@ describe('gọi Telegram', () => {
   ])('lỗi %j chỉ mang mã ngắn', async (reply, code, retryAfter) => {
     for (const [method, call] of [
       ['getUpdates', () => client().getUpdates(1)], ['setMessageReaction', () => client().setReaction(1, 2, '👍')],
-      ['getFile', () => client().download('x')], ['getMe', () => client().getMe()],
+      ['sendMessage', () => client().reply(1, 2, 'x')], ['getFile', () => client().download('x')], ['getMe', () => client().getMe()],
     ] as const) {
       telegram.fail(method, reply)
       const error = await call().then(() => null, (reason: unknown) => reason)
@@ -121,7 +137,7 @@ function memoryStore() {
     handle: vi.fn((update: TelegramUpdate): Promise<MessageEffect | null> => {
       handled.push(update.updateId)
       offset = update.updateId + 1
-      return Promise.resolve(update.message ? { reaction: '👀', onMessageId: update.message.messageId } : null)
+      return Promise.resolve(update.message ? { reaction: '👀', onMessageId: update.message.messageId, text: `dòng ${update.updateId}` } : null)
     }),
     skip: vi.fn((update: TelegramUpdate) => { offset = update.updateId + 1; return Promise.resolve() }),
     dueReceipts: vi.fn(() => Promise.resolve([] as { id: number; fileId: string; attempts: number }[])),
@@ -156,13 +172,14 @@ describe('vòng lặp của bot', () => {
     return error
   }
 
-  it('ghi từng tin rồi mới xác nhận; không bao giờ nhắn tin', async () => {
+  it('ghi từng tin rồi mới xác nhận; mỗi tin một biểu tượng và một dòng trạng thái', async () => {
     const { store, handled } = memoryStore()
     for (const id of [1, 2, 3]) telegram.push({ message: raw({ message_id: id }) })
     await run(store, () => telegram.pending() === 0)
     expect(handled).toEqual([701, 702, 703])
     expect([...telegram.reactions.keys()]).toEqual(['-100/1', '-100/2', '-100/3'])
-    expect(new Set(telegram.calls.map((call) => call.method))).toEqual(new Set(['getUpdates', 'setMessageReaction']))
+    expect(telegram.sent.map(({ target, text }) => [target, text])).toEqual([['-100/1', 'dòng 701'], ['-100/2', 'dòng 702'], ['-100/3', 'dòng 703']])
+    expect(new Set(telegram.calls.map((call) => call.method))).toEqual(new Set(['getUpdates', 'setMessageReaction', 'sendMessage']))
   })
 
   it('database hỏng: chờ rồi thử lại đúng tin đó, không bỏ tin', async () => {
@@ -197,8 +214,32 @@ describe('vòng lặp của bot', () => {
     for (const id of [1, 2]) telegram.push({ message: raw({ message_id: id }) })
     await run(store, () => telegram.reactions.size === 1)
     expect([...telegram.reactions.keys()]).toEqual(['-100/2'])
+    // Nhóm không cho biểu tượng thì vẫn có dòng trạng thái.
+    expect(telegram.sent.map(({ target }) => target)).toContain('-100/1')
     expect(waits).toEqual([3000])
     expect(logs.join()).toContain('TELEGRAM_400')
+  })
+
+  it('đọc bù nhiều tin về cùng một đề xuất thì chỉ nhắn dòng cuối', async () => {
+    const { store } = memoryStore()
+    const normal = store.handle.getMockImplementation()!
+    store.handle.mockImplementation(async (update) => ({ ...(await normal(update))!, onMessageId: 1 }))
+    for (const id of [1, 2]) telegram.push({ message: raw({ message_id: id }) })
+    await run(store, () => telegram.pending() === 0)
+    expect(telegram.sent).toMatchObject([{ target: '-100/1', text: 'dòng 702' }])
+  })
+
+  it('nhắn hỏng: 429 thì chờ rồi nhắn lại; không rõ đã tới chưa thì không nhắn lại, để khỏi trùng', async () => {
+    const { store } = memoryStore()
+    telegram.fail('sendMessage', { status: 429, body: { ok: false, error_code: 429, parameters: { retry_after: 3 } } })
+    telegram.push({ message: raw({ message_id: 1 }) })
+    await run(store, () => telegram.sent.length === 1)
+    expect(waits).toEqual([3000])
+    telegram.fail('sendMessage', null)
+    for (const id of [2, 3]) telegram.push({ message: raw({ message_id: id }) })
+    await run(store, () => telegram.sent.length === 2)
+    expect(telegram.sent.map(({ target }) => target)).toEqual(['-100/1', '-100/3'])
+    expect(logs.join()).toContain('Không nhắn được trạng thái: NO_REPLY')
   })
 
   it('hỏi tin gặp 429 thì chờ đúng retry_after; 409, 502 và mất mạng thì chờ rồi hỏi lại', async () => {

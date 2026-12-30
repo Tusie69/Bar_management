@@ -26,7 +26,7 @@ const apply = (over: Partial<IncomingMessage>) => {
   nextId += 1
   return inTransaction(undefined, (connection) => applyTelegramMessage({
     chat: { id: HOME, title: 'Nhóm thử' }, messageId: nextId, sentAt: new Date('2030-10-24T12:00:00Z'), isEdit: false,
-    from: { id: 503, name: 'Nhân viên A' }, anonymousName: null, text: null, replyTo: null, photoFileId: null, mediaGroupId: null,
+    from: { id: 503, name: 'Nhân viên A' }, anonymousName: null, text: null, replyTo: null, replyToCode: null, photoFileId: null, mediaGroupId: null,
     migratedTo: null, migratedFrom: null, ...over,
   }, connection)).then(() => nextId)
 }

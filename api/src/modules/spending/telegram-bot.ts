@@ -1,5 +1,5 @@
 /**
- * Vòng lặp của bot: hỏi tin → ghi database → thả biểu tượng → tải ảnh.
+ * Vòng lặp của bot: hỏi tin → ghi database → thả biểu tượng và nhắn dòng trạng thái → tải ảnh.
  *
  * Tin chỉ được xác nhận với Telegram ở lần hỏi sau, khi vị trí đọc đã nằm trong database. Hỏng ở bước nào thì quay lại đọc
  * vị trí từ database, nên không mất tin và không ghi hai lần. Log chỉ có mã lỗi và mã tin, không có nội dung.
@@ -7,7 +7,7 @@
 import { AppError } from '../../errors/app-error.js'
 import { stripImageMetadata } from '../bills/proof-image.js'
 import type { BotStore, DueReceipt } from './bot-store.js'
-import { FatalBotError, type Reaction } from './spending.model.js'
+import { FatalBotError, type MessageEffect } from './spending.model.js'
 import { TelegramError, type TelegramClient, type TelegramUpdate } from './telegram-client.js'
 
 const MAX_WAIT_MS = 60_000
@@ -38,19 +38,19 @@ function isBrokenUpdate(error: unknown): boolean {
   return typeof sqlState === 'string' ? /^2[23]/.test(sqlState) : code === undefined
 }
 
-interface PendingReaction { chatId: number; messageId: number; reaction: Reaction }
+interface PendingAnswer { chatId: number; effect: MessageEffect }
 
 export async function runBot({ client, store, signal, log, sleep }: BotDeps): Promise<void> {
   let failures = 0
   let broken = { updateId: 0, tries: 0 }
 
-  async function record(update: TelegramUpdate, reactions: Map<string, PendingReaction>): Promise<void> {
+  async function record(update: TelegramUpdate, answers: Map<string, PendingAnswer>): Promise<void> {
     try {
       const effect = await store.handle(update)
-      // Đọc bù nhiều tin một lượt thì mỗi tin chỉ cần biểu tượng cuối cùng.
+      // Đọc bù nhiều tin một lượt thì mỗi đề xuất chỉ cần trạng thái cuối cùng.
       if (effect && update.message) {
         const chatId = update.message.chat.id
-        reactions.set(`${chatId}/${effect.onMessageId}`, { chatId, messageId: effect.onMessageId, reaction: effect.reaction })
+        answers.set(`${chatId}/${effect.onMessageId}`, { chatId, effect })
       }
     } catch (error) {
       if (!isBrokenUpdate(error)) throw error
@@ -61,20 +61,26 @@ export async function runBot({ client, store, signal, log, sleep }: BotDeps): Pr
     }
   }
 
-  async function react({ chatId, messageId, reaction }: PendingReaction): Promise<void> {
+  /** Chỉ thử lại khi Telegram nói rõ là chưa nhận (429). Mất mạng thì tin có thể đã tới, nhắn lại sẽ thành hai dòng. */
+  async function tell(failure: string, call: () => Promise<void>): Promise<void> {
     try {
       try {
-        await client.setReaction(chatId, messageId, reaction)
+        await call()
       } catch (error) {
         const wait = error instanceof TelegramError ? error.retryAfterSeconds : null
-        // Chờ lâu hơn một phút thì thà thiếu một biểu tượng còn hơn ngừng nhận tin.
+        // Chờ lâu hơn một phút thì thà thiếu một lần báo còn hơn ngừng nhận tin.
         if (wait === null || wait * 1000 > MAX_WAIT_MS) throw error
         await sleep(wait * 1000)
-        await client.setReaction(chatId, messageId, reaction)
+        await call()
       }
     } catch (error) {
-      log(`Không thả được biểu tượng: ${codeOf(error)}.`)
+      log(`${failure}: ${codeOf(error)}.`)
     }
+  }
+
+  async function answer({ chatId, effect: { onMessageId, reaction, text } }: PendingAnswer): Promise<void> {
+    await tell('Không thả được biểu tượng', () => client.setReaction(chatId, onMessageId, reaction))
+    await tell('Không nhắn được trạng thái', () => client.reply(chatId, onMessageId, text))
   }
 
   async function fetchReceipt({ id, fileId, attempts }: DueReceipt): Promise<void> {
@@ -97,14 +103,14 @@ export async function runBot({ client, store, signal, log, sleep }: BotDeps): Pr
     try {
       const updates = await client.getUpdates(await store.readOffset(), signal)
       await store.markAlive()
-      const reactions = new Map<string, PendingReaction>()
+      const answers = new Map<string, PendingAnswer>()
       try {
         for (const update of updates) {
           if (signal.aborted) break
-          await record(update, reactions)
+          await record(update, answers)
         }
       } finally {
-        for (const reaction of reactions.values()) await react(reaction)
+        for (const pending of answers.values()) await answer(pending)
       }
       for (const receipt of await store.dueReceipts()) {
         if (signal.aborted) break

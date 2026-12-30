@@ -66,24 +66,27 @@ mysqlDescribe('Bot Telegram trên MySQL (gam21_platform_it_test only)', () => {
     await databasePool.execute('UPDATE telegram_people SET can_approve = (telegram_user_id = 601), can_pay = (telegram_user_id = 602)')
   })
   afterEach(async () => {
-    expect(telegram.calls.map((call) => call.method)).not.toContain('sendMessage')
     expect(logs.join()).not.toContain('bi-mat')
     await telegram.close()
   })
   afterAll(async () => { await clearFixture(); await databasePool.end() })
 
-  it('đề xuất → duyệt → ảnh chuyển khoản: đúng biểu tượng cuối, ảnh đã lưu và đã làm sạch', async () => {
+  it('đề xuất → duyệt → ảnh chuyển khoản: đúng biểu tượng và dòng trạng thái, ảnh đã lưu và đã làm sạch', async () => {
     expect(await listChats()).toEqual([{ chatId: chat.id, title: 'Nhóm thử', venueName: 'Home' }])
     const proposal = send(STAFF, { text: '/đề xuất cọc tiền đồng phục 10 triệu' })
     await runUntil(drained)
     expect(telegram.reactions.get(`${chat.id}/${proposal}`)).toBe('👀')
-    send(OWNER, { text: '/duyệt', ...reply(proposal) })
+    const [line] = telegram.sent
+    // Người duyệt trả lời dòng bot vừa nhắn, không phải tin đề xuất.
+    send(OWNER, { text: '/duyệt', reply_to_message: { message_id: line!.messageId, text: line!.text, from: { id: 123456, is_bot: true } } })
     await runUntil(drained)
     expect(telegram.reactions.get(`${chat.id}/${proposal}`)).toBe('👍')
     telegram.files.set('ck', jpegWithLocation())
     send(ACCOUNTANT, { photo: [{ file_id: 'ck', width: 800 }], ...reply(proposal) })
     await runUntil(async () => (await rows('SELECT 1 FROM spending_receipts WHERE image IS NOT NULL')).length === 1)
     expect(telegram.reactions.get(`${chat.id}/${proposal}`)).toBe('🎉')
+    expect(telegram.sent.map(({ target, text }) => [target, text])).toEqual(['Chờ duyệt', 'Đã duyệt', 'Đã chi'].map((status) =>
+      [`${chat.id}/${proposal}`, `Số 1 · cọc tiền đồng phục 10 triệu đang ở trạng thái: ${status}.`]))
     expect(await statuses()).toEqual(['PAID'])
     const [receipt] = await rows<{ image: Buffer; content_type: string; byte_size: number; next_attempt_at: null }>('SELECT * FROM spending_receipts')
     expect(receipt).toMatchObject({ content_type: 'image/jpeg', byte_size: receipt!.image.length, next_attempt_at: null })

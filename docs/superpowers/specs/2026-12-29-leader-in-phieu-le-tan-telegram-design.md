@@ -152,7 +152,9 @@ Mỗi lần bấm chỉ lùi một lớp: form Đặt bàn hoặc Walk-in → c�
 
 ## Phần 5. Chatbot đề xuất chi trên Telegram
 
-Một bot, ba nhóm, mỗi quán một nhóm. Bot không nhắn tin vào nhóm, chỉ thả biểu tượng lên tin. Mọi thứ khác xem trên trang quản trị.
+Một bot, ba nhóm, mỗi quán một nhóm. Bot thả biểu tượng lên tin đề xuất và nhắn một dòng trạng thái. Mọi thứ khác xem trên trang quản trị.
+
+> Đổi ngày 30/12 theo yêu cầu người dùng: ban đầu bot chỉ thả biểu tượng. Nay mỗi lần đổi trạng thái có thêm một dòng, ví dụ "Số 1 · mua đèn 700k đang ở trạng thái: Đã duyệt.", và trả lời dòng đó cũng như trả lời tin đề xuất. Người không có quyền gõ lệnh thì bot vẫn im lặng.
 
 | Việc | Cách làm trong nhóm | Bot làm |
 |---|---|---|

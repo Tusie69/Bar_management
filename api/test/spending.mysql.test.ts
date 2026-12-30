@@ -22,7 +22,7 @@ function message(over: Partial<IncomingMessage> = {}): IncomingMessage {
   nextId += 1
   return {
     chat: { id: HOME, title: 'Nhóm thử' }, messageId: nextId, sentAt: new Date(START + nextId * 60_000), isEdit: false,
-    from: STAFF, anonymousName: null, text: null, replyTo: null, photoFileId: null, mediaGroupId: null, migratedTo: null, migratedFrom: null,
+    from: STAFF, anonymousName: null, text: null, replyTo: null, replyToCode: null, photoFileId: null, mediaGroupId: null, migratedTo: null, migratedFrom: null,
     ...over,
   }
 }
@@ -45,7 +45,7 @@ const receipts = () => rows<{ file_id: string; proposal_id: string }>('SELECT fi
 /** Gửi một đề xuất và trả mã tin của nó. */
 async function propose(text = 'cọc tiền đồng phục 10 triệu', over: Partial<IncomingMessage> = {}): Promise<number> {
   const input = message({ text: `/đề xuất ${text}`, ...over })
-  expect(await apply(input)).toEqual({ reaction: '👀', onMessageId: input.messageId })
+  expect(await apply(input)).toMatchObject({ reaction: '👀', onMessageId: input.messageId })
   return input.messageId
 }
 const approve = (replyTo: number | null, over: Partial<IncomingMessage> = {}) =>
@@ -73,9 +73,9 @@ mysqlDescribe('Đề xuất chi: chuyển trạng thái (gam21_platform_it_test 
     const id = await propose()
     expect(await proposals()).toMatchObject([{ code: 1, status: 'PENDING', content: 'cọc tiền đồng phục 10 triệu', amount_vnd: '10000000', sender_name: 'Nhân viên' }])
     const approval = approve(id)
-    expect(await apply(approval)).toEqual({ reaction: '👍', onMessageId: id })
+    expect(await apply(approval)).toMatchObject({ reaction: '👍', onMessageId: id })
     expect(await proposals()).toMatchObject([{ status: 'APPROVED', decided_name: 'Người duyệt', decided_at: approval.sentAt }])
-    expect(await apply(pay(id))).toEqual({ reaction: '🎉', onMessageId: id })
+    expect(await apply(pay(id))).toMatchObject({ reaction: '🎉', onMessageId: id })
     expect(await proposals()).toMatchObject([{ status: 'PAID', paid_name: 'Kế toán', paid_before_approval: 0, decided_name: 'Người duyệt', version: 3 }])
     expect(await events()).toEqual(['PROPOSED', 'APPROVED', 'PAID'])
   })
@@ -83,7 +83,7 @@ mysqlDescribe('Đề xuất chi: chuyển trạng thái (gam21_platform_it_test 
   it('từ chối có lý do; số đề xuất đếm riêng từng quán', async () => {
     const id = await propose('mua loa')
     await propose('mua ly 500k', { chat: { id: OTHER, title: 'x' } })
-    expect(await apply(message({ text: '/từ chối để tháng sau', from: OWNER, replyTo: id }))).toEqual({ reaction: '👎', onMessageId: id })
+    expect(await apply(message({ text: '/từ chối để tháng sau', from: OWNER, replyTo: id }))).toMatchObject({ reaction: '👎', onMessageId: id })
     expect(await proposals()).toMatchObject([{ code: 1, status: 'REJECTED', reject_reason: 'để tháng sau', amount_vnd: null }])
     expect(await proposals(otherVenueId)).toMatchObject([{ code: 1, status: 'PENDING', amount_vnd: '500000' }])
   })
@@ -91,7 +91,7 @@ mysqlDescribe('Đề xuất chi: chuyển trạng thái (gam21_platform_it_test 
   it('từ chối mà không trả lời tin nào thì chưa rõ là tin nào, không đổi gì', async () => {
     await propose()
     const input = message({ text: '/từ chối', from: OWNER })
-    expect(await apply(input)).toEqual({ reaction: '🤔', onMessageId: input.messageId })
+    expect(await apply(input)).toMatchObject({ reaction: '🤔', onMessageId: input.messageId })
     expect(await proposals()).toMatchObject([{ status: 'PENDING' }])
   })
 
@@ -133,14 +133,14 @@ mysqlDescribe('Đề xuất chi: chuyển trạng thái (gam21_platform_it_test 
 
   it('/duyệt trần: chỉ duyệt khi có đúng một đề xuất đang chờ', async () => {
     const empty = approve(null)
-    expect(await apply(empty)).toEqual({ reaction: '🤔', onMessageId: empty.messageId })
+    expect(await apply(empty)).toMatchObject({ reaction: '🤔', onMessageId: empty.messageId })
     const first = await propose('một 1tr')
-    expect(await apply(approve(null))).toEqual({ reaction: '👍', onMessageId: first })
+    expect(await apply(approve(null))).toMatchObject({ reaction: '👍', onMessageId: first })
     const second = await propose('hai 2tr')
     const third = await propose('ba 3tr')
     const unclear = approve(null)
-    expect(await apply(unclear)).toEqual({ reaction: '🤔', onMessageId: unclear.messageId })
-    expect(await apply(approve(null, { text: '/duyệt 3' }))).toEqual({ reaction: '👍', onMessageId: third })
+    expect(await apply(unclear)).toMatchObject({ reaction: '🤔', onMessageId: unclear.messageId })
+    expect(await apply(approve(null, { text: '/duyệt 3' }))).toMatchObject({ reaction: '👍', onMessageId: third })
     expect(await apply(approve(null, { text: '/duyệt 99' }))).toMatchObject({ reaction: '🤔' })
     // Trả lời tin này mà gõ số của tin khác: không đoán.
     expect(await apply(approve(second, { text: '/duyệt 1' }))).toMatchObject({ reaction: '🤔' })
@@ -157,9 +157,56 @@ mysqlDescribe('Đề xuất chi: chuyển trạng thái (gam21_platform_it_test 
     const id = await propose()
     await apply(approve(id))
     const again = approve(id)
-    expect(await apply(again)).toEqual({ reaction: '🤔', onMessageId: again.messageId })
+    expect(await apply(again)).toMatchObject({ reaction: '🤔', onMessageId: again.messageId })
     expect(await apply(message({ text: '/từ chối', from: OWNER, replyTo: id }))).toMatchObject({ reaction: '🤔' })
     expect(await proposals()).toMatchObject([{ status: 'APPROVED', version: 2 }])
+  })
+
+  it('mỗi lần đổi có một dòng nói đề xuất nào đang ở trạng thái nào', async () => {
+    const proposal = message({ text: '/đề xuất mua đèn 700k' })
+    const lines = [await apply(proposal), await apply(approve(proposal.messageId)), await apply(approve(proposal.messageId)), await apply(pay(proposal.messageId))]
+    expect(lines.map((line) => line?.text)).toEqual([
+      'Số 1 · mua đèn 700k đang ở trạng thái: Chờ duyệt.',
+      'Số 1 · mua đèn 700k đang ở trạng thái: Đã duyệt.',
+      'Số 1 · mua đèn 700k đang ở trạng thái: Đã duyệt. Tin vừa gửi không đổi gì.',
+      'Số 1 · mua đèn 700k đang ở trạng thái: Đã chi.',
+    ])
+    const early = await propose('mua ly 500k')
+    expect((await apply(pay(early)))?.text).toBe('Số 2 · mua ly 500k đang ở trạng thái: Đã chi, chi trước khi duyệt.')
+    const refused = await propose(`mua   loa\n${'x'.repeat(200)}`)
+    expect((await apply(message({ text: '/từ chối giá\ncao', from: OWNER, replyTo: refused })))?.text)
+      .toBe(`Số 3 · mua loa ${'x'.repeat(91)}… đang ở trạng thái: Từ chối. Lý do: giá cao`)
+    expect((await apply(pay(refused)))?.text).toMatch(/Từ chối\. Tin vừa gửi không đổi gì\.$/)
+  })
+
+  it('lệnh chưa rõ thì dòng nhắn nói phải làm gì', async () => {
+    expect((await apply(message({ text: '/đề xuất' })))?.text).toContain('Chưa hiểu lệnh')
+    expect((await apply(message({ text: '/từ chối', from: OWNER })))?.text).toContain('Chưa rõ đề xuất nào')
+  })
+
+  it('trả lời dòng bot đã nhắn cũng như trả lời tin đề xuất: duyệt, từ chối, gửi ảnh', async () => {
+    const onBotLine = (code: number) => ({ replyTo: 9000 + code, replyToCode: code })
+    const first = await propose('một 1tr')
+    const second = await propose('hai 2tr')
+    expect(await apply(message({ text: '/duyệt', from: OWNER, ...onBotLine(1) }))).toMatchObject({ reaction: '👍', onMessageId: first })
+    expect(await apply(pay(null, onBotLine(1)))).toMatchObject({ reaction: '🎉', onMessageId: first })
+    expect(await apply(message({ text: '/từ chối thôi', from: OWNER, ...onBotLine(2) }))).toMatchObject({ reaction: '👎', onMessageId: second })
+    // Gõ số khác với dòng đang trả lời: không đoán.
+    await propose('ba 3tr')
+    await propose('bốn 4tr')
+    expect(await apply(message({ text: '/duyệt 3', from: OWNER, ...onBotLine(4) }))).toMatchObject({ reaction: '🤔' })
+    expect((await proposals()).map((row) => row.status)).toEqual(['PAID', 'REJECTED', 'PENDING', 'PENDING'])
+  })
+
+  it('nhóm chuyển sang quán khác: dòng cũ của bot không trỏ nhầm sang đề xuất cùng số của quán mới', async () => {
+    await propose('quán kia 1tr', { chat: { id: OTHER, title: 'x' } })
+    await propose('quán này 1tr')
+    await linkChat(HOME, otherVenueId)
+    await databasePool.execute('UPDATE telegram_people SET can_approve = 1')
+    await apply(message({ text: 'chào', from: OWNER }))
+    await databasePool.execute('UPDATE telegram_people SET can_approve = 1')
+    expect(await apply(message({ text: '/duyệt', from: OWNER, replyTo: 9001, replyToCode: 1 }))).toMatchObject({ reaction: '🤔' })
+    expect(await proposals(otherVenueId)).toMatchObject([{ status: 'PENDING' }])
   })
 
   it('hai người duyệt cùng lúc: đúng một người được ghi', async () => {
@@ -175,14 +222,14 @@ mysqlDescribe('Đề xuất chi: chuyển trạng thái (gam21_platform_it_test 
 
   it('lệnh chưa rõ thì 🤔 trên tin lệnh và có lưu lại', async () => {
     const input = message({ text: '/đề xuất' })
-    expect(await apply(input)).toEqual({ reaction: '🤔', onMessageId: input.messageId })
+    expect(await apply(input)).toMatchObject({ reaction: '🤔', onMessageId: input.messageId })
     expect(await events()).toEqual(['IGNORED'])
     expect(await proposals()).toEqual([])
   })
 
   it('ảnh khi chưa duyệt: vẫn đã chi, đánh dấu chi trước khi duyệt', async () => {
     const id = await propose()
-    expect(await apply(pay(id))).toEqual({ reaction: '🎉', onMessageId: id })
+    expect(await apply(pay(id))).toMatchObject({ reaction: '🎉', onMessageId: id })
     expect(await proposals()).toMatchObject([{ status: 'PAID', paid_before_approval: 1, decided_name: null }])
     expect(await apply(approve(id))).toMatchObject({ reaction: '🤔' })
   })
@@ -191,7 +238,7 @@ mysqlDescribe('Đề xuất chi: chuyển trạng thái (gam21_platform_it_test 
     const id = await propose()
     await apply(message({ text: '/từ chối', from: OWNER, replyTo: id }))
     const photo = pay(id)
-    expect(await apply(photo)).toEqual({ reaction: '🤔', onMessageId: photo.messageId })
+    expect(await apply(photo)).toMatchObject({ reaction: '🤔', onMessageId: photo.messageId })
     expect(await proposals()).toMatchObject([{ status: 'REJECTED' }])
     expect(await receipts()).toHaveLength(1)
   })
@@ -248,7 +295,7 @@ mysqlDescribe('Đề xuất chi: chuyển trạng thái (gam21_platform_it_test 
   it('quên gõ lệnh rồi sửa tin thành đề xuất: nhận; sửa tin cũ thành /duyệt: không nhận', async () => {
     const plain = message({ text: 'mua loa 5tr' })
     expect(await apply(plain)).toBeNull()
-    expect(await apply({ ...plain, isEdit: true, text: '/đề xuất mua loa 5tr' })).toEqual({ reaction: '👀', onMessageId: plain.messageId })
+    expect(await apply({ ...plain, isEdit: true, text: '/đề xuất mua loa 5tr' })).toMatchObject({ reaction: '👀', onMessageId: plain.messageId })
     expect(await apply(approve(plain.messageId, { isEdit: true }))).toBeNull()
     expect(await proposals()).toMatchObject([{ status: 'PENDING' }])
   })
@@ -279,10 +326,10 @@ mysqlDescribe('Đề xuất chi: chuyển trạng thái (gam21_platform_it_test 
     // Mã tin ở nhóm mới trùng mã tin của đề xuất cũ.
     await propose('mới 2tr', { chat, messageId: oldId })
     expect(await proposals()).toMatchObject([{ code: 1, content: 'cũ 1tr' }, { code: 2, content: 'mới 2tr' }])
-    expect(await apply(approve(oldId, { chat }))).toEqual({ reaction: '👍', onMessageId: oldId })
+    expect(await apply(approve(oldId, { chat }))).toMatchObject({ reaction: '👍', onMessageId: oldId })
     const byCode = approve(null, { chat, text: '/duyệt 1' })
     // Tin cũ nằm ở nhóm đã đóng nên thả biểu tượng lên tin lệnh.
-    expect(await apply(byCode)).toEqual({ reaction: '👍', onMessageId: byCode.messageId })
+    expect(await apply(byCode)).toMatchObject({ reaction: '👍', onMessageId: byCode.messageId })
     expect((await proposals()).map((row) => row.status)).toEqual(['APPROVED', 'APPROVED'])
   })
 

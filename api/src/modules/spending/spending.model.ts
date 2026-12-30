@@ -18,13 +18,16 @@ export interface IncomingMessage {
   text: string | null
   /** Mã tin được trả lời. `0`: trả lời một tin ở nhóm khác, bot không biết là tin nào. */
   replyTo: number | null
+  /** Số đề xuất, khi tin được trả lời là dòng trạng thái của chính bot. */
+  replyToCode: number | null
   photoFileId: string | null
   mediaGroupId: string | null
   migratedTo: number | null
   migratedFrom: number | null
 }
 
-export interface MessageEffect { reaction: Reaction; onMessageId: number }
+/** `text`: dòng bot nhắn, trả lời tin `onMessageId`. */
+export interface MessageEffect { reaction: Reaction; onMessageId: number; text: string }
 
 /** Lỗi mà thử lại cũng vậy: bot phải dừng để người sửa. */
 export class FatalBotError extends Error {}

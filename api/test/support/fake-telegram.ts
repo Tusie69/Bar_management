@@ -12,6 +12,8 @@ export interface FakeTelegram {
   calls: Call[]
   /** Biểu tượng đang nằm trên từng tin, khoá là `nhóm/tin`. */
   reactions: Map<string, string>
+  /** Dòng bot đã nhắn: trả lời tin nào, chữ gì. */
+  sent: { target: string; messageId: number; text: string }[]
   files: Map<string, Buffer>
   /** Câu trả lời lỗi cho những lần gọi kế tiếp của một method; `null` là đứt kết nối. */
   fail(method: string, ...replies: ({ status: number; body: Json | string } | null)[]): void
@@ -23,6 +25,7 @@ export interface FakeTelegram {
 export async function startFakeTelegram(): Promise<FakeTelegram> {
   const calls: Call[] = []
   const reactions = new Map<string, string>()
+  const sent: FakeTelegram['sent'] = []
   const files = new Map<string, Buffer>()
   const failures = new Map<string, ({ status: number; body: Json | string } | null)[]>()
   let updates: ({ update_id: number } & Json)[] = []
@@ -40,6 +43,12 @@ export async function startFakeTelegram(): Promise<FakeTelegram> {
       case 'setMessageReaction':
         reactions.set(`${String(body.chat_id)}/${String(body.message_id)}`, (body.reaction as { emoji: string }[])[0]!.emoji)
         return true
+      case 'sendMessage': {
+        const messageId = 5000 + sent.length
+        const { message_id: target } = body.reply_parameters as { message_id: number }
+        sent.push({ target: `${String(body.chat_id)}/${target}`, messageId, text: String(body.text) })
+        return { message_id: messageId }
+      }
       case 'getFile':
         return { file_id: body.file_id, file_size: files.get(String(body.file_id))?.length, file_path: `photos/${String(body.file_id)}.jpg` }
       default:
@@ -84,7 +93,7 @@ export async function startFakeTelegram(): Promise<FakeTelegram> {
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   return {
-    base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, reactions, files,
+    base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, reactions, sent, files,
     fail: (method, ...replies) => { failures.set(method, [...failures.get(method) ?? [], ...replies]) },
     push: (update) => { sequence += 1; updates.push({ update_id: sequence, ...update }); return sequence },
     pending: () => updates.length,
