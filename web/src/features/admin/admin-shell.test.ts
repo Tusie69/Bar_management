@@ -151,8 +151,8 @@ describe("cấp tài khoản ở chân sidebar", () => {
 })
 
 describe("menu theo quyền thật của phiên", () => {
-  it("OWNER thấy cả 14 mục", () => {
-    expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(14)
+  it("OWNER thấy cả 15 mục", () => {
+    expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(15)
   })
 
   it("ADMIN thấy Cấu hình nhờ venue.settings.manage, dù venue.configure vẫn chỉ của OWNER", () => {
