@@ -41,7 +41,7 @@ function serializeFixture<T>(operation: () => Promise<T>): Promise<T> {
 
 /** The destructive body, already inside the fixture queue when it runs. */
 async function truncateFixtureTables(): Promise<void> {
-  if (!['gam21_platform_it_test', 'gam21_platform_module4_test'].includes(env.database.name)) {
+  if (!['gam21_platform_it_test', 'gam21_platform_module4_test', 'gam21_dot4b_test', 'gam21_dot4b2_test', 'gam21_dot4b3_test', 'gam21_dot4f_test', 'gam21_dot4f2_test', 'gam21_dot4f3_test', 'gam21_dot4d_test', 'gam21_dot4d2_test', 'gam21_dot4d3_test', 'gam21_dot4d4_test'].includes(env.database.name)) {
     throw new Error('Refusing destructive fixture outside integration database')
   }
   // TU-38: venues are deleted and reinserted under the same ids, so a shift cached from the
@@ -55,6 +55,10 @@ async function truncateFixtureTables(): Promise<void> {
   // Migration 0044: notifications reference orders, visits and users. Clear the
   // inbox first so later fixture cleanup can delete every referenced parent.
   await databasePool.execute('DELETE FROM staff_notifications')
+  // Migration 0107: đơn chờ trỏ về đơn, lượt khách, món; nhóm và lịch khu trỏ về bàn, memberships và users.
+  for (const table of ['pending_order_lines', 'pending_orders', 'service_table_assignments', 'service_zone_covers', 'service_zone_weeks', 'service_team_members', 'service_teams']) {
+    await databasePool.execute(`DELETE FROM ${table}`)
+  }
   // Migration 0091: ngày sự kiện và lý do trỏ về venues, visits và users.
   await databasePool.execute('DELETE FROM bottle_waivers')
   // 0104: sổ gửi báo cáo Zalo trỏ về venues.
@@ -78,6 +82,9 @@ async function truncateFixtureTables(): Promise<void> {
   // phải xoá trước sales_order_lines — nếu không FK chặn fixture và mọi file
   // integration sau đó đỏ vì một lý do không liên quan tới nó.
   await databasePool.execute('DELETE FROM sales_order_line_changes')
+  // Migration 0110: món đã hoàn trỏ về lần trả đồ, dòng bill và dòng đơn, nên đi trước cả ba.
+  await databasePool.execute('DELETE FROM bill_refund_lines')
+  await databasePool.execute('DELETE FROM bill_refunds')
   await databasePool.execute('DELETE FROM sales_order_cancellations')
   // TU-45: bill tham chiếu dòng đơn (`source_order_line_id`) và Phiên, nên phải
   // xoá trước `sales_order_lines` và trước `visits`. Ledger và dòng bill trỏ về
@@ -86,6 +93,9 @@ async function truncateFixtureTables(): Promise<void> {
   for (const table of ['customer_debt_payments', 'customer_debts', 'debt_limit_requests', 'staff_debt_limits', 'visit_unpaid_notes']) {
     await databasePool.execute(`DELETE FROM ${table}`)
   }
+  // Migration 0109: nhóm bill gộp trỏ về bills, lượt khách và lần thu chung.
+  await databasePool.execute('DELETE FROM bill_merge_members')
+  await databasePool.execute('DELETE FROM bill_merges')
   await databasePool.execute('DELETE FROM bill_transfer_proofs')
   await databasePool.execute('DELETE FROM bill_voids')
   await databasePool.execute('DELETE FROM bill_payments')

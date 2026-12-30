@@ -58,14 +58,14 @@ export const DEV_WIPE_TABLES = [
   // với `sales_orders` và `visits`. Tài khoản nhận tiền cho QR thì không: nó
   // nằm trong `venue_settings`, tức là cấu hình, nên reset Dev giữ nguyên.
   'bill_charge_lines', 'bill_line_sources', 'bill_lines', 'bill_payments', 'bill_collection_groups', 'bill_transfer_proofs',
-  'bill_voids', 'bills', 'booking_call_logs', 'bottle_waivers', 'cash_drawer_expenses', 'cash_shifts',
+  'bill_merge_members', 'bill_merges', 'bill_refund_lines', 'bill_refunds', 'bill_voids', 'bills', 'booking_call_logs', 'bottle_waivers', 'cash_drawer_expenses', 'cash_shifts',
   'customer_debt_payments', 'customer_debts', 'customer_duplicate_dismissals', 'customers', 'debt_limit_requests',
-  'idempotency_keys', 'incident_log', 'operation_log',
+  'idempotency_keys', 'incident_log', 'operation_log', 'pending_order_lines', 'pending_orders',
   'preparation_line_progress', 'preparation_line_progress_events', 'preparation_print_outbox',
   'preparation_print_retry_events', 'preparation_ready_acknowledgements', 'preparation_ready_audiences',
   'preparation_ready_events', 'preparation_ready_notifications', 'preparation_ticket_events', 'preparation_tickets',
   'purged_entries', 'purged_entry_rows', 'reception_guest_counts', 'reservation_referrers', 'reservations', 'sales_order_cancellations', 'sales_order_line_changes',
-  'sales_order_lines', 'sales_orders', 'staff_notifications',
+  'sales_order_lines', 'sales_orders', 'service_table_assignments', 'service_zone_covers', 'staff_notifications',
   'stock_count_lines', 'stock_counts', 'stock_document_lines', 'stock_documents', 'table_allocations', 'table_group_members', 'table_group_day_plans',
   'table_groups', 'table_holds', 'table_turns', 'visit_unpaid_notes', 'visits', 'waitlist_contact_attempts', 'waitlist_entries',
   'waitlist_table_preferences', 'zalo_report_deliveries',
@@ -75,7 +75,7 @@ export const DEV_KEEP_TABLES = [
   'auth_sessions', 'booking_referrers', 'booking_sources', 'bottle_events', 'dining_tables', 'floors', 'membership_roles',
   'memberships', 'menu_categories', 'menu_item_variants', 'menu_items', 'menu_variant_prices', 'menu_variant_vat',
   'organizations', 'permissions', 'preparation_print_capabilities', 'role_permissions', 'roles', 'schema_migrations',
-  'staff_debt_limits', 'stock_items', 'stock_recipe_lines', 'stock_recipes', 'stock_venue_settings', 'table_adjacencies',
+  'service_team_members', 'service_teams', 'service_zone_weeks', 'staff_debt_limits', 'stock_items', 'stock_recipe_lines', 'stock_recipes', 'stock_venue_settings', 'table_adjacencies',
   'table_combination_members', 'table_combinations', 'user_permission_overrides', 'users', 'venue_settings',
   'venues', 'zones',
 ] as const

@@ -124,6 +124,10 @@ function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
     venueAddress: bill.venueAddress,
     ...lateFlag(sessionStatus),
     needsRecalculation: bill.needsRecalculation,
+    ...(bill.isSplit ? { isSplit: true as const } : {}),
+    ...(bill.splitNote ? { splitNote: bill.splitNote } : {}),
+    ...(bill.merge ? { merge: bill.merge } : {}),
+    ...(bill.refunds?.length ? { refunds: bill.refunds } : {}),
     visitId: String(bill.visitId),
     sessionCode: bill.sessionCode,
     ...placeOf(bill),
@@ -144,8 +148,9 @@ function toPayBill(bill: Bill, sessionStatus: SessionBills["status"]): PayBill {
     guests: bill.guests,
     roundCount: bill.roundCount,
     // Mã QR của máy chủ đi kèm tờ hoá đơn: màn Chuyển khoản vẽ đúng chuỗi này.
-    qr: bill.qr,
-    backupQr: bill.backupQr ?? null,
+    // Bill đang gộp thì khách quét mã của tờ gộp; mã riêng còn hiện ra là bàn này bị trả hai lần.
+    qr: bill.merge?.status === "OPEN" ? null : bill.qr,
+    backupQr: bill.merge?.status === "OPEN" ? null : (bill.backupQr ?? null),
     settledPayment: bill.settledPayment ?? null,
     ...(bill.paidAt ? { paidAt: hhmm(bill.paidAt) } : {}),
     ...(bill.paidBy ? { paidBy: bill.paidBy.displayName } : {}),
@@ -232,6 +237,8 @@ function toSummary(item: BillListItem): PayBillSummary {
     ...(item.closedAt ? { issuedAt: hhmm(item.closedAt) } : {}),
     version: item.version,
     ...signalsOf(item),
+    ...(item.merge ? { merge: item.merge } : {}),
+    ...(item.hasSplitBill ? { hasSplitBill: true as const } : {}),
   }
 }
 
@@ -347,6 +354,7 @@ export const httpPaymentApi: PaymentApi = {
     _version: number,
     idempotencyKey: string,
     billCode?: string,
+    options: Pick<TransferOptions, "keepSeated"> = {},
   ): Promise<Receipt> {
     const session = await fetchSessionBills(Number(visitId))
     const target = pickTargetBill(session, billCode)
@@ -354,6 +362,7 @@ export const httpPaymentApi: PaymentApi = {
       billId: target.id,
       method: "CASH",
       tenderedAmountVnd: givenVnd,
+      ...options,
       idempotencyKey,
     })
     return {

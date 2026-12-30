@@ -43,14 +43,14 @@ import { buildVisitBill, type VisitBill } from './visit-bill.js'
  * đổi giá nghĩa là khách nghe một giá và trả một giá khác.
  */
 
-interface VisitRow extends RowDataPacket {
+export interface VisitRow extends RowDataPacket {
   id: number
   business_date: Date | string
   ended_at: Date | string | null
   paid_marked_at: Date | string | null
 }
 
-interface CatalogRow extends RowDataPacket {
+export interface CatalogRow extends RowDataPacket {
   variant_id: number
   variant_active: number
   is_sellable: number
@@ -192,7 +192,7 @@ function isoDate(value: Date | string): string {
   return value.toISOString().slice(0, 10)
 }
 
-async function lockOrderableVisit(
+export async function lockOrderableVisit(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   visitId: number,
@@ -236,12 +236,13 @@ async function lockOrderableVisit(
 /**
  * Đọc danh mục cho đúng những biến thể được gửi, trong cùng transaction và có
  * khóa chia sẻ: một lần đổi giá đang chạy song song phải chờ, nếu không snapshot
- * vừa chép xong đã là giá cũ.
+ * vừa chép xong đã là giá cũ. `lock: false` chỉ dành cho màn hình xem cảnh báo.
  */
-async function readCatalogRows(
-  connection: PoolConnection,
+export async function readCatalogRows(
+  connection: Queryable,
   actor: AuthenticatedActor,
   variantIds: number[],
+  lock = true,
 ): Promise<Map<number, CatalogRow>> {
   const placeholders = variantIds.map(() => '?').join(', ')
   const [rows] = await connection.execute<CatalogRow[]>(
@@ -256,13 +257,13 @@ async function readCatalogRows(
      LEFT JOIN menu_variant_prices p
        ON p.venue_id = mv.venue_id AND p.variant_id = mv.id AND ${currentPricePredicate('p')}
      WHERE mv.venue_id = ? AND mv.id IN (${placeholders})
-     FOR SHARE`,
+     ${lock ? 'FOR SHARE' : ''}`,
     [actor.venueId, ...variantIds],
   )
   return new Map(rows.map((row) => [Number(row.variant_id), row]))
 }
 
-interface ResolvedLine {
+export interface ResolvedLine {
   input: WaiterOrderLineInput
   row: CatalogRow
   unitPriceVnd: number
@@ -295,59 +296,26 @@ function unavailableReason(row: CatalogRow | undefined): MenuUnavailableVariant[
  * Kết quả gom theo `variantId`: một biến thể có một giá hiện hành và một trạng
  * thái bán, nên hai dòng cùng biến thể (khác ghi chú) chỉ sinh một mục.
  */
-function resolveLines(lines: WaiterOrderLineInput[], catalog: Map<number, CatalogRow>): ResolvedLine[] {
-  const unavailable = new Map<number, MenuUnavailableVariant>()
-  const priceChanges = new Map<number, MenuPriceChange>()
-  const resolved: ResolvedLine[] = []
-
-  for (const line of lines) {
-    const row = catalog.get(line.variantId)
-    const reason = unavailableReason(row)
-    if (reason !== null || !row) {
-      unavailable.set(line.variantId, {
-        variantId: line.variantId,
-        itemName: row?.item_name ?? '',
-        variantDisplayName: row?.variant_display_name ?? '',
-        reason: reason ?? 'NOT_IN_CATALOG',
-      })
-      continue
-    }
-    const priceId = Number(row.price_id)
-    const priceVersion = Number(row.price_version)
-    const currentAmountVnd = safeMoney(row.amount_vnd)
-    if (currentAmountVnd === null || currentAmountVnd > MAX_UNIT_PRICE_VND) {
-      // Giá trong danh mục vượt khoảng mà một đơn còn giữ được từng đồng. Không
-      // chép nó vào dòng đơn: một con số đã mất chính xác thì mọi tổng dựng từ
-      // nó đều sai, và cái sai đó không báo lỗi ở đâu cả.
-      throw new AppError(
-        409,
-        'MENU_PRICE_OUT_OF_RANGE',
-        'Giá món trong danh mục vượt mức cho phép. Báo quản lý kiểm tra lại giá trước khi gọi món này.',
-        { variantId: line.variantId, maxUnitPriceVnd: MAX_UNIT_PRICE_VND },
-      )
-    }
-    if (priceId !== line.priceId || priceVersion !== line.priceVersion) {
-      priceChanges.set(line.variantId, {
-        variantId: line.variantId,
-        itemName: row.item_name,
-        variantDisplayName: row.variant_display_name,
-        submittedPriceId: line.priceId,
-        submittedPriceVersion: line.priceVersion,
-        currentPriceId: priceId,
-        currentPriceVersion: priceVersion,
-        currentAmountVnd,
-      })
-      continue
-    }
-    resolved.push({ input: line, row, unitPriceVnd: currentAmountVnd, priceId, priceVersion })
+export function resolveLines(lines: WaiterOrderLineInput[], catalog: Map<number, CatalogRow>): ResolvedLine[] {
+  const { resolved, outOfRangeVariantId, variants, changes } = inspectLines(lines, catalog)
+  if (outOfRangeVariantId !== null) {
+    // Giá trong danh mục vượt khoảng mà một đơn còn giữ được từng đồng. Không
+    // chép nó vào dòng đơn: một con số đã mất chính xác thì mọi tổng dựng từ
+    // nó đều sai, và cái sai đó không báo lỗi ở đâu cả.
+    throw new AppError(
+      409,
+      'MENU_PRICE_OUT_OF_RANGE',
+      'Giá món trong danh mục vượt mức cho phép. Báo quản lý kiểm tra lại giá trước khi gọi món này.',
+      { variantId: outOfRangeVariantId, maxUnitPriceVnd: MAX_UNIT_PRICE_VND },
+    )
   }
 
-  if (unavailable.size || priceChanges.size) {
-    const details = { variants: [...unavailable.values()], changes: [...priceChanges.values()] }
+  if (variants.length || changes.length) {
+    const details = { variants, changes }
     // Mã lỗi vẫn nói đúng chuyện gì xảy ra khi chỉ có một loại vấn đề, vì UI
     // phản ứng khác nhau: món hết thì bỏ khỏi giỏ, giá đổi thì hỏi lại khách.
     // Có cả hai thì mã nói có cả hai, và `details` luôn mang đủ hai mảng.
-    if (unavailable.size && priceChanges.size) {
+    if (variants.length && changes.length) {
       throw new AppError(
         409,
         'ORDER_LINES_REJECTED',
@@ -355,7 +323,7 @@ function resolveLines(lines: WaiterOrderLineInput[], catalog: Map<number, Catalo
         details,
       )
     }
-    if (unavailable.size) {
+    if (variants.length) {
       throw new AppError(
         409,
         'MENU_ITEM_UNAVAILABLE',
@@ -373,6 +341,56 @@ function resolveLines(lines: WaiterOrderLineInput[], catalog: Map<number, Catalo
   return resolved
 }
 
+/** Phần soi giỏ, không ném lỗi: màn Đơn chờ dùng để cảnh báo leader trước khi bấm duyệt. */
+export function inspectLines(lines: WaiterOrderLineInput[], catalog: Map<number, CatalogRow>): {
+  resolved: ResolvedLine[]
+  variants: MenuUnavailableVariant[]
+  changes: MenuPriceChange[]
+  outOfRangeVariantId: number | null
+} {
+  const unavailable = new Map<number, MenuUnavailableVariant>()
+  const priceChanges = new Map<number, MenuPriceChange>()
+  const resolved: ResolvedLine[] = []
+  let outOfRangeVariantId: number | null = null
+
+  for (const line of lines) {
+    const row = catalog.get(line.variantId)
+    const reason = unavailableReason(row)
+    if (reason !== null || !row) {
+      unavailable.set(line.variantId, {
+        variantId: line.variantId,
+        itemName: row?.item_name ?? '',
+        variantDisplayName: row?.variant_display_name ?? '',
+        reason: reason ?? 'NOT_IN_CATALOG',
+      })
+      continue
+    }
+    const priceId = Number(row.price_id)
+    const priceVersion = Number(row.price_version)
+    const currentAmountVnd = safeMoney(row.amount_vnd)
+    if (currentAmountVnd === null || currentAmountVnd > MAX_UNIT_PRICE_VND) {
+      outOfRangeVariantId ??= line.variantId
+      continue
+    }
+    if (priceId !== line.priceId || priceVersion !== line.priceVersion) {
+      priceChanges.set(line.variantId, {
+        variantId: line.variantId,
+        itemName: row.item_name,
+        variantDisplayName: row.variant_display_name,
+        submittedPriceId: line.priceId,
+        submittedPriceVersion: line.priceVersion,
+        currentPriceId: priceId,
+        currentPriceVersion: priceVersion,
+        currentAmountVnd,
+      })
+      continue
+    }
+    resolved.push({ input: line, row, unitPriceVnd: currentAmountVnd, priceId, priceVersion })
+  }
+
+  return { resolved, variants: [...unavailable.values()], changes: [...priceChanges.values()], outOfRangeVariantId }
+}
+
 async function nextVisitSequence(
   connection: PoolConnection,
   actor: AuthenticatedActor,
@@ -386,12 +404,21 @@ async function nextVisitSequence(
   return Number(rows[0]?.next_sequence ?? 1)
 }
 
+/** Ai gọi đơn này và ai duyệt. Để trống khi người gửi cũng là người gọi và quán không dùng duyệt đơn. */
+export interface OrderAttribution {
+  /** Phục vụ đã gửi đơn chờ; người thao tác lúc này là leader. */
+  orderedBy?: { userId: number; membershipId: number }
+  /** SELF: leader hoặc quản lý tự lên đơn, hoặc tự duyệt đơn của mình. */
+  approval?: { kind: 'LEADER' | 'SELF'; byUserId: number }
+}
+
 async function insertOrder(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   visit: VisitRow,
   input: WaiterOrderInput,
   resolved: ResolvedLine[],
+  { orderedBy = actor, approval }: OrderAttribution,
 ): Promise<number> {
   const itemCount = resolved.reduce((total, line) => total + line.input.quantity, 0)
   const totalAmountVnd = resolved.reduce((total, line) => total + line.unitPriceVnd * line.input.quantity, 0)
@@ -410,10 +437,12 @@ async function insertOrder(
   const [order] = await connection.execute<ResultSetHeader>(
     `INSERT INTO sales_orders
        (organization_id, venue_id, visit_id, visit_sequence, business_date, status,
-        ordered_by_user_id, ordered_by_membership_id, line_count, item_count, total_amount_vnd, idempotency_key)
-     VALUES (?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?, ?, ?, ?)`,
+        ordered_by_user_id, ordered_by_membership_id, line_count, item_count, total_amount_vnd, idempotency_key,
+        approval_kind, approved_by_user_id)
+     VALUES (?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?, ?, ?, ?, ?, ?)`,
     [actor.organizationId, actor.venueId, Number(visit.id), sequence, isoDate(visit.business_date),
-      actor.userId, actor.membershipId, resolved.length, itemCount, totalAmountVnd, input.idempotencyKey],
+      orderedBy.userId, orderedBy.membershipId, resolved.length, itemCount, totalAmountVnd, input.idempotencyKey,
+      approval?.kind ?? null, approval?.byUserId ?? null],
   )
   const orderId = Number(order.insertId)
 
@@ -483,6 +512,7 @@ async function insertOrder(
         lineCount: resolved.length,
         itemCount,
         totalAmountVnd,
+        ...(approval ? { approvalKind: approval.kind, orderedByUserId: orderedBy.userId } : {}),
         stations: [...stations.keys()],
         lines: resolved.map((line) => ({
           itemCode: line.row.item_code,
@@ -532,7 +562,7 @@ function toSummary(row: OrderRow): WaiterOrderSummary {
   }
 }
 
-type Queryable = Pool | PoolConnection
+type Queryable = Pick<Pool | PoolConnection, 'execute'>
 
 async function readOrderDetail(
   connection: Queryable,
@@ -646,6 +676,19 @@ async function readOrderDetail(
 }
 
 /**
+ * Tạo đơn thật cho một lượt khách mà người gọi ĐANG khoá: tra lại giá, ghi đơn, phiếu Bar/Bếp và dòng in. Đây là đường duy
+ * nhất sinh ra `sales_orders`, cho cả đơn gửi thẳng lẫn đơn chờ vừa được leader duyệt.
+ */
+export async function placeOrder(
+  connection: PoolConnection, actor: AuthenticatedActor, visit: VisitRow, input: WaiterOrderInput, attribution: OrderAttribution = {},
+): Promise<WaiterOrderDetail> {
+  const catalog = await readCatalogRows(connection, actor, input.lines.map((line) => line.variantId))
+  const resolved = resolveLines(input.lines, catalog)
+  const orderId = await insertOrder(connection, actor, visit, input, resolved, attribution)
+  return readOrderDetail(connection, actor, orderId)
+}
+
+/**
  * Một lần bấm "Gửi đơn" = một đơn mới.
  *
  * `transaction` là transaction do middleware chống trùng mở (FX-04). Khi có nó,
@@ -663,12 +706,9 @@ export async function createWaiterOrder(
   try {
     if (ownsTransaction) await connection.beginTransaction()
     const visit = await lockOrderableVisit(connection, actor, input.visitId)
-    const catalog = await readCatalogRows(connection, actor, input.lines.map((line) => line.variantId))
-    const resolved = resolveLines(input.lines, catalog)
-    const orderId = await insertOrder(connection, actor, visit, input, resolved)
+    const detail = await placeOrder(connection, actor, visit, input)
     // Bàn gọi thêm nghĩa là khách chưa về: báo tính tiền cũ mất cùng lúc với đơn mới, và đơn bị từ chối thì báo còn nguyên.
     const billRequestCleared = await clearBillRequest(connection, actor, input.visitId)
-    const detail = await readOrderDetail(connection, actor, orderId)
     if (ownsTransaction) await connection.commit()
     return { ...detail, billRequestCleared }
   } catch (error) {

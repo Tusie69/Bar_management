@@ -37,6 +37,7 @@ export function useMoneyAction<Input, Result>(
     },
     busy: mutation.isPending,
     error: mutation.error ? moneyErrorText(mutation.error) : null,
+    result: mutation.data,
     reset: mutation.reset,
   }
 }

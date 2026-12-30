@@ -27,9 +27,13 @@ import {
   WAITER_PHASE_ORDER,
   WAITER_PHASE_TONE,
   waiterBillRequestCount,
+  PENDING_LEADER_HINT,
+  PENDING_LEADER_TONE,
+  waiterPendingLeaderCount,
   waiterPhaseCounts,
   type WaiterPhaseTone,
 } from "./waiter-phase"
+import { useLeaderOrdersOn } from "@/features/leader/use-leader"
 
 function ToneRow({ tone, hint, count }: { tone: WaiterPhaseTone; hint: string; count: number }) {
   return (
@@ -57,12 +61,15 @@ function ToneRow({ tone, hint, count }: { tone: WaiterPhaseTone; hint: string; c
 export function WaiterStatusLegendBody({
   counts,
   billRequested = 0,
+  pendingLeader = null,
   gestures,
   onClose,
 }: {
   counts: Record<WaiterVisitPhase, number>
   /** Số lượt khách đã báo tính tiền. */
   billRequested?: number
+  /** Số lượt khách còn đơn chờ leader; `null` khi quán không bật leader duyệt đơn. */
+  pendingLeader?: number | null
   /** Trang "Thao tác": xem `waiterGestureRows`. */
   gestures: readonly GestureRow[]
   onClose?: () => void
@@ -83,6 +90,9 @@ export function WaiterStatusLegendBody({
                     count={counts[phase]}
                   />
                 ))}
+                {pendingLeader === null ? null : (
+                  <ToneRow tone={PENDING_LEADER_TONE} hint={PENDING_LEADER_HINT} count={pendingLeader} />
+                )}
                 <ToneRow tone={BILL_REQUEST_TONE} hint={BILL_REQUEST_HINT} count={billRequested} />
               </ul>
               <p className="mt-2 text-xs leading-snug text-muted-foreground">
@@ -173,11 +183,13 @@ export function WaiterStatusLegend({ states, gestures, className }: WaiterStatus
   const isDesktop = useMediaQuery("(min-width: 640px)")
   const counts = waiterPhaseCounts(states)
   const billRequested = waiterBillRequestCount(states)
+  const pendingLeader = useLeaderOrdersOn() ? waiterPendingLeaderCount(states) : null
 
   const close = () => {
     setOpen(false)
     triggerRef.current?.focus()
   }
+  const body = { counts, billRequested, pendingLeader, gestures, onClose: close }
 
   const trigger: ReactNode = (
     <button
@@ -205,7 +217,7 @@ export function WaiterStatusLegend({ states, gestures, className }: WaiterStatus
             </SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-6">
-            <WaiterStatusLegendBody counts={counts} billRequested={billRequested} gestures={gestures} onClose={close} />
+            <WaiterStatusLegendBody {...body} />
           </div>
         </SheetContent>
       </Sheet>
@@ -216,7 +228,7 @@ export function WaiterStatusLegend({ states, gestures, className }: WaiterStatus
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent role="dialog" aria-label="Chú giải sơ đồ" align="end" className="w-80">
-        <WaiterStatusLegendBody counts={counts} billRequested={billRequested} gestures={gestures} onClose={close} />
+        <WaiterStatusLegendBody {...body} />
       </PopoverContent>
     </Popover>
   )

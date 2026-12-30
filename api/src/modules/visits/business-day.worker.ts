@@ -3,6 +3,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import { env } from '../../config/env.js'
 import { committedReadPool, databasePool } from '../../database/pool.js'
 import { hasUnpaidItems, lockSocialTable } from '../tables/social-table.js'
+import { expirePendingOrders } from '../orders/pending-order.repository.js'
 import { recordTableTurn } from './table-turn.repository.js'
 import { applicationNow } from '../../time/application-clock.js'
 
@@ -149,9 +150,15 @@ export async function processBusinessDayEndCandidate(
 
     // Giữ lượt và bàn để Thu ngân truy được cả đơn chưa lên bill lẫn bill chưa thu.
     if (await hasUnpaidItems({ organizationId, venueId }, candidate.id)) {
-      await connection.rollback()
+      // Đơn của đêm qua hết ca là huỷ. Khách còn ngồi mà gọi thêm sau 05:00 thì đơn đó là của ca mới, vẫn chờ leader.
+      const expired = await expirePendingOrders(connection, { organizationId, venueId }, candidate.id, 'SHIFT_END', endsAt)
+      if (expired) {
+        await nextSystemChangeSequence(connection, organizationId, venueId, now)
+        await connection.commit()
+      } else await connection.rollback()
       return 'SKIPPED'
     }
+    await expirePendingOrders(connection, { organizationId, venueId }, candidate.id, 'SHIFT_END')
     if (visit.social_no !== null) await lockSocialTable(connection, { organizationId, venueId })
     const [allocationRows] = await connection.execute<(RowDataPacket & {
       id: number; table_id: number; table_code: string; group_id: number | null; shared_table: number

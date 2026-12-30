@@ -13,6 +13,7 @@ import {
   type DebtBook,
   type SettledBills as SettledBillsData,
 } from "@/services/payment"
+import { paymentFeaturesKey } from "@/features/payment/use-payment-features"
 import { CashDrawer, drawerLines } from "./cash-drawer"
 import { cardReferenceIssue } from "./card-dialog"
 import { GroupCollect, GroupReceipt } from "./group-collect"
@@ -86,7 +87,10 @@ describe("bill đã thu", () => {
     ],
   }
   const html = (patch: Partial<SettledBillsData> = {}) =>
-    render(SettledBills, [[["settled-bills", null], { ...data, ...patch }]])
+    render(SettledBills, [
+      [paymentFeaturesKey, { ...PAYMENT_FEATURES_OFF, voidPaid: true }],
+      [["settled-bills", null], { ...data, ...patch }],
+    ])
 
   it("bill đã huỷ không còn nút huỷ và ghi rõ cách hoàn, người huỷ, lý do", () => {
     const output = html()

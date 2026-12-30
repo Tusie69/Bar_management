@@ -2417,14 +2417,14 @@ export async function undoBookingCheckIn(
     if (!usageRows.length)
       throw new AppError(409, 'VISIT_HAS_NO_ACTIVE_TABLES', 'Lượt khách không còn bàn đang sử dụng.')
 
-    const count = async (table: 'sales_orders' | 'bills') => {
+    const count = async (table: 'sales_orders' | 'pending_orders' | 'bills') => {
       const [result] = await connection.execute<(RowDataPacket & { total: number })[]>(
         `SELECT COUNT(*) AS total FROM ${table} WHERE organization_id = ? AND venue_id = ? AND visit_id = ?`,
         [actor.organizationId, actor.venueId, visitId],
       )
       return Number(result[0]?.total ?? 0)
     }
-    if (await count('sales_orders'))
+    if (await count('sales_orders') || await count('pending_orders'))
       throw new AppError(409, 'CHECKIN_UNDO_HAS_ORDERS', 'Khách đã gọi món, không hủy check-in được.')
     if (visit.paid_marked_at !== null || await count('bills'))
       throw new AppError(409, 'CHECKIN_UNDO_HAS_BILL', 'Bàn đã có hoá đơn, không hủy check-in được.')

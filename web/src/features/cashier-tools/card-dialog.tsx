@@ -38,10 +38,13 @@ export function CardReferenceField({
 
 export function CardDialog({
   bill,
+  keepSeated,
   onClose,
   onDone,
 }: {
   bill: PayBill & { billId: number }
+  /** Bill tách: khách còn ngồi hay trả bàn. */
+  keepSeated?: boolean
   onClose: () => void
   onDone: (text: string) => void
 }) {
@@ -65,7 +68,13 @@ export function CardDialog({
           <SubmitButton
             busy={action.busy}
             disabled={cardReferenceIssue(reference) !== null}
-            onClick={() => action.submit({ billId: bill.billId, cardReference: reference.trim() })}
+            onClick={() =>
+              action.submit({
+                billId: bill.billId,
+                cardReference: reference.trim(),
+                ...(keepSeated === undefined ? {} : { keepSeated }),
+              })
+            }
           >
             Đã thu bằng thẻ
           </SubmitButton>

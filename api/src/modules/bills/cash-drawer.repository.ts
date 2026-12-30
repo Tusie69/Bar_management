@@ -147,7 +147,9 @@ async function readShifts(
             ${cash("IF(p.method = 'CASH' AND p.business_date < s.business_date, p.amount_vnd, 0)")} AS cash_in_earlier,
             ${cash('p.overpaid_vnd')} AS overpaid,
             (SELECT IFNULL(SUM(vo.refund_amount_vnd), 0) FROM bill_voids AS vo
-              WHERE vo.venue_id = s.venue_id AND vo.cash_shift_id = s.id AND vo.refund_method = 'CASH') AS refunded,
+              WHERE vo.venue_id = s.venue_id AND vo.cash_shift_id = s.id AND vo.refund_method = 'CASH')
+            + (SELECT IFNULL(SUM(rf.amount_vnd), 0) FROM bill_refunds AS rf
+              WHERE rf.venue_id = s.venue_id AND rf.cash_shift_id = s.id AND rf.method = 'CASH') AS refunded,
             (SELECT IFNULL(SUM(dp.amount_vnd), 0) FROM customer_debt_payments AS dp
               WHERE dp.venue_id = s.venue_id AND dp.cash_shift_id = s.id AND dp.voided_at IS NULL) AS debt_repaid
        FROM cash_shifts AS s

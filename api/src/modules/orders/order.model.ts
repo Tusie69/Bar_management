@@ -82,6 +82,9 @@ export interface WaiterOrderLine {
 
 export type PreparationStatus = 'SUBMITTED' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'COLLECTED'
 export type CancellationStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+/** Đợt 4: món đang ra sao khi khách trả. Luật của từng loại nằm ở `order-returns.ts`. */
+export type ReturnKind = 'NOT_MADE' | 'UNOPENED' | 'MADE' | 'VENUE_FAULT'
+
 export type CancellationPolicy = 'STANDARD' | 'READY_WASTE'
 
 export interface PendingCancellationView {
@@ -153,6 +156,52 @@ export interface WaiterOrderDetail extends WaiterOrderSummary {
 /** Phản hồi của lần gửi đơn. `billRequestCleared`: đơn này vừa bỏ báo tính tiền của bàn, máy gửi đơn phải nói cho nhân viên biết. */
 export interface PlacedWaiterOrder extends WaiterOrderDetail {
   billRequestCleared: boolean
+}
+
+/** Đợt 4 — một đơn chờ leader duyệt. Chưa phải đơn thật: không có phiếu Bar/Bếp, không vào tạm tính hay bill. */
+export interface PendingOrderView {
+  id: number
+  version: number
+  status: 'WAITING' | 'APPROVED' | 'CANCELLED' | 'WITHDRAWN' | 'EXPIRED'
+  visitId: number
+  /** Bàn và khu khách đang ngồi LÚC XEM, không phải lúc gửi. */
+  tableCodes: string[]
+  zoneCodes: string[]
+  orderedByUserId: number
+  orderedByDisplayName: string
+  submittedAt: string
+  itemCount: number
+  totalAmountVnd: number
+  lines: {
+    lineNo: number
+    variantId: number
+    itemName: string
+    variantDisplayName: string
+    unitCode: MenuUnitCode
+    preparationStation: PreparationStation
+    unitPriceVnd: number
+    quantity: number
+    /** Số leader cho qua; 0 là bỏ món, `null` là chưa quyết. */
+    approvedQuantity: number | null
+    dropReason: string | null
+    note: string | null
+  }[]
+  /** Người đang xem duyệt hoặc huỷ được đơn này. */
+  canDecide: boolean
+  canWithdraw: boolean
+  /** Món vừa hết, giá vừa đổi trong lúc chờ. */
+  warnings: OrderRejectionDetails
+  decidedByDisplayName: string | null
+  decidedAt: string | null
+  reason: string | null
+  orderId: number | null
+}
+
+/** Đơn chờ leader ở dạng gọn, cho tạm tính và màn thu tiền. */
+export interface WaitingOrderSummary {
+  id: number
+  itemCount: number
+  items: { itemName: string; variantDisplayName: string; quantity: number }[]
 }
 
 export interface WaiterOrderListView {

@@ -1,6 +1,7 @@
+import { useQuery } from "@tanstack/react-query"
 import { useCallback } from "react"
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router"
-import { isPaymentAvailable } from "@/services/payment"
+import { isPaymentAvailable, paymentApi } from "@/services/payment"
 import { useSession } from "@/state/session"
 import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import { WaiterInvoiceWorkspace } from "@/features/waiter/waiter-invoice-views"
@@ -10,6 +11,8 @@ import {
   parseWaiterBillView,
   type WaiterBillView,
 } from "@/features/waiter/waiter-invoice-model"
+import { MergedNote } from "./merge-bill"
+import { openMergeOf } from "./split-merge-model"
 import "./css/waiter.css"
 
 /**
@@ -22,6 +25,14 @@ export default function WaiterPaymentPage() {
   const navigate = useNavigate()
   const role = useSession((s) => s.user.role)
   const covering = useWorkAreas().extra.includes("waiter")
+
+  // Cùng khoá với màn bill bên dưới nên chỉ tải một lần.
+  const session = useQuery({
+    queryKey: ["payment-session-bills", visitId],
+    queryFn: () => paymentApi.getSessionBills(visitId!),
+    enabled: isPaymentAvailable && Boolean(visitId),
+  })
+  const merge = openMergeOf(session.data)
 
   const rawView = searchParams.get("view") ?? searchParams.get("step")
   const billCode = searchParams.get("bill")
@@ -49,14 +60,24 @@ export default function WaiterPaymentPage() {
   const view = parseWaiterBillView(rawView)
 
   return (
-    <WaiterInvoiceWorkspace
-      visitId={visitId}
-      view={view}
-      billCode={billCode}
-      backLabel="Sơ đồ bàn"
-      onBack={() => navigate("/phucvu")}
-      onNavigateView={handleNavigateView}
-      barOnly={role === "BAR" && !covering}
-    />
+    <div className="flex h-full min-h-0 flex-col">
+      {merge ? (
+        <div className="pay-root shrink-0 px-3 pt-3" style={{ background: "transparent", minHeight: 0 }}>
+          <MergedNote merge={merge} visitId={visitId} />
+        </div>
+      ) : null}
+      {/* Màn bill cuộn trong khung của nó, nên dòng báo phải có chỗ riêng ở trên. */}
+      <div className="min-h-0 flex-1">
+        <WaiterInvoiceWorkspace
+          visitId={visitId}
+          view={view}
+          billCode={billCode}
+          backLabel="Sơ đồ bàn"
+          onBack={() => navigate("/phucvu")}
+          onNavigateView={handleNavigateView}
+          barOnly={role === "BAR" && !covering}
+        />
+      </div>
+    </div>
   )
 }

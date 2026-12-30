@@ -1883,6 +1883,50 @@ Both require Origin/CSRF protection and take no body. PUT is refused with `404 V
   is the employee. It is deliberately **not** a `waiterPhase` value: devices still running an older web build have no
   colour for an unknown phase.
 
+### Leader approval (đợt 4, 29/12/2026)
+
+Requires migration `0107_leader_orders.sql`. Per venue, off by default; with the switch off every endpoint behaves as
+described elsewhere in this file. `PUT /settings/leader-orders {enabled}` (settings permission) is refused with
+`409 LEADER_ZONES_INCOMPLETE` while a zone has no leader today and with
+`409 PENDING_ORDERS_OPEN` while an order is still waiting.
+
+With the switch on, `POST /waiter/orders` must carry `acceptsPending: true` (otherwise `409 APP_UPDATE_REQUIRED`, nothing
+is written). It answers `201 {order}` when the order goes straight through (the zone's leader, a manager, or a standing
+Social group) and `202 {pendingOrder, billRequestCleared}` when it waits. A waiting order is in no bill, ticket, stock
+figure or report. Approval runs the normal order code in the same transaction.
+
+| Method | Path | Who | Response |
+| --- | --- | --- | --- |
+| GET | `/waiter/pending-orders?scope=mine\|zone` or `?visitId=` | `order.read` | `{pendingOrders}`, WAITING only |
+| POST | `/waiter/pending-orders/:id/approve` | leader of the zone or today's cover | `{pendingOrder, order}` |
+| POST | `/waiter/pending-orders/:id/cancel` | same | `{pendingOrder}` |
+| POST | `/waiter/pending-orders/:id/withdraw` | the person who sent it | `{pendingOrder}` |
+| GET, POST, PUT | `/service-teams`, `/service-teams/:id`, `/service-teams/weeks/:weekStart`, `/service-teams/covers/:businessDate/:zoneCode` | `service_team.manage` | the whole schedule |
+| GET | `/service-teams/mine` | `order.read` | `{zones, isManager, membershipId, people}` |
+| PUT | `/service-teams/tables/:tableId/assignee` | leader of the zone or manager | 204 |
+
+- Approve takes `{expectedVersion, lines: [{lineNo, quantity, reason?}], confirmedPrices?, idempotencyKey}`. Quantities may
+  only go down (`PENDING_LINE_INCREASED`), and a reduced line needs a reason (`DROP_REASON_REQUIRED`).
+- Whoever decides second gets `409 PENDING_ORDER_DECIDED`. Someone who does not hold the zone gets `403 NOT_ZONE_LEADER`,
+  managers included: a manager assigns someone to the zone for the day. Only WAITER and BAR accounts that can still read
+  orders may lead, cover or be in a team (`SERVICE_PERSON_NOT_FOUND`), because nobody else can open the queue.
+- Closing a bill, capturing, confirming a transfer or collecting a group with orders still waiting answers
+  `409 PENDING_ORDERS_WAITING` with the items in `details.tables`; repeat with `acknowledgePendingOrders: true`.
+  Orders still waiting when the visit ends, or at 05:00, become `EXPIRED`. On a table kept past 05:00 because it still
+  owes money, orders sent after 05:00 keep waiting.
+- While a return is undecided on a line of the bill, capturing, confirming and group collecting answer
+  `409 ORDER_CANCELLATION_PENDING`, like closing the bill does. With the switch off only closing is refused, as before.
+- `GET /tables/service` adds `pendingOrderCount`, `oldestPendingAt` and `assignee`.
+- Lock order: `visits`, `pending_orders`, `sales_orders`, lines, tickets, `venues`.
+
+**Returns before payment.** While the switch is on, both cancellation endpoints and both decide endpoints take
+`returnKind`: `NOT_MADE` and `UNOPENED` take the item off the bill, `MADE` keeps it on the bill, `VENUE_FAULT` (managers)
+takes it off and records waste. `NOT_MADE` on a ticket the station has accepted needs `confirmMismatch: true`
+(`409 RETURN_KIND_MISMATCH`). A waiter's request carries no kind and waits for the leader. The rules live in
+`api/src/modules/orders/order-returns.ts`.
+
+`GET /reports/reconciliation` adds `selfApproved`, the day's orders nobody else approved.
+
 ## Waiter order tracking and adjustment (Module 5)
 
 Requires migration `0040_order_adjustment_and_cancellation.sql`. Four endpoints on top of Module 3's order list:
@@ -2337,7 +2381,7 @@ Two things in the sections above have **not** moved to v1.1, because the decisio
 
 ### Đợt 3: các tính năng thu tiền theo từng quán
 
-Bảy công tắc nằm trong `venue_settings`, khoá `payment_features`, đổi bằng `PUT /settings/payment-features`. Tất cả
+Tám công tắc nằm trong `venue_settings`, khoá `payment_features`, đổi bằng `PUT /settings/payment-features`. Tất cả
 **mặc định tắt**. Gọi API của tính năng chưa bật thì `409 PAYMENT_FEATURE_DISABLED` (riêng huỷ bill giữ `501` cũ).
 Mọi lệnh ghi tiền cần `idempotencyKey` trong thân.
 
@@ -2350,9 +2394,65 @@ Mọi lệnh ghi tiền cần `idempotencyKey` trong thân.
 | `groupCollect` | GET `/bill-groups/candidates`, `/bill-groups/preview`, `/bill-groups/:id`; POST `/bill-groups`, `/bill-groups/:id/void` | `payment.collect`; huỷ: `payment.void` | Tối đa 30 bill. Bill trong nhóm chỉ huỷ được cả nhóm (`409 BILL_IN_GROUP`) |
 | `quickCollect` | không có API riêng | `payment.collect` | 26/12/2026, "Thu nhanh một màn": chỉ đổi màn hình Thu ngân. Các API thu tiền giữ nguyên |
 | `card` | dùng chung các API thu tiền, `method: "CARD"` | `payment.collect` | `cardReference` 4–40 ký tự. Chuỗi 13–19 chữ số bị từ chối: không nhận số thẻ |
+| `splitMerge` | `/bills/session/:visitId/split`, `/bills/split`, `/bill-merges` (xem "Gộp và tách bill" dưới đây) | `payment.collect` | 30/12/2026. Còn bill gộp chưa thu thì không tắt được (`409 BILL_MERGES_OPEN`) |
 
 Tiền ghi nợ tính vào doanh thu của ngày xuất bill; lúc khách trả nợ không cộng thêm. Tiền hoàn trừ vào két của ca
 đang mở, còn doanh thu giảm ở ngày của bill.
+
+### Gộp và tách bill (đợt 4, migration 0109)
+
+Mỗi phần món luôn nằm trên đúng một bill. Bill không sửa tại chỗ: tách hay tính lại đều huỷ tạm tính cũ và ra bill mới.
+
+| Method, path | Thân | Trả về |
+|---|---|---|
+| GET `/bills/session/:visitId/split` | | `draft`: món tách được (`items`), các tờ tách chưa thu (`splitBills`) và mọi bill đang mở (`openBillIds`) |
+| POST `/bills/split/preview` | `visitId`, `selection: [{orderLineId, quantity}]` | `preview`: tiền hai phần và `extraRoundingVnd` (0 hoặc 1.000) |
+| POST `/bills/split` | như trên, thêm `openBillIds`, `expectedNowTotalVnd`, `note?` | `now` (`isSplit: true`) và `rest` (bill thường) |
+| POST `/bills/:id/unsplit` | | `rest`: phần còn lại sau khi nhận lại món; `null` khi bàn chưa có tạm tính |
+| POST `/bill-merges/preview` | `payerVisitId`, `visitIds` | `preview`: từng bàn, từng món, tổng |
+| POST `/bill-merges` | như trên, thêm `expectedTotalVnd` | `merge` |
+| GET `/bill-merges/:id` | | `merge`; mỗi phần có `newItemCount`, `newTotalVnd` là món gọi sau khi gộp |
+| POST `/bill-merges/:id/bills` | `visitId`, `expectedAddedVnd` | `merge` |
+| POST `/bill-merges/:id/bills/:billId/remove` | | `merge`; còn một bàn, hoặc bỏ bill của bàn trả, thì cả nhóm rã |
+| POST `/bill-merges/:id/collect` | như `/bill-groups`, thêm `keepSeatedVisitIds` | `merge`, `group`, `releasedTables` |
+
+- **Khách còn ngồi.** Thu bill tách mà bàn hết nợ thì phải gửi `keepSeated`, thiếu là `409 SEATED_CHOICE_REQUIRED` và chưa
+  ghi đồng nào. `true` giữ bàn mở, `false` trả bàn. Áp dụng cho mọi cách thu; "Thu chung" chỉ áp cho bàn có bill tách. Bill
+  thường vẫn trả bàn như cũ.
+- **Tách tiếp** không đụng tờ tách trước mà chưa thu; món của tờ đó không chọn lại được. Tách nhầm thì `unsplit` rồi tách lại;
+  bill thường thì `409 BILL_NOT_SPLIT`.
+- **Tính lại tờ tách sau khi trả đồ:** món trả trừ vào phần còn lại trước. Đủ để trừ thì `bill` trả về là chính tờ tách, mã bill
+  không đổi.
+- **Bill đang gộp** không thu lẻ, không tách, không ghi nợ riêng được: `409 BILL_IN_MERGE`. Mỗi bàn giữ bill của mình, nên
+  doanh thu tính cho bàn gọi món. Món gọi sau khi gộp không tự vào bill gộp.
+- **Trả đồ.** Món đã thu một phần thì chỉ phần chưa thu trả được; phần đã thu thì quản lý hoàn tiền (mục dưới). Trả cả đơn vẫn bị chặn khi đơn có món đã thu.
+- **Lỗi khi máy khác vừa đổi:** `SPLIT_LINES_CHANGED`, `GROUP_TOTAL_CHANGED`, `MERGE_CHANGED`, `MERGE_CLOSED`. Tải lại rồi làm lại.
+- **Web cần biết khi nào hỏi:** `isSplit` ở `/bill-groups/preview`, `hasSplitBill` và `merge` ở danh sách bàn cần thu.
+
+### Hoàn tiền từng món (đợt 4, migration 0110)
+
+Quản lý trả tiền vài món trên bill đã thu. Bill vẫn `PAID`, dòng món và tổng giữ số lúc thu. Cần quyền `payment.void`, là quản
+lý (`service_team.manage`) và quán đã bật Leader duyệt đơn; không phụ thuộc công tắc `voidPaid`.
+
+| Method, path | Thân | Trả về |
+|---|---|---|
+| GET `/bills/:id/refund-options` | | `options`: món còn hoàn được ở chính bill này, `methods`, `netTotalVnd` |
+| POST `/bills/:id/refunds/preview` | `items: [{orderLineId, quantity, returnKind, confirmMismatch?}]` | `preview`: `amountVnd`, `keptTotalVnd`, `methods` |
+| POST `/bills/:id/refunds` | như trên, thêm `method`, `reason`, `expectedAmountVnd`, `idempotencyKey` | `201`, `refund` |
+
+- **Số tiền** = tiền khách đang trả trừ tổng tính lại của phần giữ lại, gồm VAT và làm tròn. Hoàn nhiều lần rồi huỷ bill thì tổng
+  trả lại đúng bằng số đã thu.
+- **`returnKind`**: `NOT_MADE`, `UNOPENED` (chỉ món bán theo chai), `VENUE_FAULT`. `MADE` bị từ chối (`409 REFUND_ITEM_MADE`). Mỗi
+  món hoàn ghi một dòng `sales_order_cancellations` đã duyệt, nên kho và hao hụt đi theo đường trả đồ.
+- **Bill trong lần thu chung hay bill gộp** hoàn riêng được. Huỷ cả lần thu chỉ trả phần còn lại; đã hoàn hết thì `409 BILL_FULLY_REFUNDED`.
+- **Bill ghi nợ** chỉ có `DEBT_CANCEL`: giảm nợ. Nợ còn lại ít hơn số hoàn thì `409 DEBT_PARTLY_REPAID`.
+- **Bill ca trước** theo đúng luật huỷ bill (`VOID_EARLIER_SHIFT_FORBIDDEN`).
+- **Lỗi khác:** `REFUND_NOT_ENABLED`, `REFUND_NEEDS_MANAGER`, `REFUND_ITEM_NOT_ON_BILL`, `REFUND_QUANTITY_EXCEEDED`,
+  `REFUND_AMOUNT_CHANGED` (tải lại), `REFUND_AMOUNT_ZERO` (làm tròn về 0đ), `RETURN_KIND_MISMATCH` (gửi lại với `confirmMismatch`).
+- **Trả đồ trên món đã thu** trả `409 ORDER_LINE_BILLED` kèm `details.billIds`, để màn hình mở thẳng hộp hoàn tiền.
+- **Đọc lại:** `refunds`, `refundedVnd` có ở bill, `/bills/settled` (kèm `canRefund`) và `/bill-groups/:id` (chỉ `refundedVnd`).
+- **Báo cáo:** mọi số "đã thu" và doanh thu trừ tiền hoàn ở ngày của bill; tiền mặt ra khỏi két đang mở lúc hoàn. Đối soát có
+  `refunds.items` và `refunds.cashEffectVnd`. Kế toán có `refundedVnd` ở bill và `refundedQuantity` ở dòng món.
 
 ### The browser side: one adapter, no second source of truth
 

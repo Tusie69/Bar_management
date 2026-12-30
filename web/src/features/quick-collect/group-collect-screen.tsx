@@ -2,6 +2,7 @@
 import { ChevronLeft } from "lucide-react"
 import { useState } from "react"
 import { CardReferenceField, cardReferenceIssue } from "@/features/cashier-tools/card-dialog"
+import { SeatedChoice } from "@/features/payment/seated-choice"
 import { newIdempotencyKey } from "@/services"
 import {
   collectGroup,
@@ -23,6 +24,32 @@ export function toGroupPay(input: CollectInput): GroupPay {
   return input.method === "CASH"
     ? { method: "CASH", tenderedAmountVnd: input.givenVnd }
     : { method: "BANK_TRANSFER", account: "PRIMARY", ...input.transfer, observedTransfer: true }
+}
+
+/** Nút giữ khi khách quẹt thẻ cho nhiều bill. */
+export function CardHold({
+  dueVnd,
+  lock,
+  busy,
+  onCollect,
+}: {
+  dueVnd: number
+  lock: string | null
+  busy: boolean
+  onCollect: (cardReference: string) => void
+}) {
+  const [reference, setReference] = useState("")
+  return (
+    <div className="qc-transfer">
+      <CardReferenceField id="qc-group-card" value={reference} onChange={setReference} />
+      <HoldButton
+        label={`Giữ khi thẻ đã trả ${formatVnd(dueVnd)}`}
+        lock={lock ?? cardReferenceIssue(reference)}
+        busy={busy}
+        onHold={() => onCollect(reference.trim())}
+      />
+    </div>
+  )
 }
 
 export function GroupCollectScreen({
@@ -47,7 +74,7 @@ export function GroupCollectScreen({
   const [problem, setProblem] = useState<GroupProblem | null>(null)
   const [chosen, setChosen] = useState<QuickMethod>("CASH")
   const [ready, setReady] = useState<GroupPreview | null>(null)
-  const [cardReference, setCardReference] = useState("")
+  const [keepSeated, setKeepSeated] = useState(true)
   /** Đang ghi, hoặc chưa rõ đã ghi chưa: giữ nguyên các bàn lúc giữ nút, dù danh sách bên dưới đã đổi. */
   const [frozen, setFrozen] = useState<readonly PayBillSummary[] | null>(null)
   const [collector] = useState(() =>
@@ -72,6 +99,7 @@ export function GroupCollectScreen({
   const current = covers(ready) ? ready : null
   // Tổng đổi sau khi đã có mã QR: mã cũ sai số tiền, quay về chọn lại cách trả.
   const method = chosen === "TRANSFER" && !current && !busy ? "CASH" : chosen
+  const hasSplit = rows.some((row) => row.hasSplitBill)
   const lock = rows.length < 2 ? "Chọn từ 2 bàn trở lên" : null
 
   async function run<T>(work: () => Promise<T | null>): Promise<T | null> {
@@ -79,7 +107,7 @@ export function GroupCollectScreen({
     return work()
   }
   const collect = async (pay: GroupPay) => {
-    const group = await run(() => collector.collect(rows, pay, current))
+    const group = await run(() => collector.collect(rows, hasSplit ? { ...pay, keepSeated } : pay, current))
     if (group) onCollected(group)
     // Bị từ chối thì mã QR và các tờ đã lấy có thể không còn đúng.
     else setReady(null)
@@ -119,6 +147,14 @@ export function GroupCollectScreen({
         <span className="pay-due-l">Khách cần trả</span>
         <b className="pay-due">{formatVnd(dueVnd)}</b>
       </div>
+      {hasSplit ? (
+        <SeatedChoice
+          label="Thu xong, bàn có bill tách"
+          keepSeated={keepSeated}
+          disabled={busy || uncertain}
+          onChange={setKeepSeated}
+        />
+      ) : null}
       {uncertain ? (
         <div className="qc-foot">
           {notice}
@@ -154,15 +190,12 @@ export function GroupCollectScreen({
           features={features}
           other={
             features.card ? (
-              <div className="qc-transfer">
-                <CardReferenceField id="qc-group-card" value={cardReference} onChange={setCardReference} />
-                <HoldButton
-                  label={`Giữ khi thẻ đã trả ${formatVnd(dueVnd)}`}
-                  lock={lock ?? cardReferenceIssue(cardReference)}
-                  busy={busy}
-                  onHold={() => void collect({ method: "CARD", cardReference: cardReference.trim() })}
-                />
-              </div>
+              <CardHold
+                dueVnd={dueVnd}
+                lock={lock}
+                busy={busy}
+                onCollect={(cardReference) => void collect({ method: "CARD", cardReference })}
+              />
             ) : null
           }
           notice={notice}

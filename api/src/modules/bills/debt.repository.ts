@@ -152,6 +152,36 @@ export async function cancelDebtOfBill(connection: PoolConnection, actor: Authen
   await connection.execute("UPDATE customer_debts SET status = 'CANCELLED' WHERE venue_id = ? AND id = ?", [actor.venueId, debt.id])
 }
 
+/**
+ * Hoàn món trên bill ghi nợ: giảm nợ đúng số hoàn. Nợ còn lại nhỏ hơn số hoàn nghĩa là khách đã trả tiền cho món này, nên phải bỏ
+ * lần trả nợ trước, cùng luật với huỷ bill.
+ */
+export async function reduceDebtOfBill(
+  connection: PoolConnection, actor: AuthenticatedActor, paymentId: number, amountVnd: number,
+): Promise<void> {
+  const [debts] = await connection.execute<(RowDataPacket & {
+    id: number | string
+    amount_vnd: number | string
+    repaid_vnd: number | string
+  })[]>('SELECT id, amount_vnd, repaid_vnd FROM customer_debts WHERE venue_id = ? AND payment_id = ? FOR UPDATE', [actor.venueId, paymentId])
+  const debt = debts[0]
+  if (!debt) return
+  const repaidVnd = Number(debt.repaid_vnd)
+  const remainingVnd = Number(debt.amount_vnd) - repaidVnd
+  if (remainingVnd < amountVnd) {
+    throw new AppError(409, 'DEBT_PARTLY_REPAID', 'Khách đã trả gần hết khoản nợ này. Bỏ các lần trả nợ trước rồi mới hoàn món.', {
+      repaidVnd, remainingVnd,
+    })
+  }
+  // Hoàn hết khi khách chưa trả đồng nào: giữ số cũ để tra lại, như khi huỷ bill (`amount_vnd` không được bằng 0).
+  if (remainingVnd === amountVnd && repaidVnd === 0) {
+    await connection.execute("UPDATE customer_debts SET status = 'CANCELLED' WHERE venue_id = ? AND id = ?", [actor.venueId, debt.id])
+    return
+  }
+  await connection.execute('UPDATE customer_debts SET status = ?, amount_vnd = amount_vnd - ? WHERE venue_id = ? AND id = ?',
+    [remainingVnd === amountVnd ? 'PAID' : 'OPEN', amountVnd, actor.venueId, debt.id])
+}
+
 /* -------------------------------- danh sách ------------------------------- */
 
 export interface DebtPaymentView {

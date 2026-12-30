@@ -31,7 +31,20 @@ export const CASHIER_TOOLS: readonly CashierTool[] = [
   },
 ]
 
-/** Các mục người này mở được ở quán này: quán đã bật tính năng và có quyền. */
-export function availableTools(features: PaymentFeatures, can: (permission: Permission) => boolean): CashierTool[] {
-  return CASHIER_TOOLS.filter((tool) => features[tool.feature] && tool.permissions.some(can))
+/**
+ * Các mục người này mở được ở quán này: quán đã bật tính năng và có quyền.
+ *
+ * Hoàn tiền từng món đi theo "Leader duyệt đơn" chứ không theo "Huỷ bill đã thu", nên quán chỉ bật leader vẫn mở được "Bill
+ * đã thu" cho người có quyền hoàn.
+ */
+export function availableTools(
+  features: PaymentFeatures,
+  can: (permission: Permission) => boolean,
+  leaderOrders = false,
+): CashierTool[] {
+  return CASHIER_TOOLS.filter(
+    (tool) =>
+      (features[tool.feature] && tool.permissions.some(can)) ||
+      (tool.key === "bills" && leaderOrders && can("payment.void")),
+  )
 }

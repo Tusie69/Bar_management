@@ -172,6 +172,10 @@ export interface BackendFloorTableProjection {
   nextBookingAt?: Date | null
   /** Chỉ `GET /tables/service`: ai báo tính tiền và lúc nào. Máy chủ cũ không gửi. */
   billRequest?: BillRequestView | null
+  /** Đợt 4, chỉ `GET /tables/service`: đơn chờ leader và phục vụ phụ trách bàn. Máy chủ cũ không gửi. */
+  pendingOrderCount?: number
+  oldestPendingAt?: Date | null
+  assignee?: { membershipId: number; name: string } | null
 }
 
 export interface BackendFloorProjection {
@@ -633,6 +637,9 @@ export function mapFloorProjection(payload: BackendFloorProjection, catalog: Cat
       ...(table.waiterPhase === undefined ? {} : { waiterPhase: table.waiterPhase }),
       ...(table.nextBookingAt === undefined ? {} : { nextBookingAt: table.nextBookingAt }),
       ...(table.billRequest === undefined ? {} : { billRequest: table.billRequest }),
+      ...(table.pendingOrderCount === undefined ? {} : { pendingOrderCount: table.pendingOrderCount }),
+      ...(table.oldestPendingAt === undefined ? {} : { oldestPendingAt: table.oldestPendingAt }),
+      ...(table.assignee === undefined ? {} : { assignee: table.assignee }),
     }
   })
   return {

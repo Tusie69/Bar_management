@@ -34,6 +34,7 @@ import {
   type CloseBillInput,
   type CreditInput,
   type PaymentMethod,
+  type SplitSelection,
 } from './bill.model.js'
 import {
   closeBill, getBill, getSessionBills, listOpenBills, listOutstandingBills, previewBill,
@@ -42,7 +43,11 @@ import { capturePayment, confirmPayment, getPayment, recalculateBill } from './p
 import { readPaymentFeatures } from './payment-features.js'
 import { parseProofImage } from './proof-image.js'
 import { addTransferProof, listTransferProofs, readTransferProof } from './proof.repository.js'
-import { cardReference, objectBody, positiveInteger, reasonText, receivingAccount, refundMethod } from './request-values.js'
+import { getRefundOptions, previewRefund, refundBillItems } from './refund.repository.js'
+import {
+  cardReference, moneyValue, objectBody, positiveInteger, reasonText, receivingAccount, refundItems, refundMethod, seatedChoice,
+} from './request-values.js'
+import { previewSplit, readSplitDraft, splitBill, undoSplit } from './split.repository.js'
 import { listSettledBills, voidPaidBill } from './void.repository.js'
 
 export const billRouter: Router = Router()
@@ -133,6 +138,7 @@ billRouter.post(
 
     const input: CloseBillInput = { visitId, idempotencyKey: body.idempotencyKey as string }
     if (expectedTotalVnd !== undefined) input.expectedTotalVnd = expectedTotalVnd
+    if (body.acknowledgePendingOrders === true) input.acknowledgePendingOrders = true
     const bill = await closeBill(actor, input, idempotencyTransaction(response))
 
     // Phát SSE chỉ SAU KHI transaction chống trùng đã bền. Transaction đó được
@@ -162,6 +168,88 @@ billRouter.get(
     const visitId = positiveInteger(request.params.visitId, 'INVALID_VISIT_ID', 'visitId phải là số nguyên dương.')
     response.setHeader('Cache-Control', 'private, no-store')
     response.json({ session: await getSessionBills(requireAuthenticatedActor(request), visitId) })
+  },
+)
+
+/* ------------------------- đợt 4: tách bill theo món ------------------------ */
+
+const visitIdOf = (value: unknown) => positiveInteger(value, 'INVALID_VISIT_ID', 'visitId phải là số nguyên dương.')
+
+function splitSelection(value: unknown): SplitSelection[] {
+  const invalid = () => new AppError(400, 'INVALID_SPLIT_SELECTION', 'Chọn ít nhất một phần món để tách.')
+  if (!Array.isArray(value) || !value.length || value.length > 500) throw invalid()
+  const selection = value.map((entry) => {
+    const { orderLineId, quantity } = objectBody(entry)
+    if (typeof orderLineId !== 'number' || typeof quantity !== 'number'
+      || !Number.isSafeInteger(orderLineId) || !Number.isSafeInteger(quantity) || orderLineId < 1 || quantity < 1) throw invalid()
+    return { orderLineId, quantity }
+  })
+  if (new Set(selection.map((entry) => entry.orderLineId)).size !== selection.length) throw invalid()
+  return selection
+}
+
+function splitNote(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined
+  const note = typeof value === 'string' ? value.trim() : null
+  if (note === null || note.length > 100) throw new AppError(422, 'INVALID_SPLIT_NOTE', 'Ghi chú tối đa 100 ký tự.')
+  return note || undefined
+}
+
+/** Món chưa thu của bàn, theo từng dòng đơn, để chọn phần trả trước. */
+billRouter.get(
+  '/session/:visitId/split', requireAuthentication, requirePermission('payment.collect'),
+  async (request, response) => {
+    response.setHeader('Cache-Control', 'private, no-store')
+    response.json({ draft: await readSplitDraft(requireAuthenticatedActor(request), visitIdOf(request.params.visitId)) })
+  },
+)
+
+/** Chỉ tính, không ghi gì. `POST` vì phần món được chọn dài hơn một đường dẫn. */
+billRouter.post(
+  '/split/preview', requireAuthentication, requireCsrfProtection, requirePermission('payment.collect'),
+  async (request, response) => {
+    const body = objectBody(request.body)
+    response.setHeader('Cache-Control', 'private, no-store')
+    response.json({
+      preview: await previewSplit(requireAuthenticatedActor(request), visitIdOf(body.visitId), splitSelection(body.selection)),
+    })
+  },
+)
+
+billRouter.post(
+  '/split', requireAuthentication, requireCsrfProtection, requirePermission('payment.collect'),
+  requireBodyIdempotencyKey('idempotencyKey'), idempotent('POST /bills/split'),
+  async (request, response) => {
+    const body = objectBody(request.body)
+    const actor = requireAuthenticatedActor(request)
+    const note = splitNote(body.note)
+    if (!Array.isArray(body.openBillIds)) throw new AppError(400, 'INVALID_OPEN_BILLS', 'Thiếu danh sách tạm tính đang mở của bàn.')
+    const result = await splitBill(actor, {
+      visitId: visitIdOf(body.visitId),
+      selection: splitSelection(body.selection),
+      openBillIds: body.openBillIds.map((id) => positiveInteger(id, 'INVALID_BILL_ID', 'Mã bill không hợp lệ.')),
+      expectedNowTotalVnd: positiveInteger(body.expectedNowTotalVnd, 'INVALID_EXPECTED_TOTAL', 'Tổng tiền mong đợi không hợp lệ.'),
+      ...(note === undefined ? {} : { note }),
+      ...(body.acknowledgePendingOrders === true ? { acknowledgePendingOrders: true } : {}),
+      idempotencyKey: body.idempotencyKey as string,
+    }, idempotencyTransaction(response))
+    afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
+    response.status(201).json(result)
+  },
+)
+
+/** Bỏ một tờ tách chưa thu: món về lại phần còn lại của bàn. */
+billRouter.post(
+  '/:billId/unsplit', requireAuthentication, requireCsrfProtection, requirePermission('payment.collect'),
+  requireBodyIdempotencyKey('idempotencyKey'), idempotent('POST /bills/:id/unsplit'),
+  async (request, response) => {
+    const actor = requireAuthenticatedActor(request)
+    const result = await undoSplit(actor, {
+      billId: positiveInteger(request.params.billId, 'INVALID_BILL_ID', 'Mã bill không hợp lệ.'),
+      idempotencyKey: objectBody(request.body).idempotencyKey as string,
+    }, idempotencyTransaction(response))
+    afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
+    response.json(result)
   },
 )
 
@@ -268,7 +356,9 @@ billRouter.post(
     const billId = positiveInteger(request.params.billId, 'INVALID_BILL_ID', 'billId phải là số nguyên dương.')
     const method = paymentMethod(body.method)
 
-    const input: CapturePaymentInput = { billId, method, idempotencyKey: body.idempotencyKey as string }
+    const input: CapturePaymentInput = {
+      billId, method, ...seatedChoice(body.keepSeated), idempotencyKey: body.idempotencyKey as string,
+    }
     if (method === 'CASH') {
       input.tenderedAmountVnd = positiveInteger(
         body.tenderedAmountVnd,
@@ -279,6 +369,7 @@ billRouter.post(
     if (method === 'BANK_TRANSFER') input.account = receivingAccount(body.account)
     if (method === 'CREDIT' && body.credit !== undefined) input.credit = creditInput(body.credit)
     if (method === 'CARD') input.cardReference = cardReference(body.cardReference)
+    if (body.acknowledgePendingOrders === true) input.acknowledgePendingOrders = true
 
     const result = await capturePayment(actor, input, idempotencyTransaction(response))
     afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
@@ -313,6 +404,8 @@ billRouter.post(
           'paymentId phải là số nguyên dương.',
         ),
         observedTransfer: body.observedTransfer === true,
+        ...seatedChoice(body.keepSeated),
+        ...(body.acknowledgePendingOrders === true ? { acknowledgePendingOrders: true } : {}),
         ...(body.receivedAmountVnd === undefined ? {} : {
           receivedAmountVnd: positiveInteger(
             body.receivedAmountVnd, 'INVALID_RECEIVED_AMOUNT', 'Số tiền đã nhận không hợp lệ.',
@@ -421,5 +514,45 @@ billRouter.post(
     }, idempotencyTransaction(response))
     afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
     response.json({ void: result })
+  },
+)
+
+const refundBillId = (value: unknown) => positiveInteger(value, 'INVALID_BILL_ID', 'billId phải là số nguyên dương.')
+
+/** Đợt 4: quản lý hoàn tiền từng món trên bill đã thu. Luật "chỉ quản lý, quán bật leader" nằm ở `refund-access.ts`. */
+billRouter.get(
+  '/:billId/refund-options', requireAuthentication, requirePermission('payment.void'),
+  async (request, response) => {
+    response.setHeader('Cache-Control', 'private, no-store')
+    response.json({ options: await getRefundOptions(requireAuthenticatedActor(request), refundBillId(request.params.billId)) })
+  },
+)
+
+/** Tính số tiền sẽ hoàn, không ghi gì. */
+billRouter.post(
+  '/:billId/refunds/preview', requireAuthentication, requireCsrfProtection, requirePermission('payment.void'),
+  async (request, response) => {
+    response.json({ preview: await previewRefund(requireAuthenticatedActor(request), {
+      billId: refundBillId(request.params.billId), items: refundItems(objectBody(request.body).items),
+    }) })
+  },
+)
+
+billRouter.post(
+  '/:billId/refunds', requireAuthentication, requireCsrfProtection, requirePermission('payment.void'),
+  requireBodyIdempotencyKey('idempotencyKey'), idempotent('POST /bills/:id/refunds'),
+  async (request, response) => {
+    const body = objectBody(request.body)
+    const actor = requireAuthenticatedActor(request)
+    const refund = await refundBillItems(actor, {
+      billId: refundBillId(request.params.billId),
+      items: refundItems(body.items),
+      method: refundMethod(body.method),
+      reason: reasonText(body.reason, 'INVALID_REFUND_REASON'),
+      expectedAmountVnd: moneyValue(body.expectedAmountVnd, 'INVALID_REFUND_AMOUNT'),
+      idempotencyKey: body.idempotencyKey as string,
+    }, idempotencyTransaction(response))
+    afterIdempotencyCommit(response, () => publishCommittedFloorChange(actor.organizationId, actor.venueId))
+    response.status(201).json({ refund })
   },
 )

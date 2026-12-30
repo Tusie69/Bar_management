@@ -26,12 +26,13 @@ import {
   MAX_LINE_NOTE_LENGTH,
   MAX_LINE_QUANTITY,
   MAX_ORDER_LINES,
-  createWaiterOrder,
   getVisitBill,
   getWaiterOrder,
   listVisitItems,
   listVisitOrders,
 } from './order.repository.js'
+import { parseReturnDecision, readReturnAccess } from './order-returns.js'
+import { submitWaiterOrder } from './pending-order.repository.js'
 
 /**
  * Module Phục vụ 3 — ba endpoint của giỏ gọi món.
@@ -152,9 +153,11 @@ waiterOrderRouter.post(
   idempotent('waiter.order.create'),
   async (request, response) => {
     const input = orderBody(request.body)
-    const order = await createWaiterOrder(
+    // `acceptsPending`: máy này biết đơn có thể nằm chờ leader. Bản web cũ không gửi trường này.
+    const acceptsPending = objectBody(request.body).acceptsPending === true
+    const result = await submitWaiterOrder(
       requireAuthenticatedActor(request),
-      input,
+      { ...input, acceptsPending },
       idempotencyTransaction(response),
     )
     const actor = requireAuthenticatedActor(request)
@@ -166,7 +169,11 @@ waiterOrderRouter.post(
       await clearVisitOrdering(actor, input.visitId)
       await publishCommittedFloorChange(actor.organizationId, actor.venueId)
     })
-    response.status(201).json({ order })
+    if (result.kind === 'WAITING') {
+      response.status(202).json({ pendingOrder: result.pendingOrder, billRequestCleared: result.billRequestCleared })
+      return
+    }
+    response.status(201).json({ order: result.order })
   },
 )
 
@@ -292,7 +299,8 @@ waiterOrderRouter.get(
   async (request, response) => {
     const visitId = positiveInteger(request.params.visitId, 'INVALID_VISIT_ID', 'visitId phải là số nguyên dương.')
     response.setHeader('Cache-Control', 'private, no-cache')
-    response.json(await listVisitOrders(requireAuthenticatedActor(request), visitId))
+    const actor = requireAuthenticatedActor(request)
+    response.json({ ...await listVisitOrders(actor, visitId), returns: await readReturnAccess(actor, visitId) })
   },
 )
 
@@ -372,6 +380,7 @@ waiterOrderRouter.post(
         orderId,
         reason,
         direct: raw.direct === true,
+        ...parseReturnDecision(raw),
         ...(raw.acknowledgeWaste === true ? { acknowledgeWaste: true as const } : {}),
         idempotencyKey: String(raw.idempotencyKey),
       },
@@ -423,6 +432,7 @@ waiterOrderRouter.post(
         quantity,
         reason,
         direct: raw.direct === true,
+        ...parseReturnDecision(raw),
         ...(raw.acknowledgeWaste === undefined ? {} : { acknowledgeWaste: raw.acknowledgeWaste }),
         idempotencyKey: String(raw.idempotencyKey),
       },

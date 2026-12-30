@@ -43,6 +43,12 @@ describe("cột", () => {
     expect(methodLabel("CREDIT")).toBe("Ghi nợ (chưa có tiền)")
   })
 
+  it("bill đã hoàn món có cột số tiền đã hoàn", () => {
+    const column = BILL_COLUMNS.find(({ header }) => header === "Đã hoàn món")
+    expect(column?.value({ refundedVnd: 165_000 } as AccountingBill)).toBe(165_000)
+    expect(column?.value({} as AccountingBill)).toBe(0)
+  })
+
   it("tên cột không trùng nhau", () => {
     const headers = BILL_COLUMNS.map((column) => column.header)
     expect(new Set(headers).size).toBe(headers.length)

@@ -17,13 +17,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { FLOOR_UNDO_MS, nextFloorUndoId, onFloorAction } from "@/features/floor/floor-undo-toast"
-import { WAITER_BASE_PATH, waiterOrderPath } from "@/features/waiter/waiter-access"
-import { fmtTime } from "@/lib/time"
+import { WAITER_BASE_PATH, waiterOrderPath, waiterOrdersViewPath } from "@/features/waiter/waiter-access"
 import { onBeforeLogout, useSession } from "@/state/session"
 import type { JustSentTarget } from "./just-sent-order"
 import type { PendingOrder, SentOrder } from "./order-outbox"
 import { setOrderSentListener, useOrderOutbox, useOrderOutboxBox } from "./order-outbox-store"
-import { listLines, needsAttention, outboxLine, waitingText } from "./order-outbox-text"
+import { listLines, needsAttention, outboxLine, sentText, waitingText } from "./order-outbox-text"
 import { restoreToDraft } from "./use-waiter-cart"
 
 const JustSentOrder = lazy(() => import("./just-sent-order").then((module) => ({ default: module.JustSentOrder })))
@@ -52,16 +51,26 @@ export default function OrderOutboxHost({ path, navigate }: { path: string; navi
 
   const reportSent = useEffectEvent((entry: PendingOrder, order: SentOrder) => {
     const { visitId, place } = entry
+    const { orderId } = order
     // Mã riêng, không dùng chỗ của dòng Hoàn tác: đơn trước vừa đi xong không được che mất Hoàn tác của đơn sau.
-    toast.success(`Đã lên đơn cho ${place} · ${fmtTime(new Date(order.submittedAt))}`, {
+    toast.success(sentText(place, order), {
       id: `order-sent-${entry.key}`,
       duration: FLOOR_UNDO_MS,
       description: order.billRequestCleared ? "Đã bỏ báo tính tiền vì bàn gọi thêm món." : undefined,
-      action: { label: "Xem đơn", onClick: () => setJustSent({ orderId: order.orderId, visitId, place }) },
+      action: {
+        label: "Xem đơn",
+        onClick: () =>
+          orderId === null ? navigate(waiterOrdersViewPath(visitId)) : setJustSent({ orderId, visitId, place }),
+      },
     })
     for (const key of ["waiter-visit-items", "waiter-orders", "waiter-visit-bill", "waiter-menu"])
       void queryClient.invalidateQueries({ queryKey: [key, venueId, visitId] })
-    for (const queryKey of [["waiter-floor"], ["visit-bottles"], ["payment-session-bills", String(visitId)]])
+    for (const queryKey of [
+      ["waiter-floor"],
+      ["visit-bottles"],
+      ["pending-orders"],
+      ["payment-session-bills", String(visitId)],
+    ])
       void queryClient.invalidateQueries({ queryKey })
   })
 

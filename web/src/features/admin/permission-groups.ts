@@ -55,6 +55,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   { key: "accounts", label: "Quản lý tài khoản nhân viên", codes: ["user.manage"] },
   { key: "venue", label: "Cấu hình vận hành", codes: ["venue.configure"] },
   { key: "venue-settings", label: "Sửa VAT, tài khoản nhận tiền, bill, gọi món", codes: ["venue.settings.manage"] },
+  { key: "service-teams", label: "Khai nhóm phục vụ, leader và lịch khu", codes: ["service_team.manage"] },
   { key: "payment-void", label: "Huỷ bill đã thu, hoàn tiền", codes: ["payment.void"] },
   { key: "cash-drawer", label: "Mở két, chi từ két, đếm két", codes: ["cash_drawer.manage"] },
   { key: "debt-limit", label: "Khai định mức nợ nhân viên", codes: ["debt.limit.manage"] },

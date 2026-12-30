@@ -31,6 +31,7 @@ import { applicationNow } from '../../time/application-clock.js'
 import { createHash } from 'node:crypto'
 
 import { businessDateAt } from '../bookings/business-date.js'
+import { assertPendingOrdersAcknowledged, readWaitingOrders } from '../orders/pending-order.repository.js'
 import { groupDisplayCode } from '../tables/floor-projection.repository.js'
 import { socialLabel, socialVisitSql, unpaidVisitSql } from '../tables/social-table.js'
 import { toBillRequest } from '../tables/visit-bill-request.js'
@@ -40,6 +41,7 @@ import { billShortCode, buildBillCode, businessDateString, buildTransferNote } f
 import {
   assertGroupingIsConsistent,
   groupBillableLines,
+  splitLines,
   type BillableOrderLine,
   type GroupedBillLine,
 } from './bill-grouping.js'
@@ -62,18 +64,23 @@ import {
   type BillBlocker,
   type BillChargeView,
   type BillLineView,
+  type BillMergeRef,
   type BillListItem,
   type BillListView,
   type SessionBillsView,
   type BillPreviewView,
   type SettledPaymentView,
+  type SplitSelection,
   type BillStatus,
   type BillView,
   type CloseBillInput,
   type OutstandingBillsView,
   type VisitSignals,
 } from './bill.model.js'
+import { readBillMerges, readVisitMerges } from './merge-state.js'
 import { readPaymentFeatures } from './payment-features.js'
+import { readRefunds, refundedTotal } from './refund-history.js'
+import { billedQuantitySql } from './refund-sql.js'
 
 type Queryable = Pool | PoolConnection
 
@@ -99,7 +106,7 @@ function readMoney(value: unknown, field: string): number {
   return parsed
 }
 
-interface VisitRow extends RowDataPacket {
+export interface VisitRow extends RowDataPacket {
   id: number | string
   business_date: Date | string
   started_at: Date | string
@@ -147,11 +154,15 @@ interface BillableLineRow extends RowDataPacket {
  *
  * Câu này KHÔNG join `menu_variant_prices`: bill đọc snapshot trên dòng đơn, nên
  * một lần đổi giá lúc 23h không viết lại tờ bill của đơn gửi lúc 21h.
+ *
+ * `except = 'SPLIT'`: mọi món chia lại được khi tách bill: chưa thu và chưa nằm trên một tờ tách khác, kể cả món đang nằm trên
+ * tạm tính. Tờ tách chưa thu là của khách đang cầm nó, nên lần tách sau không được đụng tới.
  */
-async function readBillableOrderLines(
+export async function readBillableOrderLines(
   connection: Queryable,
   actor: AuthenticatedActor,
   visitId: number,
+  except: 'BILLED' | 'SPLIT' = 'BILLED',
 ): Promise<BillableOrderLine[]> {
   const [rows] = await connection.execute<BillableLineRow[]>(
     `SELECT l.id AS order_line_id,
@@ -167,14 +178,14 @@ async function readBillableOrderLines(
          ON pt.venue_id = l.venue_id AND pt.order_id = l.order_id
         AND pt.station = l.preparation_station
        LEFT JOIN (
-         SELECT s.order_line_id, SUM(s.quantity) AS quantity
+         SELECT s.order_line_id, SUM(${billedQuantitySql('s')}) AS quantity
            FROM bill_line_sources s
            JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
-          WHERE s.venue_id = ? AND b.status <> 'VOIDED'
+          WHERE s.venue_id = ? AND b.status <> 'VOIDED'${except === 'SPLIT' ? " AND (b.status = 'PAID' OR b.is_split = 1)" : ''}
           GROUP BY s.order_line_id
        ) AS billed ON billed.order_line_id = l.id
       WHERE l.venue_id = ? AND o.visit_id = ?
-        AND (l.net_quantity - IFNULL(billed.quantity, 0)) > 0
+        AND CAST(l.net_quantity AS SIGNED) > IFNULL(billed.quantity, 0)
       ORDER BY l.id`,
     [actor.venueId, actor.venueId, visitId],
   )
@@ -202,13 +213,17 @@ async function readBillableLines(
   actor: AuthenticatedActor,
   visitId: number,
 ): Promise<GroupedBillLine[]> {
-  const grouped = groupBillableLines(await readBillableOrderLines(connection, actor, visitId))
+  return groupConsistently(await readBillableOrderLines(connection, actor, visitId))
+}
+
+export function groupConsistently(lines: readonly BillableOrderLine[]): GroupedBillLine[] {
+  const grouped = groupBillableLines(lines)
   assertGroupingIsConsistent(grouped)
   return grouped
 }
 
 /** Dòng bill dưới dạng hợp đồng API (bỏ `sources`, thứ chỉ máy chủ cần). */
-function toLineView(line: GroupedBillLine): BillLineView {
+export function toLineView(line: GroupedBillLine): BillLineView {
   return {
     lineNo: line.lineNo,
     orderRound: line.orderRound,
@@ -324,7 +339,7 @@ async function findOpenBill(
   return { billId: Number(row.id), billCode: row.bill_code, totalVnd: readMoney(row.total_vnd, 'total_vnd') }
 }
 
-async function readVisit(
+export async function readVisit(
   connection: Queryable,
   actor: AuthenticatedActor,
   visitId: number,
@@ -446,12 +461,13 @@ export async function previewBill(actor: AuthenticatedActor, visitId: number): P
   const venue = venues[0]
   if (!venue) throw new AppError(404, 'VENUE_NOT_FOUND', 'Không tìm thấy địa điểm vận hành.')
 
-  const [lines, context, orderCount, pendingCancellations, openBill] = await Promise.all([
+  const [lines, context, orderCount, pendingCancellations, openBill, waiting] = await Promise.all([
     readBillableLines(databasePool, actor, visitId),
     readVisitContext(databasePool, actor, visitId),
     countOrders(databasePool, actor, visitId),
     countPendingCancellations(databasePool, actor, visitId),
     findOpenBill(databasePool, actor, visitId),
+    readWaitingOrders(actor, [visitId]),
   ])
 
   // Lượt đã đóng mà còn món chưa lên bill thì vẫn xem và thu bù được; hết món thì không còn gì để xem.
@@ -494,6 +510,7 @@ export async function previewBill(actor: AuthenticatedActor, visitId: number): P
     version: Number(visit.version ?? 1),
     previewedAt: applicationNow().toISOString(),
     blockers,
+    pendingOrders: waiting.get(visitId) ?? [],
     notAvailable: BILL_FEATURES_IN_DEVELOPMENT,
   }
 }
@@ -507,7 +524,7 @@ export async function previewBill(actor: AuthenticatedActor, visitId: number): P
  * đổi thuế đang chạy song song không được chen vào giữa), và khóa này cũng là
  * thứ serialize việc cấp `daily_seq` giữa các Phiên khác nhau của cùng quán.
  */
-async function lockVenue(connection: PoolConnection, actor: AuthenticatedActor): Promise<number> {
+export async function lockVenue(connection: PoolConnection, actor: AuthenticatedActor): Promise<number> {
   const [rows] = await connection.execute<VenueRow[]>(
     `SELECT vat_rate_basis_points FROM venues
       WHERE organization_id = ? AND id = ? FOR UPDATE`,
@@ -607,6 +624,7 @@ async function insertBill(
   lines: GroupedBillLine[],
   totals: BillTotals,
   itemCount: number,
+  origin: BillOrigin = { isSplit: false, fromBillId: null, note: null },
 ): Promise<number> {
   const businessDate = businessDateString(visit.business_date)
   const dailySeq = await nextDailySeq(connection, actor, businessDate)
@@ -627,8 +645,8 @@ async function insertBill(
        (organization_id, venue_id, visit_id, business_date, bill_code, daily_seq, revision, status,
         vat_rate_basis_points, subtotal_vnd, vat_vnd, pre_round_total_vnd, rounding_adjustment_vnd, total_vnd,
         line_count, item_count, pricing_policy_snapshot, closed_by_user_id, idempotency_key,
-        qr_provider, qr_payload, qr_payload_sha256, qr_transfer_note)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'AWAITING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?, ?, ?)`,
+        qr_provider, qr_payload, qr_payload_sha256, qr_transfer_note, is_split, split_from_bill_id, split_note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'AWAITING_PAYMENT', ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       actor.organizationId, actor.venueId, Number(visit.id), businessDate, billCode, dailySeq, revision,
       totals.vatRateBasisPoints, totals.subtotalVnd, totals.vatVnd, totals.preRoundTotalVnd,
@@ -637,6 +655,7 @@ async function insertBill(
       JSON.stringify(buildPricingPolicySnapshot(totals.vatRateBasisPoints)),
       actor.userId, input.idempotencyKey,
       qr?.provider ?? null, qr?.payload ?? null, qr?.sha256 ?? null, qr?.transferNote ?? null,
+      origin.isSplit ? 1 : 0, origin.fromBillId, origin.note,
     ],
   )
   const billId = Number(result.insertId)
@@ -707,6 +726,7 @@ async function insertBill(
         preRoundTotalVnd: totals.preRoundTotalVnd,
         roundingAdjustmentVnd: totals.roundingAdjustmentVnd,
         totalVnd: totals.totalVnd,
+        ...(origin.isSplit ? { isSplit: true } : {}),
       }]),
     ],
   )
@@ -762,6 +782,7 @@ export async function closeBill(
     if (!ended) {
       await assertNoPendingCancellations(connection, actor, input.visitId)
       await assertSeated(connection, actor, input.visitId)
+      await assertPendingOrdersAcknowledged(connection, actor, [input.visitId], input.acknowledgePendingOrders)
     }
 
     const view = await issueBill(connection, actor, visit, input, vatRateBasisPoints)
@@ -775,7 +796,7 @@ export async function closeBill(
   }
 }
 
-async function assertNoPendingCancellations(
+export async function assertNoPendingCancellations(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   visitId: number,
@@ -791,7 +812,7 @@ async function assertNoPendingCancellations(
   }
 }
 
-async function assertSeated(connection: PoolConnection, actor: AuthenticatedActor, visitId: number): Promise<void> {
+export async function assertSeated(connection: PoolConnection, actor: AuthenticatedActor, visitId: number): Promise<void> {
   const [allocations] = await connection.execute<RowDataPacket[]>(
     `SELECT 1 FROM table_allocations
       WHERE organization_id = ? AND venue_id = ? AND visit_id = ?
@@ -803,15 +824,32 @@ async function assertSeated(connection: PoolConnection, actor: AuthenticatedActo
   }
 }
 
-/** Dựng và ghi bill từ mọi món chưa lên bill. Người gọi đang giữ khoá lượt khách rồi khoá quán. */
-async function issueBill(
+/** Bill tách từ đâu. `isSplit` chỉ đúng với phần khách trả trước; phần còn lại vẫn nhớ tạm tính cũ của nó. */
+export interface BillOrigin {
+  isSplit: boolean
+  fromBillId: number | null
+  note: string | null
+}
+
+export interface IssueOptions {
+  /** Chỉ lấy phần món này; vắng thì lấy hết món chưa lên bill. */
+  selection?: readonly SplitSelection[]
+  origin?: BillOrigin
+}
+
+/** Dựng và ghi bill từ món chưa lên bill. Người gọi đang giữ khoá lượt khách rồi khoá quán. */
+export async function issueBill(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   visit: VisitRow,
   input: CloseBillInput,
   vatRateBasisPoints: number,
+  options: IssueOptions = {},
 ): Promise<BillView> {
-  const lines = await readBillableLines(connection, actor, input.visitId)
+  const available = await readBillableOrderLines(connection, actor, input.visitId)
+  const chosen = options.selection ? splitLines(available, options.selection)?.chosen : available
+  if (!chosen) throw splitLinesChanged()
+  const lines = groupConsistently(chosen)
   if (lines.length === 0) {
     if (visit.ended_at !== null) throw new AppError(409, 'VISIT_ALREADY_CLOSED', 'Phiên bàn đã kết thúc.')
     throw new AppError(
@@ -839,7 +877,7 @@ async function issueBill(
 
   let billId: number
   try {
-    billId = await insertBill(connection, actor, visit, input, lines, totals, itemCount)
+    billId = await insertBill(connection, actor, visit, input, lines, totals, itemCount, options.origin)
   } catch (error) {
     // Lưới cuối: `uq_bills_daily_seq`, `uq_bills_visit_revision` và
     // `uq_bill_line_sources_pair`. Cái cuối là cái quan trọng từ V12: nó chặn
@@ -861,30 +899,55 @@ async function issueBill(
 /**
  * Xuất lại bill cho phần món còn hiệu lực sau khi bill cũ đã `VOIDED`; `null` khi không còn món nào.
  * Người gọi đã khoá lượt khách và huỷ bill cũ trong cùng transaction.
+ *
+ * `own`: món của chính bill cũ. Có nó thì bill mới chỉ giữ phần của những món đó còn trống, không gom món khác của bàn vào.
  */
 export async function reissueBill(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   input: CloseBillInput,
+  own?: readonly SplitSelection[],
+  origin?: BillOrigin,
 ): Promise<BillView | null> {
   const visit = await readVisit(connection, actor, input.visitId, true)
   const vatRateBasisPoints = await lockVenue(connection, actor)
   if (visit.ended_at === null) await assertNoPendingCancellations(connection, actor, input.visitId)
-  if ((await readBillableOrderLines(connection, actor, input.visitId)).length === 0) return null
-  return issueBill(connection, actor, visit, input, vatRateBasisPoints)
+  const available = new Map((await readBillableOrderLines(connection, actor, input.visitId))
+    .map((line) => [line.orderLineId, line.remainingQuantity]))
+  const selection = own?.map(({ orderLineId, quantity }) =>
+    ({ orderLineId, quantity: Math.min(quantity, available.get(orderLineId) ?? 0) })).filter((line) => line.quantity > 0)
+  if ((selection ?? [...available]).length === 0) return null
+  return issueBill(connection, actor, visit, input, vatRateBasisPoints, {
+    ...(selection ? { selection } : {}), ...(origin ? { origin } : {}),
+  })
 }
+
+/** Món đang nằm trên một bill CHƯA THU, theo dòng đơn. Chỉ bill đã thu mới có hoàn tiền, nên không phải trừ. */
+export async function readBillSources(
+  connection: Queryable, actor: AuthenticatedActor, billId: number,
+): Promise<SplitSelection[]> {
+  const [rows] = await connection.execute<(RowDataPacket & { order_line_id: number | string; quantity: number | string })[]>(
+    `SELECT order_line_id, SUM(quantity) AS quantity FROM bill_line_sources
+      WHERE venue_id = ? AND bill_id = ? GROUP BY order_line_id ORDER BY order_line_id`,
+    [actor.venueId, billId],
+  )
+  return rows.map((row) => ({ orderLineId: Number(row.order_line_id), quantity: Number(row.quantity) }))
+}
+
+export const splitLinesChanged = () => new AppError(
+  409, 'SPLIT_LINES_CHANGED', 'Món của bàn vừa thay đổi trên máy khác. Tải lại rồi tách lại.')
 
 /**
  * Bill chưa thu mà có món vừa bị huỷ hoặc giảm số lượng: tổng số đã lên bill của một dòng món vượt số còn hiệu lực.
  * Gọi thêm món không làm bill cũ sai, vì món mới lên bill khác.
  */
-function staleBillSql(bill: string): string {
+export function staleBillSql(bill: string): string {
   return `(${bill}.status = 'AWAITING_PAYMENT' AND EXISTS (
       SELECT 1 FROM bill_line_sources stale_s
         JOIN sales_order_lines stale_l ON stale_l.id = stale_s.order_line_id
        WHERE stale_s.venue_id = ${bill}.venue_id AND stale_s.bill_id = ${bill}.id
          AND stale_l.net_quantity < (
-           SELECT SUM(all_s.quantity) FROM bill_line_sources all_s
+           SELECT SUM(${billedQuantitySql('all_s')}) FROM bill_line_sources all_s
              JOIN bills all_b ON all_b.venue_id = all_s.venue_id AND all_b.id = all_s.bill_id
             WHERE all_s.venue_id = stale_s.venue_id AND all_s.order_line_id = stale_s.order_line_id
               AND all_b.status <> 'VOIDED')))`
@@ -930,6 +993,9 @@ interface BillRow extends RowDataPacket {
   qr_payload: string | null
   qr_transfer_note: string | null
   needs_recalculation: number | string
+  is_split: number | string
+  split_from_bill_id: number | string | null
+  split_note: string | null
   version: number | string
 }
 
@@ -938,7 +1004,7 @@ const billSelect = `SELECT b.id, b.visit_id, b.business_date, b.bill_code, b.dai
        b.rounding_adjustment_vnd, b.total_vnd, b.line_count, b.item_count,
        b.closed_by_user_id, cu.display_name AS closed_by_display_name, b.closed_at,
        b.paid_by_user_id, pu.display_name AS paid_by_display_name, b.paid_at,
-       b.qr_provider, b.qr_payload, b.qr_transfer_note, b.version,
+       b.qr_provider, b.qr_payload, b.qr_transfer_note, b.is_split, b.split_from_bill_id, b.split_note, b.version,
        ${staleBillSql('b')} AS needs_recalculation
      FROM bills b
      JOIN users cu ON cu.id = b.closed_by_user_id
@@ -1054,13 +1120,15 @@ export async function readBillView(
     [actor.venueId, billId],
   )
 
-  const [context, orderCount, qrConfig, backupConfig, settledPayment, features] = await Promise.all([
+  const [context, orderCount, qrConfig, backupConfig, settledPayment, features, merges, refundsByBill] = await Promise.all([
     readVisitContext(connection, actor, visitId),
     countOrders(connection, actor, visitId),
     readQrConfiguration(connection, actor),
     readBackupQrConfiguration(connection, actor),
     readSettledPayment(connection, actor, billId),
     readPaymentFeatures(actor, connection),
+    readBillMerges(connection, actor, [billId]),
+    readRefunds(connection, actor, [billId]),
   ])
   const totalVnd = readMoney(row.total_vnd, 'total_vnd')
   const backupQr = row.status === 'AWAITING_PAYMENT' ? qrFor(backupConfig, row.bill_code, totalVnd) : null
@@ -1145,7 +1213,13 @@ export async function readBillView(
             reason: 'Chưa cấu hình tài khoản nhận tiền của quán.',
           }
         : option),
-    notAvailable: BILL_FEATURES_IN_DEVELOPMENT,
+    notAvailable: BILL_FEATURES_IN_DEVELOPMENT.filter((flag) => !(features.splitMerge && flag.feature === 'SPLIT_BILL')),
+    isSplit: Number(row.is_split) === 1,
+    splitFromBillId: row.split_from_bill_id === null ? null : Number(row.split_from_bill_id),
+    splitNote: row.split_note,
+    merge: merges.get(billId) ?? null,
+    refunds: refundsByBill.get(billId) ?? [],
+    refundedVnd: refundedTotal(refundsByBill.get(billId)),
     version: Number(row.version),
   }
 }
@@ -1178,7 +1252,7 @@ export async function getSessionBills(
   visitId: number,
 ): Promise<SessionBillsView> {
   const visit = await readVisit(databasePool, actor, visitId, false)
-  const [context, signals, unbilled, billRows] = await Promise.all([
+  const [context, signals, unbilled, billRows, waiting] = await Promise.all([
     readVisitContext(databasePool, actor, visitId),
     databasePool.execute<(RowDataPacket & VisitSignalRow)[]>(
       `SELECT v.ended_at, ${VISIT_SIGNAL_COLUMNS} FROM visits v ${VISIT_SIGNAL_JOINS}
@@ -1190,6 +1264,7 @@ export async function getSessionBills(
       `SELECT id FROM bills WHERE venue_id = ? AND visit_id = ? AND status <> 'VOIDED' ORDER BY revision`,
       [actor.venueId, visitId],
     ).then(([rows]) => rows),
+    readWaitingOrders(actor, [visitId]),
   ])
 
   const bills: BillView[] = []
@@ -1212,6 +1287,7 @@ export async function getSessionBills(
     status,
     unbilledLineCount: unbilled.length,
     unbilledLines: unbilled.map(toLineView),
+    pendingOrders: waiting.get(visitId) ?? [],
     bills,
     version: Number(visit.version ?? 1),
   }
@@ -1243,6 +1319,7 @@ interface ListRow extends RowDataPacket, VisitSignalRow {
   unpaid_bill_count: number | string | null
   unpaid_total_vnd: number | string | null
   unpaid_item_count: number | string | null
+  unpaid_split: number | string | null
 }
 
 /**
@@ -1270,7 +1347,8 @@ export async function listOpenBills(
     [businessDate],
   )
   const items: BillListItem[] = []
-  for (const row of rows) items.push(await toListItem(actor, row))
+  const merges = await readVisitMerges(databasePool, actor, rows.map((row) => Number(row.visit_id)))
+  for (const row of rows) items.push(await toListItem(actor, row, merges))
 
   const awaitingPayment = items.filter((item) => item.status === 'AWAITING_PAYMENT').length
   return {
@@ -1298,10 +1376,11 @@ export async function listOutstandingBills(actor: AuthenticatedActor): Promise<O
       ORDER BY COALESCE(v.ended_at, v.started_at) DESC, v.id DESC LIMIT ${OUTSTANDING_LIMIT}`,
     [currentDate],
   )
+  const merges = await readVisitMerges(databasePool, actor, rows.map((row) => Number(row.visit_id)))
   const items: OutstandingBillsView['items'] = []
   for (const row of rows) {
     items.push({
-      ...await toListItem(actor, row),
+      ...await toListItem(actor, row, merges),
       businessDate: businessDateString(row.business_date),
       endedAt: row.ended_at === null ? null : isoDateTime(row.ended_at),
       note: row.unpaid_note,
@@ -1319,7 +1398,7 @@ async function readListRows(actor: AuthenticatedActor, condition: string, values
             b.subtotal_vnd, b.vat_vnd, b.pre_round_total_vnd, b.rounding_adjustment_vnd, b.total_vnd,
             unpaid.bill_count AS unpaid_bill_count,
             unpaid.total_vnd AS unpaid_total_vnd,
-            unpaid.item_count AS unpaid_item_count, vn.note AS unpaid_note, ${VISIT_SIGNAL_COLUMNS}
+            unpaid.item_count AS unpaid_item_count, unpaid.has_split AS unpaid_split, vn.note AS unpaid_note, ${VISIT_SIGNAL_COLUMNS}
        FROM visits v
        ${VISIT_SIGNAL_JOINS}
        LEFT JOIN visit_unpaid_notes AS vn ON vn.venue_id = v.venue_id AND vn.visit_id = v.id
@@ -1329,6 +1408,7 @@ async function readListRows(actor: AuthenticatedActor, condition: string, values
                      COUNT(*) AS bill_count,
                      SUM(total_vnd) AS total_vnd,
                      SUM(item_count) AS item_count,
+                     MAX(is_split) AS has_split,
                      MIN(id) AS oldest_bill_id
                 FROM bills
                WHERE venue_id = ? AND status = 'AWAITING_PAYMENT'
@@ -1341,7 +1421,9 @@ async function readListRows(actor: AuthenticatedActor, condition: string, values
   return rows
 }
 
-async function toListItem(actor: AuthenticatedActor, row: ListRow): Promise<BillListItem> {
+async function toListItem(
+  actor: AuthenticatedActor, row: ListRow, merges: ReadonlyMap<number, BillMergeRef>,
+): Promise<BillListItem> {
   const visitId = Number(row.visit_id)
   const [context, orderCount] = await Promise.all([
     readVisitContext(databasePool, actor, visitId),
@@ -1375,6 +1457,8 @@ async function toListItem(actor: AuthenticatedActor, row: ListRow): Promise<Bill
     unpaidBillCount,
     version: Number(row.visit_version ?? 1),
     dueTotalVnd: unpaidBillsTotalVnd + live.totalVnd,
+    merge: merges.get(visitId) ?? null,
+    hasSplitBill: Boolean(Number(row.unpaid_split ?? 0)),
     subtotalVnd: closed ? readMoney(row.subtotal_vnd, 'subtotal_vnd') : live.subtotalVnd,
     // Bill đã xuất giữ thuế suất của chính nó, kể cả khi quán đổi cấu hình sau đó.
     vatRateBasisPoints: Number(closed ? row.bill_vat_rate_basis_points : row.vat_rate_basis_points),

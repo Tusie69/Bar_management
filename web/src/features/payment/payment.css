@@ -3417,3 +3417,215 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Tách và gộp bill */
+.pay-root .qc.sm-wide {
+  max-width: 920px;
+}
+
+.pay-root .sm-cols {
+  display: grid;
+  gap: 14px;
+}
+
+@container pay (min-width: 640px) {
+  .pay-root .sm-cols {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+.pay-root .sm-col {
+  align-content: start;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+}
+
+.pay-root .sm-col h2,
+.pay-root .sm-paper h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 700;
+}
+
+.pay-root .sm-col ul {
+  display: grid;
+  gap: 8px;
+}
+
+.pay-root .sm-col li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pay-root .sm-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pay-root .sm-name small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.pay-root .sm-step {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.pay-root .sm-step button {
+  display: grid;
+  place-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  background: var(--surface-1);
+}
+
+.pay-root .sm-step button:disabled {
+  opacity: 0.4;
+}
+
+.pay-root .sm-step output {
+  min-width: 36px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.pay-root .sm-tools,
+.pay-root .sm-bills,
+.pay-root .sm-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pay-root .sm-tools,
+.pay-root .sm-facts,
+.pay-root .sm-seat {
+  margin-bottom: 12px;
+}
+
+.pay-root .qc .sm-tools,
+.pay-root .qc .sm-seat {
+  margin-bottom: 0;
+}
+
+.pay-root .sm-tools .pay-btn,
+.pay-root .sm-bills .pay-btn,
+.pay-root .sm-paper .pay-btn,
+.pay-root .sm-facts .pay-btn,
+.pay-root .sm-seat button {
+  min-height: 44px;
+}
+
+.pay-root .sm-tools .pay-btn {
+  flex: 1 1 140px;
+}
+
+.pay-root .sm-bills .pay-btn[aria-pressed="true"] {
+  border-color: var(--primary);
+  font-weight: 700;
+}
+
+.pay-root .sm-facts {
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-muted);
+}
+
+.pay-root .sm-seats {
+  display: grid;
+  gap: 10px;
+}
+
+.pay-root .sm-seat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.pay-root .sm-paper {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+}
+
+.pay-root .sm-paper h2 {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.pay-root .sm-paper section {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.pay-root .sm-paper h3,
+.pay-root .sm-paper ul {
+  width: 100%;
+}
+
+.pay-root .sm-paper li,
+.pay-root .sm-paper dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pay-root .sm-paper dl {
+  display: grid;
+  gap: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.pay-root .sm-paper .total {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.pay-root .sm-pick {
+  display: grid;
+  gap: 8px;
+}
+
+.pay-root .sm-pick label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  cursor: pointer;
+}
+
+.pay-root .sm-pick label:has(:checked) {
+  border-color: var(--primary);
+}
+
+.pay-root .sm-pick input {
+  width: 20px;
+  height: 20px;
+}
+
+.pay-root .sm-pick label > span {
+  flex: 1;
+  min-width: 0;
+}

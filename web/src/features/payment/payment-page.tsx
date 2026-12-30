@@ -23,6 +23,7 @@ import {
   type BillGroup,
   formatVnd,
   isCollectionLocked,
+  isMerged,
   isPaymentAvailable,
   paymentApi,
   type CancelRequest,
@@ -61,7 +62,13 @@ import { GroupCollectScreen, SelectionBar } from "@/features/quick-collect/group
 import { collectedMessage, placeName } from "@/features/quick-collect/quick-collect-model"
 import { QuickCollectScreen } from "@/features/quick-collect/quick-collect-screen"
 import { useCollectSelection } from "@/features/quick-collect/use-collect-selection"
+import { BillFacts } from "./bill-facts"
+import { BillTools } from "./bill-tools"
+import { MergeBillScreen, MergedBillScreen, MergedTableNote } from "./merge-bill"
 import { RecalculateBanner } from "./recalculate-banner"
+import { BillSeating } from "./seated-choice"
+import { SplitBillScreen } from "./split-bill"
+import { keepSeatedFor, openMergeOf, recalculatedText, seatingOf, tableText } from "./split-merge-model"
 import { usePaymentFeatures } from "./use-payment-features"
 import { SettledPaymentNote } from "./transfer-proofs"
 import { PaymentFloorMap } from "./payment-floor-map"
@@ -69,15 +76,22 @@ import { isOutcomeUnknown, submitPaymentConfirm, type IdempotencySlot } from "./
 
 export { RecalculateBanner }
 
-export type PaymentStep = "list" | "detail" | "preview" | "method" | "cash" | "qr" | "success"
+/** Đợt 4: `split` tách bill, `merge` chọn bàn để gộp, `merged` tờ bill gộp. */
+type BillTool = "split" | "merge" | "merged"
+export type PaymentStep = "list" | "detail" | "preview" | "method" | "cash" | "qr" | "success" | BillTool
+
+const isBillTool = (step: string | undefined): step is BillTool =>
+  step === "split" || step === "merge" || step === "merged"
 
 const STEPS_META = ["Chi tiết", "Phương thức", "Thu tiền", "Hoàn tất"]
 
-function parseStep(raw: string | undefined, hasVisit: boolean, canCollect: boolean): PaymentStep {
+function parseStep(raw: string | undefined, hasVisit: boolean, canCollect: boolean, splitMerge: boolean): PaymentStep {
   if (!hasVisit) return "list"
   if (!raw || raw === "detail") return "detail"
   if (raw === "preview") return "preview"
   if (!canCollect) return "detail"
+  // Tờ bill gộp đã thu vẫn xem lại được sau khi quán tắt công tắc.
+  if (isBillTool(raw)) return splitMerge || raw === "merged" ? raw : "detail"
   if (raw === "method" || raw === "cash" || raw === "qr" || raw === "success") return raw
   return "detail"
 }
@@ -280,9 +294,13 @@ export function PaymentFlowWorkspace({
   const isWaiter = userRole === "WAITER" && canReadOrders
   const canViewAny = canCollect || isWaiter
   const moneyStepRequested =
-    stepParam === "method" || stepParam === "cash" || stepParam === "qr" || stepParam === "success"
+    stepParam === "method" ||
+    stepParam === "cash" ||
+    stepParam === "qr" ||
+    stepParam === "success" ||
+    isBillTool(stepParam)
 
-  const step = parseStep(stepParam, Boolean(visitIdParam), canCollect)
+  const step = parseStep(stepParam, Boolean(visitIdParam), canCollect, features.splitMerge)
 
   const [localSelectedId, setLocalSelectedId] = useState<string | null>(null)
   const selectedId = payShell ? payShell.selectedId : localSelectedId
@@ -294,6 +312,8 @@ export function PaymentFlowWorkspace({
   const [busy, setBusy] = useState(false)
   const [payError, setPayError] = useState<PaymentErrorState | null>(null)
   const [extraOpen, setExtraOpen] = useState<"credit" | "card" | null>(null)
+  /** Khách còn ngồi hay trả bàn, chọn cho đúng tờ đang thu. */
+  const [stay, setStay] = useState<{ billCode: string; keep: boolean } | null>(null)
   const [ownReceipt, setReceipt] = useState<Receipt | null>(null)
   // Biên nhận mở từ dòng báo của màn thu nhanh đi theo địa chỉ, vì màn thu lúc đó đã đóng.
   const receipt = (location.state as { receipt?: Receipt } | null)?.receipt ?? ownReceipt
@@ -502,7 +522,7 @@ export function PaymentFlowWorkspace({
         const match = bills.find((b) => b.billCode === requestedBillCode)
         if (match) return match
       }
-      return bills.find((b) => !isBillPaid(b)) ?? bills[0]
+      return bills.find((b) => !isBillPaid(b) && !isMerged(b)) ?? bills.find((b) => !isBillPaid(b)) ?? bills[0]
     }
     return previewBillModel
   }, [previewBillModel, requestedBillCode, sessionBills])
@@ -553,6 +573,7 @@ export function PaymentFlowWorkspace({
         replace?: boolean
         billCode?: string | null
         kind?: "invoice" | "provisional"
+        mergeId?: number
       },
     ) => {
       idempotencyKeyRef.current = null
@@ -570,6 +591,7 @@ export function PaymentFlowWorkspace({
       const qp = new URLSearchParams()
       if (options?.billCode) qp.set("bill", options.billCode)
       if (options?.kind === "invoice") qp.set("kind", "invoice")
+      if (options?.mergeId !== undefined) qp.set("merge", String(options.mergeId))
       const billSuffix = qp.toString() ? `?${qp.toString()}` : ""
       if (homePath === "/phucvu") {
         navigate(`/phucvu/phien/${nextVisitId}/thanh-toan${nextStep === "preview" ? "?view=preview" : ""}`, navOpts)
@@ -614,9 +636,10 @@ export function PaymentFlowWorkspace({
     setSelectedId(id)
   }
 
-  const handleSelectBill = (billCode: string) => {
+  const handleSelectBill = (billCode: string | null) => {
     const next = new URLSearchParams(searchParams)
-    next.set("bill", billCode)
+    if (billCode) next.set("bill", billCode)
+    else next.delete("bill")
     setSearchParams(next, { replace: true })
   }
 
@@ -687,13 +710,7 @@ export function PaymentFlowWorkspace({
         navigate(homePath)
         return
       }
-      showFeedback(
-        "success",
-        next
-          ? `Đã thay bill ${selectedBill.billCode} bằng ${next.billCode}: ${formatVnd(next.dueVnd)}.`
-          : `Mọi món trên bill ${selectedBill.billCode} đã huỷ, không còn gì để thu.`,
-        `${sessionBills.visitId}:detail`,
-      )
+      showFeedback("success", recalculatedText(selectedBill.billCode, next), `${sessionBills.visitId}:detail`)
       goToStep(sessionBills.visitId, "detail", { billCode: next?.billCode ?? null, replace: true })
     } catch (err) {
       showFeedback("error", err instanceof Error ? err.message : "Không tính lại được bill.")
@@ -743,6 +760,14 @@ export function PaymentFlowWorkspace({
     showFeedback("success", `Đã gửi yêu cầu huỷ thanh toán cho bill ${billCode}.`)
   }
 
+  const seating = selectedBill && sessionBills ? seatingOf(selectedBill, sessionBills) : null
+  const chosenStay = stay && stay.billCode === selectedBill?.billCode ? stay.keep : null
+  const keepSeated = keepSeatedFor(seating, chosenStay)
+  const openMerge = openMergeOf(sessionBills)
+  const openTool = (tool: BillTool) => {
+    if (visitIdParam) goToStep(visitIdParam, tool, tool === "merged" ? { mergeId: openMerge?.id } : undefined)
+  }
+
   const handleConfirm = async (method: PaymentMethod, givenVnd = 0, transfer?: TransferOptions) => {
     await submitPaymentConfirm({
       api: activeApi,
@@ -751,6 +776,7 @@ export function PaymentFlowWorkspace({
       method,
       givenVnd,
       transfer,
+      keepSeated,
       busy,
       inFlightRef,
       idempotencyKeyRef,
@@ -809,7 +835,7 @@ export function PaymentFlowWorkspace({
     if (busy || !visitIdParam) return
     if (step === "detail" || step === "success") {
       navigate(homePath)
-    } else if (step === "preview" || step === "method") {
+    } else if (step === "preview" || step === "method" || isBillTool(step)) {
       goToStep(visitIdParam, "detail", { billCode: selectedBill?.billCode || null })
     } else if (step === "cash" || step === "qr") {
       goToStep(visitIdParam, "method", { billCode: selectedBill?.billCode || null })
@@ -873,6 +899,9 @@ export function PaymentFlowWorkspace({
     cash: "Thanh toán tiền mặt",
     qr: "Chuyển khoản QR",
     success: "Hoàn tất",
+    split: "",
+    merge: "",
+    merged: "",
   }
   const backLabelMap: Record<PaymentStep, string> = {
     list: "",
@@ -882,6 +911,9 @@ export function PaymentFlowWorkspace({
     cash: "Chọn phương thức",
     qr: "Chọn phương thức",
     success: backHomeLabel,
+    split: "",
+    merge: "",
+    merged: "",
   }
 
   const renderSessionRow = (s: PayBillSummary) => {
@@ -921,6 +953,14 @@ export function PaymentFlowWorkspace({
                 {`${unpaidCount} bill chờ thu`}
               </span>
             ) : null}
+            {s.merge ? (
+              <span className="pay-pill pay-p-req">
+                <Link2 className="pay-i sm" aria-hidden />
+                {String(s.merge.payerVisitId) === s.visitId
+                  ? "Trả bill gộp"
+                  : `Gộp vào ${tableText(s.merge.payerTableLabel)}`}
+              </span>
+            ) : null}
             {hasIssuedInfo ? (
               <span className="pay-pill pay-p-req">
                 <Send className="pay-i sm" aria-hidden />
@@ -949,6 +989,69 @@ export function PaymentFlowWorkspace({
   const isPreviewBlockingError = isProvisionalPreviewStep
     ? previewQuery.isError
     : Boolean(sessionBills && sessionBills.bills.length === 0 && previewQuery.isError)
+
+  const place = sessionBills ? placeName(sessionBills) : ""
+  const mergeParam = Number(searchParams.get("merge")) || openMerge?.id
+  const toolBody = !isBillTool(step) ? null : !sessionBills ? (
+    <section aria-label="Bill" className="qc pay-card">
+      {sessionBillsQuery.isError ? (
+        <div role="alert" className="pay-bn pay-bn-err">
+          <span>
+            <b>Không tải được dữ liệu bill.</b>
+            <span className="pay-bn-act">
+              <button type="button" className="pay-btn pay-btn-s" onClick={() => void sessionBillsQuery.refetch()}>
+                Thử lại
+              </button>
+              <button type="button" className="pay-btn pay-btn-s" onClick={handleBack}>
+                Quay lại
+              </button>
+            </span>
+          </span>
+        </div>
+      ) : (
+        <span className="pay-sk" style={{ height: 160 }} aria-label="Đang tải bill" />
+      )}
+    </section>
+  ) : step === "split" ? (
+    <SplitBillScreen
+      key={visitIdParam}
+      visitId={visitIdParam!}
+      place={place}
+      onBack={handleBack}
+      onSplit={({ now: split }) => {
+        toast.success(`Đã tách ${formatVnd(split.totalVnd)} của ${place}.`)
+        goToStep(visitIdParam!, features.quickCollect ? "detail" : "method", {
+          billCode: split.billCode,
+          replace: true,
+        })
+      }}
+    />
+  ) : step === "merge" ? (
+    <MergeBillScreen
+      key={`${visitIdParam}:${mergeParam ?? ""}`}
+      payerVisitId={visitIdParam!}
+      payerPlace={place}
+      mergeId={mergeParam}
+      api={activeApi}
+      onBack={() =>
+        mergeParam === undefined ? handleBack() : goToStep(visitIdParam!, "merged", { mergeId: mergeParam })
+      }
+      onMerged={(merge) => goToStep(visitIdParam!, "merged", { mergeId: merge.id, replace: true })}
+    />
+  ) : mergeParam === undefined ? (
+    <Navigate to={`${homePath}/${visitIdParam}`} replace />
+  ) : (
+    <MergedBillScreen
+      key={mergeParam}
+      mergeId={mergeParam}
+      api={activeApi}
+      features={features}
+      offline={isOffline}
+      onBack={handleBack}
+      // Gộp thêm bàn luôn đứng ở bàn trả, để danh sách không có chính bàn đó.
+      onAddTable={(merge) => goToStep(String(merge.payer.visitId), "merge", { mergeId: merge.id })}
+    />
+  )
 
   const quickBody =
     groupReceipt && step === "list" ? (
@@ -989,10 +1092,13 @@ export function PaymentFlowWorkspace({
           goToStep(visitIdParam!, "preview", billCode ? { billCode, kind: "invoice" } : undefined)
         }
         onReceipt={(rc) => navigate(`${homePath}/${rc.visitId}/success`, { state: { receipt: rc } })}
+        billCode={requestedBillCode}
+        onSelectBill={handleSelectBill}
+        onTool={openTool}
       />
     ) : null
 
-  const workspaceBody = quickBody ?? (
+  const workspaceBody = toolBody ?? quickBody ?? (
     <>
       {/* S1: Home (Cần thu + Đang phục vụ + floor map) */}
       {step === "list" ? (
@@ -1342,7 +1448,37 @@ export function PaymentFlowWorkspace({
                   onRecalculate={() => void handleRecalculate()}
                 />
               ) : null}
+              {openMerge && canCollect ? (
+                <MergedTableNote
+                  merge={openMerge}
+                  visitId={selectedBill.visitId}
+                  billIds={sessionBills!.bills.flatMap((b) => (b.merge?.id === openMerge.id ? [b.billId!] : []))}
+                  onOpen={() => openTool("merged")}
+                />
+              ) : null}
+              {step === "detail" && canCollect && features.splitMerge ? (
+                <BillTools session={sessionBills} busy={busy} onTool={openTool} />
+              ) : null}
               {step === "detail" ? <SettledPaymentNote bill={selectedBill} /> : null}
+              {step === "detail" &&
+              sessionBills &&
+              (features.splitMerge || selectedBill.merge || selectedBill.isSplit || selectedBill.refunds) ? (
+                <BillFacts
+                  bill={selectedBill}
+                  bills={sessionBills.bills}
+                  onOpenMerge={
+                    canCollect ? (mergeId) => goToStep(selectedBill.visitId, "merged", { mergeId }) : undefined
+                  }
+                />
+              ) : null}
+              {step === "method" || step === "cash" || step === "qr" ? (
+                <BillSeating
+                  seating={seating}
+                  chosen={chosenStay}
+                  busy={busy}
+                  onChange={(keep) => setStay({ billCode: selectedBill.billCode, keep })}
+                />
+              ) : null}
               <div
                 className={cn(
                   "pay-split",
@@ -1430,6 +1566,7 @@ export function PaymentFlowWorkspace({
       {extraOpen !== null && step === "method" && selectedBill?.billId !== undefined ? (
         <ExtraDialog
           bill={{ ...selectedBill, billId: selectedBill.billId }}
+          keepSeated={keepSeated}
           onClose={() => setExtraOpen(null)}
           onDone={(text) => void handleExtraPaid(selectedBill, text)}
         />

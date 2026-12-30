@@ -30,6 +30,7 @@ export interface WaiterFloorProps extends Pick<
   | "planOverlay"
   | "chromeReservePx"
   | "onOpenNote"
+  | "goldIds"
 > {
   tables: TableView[]
   zones: ZoneView[]

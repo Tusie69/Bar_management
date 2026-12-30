@@ -36,6 +36,9 @@ export const WAITER_PAYMENT_PATH = "phien/:visitId/thanh-toan"
 export const WAITER_ORDERS_VIEW_PATH = "orders"
 export const WAITER_QUEUE_PATH = "hang-doi"
 export const WAITER_QUEUE_ABSOLUTE_PATH = `${WAITER_BASE_PATH}/${WAITER_QUEUE_PATH}`
+/** Đợt 4: đơn chờ leader duyệt. */
+export const WAITER_PENDING_PATH = "don-cho"
+export const WAITER_PENDING_ABSOLUTE_PATH = `${WAITER_BASE_PATH}/${WAITER_PENDING_PATH}`
 
 export function waiterOrderPath(visitId: number): string {
   return `${WAITER_BASE_PATH}/phien/${visitId}/goi-mon`

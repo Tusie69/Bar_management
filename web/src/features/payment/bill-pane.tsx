@@ -19,6 +19,7 @@ import {
   formatVnd,
   groupActiveRounds,
   isCollectionLocked,
+  isMerged,
   transferNoteOf,
   type CancelRequest,
   type PayBill,
@@ -289,7 +290,7 @@ export function DetailActionPane({
   const { makingCount } = useMemo(() => countActiveLines(bill.lines), [bill.lines])
   const isBillPaid = bill.billStatus ? bill.billStatus === "PAID" : bill.status === "PAID"
   const isClosedUnpaid = bill.status === "CLOSED_UNPAID" && !bill.lateCollection
-  const isClosed = isBillPaid || isClosedUnpaid
+  const isClosed = isBillPaid || isClosedUnpaid || isMerged(bill)
   const isUnpaidBill = Boolean(bill.billCode) && (bill.billStatus === "UNPAID" || bill.status === "AWAITING_PAYMENT")
   const hasLines = bill.lines.length > 0
   const unbilledCount = unbilledLineCount ?? (bills && bills.length > 0 ? 0 : !bill.billCode && hasLines ? 1 : 0)
@@ -472,7 +473,7 @@ export function DetailActionPane({
                     className={cn("pay-bill-item", isSelected && "sel")}
                   >
                     <span className="pay-bill-item-l">
-                      <b>{b.billCode}</b>
+                      <b>{`${b.billCode}${b.isSplit ? " · bill tách" : ""}`}</b>
                       <small>
                         {b.issuedBy || b.issuedAt
                           ? `${b.issuedBy ?? b.waiterName}${b.issuedAt ? ` · ${b.issuedAt}` : ""}`
@@ -481,7 +482,7 @@ export function DetailActionPane({
                     </span>
                     <span className="pay-bill-item-r">
                       <span className={cn("pay-pill", bPaid ? "pay-p-free" : "pay-p-pend")}>
-                        {bPaid ? "Đã thu" : "Chưa thu"}
+                        {bPaid ? "Đã thu" : isMerged(b) ? "Đã gộp" : "Chưa thu"}
                       </span>
                       <b>{formatVnd(b.dueVnd)}</b>
                     </span>

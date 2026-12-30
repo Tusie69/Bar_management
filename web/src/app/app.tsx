@@ -5,6 +5,7 @@ import { hub, hubBase } from "@/config/admin-hub"
 import { ConfirmDialog, ConflictDialog, OverrideDialog } from "@/components/dialogs"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Toaster } from "@/components/ui/sonner"
+import { PendingOrdersWarning } from "@/features/payment/pending-orders-warning"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AuthBoundary } from "@/features/auth/auth-boundary"
 import { canEnterAdmin } from "@/features/admin/admin-access"
@@ -250,6 +251,7 @@ function GlobalLayer() {
       <ConflictDialog />
       <OverrideDialog />
       <ConfirmDialog />
+      <PendingOrdersWarning />
     </>
   )
 }

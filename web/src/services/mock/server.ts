@@ -5234,6 +5234,8 @@ export class MockGamApi implements GamApi, DemoControls {
         this.paymentAccount = { ...this.paymentAccount, ...account, accountNumberMasked }
         return this.readVenueSettings()
       }
+      if (section === "leader-orders")
+        throw new ApiError(501, "NOT_SUPPORTED_BY_BACKEND", "Leader duyệt đơn cần máy chủ thật.")
       const key = section === "order-cancellation" ? "orderCancellation" : section
       const change = (section === "vat" ? input : { [key]: input }) as Partial<VenueSettingsView>
       this.venueSections = { ...this.venueSections, ...structuredClone(change) }

@@ -53,6 +53,7 @@ function notes(report: ShiftReport): string[] {
     lines.push(`${report.unbilled.count} bàn còn món chưa lên bill (khoảng ${vnd(report.unbilled.amountVnd)})`)
   }
   if (report.voided.count) lines.push(`${report.voided.count} bill huỷ sau khi thu (${vnd(report.voided.amountVnd)})`)
+  if (report.refunded.count) lines.push(`${report.refunded.count} lần hoàn món sau khi thu (${vnd(report.refunded.amountVnd)})`)
   if (report.mismatchedBills) lines.push(`${report.mismatchedBills} bill lệch tiền thu`)
   if (report.unclassifiedGuests > 0) lines.push(`${number(report.unclassifiedGuests)} khách chưa phân loại`)
   return lines

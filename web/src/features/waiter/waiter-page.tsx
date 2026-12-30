@@ -35,6 +35,7 @@ import {
   toggleLayoutTable,
   togglePickGroup,
 } from "../floor/layout-merge"
+import { useMyService } from "@/features/leader/use-leader"
 import { useOrderOutbox } from "@/features/waiter-menu/order-outbox-store"
 import { unsentVisitIds } from "@/features/waiter-menu/order-outbox-text"
 import { beginFloorAction } from "../floor/floor-undo-toast"
@@ -134,9 +135,17 @@ export function WaiterPage() {
   // từng ô bàn thì mỗi lần chạm vào sơ đồ lại dựng lại cả bảng màu.
   const pendingOrders = useOrderOutbox()
   const cellTones = useMemo(
-    () => waiterCellTones(model.states, unsentVisitIds(pendingOrders)),
-    [model.states, pendingOrders],
+    () => waiterCellTones(model.states, unsentVisitIds(pendingOrders), now),
+    [model.states, now, pendingOrders],
   )
+
+  // Đợt 4: leader giao bàn cho từng người. Bật lọc thì bàn của mình sáng viền, bàn khác mờ đi.
+  const me = useMyService().data?.membershipId
+  const [onlyMine, setOnlyMine] = useState(false)
+  const myTableIds =
+    me === undefined
+      ? []
+      : [...model.states.values()].filter((entry) => entry.assignee?.membershipId === me).map((entry) => entry.tableId)
 
   const state = selectedTableId === null ? undefined : model.states.get(selectedTableId)
   const view = useMemo(() => {
@@ -253,6 +262,7 @@ export function WaiterPage() {
           flashIds={flashIds}
           removedIds={removedFromEditGroup(model.groups, layout ? pick.editGroupId : undefined, selection)}
           cellTones={cellTones}
+          goldIds={browsing && onlyMine ? myTableIds : undefined}
           chromeReservePx={browsing ? chromeReserves : null}
           planOverlay={
             browsing
@@ -277,6 +287,11 @@ export function WaiterPage() {
                     }
                     onMerge={capabilities.canGroup ? () => startLayoutMerge(actions) : undefined}
                     canUndo={session.can("operation.undo")}
+                    myTables={
+                      myTableIds.length
+                        ? { active: onlyMine, onToggle: () => setOnlyMine((current) => !current) }
+                        : undefined
+                    }
                   />
                 )
               : undefined

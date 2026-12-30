@@ -11,6 +11,7 @@
  * bằng token `--st-*`: những token đó thuộc về bảng trạng thái của Lễ tân, và
  * mượn chúng là buộc hai bảng màu phải thay đổi cùng nhau mãi mãi.
  */
+import { waitingMinutes } from "@/features/leader/pending-order-model"
 import type { FloorTableState, WaiterVisitPhase } from "@/domain/models"
 
 /** Một tông màu ô bàn: viền, nền, chữ, và nhãn ngắn hiện trong ô. */
@@ -115,6 +116,24 @@ export const UNSENT_ORDER_TONE: WaiterPhaseTone = {
   ink: "#8C1D18",
 }
 
+/** Đợt 4: bàn có đơn chưa xuống quầy vì đang chờ leader duyệt. */
+export const PENDING_LEADER_TONE: WaiterPhaseTone = {
+  label: "Chờ leader",
+  short: "leader",
+  color: "#6D3FC0",
+  tint: "#EFE7FB",
+  ink: "#4A2591",
+}
+
+export const PENDING_LEADER_HINT = "Đơn đang chờ leader duyệt, Quầy bar và Bếp chưa nhận."
+
+const waitsForLeader = (state: FloorTableState): boolean => (state.pendingOrderCount ?? 0) > 0
+
+function pendingLeaderTone(state: FloorTableState, now: Date): WaiterPhaseTone {
+  if (!state.oldestPendingAt) return PENDING_LEADER_TONE
+  return { ...PENDING_LEADER_TONE, short: `leader ${waitingMinutes(state.oldestPendingAt, now)}p` }
+}
+
 /** Ô bàn có hiện "đã báo" không. Bàn đã trả hoặc khách đã về thì báo không còn nghĩa. */
 export function showsBillRequest(state: Pick<FloorTableState, "billRequest" | "waiterPhase">): boolean {
   return Boolean(state.billRequest) && state.waiterPhase !== "PAYMENT" && state.waiterPhase !== "CHECKED_OUT"
@@ -152,6 +171,7 @@ export const WAITER_PHASE_HINT: Record<WaiterVisitPhase, string> = {
 export function waiterCellTones(
   states: ReadonlyMap<number, FloorTableState>,
   unsentVisits: ReadonlySet<number> = new Set(),
+  now: Date = new Date(),
 ): Map<number, WaiterPhaseTone> {
   const tones = new Map<number, WaiterPhaseTone>()
   for (const [tableId, state] of states) {
@@ -159,6 +179,7 @@ export function waiterCellTones(
     if (!phase) continue
     const visitId = state.claim?.visitId
     if (visitId != null && unsentVisits.has(visitId)) tones.set(tableId, UNSENT_ORDER_TONE)
+    else if (waitsForLeader(state)) tones.set(tableId, pendingLeaderTone(state, now))
     else tones.set(tableId, showsBillRequest(state) ? BILL_REQUEST_TONE : WAITER_PHASE_TONE[phase])
   }
   return tones
@@ -181,7 +202,12 @@ function seatedVisits(states: ReadonlyMap<number, FloorTableState>): FloorTableS
 
 /** Số lượt khách đã báo tính tiền, cho dòng tương ứng trong chú giải. */
 export function waiterBillRequestCount(states: ReadonlyMap<number, FloorTableState>): number {
-  return seatedVisits(states).filter(showsBillRequest).length
+  return seatedVisits(states).filter((state) => showsBillRequest(state) && !waitsForLeader(state)).length
+}
+
+/** Số lượt khách còn đơn chờ leader, cho dòng tương ứng trong chú giải. */
+export function waiterPendingLeaderCount(states: ReadonlyMap<number, FloorTableState>): number {
+  return seatedVisits(states).filter(waitsForLeader).length
 }
 
 /**
@@ -199,7 +225,7 @@ export function waiterPhaseCounts(states: ReadonlyMap<number, FloorTableState>):
     CHECKED_OUT: 0,
   }
   for (const state of seatedVisits(states)) {
-    if (state.waiterPhase && !showsBillRequest(state)) counts[state.waiterPhase] += 1
+    if (state.waiterPhase && !showsBillRequest(state) && !waitsForLeader(state)) counts[state.waiterPhase] += 1
   }
   return counts
 }

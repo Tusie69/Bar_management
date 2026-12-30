@@ -3,6 +3,7 @@ import {
   evaluateCashInput,
   formatVnd,
   isCollectionLocked,
+  isMerged,
   type PayBill,
   type PreviewBill,
   type SessionBills,
@@ -20,19 +21,31 @@ export type CollectTarget =
 const unpaidBills = (session: SessionBills) =>
   session.bills.filter((bill) => (bill.billStatus ?? bill.status) !== "PAID")
 
+/** Bill đang nằm trong bill gộp thì thu ở tờ chung, nên không tính là tờ phải thu ở đây. */
+const payableBills = (session: SessionBills) => unpaidBills(session).filter((bill) => !isMerged(bill))
+
+/** Thu xong tờ này có ở lại thu tờ kế không. Tờ tách là khách về trước, phần còn lại để khách ở lại trả sau. */
+export const hasNextBill = (target: CollectTarget | null): boolean =>
+  target?.kind === "bill" && target.later > 0 && !target.bill.isSplit
+
 /** Có cần tải tờ tạm tính không. */
 export function needsPreview(session: SessionBills | undefined): boolean {
-  return Boolean(session && session.unbilledLineCount > 0 && unpaidBills(session).length === 0)
+  return Boolean(session && session.unbilledLineCount > 0 && payableBills(session).length === 0)
 }
 
 /** Thu gì ngay bây giờ; `null` khi chưa tải xong, lúc đó không được hiện số tiền nào. */
 export function collectTarget(
   session: SessionBills | undefined,
   preview: PreviewBill | undefined,
+  /** Tờ người thu đang mở; vắng, hoặc tờ đó đã thu, thì lấy tờ cũ nhất. */
+  billCode?: string | null,
 ): CollectTarget | null {
   if (!session) return null
-  const [bill, ...others] = unpaidBills(session)
-  if (bill) return { kind: "bill", bill, later: others.length + (session.unbilledLineCount > 0 ? 1 : 0) }
+  const payable = payableBills(session)
+  const bill = payable.find((item) => item.billCode === billCode) ?? payable[0]
+  if (bill) return { kind: "bill", bill, later: payable.length - 1 + (session.unbilledLineCount > 0 ? 1 : 0) }
+  if (session.unbilledLineCount === 0 && unpaidBills(session).length > 0)
+    return { kind: "empty", reason: "Đã gộp, thu ở bill gộp" }
   if (session.unbilledLineCount === 0)
     return { kind: "empty", reason: session.bills.length ? "Đã thu hết, chưa có món mới" : "Chưa có món" }
   if (!preview) return null

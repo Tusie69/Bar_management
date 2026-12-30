@@ -37,7 +37,7 @@ let passwordHash = ''
 
 async function clearOperationalData(): Promise<void> {
   for (const statement of [
-    'DELETE FROM bill_lines', 'DELETE FROM bills', 'DELETE FROM sales_order_lines', 'DELETE FROM sales_orders',
+    'DELETE FROM bill_lines', 'DELETE FROM bills', 'DELETE FROM pending_orders', 'DELETE FROM sales_order_lines', 'DELETE FROM sales_orders',
     'DELETE FROM booking_call_logs', 'DELETE FROM operation_log', 'DELETE FROM reception_guest_counts', 'DELETE FROM table_turns',
     'DELETE FROM table_allocations', 'DELETE FROM table_group_members', 'DELETE FROM table_group_day_plans',
     'DELETE FROM table_groups', 'DELETE FROM table_holds', 'DELETE FROM waitlist_table_preferences',
@@ -204,6 +204,16 @@ mysqlDescribe('undo booking check-in (MySQL)', () => {
     await expect(undoBookingCheckIn(actor, visitId, visitVersion, minutes(5)))
       .rejects.toMatchObject({ code: 'CHECKIN_UNDO_HAS_ORDERS', message: 'Khách đã gọi món, không hủy check-in được.' })
     expect((await row('SELECT status FROM reservations WHERE id = ?', [booking.id])).status).toBe('CHECKED_IN')
+  })
+
+  it('rejects when an order is still waiting for the zone leader (đợt 4)', async () => {
+    const { visitId, visitVersion } = await checkedIn()
+    await databasePool.execute(
+      `INSERT INTO pending_orders (organization_id, venue_id, visit_id, business_date, ordered_by_user_id, ordered_by_membership_id,
+         idempotency_key) VALUES (?, ?, ?, '2030-10-24', ?, ?, 'undo-check-in-pending')`,
+      [organizationId, venueId, visitId, userId, membershipId])
+    await expect(undoBookingCheckIn(actor, visitId, visitVersion, minutes(5)))
+      .rejects.toMatchObject({ code: 'CHECKIN_UNDO_HAS_ORDERS' })
   })
 
   it('rejects when the visit has a bill', async () => {

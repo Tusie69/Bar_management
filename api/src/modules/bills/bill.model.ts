@@ -15,7 +15,9 @@
  * canh đúng danh sách này.
  */
 
+import type { WaitingOrderSummary } from '../orders/order.model.js'
 import type { VisitBillRequest } from '../tables/visit-bill-request.js'
+import type { BillRefundView } from './refund-history.js'
 
 export type BillStatus = 'AWAITING_PAYMENT' | 'PAID' | 'VOIDED' | 'SUPERSEDED'
 
@@ -181,6 +183,8 @@ export interface BillPreview {
   previewedAt: string
   /** Rỗng nghĩa là chốt bill được ngay. */
   blockers: BillBlocker[]
+  /** Đơn còn chờ leader: chưa có trong số tiền ở trên. */
+  pendingOrders: WaitingOrderSummary[]
   notAvailable: readonly BillFeatureFlag[]
 }
 
@@ -256,7 +260,28 @@ export interface BillView extends BillAmounts, BillVisitContext {
   needsRecalculation: boolean
   paymentMethods: readonly PaymentMethodOption[]
   notAvailable: readonly BillFeatureFlag[]
+  /** Đợt 4: phần khách trả trước, chỉ gồm các món đã chọn lúc tách. Thu nó làm bàn hết nợ thì phải chọn khách còn ngồi hay trả bàn. */
+  isSplit: boolean
+  /** Tạm tính cũ bị thay khi tách; có ở cả phần tách lẫn phần còn lại. `null` khi lúc tách bàn chưa có tạm tính. */
+  splitFromBillId: number | null
+  /** Ghi chú của phần tách, đã lược số điện thoại. */
+  splitNote: string | null
+  /** Đợt 4: tờ bill gộp mà bill này đang nằm trong. Nhóm `OPEN` thì chỉ thu được ở bill gộp. `null` khi không gộp hoặc đã bỏ gộp. */
+  merge: BillMergeRef | null
+  /** Đợt 4: các lần hoàn tiền từng món. Dòng món và tổng ở trên vẫn là số lúc thu. */
+  refunds: BillRefundView[]
+  refundedVnd: number
   version: number
+}
+
+/** Bill nằm trong bill gộp nào, bàn nào đứng ra trả, ai gộp lúc nào. */
+export interface BillMergeRef {
+  id: number
+  status: 'OPEN' | 'COLLECTED' | 'DISSOLVED'
+  payerVisitId: number
+  payerTableLabel: string
+  mergedAt: string
+  mergedBy: string
 }
 
 export type ReceivingAccount = 'PRIMARY' | 'BACKUP'
@@ -306,6 +331,10 @@ export interface BillListItem extends BillAmounts, BillVisitContext, VisitSignal
    * thu tờ 1 và còn gọi tiếp mà chỉ hiện tờ 2 là báo thiếu tiền cho Thu ngân.
    */
   dueTotalVnd: number
+  /** Đợt 4: bill gộp đang mở mà bàn này tham gia, kể cả bàn đứng ra trả. */
+  merge: BillMergeRef | null
+  /** Đợt 4: còn bill tách chưa thu, nên lúc thu phải chọn khách còn ngồi hay trả bàn. */
+  hasSplitBill: boolean
 }
 
 /**
@@ -324,6 +353,8 @@ export interface SessionBillsView extends BillVisitContext, VisitSignals {
   unbilledLineCount: number
   /** Món chưa lên hoá đơn, để màn hình hiện trước khi bấm Xuất hóa đơn. */
   unbilledLines: BillLineView[]
+  /** Đơn còn chờ leader: chưa nằm trong hoá đơn nào. */
+  pendingOrders: WaitingOrderSummary[]
   bills: BillView[]
   /** `visits.version`, để client gửi kèm khi ghi. */
   version: number
@@ -421,7 +452,15 @@ export interface SettlementView {
   turn: { turnNo: number; scope: 'TABLE' | 'GROUP'; counted: boolean } | null
 }
 
-export interface CapturePaymentInput {
+/**
+ * Người thu chọn khách còn ngồi (`true`) hay trả bàn (`false`). Chỉ có nghĩa khi lần thu này làm bàn hết nợ; bill tách mà vắng thì
+ * 409 `SEATED_CHOICE_REQUIRED`, bill thường mà vắng thì trả bàn.
+ */
+export interface SeatedChoice {
+  keepSeated?: boolean
+}
+
+export interface CapturePaymentInput extends SeatedChoice {
   billId: number
   method: PaymentMethod
   /** Bắt buộc với `CASH`, phải ≥ tổng bill. */
@@ -432,7 +471,15 @@ export interface CapturePaymentInput {
   credit?: CreditInput
   /** Bắt buộc với `CARD`: mã giao dịch in trên phiếu của máy thẻ. Không bao giờ là số thẻ. */
   cardReference?: string
+  /** Người thu đã xem bàn còn đơn chờ leader và vẫn đi tiếp. Vắng mà còn đơn chờ thì 409 `PENDING_ORDERS_WAITING`. */
+  acknowledgePendingOrders?: boolean
   idempotencyKey: string
+}
+
+/** Một phần của một dòng đơn được chọn khi tách bill. */
+export interface SplitSelection {
+  orderLineId: number
+  quantity: number
 }
 
 /** Phần nợ gửi kèm khi thu một bill bằng `CREDIT`. */
@@ -444,7 +491,7 @@ export interface CreditInput {
   overLimitReason?: string
 }
 
-export interface ConfirmPaymentInput {
+export interface ConfirmPaymentInput extends SeatedChoice {
   billId: number
   paymentId: number
   /** Phải là `true` tường minh. Không có mặc định cho một lời khẳng định về tiền. */
@@ -453,6 +500,8 @@ export interface ConfirmPaymentInput {
   receivedAmountVnd?: number
   /** Lý do không có ảnh, khi quán bắt buộc ảnh chuyển khoản. */
   proofSkipReason?: string
+  /** Người thu đã xem bàn còn đơn chờ leader và vẫn đi tiếp. Vắng mà còn đơn chờ thì 409 `PENDING_ORDERS_WAITING`. */
+  acknowledgePendingOrders?: boolean
   idempotencyKey: string
 }
 
@@ -468,4 +517,6 @@ export interface CloseBillInput {
    * khác con số khách vừa đồng ý, và không ai biết điều đó đã xảy ra.
    */
   expectedTotalVnd?: number
+  /** Người thu đã xem bàn còn đơn chờ leader và vẫn đi tiếp. Vắng mà còn đơn chờ thì 409 `PENDING_ORDERS_WAITING`. */
+  acknowledgePendingOrders?: boolean
 }

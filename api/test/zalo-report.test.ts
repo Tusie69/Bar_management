@@ -19,7 +19,7 @@ const daily: DailyRow = {
 }
 const none = { count: 0, amountVnd: 0 }
 const report = (values: Partial<ShiftReport> = {}, day: Partial<DailyRow> = {}): ShiftReport => ({
-  daily: { ...daily, ...day }, unclassifiedGuests: 0, unpaid: none, unbilled: none, voided: none, mismatchedBills: 0, ...values,
+  daily: { ...daily, ...day }, unclassifiedGuests: 0, unpaid: none, unbilled: none, voided: none, refunded: none, mismatchedBills: 0, ...values,
 })
 const plain = { resend: false, sheetLink: null }
 

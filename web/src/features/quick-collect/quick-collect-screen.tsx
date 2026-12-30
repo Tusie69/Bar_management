@@ -10,6 +10,7 @@ import { useNow } from "@/hooks/use-data"
 import { newIdempotencyKey } from "@/services"
 import {
   formatVnd,
+  isCollectionLocked,
   transferNoteOf,
   type PayBill,
   type PayLine,
@@ -18,12 +19,17 @@ import {
   type Receipt,
 } from "@/services/payment"
 import { PaymentErrorBanner, type PaymentErrorState } from "../payment/pay-actions"
+import { MergedTableNote } from "../payment/merge-bill"
 import { RecalculateBanner } from "../payment/recalculate-banner"
+import { BillSeating } from "../payment/seated-choice"
+import { keepSeatedFor, openMergeOf, recalculatedText, seatingOf } from "../payment/split-merge-model"
+import { BillTools } from "../payment/bill-tools"
 import { createCollector, type CollectInput } from "./collector"
 import { MoneyPanel } from "./money-panel"
 import {
   collectedMessage,
   collectTarget,
+  hasNextBill,
   needsPreview,
   placeName,
   targetDueVnd,
@@ -62,6 +68,9 @@ export function QuickCollectScreen({
   onExit,
   onPreview,
   onReceipt,
+  billCode,
+  onSelectBill,
+  onTool,
 }: {
   visitId: string
   api: PaymentApi
@@ -74,6 +83,11 @@ export function QuickCollectScreen({
   /** Xem tờ tạm tính, hoặc tờ hóa đơn đã xuất. */
   onPreview: (billCode: string | null) => void
   onReceipt: (receipt: Receipt) => void
+  /** Tờ đang mở khi bàn có nhiều tờ chưa thu. */
+  billCode: string | null
+  /** `null`: để màn tự chọn tờ kế tiếp. */
+  onSelectBill: (billCode: string | null) => void
+  onTool: (tool: "split" | "merge" | "merged") => void
 }) {
   const now = useNow(30_000)
   const session = useQuery({
@@ -105,7 +119,10 @@ export function QuickCollectScreen({
     }),
   )
 
-  const target = useMemo(() => collectTarget(session.data, preview.data), [session.data, preview.data])
+  const target = useMemo(
+    () => collectTarget(session.data, preview.data, billCode),
+    [session.data, preview.data, billCode],
+  )
   const dueVnd = targetDueVnd(target)
   const payable = target && target.kind !== "empty" ? target : null
   const bill = target?.kind === "bill" ? target.bill : null
@@ -113,6 +130,13 @@ export function QuickCollectScreen({
   const live = lines.filter((line) => line.state !== "CANCELLED")
   const count = (list: readonly PayLine[]) => list.reduce((total, line) => total + line.qty, 0)
   const making = count(live.filter((line) => line.state === "MAKING"))
+  const [stay, setStay] = useState<{ billCode: string; keep: boolean } | null>(null)
+  const seating = bill && session.data ? seatingOf(bill, session.data) : null
+  const chosenStay = stay && stay.billCode === bill?.billCode ? stay.keep : null
+  const keepSeated = keepSeatedFor(seating, chosenStay)
+  const merge = openMergeOf(session.data)
+  const settled = features.splitMerge ? (session.data?.bills.filter((item) => item.billStatus === "PAID") ?? []) : []
+  const unpaid = features.splitMerge ? (session.data?.bills.filter((item) => !isCollectionLocked(item)) ?? []) : []
   const failed = session.error ?? (dueVnd === null ? preview.error : null)
 
   function finish(message: string, receipt: Receipt | null) {
@@ -120,9 +144,10 @@ export function QuickCollectScreen({
       duration: RECEIPT_TOAST_MS,
       action: receipt ? { label: "Xem biên nhận", onClick: () => onReceipt(receipt) } : undefined,
     })
-    const later = target?.kind === "bill" ? target.later : 0
-    if (later === 0) return onExit()
-    toast.info(`Bàn này còn ${later} tờ chưa thu.`)
+    if (target?.kind !== "bill" || !hasNextBill(target)) return onExit()
+    toast.info(`Bàn này còn ${target.later} tờ chưa thu.`)
+    // Địa chỉ còn trỏ tờ vừa thu thì màn sẽ đổi sang lịch sử của tờ đó.
+    if (billCode) onSelectBill(null)
     setRound((value) => value + 1)
     setMethod("CASH")
   }
@@ -139,9 +164,14 @@ export function QuickCollectScreen({
     if (issued?.billId !== undefined) setExtra({ kind, bill: { ...issued, billId: issued.billId } })
   }
 
+  const recalculate = async (stale: PayBill) => {
+    const result = await collector.recalculate(stale)
+    if (result) toast.info(recalculatedText(stale.billCode, result.bill))
+  }
+
   const collect = (input: CollectInput) => {
     if (!payable) return
-    void collector.collect(payable, input, (receipt) =>
+    void collector.collect(payable, { ...input, ...(keepSeated === undefined ? {} : { keepSeated }) }, (receipt) =>
       finish(
         collectedMessage({
           dueVnd: receipt.dueVnd,
@@ -170,6 +200,32 @@ export function QuickCollectScreen({
       </header>
       {session.data?.billRequest ? (
         <p className="pay-sess-ask">{billRequestLine(session.data.billRequest, now)}</p>
+      ) : null}
+
+      {merge ? (
+        <MergedTableNote
+          merge={merge}
+          visitId={visitId}
+          billIds={session.data!.bills.flatMap((item) => (item.merge?.id === merge.id ? [item.billId!] : []))}
+          onOpen={() => onTool("merged")}
+        />
+      ) : null}
+      {features.splitMerge ? <BillTools session={session.data} busy={busy} onTool={onTool} /> : null}
+      {unpaid.length > 1 ? (
+        <div role="group" aria-label="Các bill chưa thu của bàn" className="sm-bills">
+          {unpaid.map((item) => (
+            <button
+              key={item.billCode}
+              type="button"
+              className="pay-btn pay-btn-s"
+              aria-pressed={item.billCode === bill?.billCode}
+              disabled={busy}
+              onClick={() => onSelectBill(item.billCode)}
+            >
+              {`${item.isSplit ? "Bill tách" : unpaid.some((other) => other.isSplit) ? "Còn lại" : item.billCode} ${formatVnd(item.dueVnd)}`}
+            </button>
+          ))}
+        </div>
       ) : null}
 
       {failed ? (
@@ -257,12 +313,15 @@ export function QuickCollectScreen({
       ) : null}
 
       {bill?.needsRecalculation ? (
-        <RecalculateBanner
-          billCode={bill.billCode}
-          busy={busy}
-          onRecalculate={() => void collector.recalculate(bill)}
-        />
+        <RecalculateBanner billCode={bill.billCode} busy={busy} onRecalculate={() => void recalculate(bill)} />
       ) : null}
+
+      <BillSeating
+        seating={seating}
+        chosen={chosenStay}
+        busy={busy}
+        onChange={(keep) => bill && setStay({ billCode: bill.billCode, keep })}
+      />
 
       {payable && dueVnd !== null ? (
         <MoneyPanel
@@ -308,9 +367,26 @@ export function QuickCollectScreen({
         </div>
       )}
 
+      {settled.length ? (
+        <div className="sm-bills" role="group" aria-label="Bill đã thu của bàn">
+          {settled.map((item) => (
+            <button
+              key={item.billCode}
+              type="button"
+              className="pay-btn pay-btn-g"
+              disabled={busy}
+              onClick={() => onSelectBill(item.billCode)}
+            >
+              {`Đã thu ${formatVnd(item.dueVnd)} · ${item.paidAt ?? item.billCode}`}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {extra ? (
         <ExtraDialog
           bill={extra.bill}
+          keepSeated={keepSeated}
           onClose={() => setExtra(null)}
           onDone={(text) => {
             setExtra(null)

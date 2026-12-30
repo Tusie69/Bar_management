@@ -134,6 +134,35 @@ File có ba `ALTER`, lần lượt trên `reservations`, `visits`, `waitlist_ent
 - Không có CHECK ràng bốn cột với `guests_asian`, để lùi code được: bản cũ sửa `guests_asian` mà không biết cột mới. Tổng kiểm ở `modules/visits/guest-mix.ts`; đọc thấy tổng chi tiết lớn hơn `guests_asian` thì coi là chưa tách.
 - Từ 27/12/2026 lượt chỉ có tên để `customer_id` NULL và tên ở `contact_name`. Hồ sơ chỉ có tên đã tạo trước đó giữ nguyên.
 
+## Leader duyệt đơn (migration 0107)
+
+Chỉ thêm bảng, thêm cột cho phép NULL và nới CHECK, nên bản code cũ chạy được trên database mới.
+
+- `service_teams`, `service_team_members`: nhóm, leader, thành viên. Một người ở một nhóm.
+- `service_zone_weeks`: chỉ lưu tuần quản lý sửa tay. Tuần không có dòng thì tính bằng cách xoay từ tuần gần nhất đã lưu.
+- `service_zone_covers`: người giữ khu thay trong một ngày kinh doanh. `service_table_assignments`: ai phụ trách bàn nào trong ngày.
+- `pending_orders`, `pending_order_lines`: đơn chờ leader. Tách khỏi `sales_orders` để bill, kho, phiếu và báo cáo không thể đọc nhầm món chưa duyệt.
+- `sales_orders.approval_kind`: `LEADER` là có người thứ hai duyệt, `SELF` là leader hoặc quản lý tự lên, NULL là đơn lên lúc tắt.
+- `sales_order_cancellations.return_kind`: món trả đang ra sao. NULL là hủy món theo luật cũ.
+
+## Gộp và tách bill (migration 0109)
+
+Chỉ thêm cột có mặc định và thêm bảng, nên bản code cũ chạy được trên database mới.
+
+- `bills.is_split`, `split_from_bill_id`, `split_note`: phần khách trả trước. Phần còn lại là bill thường.
+- `bill_merges`: tờ chung, bàn đứng ra trả (`payer_visit_id`) và nhóm thu sau khi đã thu (`collection_group_id`).
+- `bill_merge_members`: bill nào vào nhóm lúc nào, ai gộp. Rời nhóm thì ghi `removed_at`; khoá duy nhất trên `active_slot` giữ mỗi bill chỉ ở một nhóm.
+
+## Hoàn tiền từng món (migration 0110)
+
+Chỉ thêm bảng và nới một ràng buộc. Bản code cũ vẫn chạy, nhưng không biết trừ tiền hoàn: lùi code sau khi đã có lần hoàn thì báo cáo và huỷ bill tính dư phần đó.
+
+- `bill_refunds`: một lần hoàn trên một bill: số tiền tách theo món, VAT và làm tròn, cách hoàn, ca đang chạy (`business_date`), két đang mở, người hoàn, lý do.
+- `bill_refund_lines`: món nào của bill, dòng đơn nào, mấy phần, món đang ra sao, và yêu cầu trả đồ đi kèm.
+- `bill_voids` cho phép hoàn 0đ: bill trong lần thu chung có thể đã được hoàn hết từ trước.
+
+`bill_line_sources.quantity` vẫn là số lúc xuất bill. Muốn biết món còn nằm trên bill bao nhiêu thì dùng `billedQuantitySql`; muốn doanh thu thì dùng `netBillSql` hoặc `netCapturedSql` (`api/src/modules/bills/refund-sql.ts`), đừng cộng thẳng `bills.total_vnd`.
+
 ## Bảng lưu trữ của "Xóa hẳn" (migration 0084)
 
 "Xóa hẳn" gỡ lượt nhập nhầm khỏi các bảng vận hành, nên mọi màn và mọi con số như chưa từng nhập. Trong cùng transaction, nguyên từng dòng được chép sang hai bảng lưu trữ. Từ 25/12/2026 (Q42) trang Nhật ký đọc được chúng:

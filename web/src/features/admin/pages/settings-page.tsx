@@ -34,6 +34,7 @@ import { BottleEventsSection } from "./bottle-events-section"
 import {
   FeaturesSection,
   InvoiceSection,
+  LeaderOrdersSection,
   OrderCancellationSection,
   OrderingSection,
   PaymentAccountSection,
@@ -255,6 +256,8 @@ function SettingsForm({ view }: { view: VenueSettingsView }) {
       <PaymentFeaturesSection allowed={can("venue.settings.manage")} canEdit={canManage} />
 
       <OrderingSection view={view} canEdit={canManage} />
+
+      <LeaderOrdersSection view={view} canEdit={canManage} />
 
       <OrderCancellationSection view={view} canEdit={canManage} />
 

@@ -868,7 +868,10 @@ mysqlDescribe('xóa hẳn lượt nhập nhầm (MySQL)', () => {
         'table_turns.reservation_id', 'waitlist_entries.reservation_id'],
       // `bottle_waivers`: chỉ ghi được khi lượt đã có đơn, mà lượt đã có đơn thì không xóa hẳn được.
       // `bill_voids` và `visit_unpaid_notes` chỉ có dòng khi lượt đã có đơn hoặc bill, mà lượt đó đã bị chặn xoá.
-      visits: ['bill_voids.visit_id', 'bills.visit_id', 'booking_call_logs.visit_id', 'bottle_waivers.visit_id',
+      // `bill_merges`: bàn trả của bill gộp luôn đã có bill, mà lượt đã có bill (dù đã huỷ) thì bị chặn xoá.
+      visits: ['bill_merges.payer_visit_id', 'bill_voids.visit_id', 'bills.visit_id', 'booking_call_logs.visit_id', 'bottle_waivers.visit_id',
+        // `pending_orders`: lượt đã có đơn chờ, dù đã huỷ hay hết hạn, cũng bị chặn xoá.
+        'pending_orders.visit_id',
         'preparation_ready_events.visit_id',
         'preparation_ready_notifications.visit_id', 'preparation_tickets.visit_id', 'reservations.visit_id',
         'sales_order_cancellations.visit_id', 'sales_orders.visit_id', 'staff_notifications.visit_id',

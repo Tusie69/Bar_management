@@ -15,7 +15,18 @@ import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { socialLabelSql } from '../tables/social-table.js'
 
-export type StaffNotificationKind = 'CANCELLATION_DECIDED'
+export type StaffNotificationKind = 'CANCELLATION_DECIDED' | 'PENDING_ORDER_DECIDED'
+export type PendingOrderDecision = 'APPROVED' | 'APPROVED_PARTIAL' | 'CANCELLED' | 'EXPIRED'
+type StaffNotificationDecision = 'APPROVED' | 'REJECTED' | PendingOrderDecision
+
+/** Một món trong đơn chờ vừa được quyết. `approvedQuantity` nhỏ hơn `quantity` là leader đã bỏ bớt, kèm lý do. */
+export interface PendingOrderNoticeItem {
+  itemName: string
+  variantDisplayName: string
+  quantity: number
+  approvedQuantity: number | null
+  dropReason: string | null
+}
 
 export interface StaffNotificationView {
   notificationId: number
@@ -24,7 +35,10 @@ export interface StaffNotificationView {
   orderId: number | null
   cancellationGroupId: number | null
   cancellationId: number | null
-  decision: 'APPROVED' | 'REJECTED' | null
+  /** Đợt 4: đơn chờ leader mà tin này nói tới; `null` với tin huỷ món. */
+  pendingOrderId: number | null
+  items: PendingOrderNoticeItem[]
+  decision: StaffNotificationDecision | null
   /** Số dòng món trong quyết định. */
   lineCount: number
   quantity: number
@@ -90,6 +104,33 @@ export async function createCancellationNotification(
   )
 }
 
+/** Tin cho người gửi đơn chờ, TRONG transaction của quyết định. `decidedByUserId` là `null` khi hệ thống tự huỷ. */
+export async function createPendingOrderNotification(
+  connection: PoolConnection,
+  scope: Pick<AuthenticatedActor, 'organizationId' | 'venueId'>,
+  input: {
+    targetUserId: number
+    visitId: number
+    orderId: number | null
+    pendingOrderId: number
+    decision: PendingOrderDecision
+    lineCount: number
+    quantity: number
+    amountVnd: number
+    reason: string | null
+    decidedByUserId: number | null
+  },
+): Promise<void> {
+  await connection.execute<ResultSetHeader>(
+    `INSERT INTO staff_notifications
+       (organization_id, venue_id, kind, target_user_id, visit_id, order_id, pending_order_id, decision, line_count, quantity,
+        amount_vnd, reason, decided_by_user_id, decided_at)
+     VALUES (?, ?, 'PENDING_ORDER_DECIDED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
+    [scope.organizationId, scope.venueId, input.targetUserId, input.visitId, input.orderId, input.pendingOrderId,
+      input.decision, input.lineCount, input.quantity, input.amountVnd, input.reason, input.decidedByUserId],
+  )
+}
+
 interface NotificationRow extends RowDataPacket {
   id: number
   kind: StaffNotificationKind
@@ -97,7 +138,8 @@ interface NotificationRow extends RowDataPacket {
   order_id: number | null
   cancellation_group_id: number | null
   cancellation_id: number | null
-  decision: 'APPROVED' | 'REJECTED' | null
+  pending_order_id: number | null
+  decision: StaffNotificationDecision | null
   line_count: number
   quantity: number
   waste_quantity: number
@@ -130,7 +172,8 @@ const MAX_INBOX = 50
  */
 export async function listStaffNotifications(actor: AuthenticatedActor): Promise<StaffNotificationView[]> {
   const [rows] = await databasePool.execute<NotificationRow[]>(
-    `SELECT n.id, n.kind, n.visit_id, n.order_id, n.cancellation_group_id, n.cancellation_id, n.decision,
+    `SELECT n.id, n.kind, n.visit_id, n.order_id, n.cancellation_group_id, n.cancellation_id,
+            n.pending_order_id, n.decision,
             n.line_count, n.quantity, n.waste_quantity, n.amount_vnd, n.reason, n.decision_note,
             n.decided_by_user_id, n.decided_at, n.created_at, n.acknowledged_at,
             du.display_name AS decided_by_display_name,
@@ -140,7 +183,10 @@ export async function listStaffNotifications(actor: AuthenticatedActor): Promise
                JOIN dining_tables dt ON dt.organization_id = ta.organization_id AND dt.venue_id = ta.venue_id
                 AND dt.id = ta.table_id
               WHERE ta.organization_id = n.organization_id AND ta.venue_id = n.venue_id
-                AND ta.visit_id = n.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes,
+                AND ta.visit_id = n.visit_id AND ta.kind = 'USAGE'
+                -- Đơn chờ tự huỷ đúng lúc bàn đóng: nói theo bàn khách vừa rời.
+                AND (ta.released_at IS NULL OR (n.pending_order_id IS NOT NULL AND ta.released_at >= (
+                  SELECT v.ended_at FROM visits v WHERE v.venue_id = n.venue_id AND v.id = n.visit_id)))) AS table_codes,
             ${socialLabelSql('n.venue_id', 'n.visit_id')} AS social_label
        FROM staff_notifications n
        LEFT JOIN users du ON du.id = n.decided_by_user_id
@@ -150,6 +196,7 @@ export async function listStaffNotifications(actor: AuthenticatedActor): Promise
       LIMIT ${MAX_INBOX}`,
     [actor.organizationId, actor.venueId, actor.userId],
   )
+  const items = await readNoticeItems(actor, rows.flatMap((row) => (row.pending_order_id === null ? [] : [Number(row.pending_order_id)])))
   return rows.map((row) => ({
     notificationId: Number(row.id),
     kind: row.kind,
@@ -157,6 +204,8 @@ export async function listStaffNotifications(actor: AuthenticatedActor): Promise
     orderId: row.order_id === null ? null : Number(row.order_id),
     cancellationGroupId: row.cancellation_group_id === null ? null : Number(row.cancellation_group_id),
     cancellationId: row.cancellation_id === null ? null : Number(row.cancellation_id),
+    pendingOrderId: row.pending_order_id === null ? null : Number(row.pending_order_id),
+    items: row.pending_order_id === null ? [] : items.get(Number(row.pending_order_id)) ?? [],
     decision: row.decision,
     lineCount: Number(row.line_count),
     quantity: Number(row.quantity),
@@ -173,6 +222,28 @@ export async function listStaffNotifications(actor: AuthenticatedActor): Promise
     createdAt: isoDateTime(row.created_at),
     acknowledgedAt: row.acknowledged_at === null ? null : isoDateTime(row.acknowledged_at),
   }))
+}
+
+async function readNoticeItems(actor: AuthenticatedActor, ids: number[]): Promise<Map<number, PendingOrderNoticeItem[]>> {
+  const items = new Map<number, PendingOrderNoticeItem[]>()
+  if (!ids.length) return items
+  const [rows] = await databasePool.execute<(RowDataPacket & {
+    pending_order_id: number; item_name: string; variant_display_name: string; quantity: number
+    approved_quantity: number | null; drop_reason: string | null
+  })[]>(
+    `SELECT pending_order_id, item_name, variant_display_name, quantity, approved_quantity, drop_reason
+     FROM pending_order_lines WHERE venue_id = ? AND pending_order_id IN (${ids.map(() => '?').join(', ')})
+     ORDER BY pending_order_id, line_no`,
+    [actor.venueId, ...ids],
+  )
+  for (const row of rows) {
+    const id = Number(row.pending_order_id)
+    items.set(id, [...(items.get(id) ?? []), {
+      itemName: row.item_name, variantDisplayName: row.variant_display_name, quantity: row.quantity,
+      approvedQuantity: row.approved_quantity, dropReason: row.drop_reason,
+    }])
+  }
+  return items
 }
 
 /**

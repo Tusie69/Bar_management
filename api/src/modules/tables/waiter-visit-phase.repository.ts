@@ -14,6 +14,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { sqlBoolean } from '../../database/row-value.js'
 import { AppError } from '../../errors/app-error.js'
+import { billedQuantitySql } from '../bills/refund-sql.js'
 import { toBillRequest, type VisitBillRequest } from './visit-bill-request.js'
 import type { WaiterVisitActivity } from './waiter-visit-phase.js'
 
@@ -24,6 +25,8 @@ interface VisitActivityRow extends RowDataPacket {
   ordering_since: Date | string | null
   order_count: number
   pending_ticket_count: number
+  pending_order_count: number
+  oldest_pending_at: Date | string | null
   bill_requested_at: Date | string | null
   bill_requested_by: string | null
 }
@@ -31,6 +34,9 @@ interface VisitActivityRow extends RowDataPacket {
 /** Số liệu của luật trạng thái, kèm báo tính tiền. Báo đứng riêng vì nó KHÔNG đổi trạng thái lượt khách. */
 export interface WaiterVisitState extends WaiterVisitActivity {
   billRequest: VisitBillRequest | null
+  pendingOrderCount: number
+  /** Lúc gửi của đơn chờ lâu nhất, chuỗi ISO. */
+  oldestPendingAt: string | null
 }
 
 function toDate(value: Date | string | null): Date | null {
@@ -70,7 +76,7 @@ export async function readWaiterVisitActivity(
                  FROM sales_order_lines AS l
                  JOIN sales_orders AS so ON so.venue_id = l.venue_id AND so.id = l.order_id
                  LEFT JOIN (
-                   SELECT s.order_line_id, SUM(s.quantity) AS quantity
+                   SELECT s.order_line_id, SUM(${billedQuantitySql('s')}) AS quantity
                      FROM bill_line_sources s
                      JOIN bills bb ON bb.venue_id = s.venue_id AND bb.id = s.bill_id
                     WHERE s.venue_id = v.venue_id AND bb.status <> 'VOIDED'
@@ -85,6 +91,10 @@ export async function readWaiterVisitActivity(
             (SELECT COUNT(*) FROM preparation_tickets AS t
               WHERE t.venue_id = v.venue_id AND t.visit_id = v.id AND t.status <> 'COLLECTED')
               AS pending_ticket_count,
+            (SELECT COUNT(*) FROM pending_orders AS po
+              WHERE po.venue_id = v.venue_id AND po.visit_id = v.id AND po.status = 'WAITING') AS pending_order_count,
+            (SELECT MIN(po.submitted_at) FROM pending_orders AS po
+              WHERE po.venue_id = v.venue_id AND po.visit_id = v.id AND po.status = 'WAITING') AS oldest_pending_at,
             v.bill_requested_at, requester.display_name AS bill_requested_by
        FROM visits AS v
        LEFT JOIN users AS requester ON requester.id = v.bill_requested_by_user_id
@@ -98,6 +108,8 @@ export async function readWaiterVisitActivity(
     awaitingPayment: sqlBoolean(row.awaiting_payment),
     orderCount: Number(row.order_count),
     pendingTicketCount: Number(row.pending_ticket_count),
+    pendingOrderCount: Number(row.pending_order_count),
+    oldestPendingAt: toDate(row.oldest_pending_at)?.toISOString() ?? null,
     orderingSince: toDate(row.ordering_since),
   }))
 }

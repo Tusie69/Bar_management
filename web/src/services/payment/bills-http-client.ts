@@ -13,6 +13,8 @@
  * gọi sai endpoint.
  */
 import { ApiError, httpClient } from "@/services"
+import type { BillRefund } from "./cashier-http"
+import { acknowledgingPending } from "./pending-acknowledgement"
 
 export function requireHttp(): NonNullable<typeof httpClient> {
   if (!httpClient) {
@@ -153,6 +155,18 @@ export interface SettledPayment {
   cardReference?: string | null
 }
 
+/** Đợt 4: bill nằm trong bill gộp nào, bàn nào đứng ra trả, ai gộp lúc nào. */
+export interface BillMergeRef {
+  id: number
+  /** `OPEN`: chỉ thu được ở bill gộp. */
+  status: "OPEN" | "COLLECTED" | "DISSOLVED"
+  payerVisitId: number
+  payerTableLabel: string
+  /** Mốc ISO. */
+  mergedAt: string
+  mergedBy: string
+}
+
 export interface Bill extends BillAmounts, BillVisitContext {
   id: number
   billCode: string
@@ -182,6 +196,12 @@ export interface Bill extends BillAmounts, BillVisitContext {
   settledPayment?: SettledPayment | null
   /** Món trên bill vừa bị huỷ: thu tiền sẽ bị từ chối tới khi tính lại. */
   needsRecalculation: boolean
+  /** Đợt 4: phần khách trả trước khi tách bill. Ba trường dưới vắng ở máy chủ cũ. */
+  isSplit?: boolean
+  splitNote?: string | null
+  merge?: BillMergeRef | null
+  /** Đợt 4: các lần hoàn tiền từng món. Vắng ở máy chủ cũ. */
+  refunds?: BillRefund[]
   paymentMethods: PaymentMethodOption[]
   notAvailable: BillFeatureFlag[]
   version: number
@@ -204,6 +224,9 @@ export interface BillListItem extends BillAmounts, BillVisitContext, VisitSignal
   version: number
   /** Tổng mọi hoá đơn chưa thu CỘNG món chưa lên hoá đơn: số nợ của cả Phiên. */
   dueTotalVnd: number
+  /** Đợt 4; vắng ở máy chủ cũ. */
+  merge?: BillMergeRef | null
+  hasSplitBill?: boolean
 }
 
 export interface BillList {
@@ -264,9 +287,10 @@ export interface CloseBillPayload {
 }
 
 export async function closeBill(payload: CloseBillPayload): Promise<Bill> {
-  const response = await requireHttp().post<{ bill: Bill }>("/bills", payload, {
-    idempotencyKey: payload.idempotencyKey,
-  })
+  const { idempotencyKey } = payload
+  const response = await acknowledgingPending(idempotencyKey, (ack) =>
+    requireHttp().post<{ bill: Bill }>("/bills", { ...payload, ...ack }, { idempotencyKey }),
+  )
   return response.bill
 }
 
@@ -318,14 +342,17 @@ export interface CapturePaymentPayload {
   tenderedAmountVnd?: number
   /** Chỉ với chuyển khoản; vắng = tài khoản chính. */
   account?: ReceivingAccount
+  /** Bill tách làm bàn hết nợ: khách còn ngồi (`true`) hay trả bàn (`false`). */
+  keepSeated?: boolean
   idempotencyKey: string
 }
 
 export async function capturePayment(payload: CapturePaymentPayload): Promise<PaymentResult> {
   const { billId, ...body } = payload
-  return requireHttp().post<PaymentResult>(`/bills/${billId}/payments`, body, {
-    idempotencyKey: payload.idempotencyKey,
-  })
+  const { idempotencyKey } = payload
+  return acknowledgingPending(idempotencyKey, (ack) =>
+    requireHttp().post<PaymentResult>(`/bills/${billId}/payments`, { ...body, ...ack }, { idempotencyKey }),
+  )
 }
 
 export interface ConfirmPaymentPayload {
@@ -335,14 +362,20 @@ export interface ConfirmPaymentPayload {
   observedTransfer: boolean
   receivedAmountVnd?: number
   proofSkipReason?: string
+  keepSeated?: boolean
   idempotencyKey: string
 }
 
 export async function confirmPayment(payload: ConfirmPaymentPayload): Promise<PaymentResult> {
   const { billId, paymentId, ...body } = payload
-  return requireHttp().post<PaymentResult>(`/bills/${billId}/payments/${paymentId}/confirm`, body, {
-    idempotencyKey: payload.idempotencyKey,
-  })
+  const { idempotencyKey } = payload
+  return acknowledgingPending(idempotencyKey, (ack) =>
+    requireHttp().post<PaymentResult>(
+      `/bills/${billId}/payments/${paymentId}/confirm`,
+      { ...body, ...ack },
+      { idempotencyKey },
+    ),
+  )
 }
 
 /** Nút "Kiểm tra" của Màn 6 đọc cái này. Nó KHÔNG bao giờ tự đóng bill. */

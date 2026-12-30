@@ -77,6 +77,24 @@ describe("bill thật trên màn Thu ngân", () => {
     })
   })
 
+  it("bill đang gộp thì không đưa mã QR riêng cho khách; rã nhóm thì có lại", async () => {
+    const qr = { payload: "000201", isDemo: false }
+    const merge = {
+      id: 3,
+      payerVisitId: 6,
+      payerTableLabel: "B6",
+      mergedAt: "2027-01-08T14:35:00.000Z",
+      mergedBy: "Lan",
+    }
+    const qrOf = async (patch: object) => {
+      http.fetchSessionBills.mockResolvedValue(session({ bills: [bill({ qr, backupQr: qr, ...patch })] }))
+      const [first] = (await httpPaymentApi.getSessionBills("7")).bills
+      return [first!.qr, first!.backupQr]
+    }
+    expect(await qrOf({ merge: { ...merge, status: "OPEN" } })).toEqual([null, null])
+    expect(await qrOf({ merge: null })).toEqual([qr, qr])
+  })
+
   it("dòng bill ghi tên món, biến thể chỉ là chi tiết kèm theo", async () => {
     const line = { orderRound: 1, itemName: "Gin Tonic", variantDisplayName: "Ly", unitCode: "GLASS", quantity: 1 }
     const amount = { unitPriceVnd: 100_000, amountVnd: 100_000, state: "SERVED", note: null }

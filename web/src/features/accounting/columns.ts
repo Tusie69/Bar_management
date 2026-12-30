@@ -4,6 +4,8 @@
  * Quán chưa có mẫu của kế toán nên đây là bộ cột phổ biến. Khi có mẫu thật: đổi tên, đổi thứ tự, thêm hoặc bỏ dòng ở đây
  * là cả hai nơi đổi theo.
  */
+import { itemRefundMethodText, refundedItemsText } from "@/features/cashier-tools/refund-model"
+import type { RefundMethod } from "@/services/payment"
 import type { AccountingBill, ReceiptLine, Reconciliation, RevenueDay } from "./accounting-data"
 import type { CellKind, CellValue, Sheet } from "./xlsx"
 
@@ -59,6 +61,8 @@ export const BILL_COLUMNS: readonly Column<AccountingBill>[] = [
   { header: "Người thu", kind: "text", value: (row) => row.paidBy },
   { header: "Giờ xuất bill", kind: "datetime", value: (row) => row.closedAt },
   { header: "Người xuất", kind: "text", value: (row) => row.closedBy },
+  // Đứng cuối để các cột kế toán đang dùng không đổi chỗ trong file Excel.
+  { header: "Đã hoàn món", kind: "money", value: (row) => row.refundedVnd ?? 0 },
 ]
 
 export const RECEIPT_COLUMNS: readonly Column<ReceiptLine>[] = [
@@ -115,6 +119,17 @@ export const MISMATCH_COLUMNS: readonly Column<Reconciliation["mismatches"][numb
   { header: "Đã thu", kind: "money", value: (row) => row.collectedVnd },
   { header: "Lệch", kind: "money", value: (row) => row.differenceVnd },
 ]
+type ItemRefund = NonNullable<Reconciliation["refunds"]>["items"][number]
+export const REFUND_COLUMNS: readonly Column<ItemRefund>[] = [
+  { header: "Số bill", kind: "text", value: (row) => row.billCode },
+  { header: "Ngày của bill", kind: "date", value: (row) => row.billBusinessDate },
+  { header: "Ngày hoàn", kind: "date", value: (row) => row.refundBusinessDate },
+  { header: "Món", kind: "text", value: (row) => refundedItemsText(row.items) },
+  { header: "Cách hoàn", kind: "text", value: (row) => itemRefundMethodText(row.refundMethod as RefundMethod) },
+  { header: "Số tiền", kind: "money", value: (row) => row.amountVnd },
+  { header: "Người hoàn", kind: "text", value: (row) => row.refundedBy },
+  { header: "Lý do", kind: "text", value: (row) => row.reason },
+]
 export const OPEN_BILL_COLUMNS: readonly Column<Reconciliation["openBills"][number]>[] = [
   { header: "Số bill", kind: "text", value: (row) => row.billCode },
   { header: "Bàn", kind: "text", value: (row) => row.socialLabel ?? row.tableCodes.join(", ") },
@@ -154,5 +169,6 @@ export function reconciliationSheets(data: Reconciliation): Sheet[] {
     toSheet("Theo thu ngân", CASHIER_COLUMNS, data.byCashier),
     toSheet("Bill lệch", MISMATCH_COLUMNS, data.mismatches),
     toSheet("Bill chưa thu", OPEN_BILL_COLUMNS, data.openBills),
+    ...(data.refunds?.items.length ? [toSheet("Hoàn món", REFUND_COLUMNS, data.refunds.items)] : []),
   ]
 }

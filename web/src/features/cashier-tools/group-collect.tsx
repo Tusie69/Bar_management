@@ -4,6 +4,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { BillQrBox } from "@/features/payment/bill-pane"
+import { SeatedChoice } from "@/features/payment/seated-choice"
 import {
   EMPTY_TRANSFER_PROOF,
   TransferProofFields,
@@ -159,6 +160,12 @@ export function GroupReceipt({ group }: { group: BillGroup }) {
       <MoneyLines
         rows={[
           { label: `Tổng ${group.bills.length} bill`, amountVnd: group.totalVnd, strong: true },
+          ...(group.refundedVnd
+            ? [
+                { label: "Đã hoàn món", amountVnd: -group.refundedVnd },
+                { label: "Khách còn trả", amountVnd: group.totalVnd - group.refundedVnd },
+              ]
+            : []),
           ...(group.tenderedVnd === null
             ? []
             : [
@@ -217,6 +224,8 @@ function CollectForm({ preview, onDone }: { preview: GroupPreview; onDone: (grou
   const [cardReference, setCardReference] = useState("")
   const [observed, setObserved] = useState(false)
   const [proof, setProof] = useState(EMPTY_TRANSFER_PROOF)
+  const [keepSeated, setKeepSeated] = useState(true)
+  const hasSplit = preview.bills.some((bill) => bill.isSplit)
   const action = useMoneyAction(collectGroup, (group) => {
     toast.success(`Đã thu ${formatVnd(group.totalVnd)} cho ${group.bills.length} bill.`)
     onDone(group)
@@ -247,6 +256,7 @@ function CollectForm({ preview, onDone }: { preview: GroupPreview; onDone: (grou
       billIds: preview.bills.map((bill) => bill.billId),
       expectedTotalVnd: totalVnd,
       method,
+      ...(hasSplit ? { keepSeated } : {}),
       ...(method === "CASH"
         ? { tenderedAmountVnd: tenderedVnd ?? 0 }
         : method === "CARD"
@@ -323,6 +333,16 @@ function CollectForm({ preview, onDone }: { preview: GroupPreview; onDone: (grou
           ) : null}
         </>
       )}
+      {hasSplit ? (
+        <div className="pay-root" style={{ background: "transparent", minHeight: 0 }}>
+          <SeatedChoice
+            label="Thu xong, bàn có bill tách"
+            keepSeated={keepSeated}
+            disabled={action.busy}
+            onChange={setKeepSeated}
+          />
+        </div>
+      ) : null}
       {issue ? <Notice>{issue}</Notice> : null}
       {action.error ? <Notice alert>{action.error}</Notice> : null}
       <SubmitButton busy={action.busy} disabled={issue !== null} onClick={submit}>

@@ -14,6 +14,7 @@ import {
 import {
   lockOccupancyConflicts, pickSeatedSession, seatedSessionBusyMessage, toSessionNo, type SessionNo,
 } from '../tables/table-occupancy.js'
+import { expirePendingOrders } from '../orders/pending-order.repository.js'
 import { acknowledgeCapacity } from '../tables/table-capacity.js'
 import { assertNotSocialTable, assertSocialSupported, hasUnpaidItems, lockSocialTable } from '../tables/social-table.js'
 import { recordTableTurn } from './table-turn.repository.js'
@@ -289,6 +290,7 @@ async function runVisitClose(
       const code = visit.social_no !== null ? 'SOCIAL_GROUP_UNPAID' : 'VISIT_UNPAID'
       throw new AppError(409, code, 'Lượt khách còn món hoặc hóa đơn chưa thanh toán nên chưa đóng được.')
     }
+    await expirePendingOrders(connection, actor, input.visitId, input.auditAction === 'VISIT_CLOSED' ? 'VISIT_CLOSED' : 'PAID')
 
     const [visitUpdate] = await connection.execute<ResultSetHeader>(
       `UPDATE visits

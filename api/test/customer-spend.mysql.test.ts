@@ -118,6 +118,18 @@ mysqlDescribe('Chi tiêu và món đã gọi của khách', () => {
       .toMatchObject({ totalSpentVnd: 385_000, paidVisitCount: 2, averageSpentVnd: 192_500 })
   })
 
+  it('trừ tiền đã hoàn từng món', async () => {
+    const visitId = await seat(mid9, 0, 'Ivan', RUSSIAN)
+    await order(mid9, visitId, [2, 1])
+    await pay(mid9, visitId)
+    await databasePool.execute(
+      `INSERT INTO bill_refunds (organization_id, venue_id, bill_id, payment_id, business_date, method, amount_vnd, subtotal_vnd, vat_vnd,
+         rounding_vnd, reason, refunded_by_user_id, idempotency_key)
+       SELECT organization_id, venue_id, bill_id, id, business_date, 'CASH', 110000, 100000, 10000, 0, 'Khách trả món', ?, 'hoan-1'
+         FROM bill_payments WHERE venue_id = ?`, [mid9.userId, mid9.venueId])
+    expect(await only(mid9)).toMatchObject({ visitCount: 1, totalSpentVnd: 165_000 })
+  })
+
   it('bàn ghép và hai bill trong một lượt không cộng trùng', async () => {
     const visitId = await seat(mid9, 0, 'Ivan', RUSSIAN)
     const ids = await tables(mid9)

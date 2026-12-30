@@ -35,6 +35,8 @@ export interface AccountingBill {
   vatVnd: number
   roundingVnd: number
   totalVnd: number
+  /** Tiền đã hoàn từng món; các số trên đã trừ. Vắng ở máy chủ cũ. */
+  refundedVnd?: number
   closedAt: string
   closedBy: string
   paidAt: string | null
@@ -44,7 +46,9 @@ export interface AccountingBill {
 export interface AccountingBillLine {
   itemName: string
   variantName: string
+  /** Đã trừ phần hoàn tiền. */
   quantity: number
+  refundedQuantity?: number
   unitPriceVnd: number
   amountVnd: number
 }

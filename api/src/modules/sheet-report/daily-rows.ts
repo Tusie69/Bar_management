@@ -7,6 +7,7 @@
 import type { RowDataPacket } from 'mysql2/promise'
 
 import { databasePool } from '../../database/pool.js'
+import { netBillSql, netCapturedSql } from '../bills/refund-sql.js'
 import { SHAREHOLDER_SOURCE_CODE, STAFF_SOURCE_CODE } from '../referrers/referrer-model.js'
 import type { VenueScope } from '../venues/venue-config.js'
 import { readVenueFeatures } from '../venues/venue-features.js'
@@ -246,8 +247,8 @@ export async function loadDailyRows(
     params,
   )
   const [bills] = await databasePool.execute<BillFacts[]>(
-    `SELECT b.business_date, b.status, b.total_vnd, ${mix}, ${sourceOfVisit} AS source_code,
-       (SELECT SUM(p.amount_vnd) FROM bill_payments AS p
+    `SELECT b.business_date, b.status, ${netBillSql('b')} AS total_vnd, ${mix}, ${sourceOfVisit} AS source_code,
+       (SELECT SUM(${netCapturedSql('p')}) FROM bill_payments AS p
         WHERE p.venue_id = b.venue_id AND p.bill_id = b.id AND p.status = 'CAPTURED') AS captured_vnd
      FROM bills AS b
      JOIN visits AS v ON v.venue_id = b.venue_id AND v.id = b.visit_id

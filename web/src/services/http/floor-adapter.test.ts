@@ -326,23 +326,25 @@ describe("Phase 2A floor adapter", () => {
       serverNow: "2026-10-28T13:00:00.000Z",
       changeSeq: "12",
       groups: [{ id: 9, symbolNo: 27, displayCode: "G27", tableIds: [1] }],
-      tables: [{
-        tableId: 2,
-        tableCode: "A10",
-        catalogStatus: "ACTIVE",
-        isSpare: false,
-        displayState: "RESERVED",
-        arrivalPhase: "UPCOMING",
-        arrivalTime: null,
-        minutesLate: 0,
-        claim: claimOf(null),
-        groupId: null,
-        groupDisplayCode: null,
-        groupMemberTableIds: [],
-        staleFromPreviousDay: false,
-        claimOwner: "TABLE",
-        sessions: [session(1, null), session(2, 9)],
-      }] as unknown as BackendFloorTableProjection[],
+      tables: [
+        {
+          tableId: 2,
+          tableCode: "A10",
+          catalogStatus: "ACTIVE",
+          isSpare: false,
+          displayState: "RESERVED",
+          arrivalPhase: "UPCOMING",
+          arrivalTime: null,
+          minutesLate: 0,
+          claim: claimOf(null),
+          groupId: null,
+          groupDisplayCode: null,
+          groupMemberTableIds: [],
+          staleFromPreviousDay: false,
+          claimOwner: "TABLE",
+          sessions: [session(1, null), session(2, 9)],
+        },
+      ] as unknown as BackendFloorTableProjection[],
     }
     const floor = mapFloorProjection(projection, catalog)
     const sessions = floor.tables[0]!.sessions!
@@ -663,7 +665,13 @@ describe("nextBookingAt của sơ đồ Phục vụ", () => {
     }) as BackendFloorTableProjection
   const map = (table: BackendFloorTableProjection) =>
     mapFloorProjection(
-      { businessDate: "2026-11-20", serverNow: "2026-11-20T13:00:00.000Z", changeSeq: "1", groups: [], tables: [table] },
+      {
+        businessDate: "2026-11-20",
+        serverNow: "2026-11-20T13:00:00.000Z",
+        changeSeq: "1",
+        groups: [],
+        tables: [table],
+      },
       catalog,
     ).tables[0]!
 
@@ -675,6 +683,14 @@ describe("nextBookingAt của sơ đồ Phục vụ", () => {
   it("giữ null: bàn không có lịch", () => {
     const state = map(emptyTable({ nextBookingAt: null }))
     expect(state).toHaveProperty("nextBookingAt", null)
+  })
+
+  it("đơn chờ leader và người phụ trách bàn đi theo ô bàn; máy chủ cũ không gửi thì vắng", () => {
+    const at = new Date("2026-11-20T12:57:00.000Z")
+    const extra = { pendingOrderCount: 1, oldestPendingAt: at, assignee: { membershipId: 3, name: "Hoa" } }
+    expect(map(emptyTable(extra))).toMatchObject(extra)
+    expect(map(emptyTable({}))).not.toHaveProperty("pendingOrderCount")
+    expect(map(emptyTable({}))).not.toHaveProperty("assignee")
   })
 
   it("vắng ở payload Lễ tân thì vắng ở kết quả, để mọi luật theo giờ đặt không chạy", () => {

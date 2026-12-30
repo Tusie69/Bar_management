@@ -17,6 +17,8 @@ export interface ShiftReport {
   /** Bàn còn món chưa lên bill; số tiền là ước tính. */
   unbilled: CountAndAmount
   voided: CountAndAmount
+  /** Hoàn tiền từng món; doanh thu ở trên đã trừ. */
+  refunded: CountAndAmount
   mismatchedBills: number
 }
 
@@ -38,8 +40,13 @@ export async function loadShiftReport(scope: VenueScope, businessDate: string): 
       count: money.voids.items.length,
       amountVnd: money.voids.items.reduce((sum, item) => sum + item.amountVnd, 0),
     },
+    refunded: {
+      count: money.refunds.items.length,
+      amountVnd: money.refunds.items.reduce((sum, item) => sum + item.amountVnd, 0),
+    },
     mismatchedBills: money.mismatchCount,
   }
   const nothing = !daily.guests && !daily.bills && !report.unpaid.count && !report.unbilled.count && !report.voided.count
+    && !report.refunded.count
   return nothing ? null : report
 }

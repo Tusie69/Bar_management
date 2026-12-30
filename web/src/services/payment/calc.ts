@@ -13,8 +13,14 @@ export function transferNoteOf(bill: Pick<PayBill, "qr" | "venueName" | "billCod
   return bill.qr?.transferNote ?? [bill.venueName, bill.billCode].filter(Boolean).join(" ")
 }
 
-/** Bill đã thu, hoặc lượt đã đóng mà nguồn dữ liệu không hỗ trợ thu bù. */
-export function isCollectionLocked(bill: Pick<PayBill, "status" | "billStatus" | "lateCollection">): boolean {
+/** Bill đang nằm trong bill gộp chưa thu: chỉ thu được ở tờ chung. */
+export function isMerged(bill: Pick<PayBill, "merge">): boolean {
+  return bill.merge?.status === "OPEN"
+}
+
+/** Bill đã thu, đang gộp vào bill khác, hoặc lượt đã đóng mà nguồn dữ liệu không hỗ trợ thu bù. */
+export function isCollectionLocked(bill: Pick<PayBill, "status" | "billStatus" | "lateCollection" | "merge">): boolean {
+  if (isMerged(bill)) return true
   if ((bill.billStatus ?? bill.status) === "PAID" || bill.status === "PAID") return true
   return bill.status === "CLOSED_UNPAID" && !bill.lateCollection
 }

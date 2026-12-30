@@ -7,6 +7,7 @@ import {
   parseBackupAccount, parsePaymentAccount, readBackupAccount, readPaymentAccount, updateBackupAccount, updatePaymentAccount,
 } from '../bills/payment-account.js'
 import { parsePaymentFeatures, readPaymentFeatures, updatePaymentFeatures } from '../bills/payment-features.js'
+import { leaderOrdersEnabled, parseLeaderOrdersUpdate, updateLeaderOrders } from '../orders/leader-orders.settings.js'
 import {
   parseOrderCancellationUpdate, readReadyCancelApproval, updateOrderCancellation,
 } from '../orders/ready-cancel-approval.js'
@@ -61,6 +62,8 @@ async function publicSettings(actor: Actor, settings: VenueSettings) {
     ordering: await readVenueOrdering(actor),
     // Q35: huỷ món đã làm xong phải duyệt; đổi bằng `PUT /settings/order-cancellation`.
     orderCancellation: { readyNeedsApproval: await readReadyCancelApproval(actor) },
+    // Đợt 4: leader duyệt đơn; đổi bằng `PUT /settings/leader-orders`.
+    leaderOrders: { enabled: await leaderOrdersEnabled(actor) },
   }
 }
 
@@ -230,6 +233,7 @@ configRoute('/features', parseFeaturesUpdate, updateVenueFeatures)
 configRoute('/invoice', parseInvoiceUpdate, updateVenueInvoice)
 configRoute('/ordering', parseOrderingUpdate, updateVenueOrdering)
 configRoute('/order-cancellation', parseOrderCancellationUpdate, updateOrderCancellation)
+configRoute('/leader-orders', parseLeaderOrdersUpdate, updateLeaderOrders)
 configRoute('/payment-account', parsePaymentAccount, updatePaymentAccount)
 configRoute('/backup-payment-account', parseBackupAccount, updateBackupAccount)
 configRoute('/payment-features', parsePaymentFeatures, updatePaymentFeatures)

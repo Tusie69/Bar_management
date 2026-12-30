@@ -376,7 +376,10 @@ export async function listRoles(actor: AuthenticatedActor): Promise<string[]> {
   return rows.map((row) => row.code)
 }
 
-export async function listPermissions(actor: AuthenticatedActor): Promise<string[]> {
+/** `executor`: truyền kết nối của transaction đang mở; mượn thêm từ `databasePool` lúc đó là đường dẫn tới chờ nhau mãi. */
+export async function listPermissions(
+  actor: AuthenticatedActor, executor: Pick<typeof databasePool, 'execute'> = databasePool,
+): Promise<string[]> {
   if (!actor.portal) return []
   const portalRoles = rolesForPortal(actor.portal)
   const rolePlaceholders = portalRoles.map(() => '?').join(', ')
@@ -391,7 +394,7 @@ export async function listPermissions(actor: AuthenticatedActor): Promise<string
   //
   // Nhanh 1: quyen tu vai tro, tru nhung quyen bi tat rieng.
   // Nhanh 2: quyen SuperAdmin cap them, cat theo tran cua tai khoan.
-  const [rows] = await databasePool.execute<(RowDataPacket & { code: string })[]>(
+  const [rows] = await executor.execute<(RowDataPacket & { code: string })[]>(
     `SELECT DISTINCT p.code
      FROM memberships AS m
      JOIN membership_roles AS mr
@@ -461,8 +464,10 @@ export async function getAdminAccessLevel(actor: AuthenticatedActor): Promise<'W
   return rows[0]?.code === 'ADMIN' ? rows[0].access_level : null
 }
 
-export async function hasPermission(actor: AuthenticatedActor, permissionCode: string): Promise<boolean> {
-  const permissions = await listPermissions(actor)
+export async function hasPermission(
+  actor: AuthenticatedActor, permissionCode: string, executor: Pick<typeof databasePool, 'execute'> = databasePool,
+): Promise<boolean> {
+  const permissions = await listPermissions(actor, executor)
   return permissions.includes(permissionCode)
 }
 

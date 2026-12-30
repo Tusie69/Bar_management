@@ -8,6 +8,7 @@ import { env } from './config/env.js'
 import { errorHandler } from './middleware/error-handler.js'
 import { notFoundHandler } from './middleware/not-found.js'
 import { billGroupRouter } from './modules/bills/group.route.js'
+import { billMergeRouter } from './modules/bills/merge.route.js'
 import { billRouter } from './modules/bills/bill.route.js'
 import { bottleEventRouter } from './modules/bottle-events/bottle-event.route.js'
 import { cashDrawerRouter } from './modules/bills/cash-drawer.route.js'
@@ -20,6 +21,7 @@ import { visitRouter } from './modules/visits/visit.route.js'
 import { waitlistRouter } from './modules/waitlist/waitlist.route.js'
 import { referrerRouter } from './modules/referrers/referrer.route.js'
 import { socialRouter } from './modules/social/social.route.js'
+import { serviceTeamRouter } from './modules/service-teams/service-team.route.js'
 import { settingsRouter, venueSettingsRouter } from './modules/venues/venue-settings.route.js'
 import { healthRouter } from './routes/health.route.js'
 import { receptionRouter } from './modules/reception/guest-count.route.js'
@@ -27,6 +29,7 @@ import { customerHistoryRouter } from './modules/visits/customer-history.route.j
 import { receptionistCustomerLookupRouter } from './modules/visits/receptionist-customer-lookup.route.js'
 import { waiterMenuRouter } from './modules/menu/menu.route.js'
 import { waiterOrderRouter } from './modules/orders/order.route.js'
+import { pendingOrderRouter } from './modules/orders/pending-order.route.js'
 import { orderCancellationRouter } from './modules/orders/order-cancellation.route.js'
 import { preparationRouter } from './modules/preparation/preparation.route.js'
 import { reportRouter } from './modules/reports/report.route.js'
@@ -69,6 +72,7 @@ app.use('/api/v1/waitlist', waitlistRouter)
 app.use('/api/v1/referrers', referrerRouter)
 app.use('/api/v1/settings', settingsRouter)
 app.use('/api/v1/venues', venueSettingsRouter)
+app.use('/api/v1/service-teams', serviceTeamRouter)
 app.use('/api/v1/bottle-events', bottleEventRouter)
 app.use('/api/v1/reception', receptionRouter)
 // NA-52: tra cứu khách của Lễ tân. Đường dẫn tiếng Việt khớp cổng /letan của
@@ -76,9 +80,11 @@ app.use('/api/v1/reception', receptionRouter)
 app.use('/api/v1/le-tan', receptionistCustomerLookupRouter)
 app.use('/api/v1/waiter', waiterMenuRouter)
 app.use('/api/v1/waiter', waiterOrderRouter)
+app.use('/api/v1/waiter/pending-orders', pendingOrderRouter)
 app.use('/api/v1/orders', orderCancellationRouter)
 app.use('/api/v1/bills', billRouter)
 app.use('/api/v1/bill-groups', billGroupRouter)
+app.use('/api/v1/bill-merges', billMergeRouter)
 app.use('/api/v1/cash-drawer', cashDrawerRouter)
 app.use('/api/v1/debts', debtRouter)
 app.use('/api/v1/preparation', preparationRouter)

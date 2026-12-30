@@ -28,12 +28,17 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { committedReadPool, databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { leaderOrdersEnabled } from '../orders/leader-orders.settings.js'
+import { assertPendingOrdersAcknowledged } from '../orders/pending-order.repository.js'
+import { clearBillRequest } from '../tables/visit-bill-request.repository.js'
 import { closeVisitWithinTransaction } from '../visits/visit.repository.js'
-import { billNeedsRecalculation, qrFor, readBillView, reissueBill } from './bill.repository.js'
+import { billNeedsRecalculation, qrFor, readBillSources, readBillView, reissueBill, staleBillSql } from './bill.repository.js'
 import { openCashShiftId } from './cash-drawer.repository.js'
 import { clearCredit, insertDebt, prepareCredit } from './debt.repository.js'
 import { readPaymentFeatures, requirePaymentFeature } from './payment-features.js'
+import { assertNotInMerge, dissolveIfAlone, joinMerge, leaveMerge, lockMerge, readBillMerges } from './merge-state.js'
 import { logPaymentAction } from './payment-log.js'
+import { billedQuantitySql } from './refund-sql.js'
 import {
   missingQrSettings,
   readBackupQrConfiguration,
@@ -87,6 +92,9 @@ export interface LockedBillRow extends RowDataPacket {
   total_vnd: number | string
   qr_payload: string | null
   qr_transfer_note: string | null
+  is_split: number | string
+  split_from_bill_id: number | string | null
+  split_note: string | null
   version: number | string
 }
 
@@ -123,7 +131,7 @@ export async function lockBill(
   }
   const [rows] = await connection.execute<LockedBillRow[]>(
     `SELECT id, visit_id, business_date, bill_code, status, total_vnd,
-            qr_payload, qr_transfer_note, version FROM bills
+            qr_payload, qr_transfer_note, is_split, split_from_bill_id, split_note, version FROM bills
       WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE`,
     [actor.organizationId, actor.venueId, billId],
   )
@@ -159,7 +167,7 @@ async function findPendingPayment(
   return rows[0]
 }
 
-type CancelReason = 'METHOD_SWITCHED' | 'BILL_RECALCULATED' | 'GROUP_COLLECTED'
+type CancelReason = 'METHOD_SWITCHED' | 'BILL_RECALCULATED' | 'GROUP_COLLECTED' | 'BILL_SPLIT' | 'BILL_UNSPLIT' | 'BILL_MERGED'
 
 async function cancelPayment(
   connection: PoolConnection,
@@ -184,6 +192,21 @@ export async function cancelPendingPayment(
 ): Promise<void> {
   const pending = await findPendingPayment(connection, actor, billId)
   if (pending) await cancelPayment(connection, actor, Number(pending.id), reason)
+}
+
+/** Bỏ một bill chưa thu để thay bằng bill khác: huỷ mã QR đang chờ, giữ nguyên dòng và số tiền cũ. Chỉ gọi khi đang giữ khoá lượt khách. */
+export async function replaceUnpaidBill(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  billId: number,
+  reason: CancelReason,
+): Promise<void> {
+  await cancelPendingPayment(connection, actor, billId, reason)
+  await connection.execute(
+    `UPDATE bills SET status = 'VOIDED', updated_at = UTC_TIMESTAMP(3), version = version + 1
+      WHERE organization_id = ? AND venue_id = ? AND id = ? AND status = 'AWAITING_PAYMENT'`,
+    [actor.organizationId, actor.venueId, billId],
+  )
 }
 
 interface SettledRow extends RowDataPacket {
@@ -283,6 +306,28 @@ export async function assertBillIsCurrent(
       billCode: bill.bill_code,
     })
   }
+}
+
+/**
+ * Đợt 4: khách đang xin trả một món trên bill này mà leader chưa quyết thì chưa thu, giống lúc xuất bill. Thu xong là món đã
+ * trả tiền, leader không bỏ được nữa. Quán tắt leader duyệt đơn thì giữ cách cũ.
+ */
+export async function assertNoReturnWaiting(
+  connection: PoolConnection, actor: AuthenticatedActor, billIds: readonly number[],
+): Promise<void> {
+  const [rows] = await connection.execute<(RowDataPacket & { bill_code: string; total: number | string })[]>(
+    `SELECT b.bill_code, COUNT(DISTINCT c.id) AS total
+       FROM bills b
+       JOIN bill_line_sources s ON s.venue_id = b.venue_id AND s.bill_id = b.id
+       JOIN sales_order_cancellations c ON c.venue_id = s.venue_id AND c.line_id = s.order_line_id AND c.status = 'PENDING'
+      WHERE b.organization_id = ? AND b.venue_id = ? AND b.id IN (${billIds.map(() => '?').join(', ')})
+      GROUP BY b.id, b.bill_code ORDER BY b.id`,
+    [actor.organizationId, actor.venueId, ...billIds],
+  )
+  if (!rows.length || !await leaderOrdersEnabled(actor, connection)) return
+  throw new AppError(409, 'ORDER_CANCELLATION_PENDING',
+    `Bill ${rows.map((row) => row.bill_code).join(', ')} có món khách đang xin trả. Nhờ leader quyết xong rồi thu tiền.`,
+    { pendingCount: rows.reduce((sum, row) => sum + Number(row.total), 0) })
 }
 
 /* -------------------------- đóng Phiên sau khi thu ------------------------ */
@@ -499,7 +544,10 @@ export async function capturePayment(
 
     const bill = await lockBill(connection, actor, input.billId)
     await assertPayable(connection, actor, bill)
+    await assertNotInMerge(connection, actor, [input.billId])
     await assertBillIsCurrent(connection, actor, bill)
+    await assertNoReturnWaiting(connection, actor, [input.billId])
+    await assertPendingOrdersAcknowledged(connection, actor, [Number(bill.visit_id)], input.acknowledgePendingOrders)
 
     const amountVnd = readMoney(bill.total_vnd, 'total_vnd')
     const businessDate = typeof bill.business_date === 'string'
@@ -623,7 +671,7 @@ export async function capturePayment(
 
     let settlement: SettlementView | null = null
     if (capturedNow) {
-      settlement = await finalizeBill(connection, actor, Number(bill.id), Number(bill.visit_id), bill.bill_code)
+      settlement = await finalizeBill(connection, actor, bill, input.keepSeated ?? defaultSeating(bill))
     }
 
     await logPayment(
@@ -664,6 +712,16 @@ export async function capturePayment(
   }
 }
 
+/** Bill thường trả bàn như trước; bill tách phải có người chọn. */
+const defaultSeating = (bill: LockedBillRow): false | undefined => (Number(bill.is_split) ? undefined : false)
+
+async function visitIsOpen(connection: PoolConnection, actor: AuthenticatedActor, visitId: number): Promise<boolean> {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    'SELECT id FROM visits WHERE venue_id = ? AND id = ? AND ended_at IS NULL', [actor.venueId, visitId],
+  )
+  return rows.length > 0
+}
+
 /**
  * Bill sang PAID, và — CHỈ KHI đây là bill cuối — Phiên đóng, bàn về Trống,
  * lượt khách +1.
@@ -681,14 +739,18 @@ export async function capturePayment(
  *
  * Trả `null` khi Phiên chưa đóng: màn hình đọc `settlement` để biết có hiện
  * "bàn đã về Trống" hay không.
+ *
+ * `keepSeated` quyết định khi cả hai điều kiện đúng: `true` thì khách trả xong vẫn ngồi, bàn giữ nguyên để gọi thêm;
+ * `false` thì trả bàn; `undefined` là chưa ai chọn nên không thu.
  */
 export async function finalizeBill(
   connection: PoolConnection,
   actor: AuthenticatedActor,
-  billId: number,
-  visitId: number,
-  billCode: string,
+  bill: LockedBillRow,
+  keepSeated: boolean | undefined,
 ): Promise<SettlementView | null> {
+  const billId = Number(bill.id)
+  const visitId = Number(bill.visit_id)
   await connection.execute(
     `UPDATE bills SET status = 'PAID', paid_at = UTC_TIMESTAMP(3), paid_by_user_id = ?,
             updated_at = UTC_TIMESTAMP(3), version = version + 1
@@ -708,7 +770,7 @@ export async function finalizeBill(
        FROM sales_order_lines l
        JOIN sales_orders o ON o.venue_id = l.venue_id AND o.id = l.order_id
        LEFT JOIN (
-         SELECT s.order_line_id, SUM(s.quantity) AS quantity
+         SELECT s.order_line_id, SUM(${billedQuantitySql('s')}) AS quantity
            FROM bill_line_sources s
            JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
           WHERE s.venue_id = ? AND b.status <> 'VOIDED'
@@ -720,7 +782,16 @@ export async function finalizeBill(
   )
   if (Number(unbilled[0]?.total ?? 0) > 0) return null
 
-  return settleVisit(connection, actor, visitId, billCode)
+  // Thu bù cho lượt đã đóng thì không còn ai ngồi để hỏi.
+  if (keepSeated !== false && await visitIsOpen(connection, actor, visitId)) {
+    if (keepSeated === undefined) {
+      throw new AppError(409, 'SEATED_CHOICE_REQUIRED',
+        'Khách còn ngồi hay trả bàn? Nếu không thấy chỗ chọn, tải lại ứng dụng.', { billId, visitId })
+    }
+    await clearBillRequest(connection, actor, visitId)
+    return null
+  }
+  return settleVisit(connection, actor, visitId, bill.bill_code)
 }
 
 async function readAccounts(connection: PoolConnection, actor: AuthenticatedActor): Promise<(QrConfiguration | null)[]> {
@@ -787,6 +858,7 @@ export async function confirmPayment(
 
     const bill = await lockBill(connection, actor, input.billId)
     await assertPayable(connection, actor, bill)
+    await assertNotInMerge(connection, actor, [input.billId])
 
     const [rows] = await connection.execute<(RowDataPacket & {
       id: number | string
@@ -808,6 +880,8 @@ export async function confirmPayment(
     }
 
     await assertBillIsCurrent(connection, actor, bill)
+    await assertNoReturnWaiting(connection, actor, [input.billId])
+    await assertPendingOrdersAcknowledged(connection, actor, [Number(bill.visit_id)], input.acknowledgePendingOrders)
     const amountVnd = readMoney(payment.amount_vnd, 'amount_vnd')
     const overpaidVnd = overpaidOf(amountVnd, input.receivedAmountVnd)
     const proofSkipReason = await requireTransferProof(connection, actor, [input.billId], input.proofSkipReason)
@@ -834,9 +908,7 @@ export async function confirmPayment(
       throw error
     }
 
-    const settlement = await finalizeBill(
-      connection, actor, input.billId, Number(bill.visit_id), bill.bill_code,
-    )
+    const settlement = await finalizeBill(connection, actor, bill, input.keepSeated ?? defaultSeating(bill))
     await logPayment(connection, actor, 'BILL_PAYMENT_CONFIRMED', input.paymentId, {
       type: 'bill_payment_confirmed',
       billId: input.billId,
@@ -863,9 +935,24 @@ export async function confirmPayment(
   }
 }
 
+/** Tạm tính thường của bàn đang giữ thừa đúng món mà tờ tách này cũng có. Gọi khi đã khoá lượt khách, nên số đã commit là số mới nhất. */
+async function staleRestIds(actor: AuthenticatedActor, visitId: number, splitBillId: number): Promise<number[]> {
+  const [rows] = await committedReadPool.execute<(RowDataPacket & { id: number | string })[]>(
+    `SELECT DISTINCT b.id FROM bills b
+       JOIN bill_line_sources s ON s.venue_id = b.venue_id AND s.bill_id = b.id
+       JOIN bill_line_sources mine ON mine.venue_id = s.venue_id AND mine.order_line_id = s.order_line_id AND mine.bill_id = ?
+      WHERE b.venue_id = ? AND b.visit_id = ? AND b.is_split = 0 AND ${staleBillSql('b')} ORDER BY b.id`,
+    [splitBillId, actor.venueId, visitId],
+  )
+  return rows.map((row) => Number(row.id))
+}
+
 /**
  * Tính lại một bill chưa thu sau khi có món bị huỷ: huỷ bill cũ rồi xuất bill mới cho phần món còn hiệu lực, trong một
  * transaction. Bill cũ giữ nguyên dòng và số tiền để tra lại; bill đã thu không bao giờ bị đụng tới.
+ *
+ * Tờ tách và phần còn lại chung một dòng đơn thì món trả trừ vào phần còn lại trước, dù người thu bấm tính lại ở tờ nào: khách trả
+ * trước đã chốt món của mình. Phần còn lại đủ để trừ thì trả về chính tờ tách, không đổi gì.
  */
 export async function recalculateBill(
   actor: AuthenticatedActor,
@@ -878,24 +965,48 @@ export async function recalculateBill(
     if (ownsTransaction) await connection.beginTransaction()
 
     const old = await lockBill(connection, actor, input.billId)
+    // Bill đang gộp thì giữ dòng nhóm trước mọi lệnh đọc thường, như lúc thu cả nhóm.
+    const restIds = Number(old.is_split) === 1 ? await staleRestIds(actor, Number(old.visit_id), input.billId) : []
+    const members = await readBillMerges(committedReadPool, actor, [input.billId, ...restIds])
+    let locked: Awaited<ReturnType<typeof lockMerge>> | null = null
+    for (const mergeId of [...new Set([...members.values()].map((merge) => merge.id))].sort((a, b) => a - b)) {
+      const merge = await lockMerge(connection, actor, mergeId)
+      if (members.get(input.billId)?.id === mergeId) locked = merge
+    }
     await assertPayable(connection, actor, old)
     if (!await billNeedsRecalculation(connection, actor, input.billId)) {
       throw new AppError(409, 'BILL_UP_TO_DATE', 'Bill không có thay đổi nào cần tính lại.')
     }
-
-    await cancelPendingPayment(connection, actor, input.billId, 'BILL_RECALCULATED')
-    await connection.execute(
-      `UPDATE bills SET status = 'VOIDED', updated_at = UTC_TIMESTAMP(3), version = version + 1
-        WHERE organization_id = ? AND venue_id = ? AND id = ? AND status = 'AWAITING_PAYMENT'`,
-      [actor.organizationId, actor.venueId, input.billId],
-    )
-    const bill = await reissueBill(connection, actor, {
-      visitId: Number(old.visit_id), idempotencyKey: input.idempotencyKey,
-    })
-
     const replacedBill = {
       id: input.billId, billCode: old.bill_code, totalVnd: readMoney(old.total_vnd, 'total_vnd'),
     }
+    for (const billId of restIds) await recalculateBill(actor, { billId, idempotencyKey: input.idempotencyKey }, connection)
+    if (restIds.length && !await billNeedsRecalculation(connection, actor, input.billId)) {
+      const kept = await readBillView(connection, actor, input.billId)
+      if (ownsTransaction) await connection.commit()
+      return { bill: kept, replacedBill }
+    }
+
+    // Nhóm có thể vừa rã trong lúc chờ khoá, nên đọc lại.
+    const merge = locked?.status === 'OPEN' && (await readBillMerges(connection, actor, [input.billId])).has(input.billId) ? locked : null
+
+    // Bill tách và bill đang gộp chỉ được giữ món của chính nó; bill thường gom luôn món chưa lên bill như trước.
+    const isSplit = Number(old.is_split) === 1
+    const own = isSplit || merge ? await readBillSources(connection, actor, input.billId) : undefined
+    await replaceUnpaidBill(connection, actor, input.billId, 'BILL_RECALCULATED')
+    let bill = await reissueBill(connection, actor, {
+      visitId: Number(old.visit_id), idempotencyKey: input.idempotencyKey,
+    }, own, {
+      isSplit, note: old.split_note, fromBillId: old.split_from_bill_id === null ? null : Number(old.split_from_bill_id),
+    })
+    if (merge) {
+      await leaveMerge(connection, actor, input.billId)
+      if (bill) {
+        await joinMerge(connection, actor, merge.id, bill.id, input.billId)
+        bill = await readBillView(connection, actor, bill.id)
+      } else await dissolveIfAlone(connection, actor, merge)
+    }
+
     await connection.execute(
       `INSERT INTO operation_log
          (organization_id, venue_id, actor_kind, actor_user_id, actor_membership_id, auth_session_id,

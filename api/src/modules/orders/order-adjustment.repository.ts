@@ -4,15 +4,23 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { hasPermission } from '../../auth/auth.service.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { billedQuantitySql } from '../bills/refund-sql.js'
+import type { MenuUnitCode } from '../menu/menu.model.js'
 import { socialLabelSql } from '../tables/social-table.js'
 import type {
   CancellationPolicy,
   CancellationStatus,
   PreparationStation,
   PreparationStatus,
+  ReturnKind,
   WaiterOrderDetail,
 } from './order.model.js'
 import { MAX_LINE_QUANTITY, getWaiterOrder } from './order.repository.js'
+import {
+  assertReturnAllowed, assertReturnRulesCurrent, isReturnMismatch, mayDecideReturn, readReturnAuthority, requireReturnKind,
+  returnDenied, type ReturnDecision,
+} from './order-returns.js'
+import { readSeats } from './pending-order.repository.js'
 import { readReadyCancelApproval } from './ready-cancel-approval.js'
 import { createCancellationNotification } from './staff-notification.repository.js'
 
@@ -39,6 +47,9 @@ import { createCancellationNotification } from './staff-notification.repository.
  * LÀM XONG chỉ có hiệu lực ngay với người duyệt (`mayDecideReadyWaste`). Người
  * khác bấm hủy thì yêu cầu nằm lại PENDING, món vẫn tính tiền tới khi có quyết
  * định. Món chưa làm xong không đổi gì. Quán chưa bật thì mọi thứ như cũ.
+ *
+ * Đợt 4 (29/12/2026): quán bật "Leader duyệt đơn" thì luật ở `order-returns.ts` thay cho cả ba đoạn trên: chỉ leader của khu
+ * hoặc quản lý quyết định, không sửa số lượng đơn đã gửi, và người quyết phải nói món đang ra sao.
  */
 
 export interface AdjustLineInput {
@@ -50,7 +61,7 @@ export interface AdjustLineInput {
   idempotencyKey: string
 }
 
-export interface RequestCancellationInput {
+export interface RequestCancellationInput extends ReturnDecision {
   direct?: boolean
   orderId: number
   lineNo: number
@@ -62,7 +73,7 @@ export interface RequestCancellationInput {
   idempotencyKey: string
 }
 
-export interface DecideCancellationInput {
+export interface DecideCancellationInput extends ReturnDecision {
   cancellationId: number
   decision: 'APPROVED' | 'REJECTED'
   expectedVersion: number
@@ -112,6 +123,14 @@ export interface CancellationQueueEntry {
    * Yêu cầu đang chờ nhưng không duyệt được nữa: món đã thu tiền, hoặc bàn đã đóng. Chỉ còn cách từ chối để đóng lại.
    */
   blockedReason: 'PAID' | 'VISIT_CLOSED' | null
+  /** Món bán theo gì; "chai còn nguyên" chỉ chọn được với `BOTTLE`. */
+  unitCode: MenuUnitCode
+  /** Món ra sao, do người quyết định chọn; `null` khi chưa quyết hoặc quyết theo luật cũ. */
+  returnKind: ReturnKind | null
+  /** Chính người đang xem quyết được yêu cầu này không. */
+  canDecide: boolean
+  /** Được chọn "Lỗi của quán" không. */
+  mayUseVenueFault: boolean
 }
 
 export interface CancellationQueueView {
@@ -121,6 +140,8 @@ export interface CancellationQueueView {
   decidableCount: number
   /** Người đang xem có được quyết định yêu cầu hủy món đã làm xong không. */
   canDecideReadyWaste: boolean
+  /** Quán bật leader duyệt: người quyết phải chọn món đang ra sao. */
+  returnKindRequired: boolean
   entries: CancellationQueueEntry[]
 }
 
@@ -146,6 +167,7 @@ interface LockedLineRow extends RowDataPacket {
   item_code: string
   variant_display_name: string
   preparation_station: PreparationStation
+  unit_code: MenuUnitCode
   unit_price_vnd: string | number
   quantity: number
   cancelled_quantity: number
@@ -166,6 +188,8 @@ interface CancellationRow extends RowDataPacket {
   quantity: number
   reason: string
   policy: CancellationPolicy
+  return_kind: ReturnKind | null
+  unit_code: MenuUnitCode
   waste_quantity: number
   status: CancellationStatus
   station: PreparationStation
@@ -216,6 +240,7 @@ async function lockVisitForOrder(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   visitId: number,
+  requireOpen = true,
 ): Promise<VisitRow> {
   const [rows] = await connection.execute<VisitRow[]>(
     `SELECT id, ended_at, paid_marked_at FROM visits
@@ -224,6 +249,11 @@ async function lockVisitForOrder(
   )
   const visit = rows[0]
   if (!visit) throw new AppError(404, 'VISIT_NOT_FOUND', 'Không tìm thấy Phiên bàn trong địa điểm này.')
+  if (requireOpen) assertVisitAdjustable(visit)
+  return visit
+}
+
+function assertVisitAdjustable(visit: VisitRow): void {
   if (visit.ended_at !== null) throw new AppError(409, 'VISIT_CLOSED', 'Phiên bàn đã kết thúc.')
   if (visit.paid_marked_at !== null) {
     throw new AppError(
@@ -232,7 +262,6 @@ async function lockVisitForOrder(
       'Phiên bàn đang chờ hoàn tất thanh toán. Liên hệ Thu ngân để điều chỉnh.',
     )
   }
-  return visit
 }
 
 // Bill và điều chỉnh cùng khóa lượt. Đọc khóa để thấy cả bill vừa commit
@@ -243,39 +272,65 @@ async function lockMutableOrder(
   orderId: number,
   // Từ chối một yêu cầu hủy không đổi đơn hay tiền, nên làm được cả khi bàn đã thu tiền hoặc đã đóng.
   requireOpen = true,
-) {
+): Promise<VisitRow> {
   const params = [actor.organizationId, actor.venueId, orderId]
   const sql = 'SELECT visit_id FROM sales_orders WHERE organization_id = ? AND venue_id = ? AND id = ?'
   const [orders] = await connection.execute<RowDataPacket[]>(sql, params)
   if (!orders[0]) throw new AppError(404, 'ORDER_NOT_FOUND', 'Không tìm thấy đơn trong địa điểm này.')
   const visitId = Number(orders[0].visit_id)
-  if (requireOpen) await lockVisitForOrder(connection, actor, visitId)
-  else {
-    await connection.execute(
-      'SELECT id FROM visits WHERE organization_id = ? AND venue_id = ? AND id = ? FOR UPDATE',
-      [actor.organizationId, actor.venueId, visitId],
-    )
-  }
+  const visit = await lockVisitForOrder(connection, actor, visitId, requireOpen)
   const [current] = await connection.execute<RowDataPacket[]>(sql + ' FOR UPDATE', params)
   if (Number(current[0]?.visit_id) !== visitId) {
     throw new AppError(409, 'ORDER_MOVED', 'Đơn vừa chuyển bàn. Tải lại đơn rồi thử lại.')
   }
-  return visitId
+  return visit
 }
 
-async function lockOrderLine(
-  connection: PoolConnection,
-  actor: AuthenticatedActor,
-  orderId: number,
-  lineNo: number,
-  // Hủy món chỉ bị chặn khi bill đã thu: bill chưa thu sẽ bắt Thu ngân tính lại trước khi nhận tiền.
-  // Sửa số lượng thì vẫn bị chặn ngay khi món đã lên bill.
-  allowUnpaidBill = false,
-): Promise<LockedLineRow> {
-  await lockMutableOrder(connection, actor, orderId)
+/**
+ * Chặn trả quá phần chưa thu tiền. Tách bill thì một món có thể mới thu một phần, phần chưa thu vẫn trả được. Không có `lineNo`
+ * thì xét cả đơn, và một món đã thu là đủ để chặn.
+ */
+async function assertUnpaidQuantity(
+  connection: PoolConnection, actor: AuthenticatedActor, orderId: number, paidMessage: string, lineNo?: number, quantity = 0,
+): Promise<void> {
+  const [sources] = await connection.execute<RowDataPacket[]>(
+    `SELECT l.net_quantity, s.bill_id, ${billedQuantitySql('s')} AS quantity FROM sales_order_lines l
+     JOIN bill_line_sources s ON s.venue_id = l.venue_id AND s.order_line_id = l.id
+     JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
+     WHERE l.venue_id = ? AND l.order_id = ?${lineNo === undefined ? '' : ' AND l.line_no = ?'} AND b.status = 'PAID'
+     FOR SHARE`,
+    [actor.venueId, orderId, ...(lineNo === undefined ? [] : [lineNo])],
+  )
+  // Phần đã hoàn tiền không còn nằm trên bill.
+  const paid = sources.filter((row) => Number(row.quantity) > 0)
+  if (!paid.length) return
+  const billIds = [...new Set(paid.map((row) => Number(row.bill_id)))]
+  if (lineNo === undefined) throw new AppError(409, 'ORDER_LINE_BILLED', paidMessage, { billIds })
+  const returnableQuantity = Math.max(0,
+    Number(paid[0]!.net_quantity) - paid.reduce((sum, row) => sum + Number(row.quantity), 0))
+  if (quantity <= returnableQuantity) return
+  throw new AppError(409, 'ORDER_LINE_BILLED',
+    returnableQuantity ? `Món này đã thu tiền một phần. Chỉ còn trả được ${returnableQuantity}.` : paidMessage,
+    { returnableQuantity, billIds })
+}
+
+/**
+ * Trả đồ theo luật leader: nói "bill đã thu" trước khi nói bàn đã đóng, vì thu xong là bàn thường đóng luôn và người bấm cần biết
+ * việc này thuộc về hoàn tiền, không phải về bàn.
+ */
+async function assertOrderReturnable(
+  connection: PoolConnection, actor: AuthenticatedActor, orderId: number, visit: VisitRow, lineNo?: number, quantity?: number,
+): Promise<void> {
+  await assertUnpaidQuantity(
+    connection, actor, orderId, 'Bill đã thu. Nhờ quản lý hoàn tiền món này.', lineNo, quantity)
+  assertVisitAdjustable(visit)
+}
+
+/** Khoá một dòng đơn cùng đơn và phiếu của quầy. `condition` do chính module này viết. */
+async function lockLine(connection: PoolConnection, condition: string, values: number[]): Promise<LockedLineRow> {
   const [rows] = await connection.execute<LockedLineRow[]>(
     `SELECT l.id AS line_id, l.order_id, o.visit_id, l.line_no, l.item_name, l.item_code, l.variant_display_name,
-       l.preparation_station, l.unit_price_vnd, l.quantity, l.cancelled_quantity, l.version,
+       l.preparation_station, l.unit_code, l.unit_price_vnd, l.quantity, l.cancelled_quantity, l.version,
        t.id AS ticket_id, t.status AS ticket_status, t.item_count AS ticket_item_count,
        (SELECT c.id FROM sales_order_cancellations c WHERE c.line_id = l.id AND c.status = 'PENDING')
          AS pending_cancellation_id
@@ -283,21 +338,40 @@ async function lockOrderLine(
      JOIN sales_orders o ON o.venue_id = l.venue_id AND o.id = l.order_id
      LEFT JOIN preparation_tickets t
        ON t.venue_id = l.venue_id AND t.order_id = l.order_id AND t.station = l.preparation_station
-     WHERE l.venue_id = ? AND l.order_id = ? AND l.line_no = ?
+     WHERE ${condition}
      FOR UPDATE`,
-    [actor.venueId, orderId, lineNo],
+    values,
   )
-  const line = rows[0]
-  if (!line) throw new AppError(404, 'ORDER_LINE_NOT_FOUND', 'Không tìm thấy dòng món trong đơn này.')
+  if (!rows[0]) throw new AppError(404, 'ORDER_LINE_NOT_FOUND', 'Không tìm thấy dòng món trong đơn này.')
+  return rows[0]
+}
+
+async function lockOrderLine(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  orderId: number,
+  lineNo: number,
+  // Số muốn hủy. Hủy món chỉ bị chặn ở phần bill đã thu: bill chưa thu sẽ bắt Thu ngân tính lại trước khi nhận tiền.
+  // Vắng là sửa số lượng, vẫn bị chặn ngay khi món đã lên bill.
+  returnQuantity?: number,
+  leaderRules = false,
+): Promise<LockedLineRow> {
+  const visit = await lockMutableOrder(connection, actor, orderId, !leaderRules)
+  if (leaderRules) await assertOrderReturnable(connection, actor, orderId, visit, lineNo, returnQuantity)
+  const line = await lockLine(connection, 'l.venue_id = ? AND l.order_id = ? AND l.line_no = ?', [actor.venueId, orderId, lineNo])
+  if (returnQuantity !== undefined) {
+    await assertUnpaidQuantity(connection, actor, orderId, 'Món đã thu tiền. Không thể huỷ.', lineNo, returnQuantity)
+    return line
+  }
   const [sources] = await connection.execute<RowDataPacket[]>(
+    // Không trừ phần đã hoàn: món từng lên bill thì không sửa số lượng nữa, dù đã hoàn hết.
     `SELECT s.bill_id FROM bill_line_sources s
      JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
-     WHERE s.venue_id = ? AND s.order_line_id = ? AND ${allowUnpaidBill ? "b.status = 'PAID'" : "b.status <> 'VOIDED'"}
+     WHERE s.venue_id = ? AND s.order_line_id = ? AND b.status <> 'VOIDED'
      LIMIT 1 FOR UPDATE`,
     [actor.venueId, line.line_id],
   )
-  if (sources.length) throw new AppError(409, 'ORDER_LINE_BILLED', allowUnpaidBill
-    ? 'Món đã thu tiền. Không thể huỷ.' : 'Món đã lên bill. Không thể điều chỉnh.')
+  if (sources.length) throw new AppError(409, 'ORDER_LINE_BILLED', 'Món đã lên bill. Không thể điều chỉnh.')
   return line
 }
 
@@ -380,6 +454,10 @@ export async function adjustOrderLineQuantity(
 ): Promise<WaiterOrderDetail> {
   return inTransaction(transaction, async (connection) => {
     const line = await lockOrderLine(connection, actor, input.orderId, input.lineNo)
+    if (await readReturnAuthority(actor, connection)) {
+      throw new AppError(409, 'ORDER_LINE_ADJUST_NEEDS_RETURN',
+        'Đơn đã gửi không sửa số lượng được. Muốn bớt thì xin trả món, muốn thêm thì gọi đơn mới.')
+    }
     assertLineVersion(line, input.expectedLineVersion)
 
     if (line.pending_cancellation_id !== null) {
@@ -493,7 +571,9 @@ export async function requestOrderLineCancellation(
   transaction?: PoolConnection,
 ): Promise<{ cancellationId: number; status: CancellationStatus; policy: CancellationPolicy; version: number }> {
   return inTransaction(transaction, async (connection) => {
-    const line = await lockOrderLine(connection, actor, input.orderId, input.lineNo, true)
+    const authority = await readReturnAuthority(actor, connection)
+    assertReturnRulesCurrent(authority, input.returnKind)
+    const line = await lockOrderLine(connection, actor, input.orderId, input.lineNo, input.quantity, authority !== null)
     if (input.direct && !await hasPermission(actor, 'order.cancel.request')
       && !await hasPermission(actor, `preparation.${line.preparation_station.toLowerCase()}.transition`)) {
       throw new AppError(403, 'ORDER_CANCEL_STATION_DENIED', 'Bạn không được hủy món của trạm này.')
@@ -511,12 +591,15 @@ export async function requestOrderLineCancellation(
     const ticketStatus: PreparationStatus = line.ticket_status ?? 'SUBMITTED'
     const madeAlready = ticketStatus === 'READY' || ticketStatus === 'COLLECTED'
     const approvalOn = await readReadyCancelApproval(actor, connection)
-    const policy: CancellationPolicy = input.direct || approvalOn
+    const policy: CancellationPolicy = input.direct || approvalOn || authority
       ? (await resolveCancellationWaste(connection, actor, line, input.quantity)).policy
       : madeAlready ? 'READY_WASTE' : 'STANDARD'
-    const applyNow = input.direct === true
-      && !(approvalOn && policy === 'READY_WASTE' && !await mayDecideReadyWaste(actor))
-    if (madeAlready) {
+    // Người quyết được mà không nói món ra sao (bản web cũ, màn Bar) thì yêu cầu nằm lại hàng chờ của chính họ.
+    const applyNow = input.direct === true && (authority
+      ? input.returnKind !== undefined && await mayDecideReturn(connection, actor, authority, Number(line.visit_id))
+      : !(approvalOn && policy === 'READY_WASTE' && !await mayDecideReadyWaste(actor)))
+    // Quán bật leader: người xin chỉ xin, người quyết mới nói món ra sao, nên không hỏi ghi hao ở bước này.
+    if (madeAlready && !authority) {
       // Policy riêng cho món đã làm xong. Mặc định đường thường KHÔNG hủy được:
       // bỏ một ly đã pha là một lần ghi hao, và nó cần một quyền riêng cộng một
       // lần xác nhận rõ ràng, không phải cùng một cú bấm với "khách đổi ý".
@@ -573,6 +656,7 @@ export async function requestOrderLineCancellation(
       if (applyNow) {
         const decision = await decideOrderLineCancellation(actor, {
           cancellationId, decision: 'APPROVED', expectedVersion: 1,
+          ...returnDecisionOf(input),
           idempotencyKey: input.idempotencyKey, suppressNotification: true,
         }, connection)
         return { cancellationId, status: decision.status, policy, version: decision.version }
@@ -637,10 +721,11 @@ async function consumeCancelledProgress(
   connection: PoolConnection,
   actor: AuthenticatedActor,
   line: LockedLineRow,
-  wasteQuantity: number,
+  /** Số đã làm còn lại sau khi bỏ món; trả về đúng số cũ nghĩa là không đổi gì. */
+  doneAfter: (done: number) => number,
   cancellationId: number,
 ): Promise<void> {
-  if (wasteQuantity <= 0 || line.ticket_id === null) return
+  if (line.ticket_id === null) return
   const [rows] = await connection.execute<(RowDataPacket & { done_quantity: number; version: number })[]>(
     `SELECT done_quantity, version FROM preparation_line_progress
       WHERE organization_id = ? AND venue_id = ? AND ticket_id = ? AND line_id = ? FOR UPDATE`,
@@ -649,7 +734,8 @@ async function consumeCancelledProgress(
   const progress = rows[0]
   if (!progress) return
   const before = Math.max(0, Number(progress.done_quantity))
-  const after = Math.max(0, before - wasteQuantity)
+  const after = Math.max(0, doneAfter(before))
+  if (after === before) return
   const version = Number(progress.version) + 1
   await connection.execute(
     `UPDATE preparation_line_progress
@@ -667,6 +753,84 @@ async function consumeCancelledProgress(
     [actor.organizationId, actor.venueId, Number(line.ticket_id), Number(line.line_id), line.preparation_station,
       Number(line.line_no), before, after, version, actor.userId, actor.membershipId, `cancel-${cancellationId}`],
   )
+}
+
+/** Bỏ `quantity` phần khỏi dòng đơn, đơn và phiếu của quầy sau khi việc trả đã được duyệt. Dòng đơn đang được khoá. */
+async function applyApprovedReturn(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  line: LockedLineRow,
+  /** `madeQuantity`: trong số trả có bao nhiêu phần quầy đã làm xong. */
+  input: { cancellationId: number; quantity: number; madeQuantity: number; returnKind?: ReturnKind; note: string | null },
+): Promise<void> {
+  const { quantity, cancellationId } = input
+  const remaining = Number(line.quantity) - Number(line.cancelled_quantity)
+  const amountVnd = money(line.unit_price_vnd, 'unit_price_vnd') * quantity
+  await connection.execute(
+    `UPDATE sales_order_lines
+     SET cancelled_quantity = cancelled_quantity + ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
+     WHERE id = ?`,
+    [quantity, Number(line.line_id)],
+  )
+  // "Chưa pha": bỏ phần chưa làm trước, chỉ hạ số đã làm khi nó vượt phần còn lại. Các trường hợp khác bỏ phần đã làm.
+  await consumeCancelledProgress(connection, actor, line, (done) => (input.returnKind === 'NOT_MADE'
+    ? Math.min(done, remaining - quantity) : done - input.madeQuantity), cancellationId)
+  await connection.execute(
+    `UPDATE sales_orders
+     SET cancelled_item_count = cancelled_item_count + ?, cancelled_amount_vnd = cancelled_amount_vnd + ?,
+         version = version + 1, updated_at = UTC_TIMESTAMP(3)
+     WHERE venue_id = ? AND id = ?`,
+    [quantity, amountVnd, actor.venueId, Number(line.order_id)],
+  )
+  if (line.ticket_id !== null) {
+    await connection.execute(
+      `UPDATE preparation_tickets
+       SET cancelled_item_count = cancelled_item_count + ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
+       WHERE venue_id = ? AND id = ?`,
+      [quantity, actor.venueId, Number(line.ticket_id)],
+    )
+  }
+  await connection.execute(
+    `INSERT INTO sales_order_line_changes
+       (organization_id, venue_id, order_id, line_id, line_no, change_kind, quantity_before, quantity_after,
+        cancelled_before, cancelled_after, amount_delta_vnd, reason, cancellation_id,
+        actor_user_id, actor_membership_id)
+     VALUES (?, ?, ?, ?, ?, 'CANCELLATION_APPROVED', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [actor.organizationId, actor.venueId, Number(line.order_id), Number(line.line_id),
+      Number(line.line_no), Number(line.quantity), Number(line.quantity),
+      Number(line.cancelled_quantity), Number(line.cancelled_quantity) + quantity,
+      -amountVnd, input.note, cancellationId, actor.userId, actor.membershipId],
+  )
+}
+
+/**
+ * Phần món của một lần hoàn tiền trên bill đã thu: quản lý quyết ngay nên ghi thẳng một lần trả đã duyệt. Yêu cầu đang chờ cho phần
+ * chưa thu của cùng dòng (bill đã tách) không bị đụng tới. Bàn đã đóng vẫn hoàn được. Lượt khách phải đang được khoá.
+ */
+export async function returnPaidLine(
+  connection: PoolConnection,
+  actor: AuthenticatedActor,
+  input: { orderLineId: number; quantity: number; returnKind: ReturnKind; confirmMismatch: boolean; reason: string },
+): Promise<number> {
+  const line = await lockLine(connection, 'l.venue_id = ? AND l.id = ?', [actor.venueId, input.orderLineId])
+  assertReturnAllowed({ isManager: true, ledZones: [] }, input, {
+    itemName: line.item_name, unitCode: line.unit_code, lineNo: Number(line.line_no), ticketStatus: line.ticket_status,
+  })
+  const made = await resolveCancellationWaste(connection, actor, line, input.quantity)
+  const wasted = input.returnKind === 'VENUE_FAULT'
+  const [created] = await connection.execute<ResultSetHeader>(
+    `INSERT INTO sales_order_cancellations
+       (organization_id, venue_id, visit_id, order_id, line_id, line_no, quantity, reason, policy, return_kind, waste_quantity, status,
+        station, ticket_status_at_request, requested_by_user_id, requested_by_membership_id, decided_by_user_id, decided_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
+    [actor.organizationId, actor.venueId, Number(line.visit_id), Number(line.order_id), Number(line.line_id), Number(line.line_no),
+      input.quantity, input.reason, wasted ? 'READY_WASTE' : 'STANDARD', input.returnKind, wasted ? input.quantity : 0,
+      line.preparation_station, line.ticket_status ?? 'SUBMITTED', actor.userId, actor.membershipId, actor.userId],
+  )
+  await applyApprovedReturn(connection, actor, line, {
+    cancellationId: created.insertId, quantity: input.quantity, madeQuantity: made.wasteQuantity, returnKind: input.returnKind, note: null,
+  })
+  return created.insertId
 }
 
 /**
@@ -688,8 +852,11 @@ export async function decideOrderLineCancellation(
       'SELECT order_id, status FROM sales_order_cancellations WHERE organization_id = ? AND venue_id = ? AND id = ?',
       [actor.organizationId, actor.venueId, input.cancellationId],
     )
+    const authority = await readReturnAuthority(actor, connection)
+    assertReturnRulesCurrent(authority, input.returnKind)
     if (found[0]?.status === 'PENDING') {
-      await lockMutableOrder(connection, actor, Number(found[0].order_id), input.decision === 'APPROVED')
+      // Theo luật leader, bàn đã đóng hay chưa được xét sau khi biết bill đã thu chưa (`assertOrderReturnable`).
+      await lockMutableOrder(connection, actor, Number(found[0].order_id), input.decision === 'APPROVED' && !authority)
     }
     const cancellation = await lockCancellation(connection, actor, input.cancellationId)
     if (cancellation.status !== 'PENDING') {
@@ -708,8 +875,16 @@ export async function decideOrderLineCancellation(
         { currentVersion: Number(cancellation.version) },
       )
     }
+    if (authority && !await mayDecideReturn(connection, actor, authority, Number(cancellation.visit_id))) throw returnDenied()
+    if (authority && input.decision === 'REJECTED' && input.returnKind && input.returnKind !== 'MADE') {
+      throw new AppError(400, 'INVALID_RETURN_KIND', 'Từ chối trả đồ chỉ đi với món đã pha hoặc đã mở.')
+    }
+    if (authority && input.decision === 'APPROVED') requireReturnKind(input.returnKind)
+    // Đã pha hoặc đã mở thì khách vẫn trả tiền: đó là một lời từ chối, dù người quyết bấm từ nút nào.
+    const decision = input.returnKind === 'MADE' ? 'REJECTED' : input.decision
+    const note = input.note ?? (input.returnKind === 'MADE' ? MADE_NOTE : undefined)
     const assertMayDecide = async (policy: CancellationPolicy) => {
-      if (policy !== 'READY_WASTE' || !await readReadyCancelApproval(actor, connection)) return
+      if (authority || policy !== 'READY_WASTE' || !await readReadyCancelApproval(actor, connection)) return
       if (await mayDecideReadyWaste(actor)) return
       throw new AppError(
         403,
@@ -717,14 +892,14 @@ export async function decideOrderLineCancellation(
         'Món đã làm xong. Chỉ người có quyền duyệt hủy món đã làm xong mới quyết định được.',
       )
     }
-    if (input.decision === 'REJECTED') {
+    if (decision === 'REJECTED') {
       await assertMayDecide(cancellation.policy)
       await connection.execute(
         `UPDATE sales_order_cancellations
-         SET status = 'REJECTED', decided_by_user_id = ?, decided_at = UTC_TIMESTAMP(3), decision_note = ?,
+         SET status = 'REJECTED', return_kind = ?, decided_by_user_id = ?, decided_at = UTC_TIMESTAMP(3), decision_note = ?,
              version = version + 1, updated_at = UTC_TIMESTAMP(3)
          WHERE id = ? AND version = ?`,
-        [actor.userId, input.note ?? null, input.cancellationId, input.expectedVersion],
+        [input.returnKind ?? null, actor.userId, note ?? null, input.cancellationId, input.expectedVersion],
       )
       await writeOperationLog(connection, actor, {
         action: 'SALES_ORDER_CANCELLATION_REJECTED',
@@ -739,6 +914,7 @@ export async function decideOrderLineCancellation(
           lineNo: Number(cancellation.line_no),
           quantity: Number(cancellation.quantity),
           policy: cancellation.policy,
+          ...(input.returnKind ? { returnKind: input.returnKind } : {}),
           requestedByUserId: Number(cancellation.requested_by_user_id),
           hasNote: Boolean(input.note),
         },
@@ -756,7 +932,7 @@ export async function decideOrderLineCancellation(
           wasteQuantity: 0,
           amountVnd: money(cancellation.unit_price_vnd, 'unit_price_vnd') * Number(cancellation.quantity),
           reason: cancellation.reason,
-          decisionNote: input.note ?? null,
+          decisionNote: note ?? null,
           decidedByUserId: actor.userId,
         })
       }
@@ -769,8 +945,9 @@ export async function decideOrderLineCancellation(
       }
     }
 
-    const line = await lockOrderLine(connection, actor, Number(cancellation.order_id), Number(cancellation.line_no), true)
     const quantity = Number(cancellation.quantity)
+    const line = await lockOrderLine(
+      connection, actor, Number(cancellation.order_id), Number(cancellation.line_no), quantity, authority !== null)
     const remaining = Number(line.quantity) - Number(line.cancelled_quantity)
     if (quantity > remaining) {
       // Số lượng dòng có thể đã bị giảm sau khi yêu cầu được gửi. Duyệt mù sẽ
@@ -784,50 +961,29 @@ export async function decideOrderLineCancellation(
     }
     const unitPriceVnd = money(line.unit_price_vnd, 'unit_price_vnd')
     const amountVnd = unitPriceVnd * quantity
-    const waste = await resolveCancellationWaste(connection, actor, line, quantity)
+    const made = await resolveCancellationWaste(connection, actor, line, quantity)
+    let waste = made
+    if (authority) {
+      assertReturnAllowed(authority, input, {
+        itemName: line.item_name, unitCode: line.unit_code, lineNo: Number(line.line_no), ticketStatus: line.ticket_status,
+      })
+      waste = input.returnKind === 'VENUE_FAULT'
+        ? { policy: 'READY_WASTE', wasteQuantity: quantity } : { policy: 'STANDARD', wasteQuantity: 0 }
+    }
     // Tính lại lúc duyệt: món có thể vừa làm xong trong lúc yêu cầu nằm chờ.
     await assertMayDecide(waste.policy)
 
     await connection.execute(
       `UPDATE sales_order_cancellations
-       SET status = 'APPROVED', policy = ?, waste_quantity = ?, decided_by_user_id = ?, decided_at = UTC_TIMESTAMP(3), decision_note = ?,
+       SET status = 'APPROVED', policy = ?, waste_quantity = ?, return_kind = ?, decided_by_user_id = ?, decided_at = UTC_TIMESTAMP(3), decision_note = ?,
            version = version + 1, updated_at = UTC_TIMESTAMP(3)
        WHERE id = ? AND version = ?`,
-      [waste.policy, waste.wasteQuantity, actor.userId, input.note ?? null, input.cancellationId, input.expectedVersion],
+      [waste.policy, waste.wasteQuantity, input.returnKind ?? null, actor.userId, input.note ?? null, input.cancellationId, input.expectedVersion],
     )
-    await connection.execute(
-      `UPDATE sales_order_lines
-       SET cancelled_quantity = cancelled_quantity + ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
-       WHERE id = ?`,
-      [quantity, Number(line.line_id)],
-    )
-    await consumeCancelledProgress(connection, actor, line, waste.wasteQuantity, input.cancellationId)
-    await connection.execute(
-      `UPDATE sales_orders
-       SET cancelled_item_count = cancelled_item_count + ?, cancelled_amount_vnd = cancelled_amount_vnd + ?,
-           version = version + 1, updated_at = UTC_TIMESTAMP(3)
-       WHERE venue_id = ? AND id = ?`,
-      [quantity, amountVnd, actor.venueId, Number(cancellation.order_id)],
-    )
-    if (line.ticket_id !== null) {
-      await connection.execute(
-        `UPDATE preparation_tickets
-         SET cancelled_item_count = cancelled_item_count + ?, version = version + 1, updated_at = UTC_TIMESTAMP(3)
-         WHERE venue_id = ? AND id = ?`,
-        [quantity, actor.venueId, Number(line.ticket_id)],
-      )
-    }
-    await connection.execute(
-      `INSERT INTO sales_order_line_changes
-         (organization_id, venue_id, order_id, line_id, line_no, change_kind, quantity_before, quantity_after,
-          cancelled_before, cancelled_after, amount_delta_vnd, reason, cancellation_id,
-          actor_user_id, actor_membership_id)
-       VALUES (?, ?, ?, ?, ?, 'CANCELLATION_APPROVED', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [actor.organizationId, actor.venueId, Number(cancellation.order_id), Number(line.line_id),
-        Number(cancellation.line_no), Number(line.quantity), Number(line.quantity),
-        Number(line.cancelled_quantity), Number(line.cancelled_quantity) + quantity,
-        -amountVnd, input.note ?? null, input.cancellationId, actor.userId, actor.membershipId],
-    )
+    await applyApprovedReturn(connection, actor, line, {
+      cancellationId: input.cancellationId, quantity, madeQuantity: made.wasteQuantity,
+      ...(input.returnKind ? { returnKind: input.returnKind } : {}), note: input.note ?? null,
+    })
     await writeOperationLog(connection, actor, {
       action: 'SALES_ORDER_CANCELLATION_APPROVED',
       entityType: 'sales_order_cancellation',
@@ -845,6 +1001,9 @@ export async function decideOrderLineCancellation(
         policy: waste.policy,
         wasteQuantity: waste.wasteQuantity,
         ticketStatus: line.ticket_status,
+        ...(input.returnKind ? {
+          returnKind: input.returnKind, confirmedMismatch: isReturnMismatch(input.returnKind, line.ticket_status),
+        } : {}),
         amountDeltaVnd: -amountVnd,
         // Q19 cho phép người xử lý tự xác nhận hủy.
         requestedByUserId: Number(cancellation.requested_by_user_id),
@@ -878,18 +1037,42 @@ export async function decideOrderLineCancellation(
   })
 }
 
-/** Hàng chờ phê duyệt. Chỉ người có `order.cancel.approve` đọc được (route canh). */
+const MADE_NOTE = 'Món đã pha hoặc đã mở, khách vẫn trả tiền.'
+
+const returnDecisionOf = ({ returnKind, confirmMismatch }: ReturnDecision): ReturnDecision => ({
+  ...(returnKind === undefined ? {} : { returnKind }),
+  ...(confirmMismatch === undefined ? {} : { confirmMismatch }),
+})
+
+/** Được mở hàng chờ trả đồ: người có quyền duyệt hủy như trước, và khi quán bật leader thì cả leader đang giữ khu. */
+export async function mayOpenCancellations(actor: AuthenticatedActor): Promise<boolean> {
+  if (await hasPermission(actor, 'order.cancel.approve')) return true
+  const authority = await readReturnAuthority(actor)
+  return authority !== null && (authority.isManager || authority.ledZones.length > 0)
+}
+
+/** Hàng chờ phê duyệt. Người có `order.cancel.approve` thấy hết; leader chỉ thấy yêu cầu của khu mình (route canh cửa vào). */
 export async function listCancellations(
   actor: AuthenticatedActor,
   query: { status: CancellationStatus; limit: number },
 ): Promise<CancellationQueueView> {
-  const canDecideReadyWaste = !await readReadyCancelApproval(actor) || await mayDecideReadyWaste(actor)
+  const authority = await readReturnAuthority(actor)
+  const canDecideReadyWaste = authority
+    ? authority.isManager || authority.ledZones.length > 0
+    : !await readReadyCancelApproval(actor) || await mayDecideReadyWaste(actor)
+  const inLedZones = `EXISTS (SELECT 1 FROM table_allocations za
+     JOIN dining_tables zt ON zt.venue_id = za.venue_id AND zt.id = za.table_id
+     JOIN zones z ON z.venue_id = zt.venue_id AND z.id = zt.zone_id
+     WHERE za.venue_id = c.venue_id AND za.visit_id = c.visit_id AND za.kind = 'USAGE' AND za.released_at IS NULL
+       AND z.code IN (${(authority?.ledZones ?? []).map(() => '?').join(', ')}))`
+  const onlyZones = authority && !authority.isManager && !await hasPermission(actor, 'order.cancel.approve')
+    ? authority.ledZones : []
   const [rows] = await databasePool.execute<CancellationRow[]>(
     `SELECT c.id, c.visit_id, c.order_id, c.group_id, c.line_id, c.line_no, c.quantity, c.reason, c.policy, c.status,
        c.station, c.ticket_status_at_request, c.requested_by_user_id, c.requested_at,
        c.decided_by_user_id, c.decided_at, c.decision_note, c.version,
        ru.display_name AS requested_by_display_name, du.display_name AS decided_by_display_name,
-       l.unit_price_vnd, l.item_name, l.variant_display_name, o.visit_sequence,
+       l.unit_price_vnd, l.unit_code, l.item_name, l.variant_display_name, o.visit_sequence, c.return_kind,
        (SELECT GROUP_CONCAT(DISTINCT dt.code ORDER BY dt.code SEPARATOR ',')
           FROM table_allocations ta
           JOIN dining_tables dt ON dt.organization_id = ta.organization_id AND dt.venue_id = ta.venue_id
@@ -898,31 +1081,41 @@ export async function listCancellations(
             AND ta.visit_id = c.visit_id AND ta.kind = 'USAGE' AND ta.released_at IS NULL) AS table_codes,
        ${socialLabelSql('c.venue_id', 'c.visit_id')} AS social_label,
        (v.ended_at IS NOT NULL) AS visit_closed,
-       (v.paid_marked_at IS NOT NULL OR EXISTS (
-          SELECT 1 FROM bill_line_sources s JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
-           WHERE s.venue_id = c.venue_id AND s.order_line_id = c.line_id AND b.status = 'PAID')) AS line_paid
+       (v.paid_marked_at IS NOT NULL OR (
+          SELECT SUM(${billedQuantitySql('s')}) + c.quantity FROM bill_line_sources s JOIN bills b ON b.venue_id = s.venue_id AND b.id = s.bill_id
+           WHERE s.venue_id = c.venue_id AND s.order_line_id = c.line_id AND b.status = 'PAID') > l.net_quantity) AS line_paid
      FROM sales_order_cancellations c
      JOIN sales_order_lines l ON l.id = c.line_id
      JOIN sales_orders o ON o.venue_id = c.venue_id AND o.id = c.order_id
      JOIN visits v ON v.venue_id = o.venue_id AND v.id = o.visit_id
      JOIN users ru ON ru.id = c.requested_by_user_id
      LEFT JOIN users du ON du.id = c.decided_by_user_id
-     WHERE c.organization_id = ? AND c.venue_id = ? AND c.status = ?
+     WHERE c.organization_id = ? AND c.venue_id = ? AND c.status = ?${onlyZones.length ? ` AND ${inLedZones}` : ''}
      ORDER BY c.requested_at DESC, c.id DESC
      LIMIT ?`,
-    [actor.organizationId, actor.venueId, query.status, query.limit],
+    [actor.organizationId, actor.venueId, query.status, ...onlyZones, query.limit],
   )
   const [pending] = await databasePool.execute<RowDataPacket[]>(
-    `SELECT COUNT(*) AS total, COALESCE(SUM(policy = 'READY_WASTE'), 0) AS waste FROM sales_order_cancellations
-     WHERE organization_id = ? AND venue_id = ? AND status = 'PENDING'`,
-    [actor.organizationId, actor.venueId],
+    `SELECT COUNT(*) AS total, COALESCE(SUM(c.policy = 'READY_WASTE'), 0) AS waste,
+       ${authority?.ledZones.length ? `COALESCE(SUM(${inLedZones}), 0)` : '0'} AS led
+     FROM sales_order_cancellations c
+     WHERE c.organization_id = ? AND c.venue_id = ? AND c.status = 'PENDING'${onlyZones.length ? ` AND ${inLedZones}` : ''}`,
+    [...(authority?.ledZones ?? []), actor.organizationId, actor.venueId, ...onlyZones],
   )
+  const seats = authority ? await readSeats(actor, [...new Set(rows.map((row) => Number(row.visit_id)))], databasePool) : null
+  const canDecide = (row: CancellationRow): boolean => {
+    if (!authority) return canDecideReadyWaste || row.policy !== 'READY_WASTE'
+    return authority.isManager
+      || (seats?.get(Number(row.visit_id)) ?? []).some((seat) => authority.ledZones.includes(seat.zone_code))
+  }
   const pendingCount = Number(pending[0]?.total ?? 0)
   return {
     status: query.status,
     pendingCount,
-    decidableCount: pendingCount - (canDecideReadyWaste ? 0 : Number(pending[0]?.waste ?? 0)),
+    decidableCount: !authority ? pendingCount - (canDecideReadyWaste ? 0 : Number(pending[0]?.waste ?? 0))
+      : authority.isManager ? pendingCount : Number(pending[0]?.led ?? 0),
     canDecideReadyWaste,
+    returnKindRequired: authority !== null,
     entries: rows.map((row): CancellationQueueEntry => {
       const unitPriceVnd = money(row.unit_price_vnd, 'unit_price_vnd')
       return {
@@ -959,6 +1152,10 @@ export async function listCancellations(
         decisionNote: row.decision_note,
         blockedReason: row.status !== 'PENDING' ? null
           : Number(row.line_paid) ? 'PAID' : Number(row.visit_closed) ? 'VISIT_CLOSED' : null,
+        unitCode: row.unit_code,
+        returnKind: row.return_kind,
+        canDecide: canDecide(row),
+        mayUseVenueFault: authority?.isManager ?? false,
       }
     }),
   }
@@ -968,7 +1165,7 @@ export { MAX_LINE_QUANTITY }
 
 /* ---------------------- Module Phục vụ (v1.1) — hủy cả đơn ---------------- */
 
-export interface RequestOrderCancellationInput {
+export interface RequestOrderCancellationInput extends ReturnDecision {
   direct?: boolean
   orderId: number
   reason: string
@@ -1016,7 +1213,11 @@ export async function requestOrderCancellation(
   transaction?: PoolConnection,
 ): Promise<OrderCancellationRequestResult> {
   return inTransaction(transaction, async (connection) => {
-    const visitId = await lockMutableOrder(connection, actor, input.orderId)
+    const authority = await readReturnAuthority(actor, connection)
+    assertReturnRulesCurrent(authority, input.returnKind)
+    const visit = await lockMutableOrder(connection, actor, input.orderId, !authority)
+    if (authority) await assertOrderReturnable(connection, actor, input.orderId, visit)
+    const visitId = Number(visit.id)
     const [lines] = await connection.execute<OrderLineForCancellationRow[]>(
       `SELECT l.id AS line_id, l.line_no, l.item_name, l.item_code, l.variant_display_name,
               l.preparation_station, l.unit_price_vnd, l.quantity, l.cancelled_quantity,
@@ -1049,7 +1250,7 @@ export async function requestOrderCancellation(
 
     const madeAlready = pending.filter((line) => line.ticket_status === 'READY' || line.ticket_status === 'COLLECTED')
     const approvalOn = await readReadyCancelApproval(actor, connection)
-    if (madeAlready.length > 0) {
+    if (madeAlready.length > 0 && !authority) {
       if (!input.direct && !approvalOn && !(await hasPermission(actor, 'order.cancel.ready'))) {
         throw new AppError(
           403,
@@ -1082,17 +1283,20 @@ export async function requestOrderCancellation(
     }
 
     // Q35: phần chưa làm hủy ngay, phần đã làm xong chờ duyệt. Hai phần là hai nhóm để người duyệt chỉ thấy đúng phần của họ.
-    const holdReady = input.direct === true && approvalOn && !await mayDecideReadyWaste(actor)
+    const holdAll = authority !== null
+      && !(input.direct === true && input.returnKind !== undefined
+        && await mayDecideReturn(connection, actor, authority, visitId))
+    const holdReady = !authority && input.direct === true && approvalOn && !await mayDecideReadyWaste(actor)
     const now: PlannedLine[] = []
     const held: PlannedLine[] = []
     for (const line of pending) {
       const quantity = Number(line.quantity) - Number(line.cancelled_quantity)
       const ticketStatus: PreparationStatus = line.ticket_status ?? 'SUBMITTED'
-      const policy: CancellationPolicy = approvalOn
+      const policy: CancellationPolicy = approvalOn || authority
         ? (await resolveCancellationWaste(connection, actor, line, quantity)).policy
         : ticketStatus === 'READY' || ticketStatus === 'COLLECTED' ? 'READY_WASTE' : 'STANDARD'
       const planned = { line, quantity, ticketStatus, policy }
-      if (holdReady && policy === 'READY_WASTE') held.push(planned)
+      if (holdAll || (holdReady && policy === 'READY_WASTE')) held.push(planned)
       else now.push(planned)
     }
 
@@ -1104,7 +1308,7 @@ export async function requestOrderCancellation(
       groupIds.push(groupId)
       if (input.direct && lines === now) {
         const decision = await applyOrderCancellationGroup(actor, {
-          groupId, decision: 'APPROVED', idempotencyKey: input.idempotencyKey,
+          groupId, decision: 'APPROVED', ...returnDecisionOf(input), idempotencyKey: input.idempotencyKey,
         }, connection)
         wasteQuantity += decision.wasteQuantity
       } else {
@@ -1197,7 +1401,7 @@ async function insertCancellationGroup(
   return createdGroupId
 }
 
-export interface DecideOrderCancellationInput {
+export interface DecideOrderCancellationInput extends ReturnDecision {
   groupId: number
   decision: Exclude<CancellationStatus, 'PENDING'>
   note?: string
@@ -1248,7 +1452,12 @@ async function applyOrderCancellationGroup(
        WHERE organization_id = ? AND venue_id = ? AND group_id = ? AND status = 'PENDING' LIMIT 1`,
       [actor.organizationId, actor.venueId, input.groupId],
     )
-    if (found[0]) await lockMutableOrder(connection, actor, Number(found[0].order_id), input.decision === 'APPROVED')
+    // Luật leader xét bàn đã đóng ở từng dòng, sau khi biết bill đã thu chưa.
+    const authority = await readReturnAuthority(actor, connection)
+    if (found[0]) {
+      await lockMutableOrder(connection, actor, Number(found[0].order_id), input.decision === 'APPROVED' && !authority)
+    }
+    const decision = input.returnKind === 'MADE' ? 'REJECTED' : input.decision
     const [rows] = await connection.execute<
       (RowDataPacket & {
         id: number
@@ -1289,6 +1498,7 @@ async function applyOrderCancellationGroup(
           decision: input.decision,
           expectedVersion: Number(row.version),
           ...(input.note === undefined ? {} : { note: input.note }),
+          ...returnDecisionOf(input),
           // Mã chống trùng của từng dòng phải KHÁC nhau: cùng một mã cho bốn
           // lệnh ghi khác nhau sẽ bị lớp idempotency coi là một lần lặp lại và
           // ba dòng sau lặng lẽ không chạy.
@@ -1310,7 +1520,7 @@ async function applyOrderCancellationGroup(
         WHERE organization_id = ? AND venue_id = ? AND group_id = ?`,
       [actor.organizationId, actor.venueId, input.groupId],
     )
-    const wasteQuantity = input.decision === 'APPROVED' ? Number(wasteRows[0]?.total ?? 0) : 0
+    const wasteQuantity = decision === 'APPROVED' ? Number(wasteRows[0]?.total ?? 0) : 0
     const amountVnd = rows.reduce(
       (total, row) => total + money(row.unit_price_vnd, 'unit_price_vnd') * Number(row.quantity),
       0,
@@ -1321,19 +1531,19 @@ async function applyOrderCancellationGroup(
       orderId,
       cancellationGroupId: input.groupId,
       cancellationId: null,
-      decision: input.decision,
+      decision,
       lineCount: rows.length,
       quantity,
       wasteQuantity,
       amountVnd,
       reason: first.reason,
-      decisionNote: input.note ?? null,
+      decisionNote: input.note ?? (input.returnKind === 'MADE' ? MADE_NOTE : null),
       decidedByUserId: actor.userId,
     })
 
     return {
       groupId: input.groupId,
-      status: input.decision,
+      status: decision,
       wasteQuantity,
       decidedCount: rows.length,
       order: await getWaiterOrder(actor, orderId, connection),

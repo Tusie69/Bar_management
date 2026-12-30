@@ -71,6 +71,23 @@ describe("đơn chờ gửi", () => {
     expect(d.storage.getItem(KEY)).toBeNull()
   })
 
+  it("đơn chờ leader là đã gửi thành công: rời hàng đợi, không gửi lại", async () => {
+    const d = device()
+    const box = d.open()
+    const waiting = { orderId: null, submittedAt: "2027-01-04T14:40:00.000Z" }
+    d.send.mockResolvedValueOnce(waiting)
+    const entry = box.add(A)
+    await box.flush()
+    expect(d.send.mock.calls[0]![0]).toMatchObject({ acceptsPending: true })
+    expect(d.onSent).toHaveBeenCalledWith(expect.objectContaining({ key: entry.key }), waiting)
+    d.clock.now += 60_000
+    box.tick()
+    box.resume()
+    await settle()
+    expect(d.send).toHaveBeenCalledTimes(1)
+    expect(box.getSnapshot()).toEqual([])
+  })
+
   it("Hoàn tác ở giây 4,9 trả đủ món và không bao giờ gửi; đã gửi rồi thì trả null", async () => {
     const d = device()
     const box = d.open()

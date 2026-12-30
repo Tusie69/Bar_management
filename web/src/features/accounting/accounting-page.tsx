@@ -35,6 +35,7 @@ import {
   OPEN_BILL_COLUMNS,
   RECEIPT_COLUMNS,
   RECONCILIATION_SUMMARY,
+  REFUND_COLUMNS,
   reconciliationSheets,
   revenueColumns,
   toSheet,
@@ -257,6 +258,7 @@ function BillLines({ billId }: { billId: number }) {
             <li key={index} className="flex justify-between gap-4">
               <span className="min-w-0 break-words whitespace-normal">
                 {line.quantity} × {line.itemName} ({line.variantName})
+                {line.refundedQuantity ? `, đã hoàn ${line.refundedQuantity}` : ""}
               </span>
               <span className="tnum">{money(line.amountVnd)}</span>
             </li>
@@ -325,6 +327,7 @@ function Reconciliation({ date }: { date: string }) {
           <Part title="Theo thu ngân" columns={CASHIER_COLUMNS} rows={data.byCashier} />
           <Part title="Bill lệch" columns={MISMATCH_COLUMNS} rows={data.mismatches} />
           <Part title="Bill chưa thu" columns={OPEN_BILL_COLUMNS} rows={data.openBills} />
+          <Part title="Hoàn tiền từng món" columns={REFUND_COLUMNS} rows={data.refunds?.items ?? []} />
           {data.openBillCount > data.openBills.length ? (
             <Notice>
               Chỉ liệt kê {data.openBills.length} trong {data.openBillCount} bill chưa thu, cả ở đây và trong file. Xem
