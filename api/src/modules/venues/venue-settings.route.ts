@@ -194,7 +194,7 @@ settingsRouter.put(
   },
 )
 
-/** 29/12/2026: hiện, ẩn bàn C3 và A7 của 21GAM. Quyền của bàn sơ cua vì cùng là việc Lễ tân sửa sơ đồ trong ca. */
+/** 29/12/2026: hiện, ẩn bàn ít dùng của từng quán (21GAM: C3, A7; MID9: G4, V8; Blank: N5, N6). Quyền của bàn sơ cua vì cùng là việc Lễ tân sửa sơ đồ trong ca. */
 settingsRouter.get('/optional-tables', requireAuthentication, async (request, response) => {
   response.set('Cache-Control', 'no-store').json(await readOptionalTables(requireAuthenticatedActor(request)))
 })
