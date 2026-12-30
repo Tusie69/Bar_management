@@ -93,6 +93,10 @@ export type Permission =
   | "accounting.read"
   // Đợt 4 (migration 0107): nhóm phục vụ, leader và lịch khu.
   | "service_team.manage"
+  // Đợt 4 (migration 0108): đề xuất chi gửi trong nhóm Telegram.
+  | "spending.read"
+  | "spending.amount.edit"
+  | "spending.people.manage"
 
 const O: RoleCode = "OWNER"
 const A: RoleCode = "ADMIN"
@@ -189,6 +193,9 @@ export const PERMISSION_MATRIX: Record<Permission, RoleCode[]> = {
   "stock.recipe.manage": M,
   "accounting.read": [...M, AC],
   "service_team.manage": M,
+  "spending.read": [...M, AC],
+  "spending.amount.edit": [O, AC],
+  "spending.people.manage": [O],
 }
 
 export const PERMISSION_LABEL: Record<Permission, string> = {
@@ -258,6 +265,9 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "stock.recipe.manage": "Khai công thức món, bật trừ hàng đã bán",
   "accounting.read": "Xem và xuất số liệu kế toán",
   "service_team.manage": "Khai nhóm phục vụ, leader và lịch khu",
+  "spending.read": "Xem và xuất đề xuất chi",
+  "spending.amount.edit": "Sửa số tiền của đề xuất chi",
+  "spending.people.manage": "Chọn người duyệt chi trong nhóm Telegram",
 }
 
 export function roleCan(role: RoleCode, permission: Permission): boolean {
@@ -361,5 +371,5 @@ export const PERMISSION_GROUPS: { title: string; items: Permission[] }[] = [
       "stock.recipe.manage",
     ],
   },
-  { title: "Kế toán", items: ["accounting.read"] },
+  { title: "Kế toán", items: ["accounting.read", "spending.read", "spending.amount.edit", "spending.people.manage"] },
 ]

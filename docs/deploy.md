@@ -1229,3 +1229,77 @@ phút sau giờ gửi. `ZALO_401`: sai Bot Token. `ZALO_410`, `ZALO_422`: sai m�
 hạn mức tin của tháng. Sửa xong thì gửi lại bằng `--resend`. `NO_REPLY`: không rõ Zalo đã nhận chưa, lần sau tự gửi thêm một
 tin ghi “(Gửi lại)”.
 Tắt hẳn: `sudo systemctl disable --now 21gam-zalo-report.timer`.
+
+## 21. Bot đề xuất chi trên Telegram
+
+Một bot nghe ba nhóm Telegram, mỗi quán một nhóm, và ghi đề xuất chi vào database chung. Bot không nhắn tin, chỉ thả biểu
+tượng: 👀 đã nhận, 👍 đã duyệt, 👎 từ chối, 🎉 đã chi, 🤔 chưa rõ lệnh nên không đổi gì. Quy tắc:
+[thiết kế](superpowers/specs/2026-12-29-leader-in-phieu-le-tan-telegram-design.md), Phần 5.
+
+Migration `0108_spending_proposals.sql` chỉ thêm bảng và quyền. Chạy migration và đưa code lên trước, rồi làm lần lượt:
+
+1. **Tạo bot.** Trong Telegram, mở chat với **@BotFather** (có dấu tích xanh), gõ `/newbot`, đặt tên và username. BotFather
+   trả về một mã dạng `123456789:abc...`. Mã này là mật khẩu: không gửi qua chat, không chụp màn hình, không commit.
+
+2. **Tắt Group Privacy, trước khi mời bot vào nhóm.** Vẫn ở BotFather: `/setprivacy` → chọn bot → **Disable**. Còn bật thì bot
+   không đọc được `/đề xuất` có dấu. Đã lỡ mời bot vào nhóm trước đó thì xoá bot khỏi nhóm rồi mời lại.
+
+3. **Đặt mã bot lên VPS.** Lệnh dưới không hiện mã khi dán và không để lại mã trong lịch sử lệnh. Chạy riêng dòng đầu, dán mã
+   xong mới chạy các dòng sau:
+
+   ```bash
+   read -rsp 'Ma bot: ' T; echo; printf '%s' "$T" | sudo tee /etc/21gam/telegram-bot-token >/dev/null; unset T
+   sudo chown root:gam21 /etc/21gam/telegram-bot-token && sudo chmod 640 /etc/21gam/telegram-bot-token
+   ```
+
+4. **Bật bot:**
+
+   ```bash
+   sudo cp /srv/21gam/deploy/systemd/21gam-telegram-bot.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now 21gam-telegram-bot
+   journalctl -u 21gam-telegram-bot -n 20      # phải thấy "Bot @... đang nhận tin."
+   ```
+
+   Thấy dòng "Group Privacy đang bật" thì làm lại bước 2, rồi `sudo systemctl restart 21gam-telegram-bot`.
+
+5. **Tạo ba nhóm và gắn quán.** Mời bot vào từng nhóm, nhắn một tin bất kỳ. Trong cài đặt nhóm, mục **Reactions** phải cho phép
+   mọi biểu tượng, hoặc ít nhất 👀 👍 👎 🎉 🤔. Rồi chạy:
+
+   ```bash
+   telegram() { sudo -u gam21 bash -c 'cd /srv/21gam/api && node dist/modules/spending/telegram.cli.js "$@"' _ "$@"; }
+   telegram groups                  # in mã nhóm, tên nhóm và quán đang gắn
+   telegram link <mã nhóm> 1        # 21GAM
+   telegram link <mã nhóm> 11       # MID9
+   telegram link <mã nhóm> 12       # Blank
+   telegram groups                  # đọc lại: từng nhóm phải đúng quán
+   ```
+
+   Tin gửi trước khi gắn quán không được ghi. Gắn nhóm khác cho một quán thì nhóm cũ tự gỡ ra.
+
+6. **Khai người duyệt và Kế toán.** Mỗi người nhắn một tin trong nhóm sau khi nhóm đã gắn quán. Chủ quán mở
+   `/admin/spending` → **Người duyệt và Kế toán** và bật quyền ở **từng quán**: Chủ quán cần bật ở cả ba, quản lý MID9 và
+   Blank chỉ ở hai quán đó. Xem kỹ @username, vì tên hiển thị ai cũng đặt trùng được. Người duyệt phải tắt chế độ admin
+   **ẩn danh** trong nhóm, nếu không bot không biết ai đang duyệt.
+
+7. **Thử một vòng** ở một nhóm: `/đề xuất thử 10k` → trả lời tin đó bằng `/duyệt` → Kế toán trả lời tin đó bằng một ảnh. Bot
+   thả 👀, 👍, 🎉 và trang Đề xuất chi có đủ ảnh.
+
+**Không thấy bot phản ứng:** `journalctl -u 21gam-telegram-bot -n 30`. Trang Đề xuất chi cũng ghi "Bot nhận tin lần cuối lúc ...",
+màu đỏ khi quá 10 phút. Telegram chỉ giữ tin khoảng 24 giờ: bot ngừng lâu hơn thì phải gửi lại đề xuất.
+
+| Mã trong log | Nghĩa |
+|---|---|
+| `Mã bot sai hoặc đã bị đổi` | Đặt lại file mã ở bước 3 rồi `sudo systemctl restart 21gam-telegram-bot` |
+| `TELEGRAM_409` | Một chương trình khác đang dùng cùng mã bot. Không rõ là gì thì đổi mã ngay |
+| `TELEGRAM_400` khi thả biểu tượng | Nhóm không cho biểu tượng đó, xem bước 5. Đề xuất vẫn được ghi |
+| `TELEGRAM_429` | Gọi quá nhiều, bot tự chờ đúng số giây Telegram yêu cầu |
+| `NO_REPLY`, `HTTP_5xx` | Mạng hoặc Telegram đang lỗi, bot tự thử lại |
+| `TOO_LARGE` | Ảnh gửi dạng file nặng quá 700 KB. Vẫn ghi "Đã chi", mở ảnh trong nhóm Telegram |
+
+**Đổi mã khi lộ:** BotFather → `/revoke` → chọn bot. Mã cũ hỏng ngay. Đặt mã mới như bước 3 rồi
+`sudo systemctl restart 21gam-telegram-bot`. Nhóm, người duyệt và đề xuất cũ giữ nguyên.
+
+**Sau khi triển khai code mới:** bot tự chạy lại mỗi ngày một lần để nhận bản mới. Cần ngay thì restart như trên.
+
+**Tắt hẳn:** `sudo systemctl disable --now 21gam-telegram-bot`. Trang Đề xuất chi vẫn xem được dữ liệu cũ.

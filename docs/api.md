@@ -2583,3 +2583,18 @@ Tiền tố `/api/v1/accounting`. Chỉ có `GET`, tất cả cần `accounting.
 | `GET /reconciliation?date` | Cùng số với `GET /reports/reconciliation`; tên khách khu Social được thay bằng "Khu Social" |
 
 Quyền này tách khỏi `report.read` vì `report.read` còn mở danh sách lượt khách và hồ sơ khách trùng. File Excel do web tạo từ chính các câu trả lời trên; bộ cột nằm ở `web/src/features/accounting/columns.ts`.
+
+## Đề xuất chi (Đợt 4)
+
+Tiền tố `/api/v1/spending`. Đề xuất chỉ sinh ra từ nhóm Telegram của quán (bot: `docs/deploy.md` mục 21); không endpoint nào duyệt hay ghi đã chi. Quán luôn lấy từ phiên đăng nhập, mọi câu trả lời có `Cache-Control: private, no-store`. Số ở đây không cộng vào doanh thu và két.
+
+| Endpoint | Quyền | Việc |
+| --- | --- | --- |
+| `GET /proposals?from&to&sender&status&min&max&unknown=1` | `spending.read` | Danh sách, tổng theo trạng thái, người gửi, trạng thái bot. Ngày là ngày lịch giờ Việt Nam của tin, tối đa 92 ngày. `sender` là mã Telegram hoặc `anonymous`. `totals` không bị `status` lọc |
+| `GET /proposals/:id` | `spending.read` | Đề xuất, lịch sử, danh sách ảnh |
+| `GET /proposals/:id/receipts/:receiptId` | `spending.read` | Ảnh chuyển khoản dạng base64 |
+| `PATCH /proposals/:id/amount` | `spending.amount.edit` | `amountVnd`, `expectedVersion`. 409 `SPENDING_PROPOSAL_CHANGED` khi đề xuất vừa đổi |
+| `GET /people` | `spending.people.manage` | Người bot đã thấy trong nhóm của quán |
+| `PATCH /people/:telegramUserId` | `spending.people.manage` | `canApprove`, `canPay`, `expectedVersion`. 409 `SPENDING_PERSON_CHANGED` |
+
+Hai lệnh `PATCH` ghi nhật ký thao tác (`SPENDING_AMOUNT_UPDATED`, `SPENDING_PERSON_UPDATED`).

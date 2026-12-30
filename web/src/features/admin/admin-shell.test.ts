@@ -53,6 +53,7 @@ describe("sidebar quản trị", () => {
       "Báo cáo",
       "Đối soát",
       "Thu ngân",
+      "Đề xuất chi",
       "Tổng kho",
       "Duyệt hủy món",
       "Khách hàng",

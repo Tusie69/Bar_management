@@ -32,4 +32,6 @@ export const READ_ONLY_ADMIN_PERMISSIONS: readonly string[] = [
   'stock.variance.read',
   // Q47: cùng số liệu với Báo cáo và Đối soát.
   'accounting.read',
+  // Đợt 4: xem đề xuất chi. Sửa số tiền và chọn người duyệt là quyền ghi, không có ở đây.
+  'spending.read',
 ]

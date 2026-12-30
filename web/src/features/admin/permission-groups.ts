@@ -66,6 +66,9 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   { key: "stock-vat", label: "Khai VAT hàng và món", codes: ["stock.vat.manage"] },
   { key: "stock-recipe", label: "Khai công thức món, trừ hàng đã bán", codes: ["stock.recipe.manage"] },
   { key: "accounting", label: "Xem khu Kế toán", codes: ["accounting.read"] },
+  { key: "spending", label: "Xem đề xuất chi", codes: ["spending.read"] },
+  { key: "spending-amount", label: "Sửa số tiền đề xuất chi", codes: ["spending.amount.edit"] },
+  { key: "spending-people", label: "Chọn người duyệt chi", codes: ["spending.people.manage"] },
 ]
 
 export interface GroupState {

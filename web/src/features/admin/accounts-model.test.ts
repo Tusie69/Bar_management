@@ -201,6 +201,9 @@ describe("nhóm quyền của tài khoản", () => {
       "Khai VAT hàng và món",
       "Khai công thức món, trừ hàng đã bán",
       "Xem khu Kế toán",
+      "Xem đề xuất chi",
+      "Sửa số tiền đề xuất chi",
+      "Chọn người duyệt chi",
     ])
   })
 

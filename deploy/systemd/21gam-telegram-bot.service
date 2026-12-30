@@ -1,0 +1,38 @@
+# Bot ghi đề xuất chi từ ba nhóm Telegram vào database chung. Một tiến trình cho cả ba quán.
+# Hỏng ở đây không ảnh hưởng API bán hàng. Cài đặt: docs/deploy.md mục 21.
+
+[Unit]
+Description=21GAM bot đề xuất chi Telegram
+After=mysql.service network-online.target
+Wants=network-online.target
+# Thử lại mãi: không để systemd bỏ cuộc sau vài lần hỏng liền nhau.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=gam21
+Group=gam21
+# dotenv đọc /srv/21gam/api/.env (database) từ thư mục này.
+WorkingDirectory=/srv/21gam/api
+Environment=TELEGRAM_TOKEN_FILE=/etc/21gam/telegram-bot-token
+ExecStart=/usr/bin/node dist/modules/spending/telegram.cli.js run
+KillSignal=SIGTERM
+TimeoutStopSec=60
+Restart=always
+RestartSec=30
+# Mỗi ngày chạy lại một lần để nhận bản code mới sau khi triển khai. Tin gửi trong lúc chạy lại được đọc bù.
+RuntimeMaxSec=86400
+Nice=10
+SyslogIdentifier=21gam-telegram-bot
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

@@ -67,6 +67,11 @@ async function truncateFixtureTables(): Promise<void> {
   await databasePool.execute('DELETE FROM bottle_waivers')
   // 0104: sổ gửi báo cáo Zalo trỏ về venues.
   await databasePool.execute('DELETE FROM zalo_report_deliveries')
+  // 0108: đề xuất chi trỏ về venues và users.
+  for (const table of ['spending_receipts', 'spending_events', 'spending_proposals', 'telegram_people', 'telegram_chats']) {
+    await databasePool.execute(`DELETE FROM ${table}`)
+  }
+  await databasePool.execute('UPDATE telegram_state SET update_offset = NULL, last_update_at = NULL, last_ok_at = NULL')
   await databasePool.execute('DELETE FROM bottle_events')
   // Migration 0084: bảng lưu trữ của "Xóa hẳn" trỏ về venues và users.
   // Migration 0088: sổ kho trỏ về venues, memberships và users. 0100: mức VAT của món trỏ về cả món lẫn mặt hàng.

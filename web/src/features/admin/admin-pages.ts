@@ -84,6 +84,15 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Bill đã thu và huỷ bill, két tiền mặt, công nợ khách. Từng mục bật ở trang Cấu hình.",
   },
   {
+    // Đợt 4: đề xuất chi gửi trong nhóm Telegram của quán. Kế toán mở cùng trang này ở /ketoan.
+    path: "spending",
+    label: "Đề xuất chi",
+    title: "Đề xuất chi",
+    permission: "spending.read",
+    status: "integrated",
+    note: "Ai xin chi gì, ai duyệt, ảnh chuyển khoản, và người được duyệt trong nhóm Telegram.",
+  },
+  {
     // Việc 505: xem gộp tồn kho các quán. Từng quán vẫn giữ sổ riêng ở /kho.
     path: "inventory",
     label: "Tổng kho",

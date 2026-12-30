@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { databasePool } from '../src/database/pool.js'
 import { clearPrintAgentFailuresForTests } from '../src/modules/printing/print-agent.route.js'
-import { errorCode, get, key, mysqlDescribe, ok, post, put, rows } from './support/cashier-fixture.js'
+import { issue, pay } from './support/bill-split-fixture.js'
+import { enable, errorCode, get, key, mysqlDescribe, ok, post, put, rows } from './support/cashier-fixture.js'
 import { actor, clearFixture, initializeFixture, otherVenueId } from './support/integration-fixture.js'
 import { approve, approval, pend, resetLeaderFixture, submit, visitAt, type LeaderFixture, type MenuLine } from './support/leader-fixture.js'
 import {
@@ -325,6 +326,22 @@ mysqlDescribe('In phiếu Bar và Bếp', () => {
       await dueNow()
       expect(await claim(token)).toMatchObject([{ kind: 'TICKET', reprint: false, lines: [{ quantity: 1 }] }])
       expect(await outbox('PRINT_CANCEL')).toMatchObject([{ status: 'SKIPPED' }])
+    })
+
+    it('quản lý hoàn tiền món chưa pha trên bill đã thu: Bar nhận một phiếu HUỶ đúng số', async () => {
+      await enable('voidPaid', 'splitMerge')
+      await install(['BAR'])
+      const order = await place([{ ...f.beer, quantity: 3 }])
+      for (const job of await claim(token)) await report(token, job)
+      const bill = await issue(f.cashier, visit!)
+      await ok(pay(f.cashier, bill.id))
+      const [line] = await rows<{ id: number }>('SELECT id FROM sales_order_lines WHERE order_id = ?', [order.orderId])
+      const items = [{ orderLineId: Number(line!.id), quantity: 1, returnKind: 'NOT_MADE', confirmMismatch: true }]
+      const { preview } = await ok<{ preview: { amountVnd: number } }>(post(f.owner, `/bills/${bill.id}/refunds/preview`, { items }))
+      await ok(post(f.owner, `/bills/${bill.id}/refunds`, {
+        items, method: 'CASH', reason: 'Khách không đợi nữa', expectedAmountVnd: preview.amountVnd, idempotencyKey: key(),
+      }))
+      expect(await claim(token)).toMatchObject([{ kind: 'CANCEL', station: 'BAR', lines: [{ quantity: 1, note: 'Còn lại 2' }] }])
     })
 
     it('từ chối trả đồ thì không có phiếu HUỶ', async () => {
