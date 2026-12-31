@@ -4,8 +4,9 @@ import express, { Router, type ErrorRequestHandler, type Request } from 'express
 import { requireAuthentication, requireCsrfProtection, requirePermission } from '../../auth/auth.middleware.js'
 import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
-import { rangeOf } from '../accounting/date-range.js'
+import { dateOf, rangeOf } from '../accounting/date-range.js'
 import { positiveId } from '../inventory/inventory.model.js'
+import { compareDifferences, compareNight, compareNights } from './comparison.repository.js'
 import { readIposConfig } from './ipos-config.js'
 import { importD07, listImports, previewImport, requireIposConfig, undoLatestImport } from './ipos-import.repository.js'
 import { fileTooLarge } from './xlsx-reader.js'
@@ -41,6 +42,18 @@ iposRouter.get('/imports', async (request, response) => {
   const actor = requireAuthenticatedActor(request)
   await requireIposConfig(actor)
   response.json({ imports: await listImports(actor) })
+})
+
+iposRouter.get('/nights', async (request, response) => {
+  response.json({ nights: await compareNights(requireAuthenticatedActor(request), rangeOf(request.query)) })
+})
+
+iposRouter.get('/differences', async (request, response) => {
+  response.json({ nights: await compareDifferences(requireAuthenticatedActor(request), rangeOf(request.query)) })
+})
+
+iposRouter.get('/nights/:date', async (request, response) => {
+  response.json(await compareNight(requireAuthenticatedActor(request), dateOf(request.params.date, 'Đêm')))
 })
 
 iposRouter.post('/preview', ...canImport, receiveFile, async (request, response) => {
