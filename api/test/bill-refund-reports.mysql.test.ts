@@ -65,7 +65,7 @@ mysqlDescribe('Báo cáo sau khi hoàn tiền từng món', () => {
     await ok(post(f.owner, `/bills/${bill.id}/refunds`,
       { items, method, reason: 'Khách trả món', expectedAmountVnd: preview.amountVnd, idempotencyKey: key() }))
   }
-  const sheet = async (date: string) => (await loadDailyRows(actor, date, date))[0]!
+  const sheet = async (date: string) => (await loadDailyRows(actor, date, date, date))[0]!
 
   it('hoàn sang ca sau: mọi số của ngày bán đều giảm, ngày sau không đổi, tiền mặt ra khỏi két ngày sau', async () => {
     await moveToYesterday()

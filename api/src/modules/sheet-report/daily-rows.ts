@@ -2,12 +2,15 @@
  * Số liệu từng ngày kinh doanh cho báo cáo Google Sheet. Chỉ đọc, chỉ ra số tổng: không tên khách, không SĐT.
  *
  * Doanh thu, số bill và số khách dùng đúng luật đếm của `businessReport` (bill `PAID`, bỏ lượt `ENTRY_ERROR`), nên
- * sheet và trang Báo cáo phải luôn ra cùng số. Quy tắc từng cột: docs/superpowers/specs/2026-12-25-bao-cao-google-sheet-design.md
+ * sheet và trang Báo cáo phải luôn ra cùng số. Quán còn bán trên iPOS thì tiền của đêm lấy theo `ipos/night-source.ts`,
+ * còn khách vẫn từ app. Quy tắc từng cột: docs/superpowers/specs/2026-12-25-bao-cao-google-sheet-design.md
  */
 import type { RowDataPacket } from 'mysql2/promise'
 
 import { databasePool } from '../../database/pool.js'
 import { netBillSql, netCapturedSql } from '../bills/refund-sql.js'
+import { readIposConfig } from '../ipos/ipos-config.js'
+import { loadNightSources } from '../ipos/night-source.js'
 import { SHAREHOLDER_SOURCE_CODE, STAFF_SOURCE_CODE } from '../referrers/referrer-model.js'
 import type { VenueScope } from '../venues/venue-config.js'
 import { readVenueFeatures } from '../venues/venue-features.js'
@@ -117,8 +120,9 @@ async function readSplit(scope: VenueScope): Promise<string> {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(split) ? split : DEFAULT_SPLIT
 }
 
+/** `bills` là `null` khi tiền của đêm này không lấy từ app: chỉ dựng phần khách. */
 function buildDay(
-  businessDate: string, visits: VisitFacts[], bills: BillFacts[], split: string, guestMixEnabled: boolean,
+  businessDate: string, visits: VisitFacts[], bills: BillFacts[] | null, split: string, guestMixEnabled: boolean,
 ): DailyRow {
   const row: DailyRow = {
     businessDate, revenue: null, bills: null, marketingBills: null, marketingRevenue: null, shareholderBills: null,
@@ -185,6 +189,11 @@ function buildDay(
     if (guestMixEnabled && classified < count.guests) checks.push(`${count.guests - classified} khách chưa phân loại`)
   }
 
+  if (!bills) {
+    row.check = checks.join('; ')
+    return row
+  }
+
   const paid = bills.filter((bill) => bill.status === 'PAID')
   if (paid.length) {
     const sum = { bills: 0, revenue: 0, shareholderBills: 0, shareholder: 0, staffBills: 0, staff: 0, foreign: 0 }
@@ -232,10 +241,14 @@ function buildDay(
   return row
 }
 
-/** Mỗi ngày trong khoảng đúng một dòng. Ngày trước `startDate` để trống dù app có dữ liệu chạy thử. */
-export async function loadDailyRows(
-  scope: VenueScope, from: string, to: string, startDate?: string,
-): Promise<DailyRow[]> {
+interface AppFacts {
+  /** Dòng của một ngày; `withMoney` là `false` thì bỏ phần tiền và bill. */
+  row(date: string, withMoney: boolean): DailyRow
+  paidBills(date: string): number
+}
+
+/** Ngày trước `startDate` coi như trống dù app có dữ liệu chạy thử. */
+async function loadAppFacts(scope: VenueScope, from: string, to: string, startDate?: string): Promise<AppFacts> {
   const params = [scope.organizationId, scope.venueId, from, to]
   const mix = guestMixSelect((column) => `v.${column}`)
   const [visits] = await databasePool.execute<VisitFacts[]>(
@@ -260,15 +273,85 @@ export async function loadDailyRows(
   const { guestMix } = await readVenueFeatures(scope)
   const visitsByDate = groupByDate(visits)
   const billsByDate = groupByDate(bills)
+  const visible = <T>(groups: Map<string, T[]>, date: string): T[] => (!startDate || date >= startDate ? groups.get(date) ?? [] : [])
+  return {
+    row: (date, withMoney) => buildDay(date, visible(visitsByDate, date), withMoney ? visible(billsByDate, date) : null, split, guestMix),
+    paidBills: (date) => visible(billsByDate, date).filter((bill) => bill.status === 'PAID').length,
+  }
+}
+
+/** Chỉ số của app, mỗi ngày trong khoảng đúng một dòng. Tin Zalo dùng hàm này: lúc hết ca chưa thể có file iPOS của đêm. */
+export async function loadAppDailyRows(scope: VenueScope, from: string, to: string, startDate?: string): Promise<DailyRow[]> {
+  const facts = await loadAppFacts(scope, from, to, startDate)
+  return datesBetween(from, to).map((date) => facts.row(date, true))
+}
+
+/**
+ * Như trên, nhưng đêm còn bán trên iPOS lấy tiền của iPOS. iPOS không chia bill theo MKT, CĐT, NV hay khách nước ngoài nên các
+ * cột đó để trống. `today` là ngày kinh doanh đang chạy; `startDate` không chặn số iPOS vì đó là số bán thật.
+ */
+export async function loadDailyRows(
+  scope: VenueScope, from: string, to: string, today: string, startDate?: string,
+): Promise<DailyRow[]> {
+  const [facts, sources] = await Promise.all([
+    loadAppFacts(scope, from, to, startDate), loadNightSources(scope, { from, to }, today),
+  ])
   return datesBetween(from, to).map((date) => {
-    const visible = !startDate || date >= startDate
-    return buildDay(
-      date, visible ? visitsByDate.get(date) ?? [] : [], visible ? billsByDate.get(date) ?? [] : [], split, guestMix,
-    )
+    const source = sources.of(date)
+    if (source === 'APP') return facts.row(date, true)
+    const row = facts.row(date, false)
+    const checks: string[] = []
+    const night = sources.money(date)
+    // File phủ cả đêm quán nghỉ: để trống như app, không ghi 0.
+    if (night?.bills) {
+      row.revenue = night.totalVnd
+      row.bills = night.bills
+      checks.push('Số iPOS')
+    } else if (sources.isGap(date)) checks.push('Chưa có file iPOS')
+    const ignored = facts.paidBills(date)
+    if (ignored) checks.push(`App có ${ignored} bill, chưa tính`)
+    row.check = [...checks, row.check].filter(Boolean).join('; ')
+    return row
   })
 }
 
-/** Ngày kinh doanh sớm nhất có lượt khách ở các quán; `null` khi chưa có gì. */
+const TOUCHED_WITHIN_MS = 2 * 86_400_000
+
+/**
+ * Tháng ("YYYY-MM") có số iPOS vừa đổi trong hai ngày qua, để lần chạy thường ghi lại cả tháng cũ: file vừa nhập hoặc vừa gỡ, và
+ * mọi tháng từ đêm iPOS đầu tiên khi vừa đổi ngày chuyển sang app.
+ */
+export async function touchedMonths(scopes: readonly VenueScope[], now: Date): Promise<string[]> {
+  const since = new Date(now.getTime() - TOUCHED_WITHIN_MS)
+  const currentMonth = new Date(now.getTime() + 2 * 3_600_000).toISOString().slice(0, 7)
+  const months = new Set<string>()
+  const add = (from: string, to: string) => {
+    for (const date of datesBetween(from, to)) if (date.slice(0, 7) <= currentMonth) months.add(date.slice(0, 7))
+  }
+  for (const scope of scopes) {
+    const [imports] = await databasePool.query<(RowDataPacket & { period_from: Date; period_to: Date })[]>(
+      `SELECT period_from, period_to FROM ipos_imports
+        WHERE organization_id = ? AND venue_id = ? AND (imported_at >= ? OR undone_at >= ?)`,
+      [scope.organizationId, scope.venueId, since, since],
+    )
+    for (const item of imports) add(dateOnly(item.period_from), dateOnly(item.period_to))
+    const changedAt = (await readIposConfig(scope))?.appFromChangedAt
+    if (!changedAt || Date.parse(changedAt) < since.getTime()) continue
+    const first = await firstIposNight(scope)
+    if (first) add(first, `${currentMonth}-01`)
+  }
+  return [...months].sort()
+}
+
+async function firstIposNight(scope: VenueScope): Promise<string | null> {
+  const [[row]] = await databasePool.query<(RowDataPacket & { night: Date | null })[]>(
+    'SELECT MIN(night) AS night FROM ipos_bills WHERE organization_id = ? AND venue_id = ? AND removed_at IS NULL',
+    [scope.organizationId, scope.venueId],
+  )
+  return row?.night ? dateOnly(row.night) : null
+}
+
+/** Ngày kinh doanh sớm nhất có lượt khách hoặc bill iPOS ở các quán; `null` khi chưa có gì. */
 export async function firstBusinessDate(scopes: readonly VenueScope[]): Promise<string | null> {
   let first: string | null = null
   for (const scope of scopes) {
@@ -276,8 +359,10 @@ export async function firstBusinessDate(scopes: readonly VenueScope[]): Promise<
       'SELECT MIN(business_date) AS first_date FROM visits WHERE organization_id = ? AND venue_id = ?',
       [scope.organizationId, scope.venueId],
     )
-    const value = rows[0]?.first_date
-    if (value && (first === null || dateOnly(value) < first)) first = dateOnly(value)
+    const visited = rows[0]?.first_date
+    for (const date of [visited ? dateOnly(visited) : null, await firstIposNight(scope)]) {
+      if (date && (first === null || date < first)) first = date
+    }
   }
   return first
 }

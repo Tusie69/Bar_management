@@ -9,7 +9,7 @@ import { committedReadPool, databasePool } from '../../database/pool.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { firstBusinessDate, loadDailyRows } from './daily-rows.js'
 import { connectSheets, parseServiceAccountKey } from './google-sheets.js'
-import { readSheetReportConfig, resolveMonths, VENUES } from './settings.js'
+import { currentBusinessDate, readSheetReportConfig, resolveMonths, VENUES } from './settings.js'
 import { syncReport } from './sync.js'
 
 async function main(): Promise<void> {
@@ -24,7 +24,7 @@ async function main(): Promise<void> {
   const client = await connectSheets(config.spreadsheetId, key)
   const result = await syncReport(client, {
     venues: VENUES, months, currentMonth, now,
-    loadRows: (venue, from, to) => loadDailyRows(venue, from, to, config.startDates.get(venue.venueId)),
+    loadRows: (venue, from, to) => loadDailyRows(venue, from, to, currentBusinessDate(now), config.startDates.get(venue.venueId)),
   })
   console.log(`Đã cập nhật ${result.writtenTabs.length} tab: ${result.writtenTabs.join(', ')}`)
   for (const error of result.errors) console.error(error)

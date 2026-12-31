@@ -81,7 +81,7 @@ async function setting(key: string, value: unknown) {
 }
 
 async function today(startDate?: string): Promise<DailyRow> {
-  const [row] = await loadDailyRows(actor, businessDate, businessDate, startDate)
+  const [row] = await loadDailyRows(actor, businessDate, businessDate, nextDate, startDate)
   if (!row) throw new Error('Thiếu dòng của ngày')
   return row
 }
@@ -184,7 +184,7 @@ mysqlDescribe('Báo cáo Google Sheet (gam21_platform_it_test only)', () => {
 
   it('không có dữ liệu là trống; có khách mà chưa có bill thì tiền trống và có cảnh báo', async () => {
     await visit({ guests: 4 })
-    const rows = await loadDailyRows(actor, businessDate, nextDate)
+    const rows = await loadDailyRows(actor, businessDate, nextDate, nextDate)
     expect(rows.map((row) => [row.businessDate, row.guests, row.revenue, row.bills, row.check])).toEqual([
       [businessDate, 4, null, null, 'Chưa có bill trên app'], [nextDate, null, null, null, ''],
     ])
