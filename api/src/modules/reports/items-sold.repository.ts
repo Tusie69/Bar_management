@@ -42,6 +42,8 @@ interface Row extends RowDataPacket {
   date: Date; code: string; name: string; group_name: string | null; quantity: string | number; amount: string | number
 }
 
+/** Phép so chữ mặc định của bảng bỏ qua dấu: gộp theo nó thì "Mojito dừa" và "Mojito dứa" thành một món. */
+const EXACT = 'COLLATE utf8mb4_0900_as_cs'
 const tidy = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ')
 const keyOf = (name: string) => tidy(name).toLocaleLowerCase('vi')
 
@@ -78,11 +80,12 @@ async function venueRows(scope: VenueScope, range: ReportRange, today: string | 
   const [sources, [ipos], [missing], [app]] = await Promise.all([
     loadNightSources(scope, range, today),
     databasePool.query<Row[]>(
-      `SELECT b.night AS date, item.item_code AS code, item.item_name AS name, item.group_name, SUM(item.quantity) AS quantity,
+      `SELECT b.night AS date, item.item_code AS code, item.item_name ${EXACT} AS name, item.group_name, SUM(item.quantity) AS quantity,
               SUM(item.amount_vnd) AS amount
          FROM ipos_bills AS b JOIN ipos_bill_lines AS item ON ${linesOfBillSql('item', 'b')}
         WHERE b.organization_id = ? AND b.venue_id = ? AND b.night BETWEEN ? AND ? AND b.removed_at IS NULL
-        GROUP BY b.night, item.item_code, item.item_name, item.group_name`, within),
+        GROUP BY b.night, item.item_code, item.item_name ${EXACT}, item.group_name
+        ORDER BY 1, 2, 3, 4`, within),
     databasePool.query<(RowDataPacket & { date: Date })[]>(
       `SELECT DISTINCT b.night AS date FROM ipos_bills AS b
         WHERE b.organization_id = ? AND b.venue_id = ? AND b.night BETWEEN ? AND ? AND b.removed_at IS NULL AND ${missingItemsSql('b')}`, within),
@@ -91,7 +94,7 @@ async function venueRows(scope: VenueScope, range: ReportRange, today: string | 
       `SELECT sold.date, '' AS code, sold.name, sold.group_name, SUM(sold.quantity) AS quantity, SUM(sold.quantity * sold.price) AS amount
          FROM (SELECT b.business_date AS date, c.name AS group_name, bl.unit_price_vnd AS price,
                       IF((SELECT COUNT(*) FROM menu_item_variants AS size WHERE size.venue_id = o.venue_id AND size.menu_item_id = o.menu_item_id) > 1,
-                         CONCAT(bl.item_name, ' (', bl.variant_display_name, ')'), bl.item_name) AS name,
+                         CONCAT(bl.item_name, ' (', bl.variant_display_name, ')'), bl.item_name) ${EXACT} AS name,
                       CAST(bl.quantity AS SIGNED) - (SELECT IFNULL(SUM(rfl.quantity), 0) FROM bill_refund_lines AS rfl
                         WHERE rfl.bill_line_id = bl.id) AS quantity
                  FROM bills AS b
@@ -100,7 +103,8 @@ async function venueRows(scope: VenueScope, range: ReportRange, today: string | 
                  JOIN menu_items AS m ON m.venue_id = o.venue_id AND m.id = o.menu_item_id
                  JOIN menu_categories AS c ON c.venue_id = m.venue_id AND c.id = m.category_id
                 WHERE b.organization_id = ? AND b.venue_id = ? AND b.business_date BETWEEN ? AND ? AND b.status = 'PAID') AS sold
-        GROUP BY sold.date, sold.name, sold.group_name`, within),
+        GROUP BY sold.date, sold.name, sold.group_name
+        ORDER BY 1, 3, 4`, within),
   ])
   const read = (rows: Row[], source: 'APP' | 'IPOS') => rows.map((row): SoldRow => ({
     source, date: row.date.toISOString().slice(0, 10), code: row.code, name: row.name, groupName: row.group_name,

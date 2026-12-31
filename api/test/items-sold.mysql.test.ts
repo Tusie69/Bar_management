@@ -30,6 +30,10 @@ describe('gộp món theo tên', () => {
     ])
   })
 
+  it('nhiều quán bán cùng tên thì cộng lại', () => {
+    expect(mergeItems([[sold()], [sold({ name: 'gin tonic', quantity: 2 })]])).toMatchObject([{ quantity: 3, amountVnd: 200_000 }])
+  })
+
   it('mã iPOS đổi tên thì gộp về tên mới nhất, nhưng mã của quán này không kéo theo quán kia', () => {
     const renamed = [sold({ code: 'A', name: 'Tên cũ', date: '2026-10-23' }), sold({ code: 'A', name: 'Tên mới' })]
     expect(mergeItems([renamed, [sold({ code: 'A', name: 'Món khác' })]]).map(({ name, quantity }) => [name, quantity])).toEqual([
@@ -98,6 +102,23 @@ mysqlDescribe('món đã bán (MySQL)', () => {
     expect(await brief()).toEqual([['Soju', 3, 250_000, 'IPOS'], ['Bia lạ', 1, 50_000, 'IPOS']])
     await setStoredAppFrom(IPOS_NIGHT)
     expect(await brief()).toEqual([[await beerName(), 10, 500_000, 'APP'], ['Soju', 1, 100_000, 'IPOS']])
+  })
+
+  it('món chỉ khác dấu không bị gộp, ở cả món iPOS không có mã lẫn món app', async () => {
+    await configureIpos()
+    await loadIpos([iposBill('I1', 300_000)])
+    await save('I1', 300_000, [
+      { ...line(1, 'Mojito dừa', 100_000), itemCode: '' }, { ...line(2, 'Mojito dứa', 200_000, 2), itemCode: '' },
+    ])
+    expect(await brief()).toEqual([['Mojito dứa', 2, 200_000, 'IPOS'], ['Mojito dừa', 1, 100_000, 'IPOS']])
+    await setStoredAppFrom(IPOS_NIGHT)
+    const visitId = await visitAt()
+    await ok(submit(f.owner, visitId, [{ ...f.beer, quantity: 1 }, { ...f.wine, quantity: 1 }]))
+    const bill = await issue(f.cashier, visitId)
+    await ok(pay(f.cashier, bill.id))
+    await rows('UPDATE bills SET business_date = ?', [IPOS_NIGHT])
+    await rows("UPDATE bill_lines SET item_name = IF(item_code = 'BIA', 'Mojito dừa', 'Mojito dứa')")
+    expect(await brief()).toEqual([['Mojito dứa', 1, 900_000, 'APP'], ['Mojito dừa', 1, 50_000, 'APP']])
   })
 
   it('bill 0 đồng vì giảm hết vẫn đếm món; bill bị gỡ hoặc đổi tổng ở lần nhập D07 sau thì hết tính và báo thiếu', async () => {
