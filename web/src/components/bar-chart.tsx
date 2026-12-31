@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils"
 export interface BarDatum {
   key: string
   label: string
+  /** Shorter text under the axis; the tooltip and the table keep `label`. */
+  axisLabel?: string
   values: number[]
   highlight?: boolean
 }
@@ -143,7 +145,7 @@ export function BarChart({
                       fontWeight={d.highlight ? 600 : 400}
                       className="tnum"
                     >
-                      {d.label}
+                      {d.axisLabel ?? d.label}
                     </text>
                   ) : null}
                   <rect

@@ -386,6 +386,10 @@ export interface BusinessReportTotals {
   guestMix: GuestMixTotals
   tableTurns: number
   revenuePerGuestVnd: number | null
+  /** Hai vế của chi tiêu mỗi khách: đêm lấy số iPOS chỉ tính khi có cả doanh thu lẫn khách. Vắng ở máy chủ cũ. */
+  spendBasis?: { revenueVnd: number; guests: number }
+  /** Phần iPOS nằm trong doanh thu, số đêm chưa có file, và bill app không được tính. Vắng ở máy chủ cũ. */
+  ipos?: { bills: number; revenueVnd: number; missingNights: number; ignoredAppBills: number }
   outstandingVnd: number
   outstandingBills: number
 }
@@ -397,6 +401,10 @@ export interface BusinessReportDay {
   visits: number
   guests: number
   guestMix: GuestMixTotals
+  /** Doanh thu của đêm lấy ở đâu. Vắng ở máy chủ cũ, khi đó là app. */
+  source?: "APP" | "IPOS" | "IPOS_MISSING"
+  /** Đêm đã qua mà chưa có file iPOS: doanh thu 0 nghĩa là chưa biết. */
+  gap?: boolean
 }
 
 export interface BusinessReportSource {

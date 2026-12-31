@@ -15,6 +15,7 @@ export function combineReports(reports: { venueId: number; report: BusinessRepor
     revenueVnd: 0, subtotalVnd: 0, vatVnd: 0, paidBills: 0, visits: 0, guests: 0,
     guestMix: guestMixTotalsFromRow(undefined),
     tableTurns: 0, outstandingVnd: 0, outstandingBills: 0, averageBillVnd: null, revenuePerGuestVnd: null,
+    spendBasis: { revenueVnd: 0, guests: 0 }, ipos: { bills: 0, revenueVnd: 0, missingNights: 0, ignoredAppBills: 0 },
   }
   const days = new Map<string, ReportDayPoint>()
   const sources = new Map<string, ReportSourceRow>()
@@ -23,14 +24,23 @@ export function combineReports(reports: { venueId: number; report: BusinessRepor
       'tableTurns', 'outstandingVnd', 'outstandingBills'] as const) {
       totals[key] = sum(totals[key], report.totals[key])
     }
+    for (const key of ['revenueVnd', 'guests'] as const) {
+      totals.spendBasis[key] = sum(totals.spendBasis[key], report.totals.spendBasis[key])
+    }
+    for (const key of ['bills', 'revenueVnd', 'missingNights', 'ignoredAppBills'] as const) {
+      totals.ipos[key] = sum(totals.ipos[key], report.totals.ipos[key])
+    }
     totals.guestMix = addGuestMixTotals(totals.guestMix, report.totals.guestMix, sum)
     for (const point of report.byDate) {
       const day = days.get(point.businessDate)
       if (!day) days.set(point.businessDate, { ...point })
       else {
-        for (const key of ['revenueVnd', 'paidBills', 'visits', 'guests'] as const) {
+        for (const key of ['revenueVnd', 'paidBills', 'visits', 'guests', 'ignoredAppBills'] as const) {
           day[key] = sum(day[key], point[key])
         }
+        // Một ngày của ba quán: có quán nào lấy số iPOS thì ngày đó mang nhãn iPOS.
+        if (day.source === 'APP' || point.source === 'IPOS') day.source = point.source
+        day.gap ||= point.gap
         day.guestMix = addGuestMixTotals(day.guestMix, point.guestMix, sum)
       }
     }
@@ -43,7 +53,7 @@ export function combineReports(reports: { venueId: number; report: BusinessRepor
     }
   }
   if (totals.paidBills) totals.averageBillVnd = Math.round(totals.revenueVnd / totals.paidBills)
-  if (totals.guests) totals.revenuePerGuestVnd = Math.round(totals.revenueVnd / totals.guests)
+  if (totals.spendBasis.guests) totals.revenuePerGuestVnd = Math.round(totals.spendBasis.revenueVnd / totals.spendBasis.guests)
   for (const source of sources.values()) {
     const expected = source.booked - source.cancelled
     source.arrivalRate = expected > 0 ? Math.round((source.checkedIn / expected) * 1000) / 1000 : null

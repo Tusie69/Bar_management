@@ -8,7 +8,6 @@ import { createWalkIn } from '../src/modules/bookings/booking.repository.js'
 import { compareNights } from '../src/modules/ipos/comparison.repository.js'
 import { importD07, previewImport, undoLatestImport } from '../src/modules/ipos/ipos-import.repository.js'
 import { businessReport, dailyReconciliation } from '../src/modules/reports/report.repository.js'
-import { loadDailyRows } from '../src/modules/sheet-report/daily-rows.js'
 import {
   actor, businessDate, clearFixture, initializeFixture, otherVenueId, resetFixture, seedFixtureAccount, signInAtPortal, tableId,
 } from './support/integration-fixture.js'
@@ -177,14 +176,14 @@ mysqlDescribe('đối chiếu iPOS theo đêm (MySQL)', () => {
     expect(await compareNights({ ...accountant, venueId: otherVenueId }, range)).toEqual([])
   })
 
-  it('nhập file không đổi báo cáo Admin, đối soát, doanh thu Kế toán và dòng Google Sheet', async () => {
+  it('nhập file: đối soát và số tiền thu trên app không đổi; báo cáo Admin đổi đúng bằng số iPOS của đêm', async () => {
     await appBill('PAID', 200_000)
-    const snapshot = async () => [
-      await businessReport(owner, range), await dailyReconciliation(owner, NIGHT), await accountingRevenue(actor, range), await loadDailyRows(actor, range.from, range.to),
-    ]
-    const before = await snapshot()
+    const appSide = async () => [await dailyReconciliation(owner, NIGHT), await accountingRevenue(actor, range)]
+    const before = await appSide()
+    expect((await businessReport(owner, range)).totals).toMatchObject({ revenueVnd: 0, ipos: { bills: 0, ignoredAppBills: 1 } })
     await load([ipos('I1', 700_000), ipos('I2', 800_000)])
-    expect(await snapshot()).toEqual(before)
+    expect(await appSide()).toEqual(before)
+    expect((await businessReport(owner, range)).totals).toMatchObject({ revenueVnd: 1_650_000, paidBills: 2, ipos: { revenueVnd: 1_650_000, ignoredAppBills: 1 } })
   })
 
   it('ngày sai bị từ chối', async () => {

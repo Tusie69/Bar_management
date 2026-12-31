@@ -19,6 +19,7 @@
  */
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
+import { loadNightSources, type NightSource } from '../ipos/night-source.js'
 import type { VenueScope } from '../venues/venue-config.js'
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
@@ -88,8 +89,19 @@ export interface ReportTotals {
   guestMix: GuestMixTotals
   /** Số cặp (lượt ghé, bàn) khác nhau — một đoàn đổi bàn tính hai lượt bàn; nhóm khu Social không tính. */
   tableTurns: number
-  /** Doanh thu / tổng khách. `null` khi chưa có khách nào. */
+  /** Doanh thu / khách của `spendBasis`. `null` khi chưa có khách nào. */
   revenuePerGuestVnd: number | null
+  /** Hai vế của chi tiêu mỗi khách. Đêm lấy số iPOS chỉ vào đây khi có cả doanh thu lẫn khách, vì iPOS không ghi số khách. */
+  spendBasis: { revenueVnd: number; guests: number }
+  /** Phần của iPOS trong doanh thu ở trên, và những gì bị thiếu hoặc bỏ ra. */
+  ipos: {
+    bills: number
+    revenueVnd: number
+    /** Đêm đã qua mà chưa có file iPOS. */
+    missingNights: number
+    /** Bill app đã thu ở những đêm lấy số iPOS: không tính vào doanh thu. */
+    ignoredAppBills: number
+  }
   /** Tiền của bill đã chốt nhưng chưa thu, nằm trong khoảng ngày này. */
   outstandingVnd: number
   outstandingBills: number
@@ -102,6 +114,10 @@ export interface ReportDayPoint {
   visits: number
   guests: number
   guestMix: GuestMixTotals
+  source: NightSource
+  /** Đêm đã qua mà chưa có file iPOS: doanh thu 0 ở đây là chưa biết, không phải không bán được. */
+  gap: boolean
+  ignoredAppBills: number
 }
 
 export interface ReportSourceRow {
@@ -122,13 +138,6 @@ export interface BusinessReport {
   bySource: ReportSourceRow[]
 }
 
-interface BillTotalsRow extends RowDataPacket {
-  paid_bills: number | string
-  revenue: string | number | null
-  subtotal: string | number | null
-  vat: string | number | null
-}
-
 interface OutstandingRow extends RowDataPacket {
   bills: number | string
   total: string | number | null
@@ -146,6 +155,8 @@ interface TurnsRow extends RowDataPacket {
 interface BillDayRow extends RowDataPacket {
   business_date: Date | string
   revenue: string | number | null
+  subtotal: string | number | null
+  vat: string | number | null
   paid_bills: number | string
 }
 
@@ -177,17 +188,9 @@ function everyDate(range: ReportRange): BusinessDate[] {
   return dates
 }
 
-export async function businessReport(actor: AuthenticatedActor, range: ReportRange): Promise<BusinessReport> {
+/** `today` là ngày kinh doanh đang chạy, chỉ để biết đêm nào thiếu file iPOS; bỏ trống thì tính theo đồng hồ của app. */
+export async function businessReport(actor: AuthenticatedActor, range: ReportRange, today?: string): Promise<BusinessReport> {
   const scope = [actor.organizationId, actor.venueId, range.from, range.to]
-
-  const [billRows] = await databasePool.execute<BillTotalsRow[]>(
-    `SELECT COUNT(*) AS paid_bills, SUM(${netBillSql('b')}) AS revenue,
-       SUM(${netBillSql('b', 'subtotal_vnd')}) AS subtotal, SUM(${netBillSql('b', 'vat_vnd')}) AS vat
-     FROM bills AS b
-     WHERE b.organization_id = ? AND b.venue_id = ? AND b.business_date BETWEEN ? AND ?
-       AND b.status = 'PAID'`,
-    scope,
-  )
 
   const [outstandingRows] = await databasePool.execute<OutstandingRow[]>(
     `SELECT COUNT(*) AS bills, SUM(b.total_vnd) AS total
@@ -217,7 +220,8 @@ export async function businessReport(actor: AuthenticatedActor, range: ReportRan
   )
 
   const [billDays] = await databasePool.execute<BillDayRow[]>(
-    `SELECT b.business_date, SUM(${netBillSql('b')}) AS revenue, COUNT(*) AS paid_bills
+    `SELECT b.business_date, SUM(${netBillSql('b')}) AS revenue, SUM(${netBillSql('b', 'subtotal_vnd')}) AS subtotal,
+       SUM(${netBillSql('b', 'vat_vnd')}) AS vat, COUNT(*) AS paid_bills
      FROM bills AS b
      WHERE b.organization_id = ? AND b.venue_id = ? AND b.business_date BETWEEN ? AND ?
        AND b.status = 'PAID'
@@ -249,47 +253,68 @@ export async function businessReport(actor: AuthenticatedActor, range: ReportRan
     scope,
   )
 
-  const bills = billRows[0]
   const outstanding = outstandingRows[0]
   const visits = visitRows[0]
-  const revenueVnd = readMoney(bills?.revenue, 'revenue')
-  const paidBills = readCount(bills?.paid_bills)
   const visitCount = readCount(visits?.visits)
   const guests = readCount(visits?.guests)
 
   const revenueByDate = new Map(billDays.map((row) => [dateOnly(row.business_date), row]))
   const visitsByDate = new Map(visitDays.map((row) => [dateOnly(row.business_date), row]))
+  const sources = await loadNightSources(actor, range, today)
+
+  // Ngày không bán được gì vẫn phải có một cột 0: một biểu đồ bỏ qua ngày trống làm hai ngày cách nhau một tuần trông như liền nhau.
+  const nights = everyDate(range).map((businessDate) => {
+    const bill = revenueByDate.get(businessDate)
+    const visit = visitsByDate.get(businessDate)
+    const source = sources.of(businessDate)
+    const ipos = sources.money(businessDate)
+    const appBills = readCount(bill?.paid_bills)
+    const money = source === 'APP'
+      ? {
+          revenueVnd: readMoney(bill?.revenue, 'revenue'), subtotalVnd: readMoney(bill?.subtotal, 'subtotal'),
+          vatVnd: readMoney(bill?.vat, 'vat'), paidBills: appBills,
+        }
+      : {
+          revenueVnd: ipos?.totalVnd ?? 0, subtotalVnd: ipos ? ipos.totalVnd - ipos.vatVnd : 0, vatVnd: ipos?.vatVnd ?? 0,
+          paidBills: ipos?.bills ?? 0,
+        }
+    const point: ReportDayPoint = {
+      businessDate, revenueVnd: money.revenueVnd, paidBills: money.paidBills, visits: readCount(visit?.visits),
+      guests: readCount(visit?.guests), guestMix: guestMixTotalsFromRow(visit), source, gap: sources.isGap(businessDate),
+      ignoredAppBills: source === 'APP' ? 0 : appBills,
+    }
+    return { point, subtotalVnd: money.subtotalVnd, vatVnd: money.vatVnd }
+  })
+  const byDate = nights.map(({ point }) => point)
+  const add = (values: number[]) => readMoney(values.reduce((total, value) => total + value, 0), 'total')
+  const revenueVnd = add(byDate.map((day) => day.revenueVnd))
+  const paidBills = add(byDate.map((day) => day.paidBills))
+  const iposDays = byDate.filter((day) => day.source === 'IPOS')
+  const spendDays = byDate.filter((day) => day.source === 'APP' || (day.revenueVnd > 0 && day.guests > 0))
+  const spendBasis = { revenueVnd: add(spendDays.map((day) => day.revenueVnd)), guests: add(spendDays.map((day) => day.guests)) }
 
   return {
     range,
     totals: {
       revenueVnd,
-      subtotalVnd: readMoney(bills?.subtotal, 'subtotal'),
-      vatVnd: readMoney(bills?.vat, 'vat'),
+      subtotalVnd: add(nights.map((night) => night.subtotalVnd)),
+      vatVnd: add(nights.map((night) => night.vatVnd)),
       paidBills,
       averageBillVnd: paidBills > 0 ? Math.round(revenueVnd / paidBills) : null,
       visits: visitCount,
       guests,
       guestMix: guestMixTotalsFromRow(visits),
       tableTurns: readCount(turnRows[0]?.turns),
-      revenuePerGuestVnd: guests > 0 ? Math.round(revenueVnd / guests) : null,
+      revenuePerGuestVnd: spendBasis.guests > 0 ? Math.round(spendBasis.revenueVnd / spendBasis.guests) : null,
+      spendBasis,
+      ipos: {
+        bills: add(iposDays.map((day) => day.paidBills)), revenueVnd: add(iposDays.map((day) => day.revenueVnd)),
+        missingNights: byDate.filter((day) => day.gap).length, ignoredAppBills: add(byDate.map((day) => day.ignoredAppBills)),
+      },
       outstandingVnd: readMoney(outstanding?.total, 'outstanding'),
       outstandingBills: readCount(outstanding?.bills),
     },
-    // Ngày không bán được gì vẫn phải có một cột 0: một biểu đồ bỏ qua ngày
-    // trống làm hai ngày cách nhau một tuần trông như hai ngày liền nhau.
-    byDate: everyDate(range).map((businessDate) => {
-      const bill = revenueByDate.get(businessDate)
-      const visit = visitsByDate.get(businessDate)
-      return {
-        businessDate,
-        revenueVnd: readMoney(bill?.revenue, 'revenue'),
-        paidBills: readCount(bill?.paid_bills),
-        visits: readCount(visit?.visits),
-        guests: readCount(visit?.guests),
-        guestMix: guestMixTotalsFromRow(visit),
-      }
-    }),
+    byDate,
     bySource: sourceRows.map((row) => {
       const booked = readCount(row.booked)
       const checkedIn = readCount(row.checked_in)

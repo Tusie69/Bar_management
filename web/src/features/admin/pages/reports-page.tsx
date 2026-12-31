@@ -11,6 +11,7 @@
 import { ChartColumn, PlugZap, RotateCcw, TriangleAlert } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
+import { Link } from "react-router"
 import { BarChart } from "@/components/bar-chart"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -151,6 +152,34 @@ export default function AdminReportsPage() {
   )
 }
 
+/** Doanh thu có phần của iPOS, hoặc còn thiếu: nói ra trước khi người xem đọc con số. */
+function IposNotice({ ipos, combined }: { ipos: BusinessReportView["totals"]["ipos"]; combined: boolean }) {
+  if (!ipos) return null
+  const warnings = [
+    ipos.missingNights ? `Còn ${count(ipos.missingNights)} đêm chưa có file iPOS, doanh thu đang thiếu.` : null,
+    ipos.ignoredAppBills ? `App có ${count(ipos.ignoredAppBills)} bill, chưa tính vào doanh thu.` : null,
+  ].filter((text) => text !== null)
+  if (!ipos.bills && !warnings.length) return null
+  return (
+    <section className="adm-card grid gap-1 p-4" aria-label="Số iPOS trong báo cáo">
+      {ipos.bills ? (
+        <p className="adm-body">{`Gồm ${money(ipos.revenueVnd)} từ iPOS, ${count(ipos.bills)} bill.`}</p>
+      ) : null}
+      {warnings.map((text) => (
+        <p key={text} className="adm-body flex items-start gap-2 font-medium">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-[var(--adm-state-late)]" aria-hidden />
+          {text}
+        </p>
+      ))}
+      {warnings.length && !combined ? (
+        <Link to="/admin/ipos" className="adm-body w-fit font-semibold text-[var(--adm-action)] underline">
+          Mở Đối chiếu iPOS
+        </Link>
+      ) : null}
+    </section>
+  )
+}
+
 function DateField({
   id,
   label,
@@ -192,6 +221,7 @@ function ReportBody({ report }: { report: BusinessReportView }) {
 
   return (
     <>
+      <IposNotice ipos={totals.ipos} combined={report.byVenue !== undefined} />
       {report.byVenue && (
         <section className="adm-card min-w-0 overflow-x-auto p-4">
           <h3 className="adm-h3 mb-2">So sánh 3 quán</h3>
@@ -228,7 +258,11 @@ function ReportBody({ report }: { report: BusinessReportView }) {
         <Kpi
           label="Chi tiêu / khách"
           value={moneyOrDash(totals.revenuePerGuestVnd)}
-          sub={`${count(totals.guests)} khách`}
+          sub={
+            totals.spendBasis && totals.spendBasis.guests !== totals.guests
+              ? `tính trên ${count(totals.spendBasis.guests)} khách của đêm có doanh thu`
+              : `${count(totals.guests)} khách`
+          }
         />
         <Kpi
           label="Chưa thu"
@@ -260,7 +294,8 @@ function ReportBody({ report }: { report: BusinessReportView }) {
             series={["Doanh thu"]}
             data={byDate.map((point) => ({
               key: point.businessDate,
-              label: fmtDayMonth(point.businessDate),
+              label: `${fmtDayMonth(point.businessDate)}${point.gap ? " thiếu" : point.source === "IPOS" ? " iPOS" : ""}`,
+              axisLabel: fmtDayMonth(point.businessDate),
               values: [point.revenueVnd],
             }))}
             labelEvery={chartLabelEvery(byDate.length)}
@@ -322,6 +357,7 @@ function ReportBody({ report }: { report: BusinessReportView }) {
 
       <p className="adm-supporting">
         Doanh thu chỉ gồm bill ở trạng thái đã thu. Bill bị bỏ và bản cũ của bill đã chốt lại không được cộng vào.
+        {totals.ipos?.bills ? " Đêm còn bán trên iPOS lấy đúng số iPOS đã thu, gồm phí dịch vụ." : null}
       </p>
     </>
   )

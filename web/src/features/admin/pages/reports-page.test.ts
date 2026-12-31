@@ -1,5 +1,6 @@
 import { createElement, type ReactElement } from "react"
 import { renderToString } from "react-dom/server"
+import { MemoryRouter } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError, type BusinessReportView, type ReconciliationView } from "@/services/contracts"
 
@@ -138,14 +139,18 @@ vi.mock("@/state/session", () => ({ useSession: () => [1, 11, 12] }))
 vi.mock("@/hooks/use-data", () => ({ useBusinessDate: () => "2026-11-28" }))
 vi.mock("@/services", () => ({ api: { mode: "http", getBusinessReport: vi.fn(), getDailyReconciliation: vi.fn() } }))
 vi.mock("@/components/bar-chart", () => ({
-  BarChart: ({ ariaLabel, data }: { ariaLabel: string; data: unknown[] }) =>
-    createElement("div", { "data-chart": ariaLabel, "data-points": data.length }),
+  BarChart: ({ ariaLabel, data }: { ariaLabel: string; data: { label: string }[] }) =>
+    createElement("div", {
+      "data-chart": ariaLabel,
+      "data-points": data.length,
+      "data-labels": data.map((point) => point.label).join("|"),
+    }),
 }))
 
 import AdminReconciliationPage from "./reconciliation-page"
 import AdminReportsPage from "./reports-page"
 
-const html = (element: ReactElement) => renderToString(element)
+const html = (element: ReactElement) => renderToString(createElement(MemoryRouter, null, element))
 const reports = () => html(createElement(AdminReportsPage))
 const reconciliation = () => html(createElement(AdminReconciliationPage))
 
@@ -204,6 +209,42 @@ describe("Báo cáo kinh doanh", () => {
       ["22/11", "0", "0", "0", "0", "0", "0"],
       ["23/11", "24", "7", "11", "5", "3", "0"],
     ])
+  })
+
+  it("có số iPOS: nói rõ phần iPOS, đêm thiếu file và bill app chưa tính", () => {
+    const [first, second, third] = REPORT.byDate
+    mockState.result.data = {
+      ...REPORT,
+      totals: {
+        ...REPORT.totals,
+        spendBasis: { revenueVnd: 10_000_000, guests: 50 },
+        ipos: { bills: 5, revenueVnd: 2_500_000, missingNights: 1, ignoredAppBills: 3 },
+      },
+      byDate: [
+        { ...first, source: "IPOS" },
+        { ...second, source: "IPOS_MISSING", gap: true },
+        { ...third, source: "APP" },
+      ],
+    }
+    const output = reports()
+    expect(output).toContain("Gồm 2.500.000đ từ iPOS, 5 bill")
+    expect(output).toContain("Còn 1 đêm chưa có file iPOS")
+    expect(output).toContain("App có 3 bill, chưa tính vào doanh thu")
+    expect(output).toContain("tính trên 50 khách của đêm có doanh thu")
+    expect(output).toContain('data-labels="21/11 iPOS|22/11 thiếu|23/11"')
+    expect(output).toContain('href="/admin/ipos"')
+    // Xem gộp ba quán thì không biết phải mở trang iPOS của quán nào.
+    mockState.result.data = { ...(mockState.result.data as BusinessReportView), byVenue: [] }
+    expect(reports()).not.toContain('href="/admin/ipos"')
+  })
+
+  it("không có số iPOS thì không nhắc tới iPOS", () => {
+    expect(reports()).not.toContain("iPOS")
+    mockState.result.data = {
+      ...REPORT,
+      totals: { ...REPORT.totals, ipos: { bills: 0, revenueVnd: 0, missingNights: 0, ignoredAppBills: 0 } },
+    }
+    expect(reports()).not.toContain("iPOS")
   })
 
   it("vẽ đủ mọi ngày trong khoảng, kể cả ngày doanh thu 0", () => {
