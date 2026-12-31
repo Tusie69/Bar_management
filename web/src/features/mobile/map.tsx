@@ -53,7 +53,6 @@ import {
 import { GuestCountCard, GuestCountStepButton } from "../floor/guest-count-card"
 import { useLayoutSweep } from "../floor/use-layout-sweep"
 import { useGuestCountStep } from "../floor/use-guest-count-step"
-import { OptionalTablesButton } from "../floor/optional-tables-button"
 import { NoteDialog } from "../floor/note-dialog"
 import { StatusLegend } from "../floor/status-legend"
 import { claimCallTarget } from "@/domain/call-target"
@@ -745,7 +744,6 @@ export function MapScreen({
                                         variant="badge"
                                         tables={m.model.tables}
                                         states={m.model.states}
-                                        action={<OptionalTablesButton className="mb-3 w-full" />}
                                         className="size-9 min-h-9 min-w-9 rounded-xl border-0 bg-transparent shadow-none hover:bg-surface-3/70"
                                       />
                                       <ReceptionDatePicker
@@ -827,7 +825,6 @@ export function MapScreen({
                               variant="badge"
                               tables={m.model.tables}
                               states={m.model.states}
-                              action={<OptionalTablesButton className="mb-3 w-full" />}
                               className="pointer-events-auto absolute top-1.5 right-1.5 z-10 size-11"
                             />
                             <ShareholderStarButton

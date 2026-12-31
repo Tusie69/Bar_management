@@ -18,7 +18,7 @@
 | MID9 | G4, V8 | V5 đến V8 ở hàng trên cùng, V4 xuống đầu cột trái, G1 đến G4 chung một hàng |
 | Blank | N5, N6 | Nằm ở hàng dưới cùng, không bàn nào phải dời |
 
-1. Chạm nút ⓘ trên sơ đồ.
+1. Chạm nút ba gạch ☰ trên sơ đồ.
 2. Bấm **Hiện bàn …** khi cần thêm chỗ, **Ẩn bàn …** khi không dùng nữa. Lúc ẩn, sơ đồ về đúng như cũ.
 
 Mọi máy của quán đổi theo ngay. Hai bàn luôn hiện hoặc ẩn cùng nhau.

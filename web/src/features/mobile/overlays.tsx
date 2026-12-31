@@ -54,6 +54,7 @@ import { switchableAreas, WORK_AREA } from "@/domain/work-areas"
 import { useWorkAreas } from "@/features/work-areas/use-work-areas"
 import { useBackLayer } from "@/lib/use-back-layer"
 import type { Alert } from "../floor/alerts"
+import { OptionalTablesButton } from "../floor/optional-tables-button"
 import { useMobileActions } from "./actions"
 import { useM, type Confirm } from "./context"
 import { alertSectionTitle } from "./menu-alerts"
@@ -594,6 +595,7 @@ export function AccountSheet({
                 </div>
               </div>
             ) : null}
+            <OptionalTablesButton className="w-full" />
             <div className="flex shrink-0 flex-col gap-1.5">
               <span className="eyebrow px-0.5 pt-1">Trang khác</span>
               <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">

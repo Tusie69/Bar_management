@@ -23,7 +23,7 @@ export function optionalTablesError(error: unknown): string {
   return "Không lưu được. Vui lòng thử lại."
 }
 
-/** Máy tính: cạnh khung chú giải. Điện thoại: đầu bảng ⓘ, vì cột nút của sơ đồ thêm một nút là cả cột co dưới 30 px. */
+/** Máy tính: cạnh khung chú giải. Điện thoại: trang ☰ (31/12/2026, trước đó ở bảng ⓘ), vì cột nút của sơ đồ thêm một nút là cả cột co dưới 30 px. */
 export function OptionalTablesButton({ className }: { className?: string }) {
   const canConfigure = useCan("table.spare.configure")
   const view = useOptionalTables(canConfigure).data

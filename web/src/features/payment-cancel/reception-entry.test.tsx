@@ -6,6 +6,7 @@ import type { RoleCode } from "@/domain/enums"
 
 const sessionState = {
   role: "RECEPTIONIST" as RoleCode,
+  canConfigureTables: true,
 }
 
 vi.hoisted(() => {
@@ -60,7 +61,14 @@ vi.mock("@/services/payment", () => ({
   isPaymentAvailable: true,
 }))
 
+vi.mock("@/hooks/use-data", async (original) => ({
+  ...(await original<typeof import("@/hooks/use-data")>()),
+  useOptionalTables: () => ({ data: { available: true, visible: false, codes: ["G4", "V8"] } }),
+  useSetOptionalTablesVisible: () => ({ isPending: false, mutate: vi.fn() }),
+}))
+
 vi.mock("@/state/session", () => ({
+  useCan: () => sessionState.canConfigureTables,
   useSession: () => ({
     user: { id: 1, displayName: "Lễ tân 1", role: sessionState.role, deviceLabel: "iPad quầy" },
     users: [{ id: 1, displayName: "Lễ tân 1", role: sessionState.role, deviceLabel: "iPad quầy" }],
@@ -100,6 +108,20 @@ function renderAccountSheetAs(role: RoleCode): string {
     }),
   )
 }
+
+describe("nút hiện, ẩn bàn ít dùng ở trang ☰ (31/12/2026)", () => {
+  it("nằm ngay màn đầu, trên mục Trang khác", () => {
+    const html = renderAccountSheetAs("RECEPTIONIST")
+    expect(html).toContain("Hiện bàn G4, V8")
+    expect(html.indexOf("Hiện bàn G4, V8")).toBeLessThan(html.indexOf("Trang khác"))
+  })
+
+  it("không có quyền thì không hiện", () => {
+    sessionState.canConfigureTables = false
+    expect(renderAccountSheetAs("RECEPTIONIST")).not.toContain("Hiện bàn")
+    sessionState.canConfigureTables = true
+  })
+})
 
 describe("W4b Reception AccountSheet menu entry", () => {
   // Feedback 12/12/2026: mục "Huỷ thanh toán" tạm ẩn khỏi menu ☰ vì quán chưa dùng tới. Route
