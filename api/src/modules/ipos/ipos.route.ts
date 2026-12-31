@@ -6,6 +6,7 @@ import { requireAuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { AppError } from '../../errors/app-error.js'
 import { dateOf, rangeOf } from '../accounting/date-range.js'
 import { positiveId } from '../inventory/inventory.model.js'
+import { parseAppFrom, previewAppFrom, setAppFrom } from './app-from.js'
 import { compareDifferences, compareNight, compareNights } from './comparison.repository.js'
 import { readIposConfig } from './ipos-config.js'
 import { importD07, listImports, previewImport, requireIposConfig, undoLatestImport } from './ipos-import.repository.js'
@@ -35,7 +36,19 @@ function fileOf(request: Request): { bytes: Buffer; fileName: string } {
 }
 
 iposRouter.get('/status', async (request, response) => {
-  response.json({ enabled: await readIposConfig(requireAuthenticatedActor(request)) !== null })
+  const config = await readIposConfig(requireAuthenticatedActor(request))
+  response.json({ enabled: config !== null, appFrom: config?.appFrom ?? null })
+})
+
+iposRouter.get('/app-from/preview', async (request, response) => {
+  const next = request.query.date === undefined ? null : dateOf(request.query.date, 'Ngày bắt đầu')
+  response.json(await previewAppFrom(requireAuthenticatedActor(request), next))
+})
+
+iposRouter.put('/app-from', requirePermission('venue.settings.manage'), requireCsrfProtection, async (request, response) => {
+  const { appFrom, expected } = parseAppFrom(request.body)
+  await setAppFrom(requireAuthenticatedActor(request), appFrom, expected)
+  response.status(204).end()
 })
 
 iposRouter.get('/imports', async (request, response) => {

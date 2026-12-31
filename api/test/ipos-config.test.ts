@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import { READ_ONLY_ADMIN_PERMISSIONS } from '../src/auth/read-only-permissions.js'
-import { tableKey, type IposConfig } from '../src/modules/ipos/ipos-config.js'
+import { iposConfigFrom, tableKey, type IposConfig } from '../src/modules/ipos/ipos-config.js'
 
-const mid9: IposConfig = { storeId: '1', prefixes: { VIP: 'V' }, codes: { BAR10: 'B10' } }
-const blank: IposConfig = { storeId: '2', prefixes: {}, codes: { VIP1: 'VIP' } }
+const unset = { appFrom: null, appFromChangedAt: null }
+const mid9: IposConfig = { storeId: '1', prefixes: { VIP: 'V' }, codes: { BAR10: 'B10' }, ...unset }
+const blank: IposConfig = { storeId: '2', prefixes: {}, codes: { VIP1: 'VIP' }, ...unset }
 
 describe('tên bàn iPOS và mã bàn của app', () => {
   it.each([
@@ -19,4 +20,14 @@ describe('tên bàn iPOS và mã bàn của app', () => {
 
 it('Admin chỉ xem không nhập hay gỡ được file iPOS', () => {
   expect(READ_ONLY_ADMIN_PERMISSIONS).not.toContain('ipos.import')
+})
+
+describe('ngày bắt đầu lấy số app', () => {
+  it('đọc đúng ngày đã lưu', () => {
+    expect(iposConfigFrom({ storeId: '1', appFrom: '2027-01-15', appFromChangedAt: '2027-01-01T00:00:00.000Z' }))
+      .toEqual({ storeId: '1', prefixes: {}, codes: {}, appFrom: '2027-01-15', appFromChangedAt: '2027-01-01T00:00:00.000Z' })
+  })
+  it.each(['31/12/2026', '2027-02-30', 5, null, undefined])('giá trị lạ %s coi như chưa đặt', (appFrom) => {
+    expect(iposConfigFrom({ storeId: '1', appFrom })?.appFrom).toBeNull()
+  })
 })

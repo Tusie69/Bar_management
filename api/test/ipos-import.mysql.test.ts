@@ -206,9 +206,9 @@ mysqlDescribe('nhập file iPOS (MySQL)', () => {
   })
 
   it('quán chưa khai iPOS: chỉ có trạng thái tắt', async () => {
-    expect((await get('/status')).body).toEqual({ enabled: true })
+    expect((await get('/status')).body).toEqual({ enabled: true, appFrom: null })
     await databasePool.execute("DELETE FROM venue_settings WHERE venue_id = ? AND `key` = 'ipos'", [actor.venueId])
-    expect((await get('/status')).body).toEqual({ enabled: false })
+    expect((await get('/status')).body).toEqual({ enabled: false, appFrom: null })
     expect(codeOf(await get('/imports'))).toBe('IPOS_NOT_CONFIGURED')
     expect(codeOf(await send('/preview', file()))).toBe('IPOS_NOT_CONFIGURED')
   })

@@ -8,6 +8,10 @@ export interface IposConfig {
   prefixes: Record<string, string>
   /** Đổi cả mã, xét trước `prefixes`. */
   codes: Record<string, string>
+  /** Đêm đầu tiên lấy doanh thu từ app (`YYYY-MM-DD`). Trống là mọi đêm còn lấy số iPOS. */
+  appFrom: string | null
+  /** Lúc đổi `appFrom` lần cuối, để Google Sheet biết phải ghi lại các tháng cũ. */
+  appFromChangedAt: string | null
 }
 
 const textMap = (value: unknown): Record<string, string> =>
@@ -15,10 +19,21 @@ const textMap = (value: unknown): Record<string, string> =>
     ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
     : {}
 
-export async function readIposConfig(scope: VenueScope, executor?: QueryExecutor): Promise<IposConfig | null> {
-  const stored = await readConfigObject(scope, 'ipos', executor)
+function dateText(value: unknown): string | null {
+  const time = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : NaN
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value ? value : null
+}
+
+export function iposConfigFrom(stored: Record<string, unknown>): IposConfig | null {
   if (typeof stored.storeId !== 'string' || !/^\d+$/.test(stored.storeId)) return null
-  return { storeId: stored.storeId, prefixes: textMap(stored.prefixes), codes: textMap(stored.codes) }
+  return {
+    storeId: stored.storeId, prefixes: textMap(stored.prefixes), codes: textMap(stored.codes), appFrom: dateText(stored.appFrom),
+    appFromChangedAt: typeof stored.appFromChangedAt === 'string' ? stored.appFromChangedAt : null,
+  }
+}
+
+export async function readIposConfig(scope: VenueScope, executor?: QueryExecutor): Promise<IposConfig | null> {
+  return iposConfigFrom(await readConfigObject(scope, 'ipos', executor))
 }
 
 /**
