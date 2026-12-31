@@ -175,7 +175,7 @@ export async function previewImport(actor: AuthenticatedActor, bytes: Buffer, fi
  * Một quán một lần nhập hoặc gỡ tại một thời điểm. Dùng khoá có tên chứ không tự khoá dòng `venues`. Khoá ngoại vẫn giữ dòng đó ở mức
  * chia sẻ từ lệnh ghi đầu tiên tới khi xong, nên việc đọc file và so bill phải làm hết trước khi ghi.
  */
-async function exclusively<T>(scope: VenueScope, work: (connection: PoolConnection) => Promise<T>): Promise<T> {
+export async function exclusively<T>(scope: VenueScope, work: (connection: PoolConnection) => Promise<T>): Promise<T> {
   const connection = await databasePool.getConnection()
   const lock = `ipos-import:${scope.venueId}`
   try {

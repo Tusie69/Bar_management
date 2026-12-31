@@ -11,6 +11,7 @@ import type { AuthenticatedActor } from '../../auth/authenticated-actor.js'
 import { databasePool } from '../../database/pool.js'
 import { accountingBills, type DateRange } from '../accounting/accounting.repository.js'
 import { tableKey, type IposConfig } from './ipos-config.js'
+import { missingItemsSql } from './item-lines.js'
 import { requireIposConfig } from './ipos-import.repository.js'
 import { matchNight, nightStatus, type NightMatch, type NightStatus, type Side } from './match.js'
 
@@ -30,6 +31,8 @@ export interface NightSummary {
   differenceVnd: number | null
   unpaidAppBills: number
   zeroIposBills: number
+  /** Bill iPOS có tiền món nhưng chưa tải file món. */
+  billsWithoutItems: number
 }
 export interface BillView {
   id: string; code: string; table: string; closedAt: string; goodsVnd: number; totalVnd: number; method: string | null
@@ -48,6 +51,7 @@ export interface NightDetail extends NightSummary {
 interface Entry extends Side {
   night: string; code: string; table: string
   discountVnd: number; feeVnd: number; vatVnd: number; roundingVnd: number
+  missingItems?: boolean
 }
 interface NightEntries { ipos: Entry[]; app: Entry[]; unpaid: number; covered: boolean }
 
@@ -56,17 +60,19 @@ const dateOnly = (value: Date) => value.toISOString().slice(0, 10)
 async function iposEntries(actor: AuthenticatedActor, config: IposConfig, range: DateRange): Promise<Entry[]> {
   const [rows] = await databasePool.query<(RowDataPacket & {
     code: string; night: Date; closed_at: Date; table_name: string; method: string
-    gross_vnd: string; discount_vnd: string; service_fee_vnd: string; tax_vnd: string; total_vnd: string
+    gross_vnd: string; discount_vnd: string; service_fee_vnd: string; tax_vnd: string; total_vnd: string; missing_items: number
   })[]>(
-    `SELECT code, night, closed_at, table_name, method, gross_vnd, discount_vnd, service_fee_vnd, tax_vnd, total_vnd
-       FROM ipos_bills WHERE organization_id = ? AND venue_id = ? AND night BETWEEN ? AND ? AND removed_at IS NULL
-      ORDER BY closed_at, code`, [actor.organizationId, actor.venueId, range.from, range.to])
+    `SELECT b.code, b.night, b.closed_at, b.table_name, b.method, b.gross_vnd, b.discount_vnd, b.service_fee_vnd, b.tax_vnd, b.total_vnd,
+            ${missingItemsSql('b')} AS missing_items
+       FROM ipos_bills AS b WHERE b.organization_id = ? AND b.venue_id = ? AND b.night BETWEEN ? AND ? AND b.removed_at IS NULL
+      ORDER BY b.closed_at, b.code`, [actor.organizationId, actor.venueId, range.from, range.to])
   return rows.map((row) => {
     const key = tableKey(row.table_name, config)
     return {
       id: `ipos:${row.code}`, night: dateOnly(row.night), code: row.code, table: row.table_name, tables: key === null ? [] : [key],
       closedAt: row.closed_at, method: row.method, goodsVnd: Number(row.gross_vnd), discountVnd: Number(row.discount_vnd),
       feeVnd: Number(row.service_fee_vnd), vatVnd: Number(row.tax_vnd), roundingVnd: 0, totalVnd: Number(row.total_vnd),
+      missingItems: Number(row.missing_items) === 1,
     }
   })
 }
@@ -127,6 +133,7 @@ function summarize(night: string, entries: NightEntries): { summary: NightSummar
     summary: {
       night, status, ipos, app, differenceVnd: ipos && app ? app.goodsVnd - ipos.goodsVnd : null,
       unpaidAppBills: entries.unpaid, zeroIposBills: match.zero.ipos.length,
+      billsWithoutItems: entries.ipos.filter((entry) => entry.missingItems).length,
     },
   }
 }
@@ -150,8 +157,8 @@ export async function compareDifferences(actor: AuthenticatedActor, range: DateR
     .map(({ iposOnly, appOnly, amountDiff, zero, ...detail }) => ({ ...summaryOf(detail), iposOnly, appOnly, amountDiff, zero }))
 }
 
-const summaryOf = ({ night, status, ipos, app, differenceVnd, unpaidAppBills, zeroIposBills }: NightSummary): NightSummary =>
-  ({ night, status, ipos, app, differenceVnd, unpaidAppBills, zeroIposBills })
+const summaryOf = ({ night, status, ipos, app, differenceVnd, unpaidAppBills, zeroIposBills, billsWithoutItems }: NightSummary): NightSummary =>
+  ({ night, status, ipos, app, differenceVnd, unpaidAppBills, zeroIposBills, billsWithoutItems })
 
 function detailOf(night: string, entries: NightEntries): NightDetail {
   const { summary, match } = summarize(night, entries)

@@ -10,6 +10,7 @@ import { parseAppFrom, previewAppFrom, setAppFrom } from './app-from.js'
 import { compareDifferences, compareNight, compareNights } from './comparison.repository.js'
 import { readIposConfig } from './ipos-config.js'
 import { importD07, listImports, previewImport, requireIposConfig, undoLatestImport } from './ipos-import.repository.js'
+import { importDetail, previewDetail } from './detail-import.repository.js'
 import { fileTooLarge } from './xlsx-reader.js'
 
 export const iposRouter: Router = Router()
@@ -75,9 +76,23 @@ iposRouter.post('/preview', ...canImport, receiveFile, async (request, response)
   response.json(await previewImport(requireAuthenticatedActor(request), bytes, fileName, asked))
 })
 
-iposRouter.post('/imports', ...canImport, receiveFile, async (request, response) => {
+function previewedSha(request: Request): string {
   const { sha256 } = request.query
   if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) throw new AppError(422, 'IPOS_PREVIEW_REQUIRED', 'Hãy xem trước file rồi mới nhập.')
+  return sha256
+}
+
+iposRouter.post('/lines/preview', ...canImport, receiveFile, async (request, response) => {
+  response.json(await previewDetail(requireAuthenticatedActor(request), fileOf(request).bytes))
+})
+
+iposRouter.post('/lines', ...canImport, receiveFile, async (request, response) => {
+  const sha256 = previewedSha(request)
+  response.status(201).json(await importDetail(requireAuthenticatedActor(request), fileOf(request).bytes, sha256))
+})
+
+iposRouter.post('/imports', ...canImport, receiveFile, async (request, response) => {
+  const sha256 = previewedSha(request)
   const { bytes, fileName } = fileOf(request)
   const result = await importD07(requireAuthenticatedActor(request), bytes, fileName, rangeOf(request.query), sha256)
   response.status(result.importId === null ? 200 : 201).json(result)

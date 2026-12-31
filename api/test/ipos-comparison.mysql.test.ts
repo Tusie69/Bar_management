@@ -103,7 +103,7 @@ mysqlDescribe('đối chiếu iPOS theo đêm (MySQL)', () => {
     await appBill('PAID', 200_000)
     await appBill('PAID', 100_000, { method: 'BANK_TRANSFER', paidAt: '2026-10-24T18:05:00Z' })
     expect(await nights()).toEqual([{
-      night: NIGHT, status: 'MATCHED', differenceVnd: 0, unpaidAppBills: 0, zeroIposBills: 0,
+      night: NIGHT, status: 'MATCHED', differenceVnd: 0, unpaidAppBills: 0, zeroIposBills: 0, billsWithoutItems: 2,
       ipos: { bills: 2, goodsVnd: 300_000, discountVnd: 0, feeVnd: 30_000, vatVnd: 0, roundingVnd: 0, totalVnd: 330_000, methods: { CASH: 220_000, CARD: 110_000 } },
       app: { bills: 2, goodsVnd: 300_000, discountVnd: 0, feeVnd: 0, vatVnd: 30_000, roundingVnd: 0, totalVnd: 330_000, methods: { CASH: 220_000, BANK_TRANSFER: 110_000 } },
     }])

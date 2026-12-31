@@ -25,6 +25,8 @@ export interface IposNight {
   differenceVnd: number | null
   unpaidAppBills: number
   zeroIposBills: number
+  /** Bill iPOS có tiền món nhưng chưa tải file món. */
+  billsWithoutItems: number
 }
 export interface IposBill {
   id: string
@@ -75,9 +77,19 @@ export interface ImportEntry extends DateRange {
   undoneAt: string | null
   canUndo: boolean
 }
+/** File chi tiết có món. Khoảng ngày lấy theo bill trong file, không cần hỏi vì tải thiếu đêm không xoá gì. */
+export interface DetailPreview {
+  sha256: string
+  period: DateRange
+  bills: number
+  lines: number
+  totalVnd: number
+  skippedNight: string | null
+}
 export interface ImportResult {
-  importId: number | null
-  preview: ImportPreview
+  /** `null`: file không có gì mới. Tải file món thì không có. */
+  importId?: number | null
+  preview: ImportPreview | DetailPreview
 }
 
 export const useIposStatus = () => useAccountingQuery<{ enabled: boolean; appFrom?: string | null }>("/ipos/status")
@@ -107,6 +119,10 @@ export const previewIposFile = (file: File, period?: DateRange) =>
 export const saveIposFile = (file: File, period: DateRange, sha256: string) =>
   upload<ImportResult>(`/imports${rangeQuery(period)}&sha256=${sha256}`, file)
 
+export const previewIposItems = (file: File) => upload<DetailPreview>("/lines/preview", file)
+export const saveIposItems = (file: File, _period: DateRange, sha256: string) =>
+  upload<ImportResult>(`/lines?sha256=${sha256}`, file)
+
 /** Tải lại mọi số liệu của khu Kế toán, và báo cáo của admin vì doanh thu ở đó gồm số iPOS. */
 export function useRefreshAccounting() {
   const queryClient = useQueryClient()
@@ -114,6 +130,7 @@ export function useRefreshAccounting() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["accounting"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "business-report"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "items-sold"] }),
     ])
 }
 

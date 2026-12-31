@@ -159,3 +159,46 @@ export function buildD07(kind: 'SHORT' | 'LONG', stores: FakeStore[], options: F
     { name: all.name, rows: sheetRows(kind, all, options) },
   ])
 }
+
+export interface FakeDetailLine { name: string; quantity: number; price: number; amount?: number; unit?: string }
+export interface FakeDetailBill {
+  /** Mã đầy đủ; file chỉ ghi `#` và 5 ký tự cuối. */
+  code: string
+  out: string
+  lines: FakeDetailLine[]
+  fee?: number
+  /** Giảm giá cả bill. Giảm giá riêng của món nằm sẵn trong `amount`. */
+  discount?: number
+  total?: number
+}
+
+/** File chi tiết: mỗi bill một dòng đầu có mã, rồi tới các dòng món không có mã; dưới tiêu đề còn một dòng tiêu đề phụ. */
+export function buildDetail(stores: { id: string; name: string; bills: FakeDetailBill[] }[], options: { dropColumn?: string; orphan?: boolean } = {}): Buffer {
+  const columns = ['STT', 'Cửa hàng', 'Mã ca', 'Mã hoá đơn', 'Số hoá đơn', 'Ngày vào', 'Giờ vào', 'Ngày ra', 'Giờ ra', 'Bàn', 'Tên hàng', 'Số lượng',
+    'Đơn vị', 'Đơn giá', 'Thành tiền', 'Tổng tiền', 'Giảm giá', 'Phí dịch vụ', 'VAT', 'Chiết khấu thanh toán', 'Tên khách', 'SĐT', 'Ghi chú',
+    'Tổng hóa đơn', 'Mã giảm giá'].filter((column) => column !== options.dropColumn)
+  const row = (cells: Record<string, Value>): Row => columns.map((column) => cells[column] ?? null)
+  const itemRow = (line: FakeDetailLine) => row({
+    'Tên hàng': line.name, 'Số lượng': line.quantity, 'Đơn vị': line.unit ?? null, 'Đơn giá': line.price,
+    // Món 0 đồng để trống ô Thành tiền.
+    'Thành tiền': (line.amount ?? line.price * line.quantity) || null,
+  })
+  return buildXlsx('SHORT', stores.map(({ id, name, bills }) => ({
+    name: `${id}-${name}`,
+    rows: [
+      [`Danh sách hoá đơn tại ${name}`], [...columns], row({ 'Mã giảm giá': 'Tên voucher' }),
+      ...(options.orphan ? [itemRow({ name: 'Món lạc', quantity: 1, price: 1 })] : []),
+      ...bills.flatMap((bill, index) => {
+        const goods = bill.lines.reduce((sum, line) => sum + (line.amount ?? line.price * line.quantity), 0)
+        const listed = bill.lines.reduce((sum, line) => sum + line.price * line.quantity, 0)
+        return [row({
+          STT: index + 1, 'Cửa hàng': name, 'Mã ca': STAFF, 'Mã hoá đơn': `#${bill.code.slice(-5)}`, 'Số hoá đơn': String(index + 1),
+          'Ngày vào': vnDate(bill.out), 'Giờ vào': bill.out.slice(11, 16), 'Ngày ra': vnDate(bill.out), 'Giờ ra': bill.out.slice(11, 16), 'Bàn': 'A01',
+          'Tổng tiền': goods, 'Giảm giá': listed - goods, 'Phí dịch vụ': bill.fee ?? 0, VAT: 0, 'Chiết khấu thanh toán': -(bill.discount ?? 0),
+          'Tên khách': GUEST, 'SĐT': PHONE, 'Ghi chú': NOTE, 'Tổng hóa đơn': bill.total ?? goods + (bill.fee ?? 0) - (bill.discount ?? 0),
+          'Mã giảm giá': VOUCHER,
+        }), ...bill.lines.map(itemRow)]
+      }),
+    ],
+  })))
+}

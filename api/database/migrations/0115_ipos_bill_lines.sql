@@ -1,6 +1,6 @@
 -- 0115 - Món của từng bill iPOS, cho phần Món đã bán của trang Báo cáo.
 -- Không giữ ghi chú, tên nhân viên hay thông tin khách. Không có khoá ngoại tới ipos_bills vì gỡ lần nhập có xoá bill:
--- báo cáo luôn JOIN ipos_bills, nên món của bill đã gỡ tự hết được tính.
+-- báo cáo luôn JOIN ipos_bills theo cả mã lẫn tổng tiền, nên bill đã gỡ hoặc đã đổi tiền ở lần nhập D07 sau thì món cũ tự hết được tính.
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
 
@@ -9,6 +9,8 @@ CREATE TABLE ipos_bill_lines (
   bill_code         VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   line_no           SMALLINT UNSIGNED NOT NULL,
   organization_id   BIGINT UNSIGNED NOT NULL,
+  -- Tổng bill lúc lưu món.
+  bill_total_vnd    BIGINT UNSIGNED NOT NULL,
   -- Trống khi nguồn là file chi tiết: file đó không có mã món.
   item_code         VARCHAR(64) NOT NULL,
   item_name         VARCHAR(160) NOT NULL,

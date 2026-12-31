@@ -37,8 +37,9 @@ export function IposTab({ range }: { range: DateRange }) {
   return (
     <>
       {canImport ? (
-        <div>
-          <ImportDialog />
+        <div className="flex flex-wrap gap-2">
+          <ImportDialog kind="D07" />
+          <ImportDialog kind="ITEMS" />
         </div>
       ) : null}
       <LoadGate query={query}>

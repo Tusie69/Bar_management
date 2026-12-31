@@ -1,15 +1,15 @@
-/** Các bước của hộp nhập file D07: chọn file, xem trước, rồi nhập. Không đụng React nên test được từng bước. */
+/** Các bước của hộp nhập file iPOS (D07 hoặc file món): chọn file, xem trước, rồi nhập. Không đụng React nên test được từng bước. */
 import type { DateRange } from "./accounting-data"
-import type { ImportPreview, ImportResult } from "./ipos-data"
+import type { DetailPreview, ImportPreview, ImportResult } from "./ipos-data"
 import { rangeProblem } from "./period"
 
 export interface ImportCalls {
-  preview: (file: File, period?: DateRange) => Promise<ImportPreview>
+  preview: (file: File, period?: DateRange) => Promise<ImportPreview | DetailPreview>
   save: (file: File, period: DateRange, sha256: string) => Promise<ImportResult>
 }
 export interface ImportState {
   file: File | null
-  preview: ImportPreview | null
+  preview: ImportPreview | DetailPreview | null
   period: DateRange | null
   /** File không ghi khoảng ngày nên người nhập phải kiểm và tích xác nhận. */
   needsConfirm: boolean
@@ -49,8 +49,9 @@ export function createImportFlow(calls: ImportCalls, onSaved: (result: ImportRes
     try {
       const preview = await calls.preview(file, period)
       if (mine !== turn) return
-      const { from, to, source } = preview.period
-      set({ busy: null, preview, period: { from, to }, needsConfirm: source === "BILLS" })
+      const { from, to } = preview.period
+      const needsConfirm = "source" in preview.period && preview.period.source === "BILLS"
+      set({ busy: null, preview, period: { from, to }, needsConfirm })
     } catch (error) {
       if (mine === turn) set({ busy: null, error: messageOf(error) })
     }

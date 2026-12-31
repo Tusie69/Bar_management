@@ -36,6 +36,11 @@ export const NIGHT_COLUMNS: readonly Column<IposNight>[] = [
   { header: "Tiền món iPOS", kind: "money", value: (row) => row.ipos?.goodsVnd ?? null },
   { header: "Tiền món app", kind: "money", value: (row) => row.app?.goodsVnd ?? null },
   { header: "Tổng tiền iPOS", kind: "money", value: (row) => row.ipos?.totalVnd ?? null },
+  {
+    header: "Món iPOS",
+    kind: "text",
+    value: (row) => (row.ipos ? (row.billsWithoutItems ? "Chưa có món" : "Đủ") : null),
+  },
 ]
 
 /** Tổng iPOS thu của cả kỳ, sau giảm giá và phí. */

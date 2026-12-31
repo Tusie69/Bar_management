@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/services/contracts"
 import { totalRow } from "./columns"
 import { disagreementRows, iposTotalText, NIGHT_COLUMNS, nightsSummary } from "./ipos-columns"
-import type { IposBill, IposMoney, IposNight, IposNightDetail, ImportPreview } from "./ipos-data"
+import type { IposBill, IposMoney, IposNight, IposNightDetail, DetailPreview, ImportPreview } from "./ipos-data"
 import { canSubmit, createImportFlow, type ImportCalls } from "./ipos-import-flow"
 import { ImportForm } from "./ipos-import-dialog"
 import { ImportHistory, NightDetailView, NightTable } from "./ipos-tab"
@@ -36,6 +36,7 @@ const night = (over: Partial<IposNight> = {}): IposNight => ({
   differenceVnd: 0,
   unpaidAppBills: 0,
   zeroIposBills: 0,
+  billsWithoutItems: 0,
   ...over,
 })
 const bill = (code: string, over: Partial<IposBill> = {}): IposBill => ({
@@ -80,6 +81,7 @@ describe("bảng theo đêm", () => {
       null,
       300_000,
       null,
+      null,
     ])
     expect(html(<DataTable columns={NIGHT_COLUMNS} rows={[row]} rowKey={() => 1} />)).not.toContain(">0<")
   })
@@ -115,6 +117,16 @@ describe("bảng theo đêm", () => {
     expect(html(<NightTable nights={[night({ status: "DIFFERENT", unpaidAppBills: 2 })]} />)).toContain(
       "Lệch, 2 bill chưa thu",
     )
+  })
+})
+
+describe("món của đêm iPOS", () => {
+  const items = (over: Partial<IposNight>) =>
+    NIGHT_COLUMNS.find(({ header }) => header === "Món iPOS")!.value(night(over))
+  it("đêm có bill chưa tải món thì nói ra; đêm chưa có file thì để trống", () => {
+    expect(items({ billsWithoutItems: 2 })).toBe("Chưa có món")
+    expect(items({ billsWithoutItems: 0 })).toBe("Đủ")
+    expect(items({ ipos: null })).toBeNull()
   })
 })
 
@@ -336,5 +348,24 @@ describe("nhập file", () => {
     const view = html(<ImportForm state={flow.get()} flow={flow} />)
     for (const text of ["3 bill đã nhập trước đây không còn", "31/10/2030", "VÍ LẠ", "Bàn lạ"])
       expect(view).toContain(text)
+  })
+
+  it("file món: hiện số bill và số dòng món, không hỏi khoảng ngày", async () => {
+    const items: DetailPreview = {
+      sha256: "b".repeat(64),
+      period: { from: "2030-10-01", to: "2030-10-07" },
+      bills: 12,
+      lines: 345,
+      totalVnd: 1_200_000,
+      skippedNight: "2030-10-08",
+    }
+    const { flow, saved } = setup({ preview: async () => items, save: async () => ({ preview: items }) })
+    await flow.choose(file)
+    const view = html(<ImportForm state={flow.get()} flow={flow} />)
+    for (const text of ["Số dòng món", "345", "08/10/2030"]) expect(view).toContain(text)
+    expect(view).not.toContain("Khoảng ngày này đúng")
+    expect(canSubmit(flow.get())).toBe(true)
+    await flow.submit()
+    expect(saved).toHaveBeenCalledWith({ preview: items })
   })
 })

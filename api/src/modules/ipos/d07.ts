@@ -32,7 +32,7 @@ export interface D07File {
 }
 
 const DAY_MS = 86_400_000
-const VENUE_OFFSET_MS = 7 * 3_600_000
+export const VENUE_OFFSET_MS = 7 * 3_600_000
 /** iPOS cắt ngày lúc 15:00. */
 export const IPOS_CUTOFF_MS = 15 * 3_600_000
 
@@ -40,7 +40,7 @@ const METHODS: Readonly<Record<string, IposMethod>> = {
   'tiền mặt': 'CASH', transfer: 'BANK_TRANSFER', atm: 'CARD', visa: 'CARD', master: 'CARD',
 }
 
-const fail = (code: string, message: string, row?: number) => new AppError(422, code, message, row === undefined ? undefined : { row })
+export const fail = (code: string, message: string, row?: number) => new AppError(422, code, message, row === undefined ? undefined : { row })
 
 export const nightOf = (instant: Date): string =>
   new Date(instant.getTime() + VENUE_OFFSET_MS - IPOS_CUTOFF_MS).toISOString().slice(0, 10)
@@ -63,9 +63,9 @@ const COLUMNS = {
 } as const
 type Field = keyof typeof COLUMNS
 
-const clean = (cell: Cell | undefined) => (cell === null || cell === undefined ? '' : String(cell).normalize('NFC').trim().replace(/\s+/g, ' '))
+export const clean = (cell: Cell | undefined) => (cell === null || cell === undefined ? '' : String(cell).normalize('NFC').trim().replace(/\s+/g, ' '))
 
-function dateOf(day: string, month: string, year: string): string | null {
+export function dateOf(day: string, month: string, year: string): string | null {
   const iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
   const time = Date.parse(`${iso}T00:00:00Z`)
   return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === iso ? iso : null
@@ -85,11 +85,16 @@ function periodIn(text: string, pattern: RegExp, lastDayOffset: number): { from:
 const TITLE = /(\d{1,2})\/(\d{1,2})\/(\d{4}) 15:00 đến (\d{1,2})\/(\d{1,2})\/(\d{4}) 14:59/
 const FILE_NAME = /^d07-(\d{2})-(\d{2})-(\d{4})-to-(\d{2})-(\d{2})-(\d{4})(?!\d)/i
 
-export function parseD07(bytes: Buffer, fileName: string, storeId: string): D07File {
+/** Các dòng của đúng một cửa hàng. */
+export function storeRows(bytes: Buffer, storeId: string): Cell[][] {
   const file = openXlsx(bytes)
   const sheetName = file.sheetNames.find((name) => name.trim().startsWith(`${storeId}-`))
   if (sheetName === undefined) throw fail('IPOS_STORE_MISSING', 'File này không có dữ liệu của quán bạn. Hãy chọn đúng cửa hàng khi xuất từ iPOS.')
-  const rows = file.rows(sheetName)
+  return file.rows(sheetName)
+}
+
+export function parseD07(bytes: Buffer, fileName: string, storeId: string): D07File {
+  const rows = storeRows(bytes, storeId)
   const headerIndex = rows.findIndex((row) => row.some((cell) => clean(cell) === COLUMNS.code[0]))
   if (headerIndex < 0) throw fail('IPOS_WRONG_REPORT', 'Đây không phải báo cáo D07 - Bảng kê chi tiết hoá đơn bán hàng.')
 
@@ -175,7 +180,7 @@ export function parseD07(bytes: Buffer, fileName: string, storeId: string): D07F
 }
 
 /** Phút trong ngày. File dài không đệm số 0: `21:4` là 21:04. */
-function minutesOf(time: string): number | null {
+export function minutesOf(time: string): number | null {
   const [, hour, minute] = /^(\d{1,2}):(\d{1,2})(?::\d{1,2})?$/.exec(time) ?? []
   if (!hour || Number(hour) > 23 || Number(minute) > 59) return null
   return Number(hour) * 60 + Number(minute)
