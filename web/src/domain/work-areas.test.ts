@@ -83,6 +83,7 @@ describe("tích quyền làm thay", () => {
       "report.read",
       "audit.read",
       "accounting.read",
+      "ipos.import",
       "spending.read",
       "spending.amount.edit",
       "spending.people.manage",

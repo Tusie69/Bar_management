@@ -133,6 +133,8 @@ export const AUDIT_ACTIONS: Readonly<Record<string, AuditActionInfo>> = {
   STOCK_COUNT_SUBMITTED: { type: null, label: 'Gửi lần đếm kho' },
   STOCK_COUNT_VOIDED: { type: null, label: 'Hủy lần đếm kho' },
   STOCK_VARIANCE_REVIEWED: { type: null, label: 'Đã xem số lệch kho' },
+  IPOS_IMPORTED: { type: null, label: 'Nhập file iPOS' },
+  IPOS_IMPORT_UNDONE: { type: null, label: 'Gỡ lần nhập iPOS' },
 
   // TU-42: chỉ có trên bản Dev. Không thuộc nhóm lọc nào — đọc ở "Tất cả".
   DEV_CLOCK_CHANGED: { type: null, label: 'Đổi giờ giả lập (Dev)' },

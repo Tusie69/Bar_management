@@ -100,7 +100,7 @@ mysqlDescribe('Kế toán (MySQL)', () => {
 
   it('mặc định chỉ xem, trừ số tiền của đề xuất chi; đăng nhập đúng cổng của mình', async () => {
     const me = await raw('/auth/me')
-    expect((me.body as { permissions: string[] }).permissions.sort()).toEqual(['accounting.read', 'spending.amount.edit', 'spending.read', 'stock.read'])
+    expect((me.body as { permissions: string[] }).permissions.sort()).toEqual(['accounting.read', 'ipos.import', 'spending.amount.edit', 'spending.read', 'stock.read'])
     for (const portal of ['admin', 'cashier', 'warehouse'] as const) {
       expect((await loginAtPortal('integration_accountant', portal)).status).not.toBe(200)
     }
