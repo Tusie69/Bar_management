@@ -1574,6 +1574,7 @@ migration 0048; thứ thiếu chỉ là mấy câu tổng hợp.
 | Method | Path | Contract |
 | --- | --- | --- |
 | GET | `/reports/business?from=YYYY-MM-DD&to=YYYY-MM-DD` | `{range,totals,byDate,bySource}`. Khoảng ngày bao gồm hai đầu, tối đa 366 ngày; `from > to` hoặc ngày sai → 422. `totals.guestMix` và `byDate[].guestMix` là khách theo tệp `{local,russian,european,asian,foreignUnknown,unclassified}`, sáu số cộng lại bằng `guests`; báo cáo gộp (`scope=all`) cộng cả mục này. |
+| GET | `/reports/items?from=YYYY-MM-DD&to=YYYY-MM-DD` | Món đã bán: `{range,items,missingItemNights}`, mỗi món `{name,groupName,quantity,amountVnd,sources}`. Cùng khoảng ngày, quyền, `scope=all` và luật chọn nguồn với `/reports/business`. Món app lấy từ bill đã thu, trừ phần đã hoàn. Tên khác hoa thường hoặc dấu cách là một món; mã iPOS đổi tên thì về tên mới nhất. `amountVnd` đã trừ giảm giá riêng của món, chưa trừ giảm giá cả bill, chưa gồm phí và VAT, nên không bằng doanh thu. |
 | GET | `/reports/reconciliation?date=YYYY-MM-DD` | Đối soát một ngày kinh doanh: `{expectedVnd,collectedVnd,differenceVnd,byMethod,byCashier,openBills,…}`. |
 
 Ba luật đếm, áp dụng cho cả hai:
@@ -2586,13 +2587,15 @@ Quyền này tách khỏi `report.read` vì `report.read` còn mở danh sách l
 
 ### Đối chiếu iPOS (mã 406)
 
-Tiền tố `/api/v1/accounting/ipos`. Tất cả cần `accounting.read`; `preview`, `imports` (POST) và `undo` cần thêm `ipos.import` và mã CSRF. Số iPOS nằm ở ba bảng riêng (`ipos_imports`, `ipos_bills`, `ipos_bill_changes`), không vào đối soát, két, kho hay Zalo; doanh thu thì xem **Nguồn doanh thu** bên dưới. Quán chưa khai cửa hàng iPOS nhận 404 `IPOS_NOT_CONFIGURED`, trừ `/status`.
+Tiền tố `/api/v1/accounting/ipos`. Tất cả cần `accounting.read`; `preview`, `imports` (POST), `lines`, `lines/preview` và `undo` cần thêm `ipos.import` và mã CSRF. Số iPOS nằm ở ba bảng riêng (`ipos_imports`, `ipos_bills`, `ipos_bill_changes`), không vào đối soát, két, kho hay Zalo; doanh thu thì xem **Nguồn doanh thu** bên dưới. Quán chưa khai cửa hàng iPOS nhận 404 `IPOS_NOT_CONFIGURED`, trừ `/status`.
 
 | Endpoint | Việc |
 | --- | --- |
 | `GET /status` | `{ enabled, appFrom }`: quán đã khai cửa hàng iPOS chưa, và đêm đầu tiên lấy số app (`null` là chưa đặt) |
 | `GET /app-from/preview?date=` | `{ current, next, nights, beforeVnd, afterVnd }`: số đêm đổi nguồn và doanh thu của các đêm đó trước, sau. Bỏ `date` là bỏ ngày |
 | `PUT /app-from` | `{ appFrom, expected }`. Cần `venue.settings.manage` và mã CSRF. Người khác vừa đổi thì trả 409 `IPOS_APP_FROM_CHANGED` |
+| `POST /lines/preview` | Đọc file chi tiết có món, chưa ghi: `{ sha256, period, bills, lines, totalVnd, skippedNight }` |
+| `POST /lines?sha256=` | Ghi món của các bill trong file, thay món cũ của đúng các bill đó. Trả 201 |
 | `GET /nights?from&to` | Từng đêm có bill ở ít nhất một bên: trạng thái, tiền hai bên, lệch tiền món, số bill chưa thu, số bill 0 đồng |
 | `GET /nights/:date` | Bill chỉ có một bên, bill lệch tiền, bill khớp và bill 0 đồng của một đêm |
 | `GET /differences?from&to` | Như trên cho mọi đêm lệch, không có phần khớp; dùng cho file Excel |
@@ -2601,9 +2604,10 @@ Tiền tố `/api/v1/accounting/ipos`. Tất cả cần `accounting.read`; `prev
 | `GET /imports` | 20 lần nhập gần nhất |
 | `POST /imports/:id/undo` | Gỡ lần nhập gần nhất. 204 |
 
-Thân của `preview` và `imports` là file `.xlsx` gửi thẳng, `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, tối đa 2 MB; tên file (đã `encodeURIComponent`) ở header `X-File-Name`. Máy chủ chỉ đọc phần của đúng cửa hàng iPOS đã khai cho quán, và không lưu tên khách, số điện thoại, ghi chú, tên nhân viên hay tên file.
+Thân của `preview`, `imports`, `lines` và `lines/preview` là file `.xlsx` gửi thẳng, `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, tối đa 2 MB; tên file (đã `encodeURIComponent`) ở header `X-File-Name`. Máy chủ chỉ đọc phần của đúng cửa hàng iPOS đã khai cho quán, và không lưu tên khách, số điện thoại, ghi chú, tên nhân viên hay tên file.
 
 - **Nguồn doanh thu:** mỗi đêm đúng một nguồn (`ipos/night-source.ts`): trước `appFrom` hoặc khi chưa đặt là iPOS, từ `appFrom` là app. `/reports/business`, `/accounting/revenue`, `/accounting/bills` và Google Sheet cùng theo luật này; đối soát, két, kho và tin Zalo chỉ dùng số app.
+- **Món của bill:** bảng `ipos_bill_lines`. File chi tiết chỉ có 5 ký tự cuối của mã nên bill được nối bằng 5 ký tự đó, đêm và tổng tiền; không ra đúng một bill thì từ chối cả file (`IPOS_BILL_MISSING`, `IPOS_BILL_AMBIGUOUS`), món cộng lại khác tổng bill cũng vậy (`IPOS_LINES_MISMATCH`). Nhập lại D07 làm bill bị gỡ hoặc đổi tổng tiền thì món cũ của bill đó thôi được tính. `billsWithoutItems` của mỗi đêm là số bill có tiền món mà chưa có món.
 - **Đêm:** iPOS tính 15:00 đến 14:59 hôm sau theo giờ ra; app dùng ngày kinh doanh của bill. Đêm chưa kết thúc bị bỏ khỏi lần nhập (`skippedNight`).
 - **Tải lại:** bill nhận diện bằng Mã hoá đơn nên file chồng ngày không cộng đôi. Bill trong khoảng ngày mà file mới không còn thì thôi được tính.
 - **Khoảng ngày:** lấy từ tiêu đề file (`TITLE`), rồi tên file (`FILE_NAME`). Không có cả hai thì `BILLS`, người nhập phải kiểm lại vì đêm không có bill sẽ bị thiếu.

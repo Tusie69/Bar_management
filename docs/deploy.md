@@ -1328,6 +1328,14 @@ Migration `0114_ipos_reconciliation.sql` thêm ba bảng riêng, quyền `ipos.i
 
 Quán có cấu hình thì khu Kế toán có thẻ **Đối chiếu iPOS**. Kế toán xuất báo cáo D07 - Bảng kê chi tiết hoá đơn bán hàng trên iPOS (tối đa 3 tháng mỗi lần), bấm **Tải file D07**, xem trước rồi **Nhập**. Nhầm file thì bấm **Gỡ** ở lần nhập gần nhất. File iPOS có tên và số điện thoại khách: không đưa vào repo.
 
+Migration `0115_ipos_bill_lines.sql` thêm bảng món của từng bill iPOS, cũng chỉ thêm. Món của các bill cũ nạp một lần từ file JSON gốc, sau khi đã nhập D07. Chạy trong `api/`, bỏ `--apply` để kiểm mà không ghi:
+
+```bash
+pnpm ipos:lines --venue=MID9 --file=/duong-dan/a.json --file=/duong-dan/b.json --apply
+```
+
+File JSON có thông tin khách: để ở thư mục tạm chỉ tài khoản chạy lệnh đọc được, xong thì xoá.
+
 Quán có cấu hình này thì doanh thu mọi đêm lấy số iPOS, cho đến khi Chủ quán hoặc Admin đặt ngày chuyển ở **Tài chính → Đối chiếu iPOS**. Đừng khai cho quán đang thu tiền thật trên app mà chưa định đặt ngày ngay: doanh thu của quán đó sẽ trống cho tới khi có file.
 
 Khai cho quán khác, ví dụ 21GAM: lấy mã cửa hàng là dãy số ở đầu tên sheet trong file D07 của quán đó, sao lưu, rồi chạy bằng tài khoản quản trị MySQL:

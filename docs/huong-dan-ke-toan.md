@@ -29,6 +29,13 @@ Chủ quán và Admin xem cùng nội dung ở Trang Quản trị, mục **Tài 
 
 Nhầm file thì bấm **Gỡ** ở lần nhập gần nhất. Tải lại cùng một file không làm số tăng gấp đôi.
 
+**Món đã bán.** D07 không có tên món. Muốn trang Báo cáo có món của những đêm iPOS, tải D07 trước rồi tải thêm file món:
+
+1. Trên iPOS, mở danh sách hoá đơn của cùng khoảng ngày, xuất file chi tiết có món.
+2. Trong app, bấm **Tải file món**, chọn file, kiểm số bill và số dòng món rồi bấm **Nhập**.
+
+Cột **Món iPOS** ghi "Chưa có món" ở đêm còn thiếu. File món không làm đổi doanh thu. Chủ quán và Admin xem kết quả ở **Báo cáo → Món đã bán**.
+
 **Doanh thu lấy số ở đâu.** Khi quán còn bán trên iPOS, doanh thu và số bill ở trang Báo cáo, khu Kế toán và Google Sheet lấy số iPOS đã thu, gồm phí dịch vụ. Mỗi đêm chỉ lấy một bên, không cộng hai bên. Vì vậy:
 
 - Phải tải D07 đều đặn. Đêm chưa có file để trống và ghi "Chưa có file iPOS".
