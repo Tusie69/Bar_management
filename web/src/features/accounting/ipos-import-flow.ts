@@ -32,7 +32,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 export const canSubmit = (state: ImportState) =>
   state.preview !== null && state.busy === null && (!state.needsConfirm || state.confirmed)
 
-export function createImportFlow(calls: ImportCalls, onSaved: (result: ImportResult) => void) {
+/** `onUncertain`: lưu báo lỗi, nhưng mất mạng giữa chừng thì máy chủ có thể đã lưu, nên số trên màn hình cần tải lại. */
+export function createImportFlow(calls: ImportCalls, onSaved: (result: ImportResult) => void, onUncertain: () => void) {
   let state = EMPTY
   /** Mỗi lần xem trước một số; câu trả lời của lần cũ bị bỏ. */
   let turn = 0
@@ -90,6 +91,7 @@ export function createImportFlow(calls: ImportCalls, onSaved: (result: ImportRes
         onSaved(result)
       } catch (error) {
         set({ busy: null, error: messageOf(error) })
+        onUncertain()
       }
     },
   }

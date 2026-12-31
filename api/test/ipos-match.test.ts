@@ -55,6 +55,45 @@ describe('ghép bill trong một đêm', () => {
     expect(nightStatus(result, true)).toBe('DIFFERENT')
   })
 
+  it('bill giống hệt ở cả hai bên vẫn ghép đủ khi giờ app có giây hoặc lệch nhau vài phút', () => {
+    const exact = (id: string, time: string) => side(id, '16:00', 100_000, { closedAt: new Date(`2030-10-24T${time}Z`) })
+    const twins = [side('i1', '16:15'), side('i2', '16:15')]
+    for (const app of [
+      [exact('a1', '16:15:12.345'), exact('a2', '16:15:48.900')],
+      [exact('a1', '16:15:12'), exact('a2', '16:16:30')],
+      [exact('a1', '16:14:12'), exact('a2', '16:22:30')],
+    ]) {
+      const result = matchNight(twins, app)
+      expect(result.pairs).toHaveLength(2)
+      expect(result.ambiguousIds).toEqual([])
+      expect(nightStatus(result, true)).toBe('MATCHED')
+    }
+    // Khu Social: không bên nào đổi được bàn.
+    const social = matchNight(twins.map((bill) => ({ ...bill, tables: [] })), [exact('a1', '16:15:12'), exact('a2', '16:19:00')].map((bill) => ({ ...bill, tables: [] })))
+    expect(social.pairs.map((pair) => pair.kind)).toEqual(['MATCHED_OTHER_TABLE', 'MATCHED_OTHER_TABLE'])
+  })
+
+  it('bill giống hệt mà bên kia thừa một: ghép các bill gần giờ nhất, bill xa nhất còn lại', () => {
+    const result = matchNight([side('i1', '16:15'), side('i2', '16:15')], [side('a1', '16:15'), side('a2', '16:17'), side('a3', '16:40')])
+    expect(result.pairs).toHaveLength(2)
+    expect(ids(result.appOnly)).toEqual(['a3'])
+    expect(result.ambiguousIds).toEqual([])
+    const mirrored = matchNight([side('i1', '16:15'), side('i2', '16:17'), side('i3', '16:40')], [side('a1', '16:15'), side('a2', '16:15')])
+    expect([ids(mirrored.iposOnly), mirrored.ambiguousIds]).toEqual([['i3'], []])
+  })
+
+  it('không giành bill gần với bill khác hơn', () => {
+    const result = matchNight([side('i1', '16:15'), side('i2', '16:15'), side('i3', '16:18')], [side('a1', '16:15'), side('a2', '16:18')])
+    expect(result.pairs.map((pair) => [pair.ipos.id, pair.app.id])).toEqual([['i3', 'a2']])
+    expect([...result.ambiguousIds].sort()).toEqual(['a1', 'i1', 'i2'])
+  })
+
+  it('lệch tiền: hai bill cùng bàn, cùng giờ mà bên kia khác tiền nhau thì không đoán', () => {
+    const result = matchNight([side('i1', '16:15'), side('i2', '16:15')], [side('a1', '16:15', 90_000), side('a2', '16:16', 80_000)])
+    expect(result.pairs).toEqual([])
+    expect([...result.ambiguousIds].sort()).toEqual(['a1', 'i1', 'i2'])
+  })
+
   it('bill 0 đồng đứng riêng', () => {
     const result = matchNight(
       [side('i1', '16:00'), side('i0', '16:00', 100_000, { totalVnd: 0 })], [side('a1', '16:00'), side('a0', '16:00', 0, { totalVnd: 0 })])

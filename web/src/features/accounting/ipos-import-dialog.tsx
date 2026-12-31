@@ -22,12 +22,16 @@ export function ImportDialog() {
   const [isOpen, setOpen] = useState(false)
   const refresh = useRefreshAccounting()
   const [flow] = useState(() =>
-    createImportFlow({ preview: previewIposFile, save: saveIposFile }, ({ importId, preview }) => {
-      setOpen(false)
-      if (importId === null) toast.info("File này không có gì mới so với lần nhập trước.")
-      else toast.success(`Đã nhập ${preview.bills} bill iPOS.`)
-      void refresh()
-    }),
+    createImportFlow(
+      { preview: previewIposFile, save: saveIposFile },
+      ({ importId, preview }) => {
+        setOpen(false)
+        if (importId === null) toast.info("File này không có gì mới so với lần nhập trước.")
+        else toast.success(`Đã nhập ${preview.bills} bill iPOS.`)
+        void refresh()
+      },
+      () => void refresh(),
+    ),
   )
   const state = useSyncExternalStore(flow.subscribe, flow.get)
   return (

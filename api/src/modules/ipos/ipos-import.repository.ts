@@ -13,7 +13,7 @@ import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
 import { applicationNow } from '../../time/application-clock.js'
 import { logPaymentAction } from '../bills/payment-log.js'
-import type { VenueScope } from '../venues/venue-config.js'
+import type { QueryExecutor, VenueScope } from '../venues/venue-config.js'
 import { nightOf, parseD07, type D07File, type IposBill } from './d07.js'
 import { readIposConfig, tableKey, type IposConfig } from './ipos-config.js'
 
@@ -84,8 +84,8 @@ const dayBefore = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) - 8
 const chunks = <T>(items: readonly T[]): T[][] =>
   Array.from({ length: Math.ceil(items.length / WRITE_CHUNK) }, (_, i) => items.slice(i * WRITE_CHUNK, (i + 1) * WRITE_CHUNK))
 
-export async function requireIposConfig(scope: VenueScope): Promise<IposConfig> {
-  const config = await readIposConfig(scope)
+export async function requireIposConfig(scope: VenueScope, executor?: QueryExecutor): Promise<IposConfig> {
+  const config = await readIposConfig(scope, executor)
   if (!config) throw new AppError(404, 'IPOS_NOT_CONFIGURED', 'Quán này chưa khai báo cửa hàng iPOS.')
   return config
 }
@@ -106,7 +106,7 @@ function choosePeriod(file: D07File, asked: Period | undefined): D07File['period
 
 /** Đọc file, so với bill đang lưu. Không ghi gì. */
 async function plan(executor: PoolConnection | typeof databasePool, scope: VenueScope, bytes: Buffer, fileName: string, asked?: Period): Promise<Plan> {
-  const config = await requireIposConfig(scope)
+  const config = await requireIposConfig(scope, executor)
   const file = parseD07(bytes, fileName, config.storeId)
   const period = choosePeriod(file, asked)
 
@@ -122,9 +122,11 @@ async function plan(executor: PoolConnection | typeof databasePool, scope: Venue
     'SELECT code FROM dining_tables WHERE organization_id = ? AND venue_id = ?', [scope.organizationId, scope.venueId])
   const known = new Set(tables.map((row) => tableKey(row.code, config)).filter((key) => key !== null))
   const isKnown = (name: string) => { const key = tableKey(name, config); return key !== null && known.has(key) }
-  // Một chữ kèm số (`Social 01`) là mã bàn; mọi tên khác có thể là tên người nên không lưu.
-  const savedTable = (name: string) =>
-    isKnown(name) || (tableKey(name, config) !== null && /^\S+?\s?\d+$/.test(name.split(' - ')[0]!)) ? name.slice(0, 60) : OTHER_TABLE
+  // Một chữ kèm số (`Social 01`) là mã bàn; mọi tên khác có thể là tên người nên không lưu. Phần sau ` - ` cũng là chữ tự do.
+  const savedTable = (name: string) => {
+    const code = name.split(' - ')[0]!.trim()
+    return isKnown(code) || (tableKey(code, config) !== null && /^\S+?\s?\d+$/.test(code)) ? code.slice(0, 60) : OTHER_TABLE
+  }
 
   const existing = new Map<string, StoredBill>()
   const remember = (rows: BillRow[]) => { for (const row of rows) existing.set(row.code, fromRow(row)) }
@@ -170,8 +172,8 @@ export async function previewImport(actor: AuthenticatedActor, bytes: Buffer, fi
 }
 
 /**
- * Một quán một lần nhập hoặc gỡ tại một thời điểm. Dùng khoá có tên chứ không khoá dòng `venues`: việc xuất bill đang chờ đúng dòng
- * đó, và một file ba tháng không được làm Thu ngân đứng máy.
+ * Một quán một lần nhập hoặc gỡ tại một thời điểm. Dùng khoá có tên chứ không tự khoá dòng `venues`. Khoá ngoại vẫn giữ dòng đó ở mức
+ * chia sẻ từ lệnh ghi đầu tiên tới khi xong, nên việc đọc file và so bill phải làm hết trước khi ghi.
  */
 async function exclusively<T>(scope: VenueScope, work: (connection: PoolConnection) => Promise<T>): Promise<T> {
   const connection = await databasePool.getConnection()

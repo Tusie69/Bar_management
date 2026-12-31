@@ -204,7 +204,8 @@ describe("nhập file", () => {
       ...over,
     }
     const saved = vi.fn()
-    return { calls, saved, flow: createImportFlow(calls, saved) }
+    const uncertain = vi.fn()
+    return { calls, saved, uncertain, flow: createImportFlow(calls, saved, uncertain) }
   }
 
   it("chọn file chỉ xem trước; bấm Nhập hai lần chỉ gửi một", async () => {
@@ -279,10 +280,12 @@ describe("nhập file", () => {
       .fn<ImportCalls["save"]>()
       .mockRejectedValueOnce(new ApiError(409, "IPOS_IMPORT_BUSY", "Có người đang nhập."))
       .mockResolvedValue({ importId: 5, preview: preview() })
-    const { flow, saved } = setup({ save })
+    const { flow, saved, uncertain } = setup({ save })
     await flow.choose(file)
     await flow.submit()
     expect(flow.get()).toMatchObject({ error: "Có người đang nhập.", busy: null })
+    // Mất mạng giữa chừng thì máy chủ có thể đã lưu, nên bảng phải tải lại.
+    expect(uncertain).toHaveBeenCalledTimes(1)
     await flow.submit()
     expect(saved).toHaveBeenCalledTimes(1)
   })

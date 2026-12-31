@@ -104,6 +104,28 @@ describe('từ chối file D07', () => {
     expect(failure(() => parseD07(bomb, 'x.xlsx', '900001')).code).toBe('IPOS_FILE_TOO_LARGE')
   })
 
+  describe('file dựng để phá bị từ chối nhanh', () => {
+    const withSheet = (sheet: string, shared = '') => zip([
+      ['xl/workbook.xml', '<workbook><sheets><sheet name="900001-NHÀ" sheetId="1" r:id="rId1" /></sheets></workbook>'],
+      ['xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml" /></Relationships>'],
+      ['xl/worksheets/sheet1.xml', sheet], ['xl/sharedStrings.xml', shared],
+    ])
+    it.each<[string, () => Buffer, string]>([
+      ['dòng không đóng', () => withSheet('<row>'.repeat(60_000)), 'IPOS_FILE_UNREADABLE'],
+      ['ô không đóng', () => withSheet(`<row>${'<c>'.repeat(60_000)}</row>`), 'IPOS_FILE_UNREADABLE'],
+      ['giá trị không đóng', () => withSheet(`<row><c>${'<v>'.repeat(60_000)}</c></row>`), 'IPOS_FILE_UNREADABLE'],
+      ['chữ chung không đóng', () => withSheet('<row></row>', '<si>'.repeat(60_000)), 'IPOS_FILE_UNREADABLE'],
+      ['cột quá xa', () => withSheet('<row><c r="XFD1"/></row>'.repeat(1_000)), 'IPOS_FILE_UNREADABLE'],
+      ['quá nhiều dòng', () => withSheet('<row></row>'.repeat(60_000)), 'IPOS_FILE_TOO_LARGE'],
+      ['quá nhiều ô', () => withSheet('<row><c r="GR1"/></row>'.repeat(40_000)), 'IPOS_FILE_TOO_LARGE'],
+    ])('%s', (_name, build, code) => {
+      const bytes = build()
+      const start = performance.now()
+      expect(failure(() => parseD07(bytes, 'x.xlsx', '900001')).code).toBe(code)
+      expect(performance.now() - start).toBeLessThan(1_500)
+    })
+  })
+
   it('kết quả không mang thông tin khách, nhân viên hay quán kia', () => {
     const text = JSON.stringify(parse([bill()]))
     for (const secret of [...SECRETS, OTHER]) expect(text).not.toContain(secret)

@@ -16,9 +16,11 @@ export interface XlsxFile {
 }
 
 const MAX_INFLATED_BYTES = 40 * 1024 * 1024
-/** Giới hạn của Excel; quá số này là file dựng để phá. */
-const MAX_ROWS = 1_048_576
-const MAX_COLUMNS = 16_384
+/** Rộng hơn nhiều lần file ba tháng thật, nhưng đủ chặt để file dựng để phá không chiếm hết bộ nhớ. */
+const MAX_ROWS = 50_000
+const MAX_COLUMNS = 200
+const MAX_CELLS = 2_000_000
+const MAX_TAG_LENGTH = 10_000
 
 const unreadable = () => new AppError(422, 'IPOS_FILE_UNREADABLE', 'Không đọc được file này. Hãy chọn file .xlsx vừa xuất từ iPOS.')
 export const fileTooLarge = () => new AppError(422, 'IPOS_FILE_TOO_LARGE', 'File quá lớn. Hãy xuất khoảng ngày ngắn hơn rồi tải lại.')
@@ -29,9 +31,44 @@ const decode = (text: string) => text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|a
     name ? NAMED[name.toLowerCase()]! : String.fromCodePoint(hex ? parseInt(hex, 16) : Number(decimal)))
 
 const attribute = (tag: string, name: string) => new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(tag)?.[1]
-const textOf = (xml: string) => [...xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((match) => decode(match[1]!)).join('')
-const columnOf = (reference: string) =>
-  [...reference.replace(/\d+$/, '')].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0) - 1
+
+interface Element { tag: string; content: string | undefined }
+/**
+ * Lần lượt từng thẻ `<name …>…</name>`. Đi một chiều bằng `indexOf`, thiếu thẻ đóng là báo lỗi ngay: biểu thức chính quy ở đây sẽ
+ * quét lại từ đầu cho mỗi thẻ không đóng, và một file 1 KB đủ làm máy chủ đứng nửa phút.
+ */
+function* elements(xml: string, name: string): Generator<Element> {
+  const open = `<${name}`
+  const close = `</${name}>`
+  for (let at = xml.indexOf(open); at >= 0; at = xml.indexOf(open, at)) {
+    const attributes = at + open.length
+    if (!/[\s/>]/.test(xml[attributes] ?? '')) {
+      at = attributes
+      continue
+    }
+    const tagEnd = xml.indexOf('>', attributes)
+    if (tagEnd < 0 || tagEnd - at > MAX_TAG_LENGTH) throw unreadable()
+    const tag = xml.slice(attributes, tagEnd)
+    at = tagEnd + 1
+    if (tag.endsWith('/')) {
+      yield { tag, content: undefined }
+      continue
+    }
+    const end = xml.indexOf(close, at)
+    if (end < 0) throw unreadable()
+    yield { tag, content: xml.slice(at, end) }
+    at = end + close.length
+  }
+}
+
+const textOf = (xml: string) => [...elements(xml, 't')].map(({ content }) => decode(content ?? '')).join('')
+function columnOf(reference: string): number {
+  const letters = /^([A-Z]{1,3})\d{1,7}$/.exec(reference)?.[1]
+  if (letters === undefined) throw unreadable()
+  return [...letters].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0) - 1
+}
+
+const tags = (xml: string, name: string) => [...elements(xml, name)].map(({ tag }) => tag)
 
 /** Chỉ tin mục lục ở cuối file: file nhiều ngày của iPOS để trống kích thước ở đầu từng mục. */
 function archive(bytes: Buffer): (name: string) => string | null {
@@ -62,20 +99,24 @@ function archive(bytes: Buffer): (name: string) => string | null {
 
 function sheetRows(xml: string, shared: readonly string[]): Cell[][] {
   const rows: Cell[][] = []
-  for (const [, rowTag, body] of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
-    const line = Number(attribute(rowTag!, 'r') ?? rows.length + 1)
-    if (!Number.isInteger(line) || line <= rows.length || line > MAX_ROWS) throw unreadable()
+  let cellCount = 0
+  for (const { tag: rowTag, content: body } of elements(xml, 'row')) {
+    const line = Number(attribute(rowTag, 'r') ?? rows.length + 1)
+    if (!Number.isInteger(line) || line <= rows.length) throw unreadable()
+    if (line > MAX_ROWS) throw fileTooLarge()
     while (rows.length < line - 1) rows.push([])
     const cells: Cell[] = []
     let column = 0
-    for (const [, tag, content] of (body ?? '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const reference = attribute(tag!, 'r')
+    for (const { tag, content } of elements(body ?? '', 'c')) {
+      const reference = attribute(tag, 'r')
       if (reference) column = columnOf(reference)
       if (column < 0 || column >= MAX_COLUMNS) throw unreadable()
       while (cells.length < column) cells.push(null)
-      cells[column] = cellValue(attribute(tag!, 't'), content, shared)
+      cells[column] = cellValue(attribute(tag, 't'), content, shared)
       column += 1
     }
+    cellCount += cells.length
+    if (cellCount > MAX_CELLS) throw fileTooLarge()
     rows.push(cells)
   }
   return rows
@@ -84,7 +125,8 @@ function sheetRows(xml: string, shared: readonly string[]): Cell[][] {
 function cellValue(type: string | undefined, content: string | undefined, shared: readonly string[]): Cell {
   if (content === undefined) return null
   if (type === 'inlineStr') return textOf(content)
-  const raw = /<v>([\s\S]*?)<\/v>/.exec(content)?.[1]
+  const [value] = elements(content, 'v')
+  const raw = value?.content
   if (raw === undefined) return null
   if (type === 's') return shared[Number(raw)] ?? null
   if (type === undefined || type === 'n') return Number(raw)
@@ -108,17 +150,17 @@ export function openXlsx(bytes: Buffer): XlsxFile {
     const workbook = read('xl/workbook.xml')
     const relations = read('xl/_rels/workbook.xml.rels')
     if (workbook === null || relations === null) throw unreadable()
-    const targets = new Map([...relations.matchAll(/<Relationship\s([^>]*)>/g)]
-      .map((match) => [attribute(match[1]!, 'Id'), attribute(match[1]!, 'Target')]))
-    const sheets = new Map([...workbook.matchAll(/<sheet\s([^>]*)>/g)]
-      .map((match) => [decode(attribute(match[1]!, 'name') ?? ''), targets.get(attribute(match[1]!, 'r:id'))]))
+    const targets = new Map(tags(relations, 'Relationship')
+      .map((tag) => [attribute(tag, 'Id'), attribute(tag, 'Target')]))
+    const sheets = new Map(tags(workbook, 'sheet')
+      .map((tag) => [decode(attribute(tag, 'name') ?? ''), targets.get(attribute(tag, 'r:id'))]))
     return {
       sheetNames: [...sheets.keys()],
       rows: (sheetName) => guarded(() => {
         const target = sheets.get(sheetName)
         const xml = target === undefined ? null : read(target.startsWith('/') ? target.slice(1) : `xl/${target}`)
         if (xml === null) throw unreadable()
-        const shared = [...(read('xl/sharedStrings.xml') ?? '').matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map((match) => textOf(match[1]!))
+        const shared = [...elements(read('xl/sharedStrings.xml') ?? '', 'si')].map(({ content }) => textOf(content ?? ''))
         return sheetRows(xml, shared)
       }),
     }

@@ -1,6 +1,6 @@
 /** Mã 406 — nhập file D07 qua HTTP thật và MySQL thật. File thử dùng số liệu bịa. */
 import type { RowDataPacket } from 'mysql2/promise'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { env } from '../src/config/env.js'
 import { databasePool } from '../src/database/pool.js'
@@ -61,6 +61,17 @@ mysqlDescribe('nhập file iPOS (MySQL)', () => {
     await databasePool.end()
   })
 
+  it('lúc nhập chỉ dùng một kết nối, nên nhiều người nhập cùng lúc không treo API', async () => {
+    const { sha256 } = await previewImport(accountant, file(), 'x.xlsx', period)
+    const extra = [vi.spyOn(databasePool, 'query'), vi.spyOn(databasePool, 'execute')]
+    try {
+      await importD07(accountant, file(), 'x.xlsx', period, sha256)
+      for (const spy of extra) expect(spy).not.toHaveBeenCalled()
+    } finally {
+      for (const spy of extra) spy.mockRestore()
+    }
+  })
+
   it('xem trước không ghi gì; nhập xong lưu đúng bill; nhập lại cùng file thì không đổi', async () => {
     const preview = await send('/preview', file())
     expect(preview.status, JSON.stringify(preview.body)).toBe(200)
@@ -73,7 +84,7 @@ mysqlDescribe('nhập file iPOS (MySQL)', () => {
     const saved = await send(`/imports?${query}&sha256=${sha256}`, file())
     expect(saved.status, JSON.stringify(saved.body)).toBe(201)
     expect(await snapshot()).toEqual([
-      expect.objectContaining({ code: 'MA1', table_name: 'A01 - KHU A', method: 'CASH', closed_at: new Date('2026-10-24T16:15:00Z'), removed_at: null }),
+      expect.objectContaining({ code: 'MA1', table_name: 'A01', method: 'CASH', closed_at: new Date('2026-10-24T16:15:00Z'), removed_at: null }),
       expect.objectContaining({ code: 'MA2', method: 'BANK_TRANSFER', night: new Date('2026-10-24T00:00:00Z') }),
     ])
     const before = await snapshot()
@@ -166,10 +177,11 @@ mysqlDescribe('nhập file iPOS (MySQL)', () => {
   })
 
   it('bàn mang tên người không được lưu, chỉ hiện ở bản xem trước', async () => {
-    const bills = [bill({ table: 'Anh Nào Đó - KHU VIP' }), bill({ code: 'MA2', number: '2', table: 'Social 01 - KHU SOCIAL' })]
+    const bills = [bill({ table: 'Anh Nào Đó - KHU VIP' }), bill({ code: 'MA2', number: '2', table: 'Social 01 - KHU SOCIAL' }),
+      bill({ code: 'MA3', number: '3', table: 'A01 - Chị Tên Thật' })]
     const { preview } = await load(file(bills))
     expect(preview.unknownTables).toEqual(['Anh Nào Đó - KHU VIP', 'Social 01 - KHU SOCIAL'])
-    expect((await snapshot()).map((row) => row.table_name)).toEqual(['Bàn khác', 'Social 01 - KHU SOCIAL'])
+    expect((await snapshot()).map((row) => row.table_name)).toEqual(['Bàn khác', 'Social 01', 'A01'])
   })
 
   it('khoảng ngày sai và file đã đổi', async () => {
