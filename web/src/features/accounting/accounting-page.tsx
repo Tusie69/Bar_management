@@ -1,19 +1,15 @@
 /**
  * Q47, Q48 — khu Kế toán (/ketoan): xem và xuất doanh thu, bill, đối soát, phiếu nhập kho của quán mình.
  *
- * Không có nút ghi nào, trừ thẻ VAT khi Admin đã tích quyền khai VAT cho đúng người này.
+ * Chỉ có nút ghi ở thẻ VAT và thẻ Đối chiếu iPOS, khi Admin đã tích quyền tương ứng cho đúng người này.
  */
-import type { UseQueryResult } from "@tanstack/react-query"
-import { Calculator, Download, LogOut } from "lucide-react"
-import { Fragment, useId, useState, type ReactNode } from "react"
+import { Calculator, LogOut } from "lucide-react"
+import { useState } from "react"
 import { useSearchParams } from "react-router"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { venues } from "@/config/admin-hub"
-import { formatQuantity } from "@/features/inventory/inventory-data"
-import { CARD, momentText } from "@/features/inventory/keeper-format"
+import { CARD } from "@/features/inventory/keeper-format"
 import { LoadGate, Notice } from "@/features/inventory/keeper-ui"
 import { CurrentVenueVat } from "@/features/inventory/vat-panel"
 import SpendingPage from "@/features/spending/spending-page"
@@ -28,6 +24,7 @@ import {
   useRevenue,
   type DateRange,
 } from "./accounting-data"
+import { DataTable, DateField, dateText, fileName, money, Part, Report } from "./accounting-ui"
 import {
   BILL_COLUMNS,
   CASHIER_COLUMNS,
@@ -41,29 +38,30 @@ import {
   revenueColumns,
   toSheet,
   totalRow,
-  type Column,
 } from "./columns"
+import { useIposStatus } from "./ipos-data"
+import { IposTab } from "./ipos-tab"
 import { PERIODS, periodRange, rangeProblem } from "./period"
-import { downloadXlsx, type CellKind, type CellValue, type Sheet } from "./xlsx"
 
 const TABS = [
   { key: "doanh-thu", label: "Doanh thu" },
   { key: "bill", label: "Bill" },
   { key: "doi-soat", label: "Đối soát" },
   { key: "nhap-kho", label: "Phiếu nhập" },
+  { key: "ipos", label: "Đối chiếu iPOS" },
   { key: "vat", label: "Mức VAT" },
   { key: "de-xuat-chi", label: "Đề xuất chi" },
 ] as const
 type TabKey = (typeof TABS)[number]["key"]
 
-const money = (value: number) => value.toLocaleString("vi-VN")
-const dateText = (date: string) => date.split("-").reverse().join("/")
-
 export default function AccountingPage() {
   const [params, setParams] = useSearchParams()
   const canSeeStock = useCan("stock.read")
   const canSeeSpending = useCan("spending.read")
-  const tabs = TABS.filter(({ key }) => (key === "vat" ? canSeeStock : key === "de-xuat-chi" ? canSeeSpending : true))
+  // Chỉ quán đã khai cửa hàng iPOS mới có thẻ này.
+  const hasIpos = useIposStatus().data?.enabled ?? false
+  const hidden: Partial<Record<TabKey, boolean>> = { vat: !canSeeStock, "de-xuat-chi": !canSeeSpending, ipos: !hasIpos }
+  const tabs = TABS.filter(({ key }) => !hidden[key])
   const tab: TabKey = tabs.find((item) => item.key === params.get("xem"))?.key ?? "doanh-thu"
   const today = useAccountingToday()
 
@@ -173,28 +171,12 @@ function Reports({ tab, today }: { tab: Exclude<TabKey, "vat" | "de-xuat-chi">; 
         <Bills range={range} />
       ) : tab === "nhap-kho" ? (
         <Receipts range={range} />
+      ) : tab === "ipos" ? (
+        <IposTab range={range} />
       ) : (
         <Revenue range={range} />
       )}
     </>
-  )
-}
-
-function DateField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  const id = useId()
-  return (
-    <div className="grid gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      <Input
-        id={id}
-        type="date"
-        className="h-11 w-40"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
   )
 }
 
@@ -342,162 +324,5 @@ function Reconciliation({ date }: { date: string }) {
         </Report>
       )}
     </LoadGate>
-  )
-}
-
-function Part<Row>({ title, columns, rows }: { title: string; columns: readonly Column<Row>[]; rows: readonly Row[] }) {
-  if (!rows.length) return null
-  return (
-    <section className="grid min-w-0 gap-1">
-      <h3 className="font-semibold">{title}</h3>
-      <DataTable columns={columns} rows={rows} rowKey={(_, index) => index} />
-    </section>
-  )
-}
-
-const fileName = (name: string, { from, to }: DateRange) =>
-  `ke-toan-${name}-${from === to ? from : `${from}-den-${to}`}.xlsx`
-
-function Report({
-  title,
-  summary,
-  query,
-  empty = false,
-  fileName: file,
-  sheets,
-  children,
-}: {
-  title: string
-  summary: string
-  query: UseQueryResult<unknown>
-  empty?: boolean
-  fileName: string
-  sheets: () => Sheet[]
-  children: ReactNode
-}) {
-  return (
-    <section className={`${CARD} grid min-w-0 gap-3 p-3`} aria-label={title}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1 basis-60">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <p className="text-sm text-muted-foreground">{empty ? "Không có dữ liệu trong kỳ này." : summary}</p>
-        </div>
-        {/* Số đang hiện là số cũ thì không cho xuất: file ra ngoài rồi không ai biết nó cũ. */}
-        <Button
-          type="button"
-          disabled={empty || query.isError || query.isFetching}
-          onClick={() => {
-            try {
-              downloadXlsx(file, sheets())
-            } catch {
-              toast.error("Chưa tạo được file. Hãy thử lại.")
-            }
-          }}
-        >
-          <Download aria-hidden /> Xuất Excel
-        </Button>
-      </div>
-      {empty ? null : children}
-    </section>
-  )
-}
-
-function cellText(value: CellValue, kind: CellKind): string {
-  if (value === null || value === "") return "—"
-  if (typeof value === "number") return kind === "money" ? money(value) : formatQuantity(value)
-  return kind === "date" ? dateText(value) : kind === "datetime" ? momentText(value) : value
-}
-const isNumeric = (kind: CellKind) => kind === "money" || kind === "number"
-/** Một quý có thể hơn chục nghìn bill; vẽ hết một lần thì máy yếu đứng hình. File Excel luôn đủ. */
-const PAGE = 200
-
-function DataTable<Row>({
-  columns,
-  rows,
-  rowKey,
-  total,
-  openLabel,
-  renderDetail,
-}: {
-  columns: readonly Column<Row>[]
-  rows: readonly Row[]
-  rowKey: (row: Row, index: number) => string | number
-  total?: readonly CellValue[]
-  openLabel?: (row: Row) => string
-  renderDetail?: (row: Row) => ReactNode
-}) {
-  const [shown, setShown] = useState(PAGE)
-  const [open, setOpen] = useState<string | number | null>(null)
-  return (
-    <div className="min-w-0">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            {columns.map(({ header, kind }) => (
-              <TableHead key={header} className={isNumeric(kind) ? "text-right" : undefined}>
-                {header}
-              </TableHead>
-            ))}
-            {renderDetail ? <TableHead>Món</TableHead> : null}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.slice(0, shown).map((row, index) => {
-            const key = rowKey(row, index)
-            return (
-              <Fragment key={key}>
-                <TableRow>
-                  {columns.map(({ header, kind, value }) => (
-                    <TableCell key={header} className={isNumeric(kind) ? "tnum text-right" : undefined}>
-                      {cellText(value(row), kind)}
-                    </TableCell>
-                  ))}
-                  {renderDetail ? (
-                    <TableCell>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-expanded={open === key}
-                        aria-label={openLabel?.(row)}
-                        onClick={() => setOpen(open === key ? null : key)}
-                      >
-                        {open === key ? "Đóng" : "Xem"}
-                      </Button>
-                    </TableCell>
-                  ) : null}
-                </TableRow>
-                {renderDetail && open === key ? (
-                  <TableRow>
-                    <TableCell colSpan={columns.length + 1}>{renderDetail(row)}</TableCell>
-                  </TableRow>
-                ) : null}
-              </Fragment>
-            )
-          })}
-        </TableBody>
-        {total ? (
-          <TableFooter>
-            <TableRow>
-              {total.map((value, index) => (
-                <TableCell key={index} className={isNumeric(columns[index].kind) ? "tnum text-right" : undefined}>
-                  {index === 0 ? value : cellText(value, columns[index].kind)}
-                </TableCell>
-              ))}
-            </TableRow>
-          </TableFooter>
-        ) : null}
-      </Table>
-      {rows.length > shown ? (
-        <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-          <span>
-            Đang hiện {shown} trong {rows.length} dòng. File Excel có đủ.
-          </span>
-          <Button type="button" variant="outline" onClick={() => setShown(shown + PAGE)}>
-            Xem thêm
-          </Button>
-        </div>
-      ) : null}
-    </div>
   )
 }

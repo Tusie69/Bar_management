@@ -15,6 +15,7 @@ interface RequestOptions {
   notifyUnauthorized?: boolean
   /** Yêu cầu sống tiếp khi trang bị ẩn hoặc đóng (khóa máy, chuyển app). */
   keepalive?: boolean
+  headers?: Record<string, string>
 }
 
 type SecurityHandler = (error: ApiError) => void
@@ -125,8 +126,9 @@ export class HttpClient {
   async request<T>(method: HttpMethod, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
     const controller = new AbortController()
     const timeout = globalThis.setTimeout(() => controller.abort(), options.timeoutMs ?? this.defaultTimeoutMs)
-    const headers: Record<string, string> = { Accept: "application/json" }
-    if (body !== undefined) headers["Content-Type"] = "application/json"
+    const headers: Record<string, string> = { Accept: "application/json", ...options.headers }
+    // File gửi nguyên vẹn; mọi thứ khác là JSON.
+    if (body !== undefined) headers["Content-Type"] = body instanceof Blob ? body.type : "application/json"
     if (method !== "GET" && this.csrfToken) headers["x-csrf-token"] = this.csrfToken
     if (method !== "GET" && options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey
     // TU-33: mã thiết bị để màn hình quản trị gọi tên được máy đang đăng nhập.
@@ -151,7 +153,7 @@ export class HttpClient {
         credentials: "include",
         signal: controller.signal,
         ...(options.keepalive ? { keepalive: true } : {}),
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
       })
       const data = await responseBody(response, options.reviver)
       if (!response.ok) {

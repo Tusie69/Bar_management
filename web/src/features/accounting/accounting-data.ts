@@ -75,7 +75,7 @@ type OpenBill = Omit<ReconciliationView["openBills"][number], "closedAt"> & { cl
 /** Đọc thẳng câu trả lời của máy chủ nên giờ còn là chuỗi, khác `ReconciliationView` của màn Admin. */
 export type Reconciliation = Omit<ReconciliationView, "openBills"> & { openBills: OpenBill[] }
 
-function useAccountingQuery<T>(path: string, enabled = true) {
+export function useAccountingQuery<T>(path: string, enabled = true) {
   const venueId = useSession((state) => state.principal?.venueId ?? null)
   return useQuery({
     queryKey: ["accounting", venueId, path],
@@ -88,11 +88,12 @@ function useAccountingQuery<T>(path: string, enabled = true) {
   })
 }
 
-const query = ({ from, to }: DateRange) => `?from=${from}&to=${to}`
+export const rangeQuery = ({ from, to }: DateRange) => `?from=${from}&to=${to}`
 export const useAccountingToday = () => useAccountingQuery<{ businessDate: string }>("/today")
-export const useRevenue = (range: DateRange) => useAccountingQuery<RevenueReport>(`/revenue${query(range)}`)
-export const useBills = (range: DateRange) => useAccountingQuery<{ bills: AccountingBill[] }>(`/bills${query(range)}`)
+export const useRevenue = (range: DateRange) => useAccountingQuery<RevenueReport>(`/revenue${rangeQuery(range)}`)
+export const useBills = (range: DateRange) =>
+  useAccountingQuery<{ bills: AccountingBill[] }>(`/bills${rangeQuery(range)}`)
 export const useBillLines = (billId: number) => useAccountingQuery<{ lines: AccountingBillLine[] }>(`/bills/${billId}`)
 export const useReceipts = (range: DateRange) =>
-  useAccountingQuery<{ lines: ReceiptLine[] }>(`/receipts${query(range)}`)
+  useAccountingQuery<{ lines: ReceiptLine[] }>(`/receipts${rangeQuery(range)}`)
 export const useReconciliation = (date: string) => useAccountingQuery<Reconciliation>(`/reconciliation?date=${date}`)

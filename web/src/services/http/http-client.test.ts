@@ -15,6 +15,25 @@ afterEach(() => {
 })
 
 describe("HttpClient", () => {
+  it("gửi file nguyên vẹn kèm header riêng, còn dữ liệu thường vẫn là JSON", async () => {
+    const fetch = vi.fn(async (..._args: Parameters<typeof globalThis.fetch>) => json({}))
+    vi.stubGlobal("fetch", fetch)
+    const client = new HttpClient("https://api.test")
+    client.setCsrfToken("csrf")
+    const file = new Blob(["PK"], { type: "application/test" })
+    await client.post("/upload", file, { headers: { "X-File-Name": "a.xlsx" } })
+    await client.post("/plain", { a: 1 })
+    const [upload, plain] = fetch.mock.calls.map(([, init]) => init!)
+    expect(upload.body).toBe(file)
+    expect(upload.headers).toMatchObject({
+      "Content-Type": "application/test",
+      "X-File-Name": "a.xlsx",
+      "x-csrf-token": "csrf",
+    })
+    expect(plain.body).toBe('{"a":1}')
+    expect(plain.headers).toMatchObject({ "Content-Type": "application/json" })
+  })
+
   it.each([
     ["MERGE_REQUIRES_MULTIPLE_TABLES", "ít nhất hai bàn"],
     ["TABLE_NOT_FOUND", "không tồn tại"],

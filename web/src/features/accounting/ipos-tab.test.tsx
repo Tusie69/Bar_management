@@ -1,0 +1,289 @@
+/** Dự án chưa có jsdom: phần quyết định của hộp nhập nằm ở `createImportFlow`, phần nhìn thấy kiểm trên HTML đã render. */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import type { ReactElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it, vi } from "vitest"
+import { ApiError } from "@/services/contracts"
+import { disagreementRows, NIGHT_COLUMNS } from "./ipos-columns"
+import type { IposBill, IposMoney, IposNight, IposNightDetail, ImportPreview } from "./ipos-data"
+import { canSubmit, createImportFlow, type ImportCalls } from "./ipos-import-flow"
+import { ImportForm } from "./ipos-import-dialog"
+import { ImportHistory, NightDetailView, NightTable } from "./ipos-tab"
+import { DataTable } from "./accounting-ui"
+
+const html = (node: ReactElement) =>
+  renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>)
+
+const side = (over: Partial<IposMoney> = {}): IposMoney => ({
+  bills: 2,
+  goodsVnd: 300_000,
+  discountVnd: 0,
+  feeVnd: 30_000,
+  vatVnd: 0,
+  roundingVnd: 0,
+  totalVnd: 330_000,
+  methods: { CASH: 330_000 },
+  ...over,
+})
+const night = (over: Partial<IposNight> = {}): IposNight => ({
+  night: "2030-10-24",
+  status: "MATCHED",
+  ipos: side(),
+  app: side(),
+  differenceVnd: 0,
+  unpaidAppBills: 0,
+  zeroIposBills: 0,
+  ...over,
+})
+const bill = (code: string, over: Partial<IposBill> = {}): IposBill => ({
+  id: code,
+  code,
+  table: "A1",
+  closedAt: "2030-10-24T16:00:00.000Z",
+  goodsVnd: 100_000,
+  totalVnd: 110_000,
+  method: "CASH",
+  ambiguous: false,
+  ...over,
+})
+const detail = (over: Partial<IposNightDetail> = {}): IposNightDetail => ({
+  ...night(),
+  iposOnly: [],
+  appOnly: [],
+  amountDiff: [],
+  matched: [],
+  zero: { ipos: [], app: [] },
+  ...over,
+})
+
+describe("bảng theo đêm", () => {
+  it.each([
+    ["MATCHED", "Khớp"],
+    ["DIFFERENT", "Lệch"],
+    ["NO_APP_BILLS", "App chưa có bill"],
+    ["NO_IPOS_FILE", "Chưa có file iPOS"],
+  ] as const)("%s hiện là %s", (status, label) => {
+    expect(html(<NightTable nights={[night({ status })]} />)).toContain(`>${label}<`)
+  })
+
+  it("bên không có số thì để trống, không hiện 0", () => {
+    const row = night({ status: "NO_IPOS_FILE", ipos: null, differenceVnd: null })
+    expect(NIGHT_COLUMNS.map(({ value }) => value(row))).toEqual([
+      "2030-10-24",
+      null,
+      2,
+      null,
+      300_000,
+      null,
+      "Chưa có file iPOS",
+    ])
+    expect(html(<DataTable columns={NIGHT_COLUMNS} rows={[row]} rowKey={() => 1} />)).not.toContain(">0<")
+  })
+
+  it("nói rõ còn bill chưa thu", () => {
+    expect(html(<NightTable nights={[night({ status: "DIFFERENT", unpaidAppBills: 2 })]} />)).toContain(
+      "Lệch, 2 bill chưa thu",
+    )
+  })
+})
+
+describe("chi tiết một đêm", () => {
+  it("đủ các nhóm bill và nhãn phụ", () => {
+    const view = html(
+      <NightDetailView
+        data={detail({
+          status: "DIFFERENT",
+          iposOnly: [bill("I1", { ambiguous: true })],
+          appOnly: [bill("DC-9")],
+          amountDiff: [{ ipos: bill("I2"), app: bill("DC-2", { goodsVnd: 90_000 }) }],
+          matched: [{ ipos: bill("I3"), app: bill("DC-3"), otherTable: true, methodDiffers: true }],
+          zero: { ipos: [bill("I0", { totalVnd: 0 })], app: [] },
+        })}
+      />,
+    )
+    for (const text of [
+      "Chỉ có trên iPOS",
+      "Chỉ có trên app",
+      "Lệch tiền",
+      "Bill 0 đồng",
+      "Có nhiều bill giống nhau",
+      "Khác bàn, khác hình thức trả",
+      "Cặp bill do app gợi ý theo bàn, tiền và giờ, không phải mã chung.",
+      "-10.000",
+    ])
+      expect(view).toContain(text)
+    // Phần khớp thu gọn sẵn.
+    expect(view).toMatch(/<details(?![^>]*open)[^>]*><summary[^>]*>Khớp \(1\)/)
+  })
+
+  it("nhóm trống thì không hiện", () => {
+    expect(html(<NightDetailView data={detail()} />)).not.toContain("Chỉ có trên")
+  })
+
+  it("file Excel có mỗi bill lệch một dòng, cặp lệch tiền nằm chung dòng", () => {
+    const rows = disagreementRows([
+      detail({
+        iposOnly: [bill("I1")],
+        appOnly: [bill("DC-9")],
+        amountDiff: [{ ipos: bill("I2"), app: bill("DC-2", { goodsVnd: 90_000 }) }],
+      }),
+    ])
+    expect(rows.map((row) => [row.night, row.kind, row.ipos?.code ?? null, row.app?.code ?? null])).toEqual([
+      ["2030-10-24", "Lệch tiền", "I2", "DC-2"],
+      ["2030-10-24", "Chỉ có trên iPOS", "I1", null],
+      ["2030-10-24", "Chỉ có trên app", null, "DC-9"],
+    ])
+  })
+})
+
+describe("các lần nhập", () => {
+  const entry = {
+    importId: 5,
+    from: "2030-10-01",
+    to: "2030-10-31",
+    bills: 9,
+    added: 9,
+    changed: 0,
+    removed: 0,
+    importedAt: "2030-11-01T09:00:00.000Z",
+    importedBy: "Kế toán A",
+    undoneAt: null,
+    canUndo: true,
+  }
+  const history = (canImport: boolean, over = {}) =>
+    html(
+      <ImportHistory
+        imports={[{ ...entry, ...over }]}
+        canImport={canImport}
+        onUndo={() => undefined}
+        isUndoing={false}
+      />,
+    )
+
+  it("chỉ người có quyền mới thấy nút Gỡ, và chỉ ở lần gần nhất", () => {
+    expect(history(true)).toContain(">Gỡ<")
+    expect(history(false)).not.toContain(">Gỡ<")
+    expect(history(true, { canUndo: false, undoneAt: "2030-11-02T09:00:00.000Z" })).not.toContain(">Gỡ<")
+    expect(history(true, { canUndo: false, undoneAt: "2030-11-02T09:00:00.000Z" })).toContain("Đã gỡ")
+  })
+})
+
+describe("nhập file", () => {
+  const preview = (over: Partial<ImportPreview> = {}): ImportPreview => ({
+    period: { from: "2030-10-01", to: "2030-10-31", source: "TITLE" },
+    sha256: "a".repeat(64),
+    bills: 9,
+    totalVnd: 900_000,
+    added: 9,
+    changed: 0,
+    unchanged: 0,
+    removed: 0,
+    skippedNight: null,
+    unknownMethods: [],
+    unknownTables: [],
+    ...over,
+  })
+  const fromBills = preview({ period: { from: "2030-10-03", to: "2030-10-29", source: "BILLS" } })
+  const file = new File(["x"], "D07 thử.xlsx")
+  const setup = (over: Partial<ImportCalls> = {}) => {
+    const calls = {
+      preview: vi.fn<ImportCalls["preview"]>(async () => preview()),
+      save: vi.fn<ImportCalls["save"]>(async () => ({ importId: 5, preview: preview() })),
+      ...over,
+    }
+    const saved = vi.fn()
+    return { calls, saved, flow: createImportFlow(calls, saved) }
+  }
+
+  it("chọn file chỉ xem trước; bấm Nhập hai lần chỉ gửi một", async () => {
+    const { calls, saved, flow } = setup()
+    expect(canSubmit(flow.get())).toBe(false)
+    await flow.choose(file)
+    expect(calls.preview).toHaveBeenCalledWith(file, undefined)
+    expect(calls.save).not.toHaveBeenCalled()
+    await Promise.all([flow.submit(), flow.submit()])
+    expect(calls.save).toHaveBeenCalledTimes(1)
+    expect(calls.save).toHaveBeenCalledWith(file, { from: "2030-10-01", to: "2030-10-31" }, "a".repeat(64))
+    expect(saved).toHaveBeenCalledTimes(1)
+  })
+
+  it("file không ghi khoảng ngày: phải tích xác nhận; đổi ngày thì xem trước lại và tích lại", async () => {
+    const { calls, flow } = setup({ preview: vi.fn<ImportCalls["preview"]>(async () => fromBills) })
+    await flow.choose(file)
+    expect(canSubmit(flow.get())).toBe(false)
+    expect(html(<ImportForm state={flow.get()} flow={flow} />)).toContain("Khoảng ngày này đúng với lúc xuất file")
+    flow.confirm(true)
+    expect(canSubmit(flow.get())).toBe(true)
+    await flow.setPeriod({ from: "2030-10-01", to: "2030-10-29" })
+    expect(calls.preview).toHaveBeenLastCalledWith(file, { from: "2030-10-01", to: "2030-10-29" })
+    expect(canSubmit(flow.get())).toBe(false)
+  })
+
+  it("ngày chưa hợp lệ thì không gọi máy chủ và không cho nhập", async () => {
+    const { calls, flow } = setup({ preview: vi.fn<ImportCalls["preview"]>(async () => fromBills) })
+    await flow.choose(file)
+    await flow.setPeriod({ from: "2030-10-30", to: "2030-10-29" })
+    flow.confirm(true)
+    expect(calls.preview).toHaveBeenCalledTimes(1)
+    expect(canSubmit(flow.get())).toBe(false)
+    expect(html(<ImportForm state={flow.get()} flow={flow} />)).toContain("Ngày bắt đầu phải trước")
+  })
+
+  it("lỗi hiện nguyên câu của máy chủ, và chọn file khác được", async () => {
+    const failing = vi
+      .fn<ImportCalls["preview"]>()
+      .mockRejectedValueOnce(new ApiError(422, "IPOS_WRONG_REPORT", "Dòng 12: sai.", { row: 12 }))
+      .mockResolvedValue(preview())
+    const { flow } = setup({ preview: failing })
+    await flow.choose(file)
+    expect(html(<ImportForm state={flow.get()} flow={flow} />)).toContain("Dòng 12: sai.")
+    expect(canSubmit(flow.get())).toBe(false)
+    await flow.choose(file)
+    expect(flow.get().error).toBeNull()
+    expect(canSubmit(flow.get())).toBe(true)
+  })
+
+  it("đổi file khi đang xem trước: kết quả của file cũ bị bỏ", async () => {
+    let finishFirst: (value: ImportPreview) => void = () => undefined
+    const slow = vi
+      .fn<ImportCalls["preview"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirst = resolve
+          }),
+      )
+      .mockResolvedValueOnce(preview({ bills: 2 }))
+    const { flow } = setup({ preview: slow })
+    const first = flow.choose(file)
+    await flow.choose(new File(["y"], "khac.xlsx"))
+    finishFirst(preview({ bills: 99 }))
+    await first
+    expect(flow.get().preview?.bills).toBe(2)
+  })
+
+  it("nhập lỗi thì giữ bản xem trước để thử lại", async () => {
+    const save = vi
+      .fn<ImportCalls["save"]>()
+      .mockRejectedValueOnce(new ApiError(409, "IPOS_IMPORT_BUSY", "Có người đang nhập."))
+      .mockResolvedValue({ importId: 5, preview: preview() })
+    const { flow, saved } = setup({ save })
+    await flow.choose(file)
+    await flow.submit()
+    expect(flow.get()).toMatchObject({ error: "Có người đang nhập.", busy: null })
+    await flow.submit()
+    expect(saved).toHaveBeenCalledTimes(1)
+  })
+
+  it("cảnh báo bill sắp biến mất, đêm bị bỏ, bàn và hình thức lạ", async () => {
+    const { flow } = setup({
+      preview: vi.fn<ImportCalls["preview"]>(async () =>
+        preview({ removed: 3, skippedNight: "2030-10-31", unknownMethods: ["VÍ LẠ"], unknownTables: ["Bàn lạ"] }),
+      ),
+    })
+    await flow.choose(file)
+    const view = html(<ImportForm state={flow.get()} flow={flow} />)
+    for (const text of ["3 bill đã nhập trước đây không còn", "31/10/2030", "VÍ LẠ", "Bàn lạ"])
+      expect(view).toContain(text)
+  })
+})
