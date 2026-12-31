@@ -60,7 +60,7 @@ export const DEV_WIPE_TABLES = [
   'bill_charge_lines', 'bill_line_sources', 'bill_lines', 'bill_payments', 'bill_collection_groups', 'bill_transfer_proofs',
   'bill_merge_members', 'bill_merges', 'bill_refund_lines', 'bill_refunds', 'bill_voids', 'bills', 'booking_call_logs', 'bottle_waivers', 'cash_drawer_expenses', 'cash_shifts',
   'customer_debt_payments', 'customer_debts', 'customer_duplicate_dismissals', 'customers', 'debt_limit_requests',
-  'idempotency_keys', 'incident_log', 'operation_log', 'pending_order_lines', 'pending_orders',
+  'idempotency_keys', 'incident_log', 'ipos_bill_changes', 'ipos_bills', 'ipos_imports', 'operation_log', 'pending_order_lines', 'pending_orders',
   'preparation_line_progress', 'preparation_line_progress_events', 'preparation_print_outbox',
   'preparation_print_retry_events', 'preparation_ready_acknowledgements', 'preparation_ready_audiences',
   'preparation_ready_events', 'preparation_ready_notifications', 'preparation_ticket_events', 'preparation_tickets',
