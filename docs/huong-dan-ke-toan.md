@@ -1,6 +1,6 @@
 # Hướng dẫn kế toán
 
-Mở `/ketoan` và đăng nhập bằng tài khoản Kế toán của quán. Tài khoản chỉ thấy số liệu của quán mình, và chỉ xem, không sửa được bill, giá, VAT hay tài khoản nhận tiền.
+Mở `/ketoan` và đăng nhập bằng tài khoản Kế toán của quán. Tài khoản chỉ thấy số liệu của quán mình, và không sửa được bill, giá, VAT hay tài khoản nhận tiền.
 
 | Thẻ | Có gì |
 | --- | --- |
@@ -8,6 +8,7 @@ Mở `/ketoan` và đăng nhập bằng tài khoản Kế toán của quán. Tà
 | Bill | Mọi bill trong kỳ, kể cả chưa thu và đã hủy. Bấm **Xem** để thấy các món |
 | Đối soát | Một ngày: phải thu, đã thu, bill lệch, bill chưa thu |
 | Phiếu nhập | Từng dòng hàng nhập kho, thành tiền trước VAT |
+| Đối chiếu iPOS | Chỉ quán đã khai cửa hàng iPOS mới có. Từng đêm khớp hay lệch giữa iPOS và app |
 | Mức VAT | Mức của từng món và mặt hàng. Bấm **Chưa có mức** để xem món còn thiếu |
 
 ## Xuất file
@@ -16,6 +17,17 @@ Mở `/ketoan` và đăng nhập bằng tài khoản Kế toán của quán. Tà
 2. Bấm **Xuất Excel**.
 
 File có đủ mọi dòng, kể cả khi màn hình chỉ hiện 200 dòng đầu. Ngày kinh doanh của một ca qua nửa đêm là ngày bắt đầu ca, nên bill thu lúc 1 giờ sáng vẫn thuộc hôm trước.
+
+## Đối chiếu iPOS
+
+1. Trên iPOS, mở **D07 - Bảng kê chi tiết hoá đơn bán hàng**, chọn khoảng ngày (tối đa 3 tháng), bấm **Xuất báo cáo**. Đêm vừa rồi thì xuất sau 15:00.
+2. Trong app, mở thẻ **Đối chiếu iPOS**, bấm **Tải file D07**, chọn file. App cho xem trước, chưa lưu gì.
+3. Kiểm khoảng ngày và số bill rồi bấm **Nhập**. Nếu app hỏi khoảng ngày, chọn đúng khoảng ngày đã chọn trên iPOS.
+4. Đêm nào **Lệch** thì bấm **Xem** để thấy bill chỉ có một bên hoặc khác tiền.
+
+Nhầm file thì bấm **Gỡ** ở lần nhập gần nhất. Tải lại cùng một file không làm số tăng gấp đôi. Số iPOS chỉ để so, không cộng vào doanh thu.
+
+App so tiền món trước giảm giá, phí và VAT. Cặp bill là gợi ý theo bàn, tiền và giờ, nên bill lệch cần người xem lại.
 
 ## Khai mức VAT
 
