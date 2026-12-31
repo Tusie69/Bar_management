@@ -144,8 +144,8 @@ mysqlDescribe('gắn khách (MySQL)', () => {
     const asked = await send('post', path, { version, customerId: other })
     expect(asked.status).toBe(409)
     expect(asked.body).toMatchObject({ error: { code: 'CUSTOMER_TRANSFER_CONFIRM_REQUIRED', details: { customerId: other } } })
-    // Lỗi không mang tên hay số của khách.
-    expect(JSON.stringify(asked.body)).not.toMatch(/Khach B|222/)
+    // Lỗi không mang tên hay số của khách. Bỏ mã khách ra trước khi tìm: mã tự tăng có lúc chứa đúng ba số cuối này.
+    expect(JSON.stringify(asked.body).replaceAll(String(other), '')).not.toMatch(/Khach B|222/)
     expect(await reservationOf(booking.id)).toMatchObject({ customer_id: known, version })
     const moved = await send('post', path, { version, customerId: other, confirmTransfer: true })
     expect(moved.status).toBe(200)
