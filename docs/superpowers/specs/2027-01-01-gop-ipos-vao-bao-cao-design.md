@@ -1,6 +1,6 @@
 # Gộp số iPOS cũ vào báo cáo
 
-Ngày 01/01/2027. Trạng thái: **chờ duyệt**, chưa có code.
+Ngày 01/01/2027. Trạng thái: **người dùng đã duyệt cả hai giai đoạn** ngày 01/01/2027. Chưa có code.
 
 Bản này thay một điểm của [thiết kế nhập iPOS](2026-12-31-nhap-ipos-doi-chieu-design.md): ở đó số iPOS không được vào doanh thu, Google Sheet.
 Từ bản này thì được, theo luật chọn nguồn bên dưới. Két, đối soát, kho và tin Zalo vẫn không đụng tới số iPOS.
@@ -86,8 +86,9 @@ Bảng mới `ipos_bill_lines`: quán, mã hoá đơn, số dòng, mã món, tê
 
 - **Dữ liệu cũ:** nạp một lần bằng lệnh trên máy chủ, từ file gốc đang ở máy người dùng. File không vào repo.
 - **Đêm sau này:** cùng nút tải file, nhận thêm bản xuất "chi tiết hoá đơn" của iPOS (có Tên hàng, Số lượng, Đơn giá). Tải D07 trước; bill chưa có thì từ chối và nói rõ.
+  File này chỉ có 5 ký tự cuối của mã hoá đơn, nên nối bằng mã đó cùng đêm và tổng tiền; không ra đúng một bill thì từ chối.
 - Món thêm (topping) trong dữ liệu cũ đều 0 đồng. Lưu thành dòng riêng để đếm số lượng.
-- Chỉ nhận khi mỗi bill khớp: tổng dòng + phí dịch vụ − giảm giá = tổng bill, sai số làm tròn dưới 2 đồng. Lệch thì từ chối cả file.
+- Chỉ nhận khi mỗi bill khớp: tổng dòng (đã trừ giảm giá riêng của món) + phí dịch vụ − giảm giá cả bill = tổng bill, sai số làm tròn dưới 2 đồng. Lệch thì từ chối cả file.
   Đã thử trên dữ liệu gốc: mọi bill của hai quán đều khớp.
 - Bill bị gỡ hoặc thay ở lần nhập D07 thì món của nó không còn được tính.
 
