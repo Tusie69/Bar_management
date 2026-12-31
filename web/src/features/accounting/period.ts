@@ -29,6 +29,9 @@ export function periodRange(key: PeriodKey, today: string): DateRange {
   }
 }
 
+/** 31 đêm gần nhất. "Tháng này" thì ngày đầu tháng gần như trống. */
+export const recentRange = (today: string): DateRange => ({ from: addDays(today, -30), to: today })
+
 /** `null` = khoảng ngày dùng được. */
 export function rangeProblem({ from, to }: DateRange): string | null {
   // Gõ năm bằng bàn phím thì trình duyệt đưa ra "0002-…" trước khi đủ bốn số.

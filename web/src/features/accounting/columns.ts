@@ -151,7 +151,9 @@ export function totalRow<Row>(columns: readonly Column<Row>[], rows: readonly Ro
   return columns.map((column, index) => {
     if (index === 0) return "Tổng"
     if (column.kind !== "money" && column.kind !== "number") return null
-    return rows.reduce((sum, row) => sum + Number(column.value(row) ?? 0), 0)
+    const values = rows.map((row) => column.value(row)).filter((value) => value !== null)
+    // Cột không có số nào thì để trống: 0 sẽ bị đọc thành "không lệch".
+    return values.length ? values.reduce<number>((sum, value) => sum + Number(value), 0) : null
   })
 }
 

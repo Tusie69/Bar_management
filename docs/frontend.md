@@ -21,7 +21,7 @@ không phải chạm vào sidebar, header hay router.
 
 | File                   | Việc của nó                                                                              |
 | ---------------------- | ---------------------------------------------------------------------------------------- |
-| `admin-pages.ts`       | **Registry**: 7 module, 15 trang, đường dẫn, tiêu đề, permission. Dữ liệu thuần.         |
+| `admin-pages.ts`       | **Registry**: 7 module, 16 trang, đường dẫn, tiêu đề, permission. Dữ liệu thuần.         |
 | `admin-routes.tsx`     | Sinh route từ registry và **map path → component** của bạn.                              |
 | `admin-shell.tsx`      | Layout, sidebar, header, drawer cho tablet, context tiêu đề.                             |
 | `admin-guard.tsx`      | Cửa `/admin` và cửa từng trang.                                                          |

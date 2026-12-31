@@ -51,11 +51,11 @@ describe("sidebar quản trị", () => {
   const outline = (groups: ReturnType<typeof visibleAdminModules>) =>
     groups.map((group) => [group.label, ...group.pages.map((page) => page.label)])
 
-  it("gom 15 trang vào 7 module, đúng tên và đúng thứ tự", () => {
+  it("gom 16 trang vào 7 module, đúng tên và đúng thứ tự", () => {
     expect(outline(visibleAdminModules(() => true))).toEqual([
       ["Tổng quan", "Tổng quan"],
       ["Vận hành", "Báo cáo", "Duyệt hủy món", "Nhóm và khu"],
-      ["Tài chính", "Đối soát", "Thu ngân", "Đề xuất chi"],
+      ["Tài chính", "Đối soát", "Đối chiếu iPOS", "Thu ngân", "Đề xuất chi"],
       ["Kho hàng", "Tổng kho"],
       ["Khách hàng", "Hồ sơ khách", "Sổ lượt"],
       ["Thiết lập", "Nhân viên", "Tài khoản", "Cấu hình"],
@@ -87,6 +87,14 @@ describe("sidebar quản trị", () => {
     expect(ADMIN_HOME_PATH).toBe(adminPagePath(ADMIN_PAGES[0]))
     // Nếu hai giá trị lệch nhau, đăng nhập xong sẽ rơi vào màn của Lễ tân.
     expect(PORTAL_CONFIG.admin.home).toBe(ADMIN_HOME_PATH)
+  })
+
+  it("Chủ quán và Admin mở được Đối chiếu iPOS; thiếu quyền kế toán thì không thấy", () => {
+    const labels = (granted: readonly Permission[]) => visibleAdminPages(can(granted)).map((page) => page.label)
+    expect(labels(permissionsOf("OWNER"))).toContain("Đối chiếu iPOS")
+    expect(labels(permissionsOf("ADMIN"))).toContain("Đối chiếu iPOS")
+    expect(labels(["report.read"])).not.toContain("Đối chiếu iPOS")
+    expect(adminPageForPath("/admin/ipos")?.label).toBe("Đối chiếu iPOS")
   })
 
   it("chỉ dùng permission có thật trong ma trận RBAC", () => {
@@ -161,8 +169,8 @@ describe("cấp tài khoản ở chân sidebar", () => {
 })
 
 describe("menu theo quyền thật của phiên", () => {
-  it("OWNER thấy cả 15 mục", () => {
-    expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(15)
+  it("OWNER thấy cả 16 mục", () => {
+    expect(visibleAdminPages(can(permissionsOf("OWNER")))).toHaveLength(16)
   })
 
   it("ADMIN thấy Cấu hình nhờ venue.settings.manage, dù venue.configure vẫn chỉ của OWNER", () => {

@@ -4,12 +4,14 @@ import type { ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/services/contracts"
-import { disagreementRows, NIGHT_COLUMNS, nightsSummary } from "./ipos-columns"
+import { totalRow } from "./columns"
+import { disagreementRows, iposTotalText, NIGHT_COLUMNS, nightsSummary } from "./ipos-columns"
 import type { IposBill, IposMoney, IposNight, IposNightDetail, ImportPreview } from "./ipos-data"
 import { canSubmit, createImportFlow, type ImportCalls } from "./ipos-import-flow"
 import { ImportForm } from "./ipos-import-dialog"
 import { ImportHistory, NightDetailView, NightTable } from "./ipos-tab"
 import { DataTable } from "./accounting-ui"
+import { rangeProblem, recentRange } from "./period"
 
 const html = (node: ReactElement) =>
   renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>)
@@ -76,8 +78,24 @@ describe("bảng theo đêm", () => {
       2,
       null,
       300_000,
+      null,
     ])
     expect(html(<DataTable columns={NIGHT_COLUMNS} rows={[row]} rowKey={() => 1} />)).not.toContain(">0<")
+  })
+
+  it("có tổng tiền iPOS của cả kỳ, kể cả khi app chưa có bill nào", () => {
+    const row = night({ status: "NO_APP_BILLS", app: null, differenceVnd: null })
+    expect(iposTotalText([row, { ...row, night: "2030-10-25" }])).toBe("iPOS: 4 bill, tổng 660.000 đ.")
+    expect(iposTotalText([night({ status: "NO_IPOS_FILE", ipos: null })])).toBe("Kỳ này chưa có số iPOS.")
+    const total = totalRow(NIGHT_COLUMNS, [row, row])
+    expect(total[NIGHT_COLUMNS.findIndex(({ header }) => header === "Tổng tiền iPOS")]).toBe(660_000)
+    // Chưa so được đêm nào thì để trống, không ghi lệch 0.
+    expect(total[NIGHT_COLUMNS.findIndex(({ header }) => header === "Lệch")]).toBeNull()
+  })
+
+  it("kỳ mặc định ở admin: ngày đầu năm vẫn thấy các đêm cũ, và máy chủ nhận khoảng này", () => {
+    expect(recentRange("2027-01-01")).toEqual({ from: "2026-12-02", to: "2027-01-01" })
+    expect(rangeProblem(recentRange("2027-01-01"))).toBeNull()
   })
 
   it("câu tóm tắt không nói khớp khi còn đêm chưa so được", () => {

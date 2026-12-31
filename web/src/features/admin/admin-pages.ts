@@ -111,6 +111,16 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Đối chiếu tiền phải thu với tiền đã thu, theo hình thức và theo người thu.",
   },
   {
+    // Mã 406: Kế toán mở cùng nội dung ở /ketoan. Quán chưa khai cửa hàng iPOS thì trang nói rõ là chưa có.
+    path: "ipos",
+    module: "finance",
+    label: "Đối chiếu iPOS",
+    title: "Đối chiếu iPOS",
+    permission: "accounting.read",
+    status: "integrated",
+    note: "Bill từ iPOS theo từng đêm, so với bill thu trên app. Không cộng vào doanh thu của app.",
+  },
+  {
     // Đợt 3: huỷ bill đã thu, két tiền mặt, công nợ. Thu ngân mở cùng các mục này ở /payment/desk.
     path: "cashier",
     module: "finance",

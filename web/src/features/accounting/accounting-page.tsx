@@ -41,7 +41,8 @@ import {
 } from "./columns"
 import { useIposStatus } from "./ipos-data"
 import { IposTab } from "./ipos-tab"
-import { PERIODS, periodRange, rangeProblem } from "./period"
+import { PeriodPicker } from "./period-picker"
+import { periodRange, rangeProblem } from "./period"
 
 const TABS = [
   { key: "doanh-thu", label: "Doanh thu" },
@@ -146,25 +147,7 @@ function Reports({ tab, today }: { tab: Exclude<TabKey, "vat" | "de-xuat-chi">; 
   const problem = rangeProblem(range)
   return (
     <>
-      <section className={`${CARD} flex flex-wrap items-end gap-2 p-3`} aria-label="Chọn kỳ">
-        <DateField label="Từ ngày" value={range.from} onChange={(from) => setRange((now) => ({ ...now, from }))} />
-        <DateField label="Đến ngày" value={range.to} onChange={(to) => setRange((now) => ({ ...now, to }))} />
-        {PERIODS.map(({ key, label }) => {
-          const target = periodRange(key, today)
-          const active = target.from === range.from && target.to === range.to
-          return (
-            <Button
-              key={key}
-              type="button"
-              variant={active ? "default" : "outline"}
-              aria-pressed={active}
-              onClick={() => setRange(target)}
-            >
-              {label}
-            </Button>
-          )
-        })}
-      </section>
+      <PeriodPicker range={range} today={today} onChange={setRange} />
       {problem ? (
         <Notice>{problem}</Notice>
       ) : tab === "bill" ? (

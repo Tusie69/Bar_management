@@ -1,5 +1,5 @@
 /** Các cột của thẻ Đối chiếu iPOS, dùng chung cho màn hình và file Excel. */
-import { methodLabel, toSheet, type Column } from "./columns"
+import { methodLabel, toSheet, totalRow, type Column } from "./columns"
 import type { IposBill, IposDifferences, IposMoney, IposNight, IposNightDetail, IposPair } from "./ipos-data"
 import type { Sheet } from "./xlsx"
 
@@ -35,7 +35,16 @@ export const NIGHT_COLUMNS: readonly Column<IposNight>[] = [
   { header: "Bill app", kind: "number", value: (row) => row.app?.bills ?? null },
   { header: "Tiền món iPOS", kind: "money", value: (row) => row.ipos?.goodsVnd ?? null },
   { header: "Tiền món app", kind: "money", value: (row) => row.app?.goodsVnd ?? null },
+  { header: "Tổng tiền iPOS", kind: "money", value: (row) => row.ipos?.totalVnd ?? null },
 ]
+
+/** Tổng iPOS thu của cả kỳ, sau giảm giá và phí. */
+export function iposTotalText(nights: readonly IposNight[]): string {
+  const sides = nights.flatMap(({ ipos }) => (ipos ? [ipos] : []))
+  if (!sides.length) return "Kỳ này chưa có số iPOS."
+  const sum = (key: "bills" | "totalVnd") => sides.reduce((total, side) => total + side[key], 0).toLocaleString("vi-VN")
+  return `iPOS: ${sum("bills")} bill, tổng ${sum("totalVnd")} đ.`
+}
 
 export interface MoneyRow {
   label: string
@@ -124,6 +133,6 @@ const DISAGREEMENT_COLUMNS: readonly Column<DisagreementRow>[] = [
 ]
 
 export const iposSheets = (nights: readonly IposNight[], differences: readonly IposDifferences[]): Sheet[] => [
-  toSheet("Theo đêm", NIGHT_COLUMNS, nights),
+  toSheet("Theo đêm", NIGHT_COLUMNS, nights, totalRow(NIGHT_COLUMNS, nights)),
   toSheet("Bill lệch", DISAGREEMENT_COLUMNS, disagreementRows(differences)),
 ]

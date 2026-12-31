@@ -25,6 +25,8 @@ File có đủ mọi dòng, kể cả khi màn hình chỉ hiện 200 dòng đ�
 3. Kiểm khoảng ngày và số bill rồi bấm **Nhập**. Nếu app hỏi khoảng ngày, chọn đúng khoảng ngày đã chọn trên iPOS.
 4. Đêm nào **Lệch** thì bấm **Xem** để thấy bill chỉ có một bên hoặc khác tiền.
 
+Chủ quán và Admin xem cùng nội dung ở Trang Quản trị, mục **Tài chính → Đối chiếu iPOS**.
+
 Nhầm file thì bấm **Gỡ** ở lần nhập gần nhất. Tải lại cùng một file không làm số tăng gấp đôi. Số iPOS chỉ để so, không cộng vào doanh thu.
 
 App so tiền món trước giảm giá, phí và VAT. Cặp bill là gợi ý theo bàn, tiền và giờ, nên bill lệch cần người xem lại.

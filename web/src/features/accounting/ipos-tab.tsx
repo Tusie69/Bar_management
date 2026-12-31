@@ -6,9 +6,11 @@ import { useCan } from "@/state/session"
 import { useUi } from "@/state/ui"
 import type { DateRange } from "./accounting-data"
 import { DataTable, dateText, fileName, Part, Report } from "./accounting-ui"
+import { totalRow } from "./columns"
 import {
   AMOUNT_DIFF_COLUMNS,
   iposSheets,
+  iposTotalText,
   MATCHED_COLUMNS,
   methodRows,
   moneyColumns,
@@ -43,7 +45,7 @@ export function IposTab({ range }: { range: DateRange }) {
         {({ nights }) => (
           <Report
             title="Đối chiếu iPOS theo đêm"
-            summary={`${nightsSummary(nights)} So tiền món trước giảm giá, phí và VAT. Bill 0 đồng để riêng, không tính.`}
+            summary={`${iposTotalText(nights)} ${nightsSummary(nights)} So tiền món trước giảm giá, phí và VAT. Bill 0 đồng để riêng, không tính.`}
             query={query}
             empty={!nights.length}
             fileName={fileName("doi-chieu-ipos", range)}
@@ -64,6 +66,7 @@ export function NightTable({ nights }: { nights: readonly IposNight[] }) {
       columns={NIGHT_COLUMNS}
       rows={nights}
       rowKey={(row) => row.night}
+      total={totalRow(NIGHT_COLUMNS, nights)}
       detailHeader="Bill"
       openLabel={(row) => `Xem bill đêm ${dateText(row.night)}`}
       renderDetail={(row) => <Night night={row.night} />}
