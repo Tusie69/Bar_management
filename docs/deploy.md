@@ -1135,6 +1135,15 @@ Ai mở được file đều thấy cả ba quán. Quy tắc từng cột:
 Mỗi lần chạy ghi lại cả tháng hiện tại, và cả tháng trước cho đến hết ngày 5. Sửa bill cũ hơn thì chạy tay lệnh ở bước 4
 với `--from YYYY-MM-DD --to YYYY-MM-DD` thay cho `--all`.
 
+Quán còn bán trên iPOS thì Doanh thu và Tổng bill là số iPOS (mục 22). Nhập hoặc gỡ file, hay đổi ngày chuyển sang app, thì
+trong hai ngày sau đó lần chạy thường tự ghi lại cả các tháng cũ liên quan.
+
+**Thêm tháng cũ vào file đã có, hoặc lần đầu lên bản có số iPOS:** thử trên một bản sao của file trước. Tắt lịch **trước khi**
+triển khai (`sudo systemctl stop 21gam-sheet-report.timer`), vì lần chạy kế tiếp ghi ngay vào file thật. Rồi chạy lệnh ở bước 4 với
+`--all --refresh-formulas`: tab tháng cũ và khối của nó trong Tổng hợp được chèn đúng thứ tự; ô "Chi tiêu TB/Khách hàng" và dòng tuần đầu
+tháng của các tab đã dựng được ghi lại theo công thức mới. Ô khác không bị đụng. Xem xong thì bật lại lịch.
+Lần chạy theo lịch không bao giờ có cờ này.
+
 Ô "Cập nhật lúc" trong tab Tổng hợp chuyển đỏ là đã hơn 1 giờ không cập nhật trọn vẹn: xem
 `journalctl -u 21gam-sheet-report -n 30`. Lỗi hay gặp: HTTP 403 (chưa chia sẻ file cho service account), "không thấy cột"
 (có người đổi tên cột tự động; đặt lại tên cũ), "không còn là ngày" (có người chèn hoặc sắp xếp dòng).
@@ -1317,6 +1326,8 @@ màu đỏ khi quá 10 phút. Telegram chỉ giữ tin khoảng 24 giờ: bot ng
 Migration `0114_ipos_reconciliation.sql` thêm ba bảng riêng, quyền `ipos.import` (SuperAdmin, Admin Edit, Kế toán) và khai sẵn cửa hàng iPOS của MID9 và Blank. Nó chỉ thêm, không đổi bảng cũ. Không cần biến môi trường hay dịch vụ mới; nginx giữ `client_max_body_size 2m`.
 
 Quán có cấu hình thì khu Kế toán có thẻ **Đối chiếu iPOS**. Kế toán xuất báo cáo D07 - Bảng kê chi tiết hoá đơn bán hàng trên iPOS (tối đa 3 tháng mỗi lần), bấm **Tải file D07**, xem trước rồi **Nhập**. Nhầm file thì bấm **Gỡ** ở lần nhập gần nhất. File iPOS có tên và số điện thoại khách: không đưa vào repo.
+
+Quán có cấu hình này thì doanh thu mọi đêm lấy số iPOS, cho đến khi Chủ quán hoặc Admin đặt ngày chuyển ở **Tài chính → Đối chiếu iPOS**. Đừng khai cho quán đang thu tiền thật trên app mà chưa định đặt ngày ngay: doanh thu của quán đó sẽ trống cho tới khi có file.
 
 Khai cho quán khác, ví dụ 21GAM: lấy mã cửa hàng là dãy số ở đầu tên sheet trong file D07 của quán đó, sao lưu, rồi chạy bằng tài khoản quản trị MySQL:
 

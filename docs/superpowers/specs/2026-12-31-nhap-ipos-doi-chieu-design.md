@@ -4,6 +4,9 @@
 > Điểm ghi *(đề xuất)* là Claude tự chọn, người dùng chưa nói tới. File này nằm trong repo công khai nên không ghi doanh thu,
 > số bill hay tên người.
 
+> **Đã thay một điểm (01/01/2027):** số iPOS nay được tính vào doanh thu ở Báo cáo, Kế toán và Google Sheet, theo
+> [thiết kế gộp số iPOS](2027-01-01-gop-ipos-vao-bao-cao-design.md). Két, kho, đối soát và Zalo vẫn không đổi.
+
 ## Vì sao
 
 PO đã chốt nhập file bán hàng iPOS để đối chiếu (Q49) và chạy song song cho đến khi app thay được hoàn toàn (Q74). Hiện không ai

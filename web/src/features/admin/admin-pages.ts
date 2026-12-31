@@ -118,7 +118,7 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     title: "Đối chiếu iPOS",
     permission: "accounting.read",
     status: "integrated",
-    note: "Bill từ iPOS theo từng đêm, so với bill thu trên app. Không cộng vào doanh thu của app.",
+    note: "Bill từ iPOS theo từng đêm, so với bill thu trên app. Đặt ngày bắt đầu lấy doanh thu từ app ở đây.",
   },
   {
     // Đợt 3: huỷ bill đã thu, két tiền mặt, công nợ. Thu ngân mở cùng các mục này ở /payment/desk.

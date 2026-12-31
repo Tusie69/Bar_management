@@ -27,7 +27,17 @@ File có đủ mọi dòng, kể cả khi màn hình chỉ hiện 200 dòng đ�
 
 Chủ quán và Admin xem cùng nội dung ở Trang Quản trị, mục **Tài chính → Đối chiếu iPOS**.
 
-Nhầm file thì bấm **Gỡ** ở lần nhập gần nhất. Tải lại cùng một file không làm số tăng gấp đôi. Số iPOS chỉ để so, không cộng vào doanh thu.
+Nhầm file thì bấm **Gỡ** ở lần nhập gần nhất. Tải lại cùng một file không làm số tăng gấp đôi.
+
+**Doanh thu lấy số ở đâu.** Khi quán còn bán trên iPOS, doanh thu và số bill ở trang Báo cáo, khu Kế toán và Google Sheet lấy số iPOS đã thu, gồm phí dịch vụ. Mỗi đêm chỉ lấy một bên, không cộng hai bên. Vì vậy:
+
+- Phải tải D07 đều đặn. Đêm chưa có file để trống và ghi "Chưa có file iPOS".
+- Bill 0 đồng không tính vào số bill; xem chúng ở Đối chiếu iPOS.
+- App đã có bill ở một đêm còn lấy số iPOS thì màn hình báo số bill đó chưa được tính.
+
+**Khi quán chuyển hẳn sang thu tiền trên app:** Chủ quán hoặc Admin mở **Tài chính → Đối chiếu iPOS** ở Trang Quản trị, đặt **Bắt đầu lấy số app từ đêm**, bấm **Xem trước** để thấy doanh thu đổi thế nào rồi mới bấm **Lưu**. Đặt sai thì chọn lại ngày khác hoặc bấm **Bỏ ngày**.
+
+Thẻ Đối soát, két, kho và tin Zalo luôn chỉ là số của app.
 
 App so tiền món trước giảm giá, phí và VAT. Cặp bill là gợi ý theo bàn, tiền và giờ, nên bill lệch cần người xem lại.
 

@@ -53,8 +53,8 @@ export function ImportDialog() {
         <DialogHeader>
           <DialogTitle>Nhập bill iPOS</DialogTitle>
           <DialogDescription>
-            Trên iPOS, mở báo cáo D07 - Bảng kê chi tiết hoá đơn bán hàng rồi bấm Xuất báo cáo. Số này chỉ để đối chiếu,
-            không cộng vào doanh thu.
+            Trên iPOS, mở báo cáo D07 - Bảng kê chi tiết hoá đơn bán hàng rồi bấm Xuất báo cáo. Doanh thu của những đêm
+            quán còn bán trên iPOS lấy theo file này.
           </DialogDescription>
         </DialogHeader>
         <ImportForm state={state} flow={flow} />

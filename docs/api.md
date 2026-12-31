@@ -2586,11 +2586,13 @@ Quyền này tách khỏi `report.read` vì `report.read` còn mở danh sách l
 
 ### Đối chiếu iPOS (mã 406)
 
-Tiền tố `/api/v1/accounting/ipos`. Tất cả cần `accounting.read`; `preview`, `imports` (POST) và `undo` cần thêm `ipos.import` và mã CSRF. Số iPOS nằm ở ba bảng riêng (`ipos_imports`, `ipos_bills`, `ipos_bill_changes`), không cộng vào doanh thu, đối soát, két, kho, Google Sheet hay Zalo. Quán chưa khai cửa hàng iPOS nhận 404 `IPOS_NOT_CONFIGURED`, trừ `/status`.
+Tiền tố `/api/v1/accounting/ipos`. Tất cả cần `accounting.read`; `preview`, `imports` (POST) và `undo` cần thêm `ipos.import` và mã CSRF. Số iPOS nằm ở ba bảng riêng (`ipos_imports`, `ipos_bills`, `ipos_bill_changes`), không vào đối soát, két, kho hay Zalo; doanh thu thì xem **Nguồn doanh thu** bên dưới. Quán chưa khai cửa hàng iPOS nhận 404 `IPOS_NOT_CONFIGURED`, trừ `/status`.
 
 | Endpoint | Việc |
 | --- | --- |
-| `GET /status` | `{ enabled }`: quán đã khai cửa hàng iPOS chưa |
+| `GET /status` | `{ enabled, appFrom }`: quán đã khai cửa hàng iPOS chưa, và đêm đầu tiên lấy số app (`null` là chưa đặt) |
+| `GET /app-from/preview?date=` | `{ current, next, nights, beforeVnd, afterVnd }`: số đêm đổi nguồn và doanh thu của các đêm đó trước, sau. Bỏ `date` là bỏ ngày |
+| `PUT /app-from` | `{ appFrom, expected }`. Cần `venue.settings.manage` và mã CSRF. Người khác vừa đổi thì trả 409 `IPOS_APP_FROM_CHANGED` |
 | `GET /nights?from&to` | Từng đêm có bill ở ít nhất một bên: trạng thái, tiền hai bên, lệch tiền món, số bill chưa thu, số bill 0 đồng |
 | `GET /nights/:date` | Bill chỉ có một bên, bill lệch tiền, bill khớp và bill 0 đồng của một đêm |
 | `GET /differences?from&to` | Như trên cho mọi đêm lệch, không có phần khớp; dùng cho file Excel |
@@ -2601,6 +2603,7 @@ Tiền tố `/api/v1/accounting/ipos`. Tất cả cần `accounting.read`; `prev
 
 Thân của `preview` và `imports` là file `.xlsx` gửi thẳng, `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, tối đa 2 MB; tên file (đã `encodeURIComponent`) ở header `X-File-Name`. Máy chủ chỉ đọc phần của đúng cửa hàng iPOS đã khai cho quán, và không lưu tên khách, số điện thoại, ghi chú, tên nhân viên hay tên file.
 
+- **Nguồn doanh thu:** mỗi đêm đúng một nguồn (`ipos/night-source.ts`): trước `appFrom` hoặc khi chưa đặt là iPOS, từ `appFrom` là app. `/reports/business`, `/accounting/revenue`, `/accounting/bills` và Google Sheet cùng theo luật này; đối soát, két, kho và tin Zalo chỉ dùng số app.
 - **Đêm:** iPOS tính 15:00 đến 14:59 hôm sau theo giờ ra; app dùng ngày kinh doanh của bill. Đêm chưa kết thúc bị bỏ khỏi lần nhập (`skippedNight`).
 - **Tải lại:** bill nhận diện bằng Mã hoá đơn nên file chồng ngày không cộng đôi. Bill trong khoảng ngày mà file mới không còn thì thôi được tính.
 - **Khoảng ngày:** lấy từ tiêu đề file (`TITLE`), rồi tên file (`FILE_NAME`). Không có cả hai thì `BILLS`, người nhập phải kiểm lại vì đêm không có bill sẽ bị thiếu.
