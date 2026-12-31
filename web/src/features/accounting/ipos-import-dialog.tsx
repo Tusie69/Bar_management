@@ -1,6 +1,6 @@
 /** Mã 406 — hộp nhập file D07 của iPOS. Chọn file chỉ xem trước; bấm Nhập mới lưu. */
 import { Upload } from "lucide-react"
-import { useId, useState, useSyncExternalStore } from "react"
+import { useRef, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -13,7 +13,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
 import { Notice } from "@/features/inventory/keeper-ui"
 import { DateField, dateText, money } from "./accounting-ui"
 import { previewIposFile, saveIposFile, useRefreshAccounting, type ImportPreview } from "./ipos-data"
@@ -66,28 +65,28 @@ export function ImportDialog() {
 }
 
 export function ImportForm({ state, flow }: { state: ImportState; flow: ImportFlow }) {
-  const id = useId()
+  const input = useRef<HTMLInputElement>(null)
   const { period, preview } = state
   return (
     <div className="grid min-w-0 gap-3">
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-file`} className="text-sm font-medium">
-          File D07 (.xlsx)
-        </label>
-        <Input
-          id={`${id}-file`}
+      <div className="flex flex-wrap items-center gap-3">
+        {/* Ô chọn file của trình duyệt luôn ghi "chưa chọn file" sau khi được xoá để chọn lại, nên giấu đi và hiện tên file riêng. */}
+        <input
+          ref={input}
           type="file"
           accept=".xlsx"
-          className="h-11"
-          disabled={state.busy === "save"}
+          hidden
+          aria-label="File D07 (.xlsx)"
           onChange={(event) => {
             const file = event.target.files?.[0]
-            // Xoá ô để chọn lại đúng file đó sau khi sửa vẫn đọc lại.
             event.target.value = ""
             if (file) void flow.choose(file)
           }}
         />
-        {state.file ? <p className="text-sm break-all text-muted-foreground">{state.file.name}</p> : null}
+        <Button type="button" variant="outline" disabled={state.busy === "save"} onClick={() => input.current?.click()}>
+          {state.file ? "Chọn file khác" : "Chọn file .xlsx"}
+        </Button>
+        {state.file ? <p className="min-w-0 text-sm break-all text-muted-foreground">{state.file.name}</p> : null}
       </div>
       {state.needsConfirm && period ? (
         <fieldset disabled={state.busy === "save"} className="grid gap-2">

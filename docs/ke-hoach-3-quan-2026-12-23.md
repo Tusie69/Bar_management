@@ -136,7 +136,7 @@ Cột dòng trỏ vào sheet Đầu việc. “Kiểm chứng” là có luồng
 | Mã · dòng | Đầu việc | Đánh giá | Cách làm và nghiệm thu |
 |---|---|---|---|
 | **405** · 38 | P2 · Giảm giá, tách bill, trả nhiều cách, huỷ bill đã thu | Mới | Sau 401 và luật anh Luân duyệt, làm giảm giá, chia bill, thanh toán kết hợp và đảo giao dịch đã thu. Kiểm phân bổ VAT và đồng lẻ, tổng bill con khớp, lưu người duyệt giảm và huỷ, tiền hoàn khớp báo cáo. |
-| **406** · 39 | P2 · Nhập file bán hàng từ iPOS (tạm thời) | Mới | Nhập Excel/CSV theo quán và ngày từ ba mẫu iPOS, kiểm dòng lỗi, chống trùng, so tổng ngày thật. Tách nguồn đối chiếu khỏi doanh thu nội bộ. Không làm API iPOS. |
+| **406** · 39 | P2 · Nhập file bán hàng từ iPOS (tạm thời) | Mới | Nhập Excel/CSV theo quán và ngày từ ba mẫu iPOS, kiểm dòng lỗi, chống trùng, so tổng ngày thật. Tách nguồn đối chiếu khỏi doanh thu nội bộ. Không làm API iPOS. **31/12:** giai đoạn 1 (D07, theo bill) đã làm ở nhánh `feat/doi-chieu-ipos` cho MID9 và Blank, chưa lên develop. Còn D08 (theo món, chờ thực đơn thật) và file của 21GAM. |
 | **407** · 10 | P1 · Báo cáo cuối ca tự tổng hợp | Sửa | Theo mẫu anh Bằng, xác định nguồn chi, thêm nhập khoản chi có người ghi nếu thiếu. Tổng hợp theo ca sau 401, đối chiếu 503, thử ca qua nửa đêm và hoàn tiền. |
 | **408** · 47 | P2 · Tự gửi báo cáo vào nhóm Zalo | Mới | Sau 407, cấu hình nhóm theo quán, ghi hàng đợi gửi có khoá quán + ca + loại báo cáo. Thử mạng lỗi, gửi lại và hai tiến trình cùng chạy. Xác minh nhóm nhận đúng một tin, giữ nút sao chép. |
 

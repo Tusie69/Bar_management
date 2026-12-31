@@ -12,14 +12,29 @@ const STATUS_LABEL: Readonly<Record<IposNight["status"], string>> = {
 const statusText = ({ status, unpaidAppBills }: IposNight) =>
   `${STATUS_LABEL[status]}${unpaidAppBills ? `, ${unpaidAppBills} bill chưa thu` : ""}`
 
+const SUMMARY_PARTS: readonly [IposNight["status"], string][] = [
+  ["DIFFERENT", "lệch"],
+  ["NO_IPOS_FILE", "chưa có file iPOS"],
+  ["NO_APP_BILLS", "app chưa có bill"],
+  ["MATCHED", "khớp"],
+]
+export function nightsSummary(nights: readonly IposNight[]): string {
+  const parts = SUMMARY_PARTS.flatMap(([status, label]) => {
+    const count = nights.filter((night) => night.status === status).length
+    return count ? [`${count} đêm ${label}`] : []
+  })
+  return `${parts.join(", ")}.`
+}
+
+/** Trạng thái và số lệch đứng đầu để điện thoại thấy ngay, không phải kéo ngang. */
 export const NIGHT_COLUMNS: readonly Column<IposNight>[] = [
   { header: "Đêm", kind: "date", value: (row) => row.night },
+  { header: "Trạng thái", kind: "text", value: statusText },
+  { header: "Lệch", kind: "money", value: (row) => row.differenceVnd },
   { header: "Bill iPOS", kind: "number", value: (row) => row.ipos?.bills ?? null },
   { header: "Bill app", kind: "number", value: (row) => row.app?.bills ?? null },
   { header: "Tiền món iPOS", kind: "money", value: (row) => row.ipos?.goodsVnd ?? null },
   { header: "Tiền món app", kind: "money", value: (row) => row.app?.goodsVnd ?? null },
-  { header: "Lệch", kind: "money", value: (row) => row.differenceVnd },
-  { header: "Trạng thái", kind: "text", value: statusText },
 ]
 
 export interface MoneyRow {

@@ -14,6 +14,7 @@ import {
   moneyColumns,
   moneyRows,
   NIGHT_COLUMNS,
+  nightsSummary,
   SINGLE_COLUMNS,
 } from "./ipos-columns"
 import {
@@ -39,21 +40,18 @@ export function IposTab({ range }: { range: DateRange }) {
         </div>
       ) : null}
       <LoadGate query={query}>
-        {({ nights }) => {
-          const different = nights.filter((night) => night.status === "DIFFERENT").length
-          return (
-            <Report
-              title="Đối chiếu iPOS theo đêm"
-              summary={`${different ? `${different} đêm lệch.` : "Không có đêm nào lệch."} So tiền món trước giảm giá, phí và VAT. Bill 0 đồng để riêng, không tính.`}
-              query={query}
-              empty={!nights.length}
-              fileName={fileName("doi-chieu-ipos", range)}
-              sheets={async () => iposSheets(nights, await loadDifferences(range))}
-            >
-              <NightTable key={`${range.from}-${range.to}`} nights={nights} />
-            </Report>
-          )
-        }}
+        {({ nights }) => (
+          <Report
+            title="Đối chiếu iPOS theo đêm"
+            summary={`${nightsSummary(nights)} So tiền món trước giảm giá, phí và VAT. Bill 0 đồng để riêng, không tính.`}
+            query={query}
+            empty={!nights.length}
+            fileName={fileName("doi-chieu-ipos", range)}
+            sheets={async () => iposSheets(nights, await loadDifferences(range))}
+          >
+            <NightTable key={`${range.from}-${range.to}`} nights={nights} />
+          </Report>
+        )}
       </LoadGate>
       <Imports canImport={canImport} />
     </>

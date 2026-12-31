@@ -4,7 +4,7 @@ import type { ReactElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/services/contracts"
-import { disagreementRows, NIGHT_COLUMNS } from "./ipos-columns"
+import { disagreementRows, NIGHT_COLUMNS, nightsSummary } from "./ipos-columns"
 import type { IposBill, IposMoney, IposNight, IposNightDetail, ImportPreview } from "./ipos-data"
 import { canSubmit, createImportFlow, type ImportCalls } from "./ipos-import-flow"
 import { ImportForm } from "./ipos-import-dialog"
@@ -70,14 +70,26 @@ describe("bảng theo đêm", () => {
     const row = night({ status: "NO_IPOS_FILE", ipos: null, differenceVnd: null })
     expect(NIGHT_COLUMNS.map(({ value }) => value(row))).toEqual([
       "2030-10-24",
+      "Chưa có file iPOS",
+      null,
       null,
       2,
       null,
       300_000,
-      null,
-      "Chưa có file iPOS",
     ])
     expect(html(<DataTable columns={NIGHT_COLUMNS} rows={[row]} rowKey={() => 1} />)).not.toContain(">0<")
+  })
+
+  it("câu tóm tắt không nói khớp khi còn đêm chưa so được", () => {
+    expect(nightsSummary([night()])).toBe("1 đêm khớp.")
+    expect(
+      nightsSummary([
+        night(),
+        night({ status: "DIFFERENT" }),
+        night({ status: "NO_IPOS_FILE" }),
+        night({ status: "NO_APP_BILLS" }),
+      ]),
+    ).toBe("1 đêm lệch, 1 đêm chưa có file iPOS, 1 đêm app chưa có bill, 1 đêm khớp.")
   })
 
   it("nói rõ còn bill chưa thu", () => {

@@ -1311,3 +1311,18 @@ màu đỏ khi quá 10 phút. Telegram chỉ giữ tin khoảng 24 giờ: bot ng
 **Sau khi triển khai code mới:** bot tự chạy lại mỗi ngày một lần để nhận bản mới. Cần ngay thì restart như trên.
 
 **Tắt hẳn:** `sudo systemctl disable --now 21gam-telegram-bot`. Trang Đề xuất chi vẫn xem được dữ liệu cũ.
+
+## 22. Đối chiếu iPOS
+
+Migration `0114_ipos_reconciliation.sql` thêm ba bảng riêng, quyền `ipos.import` (SuperAdmin, Admin Edit, Kế toán) và khai sẵn cửa hàng iPOS của MID9 và Blank. Nó chỉ thêm, không đổi bảng cũ. Không cần biến môi trường hay dịch vụ mới; nginx giữ `client_max_body_size 2m`.
+
+Quán có cấu hình thì khu Kế toán có thẻ **Đối chiếu iPOS**. Kế toán xuất báo cáo D07 - Bảng kê chi tiết hoá đơn bán hàng trên iPOS (tối đa 3 tháng mỗi lần), bấm **Tải file D07**, xem trước rồi **Nhập**. Nhầm file thì bấm **Gỡ** ở lần nhập gần nhất. File iPOS có tên và số điện thoại khách: không đưa vào repo.
+
+Khai cho quán khác, ví dụ 21GAM: lấy mã cửa hàng là dãy số ở đầu tên sheet trong file D07 của quán đó, sao lưu, rồi chạy bằng tài khoản quản trị MySQL:
+
+```sql
+INSERT INTO venue_settings (organization_id, venue_id, `key`, `value`)
+VALUES (1, 1, 'ipos', JSON_OBJECT('storeId', '<ma-cua-hang>', 'prefixes', JSON_OBJECT(), 'codes', JSON_OBJECT()));
+```
+
+`prefixes` đổi phần chữ của mã bàn, ví dụ `{"VIP": "V"}` để `VIP 02` thành `V2`; `codes` đổi cả mã. Số 0 đứng đầu tự bỏ, nên `A01` khớp `A1` mà không cần khai. Tải lại trang là có thẻ, không phải khởi động lại API.

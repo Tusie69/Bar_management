@@ -107,7 +107,7 @@ hai role cộng với `access_level` — không tạo ba role riêng chỉ vì n
 | 5   | Thu ngân          | `CASHIER`             | `/thungan`     |
 | 6   | Phục vụ           | `WAITER`              | `/phucvu`      |
 
-Ngoài sáu cấp, mỗi quán có thêm Thủ kho (`WAREHOUSE`, `/kho`) và Kế toán (`ACCOUNTANT`, `/ketoan`, migration 0101). Kế toán mặc định chỉ có `accounting.read` và `stock.read`, không có quyền ghi nào.
+Ngoài sáu cấp, mỗi quán có thêm Thủ kho (`WAREHOUSE`, `/kho`) và Kế toán (`ACCOUNTANT`, `/ketoan`, migration 0101). Kế toán mặc định có `accounting.read`, `stock.read` và `ipos.import` (migration 0114, chỉ ghi số iPOS để đối chiếu), không có quyền ghi nào khác.
 
 `CUSTOMER_CARE` vẫn tồn tại cùng toàn bộ membership của nó tại cổng `/customer-care`. Biên bản không nhắc tới vai trò
 này, và "không nhắc tới" không phải là "bỏ đi".
@@ -2571,7 +2571,7 @@ Lỗi khác: `INVALID_VAT_RATE`, `STOCK_CODE_TAKEN`, `STOCK_UNIT_IN_USE` (hàng 
 
 ## Kế toán (Q47, Q48)
 
-Tiền tố `/api/v1/accounting`. Chỉ có `GET`, tất cả cần `accounting.read`, và quán luôn lấy từ phiên đăng nhập. Khoảng ngày tính theo ngày kinh doanh, tối đa 92 ngày; ngày sai trả 422. Không câu trả lời nào có tên hay số điện thoại khách.
+Tiền tố `/api/v1/accounting`. Các đường dẫn trong bảng này chỉ có `GET`, tất cả cần `accounting.read`, và quán luôn lấy từ phiên đăng nhập. Khoảng ngày tính theo ngày kinh doanh, tối đa 92 ngày; ngày sai trả 422. Không câu trả lời nào có tên hay số điện thoại khách.
 
 | Endpoint | Trả về |
 | --- | --- |
@@ -2583,6 +2583,30 @@ Tiền tố `/api/v1/accounting`. Chỉ có `GET`, tất cả cần `accounting.
 | `GET /reconciliation?date` | Cùng số với `GET /reports/reconciliation`; tên khách khu Social được thay bằng "Khu Social" |
 
 Quyền này tách khỏi `report.read` vì `report.read` còn mở danh sách lượt khách và hồ sơ khách trùng. File Excel do web tạo từ chính các câu trả lời trên; bộ cột nằm ở `web/src/features/accounting/columns.ts`.
+
+### Đối chiếu iPOS (mã 406)
+
+Tiền tố `/api/v1/accounting/ipos`. Tất cả cần `accounting.read`; `preview`, `imports` (POST) và `undo` cần thêm `ipos.import` và mã CSRF. Số iPOS nằm ở ba bảng riêng (`ipos_imports`, `ipos_bills`, `ipos_bill_changes`), không cộng vào doanh thu, đối soát, két, kho, Google Sheet hay Zalo. Quán chưa khai cửa hàng iPOS nhận 404 `IPOS_NOT_CONFIGURED`, trừ `/status`.
+
+| Endpoint | Việc |
+| --- | --- |
+| `GET /status` | `{ enabled }`: quán đã khai cửa hàng iPOS chưa |
+| `GET /nights?from&to` | Từng đêm có bill ở ít nhất một bên: trạng thái, tiền hai bên, lệch tiền món, số bill chưa thu, số bill 0 đồng |
+| `GET /nights/:date` | Bill chỉ có một bên, bill lệch tiền, bill khớp và bill 0 đồng của một đêm |
+| `GET /differences?from&to` | Như trên cho mọi đêm lệch, không có phần khớp; dùng cho file Excel |
+| `POST /preview[?from&to]` | Đọc file, so với số đang lưu, không ghi gì |
+| `POST /imports?from&to&sha256` | Nhập file vừa xem trước. 201, hoặc 200 với `importId: null` khi không có gì mới |
+| `GET /imports` | 20 lần nhập gần nhất |
+| `POST /imports/:id/undo` | Gỡ lần nhập gần nhất. 204 |
+
+Thân của `preview` và `imports` là file `.xlsx` gửi thẳng, `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, tối đa 2 MB; tên file (đã `encodeURIComponent`) ở header `X-File-Name`. Máy chủ chỉ đọc phần của đúng cửa hàng iPOS đã khai cho quán, và không lưu tên khách, số điện thoại, ghi chú, tên nhân viên hay tên file.
+
+- **Đêm:** iPOS tính 15:00 đến 14:59 hôm sau theo giờ ra; app dùng ngày kinh doanh của bill. Đêm chưa kết thúc bị bỏ khỏi lần nhập (`skippedNight`).
+- **Tải lại:** bill nhận diện bằng Mã hoá đơn nên file chồng ngày không cộng đôi. Bill trong khoảng ngày mà file mới không còn thì thôi được tính.
+- **Khoảng ngày:** lấy từ tiêu đề file (`TITLE`), rồi tên file (`FILE_NAME`). Không có cả hai thì `BILLS`, người nhập phải kiểm lại vì đêm không có bill sẽ bị thiếu.
+- **Trạng thái đêm:** `MATCHED`, `DIFFERENT`, `NO_APP_BILLS`, `NO_IPOS_FILE`. So tiền món trước giảm giá, phí và VAT. Hai bên không có mã chung nên cặp bill là gợi ý: cùng bàn cùng tiền, rồi cùng tiền, rồi cùng bàn, giờ trả cách nhau tối đa 30 phút. Có hai ứng viên ngang nhau thì không ghép (`ambiguous`).
+
+Lỗi 422: `IPOS_FILE_UNREADABLE`, `IPOS_FILE_TOO_LARGE`, `IPOS_WRONG_REPORT`, `IPOS_STORE_MISSING`, `IPOS_COLUMN_MISSING`, `IPOS_BAD_VALUE`, `IPOS_DUPLICATE_CODE`, `IPOS_BILL_MISMATCH`, `IPOS_TOTAL_MISMATCH`, `IPOS_NO_BILLS`, `IPOS_BILL_OUTSIDE_PERIOD`, `IPOS_PERIOD_MISMATCH`, `IPOS_PERIOD_INVALID`, `IPOS_NIGHT_NOT_ENDED`, `IPOS_PREVIEW_REQUIRED`. Lỗi 409: `IPOS_FILE_CHANGED`, `IPOS_IMPORT_BUSY`, `IPOS_NOT_LATEST`.
 
 ## Đề xuất chi (Đợt 4)
 
