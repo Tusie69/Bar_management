@@ -43,10 +43,11 @@ const IPOS_EXTRA_COLUMNS: readonly Column<Sourced>[] = [
 export const hasIposRows = (rows: readonly Sourced[]) => rows.some((row) => row.source === "IPOS")
 
 /** Câu báo phần chưa có trong số đang hiện; `null` khi không thiếu gì. */
-export function leftOutText({ missingNights = 0, ignoredAppBills = 0 }: LeftOut): string | null {
+export function leftOutText({ missingNights = 0, ignoredAppBills = 0, hiddenOpenBills = 0 }: LeftOut): string | null {
   const parts = [
     missingNights ? `Còn ${missingNights} đêm chưa có file iPOS, số đang thiếu.` : null,
     ignoredAppBills ? `App có ${ignoredAppBills} bill ở đêm lấy số iPOS, chưa tính vào doanh thu.` : null,
+    hiddenOpenBills ? `App có ${hiddenOpenBills} bill chưa thu ở đêm lấy số iPOS, xem ở thẻ Đối soát.` : null,
   ].filter((part) => part !== null)
   return parts.length ? parts.join(" ") : null
 }

@@ -64,7 +64,7 @@ mysqlDescribe('Kế toán gồm số iPOS (MySQL)', () => {
       billId: null, source: 'IPOS', status: 'PAID', closedBy: null, paidBy: null, method: 'CASH', feeVnd: 20_000, tables: 'A01',
       paidAt: '2026-10-24T16:15:00.000Z',
     })
-    expect([result.missingNights, result.ignoredAppBills, list.ignoredAppBills]).toEqual([0, 3, 3])
+    expect([result.missingNights, result.ignoredAppBills, list.ignoredAppBills, list.hiddenOpenBills]).toEqual([0, 3, 3, 1])
   })
 
   it('đêm có file mà không bán được gì thì không có dòng; đêm chưa có file được đếm là thiếu', async () => {

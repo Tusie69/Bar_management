@@ -212,7 +212,7 @@ function Bills({ range }: { range: DateRange }) {
             <LeftOutNotice data={data} />
             <Report
               title="Danh sách bill"
-              summary={`${bills.length} bill, đã thu ${paid.length} bill: ${money(paid.reduce((sum, bill) => sum + bill.totalVnd, 0))} đ. Bill chưa thu và đã hủy vẫn nằm trong danh sách, không cộng vào số này.`}
+              summary={`${bills.length} bill, đã thu ${paid.length} bill: ${money(paid.reduce((sum, bill) => sum + bill.totalVnd, 0))} đ. ${hasIposRows(bills) ? "Đêm lấy số iPOS chỉ hiện bill iPOS. Ở đêm lấy số app, bill" : "Bill"} chưa thu và đã hủy vẫn nằm trong danh sách, không cộng vào số này.`}
               query={query}
               empty={!bills.length}
               fileName={fileName("bill", range)}

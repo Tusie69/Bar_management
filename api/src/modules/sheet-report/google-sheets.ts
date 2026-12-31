@@ -1,12 +1,13 @@
 /** Lớp mỏng gọi Google Sheets API bằng tài khoản dịch vụ. Không log khoá, token hay nội dung phản hồi lạ. */
 import { createSign } from 'node:crypto'
 
-import type { ValueRange } from './sheet-layout.js'
+import type { ConditionalFormat, ValueRange } from './sheet-layout.js'
 
 export interface SheetInfo {
   sheetId: number
   title: string
   columnCount: number
+  conditionalFormats?: ConditionalFormat[]
 }
 
 export interface SheetsClient {
@@ -79,12 +80,12 @@ export async function connectSheets(
 
   return {
     async listSheets() {
-      const result = await call('đọc danh sách tab', '?fields=sheets.properties(sheetId,title,gridProperties.columnCount)') as {
-        sheets?: { properties: { sheetId?: number; title: string; gridProperties?: { columnCount?: number } } }[]
+      const result = await call('đọc danh sách tab', '?fields=sheets(properties(sheetId,title,gridProperties.columnCount),conditionalFormats)') as {
+        sheets?: { properties: { sheetId?: number; title: string; gridProperties?: { columnCount?: number } }; conditionalFormats?: ConditionalFormat[] }[]
       }
-      return (result.sheets ?? []).map(({ properties }) => ({
+      return (result.sheets ?? []).map(({ properties, conditionalFormats }) => ({
         sheetId: properties.sheetId ?? 0, title: properties.title,
-        columnCount: properties.gridProperties?.columnCount ?? 0,
+        columnCount: properties.gridProperties?.columnCount ?? 0, conditionalFormats: conditionalFormats ?? [],
       }))
     },
     async batchUpdate(requests) {

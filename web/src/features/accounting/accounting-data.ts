@@ -27,6 +27,8 @@ export interface RevenueDay {
 export interface LeftOut {
   missingNights?: number
   ignoredAppBills?: number
+  /** Chỉ có ở danh sách bill: bill app còn chờ thu ở đêm lấy số iPOS. */
+  hiddenOpenBills?: number
 }
 export interface RevenueReport extends LeftOut {
   methods: string[]

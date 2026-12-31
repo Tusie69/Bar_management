@@ -238,6 +238,22 @@ describe("Báo cáo kinh doanh", () => {
     expect(reports()).not.toContain('href="/admin/ipos"')
   })
 
+  it("ca đang chạy lấy số iPOS: nói chưa có số, không hiện 0đ như thể quán không bán được", () => {
+    mockState.result.data = {
+      ...REPORT,
+      totals: {
+        ...REPORT.totals,
+        revenueVnd: 0,
+        paidBills: 0,
+        ipos: { bills: 0, revenueVnd: 0, missingNights: 0, pendingNights: 1, ignoredAppBills: 0 },
+      },
+    }
+    const output = reports()
+    expect(output).toContain("Đêm mới nhất lấy số iPOS, nhập được file từ 15:00 hôm sau.")
+    expect(output).toMatch(/Doanh thu đã thu<\/dt>.*?—.*?chưa có số iPOS/)
+    expect(output).not.toContain("chưa có file iPOS, doanh thu đang thiếu")
+  })
+
   it("không có số iPOS thì không nhắc tới iPOS", () => {
     expect(reports()).not.toContain("iPOS")
     mockState.result.data = {

@@ -15,7 +15,7 @@ export function combineReports(reports: { venueId: number; report: BusinessRepor
     revenueVnd: 0, subtotalVnd: 0, vatVnd: 0, paidBills: 0, visits: 0, guests: 0,
     guestMix: guestMixTotalsFromRow(undefined),
     tableTurns: 0, outstandingVnd: 0, outstandingBills: 0, averageBillVnd: null, revenuePerGuestVnd: null,
-    spendBasis: { revenueVnd: 0, guests: 0 }, ipos: { bills: 0, revenueVnd: 0, missingNights: 0, ignoredAppBills: 0 },
+    spendBasis: { revenueVnd: 0, guests: 0 }, ipos: { bills: 0, revenueVnd: 0, missingNights: 0, pendingNights: 0, ignoredAppBills: 0 },
   }
   const days = new Map<string, ReportDayPoint>()
   const sources = new Map<string, ReportSourceRow>()
@@ -27,7 +27,7 @@ export function combineReports(reports: { venueId: number; report: BusinessRepor
     for (const key of ['revenueVnd', 'guests'] as const) {
       totals.spendBasis[key] = sum(totals.spendBasis[key], report.totals.spendBasis[key])
     }
-    for (const key of ['bills', 'revenueVnd', 'missingNights', 'ignoredAppBills'] as const) {
+    for (const key of ['bills', 'revenueVnd', 'missingNights', 'pendingNights', 'ignoredAppBills'] as const) {
       totals.ipos[key] = sum(totals.ipos[key], report.totals.ipos[key])
     }
     totals.guestMix = addGuestMixTotals(totals.guestMix, report.totals.guestMix, sum)

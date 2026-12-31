@@ -27,7 +27,7 @@ mysqlDescribe('báo cáo gồm số iPOS (MySQL)', () => {
     const { totals, byDate } = await report()
     expect(totals).toMatchObject({
       revenueVnd: 220_000, subtotalVnd: 220_000, vatVnd: 0, paidBills: 1, averageBillVnd: 220_000,
-      ipos: { bills: 1, revenueVnd: 220_000, missingNights: 0, ignoredAppBills: 1 },
+      ipos: { bills: 1, revenueVnd: 220_000, missingNights: 0, pendingNights: 0, ignoredAppBills: 1 },
     })
     expect(byDate.map(({ businessDate, source, revenueVnd, paidBills, ignoredAppBills }) => [businessDate, source, revenueVnd, paidBills, ignoredAppBills]))
       .toEqual([['2026-10-23', 'IPOS', 0, 0, 0], ['2026-10-24', 'IPOS', 220_000, 1, 1], ['2026-10-25', 'IPOS', 0, 0, 0]])
@@ -42,7 +42,7 @@ mysqlDescribe('báo cáo gồm số iPOS (MySQL)', () => {
     const { totals } = await report()
     expect(totals).toMatchObject({
       revenueVnd: 110_000 + 220_000 + 1_100_000, vatVnd: 100_000, paidBills: 3,
-      ipos: { bills: 2, revenueVnd: 330_000, missingNights: 0, ignoredAppBills: 2 },
+      ipos: { bills: 2, revenueVnd: 330_000, missingNights: 0, pendingNights: 0, ignoredAppBills: 2 },
     })
     await setStoredAppFrom('2026-10-23')
     expect((await report()).totals).toMatchObject({ revenueVnd: 3_300_000, ipos: { bills: 0, revenueVnd: 0, ignoredAppBills: 0 } })
@@ -73,7 +73,7 @@ mysqlDescribe('báo cáo gồm số iPOS (MySQL)', () => {
     const { totals, byDate } = await report()
     expect(totals).toMatchObject({
       revenueVnd: 550_000, subtotalVnd: 500_000, vatVnd: 50_000, paidBills: 1, averageBillVnd: 550_000, guests: 4, revenuePerGuestVnd: 137_500,
-      ipos: { bills: 0, revenueVnd: 0, missingNights: 0, ignoredAppBills: 0 },
+      ipos: { bills: 0, revenueVnd: 0, missingNights: 0, pendingNights: 0, ignoredAppBills: 0 },
     })
     expect(byDate.every((day) => day.source === 'APP' && !day.gap && day.ignoredAppBills === 0)).toBe(true)
   })
@@ -85,7 +85,7 @@ mysqlDescribe('báo cáo gồm số iPOS (MySQL)', () => {
     await guestVisit(8, '2026-10-25')
     const ipos = await report()
     const appOnly = { ...ipos, totals: { ...ipos.totals, revenueVnd: 900_000, paidBills: 1, guests: 3, spendBasis: { revenueVnd: 900_000, guests: 3 },
-      ipos: { bills: 0, revenueVnd: 0, missingNights: 0, ignoredAppBills: 0 } } }
+      ipos: { bills: 0, revenueVnd: 0, missingNights: 0, pendingNights: 0, ignoredAppBills: 0 } } }
     const combined = combineReports([{ venueId: 1, report: ipos }, { venueId: 2, report: appOnly }])
     expect(combined.totals).toMatchObject({
       revenueVnd: 1_120_000, spendBasis: { revenueVnd: 1_120_000, guests: 5 }, revenuePerGuestVnd: 224_000,

@@ -99,6 +99,8 @@ export interface ReportTotals {
     revenueVnd: number
     /** Đêm đã qua mà chưa có file iPOS. */
     missingNights: number
+    /** Đêm đang chạy hoặc vừa xong, chưa tới giờ nhập được file. */
+    pendingNights: number
     /** Bill app đã thu ở những đêm lấy số iPOS: không tính vào doanh thu. */
     ignoredAppBills: number
   }
@@ -309,7 +311,9 @@ export async function businessReport(actor: AuthenticatedActor, range: ReportRan
       spendBasis,
       ipos: {
         bills: add(iposDays.map((day) => day.paidBills)), revenueVnd: add(iposDays.map((day) => day.revenueVnd)),
-        missingNights: byDate.filter((day) => day.gap).length, ignoredAppBills: add(byDate.map((day) => day.ignoredAppBills)),
+        missingNights: byDate.filter((day) => day.gap).length,
+        pendingNights: byDate.filter((day) => sources.isPending(day.businessDate)).length,
+        ignoredAppBills: add(byDate.map((day) => day.ignoredAppBills)),
       },
       outstandingVnd: readMoney(outstanding?.total, 'outstanding'),
       outstandingBills: readCount(outstanding?.bills),

@@ -11,6 +11,7 @@ import { applicationNow } from '../../time/application-clock.js'
 import { businessDateAt } from '../bookings/business-date.js'
 import type { VenueScope } from '../venues/venue-config.js'
 import { getVenueShift } from '../venues/venue-shift.js'
+import { nightOf } from './d07.js'
 import { readIposConfig } from './ipos-config.js'
 
 export type NightSource = 'APP' | 'IPOS' | 'IPOS_MISSING'
@@ -34,11 +35,13 @@ export interface NightSources {
   of(night: string): NightSource
   /** Chỉ có ở đêm `IPOS`; đêm có file mà không bán được gì thì các số là 0. */
   money(night: string): IposNightMoney | null
-  /** Đêm thiếu file đáng báo: từ đêm iPOS đầu tiên của quán đến trước đêm đang chạy. */
+  /** Đêm thiếu file đáng báo: từ đêm iPOS đầu tiên của quán đến đêm gần nhất mà iPOS đã khoá ngày (15:00 hôm sau), tức đã nhập được. */
   isGap(night: string): boolean
+  /** Đêm đang chạy, hoặc vừa bán xong mà chưa tới 15:00: chưa có số nhưng cũng chưa ai nhập được. */
+  isPending(night: string): boolean
 }
 
-const APP_ONLY: NightSources = { enabled: false, of: () => 'APP', money: () => null, isGap: () => false }
+const APP_ONLY: NightSources = { enabled: false, of: () => 'APP', money: () => null, isGap: () => false, isPending: () => false }
 
 const dateOnly = (value: Date) => value.toISOString().slice(0, 10)
 const nothing = (): IposNightMoney => ({ bills: 0, grossVnd: 0, discountVnd: 0, feeVnd: 0, vatVnd: 0, totalVnd: 0, methods: {} })
@@ -85,9 +88,13 @@ export async function loadNightSources(scope: VenueScope, range: { from: string;
     if (config.appFrom !== null && night >= config.appFrom) return 'APP'
     return periods.some(([from, to]) => from <= night && night <= to) ? 'IPOS' : 'IPOS_MISSING'
   }
+  const openNight = nightOf(applicationNow())
+  const isMissing = (night: string) => of(night) === 'IPOS_MISSING' && firstNight !== null && night >= firstNight && night <= current
+  const isGap = (night: string) => isMissing(night) && night < current && night < openNight
   return {
     enabled: true, of,
     money: (night) => (of(night) === 'IPOS' ? nights.get(night) ?? nothing() : null),
-    isGap: (night) => of(night) === 'IPOS_MISSING' && firstNight !== null && night >= firstNight && night < current,
+    isGap,
+    isPending: (night) => isMissing(night) && !isGap(night),
   }
 }

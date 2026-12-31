@@ -1140,8 +1140,9 @@ trong hai ngày sau đó lần chạy thường tự ghi lại cả các tháng 
 
 **Thêm tháng cũ vào file đã có, hoặc lần đầu lên bản có số iPOS:** thử trên một bản sao của file trước. Tắt lịch **trước khi**
 triển khai (`sudo systemctl stop 21gam-sheet-report.timer`), vì lần chạy kế tiếp ghi ngay vào file thật. Rồi chạy lệnh ở bước 4 với
-`--all --refresh-formulas`: tab tháng cũ và khối của nó trong Tổng hợp được chèn đúng thứ tự; ô "Chi tiêu TB/Khách hàng" và dòng tuần đầu
-tháng của các tab đã dựng được ghi lại theo công thức mới. Ô khác không bị đụng. Xem xong thì bật lại lịch.
+`--all --refresh-formulas`: tab tháng cũ và khối của nó trong Tổng hợp được chèn đúng thứ tự; ô "Chi tiêu TB/Khách hàng",
+"Doanh thu Local", cột Tỉ trọng của doanh thu và bill, dòng tuần đầu tháng và luật tô đỏ cột Kiểm tra của các tab đã dựng được ghi
+lại theo công thức mới. Ô khác không bị đụng. Tỉ trọng doanh thu và bill chỉ tính trên đêm lấy số app, vì iPOS không chia nguồn. Xem xong thì bật lại lịch.
 Lần chạy theo lịch không bao giờ có cờ này.
 
 Ô "Cập nhật lúc" trong tab Tổng hợp chuyển đỏ là đã hơn 1 giờ không cập nhật trọn vẹn: xem

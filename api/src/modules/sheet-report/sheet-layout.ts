@@ -155,6 +155,28 @@ function writeRows(sheetId: number, rowIndex: number, columnIndex: number, rows:
 
 const sumOf = (ranges: readonly string[]): string => `=IF(COUNT(${ranges.join(';')})=0;"";SUM(${ranges.join(';')}))`
 
+/** Tô đỏ ô Kiểm tra có việc phải xem. "Số iPOS" đứng một mình chỉ là ghi chú nguồn, tô đỏ thì cả tháng đỏ rực. */
+const checkCondition = (column: number): object => {
+  const cell = `${columnLetter(column)}2`
+  return { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: `=(${cell}<>"")*(${cell}<>"Số iPOS")>0` }] }
+}
+
+export interface ConditionalFormat {
+  ranges?: { startColumnIndex?: number }[]
+  booleanRule?: { condition?: { type?: string }; format?: object }
+}
+
+/** Đổi luật tô đỏ cũ (cứ có chữ là đỏ) của một tab đã dựng; luật người khác tự thêm thì để nguyên. */
+export function checkRuleRequests(sheetId: number, rules: readonly ConditionalFormat[]): object[] {
+  return rules.flatMap((rule, index) => {
+    const column = rule.ranges?.[0]?.startColumnIndex
+    if (rule.booleanRule?.condition?.type !== 'NOT_BLANK' || column === undefined) return []
+    return [{ updateConditionalFormatRule: {
+      sheetId, index, rule: { ...rule, booleanRule: { ...rule.booleanRule, condition: checkCondition(column) } },
+    } }]
+  })
+}
+
 /** Mọi lệnh dựng một tab tháng. `previousTab` chỉ truyền khi tab đó có thật, nếu không công thức tuần sẽ lỗi. */
 export function monthTabRequests(sheetId: number, title: string, month: string, previousTab?: string): object[] {
   const sumRow = (label: string, formula: (letter: string) => string): object[] =>
@@ -217,7 +239,7 @@ export function monthTabRequests(sheetId: number, title: string, month: string, 
     } },
     { addConditionalFormatRule: { index: 0, rule: {
       ranges: [{ ...body, startColumnIndex: checkColumn, endColumnIndex: checkColumn + 1 }],
-      booleanRule: { condition: { type: 'NOT_BLANK' }, format: { backgroundColor: ALERT } },
+      booleanRule: { condition: checkCondition(checkColumn), format: { backgroundColor: ALERT } },
     } } },
     ...protectedRanges,
   ]
@@ -276,8 +298,7 @@ const METRICS: readonly Metric[] = [
   { label: FOREIGN_REVENUE, oldLabel: 'Doanh thu Foreigner', header: 'Doanh thu NNN', base: 'revenue' },
   { label: 'Chi tiêu TB NNN', oldLabel: 'Chi tiêu TB Foreigner', formula: divide(FOREIGN_REVENUE, 'Khách NNN') },
   { label: 'Local', oldLabel: 'Khách local', header: 'Local', base: 'guests' },
-  { label: LOCAL_REVENUE, base: 'revenue', sumVenues: true, formula: (row) =>
-    `=IF(ISNUMBER(${row(FOREIGN_REVENUE)});${row(REVENUE)}-${row(FOREIGN_REVENUE)};"")` },
+  { label: LOCAL_REVENUE, base: 'revenue', sumVenues: true },
   { label: 'Review', header: 'Review' },
 ]
 
@@ -298,7 +319,7 @@ function pairedDays(tab: string, letters: Letters): { revenue: string; guests: s
 
 /** Ô "Chi tiêu TB/Khách hàng" của từng quán rồi ô Tổng. `cell` cho địa chỉ ô của một hạng mục ở cột thứ mấy trong khối. */
 function spendFormulas(
-  month: string, venues: readonly ReportVenue[], cell: (offset: number, label: string) => string,
+  month: string, venues: readonly ReportVenue[], cell: BlockCell,
   lettersOf: (tab: string) => Letters,
 ): string[] {
   const parts = venues.map((venue, offset) => {
@@ -315,6 +336,41 @@ function spendFormulas(
     venues.some((venue) => venue.ipos)
       ? `=IF(ISNUMBER(${total});IFERROR(${sum('revenue')}/${sum('guests')};"");"")` : quotient(total, cell(venues.length, GUESTS)),
   ]
+}
+
+/**
+ * Doanh thu (hoặc số bill) của những đêm đã chia được nguồn, tức đêm lấy số app. iPOS không cho biết bill nào của MKT, CĐT, NV hay
+ * khách NNN; chia cho cả tiền iPOS thì mọi tỉ trọng tụt xuống mà không ai bán kém đi.
+ */
+function classifiedPart(base: 'revenue' | 'bills', tab: string, letters: Letters): string {
+  const range = (header: string) => `${quoted(tab)}!${letters(header)}2:${letters(header)}${LAST_DAY_ROW}`
+  return `SUMPRODUCT(ISNUMBER(${range('Bill MKT')})*1;${range(base === 'revenue' ? 'Doanh thu' : 'Tổng bill')})`
+}
+
+/** Địa chỉ ô của một hạng mục ở cột thứ mấy trong khối tháng. */
+type BlockCell = (offset: number, label: string) => string
+
+function shareFormula(
+  metric: Metric, month: string, venues: readonly ReportVenue[], cell: BlockCell, lettersOf: (tab: string) => Letters,
+): string {
+  const { base, label } = metric
+  if (!base) return ''
+  const top = cell(venues.length, label)
+  if (base === 'guests' || !venues.some((venue) => venue.ipos)) return quotient(top, cell(venues.length, BASE_LABEL[base]))
+  const parts = venues.map((venue, offset) => {
+    const tab = tabName(month, venue)
+    return venue.ipos ? classifiedPart(base, tab, lettersOf(tab)) : cell(offset, BASE_LABEL[base])
+  })
+  return quotient(top, `SUM(${parts.join(';')})`)
+}
+
+function localRevenueFormula(
+  month: string, venue: ReportVenue, offset: number, cell: BlockCell, lettersOf: (tab: string) => Letters,
+): string {
+  const foreign = cell(offset, FOREIGN_REVENUE)
+  const tab = tabName(month, venue)
+  const all = venue.ipos ? classifiedPart('revenue', tab, lettersOf(tab)) : cell(offset, REVENUE)
+  return `=IF(ISNUMBER(${foreign});${all}-${foreign};"")`
 }
 
 /** Dựng tab Tổng hợp. Múi giờ và tự tính lại mỗi phút là để ô "Cập nhật lúc" đổi đỏ đúng lúc. */
@@ -370,8 +426,8 @@ export function summaryMonthRequests(
     return `COUNT(${quoted(tabName(month, venue))}!${letter}2:${letter}${LAST_DAY_ROW})`
   }
   const number = { numberFormat: { type: 'NUMBER', pattern: '#,##0' } }
-  const spend = spendFormulas(
-    month, venues, (offset, label) => `${columnLetter(startColumn + offset)}${rowOf(label)}`, () => letterOf)
+  const cell: BlockCell = (offset, label) => `${columnLetter(startColumn + offset)}${rowOf(label)}`
+  const spend = spendFormulas(month, venues, cell, () => letterOf)
   const rows = METRICS.map((metric, index) => {
     const sheetRow = METRIC_FIRST_ROW + index
     const inColumn = (column: number) => (label: string): string => `${columnLetter(column)}${rowOf(label)}`
@@ -380,6 +436,7 @@ export function summaryMonthRequests(
       const column = startColumn + offset
       if (metric.label === SPEND) return spend[offset] ?? ''
       if (metric.label === PER_DAY) return quotient(revenueCell(column), daysOf(venue))
+      if (metric.label === LOCAL_REVENUE) return localRevenueFormula(month, venue, offset, cell, () => letterOf)
       if (metric.formula) return metric.formula(inColumn(column))
       return `=${quoted(tabName(month, venue))}!${letterOf(metric.header ?? '')}${TOTAL_ROW}`
     })
@@ -387,8 +444,7 @@ export function summaryMonthRequests(
     const total = metric.label === SPEND ? spend[venues.length] ?? '' : metric.label === PER_DAY
       ? quotient(revenueCell(totalColumn), `MAX(${venues.map(daysOf).join(';')})`)
       : metric.header || metric.sumVenues ? `=IF(COUNT(${range})=0;"";SUM(${range}))` : metric.formula?.(inColumn(totalColumn)) ?? ''
-    const share = metric.base
-      ? quotient(`${columnLetter(totalColumn)}${sheetRow}`, inColumn(totalColumn)(BASE_LABEL[metric.base])) : ''
+    const share = shareFormula(metric, month, venues, cell, () => letterOf)
     return [
       ...[...venueCells, total].map((value) => cellData(value, number)),
       cellData(share, { numberFormat: { type: 'PERCENT', pattern: '0.0%' } }),
@@ -437,25 +493,34 @@ export function firstWeekRequests(sheetId: number, { tab, headers }: TabHead, la
   })
 }
 
-/** Ghi lại ô chi tiêu mỗi khách của các quán có iPOS và ô Tổng, trong khối của một tháng đã dựng. */
-export function spendRequests(
+/** Trong khối của một tháng đã dựng, ghi lại các ô mà số iPOS làm đổi công thức: chi tiêu mỗi khách, doanh thu Local, tỉ trọng doanh thu và bill. */
+export function iposFormulaRequests(
   sheetId: number, month: string, venues: readonly ReportVenue[],
   { head, names, labels }: { head: unknown[]; names: unknown[]; labels: unknown[][] }, lettersOf: (tab: string) => Letters,
 ): object[] {
   const inBlock = head.flatMap((title, index) => (monthOfTitle(title) === month ? [index] : []))
-  const columns = [...venues.map((venue) => venue.name), 'Tổng'].map((name) => {
+  const columns = [...venues.map((venue) => venue.name), 'Tổng', 'Tỉ trọng'].map((name) => {
     const at = inBlock.find((index) => textOf(names[index]) === name)
-    if (at === undefined) throw new Error(`Tổng hợp, ${monthTitle(month)}: không thấy cột "${name}", chưa làm mới chi tiêu mỗi khách.`)
+    if (at === undefined) throw new Error(`Tổng hợp, ${monthTitle(month)}: không thấy cột "${name}", chưa làm mới công thức.`)
     return at
   })
   const rowFor = (label: string): number => {
     const at = labels.findIndex(([cell]) => textOf(cell) === label)
-    if (at < 0) throw new Error(`Tổng hợp: không thấy hạng mục "${label}", chưa làm mới chi tiêu mỗi khách.`)
+    if (at < 0) throw new Error(`Tổng hợp: không thấy hạng mục "${label}", chưa làm mới công thức.`)
     return at
   }
-  const formulas = spendFormulas(month, venues, (offset, label) => `${columnLetter(columns[offset] ?? 0)}${rowFor(label) + 1}`, lettersOf)
-  return formulas.flatMap((formula, offset) => (
-    offset < venues.length && !venues[offset]?.ipos ? [] : [formulaCell(sheetId, rowFor(SPEND), columns[offset] ?? 0, formula)]))
+  const cell: BlockCell = (offset, label) => `${columnLetter(columns[offset] ?? 0)}${rowFor(label) + 1}`
+  const formulas = spendFormulas(month, venues, cell, lettersOf)
+  const has = (label: string) => labels.some(([name]) => textOf(name) === label)
+  // Dòng người dùng đã xoá thì không có gì để làm mới.
+  const shares = !venues.some((venue) => venue.ipos) ? [] : METRICS
+    .filter(({ base, label }) => (base === 'revenue' || base === 'bills') && has(label))
+    .map((metric) => formulaCell(
+      sheetId, rowFor(metric.label), columns[venues.length + 1] ?? 0, shareFormula(metric, month, venues, cell, lettersOf)))
+  const locals = !has(LOCAL_REVENUE) || !has(FOREIGN_REVENUE) ? [] : venues.flatMap((venue, offset) => (venue.ipos
+    ? [formulaCell(sheetId, rowFor(LOCAL_REVENUE), columns[offset] ?? 0, localRevenueFormula(month, venue, offset, cell, lettersOf))] : []))
+  return [...shares, ...locals, ...formulas.flatMap((formula, offset) => (
+    offset < venues.length && !venues[offset]?.ipos ? [] : [formulaCell(sheetId, rowFor(SPEND), columns[offset] ?? 0, formula)]))]
 }
 
 /** Tháng của mọi khối trong Tổng hợp. */

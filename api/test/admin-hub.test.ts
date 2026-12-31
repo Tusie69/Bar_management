@@ -115,7 +115,7 @@ it('cộng theo ngày, nguồn và tính lại các tỷ lệ từ tổng gốc'
       range: { from: day.businessDate, to: day.businessDate },
       totals: { ...day, subtotalVnd: 90, vatVnd: 10, tableTurns: 1, outstandingVnd: 20, outstandingBills: 1,
         revenuePerGuestVnd: null, averageBillVnd: null,
-        spendBasis: { revenueVnd: 100, guests: 2 * count }, ipos: { bills: 0, revenueVnd: 0, missingNights: 0, ignoredAppBills: 0 } },
+        spendBasis: { revenueVnd: 100, guests: 2 * count }, ipos: { bills: 0, revenueVnd: 0, missingNights: 0, pendingNights: 0, ignoredAppBills: 0 } },
       byDate: [day],
       bySource: [{ code: 'A', name: 'A', booked: count + 1, checkedIn: 1, cancelled: 1, noShow: i, arrivalRate: null }],
     } }

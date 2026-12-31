@@ -247,7 +247,7 @@ describe('combineReports', () => {
     totals: {
       revenueVnd: 0, subtotalVnd: 0, vatVnd: 0, paidBills: 0, averageBillVnd: null, visits: 1, guests: 6, guestMix,
       tableTurns: 0, revenuePerGuestVnd: null, outstandingVnd: 0, outstandingBills: 0,
-      spendBasis: { revenueVnd: 0, guests: 6 }, ipos: { bills: 0, revenueVnd: 0, missingNights: 0, ignoredAppBills: 0 },
+      spendBasis: { revenueVnd: 0, guests: 6 }, ipos: { bills: 0, revenueVnd: 0, missingNights: 0, pendingNights: 0, ignoredAppBills: 0 },
     },
     byDate: [{ source: 'APP', gap: false, ignoredAppBills: 0, businessDate: '2026-12-22', revenueVnd: 0, paidBills: 0, visits: 1, guests: 6, guestMix }],
     bySource: [],

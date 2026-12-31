@@ -152,6 +152,10 @@ export default function AdminReportsPage() {
   )
 }
 
+/** Chưa có số nào vì đêm lấy số iPOS chưa có file; khác với bán được 0đ. */
+const noRevenueYet = ({ revenueVnd, paidBills, ipos }: BusinessReportView["totals"]) =>
+  !revenueVnd && !paidBills && Boolean(ipos?.missingNights || ipos?.pendingNights)
+
 /** Doanh thu có phần của iPOS, hoặc còn thiếu: nói ra trước khi người xem đọc con số. */
 function IposNotice({ ipos, combined }: { ipos: BusinessReportView["totals"]["ipos"]; combined: boolean }) {
   if (!ipos) return null
@@ -159,11 +163,14 @@ function IposNotice({ ipos, combined }: { ipos: BusinessReportView["totals"]["ip
     ipos.missingNights ? `Còn ${count(ipos.missingNights)} đêm chưa có file iPOS, doanh thu đang thiếu.` : null,
     ipos.ignoredAppBills ? `App có ${count(ipos.ignoredAppBills)} bill, chưa tính vào doanh thu.` : null,
   ].filter((text) => text !== null)
-  if (!ipos.bills && !warnings.length) return null
+  if (!ipos.bills && !warnings.length && !ipos.pendingNights) return null
   return (
     <section className="adm-card grid gap-1 p-4" aria-label="Số iPOS trong báo cáo">
       {ipos.bills ? (
         <p className="adm-body">{`Gồm ${money(ipos.revenueVnd)} từ iPOS, ${count(ipos.bills)} bill.`}</p>
+      ) : null}
+      {ipos.pendingNights ? (
+        <p className="adm-body">Đêm mới nhất lấy số iPOS, nhập được file từ 15:00 hôm sau.</p>
       ) : null}
       {warnings.map((text) => (
         <p key={text} className="adm-body flex items-start gap-2 font-medium">
@@ -239,7 +246,7 @@ function ReportBody({ report }: { report: BusinessReportView }) {
               {report.byVenue.map(({ venueId, totals: row }) => (
                 <TableRow key={venueId}>
                   <TableCell className="font-semibold">{venues.find((venue) => venue.id === venueId)?.name}</TableCell>
-                  <TableCell className="text-right">{money(row.revenueVnd)}</TableCell>
+                  <TableCell className="text-right">{noRevenueYet(row) ? "—" : money(row.revenueVnd)}</TableCell>
                   <TableCell className="text-right">{money(row.outstandingVnd)}</TableCell>
                   <TableCell className="text-right">{count(row.paidBills)}</TableCell>
                   <TableCell className="text-right">{count(row.guests)}</TableCell>
@@ -253,7 +260,11 @@ function ReportBody({ report }: { report: BusinessReportView }) {
         data-adm-reveal
         className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[var(--adm-border)] bg-[var(--adm-border)] md:grid-cols-4"
       >
-        <Kpi label="Doanh thu đã thu" value={money(totals.revenueVnd)} sub={`${count(totals.paidBills)} bill`} />
+        <Kpi
+          label="Doanh thu đã thu"
+          value={noRevenueYet(totals) ? "—" : money(totals.revenueVnd)}
+          sub={noRevenueYet(totals) ? "chưa có số iPOS" : `${count(totals.paidBills)} bill`}
+        />
         <Kpi label="Bill trung bình" value={moneyOrDash(totals.averageBillVnd)} sub="trên mỗi bill đã thu" />
         <Kpi
           label="Chi tiêu / khách"
@@ -287,7 +298,9 @@ function ReportBody({ report }: { report: BusinessReportView }) {
           <p className="adm-supporting">Ngày không có bill nào đã thu vẫn hiện một cột 0.</p>
         </div>
         {totals.revenueVnd === 0 ? (
-          <p className="adm-body text-[var(--adm-text-muted)]">Chưa có bill nào được thu trong khoảng này.</p>
+          <p className="adm-body text-[var(--adm-text-muted)]">
+            {noRevenueYet(totals) ? "Chưa có số iPOS trong khoảng này." : "Chưa có bill nào được thu trong khoảng này."}
+          </p>
         ) : (
           <BarChart
             ariaLabel="Doanh thu đã thu theo ngày kinh doanh"

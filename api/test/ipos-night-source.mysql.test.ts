@@ -1,5 +1,5 @@
 /** Mỗi đêm một nguồn doanh thu: iPOS trước ngày chuyển, app từ ngày chuyển. */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { databasePool } from '../src/database/pool.js'
 import { undoLatestImport } from '../src/modules/ipos/ipos-import.repository.js'
@@ -14,6 +14,7 @@ mysqlDescribe('luật chọn nguồn theo đêm (MySQL)', () => {
 
   beforeAll(initializeFixture)
   beforeEach(resetFixture)
+  afterEach(() => { vi.useRealTimers() })
   afterAll(async () => {
     await clearFixture()
     await databasePool.end()
@@ -44,6 +45,17 @@ mysqlDescribe('luật chọn nguồn theo đêm (MySQL)', () => {
     expect(['2026-10-22', '2026-10-24', '2026-10-26', '2026-10-27', '2026-10-28'].map((night) => result.isGap(night)))
       .toEqual([false, false, true, false, false])
   })
+
+  it.each([['10:00', false, true], ['15:01', true, false]])(
+    'sáng hôm sau, lúc %s: đêm vừa bán xong chỉ bị báo thiếu khi iPOS đã cho nhập', async (time, gap, pending) => {
+      await configureIpos()
+      await loadIpos([iposBill('I1', 200_000)])
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(`2026-10-27T${time}:00+07:00`))
+      const result = await sources()
+      expect([result.isGap('2026-10-26'), result.isPending('2026-10-26'), result.isPending('2026-10-27')]).toEqual([gap, pending, true])
+      expect(['2026-10-20', '2026-10-24', '2026-10-28'].map((night) => result.isPending(night))).toEqual([false, false, false])
+    })
 
   it('đã đặt ngày: từ ngày đó là app, trước đó là iPOS', async () => {
     await configureIpos()

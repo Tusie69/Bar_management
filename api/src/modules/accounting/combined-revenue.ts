@@ -76,5 +76,7 @@ export async function combinedBills(scope: VenueScope, range: DateRange, today?:
       ...iposBills,
     ].sort((left, right) => left.businessDate.localeCompare(right.businessDate)),
     ...leftOut(sources, range, paidPerDay),
+    /** Bill app còn chờ thu ở đêm lấy số iPOS: không có trong danh sách trên, nên phải nói ra. */
+    hiddenOpenBills: app.bills.filter((bill) => bill.status === 'AWAITING_PAYMENT' && sources.of(bill.businessDate) !== 'APP').length,
   }
 }

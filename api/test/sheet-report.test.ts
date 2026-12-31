@@ -169,7 +169,7 @@ describe('bố cục', () => {
 
   it('Doanh thu Local ở cột Tổng chỉ cộng các quán đã phân loại khách', () => {
     const requests = JSON.stringify(summaryMonthRequests(1, 1, '2026-12', VENUES))
-    expect(requests).toContain('=IF(ISNUMBER(D27);D3-D27;\\"\\")')
+    expect(requests).toContain('=IF(ISNUMBER(B27);B3-B27;\\"\\")')
     expect(requests).toContain('=IF(COUNT(B30:D30)=0;\\"\\";SUM(B30:D30))')
     expect(requests).not.toContain('E3-E27')
   })
@@ -312,6 +312,59 @@ describe('đồng bộ', () => {
       expect(total).toBe(`=IF(ISNUMBER(E3);IFERROR(SUM(B3;${top};${blank(top)})/SUM(IF(ISNUMBER(B3);N(B5);0);${bottom};${blank(bottom)});"");"")`)
     })
 
+    const summaryRow = (sheet: ReturnType<typeof fakeSheet>, label: string) =>
+      (sheet.tabs.get('Tổng hợp')?.find((row) => row[0] === label) ?? []).map(String)
+    /** Doanh thu của những đêm đã chia được nguồn, tức đêm lấy số app. */
+    const appRevenue = (tab: string, header = 'D') => `SUMPRODUCT(ISNUMBER('${tab}'!${header}2:${header}32)*1;'${tab}'!B2:B32)`
+
+    it('tỉ trọng doanh thu, bill chia cho đêm lấy số app: tiền iPOS chưa chia nguồn không kéo tỉ trọng xuống', async () => {
+      const sheet = fakeSheet()
+      await syncReport(sheet.client, input())
+      const base = `SUM(B3;${appRevenue('T12.2026 MID9')};${appRevenue('T12.2026 Blank')})`
+      expect(summaryRow(sheet, 'Doanh thu MKT (wk/hl/page)')[5]).toBe(`=IF(ISNUMBER(E9);IFERROR(E9/${base};"");"")`)
+      expect(summaryRow(sheet, 'Bill NV')[5]).toBe(`=IF(ISNUMBER(E12);IFERROR(E12/${base.replaceAll('!B2:B32', '!C2:C32').replace('B3', 'B6')};"");"")`)
+      expect(summaryRow(sheet, 'Khách Walkin')[5]).toBe('=IF(ISNUMBER(E15);IFERROR(E15/E5;"");"")')
+      const local = summaryRow(sheet, 'Doanh thu Local (gồm khách chưa phân loại)')
+      expect(local.slice(1, 3)).toEqual(['=IF(ISNUMBER(B27);B3-B27;"")', `=IF(ISNUMBER(C27);${appRevenue('T12.2026 MID9')}-C27;"")`])
+    })
+
+    it('--refresh-formulas sửa cả tỉ trọng và doanh thu Local của khối cũ; dòng đã bị xoá thì bỏ qua', async () => {
+      const sheet = fakeSheet()
+      await syncReport(sheet.client, input())
+      const rows = sheet.tabs.get('Tổng hợp')!
+      const fresh = structuredClone(rows)
+      const old = ['Doanh thu MKT (wk/hl/page)', 'Bill CĐT', 'Doanh thu NNN']
+      for (const row of rows) if (old.includes(String(row[0]))) row[5] = 'CŨ'
+      rows.find((row) => row[0] === 'Doanh thu Local (gồm khách chưa phân loại)')![2] = 'CŨ'
+      rows.find((row) => row[0] === 'Doanh thu NV')![0] = 'Dòng khác'
+      fresh.find((row) => row[0] === 'Doanh thu NV')![0] = 'Dòng khác'
+      const result = await syncReport(sheet.client, input({ refreshFormulas: true }))
+      expect(result.errors).toEqual([])
+      expect(sheet.tabs.get('Tổng hợp')!.slice(1)).toEqual(fresh.slice(1))
+    })
+
+    const alert = (formula: string) => ({ type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: formula }] })
+    it('ô Kiểm tra chỉ ghi "Số iPOS" thì không tô đỏ, kể cả ở tab dựng từ trước', async () => {
+      const built = monthTabRequests(7, 'T12.2026 MID9', '2026-12') as { addConditionalFormatRule?: { rule: { booleanRule: { condition: object } } } }[]
+      const quiet = alert('=(AB2<>"")*(AB2<>"Số iPOS")>0')
+      expect(built.find((request) => request.addConditionalFormatRule)?.addConditionalFormatRule?.rule.booleanRule.condition).toEqual(quiet)
+
+      const sheet = fakeSheet()
+      await syncReport(sheet.client, input())
+      const sheets = sheet.client.listSheets.bind(sheet.client)
+      const ranges = [{ sheetId: 1, startRowIndex: 1, endRowIndex: 32, startColumnIndex: 28, endColumnIndex: 29 }]
+      const rule = (type: string) => ({ ranges, booleanRule: { condition: { type }, format: { backgroundColor: { red: 1 } } } })
+            sheet.client.listSheets = async () => (await sheets()).map((tab) => (
+        tab.title === 'T12.2026 MID9' ? { ...tab, conditionalFormats: [rule('BLANK'), rule('NOT_BLANK')] } : tab))
+      const id = (await sheets()).find((tab) => tab.title === 'T12.2026 MID9')?.sheetId
+      sheet.batches.length = 0
+      await syncReport(sheet.client, input({ refreshFormulas: true }))
+      const updates = sheet.batches.flat().filter((request) => 'updateConditionalFormatRule' in request)
+      expect(updates).toEqual([{ updateConditionalFormatRule: { sheetId: id, index: 1, rule: {
+        ranges, booleanRule: { condition: alert('=(AC2<>"")*(AC2<>"Số iPOS")>0'), format: { backgroundColor: { red: 1 } } },
+      } } }])
+    })
+
     /** File dựng bằng bản cũ: có tháng 11, 12, công thức cũ, và ô người khác gõ thêm. */
     async function oldFile() {
       const sheet = fakeSheet()
@@ -320,7 +373,7 @@ describe('đồng bộ', () => {
       return sheet
     }
 
-    it('--refresh-formulas chỉ ghi ô chi tiêu và tuần đầu tháng; không có cờ thì không ghi', async () => {
+    it('--refresh-formulas chỉ ghi ô chi tiêu, tỉ trọng, Local và tuần đầu tháng; không có cờ thì không ghi', async () => {
       const sheet = await oldFile()
       await syncReport(sheet.client, input({ months: ['2026-10'] }))
       expect(spendRow(sheet).filter((cell) => cell === 'CŨ')).toHaveLength(8)
@@ -336,7 +389,12 @@ describe('đồng bộ', () => {
 
       const changed = before.flatMap(([title, rows]) => (sheet.tabs.get(title) ?? []).flatMap((row, index) =>
         row.flatMap((cell, at) => (cell === rows[index]?.[at] ? [] : [`${title}|${String(rows[index]?.[0])}`]))))
-      const expected = ['Tổng hợp|Chi tiêu TB/Khách hàng', ...VENUES.map((venue) => `T11.2026 ${venue.name}|26/10 - 01/11`)]
+      // Sheet giả không dời tham chiếu khi chèn cột, nên ô tỉ trọng và Local của khối bị dời cũng hiện là đổi.
+      const refreshed = [
+        'Chi tiêu TB/Khách hàng', 'Doanh thu Local (gồm khách chưa phân loại)', 'Doanh thu NNN',
+        ...['MKT (wk/hl/page)', 'CĐT', 'NV'].flatMap((source) => [`Bill ${source}`, `Doanh thu ${source}`]),
+      ]
+      const expected = [...refreshed.map((label) => `Tổng hợp|${label}`), ...VENUES.map((venue) => `T11.2026 ${venue.name}|26/10 - 01/11`)]
       expect([...new Set(changed)].filter((cell) => !expected.includes(cell))).toEqual([])
     })
 

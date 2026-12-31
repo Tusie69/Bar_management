@@ -82,6 +82,7 @@ describe("cột", () => {
     )
     expect(leftOutText({ missingNights: 0, ignoredAppBills: 0 })).toBeNull()
     expect(leftOutText({})).toBeNull()
+    expect(leftOutText({ hiddenOpenBills: 2 })).toBe("App có 2 bill chưa thu ở đêm lấy số iPOS, xem ở thẻ Đối soát.")
   })
 
   it("bill đã hoàn món có cột số tiền đã hoàn", () => {

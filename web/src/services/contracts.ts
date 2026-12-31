@@ -389,7 +389,14 @@ export interface BusinessReportTotals {
   /** Hai vế của chi tiêu mỗi khách: đêm lấy số iPOS chỉ tính khi có cả doanh thu lẫn khách. Vắng ở máy chủ cũ. */
   spendBasis?: { revenueVnd: number; guests: number }
   /** Phần iPOS nằm trong doanh thu, số đêm chưa có file, và bill app không được tính. Vắng ở máy chủ cũ. */
-  ipos?: { bills: number; revenueVnd: number; missingNights: number; ignoredAppBills: number }
+  ipos?: {
+    bills: number
+    revenueVnd: number
+    missingNights: number
+    /** Đêm đang chạy hoặc vừa xong, chưa tới giờ nhập được file. */
+    pendingNights?: number
+    ignoredAppBills: number
+  }
   outstandingVnd: number
   outstandingBills: number
 }

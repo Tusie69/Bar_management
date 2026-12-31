@@ -1,8 +1,8 @@
 import type { DailyRow } from './daily-rows.js'
-import type { SheetsClient } from './google-sheets.js'
+import type { SheetInfo, SheetsClient } from './google-sheets.js'
 import {
-  firstWeekRequests, headerLetters, isMonthTab, monthDates, monthOfTab, monthTabRequests, previousMonth, readRange, renamedHeaders, renamedSummaryLabels,
-  spendRequests, stampRange, SUMMARY_TAB, summaryInsertColumn, summaryMonthRequests, summaryMonths, summaryTabRequests, tabName, valueRanges, WEEK_LABEL_CELL,
+  checkRuleRequests, firstWeekRequests, headerLetters, isMonthTab, monthDates, monthOfTab, monthTabRequests, previousMonth, readRange, renamedHeaders, renamedSummaryLabels,
+  iposFormulaRequests, stampRange, SUMMARY_TAB, summaryInsertColumn, summaryMonthRequests, summaryMonths, summaryTabRequests, tabName, valueRanges, WEEK_LABEL_CELL,
   type ReportVenue, type ValueRange,
 } from './sheet-layout.js'
 
@@ -40,14 +40,17 @@ const message = (error: unknown): string => error instanceof Error ? error.messa
 const hasData = (row: DailyRow): boolean => row.guests !== null || row.revenue !== null || row.check !== ''
 
 /** Trả lại các lỗi gặp phải; phần nào lỗi thì để nguyên, phần còn lại vẫn làm. */
-async function refreshFormulas(client: SheetsClient, venues: readonly ReportVenue[], ids: ReadonlyMap<string, number>): Promise<string[]> {
+async function refreshFormulas(
+  client: SheetsClient, venues: readonly ReportVenue[], ids: ReadonlyMap<string, number>, sheets: readonly SheetInfo[],
+): Promise<string[]> {
   const tabs = [...ids.keys()].filter((title) => isMonthTab(title, venues))
   const [summary = [], labels = [], ...cells] = await client.readValues([
     rangeIn(SUMMARY_TAB, '1:2'), rangeIn(SUMMARY_TAB, 'A1:A60'),
     ...tabs.flatMap((tab) => [rangeIn(tab, '1:1'), rangeIn(tab, WEEK_LABEL_CELL)]),
   ])
   const headers = new Map(tabs.map((tab, index) => [tab, cells[index * 2]?.[0]]))
-  const requests: object[] = []
+  const requests = sheets.filter(({ title }) => tabs.includes(title))
+    .flatMap((sheet) => checkRuleRequests(sheet.sheetId, sheet.conditionalFormats ?? []))
   const errors: string[] = []
   const attempt = (build: () => object[]) => {
     try {
@@ -65,7 +68,7 @@ async function refreshFormulas(client: SheetsClient, venues: readonly ReportVenu
   })
   const [head = [], names = []] = summary
   for (const month of summaryMonths(head)) {
-    attempt(() => spendRequests(
+    attempt(() => iposFormulaRequests(
       ids.get(SUMMARY_TAB) ?? 0, month, venues, { head, names, labels }, (tab) => headerLetters(tab, headers.get(tab))))
   }
   if (requests.length) await client.batchUpdate(requests)
@@ -135,7 +138,7 @@ export async function syncReport(client: SheetsClient, input: SyncInput): Promis
     await client.batchUpdate(requests)
     for (const [title, sheetId] of created) ids.set(title, sheetId)
   }
-  if (input.refreshFormulas) result.errors.push(...await refreshFormulas(client, input.venues, ids))
+  if (input.refreshFormulas) result.errors.push(...await refreshFormulas(client, input.venues, ids, sheets))
 
   const tabs = [...loaded.keys()].filter((tab) => ids.has(tab))
   // Tab của tháng khác chỉ đọc hàng tiêu đề, để đổi nốt tên cột cũ.
