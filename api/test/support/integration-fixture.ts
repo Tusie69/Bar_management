@@ -73,6 +73,8 @@ async function truncateFixtureTables(): Promise<void> {
   }
   await databasePool.execute('UPDATE telegram_state SET update_offset = NULL, last_update_at = NULL, last_ok_at = NULL')
   await databasePool.execute('DELETE FROM bottle_events')
+  // 0114: bill iPOS trỏ về venues và users.
+  for (const table of ['ipos_bill_changes', 'ipos_bills', 'ipos_imports']) await databasePool.execute(`DELETE FROM ${table}`)
   // Migration 0084: bảng lưu trữ của "Xóa hẳn" trỏ về venues và users.
   // Migration 0088: sổ kho trỏ về venues, memberships và users. 0100: mức VAT của món trỏ về cả món lẫn mặt hàng.
   // 0102: công thức cũng vậy.
