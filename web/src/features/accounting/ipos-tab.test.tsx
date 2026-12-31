@@ -12,6 +12,7 @@ import { ImportForm } from "./ipos-import-dialog"
 import { ImportHistory, NightDetailView, NightTable } from "./ipos-tab"
 import { DataTable } from "./accounting-ui"
 import { rangeProblem, recentRange } from "./period"
+import { appFromPreviewText, appFromText } from "./ipos-app-from"
 
 const html = (node: ReactElement) =>
   renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>)
@@ -163,6 +164,23 @@ describe("chi tiết một đêm", () => {
       ["2030-10-24", "Chỉ có trên iPOS", "I1", null],
       ["2030-10-24", "Chỉ có trên app", null, "DC-9"],
     ])
+  })
+})
+
+describe("ngày bắt đầu lấy số app", () => {
+  it("nói rõ đang lấy số nào", () => {
+    expect(appFromText(null)).toBe("Chưa đặt ngày: doanh thu mọi đêm đang lấy số iPOS.")
+    expect(appFromText("2027-01-15")).toBe(
+      "Doanh thu lấy số iPOS đến hết đêm 14/01/2027, từ đêm 15/01/2027 lấy số app.",
+    )
+  })
+
+  it("xem trước nêu số đêm và tiền trước, sau", () => {
+    const preview = { current: null, next: "2027-01-15", nights: 3, beforeVnd: 330_000, afterVnd: 0 }
+    expect(appFromPreviewText(preview)).toBe("3 đêm đổi nguồn, doanh thu của các đêm này từ 330.000 đ thành 0 đ.")
+    expect(appFromPreviewText({ ...preview, nights: 0, beforeVnd: 0 })).toBe(
+      "Không có đêm nào đã có bill bị đổi số. Chỉ các đêm sau này đổi nguồn.",
+    )
   })
 })
 

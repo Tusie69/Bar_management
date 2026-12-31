@@ -6,7 +6,7 @@
  */
 import { itemRefundMethodText, refundedItemsText } from "@/features/cashier-tools/refund-model"
 import type { RefundMethod } from "@/services/payment"
-import type { AccountingBill, ReceiptLine, Reconciliation, RevenueDay } from "./accounting-data"
+import type { AccountingBill, LeftOut, ReceiptLine, Reconciliation, RevenueDay } from "./accounting-data"
 import type { CellKind, CellValue, Sheet } from "./xlsx"
 
 export interface Column<Row> {
@@ -20,6 +20,7 @@ const METHOD_LABEL: Readonly<Record<string, string>> = {
   BANK_TRANSFER: "Chuyển khoản",
   CARD: "Thẻ",
   CREDIT: "Ghi nợ (chưa có tiền)",
+  OTHER: "Hình thức khác",
 }
 /** Hình thức mới chưa có tên thì hiện mã của nó, không giấu đi. */
 export const methodLabel = (method: string | null) => (method === null ? null : (METHOD_LABEL[method] ?? method))
@@ -32,7 +33,25 @@ const BILL_STATUS: Readonly<Record<string, string>> = {
 }
 export const billStatusLabel = (status: string) => BILL_STATUS[status] ?? status
 
-export const revenueColumns = (methods: readonly string[]): Column<RevenueDay>[] => [
+type Sourced = Pick<RevenueDay, "source" | "discountVnd" | "feeVnd">
+/** Chỉ thêm khi kỳ đang xem có số iPOS, và luôn đứng cuối để cột kế toán đang dùng không đổi chỗ trong file Excel. */
+const IPOS_EXTRA_COLUMNS: readonly Column<Sourced>[] = [
+  { header: "Nguồn", kind: "text", value: (row) => (row.source === "IPOS" ? "iPOS" : "App") },
+  { header: "Giảm giá", kind: "money", value: (row) => row.discountVnd ?? 0 },
+  { header: "Phí dịch vụ", kind: "money", value: (row) => row.feeVnd ?? 0 },
+]
+export const hasIposRows = (rows: readonly Sourced[]) => rows.some((row) => row.source === "IPOS")
+
+/** Câu báo phần chưa có trong số đang hiện; `null` khi không thiếu gì. */
+export function leftOutText({ missingNights = 0, ignoredAppBills = 0 }: LeftOut): string | null {
+  const parts = [
+    missingNights ? `Còn ${missingNights} đêm chưa có file iPOS, số đang thiếu.` : null,
+    ignoredAppBills ? `App có ${ignoredAppBills} bill ở đêm lấy số iPOS, chưa tính vào doanh thu.` : null,
+  ].filter((part) => part !== null)
+  return parts.length ? parts.join(" ") : null
+}
+
+export const revenueColumns = (methods: readonly string[], hasIpos = false): Column<RevenueDay>[] => [
   { header: "Ngày", kind: "date", value: (row) => row.businessDate },
   { header: "Số bill", kind: "number", value: (row) => row.paidBills },
   { header: "Trước VAT", kind: "money", value: (row) => row.subtotalVnd },
@@ -44,6 +63,7 @@ export const revenueColumns = (methods: readonly string[]): Column<RevenueDay>[]
     kind: "money",
     value: (row) => row.methods[method] ?? 0,
   })),
+  ...(hasIpos ? IPOS_EXTRA_COLUMNS : []),
 ]
 
 export const BILL_COLUMNS: readonly Column<AccountingBill>[] = [
@@ -52,7 +72,7 @@ export const BILL_COLUMNS: readonly Column<AccountingBill>[] = [
   { header: "Bàn", kind: "text", value: (row) => row.tables },
   { header: "Trạng thái", kind: "text", value: (row) => billStatusLabel(row.status) },
   { header: "Trước VAT", kind: "money", value: (row) => row.subtotalVnd },
-  { header: "VAT (%)", kind: "number", value: (row) => row.vatRateBasisPoints / 100 },
+  { header: "VAT (%)", kind: "number", value: (row) => (row.source === "IPOS" ? null : row.vatRateBasisPoints / 100) },
   { header: "Tiền VAT", kind: "money", value: (row) => row.vatVnd },
   { header: "Làm tròn", kind: "money", value: (row) => row.roundingVnd },
   { header: "Tổng tiền", kind: "money", value: (row) => row.totalVnd },
@@ -64,6 +84,8 @@ export const BILL_COLUMNS: readonly Column<AccountingBill>[] = [
   // Đứng cuối để các cột kế toán đang dùng không đổi chỗ trong file Excel.
   { header: "Đã hoàn món", kind: "money", value: (row) => row.refundedVnd ?? 0 },
 ]
+export const billColumns = (hasIpos: boolean): readonly Column<AccountingBill>[] =>
+  hasIpos ? [...BILL_COLUMNS, ...IPOS_EXTRA_COLUMNS] : BILL_COLUMNS
 
 export const RECEIPT_COLUMNS: readonly Column<ReceiptLine>[] = [
   { header: "Ngày", kind: "date", value: (row) => row.businessDate },

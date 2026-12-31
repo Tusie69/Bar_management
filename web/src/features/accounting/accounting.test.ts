@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AccountingBill, RevenueDay } from "./accounting-data"
-import { BILL_COLUMNS, methodLabel, revenueColumns, toSheet, totalRow } from "./columns"
+import { BILL_COLUMNS, billColumns, leftOutText, methodLabel, revenueColumns, toSheet, totalRow } from "./columns"
 import { periodRange, rangeProblem } from "./period"
 import { buildXlsx } from "./xlsx"
 
@@ -41,6 +41,47 @@ describe("cột", () => {
     expect(methodLabel(null)).toBeNull()
     expect(methodLabel("CARD")).toBe("Thẻ")
     expect(methodLabel("CREDIT")).toBe("Ghi nợ (chưa có tiền)")
+  })
+
+  it("có số iPOS thì thêm nguồn, giảm giá, phí ở cuối; không có thì cột như cũ", () => {
+    const plain = revenueColumns(["CASH"]).map((column) => column.header)
+    const columns = revenueColumns(["CASH"], true)
+    expect(columns.map((column) => column.header)).toEqual([...plain, "Nguồn", "Giảm giá", "Phí dịch vụ"])
+    const rows = [
+      day({ source: "IPOS", subtotalVnd: 200_000, vatVnd: 0, discountVnd: 10_000, feeVnd: 19_000, totalVnd: 209_000 }),
+      day({ source: "APP" }),
+    ]
+    expect(rows.map((row) => columns.slice(-3).map((column) => column.value(row)))).toEqual([
+      ["iPOS", 10_000, 19_000],
+      ["App", 0, 0],
+    ])
+    expect(totalRow(columns, rows).slice(-3)).toEqual([null, 10_000, 19_000])
+    expect(methodLabel("OTHER")).toBe("Hình thức khác")
+  })
+
+  it("bill iPOS: không bịa người thu và thuế suất", () => {
+    const ipos = { source: "IPOS", billId: null, closedBy: null, paidBy: null, vatRateBasisPoints: 0 } as AccountingBill
+    const value = (header: string) =>
+      billColumns(true)
+        .find((column) => column.header === header)
+        ?.value(ipos)
+    expect([value("Người thu"), value("Người xuất"), value("VAT (%)"), value("Nguồn")]).toEqual([
+      null,
+      null,
+      null,
+      "iPOS",
+    ])
+    expect(billColumns(false)).toEqual(BILL_COLUMNS)
+    const headers = billColumns(true).map((column) => column.header)
+    expect(new Set(headers).size).toBe(headers.length)
+  })
+
+  it("nói ra phần chưa có trong doanh thu", () => {
+    expect(leftOutText({ missingNights: 2, ignoredAppBills: 3 })).toBe(
+      "Còn 2 đêm chưa có file iPOS, số đang thiếu. App có 3 bill ở đêm lấy số iPOS, chưa tính vào doanh thu.",
+    )
+    expect(leftOutText({ missingNights: 0, ignoredAppBills: 0 })).toBeNull()
+    expect(leftOutText({})).toBeNull()
   })
 
   it("bill đã hoàn món có cột số tiền đã hoàn", () => {

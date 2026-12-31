@@ -127,6 +127,7 @@ export function DataTable<Row>({
   total,
   openLabel,
   detailHeader = "Món",
+  canOpen,
   renderDetail,
 }: {
   columns: readonly Column<Row>[]
@@ -135,6 +136,8 @@ export function DataTable<Row>({
   total?: readonly CellValue[]
   openLabel?: (row: Row) => string
   detailHeader?: string
+  /** Dòng nào mở được chi tiết; bỏ trống là mọi dòng. */
+  canOpen?: (row: Row) => boolean
   renderDetail?: (row: Row) => ReactNode
 }) {
   const [shown, setShown] = useState(PAGE)
@@ -165,16 +168,20 @@ export function DataTable<Row>({
                   ))}
                   {renderDetail ? (
                     <TableCell>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-expanded={open === key}
-                        aria-label={openLabel?.(row)}
-                        onClick={() => setOpen(open === key ? null : key)}
-                      >
-                        {open === key ? "Đóng" : "Xem"}
-                      </Button>
+                      {canOpen && !canOpen(row) ? (
+                        "—"
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-expanded={open === key}
+                          aria-label={openLabel?.(row)}
+                          onClick={() => setOpen(open === key ? null : key)}
+                        >
+                          {open === key ? "Đóng" : "Xem"}
+                        </Button>
+                      )}
                     </TableCell>
                   ) : null}
                 </TableRow>

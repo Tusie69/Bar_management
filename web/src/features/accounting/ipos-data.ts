@@ -80,7 +80,7 @@ export interface ImportResult {
   preview: ImportPreview
 }
 
-export const useIposStatus = () => useAccountingQuery<{ enabled: boolean }>("/ipos/status")
+export const useIposStatus = () => useAccountingQuery<{ enabled: boolean; appFrom?: string | null }>("/ipos/status")
 export const useIposNights = (range: DateRange) =>
   useAccountingQuery<{ nights: IposNight[] }>(`/ipos/nights${rangeQuery(range)}`)
 export const useIposNight = (night: string) => useAccountingQuery<IposNightDetail>(`/ipos/nights/${night}`)
@@ -107,10 +107,35 @@ export const previewIposFile = (file: File, period?: DateRange) =>
 export const saveIposFile = (file: File, period: DateRange, sha256: string) =>
   upload<ImportResult>(`/imports${rangeQuery(period)}&sha256=${sha256}`, file)
 
-/** Tải lại mọi số liệu của khu Kế toán. */
+/** Tải lại mọi số liệu của khu Kế toán, và báo cáo của admin vì doanh thu ở đó gồm số iPOS. */
 export function useRefreshAccounting() {
   const queryClient = useQueryClient()
-  return () => queryClient.invalidateQueries({ queryKey: ["accounting"] })
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["accounting"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "business-report"] }),
+    ])
+}
+
+export interface AppFromPreview {
+  current: string | null
+  next: string | null
+  nights: number
+  beforeVnd: number
+  afterVnd: number
+}
+export const loadAppFromPreview = (next: string | null) =>
+  client().get<AppFromPreview>(`/accounting/ipos/app-from/preview${next ? `?date=${next}` : ""}`)
+
+/** Lỗi cũng tải lại: lỗi hay gặp nhất là người khác vừa đổi ngày. */
+export function useSaveAppFrom() {
+  const refresh = useRefreshAccounting()
+  return useMutation({
+    mutationFn: ({ next, current }: AppFromPreview) =>
+      client().put("/accounting/ipos/app-from", { appFrom: next, expected: current }),
+    onError: reportError,
+    onSettled: refresh,
+  })
 }
 
 /** Lỗi cũng tải lại: lỗi hay gặp nhất là người khác vừa nhập hoặc gỡ. */

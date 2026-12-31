@@ -117,9 +117,9 @@ mysqlDescribe('Kế toán (MySQL)', () => {
     expect(revenue.methods).toEqual(['BANK_TRANSFER', 'CASH'])
     expect(revenue.days).toEqual([
       { businessDate, paidBills: 2, subtotalVnd: 300_000, vatVnd: 30_000, roundingVnd: 0, totalVnd: 330_000,
-        methods: { CASH: 110_000, BANK_TRANSFER: 220_000 } },
+        source: 'APP', discountVnd: 0, feeVnd: 0, methods: { CASH: 110_000, BANK_TRANSFER: 220_000 } },
       { businessDate: nextDate, paidBills: 1, subtotalVnd: 50_000, vatVnd: 5_000, roundingVnd: 0, totalVnd: 55_000,
-        methods: { CASH: 55_000 } },
+        source: 'APP', discountVnd: 0, feeVnd: 0, methods: { CASH: 55_000 } },
     ])
     const report = await businessReport(owner, { from: businessDate, to: nextDate })
     expect(revenue.days.reduce((sum, day) => sum + day.totalVnd, 0)).toBe(report.totals.revenueVnd)

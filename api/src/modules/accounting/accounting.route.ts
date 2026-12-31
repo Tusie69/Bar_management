@@ -8,8 +8,9 @@ import { applicationNow } from '../../time/application-clock.js'
 import { getBusinessDate } from '../bookings/business-date.js'
 import { getVenueShift } from '../venues/venue-shift.js'
 import {
-  accountingBillLines, accountingBills, accountingReceipts, accountingReconciliation, accountingRevenue,
+  accountingBillLines, accountingReceipts, accountingReconciliation,
 } from './accounting.repository.js'
+import { combinedBills, combinedRevenue } from './combined-revenue.js'
 import { dateOf, rangeOf } from './date-range.js'
 
 export const accountingRouter: Router = Router()
@@ -25,11 +26,11 @@ accountingRouter.get('/today', async (request, response) => {
 })
 
 accountingRouter.get('/revenue', async (request, response) => {
-  response.json(await accountingRevenue(requireAuthenticatedActor(request), rangeOf(request.query)))
+  response.json(await combinedRevenue(requireAuthenticatedActor(request), rangeOf(request.query)))
 })
 
 accountingRouter.get('/bills', async (request, response) => {
-  response.json(await accountingBills(requireAuthenticatedActor(request), rangeOf(request.query)))
+  response.json(await combinedBills(requireAuthenticatedActor(request), rangeOf(request.query)))
 })
 
 accountingRouter.get('/bills/:id', async (request, response) => {

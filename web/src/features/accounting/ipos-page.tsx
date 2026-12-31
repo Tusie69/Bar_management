@@ -1,12 +1,13 @@
 /**
  * Trang "Đối chiếu iPOS" của Trang Quản trị. Chủ quán và Admin không mở được khu Kế toán (/ketoan), nên cùng một nội dung
- * được đặt thêm ở đây. Số iPOS chỉ để xem và so, không cộng vào doanh thu của app.
+ * được đặt thêm ở đây. Số iPOS chỉ để xem và so; doanh thu của đêm nào lấy số iPOS thì theo ngày đặt ở `AppFromCard`.
  */
 import { useState } from "react"
 import { LoadGate, Notice } from "@/features/inventory/keeper-ui"
 import { httpClient } from "@/services"
 import { useAccountingToday, type DateRange } from "./accounting-data"
 import { useIposStatus } from "./ipos-data"
+import { AppFromCard } from "./ipos-app-from"
 import { IposTab } from "./ipos-tab"
 import { PeriodPicker } from "./period-picker"
 import { rangeProblem, recentRange } from "./period"
@@ -18,9 +19,12 @@ export default function IposPage() {
   return (
     <div className="grid min-w-0 gap-3">
       <LoadGate query={status}>
-        {({ enabled }) =>
+        {({ enabled, appFrom = null }) =>
           enabled ? (
-            <LoadGate query={today}>{({ businessDate }) => <Nights today={businessDate} />}</LoadGate>
+            <>
+              <AppFromCard appFrom={appFrom} />
+              <LoadGate query={today}>{({ businessDate }) => <Nights today={businessDate} />}</LoadGate>
+            </>
           ) : (
             <Notice>Quán này chưa khai cửa hàng iPOS nên chưa có số để đối chiếu.</Notice>
           )

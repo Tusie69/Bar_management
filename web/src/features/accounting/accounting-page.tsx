@@ -23,10 +23,11 @@ import {
   useReconciliation,
   useRevenue,
   type DateRange,
+  type LeftOut,
 } from "./accounting-data"
 import { DataTable, DateField, dateText, fileName, money, Part, Report } from "./accounting-ui"
 import {
-  BILL_COLUMNS,
+  billColumns,
   CASHIER_COLUMNS,
   METHOD_COLUMNS,
   MISMATCH_COLUMNS,
@@ -35,6 +36,8 @@ import {
   RECONCILIATION_SUMMARY,
   REFUND_COLUMNS,
   reconciliationSheets,
+  hasIposRows,
+  leftOutText,
   revenueColumns,
   toSheet,
   totalRow,
@@ -168,50 +171,66 @@ function Revenue({ range }: { range: DateRange }) {
   return (
     <LoadGate query={query}>
       {(data) => {
-        const columns = revenueColumns(data.methods)
+        const columns = revenueColumns(data.methods, hasIposRows(data.days))
         const total = totalRow(columns, data.days)
         return (
-          <Report
-            title="Doanh thu theo ngày"
-            summary="Chỉ tính bill đã thu. Ngày không có bill nào thì không có dòng."
-            query={query}
-            empty={!data.days.length}
-            fileName={fileName("doanh-thu", range)}
-            sheets={() => [toSheet("Doanh thu", columns, data.days, total)]}
-          >
-            <DataTable columns={columns} rows={data.days} rowKey={(row) => row.businessDate} total={total} />
-          </Report>
+          <>
+            <LeftOutNotice data={data} />
+            <Report
+              title="Doanh thu theo ngày"
+              summary="Chỉ tính bill đã thu. Ngày không có bill nào thì không có dòng."
+              query={query}
+              empty={!data.days.length}
+              fileName={fileName("doanh-thu", range)}
+              sheets={() => [toSheet("Doanh thu", columns, data.days, total)]}
+            >
+              <DataTable columns={columns} rows={data.days} rowKey={(row) => row.businessDate} total={total} />
+            </Report>
+          </>
         )
       }}
     </LoadGate>
   )
 }
 
+/** Đứng ngoài khung báo cáo, vì kỳ chưa có số nào chính là lúc cần câu này nhất. */
+function LeftOutNotice({ data }: { data: LeftOut }) {
+  const text = leftOutText(data)
+  return text ? <Notice>{text}</Notice> : null
+}
+
 function Bills({ range }: { range: DateRange }) {
   const query = useBills(range)
   return (
     <LoadGate query={query}>
-      {({ bills }) => {
+      {(data) => {
+        const { bills } = data
+        const columns = billColumns(hasIposRows(bills))
         const paid = bills.filter((bill) => bill.status === "PAID")
         return (
-          <Report
-            title="Danh sách bill"
-            summary={`${bills.length} bill, đã thu ${paid.length} bill: ${money(paid.reduce((sum, bill) => sum + bill.totalVnd, 0))} đ. Bill chưa thu và đã hủy vẫn nằm trong danh sách, không cộng vào số này.`}
-            query={query}
-            empty={!bills.length}
-            fileName={fileName("bill", range)}
-            sheets={() => [toSheet("Bill", BILL_COLUMNS, bills)]}
-          >
-            <DataTable
-              // Đổi kỳ thì về trang đầu và đóng bill đang mở.
-              key={`${range.from}-${range.to}`}
-              columns={BILL_COLUMNS}
-              rows={bills}
-              rowKey={(row) => row.billId}
-              openLabel={(row) => `Xem món của bill ${row.billCode}`}
-              renderDetail={(row) => <BillLines billId={row.billId} />}
-            />
-          </Report>
+          <>
+            <LeftOutNotice data={data} />
+            <Report
+              title="Danh sách bill"
+              summary={`${bills.length} bill, đã thu ${paid.length} bill: ${money(paid.reduce((sum, bill) => sum + bill.totalVnd, 0))} đ. Bill chưa thu và đã hủy vẫn nằm trong danh sách, không cộng vào số này.`}
+              query={query}
+              empty={!bills.length}
+              fileName={fileName("bill", range)}
+              sheets={() => [toSheet("Bill", columns, bills)]}
+            >
+              <DataTable
+                // Đổi kỳ thì về trang đầu và đóng bill đang mở.
+                key={`${range.from}-${range.to}`}
+                columns={columns}
+                rows={bills}
+                rowKey={(row) => row.billId ?? `ipos-${row.billCode}`}
+                // Bill iPOS chưa có danh sách món.
+                canOpen={(row) => row.billId !== null}
+                openLabel={(row) => `Xem món của bill ${row.billCode}`}
+                renderDetail={(row) => (row.billId === null ? null : <BillLines billId={row.billId} />)}
+              />
+            </Report>
+          </>
         )
       }}
     </LoadGate>

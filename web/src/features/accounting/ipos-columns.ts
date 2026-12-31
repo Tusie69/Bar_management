@@ -64,7 +64,7 @@ export const moneyRows = ({ ipos, app }: IposNight): MoneyRow[] =>
 export function methodRows({ ipos, app }: IposNight): MoneyRow[] {
   const methods = new Set([...Object.keys(ipos?.methods ?? {}), ...Object.keys(app?.methods ?? {})])
   return [...methods].map((method) => ({
-    label: iposMethodLabel(method)!,
+    label: methodLabel(method)!,
     ipos: ipos ? (ipos.methods[method] ?? 0) : null,
     app: app ? (app.methods[method] ?? 0) : null,
   }))
@@ -74,7 +74,6 @@ export const moneyColumns = (header: string): Column<MoneyRow>[] => [
   { header: "iPOS", kind: "money", value: (row) => row.ipos },
   { header: "App", kind: "money", value: (row) => row.app },
 ]
-const iposMethodLabel = (method: string | null) => (method === "OTHER" ? "Hình thức khác" : methodLabel(method))
 
 const ambiguousText = (bill: IposBill | null) => (bill?.ambiguous ? "Có nhiều bill giống nhau" : null)
 export const SINGLE_COLUMNS: readonly Column<IposBill>[] = [
@@ -83,7 +82,7 @@ export const SINGLE_COLUMNS: readonly Column<IposBill>[] = [
   { header: "Giờ trả", kind: "datetime", value: (row) => row.closedAt },
   { header: "Tiền món", kind: "money", value: (row) => row.goodsVnd },
   { header: "Tổng tiền", kind: "money", value: (row) => row.totalVnd },
-  { header: "Hình thức", kind: "text", value: (row) => iposMethodLabel(row.method) },
+  { header: "Hình thức", kind: "text", value: (row) => methodLabel(row.method) },
   { header: "Ghi chú", kind: "text", value: ambiguousText },
 ]
 

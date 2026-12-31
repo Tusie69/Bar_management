@@ -18,14 +18,27 @@ export interface RevenueDay {
   totalVnd: number
   /** Tiền đã nhận theo hình thức. */
   methods: Record<string, number>
+  /** Đêm này lấy số ở đâu; vắng ở máy chủ cũ, khi đó là app. */
+  source?: "APP" | "IPOS"
+  discountVnd?: number
+  feeVnd?: number
 }
-export interface RevenueReport {
+/** Phần chưa nằm trong các số đang hiện, khi quán còn bán trên iPOS. */
+export interface LeftOut {
+  missingNights?: number
+  ignoredAppBills?: number
+}
+export interface RevenueReport extends LeftOut {
   methods: string[]
   days: RevenueDay[]
 }
 
 export interface AccountingBill {
-  billId: number
+  /** Trống ở bill iPOS: không mở được danh sách món. */
+  billId: number | null
+  source?: "APP" | "IPOS"
+  discountVnd?: number
+  feeVnd?: number
   billCode: string
   businessDate: string
   status: string
@@ -38,7 +51,7 @@ export interface AccountingBill {
   /** Tiền đã hoàn từng món; các số trên đã trừ. Vắng ở máy chủ cũ. */
   refundedVnd?: number
   closedAt: string
-  closedBy: string
+  closedBy: string | null
   paidAt: string | null
   paidBy: string | null
   method: string | null
@@ -92,7 +105,7 @@ export const rangeQuery = ({ from, to }: DateRange) => `?from=${from}&to=${to}`
 export const useAccountingToday = () => useAccountingQuery<{ businessDate: string }>("/today")
 export const useRevenue = (range: DateRange) => useAccountingQuery<RevenueReport>(`/revenue${rangeQuery(range)}`)
 export const useBills = (range: DateRange) =>
-  useAccountingQuery<{ bills: AccountingBill[] }>(`/bills${rangeQuery(range)}`)
+  useAccountingQuery<{ bills: AccountingBill[] } & LeftOut>(`/bills${rangeQuery(range)}`)
 export const useBillLines = (billId: number) => useAccountingQuery<{ lines: AccountingBillLine[] }>(`/bills/${billId}`)
 export const useReceipts = (range: DateRange) =>
   useAccountingQuery<{ lines: ReceiptLine[] }>(`/receipts${rangeQuery(range)}`)
