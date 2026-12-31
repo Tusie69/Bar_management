@@ -462,6 +462,7 @@ try {
       await page.waitForTimeout(150)
       await trigger.click()
       await drawer.waitFor({ state: "visible" })
+      await drawer.getByTestId("adm-module-customers").click()
       await drawer.getByTestId("adm-nav-visits").click()
       await drawer.waitFor({ state: "detached" })
       await page.getByTestId("turn-ledger-page").waitFor({ state: "visible" })

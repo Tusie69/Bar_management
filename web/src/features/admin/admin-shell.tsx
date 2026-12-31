@@ -10,14 +10,18 @@ import {
   BookOpenText,
   Boxes,
   Bug,
+  ChevronDown,
   ClipboardCheck,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
+  MonitorCheck,
   Scale,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
+  Store,
   CircleX,
   HandCoins,
   type LucideIcon,
@@ -38,11 +42,11 @@ import { SheetPresenceController } from "@/lib/motion-controller"
 import { initials } from "@/lib/text"
 import { api } from "@/services"
 import { useSession } from "@/state/session"
-import { visibleAdminPages } from "./admin-access"
+import { type PermissionCheck, visibleAdminModules } from "./admin-access"
 import { adminBusinessDateLabel, adminShiftLabel } from "./admin-date"
 import { ADMIN_DESKTOP_MEDIA_QUERY, resolveDrawerCloseFocusTarget, resolveTrapTarget } from "./admin-focus"
 import { useAdminCardReveal } from "./admin-motion"
-import { adminPageForPath, adminPagePath } from "./admin-pages"
+import { type AdminModuleId, type AdminPage, adminPageForPath, adminPagePath } from "./admin-pages"
 import { OwnPasswordDialog } from "./own-password-dialog"
 import { useAdminSession } from "./use-admin-session"
 import "./admin-theme.css"
@@ -63,6 +67,16 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   settings: Settings,
   audit: ClipboardCheck,
   incidents: Bug,
+}
+
+const MODULE_ICONS: Record<AdminModuleId, LucideIcon> = {
+  home: LayoutDashboard,
+  operations: Store,
+  finance: Wallet,
+  stock: Boxes,
+  customers: Users,
+  setup: SlidersHorizontal,
+  monitoring: MonitorCheck,
 }
 
 /**
@@ -250,12 +264,79 @@ export function AdminShell() {
   )
 }
 
+/**
+ * Module có nhiều trang thì bấm để mở; module đang đứng luôn mở sẵn. Module chỉ còn một trang (Tổng quan, Kho hàng,
+ * hoặc do quyền) hiện thẳng trang đó, không bắt bấm hai lần.
+ */
+function AdminNav({ can, onNavigate }: { can: PermissionCheck; onNavigate?: () => void }) {
+  const activeModule = adminPageForPath(useLocation().pathname)?.module
+  const [toggled, setToggled] = useState<Partial<Record<AdminModuleId, boolean>>>({})
+  return (
+    <ul className="grid gap-1">
+      {visibleAdminModules(can).map((group) => {
+        if (group.pages.length === 1) {
+          return (
+            <li key={group.id}>
+              <AdminNavLink page={group.pages[0]} onNavigate={onNavigate} />
+            </li>
+          )
+        }
+        const Icon = MODULE_ICONS[group.id]
+        const active = group.id === activeModule
+        const open = toggled[group.id] ?? active
+        return (
+          <li key={group.id}>
+            <button
+              type="button"
+              className="adm-nav-item adm-nav-module w-full gap-2.5"
+              aria-expanded={open}
+              data-active={active || undefined}
+              data-testid={`adm-module-${group.id}`}
+              onClick={() => setToggled((current) => ({ ...current, [group.id]: !open }))}
+            >
+              <Icon className="size-4 shrink-0 opacity-75" aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
+              <ChevronDown
+                className={`size-4 shrink-0 opacity-60 transition-transform duration-[var(--duration-hover)] ${open ? "" : "-rotate-90"}`}
+                aria-hidden
+              />
+            </button>
+            {open ? (
+              <ul aria-label={group.label} className="mt-1 mb-1 ml-5 grid gap-0.5 border-l border-[var(--adm-border)] pl-2">
+                {group.pages.map((page) => (
+                  <li key={page.path}>
+                    <AdminNavLink page={page} onNavigate={onNavigate} />
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function AdminNavLink({ page, onNavigate }: { page: AdminPage; onNavigate?: () => void }) {
+  const Icon = NAV_ICONS[page.path]
+  return (
+    <NavLink
+      to={adminPagePath(page)}
+      className="adm-nav-item gap-2.5"
+      onClick={onNavigate}
+      data-testid={`adm-nav-${page.path}`}
+    >
+      {Icon ? <Icon className="size-4 shrink-0 opacity-75" aria-hidden /> : null}
+      <span className="truncate">{page.label}</span>
+    </NavLink>
+  )
+}
+
 function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { can, displayName, levelLabel } = useAdminSession()
   const logout = useSession((state) => state.logout)
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
-  const pages = visibleAdminPages(can)
   // Bản mock không có phiên máy chủ: không có gì để đăng xuất hay đổi mật khẩu.
   const http = api.mode === "http"
   return (
@@ -270,24 +351,7 @@ function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
         </span>
       </div>
       <nav aria-label="Điều hướng quản trị" className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-        <ul className="grid gap-1">
-          {pages.map((page) => {
-            const Icon = NAV_ICONS[page.path]
-            return (
-              <li key={page.path}>
-                <NavLink
-                  to={adminPagePath(page)}
-                  className="adm-nav-item gap-2.5"
-                  onClick={onNavigate}
-                  data-testid={`adm-nav-${page.path}`}
-                >
-                  {Icon ? <Icon className="size-4 shrink-0 opacity-75" aria-hidden /> : null}
-                  <span className="truncate">{page.label}</span>
-                </NavLink>
-              </li>
-            )
-          })}
-        </ul>
+        <AdminNav can={can} onNavigate={onNavigate} />
       </nav>
       <div className="border-t border-[var(--adm-border-subtle)] p-3" data-testid="admin-sidebar-footer">
         <div className="flex items-center gap-2.5 rounded-xl border border-[var(--adm-border-subtle)] bg-[var(--adm-surface-sunken)]/70 px-3 py-2.5">

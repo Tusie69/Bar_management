@@ -159,6 +159,16 @@
   color: var(--adm-action-active);
 }
 
+/* Module (nút mở nhóm): đậm hơn trang con; module chứa trang đang mở lấy màu nhấn, kể cả khi đang thu lại. */
+.admin-portal .adm-nav-module {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-portal .adm-nav-module[data-active] {
+  color: var(--adm-action-active);
+}
+
 .admin-portal .adm-nav-item:focus-visible {
   outline: 2px solid var(--adm-action);
   outline-offset: 2px;

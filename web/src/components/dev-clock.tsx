@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Clock4, X } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -18,11 +18,18 @@ import {
   type DevDataResult,
   type DevScenario,
 } from "@/services/dev-clock-api"
+import { type DevClockDock, loadDock, moveDock, saveDock, snapDock } from "./dev-clock-dock"
 
 const POLL_MS = 30_000
+/** Cao của nút (h-6) và khoảng hở giữa nút với bảng, px. */
+const PILL_H = 24
+const PANEL_GAP = 8
+/** Ngón tay đi quá ngần này mới tính là kéo, dưới đó vẫn là chạm. */
+const DRAG_SLOP = 6
 
 /**
- * TU-42 — bảng "Đồng hồ Dev" ở góc dưới trái mọi cổng của bản Dev.
+ * TU-42 — bảng "Đồng hồ Dev" trên mọi cổng của bản Dev. Nút kéo được tới bất cứ đâu, thả ra
+ *   thì dính mép gần nhất (như AssistiveTouch) và nhớ chỗ trên máy đó.
  *
  * - Mọi tài khoản xem và đổi được giờ giả lập; chỉ SuperAdmin có nút dữ liệu mẫu.
  * - Đổi giờ: server phát `dev-clock-changed` trên kênh /tables/stream → mọi
@@ -38,6 +45,10 @@ export function DevClock() {
   const [custom, setCustom] = useState("")
   // TU-43: Xoá sạch cần bấm hai lần (lần 1 đổi nút thành "Bấm lần nữa để xoá").
   const [confirmReset, setConfirmReset] = useState(false)
+  const [dock, setDock] = useState<DevClockDock>(loadDock)
+  const [dragging, setDragging] = useState(false)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ x: number; y: number; from: DevClockDock; free: { width: number; height: number }; moved: boolean } | null>(null)
   const now = useNow(1000)
   const enabled = devClockAvailable() && authStatus === "authenticated" && httpClient !== null
 
@@ -130,21 +141,94 @@ export function DevClock() {
     }
   }
 
+  const onPillDown = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 || !frameRef.current) return
+    const pill = event.currentTarget
+    drag.current = {
+      x: event.clientX,
+      y: event.clientY,
+      from: dock,
+      free: {
+        width: frameRef.current.clientWidth - pill.offsetWidth,
+        height: frameRef.current.clientHeight - pill.offsetHeight,
+      },
+      moved: false,
+    }
+    pill.setPointerCapture(event.pointerId)
+  }
+
+  const onPillMove = (event: PointerEvent<HTMLButtonElement>) => {
+    const start = drag.current
+    if (!start) return
+    const dx = event.clientX - start.x
+    const dy = event.clientY - start.y
+    if (!start.moved) {
+      if (Math.hypot(dx, dy) < DRAG_SLOP) return
+      start.moved = true
+      setDragging(true)
+      setOpen(false)
+    }
+    setDock(moveDock(start.from, dx, dy, start.free))
+  }
+
+  const onPillEnd = (event: PointerEvent<HTMLButtonElement>) => {
+    const start = drag.current
+    drag.current = null
+    if (!start) return
+    if (!start.moved) {
+      if (event.type === "pointerup") setOpen((value) => !value)
+      return
+    }
+    // Hệ điều hành ngắt cử chỉ (pointercancel) thì toạ độ không còn đáng tin: đậu theo chỗ cuối đã vẽ.
+    const last =
+      event.type === "pointerup"
+        ? moveDock(start.from, event.clientX - start.x, event.clientY - start.y, start.free)
+        : dock
+    const next = snapDock(last, start.free)
+    setDragging(false)
+    setDock(next)
+    saveDock(next)
+  }
+
   if (!enabled || !state) return null
   const shown = vnParts(now)
 
   return (
+    // Khung trong suốt bằng vùng an toàn của màn hình (dưới băng DEV); nút và bảng đặt theo tỉ lệ trong khung này.
     <div
+      ref={frameRef}
       data-testid="dev-clock"
+      className="pointer-events-none fixed"
       style={{
-        position: "fixed",
-        left: "calc(8px + env(safe-area-inset-left))",
-        bottom: "calc(8px + env(safe-area-inset-bottom))",
+        top: "calc(18px + env(safe-area-inset-top))",
+        right: "calc(4px + env(safe-area-inset-right))",
+        bottom: "calc(4px + env(safe-area-inset-bottom))",
+        left: "calc(4px + env(safe-area-inset-left))",
         zIndex: 2147483646,
       }}
+      // Bảng đặt bàn bên dưới coi chạm ra ngoài là "đóng" và kéo focus về mình: không để nó thấy thao tác ở đây.
+      onPointerDown={(event) => event.stopPropagation()}
+      onFocus={(event) => event.stopPropagation()}
     >
       {open ? (
-        <div className="mb-2 grid w-72 gap-3 rounded-xl border border-red-300 bg-card p-3 text-sm shadow-float">
+        <div
+          data-testid="dev-clock-panel"
+          className="pointer-events-auto absolute grid w-72 max-w-full grid-cols-1 gap-3 overflow-y-auto overscroll-contain rounded-xl border border-red-300 bg-card p-3 text-sm shadow-float"
+          style={{
+            left: `${dock.x * 100}%`,
+            transform: `translateX(${-dock.x * 100}%)`,
+            // Nút ở nửa dưới thì bảng mở lên, nửa trên thì mở xuống; không bao giờ cao quá chỗ trống phía đó.
+            ...(dock.y >= 0.5
+              ? {
+                  bottom: `calc((100% - ${PILL_H}px) * ${1 - dock.y} + ${PILL_H + PANEL_GAP}px)`,
+                  maxHeight: `calc((100% - ${PILL_H}px) * ${dock.y} - ${PANEL_GAP}px)`,
+                }
+              : {
+                  top: `calc((100% - ${PILL_H}px) * ${dock.y} + ${PILL_H + PANEL_GAP}px)`,
+                  maxHeight: `calc((100% - ${PILL_H}px) * ${1 - dock.y} - ${PANEL_GAP}px)`,
+                }),
+          }}
+        >
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="font-semibold">Đồng hồ Dev</p>
@@ -172,32 +256,33 @@ export function DevClock() {
               </Button>
             ))}
           </div>
-          <div className="flex gap-2">
-            <Input
-              type="datetime-local"
-              aria-label="Ngày giờ giả lập (giờ Việt Nam)"
-              value={custom || shown.input}
-              onChange={(event) => setCustom(event.target.value)}
+          {/* Ô ngày giờ của điện thoại rộng hơn chỗ còn lại nếu đứng cạnh nút, từng đẩy cả bảng tràn ra ngoài khung. */}
+          <Input
+            type="datetime-local"
+            aria-label="Ngày giờ giả lập (giờ Việt Nam)"
+            value={custom || shown.input}
+            onChange={(event) => setCustom(event.target.value)}
+            className="h-11 w-full min-w-0"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
               className="h-11"
-            />
+              disabled={busy || !state.simulated}
+              onClick={() => void change({ mode: "real" })}
+            >
+              Giờ thật
+            </Button>
             <Button
               size="sm"
               className="h-11"
               disabled={busy || !(custom || shown.input)}
               onClick={() => void change({ at: (custom || shown.input).slice(0, 16) })}
             >
-              Đặt
+              Đặt giờ này
             </Button>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="h-11"
-            disabled={busy || !state.simulated}
-            onClick={() => void change({ mode: "real" })}
-          >
-            Giờ thật
-          </Button>
           {state.canSeedData ? (
             <div className="grid gap-2 border-t pt-3">
               <p className="font-semibold">Dữ liệu mẫu</p>
@@ -238,15 +323,34 @@ export function DevClock() {
       ) : null}
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-label={`Đồng hồ Dev: ${state.simulated ? "giả lập" : "giờ thật"} ${shown.time}. Mở bảng chỉnh giờ`}
+        onPointerDown={onPillDown}
+        onPointerMove={onPillMove}
+        onPointerUp={onPillEnd}
+        onPointerCancel={onPillEnd}
+        // Chạm được nhận ở pointerup: ngay sau một lần kéo, trình duyệt cảm ứng có thể không bắn click cho cú chạm kế.
+        // Click chỉ còn dành cho bàn phím (Enter, phím cách), khi đó detail = 0.
+        onClick={(event) => {
+          if (event.detail === 0) setOpen((value) => !value)
+        }}
+        aria-label={`Đồng hồ Dev: ${state.simulated ? "giả lập" : "giờ thật"} ${shown.time}. Chạm để chỉnh giờ, giữ và kéo để dời chỗ`}
+        style={{
+          left: `${dock.x * 100}%`,
+          top: `${dock.y * 100}%`,
+          transform: `translate(${-dock.x * 100}%, ${-dock.y * 100}%)`,
+        }}
         className={
-          "tnum flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold shadow-float " +
+          "tnum pointer-events-auto absolute flex h-6 touch-none items-center gap-1 rounded-full border px-2 text-[10px] font-semibold whitespace-nowrap select-none " +
+          // Vùng chạm rộng hơn hình vẽ để ngón tay nắm được nút nhỏ.
+          "before:absolute before:-inset-1.5 before:content-[''] " +
+          (dragging
+            ? "cursor-grabbing shadow-float "
+            : "cursor-grab transition-[left,top,transform] duration-200 ease-out motion-reduce:transition-none ") +
           (state.simulated ? "border-red-400 bg-red-600 text-white" : "border-red-300 bg-card text-red-700")
         }
       >
-        <Clock4 className="size-3.5" />
-        {state.simulated ? `Giả lập ${shown.time} · ${shown.day}` : `Giờ thật ${shown.time}`}
+        <Clock4 className="size-3" />
+        {state.simulated ? "Giả lập" : "Giờ thật"} {shown.time}
+        {state.simulated ? <span className="max-md:hidden">· {shown.day}</span> : null}
       </button>
     </div>
   )

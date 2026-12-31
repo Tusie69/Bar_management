@@ -115,7 +115,9 @@ FROM memberships m JOIN roles r ON r.code = CASE m.user_id
   WHEN 7 THEN 'WAITER' WHEN 8 THEN 'BAR' WHEN 9 THEN 'KITCHEN'
   ELSE 'RECEPTIONIST' END;
 
--- Same IDs/order and geometry as src/domain/venue-layout.ts + mock/seed.ts.
+-- Same IDs/order and geometry as web/src/domain/venue-layout/venue-1.ts + mock/seed.ts.
+-- Bản Dev migrate trước rồi mới seed, nên migration dời bàn KHÔNG sửa được dữ liệu ở đây: dời bàn thì phải sửa
+-- cả file này (test `web/src/domain/venue-layout/demo-seed.test.ts` chặn khi hai bên lệch).
 INSERT INTO zones (id, organization_id, venue_id, code, name, is_bookable, is_waiting_area, sort_order) VALUES
   -- Khu C nhận đặt bàn (migration 0019): is_bookable=1 nên is_waiting_area phải là 0
   -- theo ck_zones_waiting_not_bookable. Hiện 21GAM không còn khu chờ theo cờ.
@@ -137,17 +139,17 @@ INSERT INTO dining_tables
   (11,1,1,2,'B8','Bàn B8','TABLE',4,0,37,191,55,41),
   (12,1,1,2,'B6','Bàn B6','TABLE',4,0,96,191,55,41),
   (13,1,1,2,'B5','Bàn B5','TABLE',4,0,66,238,55,41),
-  (14,1,1,2,'B3','Bàn B3','TABLE',4,0,163,144,55,41),
-  (15,1,1,2,'B4','Bàn B4','TABLE',4,0,163,200,55,41),
-  (16,1,1,2,'B21','Bàn B21','TABLE',4,0,257,127,55,41),
-  (17,1,1,2,'B22','Bàn B22','TABLE',4,0,257,174,55,41),
-  (18,1,1,2,'B11','Bàn B11','TABLE',4,0,257,223,55,41),
-  (19,1,1,2,'B12','Bàn B12','TABLE',4,0,257,270,55,41),
+  (14,1,1,2,'B3','Bàn B3','TABLE',4,0,181,144,55,41),
+  (15,1,1,2,'B4','Bàn B4','TABLE',4,0,181,200,55,41),
+  (16,1,1,2,'B21','Bàn B21','TABLE',4,0,267,127,55,41),
+  (17,1,1,2,'B22','Bàn B22','TABLE',4,0,267,174,55,41),
+  (18,1,1,2,'B11','Bàn B11','TABLE',4,0,267,223,55,41),
+  (19,1,1,2,'B12','Bàn B12','TABLE',4,0,267,270,55,41),
   -- C4, C5 là bàn thường (mục 3.7 + HU-32), không phải bàn sơ cua.
-  (20,1,1,1,'C4','Bàn C4','TABLE',4,0,168,27,48,38),
-  (21,1,1,1,'C5','Bàn C5','TABLE',4,0,168,71,48,38),
-  (22,1,1,1,'C1','Bàn C1','TABLE',4,0,220,27,48,38),
-  (23,1,1,1,'C2','Bàn C2','TABLE',4,0,272,27,48,38),
+  (20,1,1,1,'C4','Bàn C4','TABLE',4,0,131,28,58,40),
+  (21,1,1,1,'C5','Bàn C5','TABLE',4,0,131,74,58,40),
+  (22,1,1,1,'C1','Bàn C1','TABLE',4,0,201,28,58,40),
+  (23,1,1,1,'C2','Bàn C2','TABLE',4,0,271,28,58,40),
   (201,2,2,5,'A1','Bàn A1 (giả)','TABLE',4,0,64,615,56,34);
 INSERT INTO dining_tables
   (id,organization_id,venue_id,zone_id,code,display_name,kind,capacity,seq_no,status,pos_x,pos_y,width,height) VALUES
