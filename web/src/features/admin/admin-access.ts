@@ -9,7 +9,7 @@
 import type { Permission } from "@/domain/access"
 import type { AuthPortal } from "@/domain/auth-portal"
 import type { RoleCode } from "@/domain/enums"
-import { ADMIN_PAGES, type AdminPage } from "./admin-pages"
+import { ADMIN_MODULES, ADMIN_PAGES, type AdminModuleId, type AdminPage } from "./admin-pages"
 
 export type AdminAccessLevel = "WRITE" | "READ_ONLY" | null
 
@@ -54,4 +54,18 @@ export function canReadAdminPage(page: AdminPage, can: PermissionCheck): boolean
 /** Các mục sidebar mà phiên hiện tại được thấy. Thứ tự giữ nguyên registry. */
 export function visibleAdminPages(can: PermissionCheck): AdminPage[] {
   return ADMIN_PAGES.filter((page) => canReadAdminPage(page, can))
+}
+
+export interface AdminNavGroup {
+  id: AdminModuleId
+  label: string
+  pages: AdminPage[]
+}
+
+/** Sidebar theo module. Module không còn trang nào phiên này được xem thì không hiện. */
+export function visibleAdminModules(can: PermissionCheck): AdminNavGroup[] {
+  const pages = visibleAdminPages(can)
+  return ADMIN_MODULES.map((module) => ({ ...module, pages: pages.filter((page) => page.module === module.id) })).filter(
+    (group) => group.pages.length > 0,
+  )
 }

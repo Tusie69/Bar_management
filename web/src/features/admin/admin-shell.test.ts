@@ -16,12 +16,13 @@ import {
   canEnterAdmin,
   canReadAdminPage,
   isReadOnlyAdmin,
+  visibleAdminModules,
   visibleAdminPages,
   type AdminAccessLevel,
 } from "./admin-access"
 import { adminBusinessDateLabel, adminShiftLabel, fmtAdminBusinessDate } from "./admin-date"
 import { ADMIN_DESKTOP_MEDIA_QUERY, resolveDrawerCloseFocusTarget, resolveTrapTarget } from "./admin-focus"
-import { ADMIN_HOME_PATH, ADMIN_PAGES, adminPageForPath, adminPagePath } from "./admin-pages"
+import { ADMIN_HOME_PATH, ADMIN_MODULES, ADMIN_PAGES, adminPageForPath, adminPagePath } from "./admin-pages"
 
 /** Quyền hiệu dụng của một vai trò, đúng như backend suy ra từ ma trận. */
 function permissionsOf(role: RoleCode): Permission[] {
@@ -47,23 +48,32 @@ const READ_PERMISSIONS: Permission[] = [
 const can = (granted: readonly Permission[]) => (permission: Permission) => granted.includes(permission)
 
 describe("sidebar quản trị", () => {
-  it("có đúng 14 mục, đúng tên và đúng thứ tự", () => {
-    expect(ADMIN_PAGES.map((page) => page.label)).toEqual([
-      "Tổng quan",
-      "Báo cáo",
-      "Đối soát",
-      "Thu ngân",
-      "Đề xuất chi",
-      "Tổng kho",
-      "Duyệt hủy món",
-      "Khách hàng",
-      "Sổ lượt",
-      "Tài khoản",
-      "Nhân viên",
-      "Nhóm và khu",
-      "Cấu hình",
-      "Nhật ký",
-      "Sự cố",
+  const outline = (groups: ReturnType<typeof visibleAdminModules>) =>
+    groups.map((group) => [group.label, ...group.pages.map((page) => page.label)])
+
+  it("gom 15 trang vào 7 module, đúng tên và đúng thứ tự", () => {
+    expect(outline(visibleAdminModules(() => true))).toEqual([
+      ["Tổng quan", "Tổng quan"],
+      ["Vận hành", "Báo cáo", "Duyệt hủy món", "Nhóm và khu"],
+      ["Tài chính", "Đối soát", "Thu ngân", "Đề xuất chi"],
+      ["Kho hàng", "Tổng kho"],
+      ["Khách hàng", "Hồ sơ khách", "Sổ lượt"],
+      ["Thiết lập", "Nhân viên", "Tài khoản", "Cấu hình"],
+      ["Giám sát hệ thống", "Nhật ký", "Sự cố"],
+    ])
+  })
+
+  it("registry xếp trang liền nhau theo thứ tự module, không trang nào rơi ngoài sidebar", () => {
+    const grouped = visibleAdminModules(() => true).flatMap((group) => group.pages)
+    expect(grouped).toEqual(ADMIN_PAGES)
+    expect(new Set(ADMIN_PAGES.map((page) => page.module)).size).toBe(ADMIN_MODULES.length)
+  })
+
+  it("module không còn trang nào được xem thì không hiện", () => {
+    expect(outline(visibleAdminModules(can([])))).toEqual([["Tổng quan", "Tổng quan"]])
+    expect(outline(visibleAdminModules(can(["audit.read"])))).toEqual([
+      ["Tổng quan", "Tổng quan"],
+      ["Giám sát hệ thống", "Nhật ký", "Sự cố"],
     ])
   })
 
@@ -171,10 +181,10 @@ describe("menu theo quyền thật của phiên", () => {
       "Đối soát",
       "Thu ngân",
       "Tổng kho",
-      "Khách hàng",
+      "Hồ sơ khách",
       "Sổ lượt",
-      "Tài khoản",
       "Nhân viên",
+      "Tài khoản",
       "Nhật ký",
       "Sự cố",
     ])

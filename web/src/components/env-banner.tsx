@@ -4,9 +4,10 @@ import { DEV_BANNER_TEXT, runtimeConfig, shouldShowEnvBanner, type AppEnv } from
 /**
  * TU-41: dải băng đỏ báo đang ở bản Dev.
  *
- * Cố định mép trên, cao 20px, `pointer-events: none` nên chạm xuyên qua được:
- * không đẩy bố cục các màn đã chuẩn hoá, chỉ che nhẹ mép trên (Hưng chọn
- * 23/11/2026). Tiêu đề tab cũng mang tiền tố [DEV] để phân biệt khi mở song
+ * Cố định mép trên, `pointer-events: none` nên chạm xuyên qua được: không đẩy
+ * bố cục các màn đã chuẩn hoá (Hưng chọn 23/11/2026). Cao 14px, không phải 20px
+ * như trước: tường trên của sơ đồ bàn nằm ở khoảng 17px, băng cao hơn sẽ che mất
+ * và ảnh chụp Dev không trùng Production (31/12/2026). Tiêu đề tab cũng mang tiền tố [DEV] để phân biệt khi mở song
  * song hai bản trên cùng máy.
  */
 export function EnvBanner({ appEnv = runtimeConfig.appEnv }: { appEnv?: AppEnv }) {
@@ -29,7 +30,7 @@ export function EnvBanner({ appEnv = runtimeConfig.appEnv }: { appEnv?: AppEnv }
         left: 0,
         right: 0,
         zIndex: 2147483647,
-        height: 20,
+        height: 14,
         paddingTop: "env(safe-area-inset-top)",
         boxSizing: "content-box",
         display: "flex",
@@ -37,7 +38,7 @@ export function EnvBanner({ appEnv = runtimeConfig.appEnv }: { appEnv?: AppEnv }
         justifyContent: "center",
         background: "rgba(220, 38, 38, 0.92)",
         color: "#fff",
-        font: "700 11px/20px Arial, sans-serif",
+        font: "700 9px/14px Arial, sans-serif",
         letterSpacing: "0.04em",
         pointerEvents: "none",
         userSelect: "none",

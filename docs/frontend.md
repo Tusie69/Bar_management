@@ -21,7 +21,7 @@ không phải chạm vào sidebar, header hay router.
 
 | File                   | Việc của nó                                                                              |
 | ---------------------- | ---------------------------------------------------------------------------------------- |
-| `admin-pages.ts`       | **Registry**: 8 mục sidebar, đường dẫn, tiêu đề, permission. Dữ liệu thuần, không React. |
+| `admin-pages.ts`       | **Registry**: 7 module, 15 trang, đường dẫn, tiêu đề, permission. Dữ liệu thuần.         |
 | `admin-routes.tsx`     | Sinh route từ registry và **map path → component** của bạn.                              |
 | `admin-shell.tsx`      | Layout, sidebar, header, drawer cho tablet, context tiêu đề.                             |
 | `admin-guard.tsx`      | Cửa `/admin` và cửa từng trang.                                                          |
@@ -87,8 +87,13 @@ này: mỗi trang đã được mount dưới dạng `path: "visits/*"`, nên b�
 `<Routes>` bên trong trang của mình. Sidebar vẫn sáng đúng mục và header vẫn
 giữ đúng tiêu đề nhờ `adminPageForPath` khớp cả URL con.
 
-Thêm một **mục sidebar mới** (hiếm — 8 mục là chốt theo Figma): thêm một phần
-tử vào `ADMIN_PAGES` đúng vị trí mong muốn, rồi làm bước trên. Test
+Sidebar gom trang theo **module** (`ADMIN_MODULES`, 31/12/2026): Tổng quan · Vận hành
+(việc trong ca và báo cáo) · Tài chính (tiền thu, tiền chi) · Kho hàng · Khách hàng ·
+Thiết lập (khai báo, phân quyền) · Giám sát hệ thống (nhật ký, sự cố). Module chỉ
+còn một trang được xem thì hiện thẳng trang đó, không có nút mở nhóm.
+
+Thêm một **trang mới**: thêm một phần tử vào `ADMIN_PAGES`, khai `module` và đặt
+cạnh các trang cùng module, rồi làm bước trên. Test
 `admin-shell.test.ts` chốt số lượng và thứ tự, nên sửa registry là phải sửa
 test — đó là chủ ý.
 

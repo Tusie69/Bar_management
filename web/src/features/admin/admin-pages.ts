@@ -8,9 +8,8 @@
  * Registry cố ý không import React hay icon: nó là dữ liệu thuần, nhờ đó test
  * chạy được mà không cần DOM, và thứ tự menu kiểm tra được bằng một assert.
  *
- * Thứ tự dưới đây là thứ tự sidebar trong prototype Figma
- * "21GAM — Prototype Trang Quản trị (Admin) v1.0" và không được đổi tuỳ tiện:
- * nhân viên đã học vị trí của từng mục.
+ * 31/12/2026 (Hưng): sidebar gom theo module nghiệp vụ (`ADMIN_MODULES`) thay cho một danh sách phẳng 15 mục.
+ * Mỗi trang thuộc đúng một module; thứ tự trong `ADMIN_PAGES` là thứ tự trong module. Đường dẫn không đổi.
  */
 import type { Permission } from "@/domain/access"
 
@@ -21,9 +20,23 @@ import type { Permission } from "@/domain/access"
  */
 export type AdminPageStatus = "integrated" | "pending" | "phase2"
 
+/** Module lớn trên sidebar, đúng thứ tự hiện. `home` không có tiêu đề nhóm: Tổng quan luôn đứng một mình trên cùng. */
+export const ADMIN_MODULES = [
+  { id: "home", label: "Tổng quan" },
+  { id: "operations", label: "Vận hành" },
+  { id: "finance", label: "Tài chính" },
+  { id: "stock", label: "Kho hàng" },
+  { id: "customers", label: "Khách hàng" },
+  { id: "setup", label: "Thiết lập" },
+  { id: "monitoring", label: "Giám sát hệ thống" },
+] as const
+
+export type AdminModuleId = (typeof ADMIN_MODULES)[number]["id"]
+
 export interface AdminPage {
   /** Đường dẫn con, nối sau `/admin/`. Không có dấu `/` ở đầu. */
   readonly path: string
+  readonly module: AdminModuleId
   /** Nhãn trong sidebar. Theo Figma, ngắn gọn. */
   readonly label: string
   /** Tiêu đề hiện ở header. Mặc định trùng `label`, dài hơn khi cần rõ nghĩa. */
@@ -46,6 +59,7 @@ export const ADMIN_BASE_PATH = "/admin"
 export const ADMIN_PAGES: readonly AdminPage[] = [
   {
     path: "overview",
+    module: "home",
     label: "Tổng quan",
     title: "Tổng quan",
     // Chưa có permission đọc riêng cho bảng điều hành ca: `report.read` là báo
@@ -57,6 +71,7 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
   },
   {
     path: "reports",
+    module: "operations",
     label: "Báo cáo",
     title: "Báo cáo kinh doanh",
     permission: "report.read",
@@ -64,7 +79,28 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Doanh thu đã thu, bill trung bình, lượt sử dụng bàn và chất lượng từng nguồn đặt.",
   },
   {
+    // Q35 (25/12/2026): yêu cầu hủy món đã làm xong. Nằm ở đây để mở được cả từ trang quản trị chung ba quán.
+    path: "cancellations",
+    module: "operations",
+    label: "Duyệt hủy món",
+    title: "Duyệt hủy món",
+    permission: "order.cancel.approve",
+    status: "integrated",
+    note: "Yêu cầu hủy món đang chờ duyệt, ai xin, ai duyệt và lý do.",
+  },
+  {
+    // Đợt 4 (migration 0107): leader nào giữ khu nào, theo tuần và theo ngày.
+    path: "service-teams",
+    module: "operations",
+    label: "Nhóm và khu",
+    title: "Nhóm phục vụ và lịch khu",
+    permission: "service_team.manage",
+    status: "integrated",
+    note: "Nhóm, leader, người trong nhóm, lịch xoay khu theo tuần và người giữ khu thay trong ngày.",
+  },
+  {
     path: "reconciliation",
+    module: "finance",
     label: "Đối soát",
     title: "Đối soát cuối ngày",
     permission: "report.read",
@@ -77,6 +113,7 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
   {
     // Đợt 3: huỷ bill đã thu, két tiền mặt, công nợ. Thu ngân mở cùng các mục này ở /payment/desk.
     path: "cashier",
+    module: "finance",
     label: "Thu ngân",
     title: "Sổ thu ngân",
     permission: "report.read",
@@ -86,6 +123,7 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
   {
     // Đợt 4: đề xuất chi gửi trong nhóm Telegram của quán. Kế toán mở cùng trang này ở /ketoan.
     path: "spending",
+    module: "finance",
     label: "Đề xuất chi",
     title: "Đề xuất chi",
     permission: "spending.read",
@@ -95,6 +133,7 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
   {
     // Việc 505: xem gộp tồn kho các quán. Từng quán vẫn giữ sổ riêng ở /kho.
     path: "inventory",
+    module: "stock",
     label: "Tổng kho",
     title: "Tổng kho",
     permission: "stock.variance.read",
@@ -102,17 +141,9 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Tồn kho từng quán, hàng sắp hết và những lần đếm bị lệch.",
   },
   {
-    // Q35 (25/12/2026): yêu cầu hủy món đã làm xong. Nằm ở đây để mở được cả từ trang quản trị chung ba quán.
-    path: "cancellations",
-    label: "Duyệt hủy món",
-    title: "Duyệt hủy món",
-    permission: "order.cancel.approve",
-    status: "integrated",
-    note: "Yêu cầu hủy món đang chờ duyệt, ai xin, ai duyệt và lý do.",
-  },
-  {
     path: "customers",
-    label: "Khách hàng",
+    module: "customers",
+    label: "Hồ sơ khách",
     title: "Khách hàng",
     permission: "customer.view_masked",
     status: "integrated",
@@ -120,6 +151,7 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
   },
   {
     path: "visits",
+    module: "customers",
     label: "Sổ lượt",
     title: "Sổ lượt tới quán",
     permission: "customer.view_masked",
@@ -128,16 +160,9 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Mọi lượt khách ngồi bàn, gán lượt khuyết danh và gợi ý gộp hồ sơ trùng.",
   },
   {
-    path: "accounts",
-    label: "Tài khoản",
-    title: "Tài khoản & phân quyền",
-    permission: "user.read",
-    status: "integrated",
-    note: "Danh sách tài khoản theo cổng đăng nhập, tạo tài khoản và đổi cấp truy cập.",
-  },
-  {
     // 20/12/2026 (Hưng chốt): danh sách nhân viên từng quán — tag phụ "Tên - Vai" của nguồn Nhân sự.
     path: "staff",
+    module: "setup",
     label: "Nhân viên",
     title: "Nhân viên & cổ đông",
     permission: "customer.view_masked",
@@ -145,16 +170,17 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
     note: "Danh sách cổ đông và nhân viên riêng của từng quán, dùng làm tag phụ của nguồn đặt bàn.",
   },
   {
-    // Đợt 4 (migration 0107): leader nào giữ khu nào, theo tuần và theo ngày.
-    path: "service-teams",
-    label: "Nhóm và khu",
-    title: "Nhóm phục vụ và lịch khu",
-    permission: "service_team.manage",
+    path: "accounts",
+    module: "setup",
+    label: "Tài khoản",
+    title: "Tài khoản & phân quyền",
+    permission: "user.read",
     status: "integrated",
-    note: "Nhóm, leader, người trong nhóm, lịch xoay khu theo tuần và người giữ khu thay trong ngày.",
+    note: "Danh sách tài khoản theo cổng đăng nhập, tạo tài khoản và đổi cấp truy cập.",
   },
   {
     path: "settings",
+    module: "setup",
     label: "Cấu hình",
     title: "Cấu hình vận hành",
     // Chủ sở hữu và Admin Edit. Phần ca vận hành, giờ nhanh và mốc cảnh báo trong trang vẫn chỉ `venue.configure`
@@ -168,6 +194,7 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
   },
   {
     path: "audit",
+    module: "monitoring",
     label: "Nhật ký",
     title: "Nhật ký thao tác",
     permission: "audit.read",
@@ -176,6 +203,7 @@ export const ADMIN_PAGES: readonly AdminPage[] = [
   },
   {
     path: "incidents",
+    module: "monitoring",
     label: "Sự cố",
     title: "Nhật ký sự cố",
     permission: "audit.read",
