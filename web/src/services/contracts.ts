@@ -433,6 +433,21 @@ export interface BusinessReportView {
   bySource: BusinessReportSource[]
 }
 
+export interface ItemSoldView {
+  name: string
+  groupName: string | null
+  quantity: number
+  /** Đã trừ giảm giá riêng của món; chưa trừ giảm giá cả bill, chưa gồm phí dịch vụ và VAT. */
+  amountVnd: number
+  sources: ("APP" | "IPOS")[]
+}
+export interface ItemsSoldView {
+  range: { from: string; to: string }
+  items: ItemSoldView[]
+  /** Đêm lấy số iPOS có bill mà chưa tải file món. */
+  missingItemNights: number
+}
+
 export type ReconciliationMethod = PaymentMethod
 
 export interface ReconciliationMethodRow {
@@ -1041,6 +1056,8 @@ export interface GamApi {
   /** TU-35: nhật ký thao tác — nhóm lọc, số ngày lưu, quyền xuất file. */
   /** Admin · Báo cáo kinh doanh. Chỉ có ở chế độ HTTP: nguồn là bảng `bills`. */
   getBusinessReport(range: { from: string; to: string; all?: boolean }): Promise<BusinessReportView>
+  /** Admin · Món đã bán, cùng khoảng ngày và phạm vi quán với báo cáo kinh doanh. Chỉ có ở chế độ HTTP. */
+  getItemsSold(range: { from: string; to: string; all?: boolean }): Promise<ItemsSoldView>
   /** Admin · Đối soát một ngày kinh doanh. Chỉ có ở chế độ HTTP. */
   getDailyReconciliation(businessDate: string): Promise<ReconciliationView>
   getAuditFilters(): Promise<AuditFiltersView>

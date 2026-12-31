@@ -46,6 +46,7 @@ import {
   type AccountsView,
   type AccountSummary,
   type BusinessReportView,
+  type ItemsSoldView,
   type ReconciliationView,
   type GamApi,
   type LayoutMutationResult,
@@ -426,7 +427,10 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       return { ...result(customer ? "Đã gắn khách." : "Đã bỏ gắn khách."), version, customer }
     },
     listUnlinkedEntries: async ({ date, name }) => {
-      const query = new URLSearchParams({ ...(date ? { ngay: date } : {}), ...(name?.trim() ? { q: name.trim() } : {}) })
+      const query = new URLSearchParams({
+        ...(date ? { ngay: date } : {}),
+        ...(name?.trim() ? { q: name.trim() } : {}),
+      })
       const { items } = await client.get<{ items: (Omit<UnlinkedEntry, "at"> & { at: string })[] }>(
         `/le-tan/chua-gan-khach?${query}`,
       )
@@ -573,7 +577,9 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         )
       } else {
         const current = await floor(businessDateOf(clock.now()))
-        const group = current.groups.find((g) => g.version !== undefined && g.tableIds.some((id) => input.addTableIds.includes(id)))
+        const group = current.groups.find(
+          (g) => g.version !== undefined && g.tableIds.some((id) => input.addTableIds.includes(id)),
+        )
         if (group) {
           if (group.version === undefined) unsupported("phiên bản nhóm mặt bằng")
           await post(`/tables/groups/${group.id}/members`, {
@@ -611,7 +617,10 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
         },
         input.idempotencyKey,
       )
-      return { ...result(input.absorbGroups ? "Đã gộp hai cụm bàn." : "Đã thêm bàn vào nhóm."), ...(response?.group ? { group: response.group } : {}) }
+      return {
+        ...result(input.absorbGroups ? "Đã gộp hai cụm bàn." : "Đã thêm bàn vào nhóm."),
+        ...(response?.group ? { group: response.group } : {}),
+      }
     },
     removeTableGroupMembers: (input) =>
       post<MutationResult>(
@@ -765,6 +774,10 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       get<BusinessReportView>(
         `/reports/business?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${all ? "&scope=all" : ""}`,
       ),
+    getItemsSold: ({ from, to, all }) =>
+      get<ItemsSoldView>(
+        `/reports/items?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${all ? "&scope=all" : ""}`,
+      ),
     getDailyReconciliation: (businessDate) =>
       get<ReconciliationView>(`/reports/reconciliation?date=${encodeURIComponent(businessDate)}`),
     getTableTurns: (params) => client.get<TableTurnsResult>(`/visits/turns?${tableTurnSearch(params)}`),
@@ -814,13 +827,9 @@ export function createHttpApi(client: HttpClient, _venueId: number): GamApi {
       (await client.patch<{ customer: LookupCustomer }>(`/le-tan/khach-hang/${id}`, input, { reviver: revive }))
         .customer,
     listReferrers: async (options) =>
-      (
-        await client.get<{ referrers: ReferrerView[] }>(
-          options?.includeInactive ? "/referrers?all=1" : "/referrers",
-        )
-      ).referrers,
-    createReferrer: async (input) =>
-      (await client.post<{ referrer: ReferrerView }>("/referrers", input)).referrer,
+      (await client.get<{ referrers: ReferrerView[] }>(options?.includeInactive ? "/referrers?all=1" : "/referrers"))
+        .referrers,
+    createReferrer: async (input) => (await client.post<{ referrer: ReferrerView }>("/referrers", input)).referrer,
     updateReferrer: async ({ id, ...input }) =>
       (await client.patch<{ referrer: ReferrerView }>(`/referrers/${id}`, input)).referrer,
     listShareholders: async () =>

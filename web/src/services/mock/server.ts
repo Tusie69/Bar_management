@@ -2359,6 +2359,10 @@ export class MockGamApi implements GamApi, DemoControls {
     throw new ApiError(501, "NOT_SUPPORTED_BY_BACKEND", "Chế độ mô phỏng không có dữ liệu hóa đơn để tổng hợp.")
   }
 
+  async getItemsSold(): Promise<never> {
+    throw new ApiError(501, "NOT_SUPPORTED_BY_BACKEND", "Chế độ mô phỏng không có dữ liệu hóa đơn để tổng hợp.")
+  }
+
   async getDailyReconciliation(): Promise<never> {
     throw new ApiError(501, "NOT_SUPPORTED_BY_BACKEND", "Chế độ mô phỏng không có dữ liệu thanh toán để đối soát.")
   }
@@ -5206,7 +5210,10 @@ export class MockGamApi implements GamApi, DemoControls {
       if (this.readOptionalTables().visible !== visible)
         this.commit({ action: "VENUE_SETTINGS_UPDATED", entityType: "venue", undoable: false }, (tx) => {
           for (const t of tables) tx.edit("tables", t.id).status = visible ? "ACTIVE" : "RETIRED"
-          return { entityId: this.venue.id, summary: `${visible ? "Hiện" : "Ẩn"} bàn ${tables.map((t) => t.code).join(", ")}` }
+          return {
+            entityId: this.venue.id,
+            summary: `${visible ? "Hiện" : "Ẩn"} bàn ${tables.map((t) => t.code).join(", ")}`,
+          }
         })
       return this.readOptionalTables()
     })

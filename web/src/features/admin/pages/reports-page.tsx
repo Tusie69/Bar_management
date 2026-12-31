@@ -35,6 +35,7 @@ import { fmtDayMonth } from "@/lib/time"
 import { api } from "@/services"
 import { isNotSupported, type BusinessReportView } from "@/services/contracts"
 import { formatCompactVnd } from "@/services/payment"
+import { ItemsSoldSection } from "./items-sold-section"
 import {
   axisMoney,
   chartLabelEvery,
@@ -146,7 +147,7 @@ export default function AdminReportsPage() {
       ) : report.isError ? (
         <ReportProblem error={report.error} onRetry={() => void report.refetch()} />
       ) : (
-        <ReportBody report={report.data} />
+        <ReportBody report={report.data} all={all} />
       )}
     </div>
   )
@@ -221,7 +222,7 @@ function DateField({
   )
 }
 
-function ReportBody({ report }: { report: BusinessReportView }) {
+function ReportBody({ report, all }: { report: BusinessReportView; all: boolean }) {
   const guestMixEnabled = useGuestMixEnabled()
   const { totals, byDate, bySource } = report
   const multiDay = byDate.length > 1
@@ -325,6 +326,8 @@ function ReportBody({ report }: { report: BusinessReportView }) {
           </p>
         ) : null}
       </section>
+
+      <ItemsSoldSection range={report.range} all={all} />
 
       <section data-adm-reveal className="adm-card grid min-w-0 gap-3 p-4 sm:p-5" aria-labelledby="adm-report-sources">
         <div className="grid gap-1">

@@ -147,6 +147,12 @@ vi.mock("@/components/bar-chart", () => ({
     }),
 }))
 
+// Phần Món đã bán gọi API riêng và có test riêng.
+vi.mock("./items-sold-section", () => ({
+  ItemsSoldSection: ({ range, all }: { range: { from: string; to: string }; all: boolean }) =>
+    createElement("div", { "data-items": `${range.from}|${range.to}|${all}` }),
+}))
+
 import AdminReconciliationPage from "./reconciliation-page"
 import AdminReportsPage from "./reports-page"
 
@@ -261,6 +267,10 @@ describe("Báo cáo kinh doanh", () => {
       totals: { ...REPORT.totals, ipos: { bills: 0, revenueVnd: 0, missingNights: 0, ignoredAppBills: 0 } },
     }
     expect(reports()).not.toContain("iPOS")
+  })
+
+  it("món đã bán dùng chung khoảng ngày và phạm vi quán", () => {
+    expect(reports()).toContain('data-items="2026-11-21|2026-11-27|false"')
   })
 
   it("vẽ đủ mọi ngày trong khoảng, kể cả ngày doanh thu 0", () => {
