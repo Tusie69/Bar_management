@@ -6,7 +6,7 @@ import { connectSheets, parseServiceAccountKey, signedAssertion, type SheetsClie
 import { currentBusinessDate, readSheetReportConfig, resolveMonths, VENUES } from '../src/modules/sheet-report/settings.js'
 import {
   columnLetter, COLUMNS, monthDates, monthTabRequests, sheetSerial, summaryMonthRequests, tabName, valueRanges, weeksOf,
-  renamedHeaders, renamedSummaryLabels, type ValueRange,
+  renamedHeaders, renamedSummaryLabels, summaryInsertColumn, type ValueRange,
 } from '../src/modules/sheet-report/sheet-layout.js'
 import { defaultMonths, syncReport, type SyncInput } from '../src/modules/sheet-report/sync.js'
 
@@ -19,31 +19,61 @@ const day = (businessDate: string, values: Partial<DailyRow> = {}): DailyRow => 
 })
 const headers = COLUMNS.map((column) => column.header)
 
-/** Google Sheet giả: nhớ tab, tiêu đề và ô đã ghi bằng `writeValues`. */
+interface FakeRequest {
+  addSheet?: { properties: { title: string; sheetId: number } }
+  insertDimension?: { range: { sheetId: number; startIndex: number; endIndex: number } }
+  updateCells?: {
+    start: { sheetId: number; rowIndex: number; columnIndex: number }
+    rows: { values: { userEnteredValue?: { stringValue?: string; numberValue?: number; formulaValue?: string } }[] }[]
+  }
+}
+const columnIndex = (letters: string) => [...letters].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0) - 1
+
+/** Google Sheet giả: nhớ tab và ô đã ghi, chèn cột như thật nhưng không tính công thức. */
 function fakeSheet(initial: Record<string, unknown[][]> = {}) {
   const tabs = new Map(Object.entries(initial))
+  const ids = new Map([...tabs.keys()].map((title, sheetId) => [title, sheetId]))
+  const rowsOf = (sheetId: number) => tabs.get([...ids].find(([, id]) => id === sheetId)?.[0] ?? '') ?? []
   const batches: object[][] = []
   const writes: ValueRange[][] = []
   const client: SheetsClient = {
-    listSheets: () => Promise.resolve([...tabs.keys()].map((title, sheetId) => ({ sheetId, title, columnCount: 26 }))),
+    listSheets: () => Promise.resolve([...ids].map(([title, sheetId]) => ({ sheetId, title, columnCount: 26 }))),
     batchUpdate: (requests) => {
       batches.push(requests)
-      for (const request of requests as { addSheet?: { properties: { title: string } } }[]) {
-        const title = request.addSheet?.properties.title
-        if (title) tabs.set(title, title === 'Tổng hợp' ? [['']] : [headers])
+      for (const { addSheet, insertDimension, updateCells } of requests as FakeRequest[]) {
+        if (addSheet) {
+          tabs.set(addSheet.properties.title, [])
+          ids.set(addSheet.properties.title, addSheet.properties.sheetId)
+        }
+        if (insertDimension) {
+          const { sheetId, startIndex, endIndex } = insertDimension.range
+          for (const row of rowsOf(sheetId)) if (row.length > startIndex) row.splice(startIndex, 0, ...Array<string>(endIndex - startIndex).fill(''))
+        }
+        if (updateCells) {
+          const { sheetId, rowIndex, columnIndex: at } = updateCells.start
+          const rows = rowsOf(sheetId)
+          updateCells.rows.forEach(({ values }, down) => values.forEach(({ userEnteredValue: value }, right) => {
+            while (rows.length <= rowIndex + down) rows.push([])
+            const row = rows[rowIndex + down]!
+            while (row.length < at + right) row.push('')
+            row[at + right] = value?.formulaValue ?? value?.stringValue ?? value?.numberValue ?? ''
+          }))
+        }
       }
       return Promise.resolve()
     },
     readValues: (ranges) => Promise.resolve(ranges.map((range) => {
       const [, title = '', cells] = /^'(.+)'!(.+)$/.exec(range) ?? []
       const rows = tabs.get(title) ?? []
-      return structuredClone(cells === '1:1' ? rows.slice(0, 1) : rows)
+      const [, fromColumn, fromRow, toColumn, toRow] = /^([A-Z]*)(\d+):([A-Z]*)(\d+)$/.exec(cells ?? '') ?? []
+      return structuredClone(rows.slice(Number(fromRow) - 1, Number(toRow))
+        .map((row) => (fromColumn ? row.slice(columnIndex(fromColumn), columnIndex(toColumn ?? '') + 1) : row)))
     })),
     writeValues: (data) => {
       writes.push(data)
       for (const { range, values } of data) {
         const [, title = '', letters = '', first] = /^'(.+)'!([A-Z]+)(\d+)/.exec(range) ?? []
-        const column = [...letters].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0) - 1
+        const column = columnIndex(letters)
         const rows = tabs.get(title) ?? []
         values.forEach((cells, index) => { (rows[Number(first) - 1 + index] ??= [])[column] = cells[0] })
         tabs.set(title, rows)
@@ -80,6 +110,16 @@ describe('lịch của báo cáo Google Sheet', () => {
     for (const args of [['--from', '2026-02-30'], ['--from', '2026-12-26'], ['--tat-ca'], ['--from', '2026-11-01', '2026-11-02']]) {
       await expect(resolveMonths(args, now, first)).rejects.toThrow('Cách dùng')
     }
+  })
+
+  it('lần chạy thường ghi thêm tháng iPOS vừa đổi; cờ làm mới công thức đi được với mọi cách gọi', async () => {
+    const now = new Date('2026-12-25T10:00:00Z')
+    const first = () => Promise.resolve('2026-10-23')
+    const touched = () => Promise.resolve(['2026-09', '2026-12'])
+    expect(await resolveMonths([], now, first, touched)).toEqual({ months: ['2026-09', '2026-12'], currentMonth: '2026-12', refreshFormulas: false })
+    expect(await resolveMonths(['--all', '--refresh-formulas'], now, first, touched))
+      .toEqual({ months: ['2026-10', '2026-11', '2026-12'], currentMonth: '2026-12', refreshFormulas: true })
+    expect(await resolveMonths(['--refresh-formulas'], now, first)).toMatchObject({ months: ['2026-12'], refreshFormulas: true })
   })
 
   it('mốc khách sớm/muộn, kể cả mốc sau nửa đêm', () => {
@@ -233,6 +273,80 @@ describe('đồng bộ', () => {
       expect(renamedHeaders('T', undefined)).toEqual([])
       expect(renamedHeaders('T', headers)).toEqual([])
       expect(renamedSummaryLabels([[''], ['Ghi chú: Khách Foreigner tăng']])).toEqual([])
+    })
+  })
+
+  describe('thêm tháng cũ của iPOS', () => {
+    const titlesOf = (sheet: ReturnType<typeof fakeSheet>) =>
+      [...new Set((sheet.tabs.get('Tổng hợp')?.[0] ?? []).slice(1).filter(Boolean))]
+    const spendRow = (sheet: ReturnType<typeof fakeSheet>) =>
+      sheet.tabs.get('Tổng hợp')?.find((row) => row[0] === 'Chi tiêu TB/Khách hàng') ?? []
+
+    it('khối tháng cũ chèn đúng thứ tự, khối đang có không bị ghi đè', async () => {
+      const sheet = fakeSheet()
+      await syncReport(sheet.client, input({ months: ['2026-11', '2026-12'] }))
+      sheet.tabs.get('Tổng hợp')!.find((row) => row[0] === 'Review')![1] = 'tự gõ'
+      await syncReport(sheet.client, input({ months: ['2026-09', '2026-10'] }))
+      expect(titlesOf(sheet)).toEqual(['Tháng 9/2026', 'Tháng 10/2026', 'Tháng 11/2026', 'Tháng 12/2026'])
+      const moved = sheet.tabs.get('Tổng hợp')!.find((row) => row[0] === 'Review')!
+      expect(moved.indexOf('tự gõ')).toBe(11)
+      await syncReport(sheet.client, input({ months: ['2027-01'], currentMonth: '2027-01' }))
+      expect(titlesOf(sheet).at(-1)).toBe('Tháng 1/2027')
+    })
+
+    it('chỗ chèn: trước tháng lớn hơn đầu tiên, không có thì cuối', () => {
+      const head = ['x', 'Tháng 11/2026', 'Tháng 11/2026', 'Tháng 1/2027', 'Tháng 1/2027']
+      expect(['2026-09', '2026-12', '2027-02'].map((month) => summaryInsertColumn(head, month))).toEqual([1, 3, 5])
+      expect(summaryInsertColumn([], '2026-09')).toBe(1)
+    })
+
+    it('chi tiêu mỗi khách của quán iPOS chỉ tính ngày có cả doanh thu lẫn khách; 21GAM như cũ', async () => {
+      const sheet = fakeSheet()
+      await syncReport(sheet.client, input())
+      const [, gam, mid9, , total] = spendRow(sheet).map(String)
+      expect(gam).toBe('=IF(ISNUMBER(B3);IFERROR(B3/B5;"");"")')
+      const both = ["ISNUMBER('T12.2026 MID9'!B2:B32)*('T12.2026 MID9'!B2:B32>0)", "ISNUMBER('T12.2026 MID9'!J2:J32)*('T12.2026 MID9'!J2:J32>0)"].join('*')
+      const [top, bottom] = ['B', 'J'].map((letter) => `SUMPRODUCT(${both};'T12.2026 MID9'!${letter}2:${letter}32)`)
+      expect(mid9).toBe(`=IF(ISNUMBER(C3);IFERROR(${top}/${bottom};"");"")`)
+      const blank = (text = '') => text.replaceAll('MID9', 'Blank')
+      expect(total).toBe(`=IF(ISNUMBER(E3);IFERROR(SUM(B3;${top};${blank(top)})/SUM(IF(ISNUMBER(B3);N(B5);0);${bottom};${blank(bottom)});"");"")`)
+    })
+
+    /** File dựng bằng bản cũ: có tháng 11, 12, công thức cũ, và ô người khác gõ thêm. */
+    async function oldFile() {
+      const sheet = fakeSheet()
+      await syncReport(sheet.client, input({ months: ['2026-11', '2026-12'] }))
+      for (const at of [1, 2, 3, 4, 6, 7, 8, 9]) spendRow(sheet)[at] = 'CŨ'
+      return sheet
+    }
+
+    it('--refresh-formulas chỉ ghi ô chi tiêu và tuần đầu tháng; không có cờ thì không ghi', async () => {
+      const sheet = await oldFile()
+      await syncReport(sheet.client, input({ months: ['2026-10'] }))
+      expect(spendRow(sheet).filter((cell) => cell === 'CŨ')).toHaveLength(8)
+      const week = (title: string) => String(sheet.tabs.get(title)?.[35]?.[1])
+      expect(week('T11.2026 MID9')).toBe('=IF(COUNT(B2:B2)=0;"";SUM(B2:B2))')
+
+      const before = structuredClone([...sheet.tabs])
+      const result = await syncReport(sheet.client, input({ refreshFormulas: true }))
+      expect(result.errors).toEqual([])
+      expect(week('T11.2026 MID9')).toBe(`=IF(COUNT('T10.2026 MID9'!B27:B32;B2:B2)=0;"";SUM('T10.2026 MID9'!B27:B32;B2:B2))`)
+      expect(spendRow(sheet).map((cell, at) => (cell === 'CŨ' ? at : -1)).filter((at) => at >= 0)).toEqual([6, 11])
+      expect(spendRow(sheet)[7]).toContain("'T11.2026 MID9'!B2:B32")
+
+      const changed = before.flatMap(([title, rows]) => (sheet.tabs.get(title) ?? []).flatMap((row, index) =>
+        row.flatMap((cell, at) => (cell === rows[index]?.[at] ? [] : [`${title}|${String(rows[index]?.[0])}`]))))
+      const expected = ['Tổng hợp|Chi tiêu TB/Khách hàng', ...VENUES.map((venue) => `T11.2026 ${venue.name}|26/10 - 01/11`)]
+      expect([...new Set(changed)].filter((cell) => !expected.includes(cell))).toEqual([])
+    })
+
+    it('cột bị dời hoặc dòng tuần bị xê dịch: theo tiêu đề, hoặc báo lỗi chứ không ghi bừa', async () => {
+      const sheet = await oldFile()
+      for (const row of sheet.tabs.get('T11.2026 MID9')!.slice(0, 32)) row.splice(1, 0, row.length > 1 ? 'Thêm' : '')
+      sheet.tabs.get('T12.2026 Blank')![35]![0] = 'khác'
+      const result = await syncReport(sheet.client, input({ refreshFormulas: true }))
+      expect(spendRow(sheet)[2]).toContain("'T11.2026 MID9'!C2:C32")
+      expect(result.errors).toEqual([expect.stringContaining('T12.2026 Blank')])
     })
   })
 

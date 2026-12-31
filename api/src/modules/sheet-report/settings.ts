@@ -4,8 +4,8 @@ import { defaultMonths, monthsBetween } from './sync.js'
 /** Cùng ba quán với `adminScopes`; thứ tự này là thứ tự cột trong Tổng hợp. */
 export const VENUES: readonly ReportVenue[] = [
   { organizationId: 1, venueId: 1, name: '21GAM' },
-  { organizationId: 11, venueId: 11, name: 'MID9' },
-  { organizationId: 12, venueId: 12, name: 'Blank' },
+  { organizationId: 11, venueId: 11, name: 'MID9', ipos: true },
+  { organizationId: 12, venueId: 12, name: 'Blank', ipos: true },
 ]
 
 export interface SheetReportConfig {
@@ -42,20 +42,27 @@ export function currentBusinessDate(now: Date): string {
   return new Date(now.getTime() + 2 * 3_600_000).toISOString().slice(0, 10)
 }
 
+const REFRESH_FLAG = '--refresh-formulas'
+
+/** `touched` là các tháng có số iPOS vừa đổi; chỉ lần chạy thường mới cần, vì `--all` và `--from` đã nói rõ tháng. */
 export async function resolveMonths(
-  args: readonly string[], now: Date, firstDate: () => Promise<string | null>,
-): Promise<{ months: string[]; currentMonth: string }> {
+  allArgs: readonly string[], now: Date, firstDate: () => Promise<string | null>, touched: () => Promise<string[]> = () => Promise.resolve([]),
+): Promise<{ months: string[]; currentMonth: string; refreshFormulas: boolean }> {
+  const args = allArgs.filter((arg) => arg !== REFRESH_FLAG)
+  const refreshFormulas = args.length < allArgs.length
   const today = currentBusinessDate(now)
   const currentMonth = today.slice(0, 7)
-  if (!args.length) return { months: defaultMonths(today), currentMonth }
-  const usage = 'Cách dùng: --all, hoặc --from YYYY-MM-DD [--to YYYY-MM-DD].'
+  if (!args.length) {
+    return { months: [...new Set([...defaultMonths(today), ...await touched()])].sort(), currentMonth, refreshFormulas }
+  }
+  const usage = 'Cách dùng: --all, hoặc --from YYYY-MM-DD [--to YYYY-MM-DD]. Thêm --refresh-formulas để ghi lại công thức đã dựng.'
   if (args.length === 1 && args[0] === '--all') {
-    return { months: monthsBetween(await firstDate() ?? today, today), currentMonth }
+    return { months: monthsBetween(await firstDate() ?? today, today), currentMonth, refreshFormulas }
   }
   const [fromFlag, from = '', toFlag, to = today] = args
   if (fromFlag !== '--from' || !isDate(from) || (args.length !== 2 && (args.length !== 4 || toFlag !== '--to'))
     || !isDate(to) || from > to || to > today) {
     throw new Error(usage)
   }
-  return { months: monthsBetween(from, to), currentMonth }
+  return { months: monthsBetween(from, to), currentMonth, refreshFormulas }
 }

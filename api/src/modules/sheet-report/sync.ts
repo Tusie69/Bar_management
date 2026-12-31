@@ -1,8 +1,9 @@
 import type { DailyRow } from './daily-rows.js'
 import type { SheetsClient } from './google-sheets.js'
 import {
-  isMonthTab, monthDates, monthTabRequests, previousMonth, readRange, renamedHeaders, renamedSummaryLabels, stampRange, SUMMARY_TAB, summaryMonthRequests,
-  summaryTabRequests, tabName, valueRanges, type ReportVenue, type ValueRange,
+  firstWeekRequests, headerLetters, isMonthTab, monthDates, monthOfTab, monthTabRequests, previousMonth, readRange, renamedHeaders, renamedSummaryLabels,
+  spendRequests, stampRange, SUMMARY_TAB, summaryInsertColumn, summaryMonthRequests, summaryMonths, summaryTabRequests, tabName, valueRanges, WEEK_LABEL_CELL,
+  type ReportVenue, type ValueRange,
 } from './sheet-layout.js'
 
 export interface SyncInput {
@@ -12,6 +13,8 @@ export interface SyncInput {
   /** Tháng đang chạy: luôn có tab. Tháng khác chỉ dựng tab khi có dữ liệu. */
   currentMonth: string
   now: Date
+  /** Ghi lại công thức của các khối và tab đã dựng. Chỉ khi gọi tay: chạy mỗi 15 phút thì sẽ đè ô người khác sửa. */
+  refreshFormulas?: boolean
   loadRows: (venue: ReportVenue, from: string, to: string) => Promise<DailyRow[]>
 }
 
@@ -32,8 +35,42 @@ export function monthsBetween(from: string, to: string): string[] {
   return months
 }
 
+const rangeIn = (tab: string, cells: string): string => `'${tab.replaceAll("'", "''")}'!${cells}`
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const hasData = (row: DailyRow): boolean => row.guests !== null || row.revenue !== null || row.check !== ''
+
+/** Trả lại các lỗi gặp phải; phần nào lỗi thì để nguyên, phần còn lại vẫn làm. */
+async function refreshFormulas(client: SheetsClient, venues: readonly ReportVenue[], ids: ReadonlyMap<string, number>): Promise<string[]> {
+  const tabs = [...ids.keys()].filter((title) => isMonthTab(title, venues))
+  const [summary = [], labels = [], ...cells] = await client.readValues([
+    rangeIn(SUMMARY_TAB, '1:2'), rangeIn(SUMMARY_TAB, 'A1:A60'),
+    ...tabs.flatMap((tab) => [rangeIn(tab, '1:1'), rangeIn(tab, WEEK_LABEL_CELL)]),
+  ])
+  const headers = new Map(tabs.map((tab, index) => [tab, cells[index * 2]?.[0]]))
+  const requests: object[] = []
+  const errors: string[] = []
+  const attempt = (build: () => object[]) => {
+    try {
+      requests.push(...build())
+    } catch (error) {
+      errors.push(message(error))
+    }
+  }
+  tabs.forEach((tab, index) => {
+    const previous = tabs.find((other) => other.slice(9) === tab.slice(9) && monthOfTab(other) === previousMonth(monthOfTab(tab)))
+    if (!previous) return
+    attempt(() => firstWeekRequests(
+      ids.get(tab) ?? 0, { tab, headers: headers.get(tab) }, cells[index * 2 + 1]?.[0]?.[0],
+      { tab: previous, headers: headers.get(previous) }))
+  })
+  const [head = [], names = []] = summary
+  for (const month of summaryMonths(head)) {
+    attempt(() => spendRequests(
+      ids.get(SUMMARY_TAB) ?? 0, month, venues, { head, names, labels }, (tab) => headerLetters(tab, headers.get(tab))))
+  }
+  if (requests.length) await client.batchUpdate(requests)
+  return errors
+}
 
 export async function syncReport(client: SheetsClient, input: SyncInput): Promise<SyncResult> {
   const result: SyncResult = { writtenTabs: [], errors: [] }
@@ -54,45 +91,57 @@ export async function syncReport(client: SheetsClient, input: SyncInput): Promis
   }
 
   const sheets = await client.listSheets()
-  const titles = new Set(sheets.map((sheet) => sheet.title))
+  const ids = new Map(sheets.map((sheet) => [sheet.title, sheet.sheetId]))
   let nextId = Math.max(0, ...sheets.map((sheet) => sheet.sheetId)) + 1
   let summary = sheets.find((sheet) => sheet.title === SUMMARY_TAB)
   if (!summary) {
     summary = { sheetId: nextId, title: SUMMARY_TAB, columnCount: 26 }
     nextId += 1
+    ids.set(summary.title, summary.sheetId)
     await client.batchUpdate(summaryTabRequests(summary.sheetId))
   }
 
   for (const month of input.months) {
-    const missing = input.venues.filter((venue) => !titles.has(tabName(month, venue)))
+    const missing = input.venues.filter((venue) => !ids.has(tabName(month, venue)))
     if (!missing.length || !activeMonths.has(month)) continue
     const requests: object[] = []
+    const created = new Map<string, number>()
     for (const venue of missing) {
       const previous = tabName(previousMonth(month), venue)
       requests.push(...monthTabRequests(
-        nextId, tabName(month, venue), month, titles.has(previous) ? previous : undefined))
+        nextId, tabName(month, venue), month, ids.has(previous) ? previous : undefined))
+      created.set(tabName(month, venue), nextId)
       nextId += 1
     }
     // Khối Tổng hợp đi cùng lô với tab tháng. Chỉ thiếu vài tab nghĩa là có người xoá tab: khối cũ đã có sẵn.
     if (missing.length === input.venues.length) {
-      const [head] = await client.readValues([`'${SUMMARY_TAB}'!1:1`])
-      const start = Math.max(1, head?.[0]?.length ?? 0)
-      const needed = start + input.venues.length + 2 - summary.columnCount
-      if (needed > 0) {
+      const [rows] = await client.readValues([rangeIn(SUMMARY_TAB, '1:1')])
+      const head = rows?.[0] ?? []
+      const start = summaryInsertColumn(head, month)
+      const width = input.venues.length + 2
+      const needed = start + width - summary.columnCount
+      if (start < head.length) {
+        // Tháng cũ thêm sau: chèn cột mới để khối đang có, kể cả ô người khác gõ thêm, chỉ dời sang phải.
+        requests.push({ insertDimension: {
+          range: { sheetId: summary.sheetId, dimension: 'COLUMNS', startIndex: start, endIndex: start + width }, inheritFromBefore: false,
+        } })
+        summary.columnCount += width
+      } else if (needed > 0) {
         requests.push({ appendDimension: { sheetId: summary.sheetId, dimension: 'COLUMNS', length: needed } })
         summary.columnCount += needed
       }
       requests.push(...summaryMonthRequests(summary.sheetId, start, month, input.venues))
     }
     await client.batchUpdate(requests)
-    for (const venue of missing) titles.add(tabName(month, venue))
+    for (const [title, sheetId] of created) ids.set(title, sheetId)
   }
+  if (input.refreshFormulas) result.errors.push(...await refreshFormulas(client, input.venues, ids))
 
-  const tabs = [...loaded.keys()].filter((tab) => titles.has(tab))
+  const tabs = [...loaded.keys()].filter((tab) => ids.has(tab))
   // Tab của tháng khác chỉ đọc hàng tiêu đề, để đổi nốt tên cột cũ.
-  const otherTabs = [...titles].filter((title) => isMonthTab(title, input.venues) && !tabs.includes(title))
+  const otherTabs = [...ids.keys()].filter((title) => isMonthTab(title, input.venues) && !tabs.includes(title))
   const current = await client.readValues([
-    `'${SUMMARY_TAB}'!A1:A60`, ...tabs.map(readRange), ...otherTabs.map((tab) => `'${tab.replaceAll("'", "''")}'!1:1`),
+    `'${SUMMARY_TAB}'!A1:A60`, ...tabs.map(readRange), ...otherTabs.map((tab) => rangeIn(tab, '1:1')),
   ])
   const data: ValueRange[] = [
     ...renamedSummaryLabels(current[0] ?? []),

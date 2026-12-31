@@ -6,6 +6,8 @@ export interface ReportVenue {
   venueId: number
   /** Tên trên tab và trong Tổng hợp. */
   name: string
+  /** Có đêm lấy số iPOS: đêm đó có thể có tiền mà không có số khách, hoặc ngược lại. */
+  ipos?: true
 }
 
 interface Column {
@@ -64,6 +66,22 @@ export function columnLetter(index: number): string {
 }
 
 const letterOf = (header: string): string => columnLetter(COLUMNS.findIndex((column) => column.header === header))
+
+/** Chữ cột của từng tiêu đề trong một tab. */
+type Letters = (header: string) => string
+
+/** Theo hàng tiêu đề đang có trên tab, vì người dùng có thể đã dời cột. Nhận cả tiêu đề cũ. */
+export function headerLetters(tab: string, headerRow: unknown[] | undefined): Letters {
+  const headers = cellsOf(headerRow)
+  return (header) => {
+    const oldHeader = COLUMNS.find((column) => column.header === header)?.oldHeader
+    const found = headers.flatMap((name, index) => (name === header || (oldHeader && name === oldHeader) ? [index] : []))
+    const [at] = found
+    if (at === undefined) throw new Error(`Tab "${tab}": không thấy cột "${header}".`)
+    if (found.length > 1) throw new Error(`Tab "${tab}": cột "${header}" bị lặp.`)
+    return columnLetter(at)
+  }
+}
 
 /** Số ngày của Google Sheets, đếm từ 30/12/1899. */
 export function sheetSerial(date: string): number {
@@ -135,6 +153,8 @@ function writeRows(sheetId: number, rowIndex: number, columnIndex: number, rows:
   }
 }
 
+const sumOf = (ranges: readonly string[]): string => `=IF(COUNT(${ranges.join(';')})=0;"";SUM(${ranges.join(';')}))`
+
 /** Mọi lệnh dựng một tab tháng. `previousTab` chỉ truyền khi tab đó có thật, nếu không công thức tuần sẽ lỗi. */
 export function monthTabRequests(sheetId: number, title: string, month: string, previousTab?: string): object[] {
   const sumRow = (label: string, formula: (letter: string) => string): object[] =>
@@ -145,7 +165,7 @@ export function monthTabRequests(sheetId: number, title: string, month: string, 
     if (week.previousRows && previousTab) {
       ranges.unshift(`${quoted(previousTab)}!${letter}${week.previousRows[0]}:${letter}${week.previousRows[1]}`)
     }
-    return `=IF(COUNT(${ranges.join(';')})=0;"";SUM(${ranges.join(';')}))`
+    return sumOf(ranges)
   }))
 
   const protectedRanges: object[] = []
@@ -225,6 +245,7 @@ const LOCAL_REVENUE = 'Doanh thu Local (gồm khách chưa phân loại)'
 const BASE_LABEL: Record<Base, string> = { revenue: REVENUE, bills: BILLS, guests: GUESTS }
 /** Google Sheets coi ô "" là 0 khi chia, nên phải tự giữ ô trống: chưa có số thì không được hiện 0. */
 const quotient = (top: string, bottom: string): string => `=IF(ISNUMBER(${top});IFERROR(${top}/${bottom};"");"")`
+const SPEND = 'Chi tiêu TB/Khách hàng'
 const divide = (top: string, bottom: string) => (row: (label: string) => string): string => quotient(row(top), row(bottom))
 
 const METRICS: readonly Metric[] = [
@@ -232,7 +253,7 @@ const METRICS: readonly Metric[] = [
   { label: PER_DAY },
   { label: GUESTS, header: 'Tổng khách' },
   { label: BILLS, header: 'Tổng bill' },
-  { label: 'Chi tiêu TB/Khách hàng', formula: divide(REVENUE, GUESTS) },
+  { label: SPEND, formula: divide(REVENUE, GUESTS) },
   { label: 'Bill MKT (wk/hl/page)', header: 'Bill MKT', base: 'bills' },
   { label: 'Doanh thu MKT (wk/hl/page)', header: 'Doanh thu MKT', base: 'revenue' },
   { label: 'Bill CĐT', header: 'Bill CĐT', base: 'bills' },
@@ -263,6 +284,39 @@ const METRICS: readonly Metric[] = [
 const METRIC_FIRST_ROW = 3
 const rowOf = (label: string): number => METRIC_FIRST_ROW + METRICS.findIndex((metric) => metric.label === label)
 
+/**
+ * Tiền và khách của những ngày có cả hai số. Lấy tổng chia tổng thì đêm iPOS chưa ghi khách làm chi tiêu mỗi khách cao vọt.
+ */
+function pairedDays(tab: string, letters: Letters): { revenue: string; guests: string } {
+  const [revenue, guests] = ['Doanh thu', 'Tổng khách'].map((header) => {
+    const letter = letters(header)
+    return `${quoted(tab)}!${letter}2:${letter}${LAST_DAY_ROW}`
+  }) as [string, string]
+  const both = [revenue, guests].map((range) => `ISNUMBER(${range})*(${range}>0)`).join('*')
+  return { revenue: `SUMPRODUCT(${both};${revenue})`, guests: `SUMPRODUCT(${both};${guests})` }
+}
+
+/** Ô "Chi tiêu TB/Khách hàng" của từng quán rồi ô Tổng. `cell` cho địa chỉ ô của một hạng mục ở cột thứ mấy trong khối. */
+function spendFormulas(
+  month: string, venues: readonly ReportVenue[], cell: (offset: number, label: string) => string,
+  lettersOf: (tab: string) => Letters,
+): string[] {
+  const parts = venues.map((venue, offset) => {
+    const [revenue, guests] = [cell(offset, REVENUE), cell(offset, GUESTS)]
+    if (!venue.ipos) return { formula: quotient(revenue, guests), revenue, guests: `IF(ISNUMBER(${revenue});N(${guests});0)` }
+    const tab = tabName(month, venue)
+    const paired = pairedDays(tab, lettersOf(tab))
+    return { formula: `=IF(ISNUMBER(${revenue});IFERROR(${paired.revenue}/${paired.guests};"");"")`, ...paired }
+  })
+  const total = cell(venues.length, REVENUE)
+  const sum = (key: 'revenue' | 'guests') => `SUM(${parts.map((part) => part[key]).join(';')})`
+  return [
+    ...parts.map((part) => part.formula),
+    venues.some((venue) => venue.ipos)
+      ? `=IF(ISNUMBER(${total});IFERROR(${sum('revenue')}/${sum('guests')};"");"")` : quotient(total, cell(venues.length, GUESTS)),
+  ]
+}
+
 /** Dựng tab Tổng hợp. Múi giờ và tự tính lại mỗi phút là để ô "Cập nhật lúc" đổi đỏ đúng lúc. */
 export function summaryTabRequests(sheetId: number): object[] {
   return [
@@ -292,6 +346,19 @@ export function summaryTabRequests(sheetId: number): object[] {
   ]
 }
 
+const monthTitle = (month: string): string => `Tháng ${Number(month.slice(5, 7))}/${month.slice(0, 4)}`
+
+function monthOfTitle(title: unknown): string | null {
+  const [, month = '', year = ''] = /^Tháng (\d{1,2})\/(\d{4})$/.exec(textOf(title)) ?? []
+  return year ? `${year}-${month.padStart(2, '0')}` : null
+}
+
+/** Cột để đặt khối của `month`: trước khối đầu tiên của tháng lớn hơn, không có thì sau ô cuối. `head` là hàng 1 của Tổng hợp. */
+export function summaryInsertColumn(head: readonly unknown[], month: string): number {
+  const later = head.findIndex((title) => (monthOfTitle(title) ?? '') > month)
+  return later < 0 ? Math.max(1, head.length) : later
+}
+
 /** Khối một tháng trong Tổng hợp: mỗi quán một cột, rồi Tổng và Tỉ trọng. */
 export function summaryMonthRequests(
   sheetId: number, startColumn: number, month: string, venues: readonly ReportVenue[],
@@ -303,18 +370,21 @@ export function summaryMonthRequests(
     return `COUNT(${quoted(tabName(month, venue))}!${letter}2:${letter}${LAST_DAY_ROW})`
   }
   const number = { numberFormat: { type: 'NUMBER', pattern: '#,##0' } }
+  const spend = spendFormulas(
+    month, venues, (offset, label) => `${columnLetter(startColumn + offset)}${rowOf(label)}`, () => letterOf)
   const rows = METRICS.map((metric, index) => {
     const sheetRow = METRIC_FIRST_ROW + index
     const inColumn = (column: number) => (label: string): string => `${columnLetter(column)}${rowOf(label)}`
     const revenueCell = (column: number): string => inColumn(column)(REVENUE)
     const venueCells = venues.map((venue, offset) => {
       const column = startColumn + offset
+      if (metric.label === SPEND) return spend[offset] ?? ''
       if (metric.label === PER_DAY) return quotient(revenueCell(column), daysOf(venue))
       if (metric.formula) return metric.formula(inColumn(column))
       return `=${quoted(tabName(month, venue))}!${letterOf(metric.header ?? '')}${TOTAL_ROW}`
     })
     const range = `${columnLetter(startColumn)}${sheetRow}:${columnLetter(totalColumn - 1)}${sheetRow}`
-    const total = metric.label === PER_DAY
+    const total = metric.label === SPEND ? spend[venues.length] ?? '' : metric.label === PER_DAY
       ? quotient(revenueCell(totalColumn), `MAX(${venues.map(daysOf).join(';')})`)
       : metric.header || metric.sumVenues ? `=IF(COUNT(${range})=0;"";SUM(${range}))` : metric.formula?.(inColumn(totalColumn)) ?? ''
     const share = metric.base
@@ -324,13 +394,73 @@ export function summaryMonthRequests(
       cellData(share, { numberFormat: { type: 'PERCENT', pattern: '0.0%' } }),
     ]
   })
-  const title = `Tháng ${Number(month.slice(5, 7))}/${month.slice(0, 4)}`
+  const title = monthTitle(month)
   return [writeRows(sheetId, 0, startColumn, [
     Array.from({ length: width }, () => cellData(title, HEADER_FORMAT)),
     [...venues.map((venue) => venue.name), 'Tổng', 'Tỉ trọng'].map((name) => cellData(name, HEADER_FORMAT)),
     ...rows,
   ])]
 }
+
+/** Ghi một ô công thức, giữ nguyên định dạng đang có. */
+const formulaCell = (sheetId: number, rowIndex: number, columnIndex: number, formula: string): object => ({
+  updateCells: { start: { sheetId, rowIndex, columnIndex }, rows: [{ values: [cellData(formula)] }], fields: 'userEnteredValue' },
+})
+
+export const WEEK_LABEL_CELL = `A${WEEK_HEADER_ROW + 1}:A${WEEK_HEADER_ROW + 1}`
+
+/** Tháng của một tab do hệ thống dựng: "T11.2026 MID9" ra "2026-11". */
+export const monthOfTab = (tab: string): string => `${tab.slice(4, 8)}-${tab.slice(1, 3)}`
+
+interface TabHead { tab: string; headers: unknown[] | undefined }
+
+/**
+ * Ghi lại dòng tuần đầu của một tab đã dựng, để tuần vắt tháng lấy được ngày của tab tháng trước vừa dựng thêm. Các tuần khác nằm
+ * gọn trong tab nên không cần. Ném lỗi khi dòng đó không còn là tuần đầu.
+ */
+export function firstWeekRequests(sheetId: number, { tab, headers }: TabHead, label: unknown, previous: TabHead): object[] {
+  const [week] = weeksOf(monthOfTab(tab))
+  if (!week?.previousRows) return []
+  if (textOf(label) !== week.label) {
+    throw new Error(`Tab "${tab}": dòng ${WEEK_HEADER_ROW + 1} không còn là tuần ${week.label}, chưa làm mới công thức tuần.`)
+  }
+  const [own, before] = [headerLetters(tab, headers), headerLetters(previous.tab, previous.headers)]
+  const names = cellsOf(headers)
+  const { rows, previousRows } = week
+  return COLUMNS.flatMap((column) => {
+    // Cột nhập tay có thể đã bị người dùng xoá; cột tự động mà mất thì `headerLetters` báo lỗi.
+    if (column.text || (!column.key && !names.includes(column.header))) return []
+    const [letter, old] = [own(column.header), before(column.header)]
+    return [formulaCell(sheetId, WEEK_HEADER_ROW, names.findIndex((_, index) => columnLetter(index) === letter), sumOf([
+      `${quoted(previous.tab)}!${old}${previousRows[0]}:${old}${previousRows[1]}`, `${letter}${rows[0]}:${letter}${rows[1]}`,
+    ]))]
+  })
+}
+
+/** Ghi lại ô chi tiêu mỗi khách của các quán có iPOS và ô Tổng, trong khối của một tháng đã dựng. */
+export function spendRequests(
+  sheetId: number, month: string, venues: readonly ReportVenue[],
+  { head, names, labels }: { head: unknown[]; names: unknown[]; labels: unknown[][] }, lettersOf: (tab: string) => Letters,
+): object[] {
+  const inBlock = head.flatMap((title, index) => (monthOfTitle(title) === month ? [index] : []))
+  const columns = [...venues.map((venue) => venue.name), 'Tổng'].map((name) => {
+    const at = inBlock.find((index) => textOf(names[index]) === name)
+    if (at === undefined) throw new Error(`Tổng hợp, ${monthTitle(month)}: không thấy cột "${name}", chưa làm mới chi tiêu mỗi khách.`)
+    return at
+  })
+  const rowFor = (label: string): number => {
+    const at = labels.findIndex(([cell]) => textOf(cell) === label)
+    if (at < 0) throw new Error(`Tổng hợp: không thấy hạng mục "${label}", chưa làm mới chi tiêu mỗi khách.`)
+    return at
+  }
+  const formulas = spendFormulas(month, venues, (offset, label) => `${columnLetter(columns[offset] ?? 0)}${rowFor(label) + 1}`, lettersOf)
+  return formulas.flatMap((formula, offset) => (
+    offset < venues.length && !venues[offset]?.ipos ? [] : [formulaCell(sheetId, rowFor(SPEND), columns[offset] ?? 0, formula)]))
+}
+
+/** Tháng của mọi khối trong Tổng hợp. */
+export const summaryMonths = (head: readonly unknown[]): string[] =>
+  [...new Set(head.map(monthOfTitle))].filter((month) => month !== null)
 
 /** Vùng đọc trước khi ghi: tiêu đề và cột ngày. */
 export const readRange = (tab: string): string => `${quoted(tab)}!A1:AZ${LAST_DAY_ROW}`
@@ -340,7 +470,12 @@ export interface ValueRange {
   values: Cell[][]
 }
 
-const cellsOf = (row: unknown[] | undefined): string[] => (row ?? []).map((value) => String(value).trim())
+/** Ô chữ của sheet; số, ô trống ra chuỗi rỗng. */
+const textOf = (cell: unknown): string => (typeof cell === 'string' ? cell.trim() : '')
+
+function cellsOf(row: unknown[] | undefined): string[] {
+  return (row ?? []).map((value) => String(value).trim())
+}
 
 /**
  * Các ô tiêu đề còn chữ cũ, đổi tại chỗ: không dời cột, công thức và ô nhập tay giữ nguyên. Tab đã có sẵn cột mang
