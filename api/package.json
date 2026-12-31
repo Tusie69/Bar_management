@@ -17,6 +17,7 @@
     "auth:reset-password": "tsx src/auth/reset-superadmin-password.ts",
     "menu:import": "tsx scripts/import-menu-catalog.ts",
     "stock:import": "tsx scripts/import-stock-items.ts",
+    "ipos:lines": "tsx scripts/import-ipos-lines.ts",
     "report:sheet": "tsx src/modules/sheet-report/sheet-report.cli.ts",
     "report:zalo": "tsx src/modules/zalo-report/zalo-report.cli.ts",
     "telegram": "tsx src/modules/spending/telegram.cli.ts",
