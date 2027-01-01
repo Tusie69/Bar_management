@@ -75,7 +75,7 @@ Zalo đang lấy số bằng cùng hàm với sheet, nên phải tách ra để 
 App chưa có báo cáo này. Thêm phần **Món đã bán** trong trang Báo cáo: tên món, nhóm, số lượng, tiền món, nguồn; sắp theo tiền hoặc số lượng; xuất Excel.
 - Cùng luật chọn nguồn. Món app lấy từ dòng của bill đã thu, trừ phần đã hoàn.
 - Gộp món hai bên khi tên giống nhau sau khi bỏ khác biệt hoa thường và khoảng trắng. Không đoán món gần giống: để hai dòng.
-- Một mã iPOS đổi tên qua thời gian thì dùng tên mới nhất.
+- Một mã iPOS đổi tên qua thời gian thì dùng tên mới nhất. Trừ mã từng dùng cho hai món khác nhau: khai trong `reusedItemCodes` của cấu hình `ipos` để tách theo tên.
 - Tiền món là trước giảm giá cả bill và phí dịch vụ nên không bằng doanh thu. Màn hình nói rõ câu này.
 - Đêm có bill iPOS nhưng chưa có món thì báo số đêm thiếu, không lặng lẽ cho tổng thấp.
 

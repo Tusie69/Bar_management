@@ -8,6 +8,8 @@ export interface IposConfig {
   prefixes: Record<string, string>
   /** Đổi cả mã, xét trước `prefixes`. */
   codes: Record<string, string>
+  /** Mã món iPOS từng dùng cho hai món khác nhau: báo cáo món phải tách theo tên, không gộp theo mã. */
+  reusedItemCodes: string[]
   /** Đêm đầu tiên lấy doanh thu từ app (`YYYY-MM-DD`). Trống là mọi đêm còn lấy số iPOS. */
   appFrom: string | null
   /** Lúc đổi `appFrom` lần cuối, để Google Sheet biết phải ghi lại các tháng cũ. */
@@ -27,7 +29,9 @@ function dateText(value: unknown): string | null {
 export function iposConfigFrom(stored: Record<string, unknown>): IposConfig | null {
   if (typeof stored.storeId !== 'string' || !/^\d+$/.test(stored.storeId)) return null
   return {
-    storeId: stored.storeId, prefixes: textMap(stored.prefixes), codes: textMap(stored.codes), appFrom: dateText(stored.appFrom),
+    storeId: stored.storeId, prefixes: textMap(stored.prefixes), codes: textMap(stored.codes),
+    reusedItemCodes: Array.isArray(stored.reusedItemCodes) ? stored.reusedItemCodes.filter((code): code is string => typeof code === 'string') : [],
+    appFrom: dateText(stored.appFrom),
     appFromChangedAt: typeof stored.appFromChangedAt === 'string' ? stored.appFromChangedAt : null,
   }
 }

@@ -1328,6 +1328,8 @@ Migration `0114_ipos_reconciliation.sql` thêm ba bảng riêng, quyền `ipos.i
 
 Quán có cấu hình thì khu Kế toán có thẻ **Đối chiếu iPOS**. Kế toán xuất báo cáo D07 - Bảng kê chi tiết hoá đơn bán hàng trên iPOS (tối đa 3 tháng mỗi lần), bấm **Tải file D07**, xem trước rồi **Nhập**. Nhầm file thì bấm **Gỡ** ở lần nhập gần nhất. File iPOS có tên và số điện thoại khách: không đưa vào repo.
 
+Migration `0116_ipos_reused_item_codes.sql` khai `reusedItemCodes` trong cấu hình `ipos` của MID9: các mã món từng dùng cho hai món khác nhau, báo cáo tách theo tên. Gặp thêm mã như vậy thì thêm vào danh sách này.
+
 Migration `0115_ipos_bill_lines.sql` thêm bảng món của từng bill iPOS, cũng chỉ thêm. Món của các bill cũ nạp một lần từ file JSON gốc, sau khi đã nhập D07. Chạy trong `api/`, bỏ `--apply` để kiểm mà không ghi:
 
 ```bash

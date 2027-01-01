@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { databasePool } from '../src/database/pool.js'
 import { saveLines, type ItemLine } from '../src/modules/ipos/item-lines.js'
-import { itemsSold, mergeItems, type SoldRow } from '../src/modules/reports/items-sold.repository.js'
+import { itemsSold, mergeItems, withoutReusedCodes, type SoldRow } from '../src/modules/reports/items-sold.repository.js'
 import type { BillView } from '../src/modules/bills/bill.model.js'
 import type { RefundPreviewView } from '../src/modules/bills/refund.repository.js'
 import { issue, pay } from './support/bill-split-fixture.js'
@@ -38,6 +38,16 @@ describe('gộp món theo tên', () => {
     const renamed = [sold({ code: 'A', name: 'Tên cũ', date: '2026-10-23' }), sold({ code: 'A', name: 'Tên mới' })]
     expect(mergeItems([renamed, [sold({ code: 'A', name: 'Món khác' })]]).map(({ name, quantity }) => [name, quantity])).toEqual([
       ['Tên mới', 2], ['Món khác', 1],
+    ])
+  })
+
+  it('mã iPOS bị dùng lại cho món khác thì tách theo tên, mã còn lại vẫn gộp', () => {
+    const rows = [
+      sold({ code: 'NUOC', name: 'Nước A', date: '2026-10-23', quantity: 3 }), sold({ code: 'NUOC', name: 'Nước B' }),
+      sold({ code: 'A', name: 'Tên cũ', date: '2026-10-23', amountVnd: 1 }), sold({ code: 'A', name: 'Tên mới', amountVnd: 1 }),
+    ]
+    expect(mergeItems([withoutReusedCodes(rows, ['NUOC'])]).map(({ name, quantity }) => [name, quantity])).toEqual([
+      ['Nước A', 3], ['Nước B', 1], ['Tên mới', 2],
     ])
   })
 })
@@ -134,6 +144,19 @@ mysqlDescribe('món đã bán (MySQL)', () => {
     expect(await report()).toMatchObject({ missingItemNights: 0, items: [{ quantity: 2, amountVnd: 100_000 }] })
     await loadIpos([iposBill('I1', 300_000), iposBill('FREE', 100_000, { fee: 0, discount: 100_000 })])
     expect(await report()).toMatchObject({ missingItemNights: 1, items: [{ quantity: 2 }] })
+  })
+
+  it('quán khai mã dùng lại thì báo cáo tách hai món, không khai thì gộp', async () => {
+    const reused = (lineNo: number, name: string): ItemLine => ({ ...line(lineNo, name, 50_000), itemCode: 'NUOC' })
+    await configureIpos()
+    await loadIpos([iposBill('R1', 50_000, { out: '2026-10-23T23:15:00' }), iposBill('R2', 50_000)])
+    await save('R1', 50_000, [reused(1, 'Nước A')])
+    await save('R2', 50_000, [reused(1, 'Nước B')])
+    const names = async () => (await itemsSold([actor], iposRange)).items.map(({ name, quantity }) => [name, quantity])
+    expect(await names()).toEqual([['Nước B', 2]])
+    await databasePool.query("UPDATE venue_settings SET `value` = JSON_SET(`value`, '$.reusedItemCodes', JSON_ARRAY('NUOC')) WHERE venue_id = ? AND `key` = 'ipos'",
+      [actor.venueId])
+    expect(await names()).toEqual([['Nước A', 1], ['Nước B', 1]])
   })
 
   it('món có nhiều cỡ thì tách theo cỡ; nhiều quán cộng theo tên', async () => {

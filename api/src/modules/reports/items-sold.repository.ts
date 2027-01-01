@@ -7,6 +7,7 @@ import type { RowDataPacket } from 'mysql2/promise'
 
 import { databasePool } from '../../database/pool.js'
 import { AppError } from '../../errors/app-error.js'
+import { readIposConfig } from '../ipos/ipos-config.js'
 import { linesOfBillSql, missingItemsSql } from '../ipos/item-lines.js'
 import { loadNightSources, type NightSource } from '../ipos/night-source.js'
 import type { VenueScope } from '../venues/venue-config.js'
@@ -53,6 +54,11 @@ function add(left: number, right: number): number {
   return total
 }
 
+/** Mã iPOS từng dùng cho hai món khác nhau thì bỏ mã, để các món đó gộp theo tên. */
+export function withoutReusedCodes(rows: readonly SoldRow[], reused: readonly string[]): SoldRow[] {
+  return rows.map((row) => (reused.includes(row.code) ? { ...row, code: '' } : row))
+}
+
 /** Mỗi phần tử là một quán: mã món chỉ có nghĩa trong quán đó, còn tên thì gộp chung. Không đoán món gần giống. */
 export function mergeItems(venues: readonly (readonly SoldRow[])[]): ItemSold[] {
   const merged = new Map<string, ItemSold & { named: string; grouped: string }>()
@@ -77,7 +83,8 @@ export function mergeItems(venues: readonly (readonly SoldRow[])[]): ItemSold[] 
 
 async function venueRows(scope: VenueScope, range: ReportRange, today: string | undefined): Promise<{ rows: SoldRow[]; missing: number }> {
   const within = [scope.organizationId, scope.venueId, range.from, range.to]
-  const [sources, [ipos], [missing], [app]] = await Promise.all([
+  const [config, sources, [ipos], [missing], [app]] = await Promise.all([
+    readIposConfig(scope),
     loadNightSources(scope, range, today),
     databasePool.query<Row[]>(
       `SELECT b.night AS date, item.item_code AS code, item.item_name ${EXACT} AS name, item.group_name, SUM(item.quantity) AS quantity,
@@ -111,7 +118,7 @@ async function venueRows(scope: VenueScope, range: ReportRange, today: string | 
     quantity: Number(row.quantity), amountVnd: Number(row.amount),
   })).filter((row) => sources.of(row.date) === (source satisfies NightSource))
   return {
-    rows: [...read(ipos, 'IPOS'), ...read(app, 'APP')],
+    rows: withoutReusedCodes([...read(ipos, 'IPOS'), ...read(app, 'APP')], config?.reusedItemCodes ?? []),
     missing: missing.filter((row) => sources.of(row.date.toISOString().slice(0, 10)) === 'IPOS').length,
   }
 }
